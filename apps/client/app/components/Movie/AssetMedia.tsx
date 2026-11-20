@@ -6,6 +6,7 @@ import {
   ImageOffIcon,
   MoreHorizontalIcon,
   PlusIcon,
+  SparklesIcon,
   UploadIcon,
 } from 'lucide-react';
 
@@ -183,12 +184,19 @@ export const ReferencePicker = ({
   value,
   onChange,
   addAssets,
+  hint = 'First image is the primary reference',
+  showPrimary = true,
+  onGenerate,
 }: {
   label: string;
   assets: readonly MovieAsset[];
   value: readonly string[];
   onChange: (ids: string[]) => void;
   addAssets: MovieUniverseState['addAssets'];
+  hint?: string;
+  showPrimary?: boolean;
+  /** Offers an AI-generated image. The caller shows the model and price before anything runs. */
+  onGenerate?: () => void;
 }) => {
   const [open, setOpen] = useState(false);
   const byId = new Map(assets.map((asset) => [asset.id, asset]));
@@ -200,7 +208,7 @@ export const ReferencePicker = ({
     <div className="flex flex-col gap-2">
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-sm font-medium text-foreground">{label}</span>
-        <span className="text-xs text-muted-foreground">First image is the primary reference</span>
+        <span className="text-xs text-muted-foreground">{hint}</span>
       </div>
       <ol className="flex flex-wrap gap-2">
         {value.map((assetId, index) => {
@@ -208,7 +216,7 @@ export const ReferencePicker = ({
           return (
             <li key={assetId} className="relative w-20">
               <AssetThumb asset={asset} className="w-20" />
-              {index === 0 && (
+              {showPrimary && index === 0 && (
                 <Badge className="absolute top-1 left-1 px-1.5 py-0 text-[10px]">Primary</Badge>
               )}
               <DropdownMenu>
@@ -266,18 +274,39 @@ export const ReferencePicker = ({
             <PopoverContent align="start" className="w-80 p-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-sm font-medium">Choose an image</span>
-                <UploadButton
-                  size="sm"
-                  accept={MOVIE_IMAGE_TYPES.join(',')}
-                  label="Upload"
-                  onFiles={async (files) => {
-                    const created = await uploadMovieFiles(files, addAssets, { imagesOnly: true });
-                    if (created.length) {
-                      onChange([...value, ...created.map(({ id }) => id)]);
-                      setOpen(false);
-                    }
-                  }}
-                />
+                <span className="flex gap-1.5">
+                  {onGenerate && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setOpen(false);
+                        // Let the popover close and release focus before another modal opens on top.
+                        requestAnimationFrame(() => {
+                          (document.activeElement as HTMLElement | null)?.blur();
+                          onGenerate();
+                        });
+                      }}>
+                      <SparklesIcon />
+                      AI
+                    </Button>
+                  )}
+                  <UploadButton
+                    size="sm"
+                    accept={MOVIE_IMAGE_TYPES.join(',')}
+                    label="Upload"
+                    onFiles={async (files) => {
+                      const created = await uploadMovieFiles(files, addAssets, {
+                        imagesOnly: true,
+                      });
+                      if (created.length) {
+                        onChange([...value, ...created.map(({ id }) => id)]);
+                        setOpen(false);
+                      }
+                    }}
+                  />
+                </span>
               </div>
               {choices.length ? (
                 <ul className="mt-3 grid max-h-64 grid-cols-4 gap-2 overflow-y-auto">

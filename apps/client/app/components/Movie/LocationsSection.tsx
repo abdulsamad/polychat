@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { AssetThumb, ReferencePicker } from './AssetMedia';
+import { locationReferencePrompt, useGenerateImage } from './GenerateImage';
 import {
   EditorSheet,
   EmptyState,
@@ -33,6 +34,7 @@ const LocationSheet = ({
   movie: MovieUniverseState;
   onClose: () => void;
 }) => {
+  const generateImage = useGenerateImage();
   const [draft, setDraft] = useState(location);
   const dirty = isNew || JSON.stringify(draft) !== JSON.stringify(location);
 
@@ -108,6 +110,20 @@ const LocationSheet = ({
         value={draft.referenceAssetIds}
         onChange={(referenceAssetIds) => setDraft({ ...draft, referenceAssetIds })}
         addAssets={movie.addAssets}
+        onGenerate={
+          generateImage &&
+          (() =>
+            generateImage({
+              name: draft.name || 'Location',
+              prompt: locationReferencePrompt(data.universe, draft),
+              aspectRatio: '16:9',
+              onCreated: (assetId) =>
+                setDraft((current) => ({
+                  ...current,
+                  referenceAssetIds: [...current.referenceAssetIds, assetId],
+                })),
+            }))
+        }
       />
     </EditorSheet>
   );

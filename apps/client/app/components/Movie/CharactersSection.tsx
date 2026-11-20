@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { AssetThumb, ReferencePicker } from './AssetMedia';
+import { characterReferencePrompt, useGenerateImage } from './GenerateImage';
 import {
   EditorSheet,
   EmptyState,
@@ -57,6 +58,7 @@ interface CharacterSheetProps {
 }
 
 const CharacterSheet = ({ open, character, isNew, data, movie, onClose }: CharacterSheetProps) => {
+  const generateImage = useGenerateImage();
   const [draft, setDraft] = useState(character);
   const [aliases, setAliases] = useState(joinList(character.aliases));
   const [previewLookId, setPreviewLookId] = useState(character.looks[0]?.id);
@@ -254,6 +256,23 @@ const CharacterSheet = ({ open, character, isNew, data, movie, onClose }: Charac
               value={look.referenceAssetIds}
               onChange={(referenceAssetIds) => updateLook(look.id, { referenceAssetIds })}
               addAssets={movie.addAssets}
+              onGenerate={
+                generateImage &&
+                (() =>
+                  generateImage({
+                    name: `${next.name || 'Character'} - ${look.name || 'look'}`,
+                    prompt: characterReferencePrompt(data.universe, next, look),
+                    onCreated: (assetId) =>
+                      setDraft((current) => ({
+                        ...current,
+                        looks: current.looks.map((entry) =>
+                          entry.id === look.id
+                            ? { ...entry, referenceAssetIds: [...entry.referenceAssetIds, assetId] }
+                            : entry
+                        ),
+                      })),
+                  }))
+              }
             />
           </fieldset>
         ))}

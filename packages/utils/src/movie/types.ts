@@ -47,6 +47,8 @@ export interface MovieRenderDefaults {
   /** OpenRouter video model ids. They are discovered with the user's key, so they are plain strings. */
   draftModel: string | null;
   finalModel: string | null;
+  /** OpenRouter image model for preview frames and generated reference images. */
+  imageModel: string | null;
   aspectRatio: string;
   resolution: string;
   generateAudio: boolean;
@@ -133,6 +135,8 @@ export interface MovieAsset {
   width?: number;
   height?: number;
   durationSec?: number;
+  /** How an AI-generated asset was made and what it cost. */
+  generation?: { model: string; prompt: string; estimatedCost?: number; cost?: number };
   createdAt: number;
 }
 

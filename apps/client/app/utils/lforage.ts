@@ -14,6 +14,7 @@ import type {
 } from 'utils';
 import {
   collectMovieBlobKeys,
+  createMovieUniverse,
   emptyMovieWorld,
   getDefaultModelConfig,
   MOVIE_SCHEMA_VERSION,
@@ -558,7 +559,10 @@ export const getMovieUniverses = async (): Promise<MovieUniverse[]> => {
   const key = scopedKey(movieUniversesKey);
   if (!key) return [];
   const stored = await lforage.getItem<MovieUniversesDocument>(key);
-  return arrayOrEmpty<MovieUniverse>(stored?.universes);
+  // Records saved before a field existed get its default.
+  return arrayOrEmpty<MovieUniverse>(stored?.universes).map((universe) =>
+    createMovieUniverse({ ...universe, now: universe.createdAt })
+  );
 };
 
 const setMovieUniverses = async (universes: MovieUniverse[]) => {
