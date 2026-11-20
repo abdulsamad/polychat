@@ -10,7 +10,7 @@ import {
   Trash2Icon,
 } from 'lucide-react';
 
-import { takeSpend, type MovieAsset, type MovieTake } from 'utils';
+import { summarizeChecks, takeSpend, type MovieAsset, type MovieTake } from 'utils';
 import { cn } from '@/utils';
 import useMovieBlobUrl from '@/hooks/useMovieBlobUrl';
 import {
@@ -122,6 +122,74 @@ export const TakeMedia = ({
   );
 };
 
+/** What the free, local checks found: a badge per problem, or one "checks passed". */
+const CheckBadges = ({ take }: { take: MovieTake }) => {
+  if (!take.checks?.technical)
+    return (
+      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <LoaderCircleIcon
+          className="size-3 animate-spin motion-reduce:animate-none"
+          aria-hidden="true"
+        />
+        Checking frames and audio
+      </p>
+    );
+  const notes = summarizeChecks(take.checks);
+  const audio = take.checks.audio;
+  return (
+    <div className="flex flex-wrap items-center gap-1.5" aria-label="Checks">
+      {notes.length ? (
+        notes.map((note) => (
+          <Badge
+            key={note}
+            variant="outline"
+            className="border-amber-500/50 font-medium text-amber-700 dark:text-amber-400">
+            {note}
+          </Badge>
+        ))
+      ) : (
+        <Badge variant="outline" className="gap-1 font-medium text-muted-foreground">
+          <CheckIcon className="size-3" aria-hidden="true" />
+          Checks passed
+        </Badge>
+      )}
+      <span className="text-xs text-muted-foreground tabular-nums">
+        {take.checks.technical.durationSec}s, {take.checks.technical.width}x
+        {take.checks.technical.height}
+        {audio && audio.rmsDb > -120 ? `, ${audio.rmsDb} dB` : ''}
+      </span>
+    </div>
+  );
+};
+
+/** Ten frames across the take, for spotting a change mid-clip at a glance. */
+const ContactSheet = ({ blobKey }: { blobKey: string }) => {
+  const [open, setOpen] = useState(false);
+  const url = useMovieBlobUrl(open ? blobKey : undefined);
+  return (
+    <Collapsible open={open} onOpenChange={setOpen}>
+      <CollapsibleTrigger className="group flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+        <ChevronDownIcon
+          className="size-3.5 transition-transform duration-150 group-data-[state=open]:rotate-180 motion-reduce:transition-none"
+          aria-hidden="true"
+        />
+        Contact sheet
+      </CollapsibleTrigger>
+      <CollapsibleContent className="mt-2">
+        {url ? (
+          <img
+            src={url}
+            alt="Ten frames from across the take"
+            className="w-full rounded-lg bg-black"
+          />
+        ) : (
+          <div className="aspect-[5/2] animate-pulse rounded-lg bg-muted motion-reduce:animate-none" />
+        )}
+      </CollapsibleContent>
+    </Collapsible>
+  );
+};
+
 export interface TakeCardActions {
   onApprove: (take: MovieTake) => void;
   onRegenerate: (take: MovieTake) => void;
@@ -197,7 +265,10 @@ const TakeCard = ({
       </header>
 
       {take.status === 'ready' ? (
-        <TakeMedia take={take} />
+        <>
+          <TakeMedia take={take} />
+          {isVideo && <CheckBadges take={take} />}
+        </>
       ) : (
         <div
           className="flex aspect-video flex-col items-center justify-center gap-2 rounded-lg bg-muted px-4 text-center"
@@ -284,6 +355,8 @@ const TakeCard = ({
           </label>
         )}
       </div>
+
+      {take.contactSheetBlobKey && <ContactSheet blobKey={take.contactSheetBlobKey} />}
 
       <Collapsible>
         <CollapsibleTrigger className="group flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">

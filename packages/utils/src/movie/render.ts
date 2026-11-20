@@ -89,12 +89,29 @@ export const previousApprovedTake = (
  * the scene's extra images, then the previous scene's last frame when chained. Duplicates are
  * skipped, and anything past the model's limit is dropped from the end.
  */
+/** Whether a video render starts exactly on the previous scene's last frame. */
+export const startsFromExactFrame = (
+  scene: Pick<MovieScene, 'chainFromPrevious' | 'chainStart'>,
+  tier: MovieTakeTier
+) => scene.chainFromPrevious && scene.chainStart === 'exact' && tier !== 'preview';
+
 export const selectSceneReferences = (
   ctx: Pick<MovieSceneContext, 'scene' | 'scenes' | 'takes' | 'world'>,
-  limit: number
+  limit: number,
+  tier: MovieTakeTier = 'draft'
 ): { sent: MovieTakeReference[]; dropped: MovieTakeReference[] } => {
   const { scene, world } = ctx;
   const assets = new Map(world.assets.map((asset) => [asset.id, asset]));
+  if (startsFromExactFrame(scene, tier)) {
+    // Providers ignore other references when a first frame is given, so only the frame is sent.
+    const frame = assets.get(previousApprovedTake(ctx)?.lastFrameAssetId ?? '');
+    return {
+      sent: usableImage(frame)
+        ? [{ assetId: frame.id, version: frame.version, role: 'first-frame' }]
+        : [],
+      dropped: [],
+    };
+  }
   const candidates: MovieTakeReference[] = [];
   const add = (
     assetId: string | undefined,
@@ -203,6 +220,10 @@ export const assembleScenePrompt = ({
   if (frame !== undefined)
     sections.push(
       `Continuity: the shot continues directly from reference image ${frame}, the last frame of the previous scene.`
+    );
+  else if (references.some(({ role }) => role === 'first-frame'))
+    sections.push(
+      'Continuity: the video starts exactly on the provided first frame, the last frame of the previous scene.'
     );
 
   const action = scene.action.trim();
@@ -391,10 +412,21 @@ export const getSceneReadiness = (
     else if (!previous)
       error('chain-not-approved', 'Approve a take of the previous scene to continue from it.');
     else if (!previous.lastFrameAssetId)
-      warning(
+      (startsFromExactFrame(scene, tier) ? error : warning)(
         'chain-no-frame',
         "The previous take's last frame is not available, so this scene starts without it."
       );
+    if (startsFromExactFrame(scene, tier)) {
+      if (!capabilities?.frameImages?.includes('first_frame'))
+        hard(
+          'unsupported-first-frame',
+          'This model cannot start from an exact frame. Use the frame as a reference instead, or pick a model that supports first frames.'
+        );
+      warning(
+        'exact-frame-only',
+        'Starting from the exact frame sends no character or location reference images; the model sees only the frame.'
+      );
+    }
   }
 
   if (tier === 'final' && universe.requireDraftBeforeFinal) {
@@ -495,7 +527,7 @@ export const planSceneRender = (
     tier === 'preview'
       ? referenceLimitFor(imageReferenceLimit)
       : referenceLimitFor(capabilities?.maxReferences);
-  const { sent, dropped } = selectSceneReferences(ctx, limit);
+  const { sent, dropped } = selectSceneReferences(ctx, limit, tier);
   const prompt = assembleScenePrompt({ ...ctx, references: sent, settings, tier });
   const estimate: MovieCostEstimate =
     tier === 'preview'

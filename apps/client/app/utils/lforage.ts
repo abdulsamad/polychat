@@ -504,9 +504,17 @@ interface MovieTakesDocument {
   takes: MovieTake[];
 }
 
-const recordKey = (key: string, id: string) => {
+const recordPrefix = (key: string) => {
   const scoped = scopedKey(key);
-  return scoped ? `${scoped}:${id}` : null;
+  return scoped ? `${scoped}:` : null;
+};
+
+/** A record's storage key. A missing id is a bug, so it fails instead of writing "...:undefined". */
+const recordKey = (key: string, id: string) => {
+  if (typeof id !== 'string' || !id || id === 'undefined' || id === 'null')
+    throw new Error(`Missing ${key} id.`);
+  const prefix = recordPrefix(key);
+  return prefix ? `${prefix}${id}` : null;
 };
 
 /** Matches only this account's keys, so "user_1" never matches "user_12". */
@@ -516,7 +524,7 @@ const isMovieKeyOf = (key: string, accountId: string) =>
   );
 
 const recordIdsFor = (keys: readonly string[], key: string) => {
-  const prefix = recordKey(key, '');
+  const prefix = recordPrefix(key);
   return prefix
     ? keys.filter((stored) => stored.startsWith(prefix)).map((stored) => stored.slice(prefix.length))
     : [];

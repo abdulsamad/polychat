@@ -239,6 +239,12 @@ export interface MovieScene {
   locationId?: string;
   assetIds: string[];
   chainFromPrevious: boolean;
+  /**
+   * How a chained scene uses the previous last frame. 'reference' (default) sends it as one more
+   * reference image, so character references still apply. 'exact' starts the video on that frame
+   * through `frame_images`; providers then ignore the other references, so none are sent.
+   */
+  chainStart?: 'reference' | 'exact';
   /** A full manual prompt, sent exactly instead of the assembled one. */
   promptOverride?: string;
   approvedTakeId?: string;
@@ -252,7 +258,13 @@ export interface MovieScene {
 
 export type MovieTakeTier = 'preview' | 'draft' | 'final';
 export type MovieTakeStatus = 'submitting' | 'generating' | 'ready' | 'failed' | 'cancelled';
-export type MovieReferenceRole = 'character' | 'location' | 'scene-asset' | 'previous-frame';
+export type MovieReferenceRole =
+  | 'character'
+  | 'location'
+  | 'scene-asset'
+  | 'previous-frame'
+  /** Sent as the video's exact first frame (`frame_images`), not as a reference. */
+  | 'first-frame';
 
 export interface MovieTakeReference {
   assetId: string;
@@ -276,8 +288,9 @@ export interface MovieTakeChecks {
     height: number;
     hasAudio: boolean;
     durationMatches: boolean;
-    resolutionMatches: boolean;
-    aspectRatioMatches: boolean;
+    /** null when the requested resolution label cannot be measured, such as "1K". */
+    resolutionMatches: boolean | null;
+    aspectRatioMatches: boolean | null;
   };
   audio?: {
     peakDb: number;

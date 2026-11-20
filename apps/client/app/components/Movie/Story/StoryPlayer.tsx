@@ -5,12 +5,15 @@ import { ChevronLeftIcon, ChevronRightIcon, PlayIcon, XIcon } from 'lucide-react
 import type { MovieScene, MovieTake } from 'utils';
 import useMovieBlobUrl from '@/hooks/useMovieBlobUrl';
 import { Button } from '@/components/ui/button';
+import InsertCanvas from './InsertCanvas';
 import { TakeMedia, modelShortName, tierLabels } from './TakeCard';
 
 export interface StoryPlayerItem {
   scene: MovieScene;
   number: number;
   take?: MovieTake;
+  /** Insert scenes play their image the way export draws it. */
+  insert?: { imageBlobKey: string; soundBlobKey?: string };
 }
 
 /**
@@ -21,13 +24,16 @@ export const StoryPlayer = ({
   open,
   onOpenChange,
   items,
+  aspectRatio,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   items: readonly StoryPlayerItem[];
+  aspectRatio: string;
 }) => {
   const playable = items.filter(
-    ({ take }) => take?.status === 'ready' && take.mediaBlobKey && take.tier !== 'preview'
+    ({ take, insert }) =>
+      Boolean(insert) || (take?.status === 'ready' && take.mediaBlobKey && take.tier !== 'preview')
   );
   const [index, setIndex] = useState(0);
   const current = playable[index];
@@ -55,7 +61,7 @@ export const StoryPlayer = ({
               </DialogPrimitive.Title>
               <DialogPrimitive.Description className="text-xs text-white/60 tabular-nums">
                 {current
-                  ? `Scene ${index + 1} of ${playable.length} with an approved take`
+                  ? `${index + 1} of ${playable.length} ready to play`
                   : 'Approve a take in each scene to play the story.'}
               </DialogPrimitive.Description>
             </div>
@@ -72,7 +78,19 @@ export const StoryPlayer = ({
           </header>
 
           <div className="flex min-h-0 flex-1 items-center justify-center px-2">
-            {current && url ? (
+            {current?.insert ? (
+              <InsertCanvas
+                key={`${current.scene.id}-${index}`}
+                imageBlobKey={current.insert.imageBlobKey}
+                soundBlobKey={current.insert.soundBlobKey}
+                layout={current.scene.insert?.layout ?? 'phone-screen'}
+                durationSec={current.scene.durationSec}
+                aspectRatio={aspectRatio}
+                playing
+                onEnded={() => index < playable.length - 1 && setIndex(index + 1)}
+                className="max-h-full max-w-full"
+              />
+            ) : current && url ? (
               <video
                 key={current.take?.id}
                 ref={videoRef}
@@ -98,7 +116,7 @@ export const StoryPlayer = ({
           <footer className="flex flex-col gap-2 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))]">
             {missing.length > 0 && (
               <p className="text-center text-xs text-white/60">
-                Skipped, no approved video: {missing.map(({ number }) => number).join(', ')}
+                Skipped, nothing approved yet: {missing.map(({ number }) => number).join(', ')}
               </p>
             )}
             <div className="flex items-center justify-center gap-3">

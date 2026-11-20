@@ -13,7 +13,7 @@ import {
   type ChatStreamPart,
 } from 'utils';
 
-import { type VideoJob } from 'utils';
+import { type VideoFrameImage, type VideoJob } from 'utils';
 import { IConfig, type IBaseModelConfig } from '@/store/index';
 import { generateByokImage, generateByokVideo, streamByokText } from './byok-providers';
 
@@ -306,6 +306,7 @@ export const getGeneratedVideo = async ({
   apiKey,
   modelConfig,
   inputReferences,
+  frameImages,
   signal,
   onJob,
 }: {
@@ -315,6 +316,7 @@ export const getGeneratedVideo = async ({
   apiKey?: string;
   modelConfig?: IBaseModelConfig;
   inputReferences?: ImageAttachment[];
+  frameImages?: VideoFrameImage[];
   signal?: AbortSignal;
   onJob?: (job: VideoJob, downloading: boolean) => void;
 }): Promise<
@@ -334,6 +336,7 @@ export const getGeneratedVideo = async ({
     prompt,
     model,
     inputReferences,
+    frameImages,
     seed: modelConfig?.seed,
     ...(modelConfig?.duration ? { duration: modelConfig.duration } : {}),
     ...(modelConfig?.resolution ? { resolution: modelConfig.resolution } : {}),
@@ -350,5 +353,14 @@ export const getGeneratedVideo = async ({
   if (!apiKey?.trim()) {
     return { success: false, err: 'Unlock or add your OpenRouter BYOK key in Settings.' };
   }
-  return generateByokVideo({ model, apiKey, prompt, modelConfig, inputReferences, signal, onJob });
+  return generateByokVideo({
+    model,
+    apiKey,
+    prompt,
+    modelConfig,
+    inputReferences,
+    frameImages,
+    signal,
+    onJob,
+  });
 };

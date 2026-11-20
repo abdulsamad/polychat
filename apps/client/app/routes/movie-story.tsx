@@ -1,12 +1,14 @@
-import { useCallback, useMemo, useState, type DragEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import {
   AlertCircleIcon,
   ArrowDownIcon,
   ArrowUpIcon,
+  BookCheckIcon,
   CheckCircle2Icon,
   ChevronLeftIcon,
   ClapperboardIcon,
+  DownloadIcon,
   FilmIcon,
   GripVerticalIcon,
   LayoutListIcon,
@@ -22,6 +24,7 @@ import {
 import { toast } from 'sonner';
 
 import {
+  planStoryExport,
   readinessGate,
   resolveAiBehaviour,
   resolveRenderSettings,
@@ -44,6 +47,7 @@ import {
   checkMovieTakeAgain,
   getRenderState,
   startMovieRender,
+  subscribeMovieRuns,
 } from '@/utils/movie-runner';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import {
@@ -68,6 +72,7 @@ import {
 import { GenerateImageProvider, useGenerateImage } from '@/components/Movie/GenerateImage';
 import { EmptyState, formatEstimate, formatUsd, reportMovieError } from '@/components/Movie/shared';
 import { storyKindLabels, StorySheet } from '@/components/Movie/StoriesSection';
+import { ExportSheet, WrapUpSheet } from '@/components/Movie/Story/FinishPanels';
 import RenderConfirm, { type PendingRender } from '@/components/Movie/Story/RenderConfirm';
 import SceneEditor, { type SceneEditorTab } from '@/components/Movie/Story/SceneEditor';
 import { StoryPlayer, TakeComparison } from '@/components/Movie/Story/StoryPlayer';
@@ -78,6 +83,7 @@ import {
   StorySetupSheet,
   type BatchRow,
 } from '@/components/Movie/Story/StoryPanels';
+import type { MovieExportResult } from '@/utils/movie-export';
 import Loading from '@/loading';
 
 import type { Route } from './+types/movie-story';
@@ -87,7 +93,8 @@ export const meta = ({}: Route.MetaArgs) => [
   { name: 'description', content: 'Write, render and review the scenes of a story.' },
 ];
 
-type Panel = 'details' | 'setup' | 'slots' | 'spend' | 'batch' | 'player' | null;
+type Panel =
+  'details' | 'setup' | 'slots' | 'spend' | 'batch' | 'player' | 'export' | 'wrapup' | null;
 
 const CenteredMessage = ({ title, children }: { title: string; children: React.ReactNode }) => (
   <div className="flex h-full min-h-0 items-center justify-center p-4">
@@ -121,7 +128,7 @@ const MovieStoryPage = () => {
   const navigate = useNavigate();
   const { isReady, error: workspaceError, retry } = useCompareWorkspace();
   const movie = useMovieUniverse(universeId, isReady);
-  const takesState = useMovieTakes(storyId, isReady);
+  const takesState = useMovieTakes(storyId, universeId, isReady);
   const { videoModels, imageModels } = useByokModelAvailability();
   const { apiKey, accountId } = useOpenRouterKey();
   const imageEndpoints = useImageEndpoints(movie.data?.universe.defaults.imageModel, apiKey);
@@ -136,6 +143,18 @@ const MovieStoryPage = () => {
   const [comparison, setComparison] = useState<[MovieTake, MovieTake] | null>(null);
   const [deleteScene, setDeleteScene] = useState<MovieScene | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
+  /** Set when an export finished, so closing the export sheet opens the wrap-up. */
+  const exportedRef = useRef(false);
+
+  const { refresh } = movie;
+  // Finished takes add frame assets to the universe, so its data is re-read quietly.
+  useEffect(
+    () =>
+      subscribeMovieRuns((changed) => {
+        if (changed === storyId) void refresh();
+      }),
+    [refresh, storyId]
+  );
 
   const data = movie.data;
   const story = data?.stories.find(({ id }) => id === storyId);
@@ -303,10 +322,13 @@ const MovieStoryPage = () => {
       if (sceneSeed !== scene.seed) await movie.updateScene(scene.id, { seed: sceneSeed });
       startMovieRender(take, {
         storyId: story.id,
+        universeId: universe.id,
         accountId,
-        references: plan.references.flatMap(({ assetId }) => {
+        references: plan.references.flatMap(({ assetId, role }) => {
           const asset = assets.get(assetId);
-          return asset?.blobKey ? [{ assetId, blobKey: asset.blobKey, name: asset.name }] : [];
+          return asset?.blobKey
+            ? [{ assetId, blobKey: asset.blobKey, name: asset.name, role }]
+            : [];
         }),
       });
     } catch (error) {
@@ -432,21 +454,53 @@ const MovieStoryPage = () => {
       }
     },
     onCancel: (take: MovieTake) => cancelMovieRender(take.id),
-    onCheckAgain: (take: MovieTake) => checkMovieTakeAgain(take, { storyId: story.id, accountId }),
+    onCheckAgain: (take: MovieTake) =>
+      checkMovieTakeAgain(take, { storyId: story.id, universeId: universe.id, accountId }),
   };
 
   const approvedTakeOf = (scene: MovieScene) => {
     const take = takes.find(({ id }) => id === scene.approvedTakeId);
     return take && !take.deletedAt ? take : undefined;
   };
-  const playerItems = scenes.map((scene, index) => ({
-    scene,
-    number: index + 1,
-    take: approvedTakeOf(scene),
-  }));
+  const playerItems = scenes.map((scene, index) => {
+    const image = assets.get(scene.insert?.assetId ?? '');
+    const sound = assets.get(scene.insert?.soundAssetId ?? '');
+    return {
+      scene,
+      number: index + 1,
+      take: approvedTakeOf(scene),
+      ...(scene.type === 'insert' && image?.blobKey
+        ? { insert: { imageBlobKey: image.blobKey, soundBlobKey: sound?.blobKey } }
+        : {}),
+    };
+  });
   const approvedCount = playerItems.filter(
-    ({ take }) => take?.status === 'ready' && take.tier !== 'preview'
+    ({ take, insert }) => insert || (take?.status === 'ready' && take.tier !== 'preview')
   ).length;
+  const exportPlan = planStoryExport(scenes, takes, data.world.assets);
+  const canExport = exportPlan.segments.length > 0 && exportPlan.missing.length === 0;
+
+  /** Keeps the export as an asset of this universe and links it to the story. */
+  /** A re-export becomes the next version of the story's export, so old cuts stay grouped. */
+  const saveExport = async (result: MovieExportResult) => {
+    const info = {
+      kind: 'video' as const,
+      mediaType: 'video/mp4',
+      size: result.blob.size,
+      width: result.width,
+      height: result.height,
+      durationSec: result.durationSec,
+    };
+    const previous = data.world.assets.find(({ id }) => id === story.finalExportAssetId);
+    const asset = previous
+      ? await movie.saveAssetVersion(previous.id, {}, { blob: result.blob, info })
+      : (
+          await movie.addAssets([
+            { blob: result.blob, info, name: `${story.title} (export)`, origin: 'export' },
+          ])
+        )[0];
+    if (asset) await movie.saveStory({ ...story, finalExportAssetId: asset.id });
+  };
   const budgetShare = story.budget ? Math.min(1, spend.spent / story.budget) : 0;
 
   return (
@@ -504,6 +558,14 @@ const MovieStoryPage = () => {
                   <DropdownMenuItem onSelect={() => setPanel('batch')}>
                     <ClapperboardIcon />
                     Render all drafts
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setPanel('export')}>
+                    <DownloadIcon />
+                    Export movie
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setPanel('wrapup')}>
+                    <BookCheckIcon />
+                    Wrap up story
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -777,18 +839,27 @@ const MovieStoryPage = () => {
               <Button
                 type="button"
                 variant="outline"
-                className="h-11 flex-1"
+                className="h-11 flex-1 px-2"
                 onClick={() => setPanel('batch')}>
                 <ClapperboardIcon />
-                Render drafts
+                Drafts
               </Button>
               <Button
                 type="button"
-                className="h-11 flex-1"
+                variant={canExport ? 'outline' : 'default'}
+                className="h-11 flex-1 px-2"
                 disabled={!approvedCount}
                 onClick={() => setPanel('player')}>
                 <PlayIcon />
-                Play story
+                Play
+              </Button>
+              <Button
+                type="button"
+                variant={canExport ? 'default' : 'outline'}
+                className="h-11 flex-1 px-2"
+                onClick={() => setPanel('export')}>
+                <DownloadIcon />
+                Export
               </Button>
             </div>
           </div>
@@ -831,7 +902,33 @@ const MovieStoryPage = () => {
         open={panel === 'player'}
         onOpenChange={(open) => setPanel(open ? 'player' : null)}
         items={playerItems}
+        aspectRatio={universe.defaults.aspectRatio}
       />
+      {panel === 'export' && (
+        <ExportSheet
+          open
+          onOpenChange={(open) => {
+            if (open) return;
+            // Once a story is exported, wrap it up: record what it made true.
+            setPanel(story.finalExportAssetId && exportedRef.current ? 'wrapup' : null);
+            exportedRef.current = false;
+          }}
+          plan={exportPlan}
+          story={story}
+          universe={universe}
+          onExported={async (result) => {
+            await saveExport(result);
+            exportedRef.current = true;
+          }}
+          onWrapUp={() => {
+            exportedRef.current = false;
+            setPanel('wrapup');
+          }}
+        />
+      )}
+      {panel === 'wrapup' && (
+        <WrapUpSheet open onClose={() => setPanel(null)} story={story} data={data} movie={movie} />
+      )}
       <SpendSheet
         open={panel === 'spend'}
         onOpenChange={(open) => setPanel(open ? 'spend' : null)}
