@@ -163,7 +163,7 @@ const MovieLibraryPage = () => {
 
   return (
     <div className="h-full min-h-0 overflow-y-auto">
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-4 py-6 sm:px-6 sm:py-8">
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-4 pt-6 pb-[calc(4rem+env(safe-area-inset-bottom,0px))] sm:px-6 sm:pt-8">
         <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div className="min-w-0">
             <h1 className="text-2xl leading-tight font-semibold tracking-tight text-foreground sm:text-3xl">

@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import type { MovieTake } from 'utils';
+import { removeTakeFrames, type MovieTake } from 'utils';
 import { enqueuePersistence } from '@/store';
 import { softDeleteTake } from '@/hooks/useMovieUniverse';
 import {
   getActiveWorkspaceAccount,
   getMovieTakes,
+  getMovieWorld,
   saveMovieTakes,
+  saveMovieWorld,
   sweepMovieStorage,
 } from '@/utils/lforage';
 import {
@@ -17,7 +19,11 @@ import {
 } from '@/utils/movie-runner';
 
 /** A story's takes, kept current while renders run, with resume after a reload. */
-const useMovieTakes = (storyId: string | undefined, isWorkspaceReady: boolean) => {
+const useMovieTakes = (
+  storyId: string | undefined,
+  universeId: string | undefined,
+  isWorkspaceReady: boolean
+) => {
   const [takes, setTakes] = useState<MovieTake[] | null>(null);
   const [error, setError] = useState(false);
   const mountedRef = useRef(true);
@@ -45,15 +51,15 @@ const useMovieTakes = (storyId: string | undefined, isWorkspaceReady: boolean) =
         return;
       setTakes(stored);
       setError(false);
-      if (accountId && resumedRef.current !== storyId) {
+      if (accountId && universeId && resumedRef.current !== storyId) {
         resumedRef.current = storyId;
-        resumeMovieTakes(stored, { storyId, accountId });
+        resumeMovieTakes(stored, { storyId, universeId, accountId });
       }
     } catch (loadError) {
       console.error('Failed to load takes', loadError);
       if (mountedRef.current && generationRef.current === generation) setError(true);
     }
-  }, [storyId]);
+  }, [storyId, universeId]);
 
   useEffect(() => {
     setTakes(null);
@@ -86,15 +92,20 @@ const useMovieTakes = (storyId: string | undefined, isWorkspaceReady: boolean) =
       await enqueuePersistence(async () => {
         const stored = await getMovieTakes(storyId);
         const now = Date.now();
-        await saveMovieTakes(
-          storyId,
-          stored.map((take) => (take.id === takeId ? softDeleteTake(take, now) : take))
-        );
+        const next = stored.map((take) => (take.id === takeId ? softDeleteTake(take, now) : take));
+        await saveMovieTakes(storyId, next);
+        const removed = stored.filter(({ id }) => id === takeId);
+        if (universeId) {
+          // The take's own first and last frames go too, unless another take continued from them.
+          const world = await getMovieWorld(universeId);
+          const pruned = removeTakeFrames(world, removed, next);
+          if (pruned !== world) await saveMovieWorld(universeId, pruned);
+        }
         await sweepMovieStorage();
       });
       await load();
     },
-    [load, storyId]
+    [load, storyId, universeId]
   );
 
   return {

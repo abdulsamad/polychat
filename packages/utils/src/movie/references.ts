@@ -85,3 +85,26 @@ export const collectMovieBlobKeys = (
   }
   return keys;
 };
+
+/**
+ * Removes the frame assets of deleted takes, unless a remaining take still uses them (for example
+ * as the previous frame it continued from). Their blobs are swept afterwards.
+ */
+export const removeTakeFrames = (
+  world: MovieWorld,
+  removed: readonly MovieTake[],
+  remaining: readonly MovieTake[]
+): MovieWorld => {
+  const live = remaining.filter(({ deletedAt }) => !deletedAt);
+  const drop = new Set(
+    removed
+      .flatMap(({ firstFrameAssetId, lastFrameAssetId }) => [firstFrameAssetId, lastFrameAssetId])
+      .filter((id): id is string => Boolean(id))
+      .filter((id) => !findMovieUsages(new Set([id]), { world, takes: live }).length)
+  );
+  if (!drop.size) return world;
+  return {
+    ...world,
+    assets: world.assets.filter((asset) => !(drop.has(asset.id) && asset.origin === 'frame')),
+  };
+};

@@ -103,11 +103,13 @@ const RenderConfirm = ({
             <dd>{pending.seedNote}</dd>
           </dl>
 
-          <section className="flex flex-col gap-2" aria-label="Reference images">
+          <section className="flex flex-col gap-2" aria-label="Images sent">
             <h3 className="text-sm font-medium">
-              {plan.references.length
-                ? `${plan.references.length} reference ${plan.references.length === 1 ? 'image' : 'images'}, in this order`
-                : 'No reference images'}
+              {plan.references[0]?.role === 'first-frame'
+                ? 'Start frame - the video begins on this exact image'
+                : plan.references.length
+                  ? `${plan.references.length} reference ${plan.references.length === 1 ? 'image' : 'images'}, in this order`
+                  : 'No reference images'}
             </h3>
             {plan.references.length > 0 && (
               <ol className="flex flex-wrap gap-2">

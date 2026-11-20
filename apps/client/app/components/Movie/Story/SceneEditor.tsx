@@ -8,6 +8,7 @@ import {
   CloudIcon,
   LoaderCircleIcon,
   MoreHorizontalIcon,
+  PlayIcon,
   PlusIcon,
   SparklesIcon,
   TriangleAlertIcon,
@@ -49,6 +50,7 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/
 import { Textarea } from '@/components/ui/textarea';
 import { AssetThumb, ReferencePicker } from '../AssetMedia';
 import { Field, formatEstimate, reportMovieError } from '../shared';
+import InsertCanvas from './InsertCanvas';
 import TakeCard, { tierLabels, type TakeCardActions } from './TakeCard';
 
 const editableKeys = [
@@ -63,6 +65,7 @@ const editableKeys = [
   'locationId',
   'assetIds',
   'chainFromPrevious',
+  'chainStart',
   'promptOverride',
   'renderOverride',
   'insert',
@@ -195,6 +198,8 @@ const SceneEditor = ({
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'error'>('saved');
   const [promptTier, setPromptTier] = useState<MovieTakeTier>('draft');
   const [compare, setCompare] = useState<string[]>([]);
+  /** Non-zero while the insert preview plays; a new value restarts it. */
+  const [previewSession, setPreviewSession] = useState(0);
   const savedRef = useRef(JSON.stringify(editable(scene)));
   // Cast first, then the story cast, then everyone else; fixed for the session so rows never jump.
   const [characterOrder] = useState(() => {
@@ -293,6 +298,8 @@ const SceneEditor = ({
     ...story.speakerSlots.map((slot) => ({ value: `slot:${slot.id}`, label: slot.label })),
   ];
   const activeCanon = world.canon.filter(({ status }) => status === 'active');
+  const insertImage = world.assets.find(({ id }) => id === draft.insert?.assetId);
+  const insertSound = world.assets.find(({ id }) => id === draft.insert?.soundAssetId);
   const promptPlan = plans[promptTier];
   const assets = new Map(world.assets.map((asset) => [asset.id, asset]));
 
@@ -485,6 +492,81 @@ const SceneEditor = ({
                       </Select>
                     )}
                   </Field>
+                  <Field label="Sound" hint="Optional. Trimmed or padded to the scene length.">
+                    {(id, hint) => (
+                      <Select
+                        value={draft.insert?.soundAssetId ?? NONE}
+                        onValueChange={(soundAssetId) =>
+                          update({
+                            insert: {
+                              layout: 'phone-screen',
+                              ...draft.insert,
+                              soundAssetId: soundAssetId === NONE ? undefined : soundAssetId,
+                            },
+                          })
+                        }>
+                        <SelectTrigger id={id} aria-describedby={hint}>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={NONE}>Silent</SelectItem>
+                          {world.assets
+                            .filter(({ kind, blobKey }) => kind === 'audio' && blobKey)
+                            .map((asset) => (
+                              <SelectItem key={asset.id} value={asset.id}>
+                                {asset.name} v{asset.version}
+                              </SelectItem>
+                            ))}
+                        </SelectContent>
+                      </Select>
+                    )}
+                  </Field>
+                  <Field label="Duration">
+                    {(id) => (
+                      <Select
+                        value={String(draft.durationSec)}
+                        onValueChange={(value) => update({ durationSec: Number(value) })}>
+                        <SelectTrigger id={id} className="w-40">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {[...new Set([2, 3, 4, 5, 6, 8, draft.durationSec])]
+                            .filter((value) => value > 0)
+                            .sort((a, b) => a - b)
+                            .map((value) => (
+                              <SelectItem key={value} value={String(value)}>
+                                {value} seconds
+                              </SelectItem>
+                            ))}
+                        </SelectContent>
+                      </Select>
+                    )}
+                  </Field>
+                  {insertImage?.blobKey && (
+                    <div className="flex flex-col items-center gap-2">
+                      <InsertCanvas
+                        key={previewSession}
+                        imageBlobKey={insertImage.blobKey}
+                        soundBlobKey={insertSound?.blobKey}
+                        layout={draft.insert?.layout ?? 'phone-screen'}
+                        durationSec={draft.durationSec}
+                        aspectRatio={
+                          draft.renderOverride?.aspectRatio ?? data.universe.defaults.aspectRatio
+                        }
+                        playing={previewSession > 0}
+                        onEnded={() => setPreviewSession(0)}
+                        className="max-h-[50dvh] w-auto max-w-full"
+                      />
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setPreviewSession(Date.now())}>
+                        <PlayIcon />
+                        Play preview
+                      </Button>
+                    </div>
+                  )}
                 </Group>
               ) : (
                 <>
@@ -812,10 +894,46 @@ const SceneEditor = ({
                     <span>
                       <span className="font-medium">Continue from the previous scene</span>
                       <span className="block text-muted-foreground">
-                        Starts from the last frame of the previous scene's approved take.
+                        Uses the last frame of the previous scene's approved take.
                       </span>
                     </span>
                   </label>
+                  {draft.chainFromPrevious && (
+                    <fieldset className="-mt-3 ml-7 flex flex-col gap-2">
+                      <legend className="sr-only">How to use the previous frame</legend>
+                      {(
+                        [
+                          [
+                            'reference',
+                            'As a reference image',
+                            'Keeps character references too. Recommended.',
+                          ],
+                          [
+                            'exact',
+                            'Start exactly on that frame',
+                            'Sends only the frame; character references are not sent.',
+                          ],
+                        ] as const
+                      ).map(([value, label, description]) => (
+                        <label key={value} className="flex items-start gap-3 text-sm">
+                          <input
+                            type="radio"
+                            name={`chain-start-${scene.id}`}
+                            value={value}
+                            checked={(draft.chainStart ?? 'reference') === value}
+                            onChange={() =>
+                              update({ chainStart: value === 'reference' ? undefined : value })
+                            }
+                            className="mt-1 size-4 accent-primary"
+                          />
+                          <span>
+                            <span className="font-medium">{label}</span>
+                            <span className="block text-muted-foreground">{description}</span>
+                          </span>
+                        </label>
+                      ))}
+                    </fieldset>
+                  )}
 
                   <ReferencePicker
                     label="Extra references and props"
@@ -1006,9 +1124,11 @@ const SceneEditor = ({
               </p>
               <Group
                 title={
-                  promptPlan.references.length
-                    ? 'Reference images, in the order sent'
-                    : 'No reference images'
+                  promptPlan.references[0]?.role === 'first-frame'
+                    ? 'Start frame - the video begins on this exact image'
+                    : promptPlan.references.length
+                      ? 'Reference images, in the order sent'
+                      : 'No reference images'
                 }>
                 {promptPlan.references.length > 0 && (
                   <ol className="flex flex-wrap gap-2">

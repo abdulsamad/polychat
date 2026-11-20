@@ -5,6 +5,7 @@ import {
   assetLineage,
   fillSpeakerSlots,
   findMovieUsages,
+  removeTakeFrames,
   importIntoUniverse,
   type MovieArc,
   type MovieAsset,
@@ -112,26 +113,30 @@ const useMovieUniverse = (universeId: string | undefined, isWorkspaceReady: bool
     };
   }, []);
 
-  const load = useCallback(async () => {
-    if (!universeId) return;
-    const generation = ++generationRef.current;
-    const accountId = getActiveWorkspaceAccount();
-    const isCurrent = () =>
-      mountedRef.current &&
-      generationRef.current === generation &&
-      universeIdRef.current === universeId &&
-      getActiveWorkspaceAccount() === accountId;
-    setStatus('loading');
-    try {
-      const stored = await enqueuePersistence(() => readData(universeId));
-      if (!isCurrent()) return;
-      setData(stored);
-      setStatus(stored ? 'ready' : 'missing');
-    } catch (error) {
-      console.error('Failed to load the universe', error);
-      if (isCurrent()) setStatus('error');
-    }
-  }, [universeId]);
+  /** Loads the stored universe. A quiet load keeps showing the current data while it reads. */
+  const load = useCallback(
+    async ({ quiet = false }: { quiet?: boolean } = {}) => {
+      if (!universeId) return;
+      const generation = ++generationRef.current;
+      const accountId = getActiveWorkspaceAccount();
+      const isCurrent = () =>
+        mountedRef.current &&
+        generationRef.current === generation &&
+        universeIdRef.current === universeId &&
+        getActiveWorkspaceAccount() === accountId;
+      if (!quiet) setStatus('loading');
+      try {
+        const stored = await enqueuePersistence(() => readData(universeId));
+        if (!isCurrent()) return;
+        setData(stored);
+        setStatus(stored ? 'ready' : 'missing');
+      } catch (error) {
+        console.error('Failed to load the universe', error);
+        if (isCurrent()) setStatus('error');
+      }
+    },
+    [universeId]
+  );
 
   useEffect(() => {
     setData(null);
@@ -597,14 +602,14 @@ const useMovieUniverse = (universeId: string | undefined, isWorkspaceReady: bool
           if (!scene) return current;
           const now = Date.now();
           const takes = await getMovieTakes(scene.storyId);
-          await saveMovieTakes(
-            scene.storyId,
-            takes.map((take) =>
-              take.sceneId === sceneId && !take.deletedAt ? softDeleteTake(take, now) : take
-            )
+          const next = takes.map((take) =>
+            take.sceneId === sceneId && !take.deletedAt ? softDeleteTake(take, now) : take
           );
+          await saveMovieTakes(scene.storyId, next);
+          const removed = takes.filter((take) => take.sceneId === sceneId && !take.deletedAt);
           return {
             ...current,
+            world: removeTakeFrames(current.world, removed, next),
             scenes: current.scenes.filter(({ id }) => id !== sceneId),
             stories: current.stories.map((story) =>
               story.sceneIds.includes(sceneId)
@@ -662,6 +667,8 @@ const useMovieUniverse = (universeId: string | undefined, isWorkspaceReady: bool
     data,
     status,
     reload: load,
+    /** Picks up changes written outside this hook, such as frames saved by the render runner. */
+    refresh: useCallback(() => load({ quiet: true }), [load]),
     saveUniverse,
     updateWorld,
     saveCharacter,
