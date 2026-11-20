@@ -20,6 +20,7 @@ export const createSampleUniverse = ({
     defaults: {
       draftModel: null,
       finalModel: null,
+      imageModel: null,
       aspectRatio: '9:16',
       resolution: '720p',
       generateAudio: true,

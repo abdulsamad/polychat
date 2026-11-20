@@ -17,7 +17,7 @@ import {
   type supportedLanguagesType,
 } from 'utils';
 import { userSettingsOpenAtom, userSettingsScrollTargetAtom } from '@/store';
-import { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
+import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import type { MovieUniverseData, MovieUniverseState } from '@/hooks/useMovieUniverse';
 import { getVideoSettingOptions } from '@/utils/video-settings';
 import { ModelCombobox } from '@/components/ModelCombobox';
@@ -170,20 +170,26 @@ const toText = (universe: MovieUniverse) => ({
 const SettingsSection = ({
   data,
   movie,
+  videoModels,
+  imageModels,
+  hasVideoKey,
 }: {
   data: MovieUniverseData;
   movie: MovieUniverseState;
+  videoModels: readonly ModelOption[];
+  imageModels: readonly ModelOption[];
+  hasVideoKey: boolean;
 }) => {
   const [draft, setDraft] = useState(data.universe);
   const [numbers, setNumbers] = useState(() => toText(data.universe));
   const [saving, setSaving] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const reduceMotion = useReducedMotion();
-  const { videoModels, isProviderAvailable } = useByokModelAvailability();
   const setSettingsOpen = useSetAtom(userSettingsOpenAtom);
   const setSettingsTarget = useSetAtom(userSettingsScrollTargetAtom);
   const draftModelLabel = useId();
   const finalModelLabel = useId();
+  const imageModelLabel = useId();
 
   /** updatedAt changes on every save, so it never counts as an edit. */
   const comparable = (universe: MovieUniverse) => JSON.stringify({ ...universe, updatedAt: 0 });
@@ -236,7 +242,6 @@ const SettingsSection = ({
   const videoOptions = getVideoSettingOptions(capabilities);
   const withCurrent = (values: readonly string[], current: string) =>
     values.includes(current) ? values : [current, ...values];
-  const hasVideoKey = isProviderAvailable('openrouter');
 
   const save = async () => {
     if (!canSave || saving) return;
@@ -399,6 +404,25 @@ const SettingsSection = ({
               />
             </div>
           ))}
+        </div>
+        <div
+          className="flex min-w-0 flex-col gap-1.5"
+          role="group"
+          aria-labelledby={imageModelLabel}>
+          <span id={imageModelLabel} className="text-sm font-medium">
+            Preview and reference image model
+          </span>
+          <ModelCombobox
+            models={imageModels}
+            value={draft.defaults.imageModel ?? ''}
+            placeholder="Choose an image model"
+            disabled={!imageModels.length}
+            className="w-full"
+            onValueChange={(model) => updateDefaults({ imageModel: model })}
+          />
+          <p className="text-xs text-muted-foreground">
+            Draws preview frames, which cost cents and show the framing before you pay for video.
+          </p>
         </div>
         <div className="grid gap-5 sm:grid-cols-2">
           <Field label="Aspect ratio">

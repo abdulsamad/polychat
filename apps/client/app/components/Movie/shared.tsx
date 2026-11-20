@@ -1,9 +1,11 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import type { MovieCostEstimate } from 'utils';
 import { LoaderCircleIcon } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { cn } from '@/utils';
 import { MovieInUseError } from '@/hooks/useMovieUniverse';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { Button } from '@/components/ui/button';
 import {
   AlertDialog,
@@ -15,6 +17,22 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import {
+  Drawer,
+  DrawerContent,
+  DrawerDescription,
+  DrawerFooter,
+  DrawerHeader,
+  DrawerTitle,
+} from '@/components/ui/drawer';
 import {
   Sheet,
   SheetContent,
@@ -316,3 +334,73 @@ export const splitList = (value: string) =>
     .filter(Boolean);
 
 export const joinList = (values: readonly string[]) => values.join(', ');
+
+/** USD with cents, or more decimals for fractions of a cent. */
+export const formatUsd = (usd: number) =>
+  usd === 0 ? '$0' : usd < 0.01 ? `$${usd.toFixed(4)}` : `$${usd.toFixed(2)}`;
+
+/** "up to $3.20" when several prices could apply, the exact figure otherwise. */
+export const formatEstimate = (estimate: MovieCostEstimate) =>
+  estimate.usd === undefined
+    ? 'No price'
+    : `${estimate.isUpperBound ? 'up to ' : ''}${formatUsd(estimate.usd)}`;
+
+/**
+ * A bottom drawer on phones, where it can be swiped away, and a centred dialog on larger screens.
+ */
+export const ResponsiveSheet = ({
+  open,
+  onOpenChange,
+  title,
+  description,
+  footer,
+  children,
+  className,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: ReactNode;
+  description?: ReactNode;
+  footer?: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) => {
+  const isMobile = useIsMobile();
+  if (isMobile)
+    return (
+      <Drawer open={open} onOpenChange={onOpenChange}>
+        <DrawerContent className="max-h-[92dvh]">
+          <DrawerHeader className="text-left">
+            <DrawerTitle className="tracking-tight">{title}</DrawerTitle>
+            {description && <DrawerDescription>{description}</DrawerDescription>}
+          </DrawerHeader>
+          <div
+            className={cn(
+              'flex min-h-0 flex-col gap-4 overflow-y-auto overscroll-contain px-4',
+              className
+            )}>
+            {children}
+          </div>
+          {footer && (
+            <DrawerFooter className="pb-[calc(1rem+env(safe-area-inset-bottom,0px))]">
+              {footer}
+            </DrawerFooter>
+          )}
+        </DrawerContent>
+      </Drawer>
+    );
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="flex max-h-[85dvh] flex-col gap-4 sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle className="tracking-tight">{title}</DialogTitle>
+          {description && <DialogDescription>{description}</DialogDescription>}
+        </DialogHeader>
+        <div className={cn('-mx-6 flex min-h-0 flex-col gap-4 overflow-y-auto px-6', className)}>
+          {children}
+        </div>
+        {footer && <DialogFooter className="gap-2 sm:gap-0">{footer}</DialogFooter>}
+      </DialogContent>
+    </Dialog>
+  );
+};

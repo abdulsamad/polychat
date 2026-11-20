@@ -1,0 +1,355 @@
+import { useEffect, useState } from 'react';
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  CircleStopIcon,
+  ImageIcon,
+  LoaderCircleIcon,
+  PlayIcon,
+  RefreshCwIcon,
+  Trash2Icon,
+} from 'lucide-react';
+
+import { takeSpend, type MovieAsset, type MovieTake } from 'utils';
+import { cn } from '@/utils';
+import useMovieBlobUrl from '@/hooks/useMovieBlobUrl';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { AssetThumb } from '../AssetMedia';
+import { formatUsd } from '../shared';
+
+export const tierLabels: Record<MovieTake['tier'], string> = {
+  preview: 'Preview frame',
+  draft: 'Draft',
+  final: 'Final',
+};
+
+export const modelShortName = (model: string) => model.split('/').pop() ?? model;
+
+const useElapsed = (since: number, active: boolean) => {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!active) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [active]);
+  const seconds = Math.max(0, Math.round((now - since) / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+};
+
+/** Plays a take's stored media. Video loads only once requested, which keeps phones light. */
+export const TakeMedia = ({
+  take,
+  autoLoad = false,
+  className,
+}: {
+  take: MovieTake;
+  autoLoad?: boolean;
+  className?: string;
+}) => {
+  const [requested, setRequested] = useState(autoLoad);
+  const isImage = take.tier === 'preview';
+  const url = useMovieBlobUrl(isImage || requested ? take.mediaBlobKey : undefined);
+  const frame = cn('relative w-full overflow-hidden rounded-lg bg-black', className);
+
+  if (!take.mediaBlobKey)
+    return (
+      <div className={cn(frame, 'flex aspect-video items-center justify-center bg-muted')}>
+        {take.thumbnail ? (
+          <img src={take.thumbnail} alt="" className="size-full object-contain opacity-60" />
+        ) : (
+          <ImageIcon className="size-6 text-muted-foreground" aria-hidden="true" />
+        )}
+      </div>
+    );
+  if (isImage)
+    return (
+      <div className={frame}>
+        {url ? (
+          <img src={url} alt="Preview frame" className="max-h-[60dvh] w-full object-contain" />
+        ) : (
+          <div className="aspect-video animate-pulse bg-muted motion-reduce:animate-none" />
+        )}
+      </div>
+    );
+  if (!requested || !url)
+    return (
+      <button
+        type="button"
+        className={cn(
+          frame,
+          'group flex aspect-video items-center justify-center focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none'
+        )}
+        onClick={() => setRequested(true)}
+        aria-label="Play take">
+        {take.thumbnail && (
+          <img src={take.thumbnail} alt="" className="absolute inset-0 size-full object-contain" />
+        )}
+        <span className="relative flex size-12 items-center justify-center rounded-full bg-background/85 text-foreground shadow-md backdrop-blur transition-[scale] duration-150 ease-[var(--ease-out)] group-active:scale-95 motion-reduce:group-active:scale-100">
+          {requested ? (
+            <LoaderCircleIcon
+              className="size-5 animate-spin motion-reduce:animate-none"
+              aria-hidden="true"
+            />
+          ) : (
+            <PlayIcon className="size-5 translate-x-px" aria-hidden="true" />
+          )}
+        </span>
+      </button>
+    );
+  return (
+    <video
+      className={cn(frame, 'max-h-[60dvh]')}
+      src={url}
+      poster={take.thumbnail}
+      controls
+      autoPlay
+      playsInline
+      preload="metadata"
+    />
+  );
+};
+
+export interface TakeCardActions {
+  onApprove: (take: MovieTake) => void;
+  onRegenerate: (take: MovieTake) => void;
+  onDelete: (take: MovieTake) => void;
+  onCancel: (take: MovieTake) => void;
+  onCheckAgain: (take: MovieTake) => void;
+}
+
+const TakeCard = ({
+  take,
+  isApproved,
+  runState,
+  assets,
+  isCompareSelected,
+  onCompareChange,
+  actions,
+}: {
+  take: MovieTake;
+  isApproved: boolean;
+  runState?: 'queued' | 'running';
+  assets: ReadonlyMap<string, MovieAsset>;
+  isCompareSelected: boolean;
+  onCompareChange?: (selected: boolean) => void;
+  actions: TakeCardActions;
+}) => {
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const isActive = take.status === 'submitting' || (take.status === 'generating' && !take.error);
+  const elapsed = useElapsed(take.createdAt, isActive);
+  const spend = takeSpend(take);
+  const isVideo = take.tier !== 'preview';
+  const canCheckAgain =
+    isVideo &&
+    Boolean(take.jobId) &&
+    !runState &&
+    (take.status === 'cancelled' || (take.status === 'generating' && Boolean(take.error)));
+
+  return (
+    <article
+      className={cn(
+        'flex flex-col gap-3 rounded-xl border bg-card p-3 shadow-sm',
+        isApproved ? 'border-primary/60 ring-1 ring-primary/30' : 'border-border'
+      )}
+      aria-label={`${tierLabels[take.tier]} take`}>
+      <header className="flex flex-wrap items-center gap-1.5">
+        <Badge variant={take.tier === 'final' ? 'default' : 'secondary'}>
+          {tierLabels[take.tier]}
+        </Badge>
+        {isApproved && (
+          <Badge variant="outline" className="gap-1 border-primary/50 text-primary">
+            <CheckIcon className="size-3" aria-hidden="true" />
+            Approved
+          </Badge>
+        )}
+        <span className="truncate text-xs text-muted-foreground">{modelShortName(take.model)}</span>
+        <span className="ml-auto text-xs font-medium text-foreground tabular-nums">
+          {take.actualCost !== undefined
+            ? formatUsd(take.actualCost)
+            : spend
+              ? `est. ${formatUsd(spend)}`
+              : take.estimatedCost !== undefined
+                ? `est. ${formatUsd(take.estimatedCost)}`
+                : ''}
+        </span>
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          className="-my-1 -mr-1 size-8 text-muted-foreground"
+          aria-label="Delete take"
+          onClick={() => setConfirmDelete(true)}>
+          <Trash2Icon />
+        </Button>
+      </header>
+
+      {take.status === 'ready' ? (
+        <TakeMedia take={take} />
+      ) : (
+        <div
+          className="flex aspect-video flex-col items-center justify-center gap-2 rounded-lg bg-muted px-4 text-center"
+          aria-live="polite">
+          {isActive ? (
+            <>
+              <LoaderCircleIcon
+                className="size-6 animate-spin text-muted-foreground motion-reduce:animate-none"
+                aria-hidden="true"
+              />
+              <p className="text-sm font-medium">
+                {runState === 'queued'
+                  ? 'Waiting for a free slot'
+                  : take.status === 'submitting'
+                    ? 'Sending to OpenRouter'
+                    : isVideo
+                      ? 'Rendering'
+                      : 'Generating'}
+                <span className="ml-1.5 text-muted-foreground tabular-nums">{elapsed}</span>
+              </p>
+              {isVideo && (
+                <p className="text-xs text-muted-foreground">
+                  Video renders take a few minutes. You can leave this page.
+                </p>
+              )}
+            </>
+          ) : (
+            <>
+              <p className="text-sm font-medium">
+                {take.status === 'cancelled'
+                  ? 'Stopped'
+                  : take.status === 'failed'
+                    ? 'Failed'
+                    : 'Needs a check'}
+              </p>
+              {take.error && (
+                <p className="max-w-sm text-xs break-words text-muted-foreground">{take.error}</p>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2">
+        {isActive && (
+          <Button type="button" size="sm" variant="outline" onClick={() => actions.onCancel(take)}>
+            <CircleStopIcon />
+            Stop
+          </Button>
+        )}
+        {canCheckAgain && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => actions.onCheckAgain(take)}>
+            <RefreshCwIcon />
+            Check again
+          </Button>
+        )}
+        {take.status === 'ready' && isVideo && !isApproved && (
+          <Button type="button" size="sm" onClick={() => actions.onApprove(take)}>
+            <CheckIcon />
+            Approve
+          </Button>
+        )}
+        {!isActive && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => actions.onRegenerate(take)}>
+            <RefreshCwIcon />
+            {take.status === 'ready' ? 'Retake' : 'Try again'}
+          </Button>
+        )}
+        {take.status === 'ready' && isVideo && onCompareChange && (
+          <label className="flex h-8 items-center gap-2 rounded-md px-2 text-sm text-muted-foreground">
+            <Checkbox
+              checked={isCompareSelected}
+              onCheckedChange={(value) => onCompareChange(value === true)}
+            />
+            Compare
+          </label>
+        )}
+      </div>
+
+      <Collapsible>
+        <CollapsibleTrigger className="group flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+          <ChevronDownIcon
+            className="size-3.5 transition-transform duration-150 group-data-[state=open]:rotate-180 motion-reduce:transition-none"
+            aria-hidden="true"
+          />
+          What was sent
+        </CollapsibleTrigger>
+        <CollapsibleContent className="mt-2 flex flex-col gap-2">
+          <p className="text-xs text-muted-foreground tabular-nums">
+            {[
+              isVideo && `${take.settings.durationSec}s`,
+              take.settings.aspectRatio,
+              isVideo && take.settings.resolution,
+              isVideo && (take.settings.generateAudio ? 'audio on' : 'audio off'),
+              take.settings.seed !== undefined && `seed ${take.settings.seed}`,
+            ]
+              .filter(Boolean)
+              .join(' - ')}
+          </p>
+          {take.references.length > 0 && (
+            <ol className="flex flex-wrap gap-1.5">
+              {take.references.map((reference, index) => (
+                <li key={`${reference.assetId}-${index}`} className="relative w-12">
+                  <AssetThumb asset={assets.get(reference.assetId)} className="w-12" />
+                  <span className="absolute top-0.5 left-0.5 rounded bg-background/85 px-1 text-[10px] font-medium tabular-nums">
+                    {index + 1}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          )}
+          <pre className="max-h-48 overflow-auto rounded-lg bg-muted/60 p-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap">
+            {take.assembledPrompt}
+          </pre>
+          {take.aiDecisions.map((decision) => (
+            <p key={decision.id} className="text-xs text-muted-foreground">
+              {decision.value}
+            </p>
+          ))}
+        </CollapsibleContent>
+      </Collapsible>
+
+      <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this take?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {isActive
+                ? 'The render stops being checked and its media is removed. OpenRouter may still bill it.'
+                : 'Its media is removed from this device. What it cost stays in the story spend.'}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep it</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => actions.onDelete(take)}>
+              Delete take
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </article>
+  );
+};
+
+export default TakeCard;

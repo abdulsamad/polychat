@@ -3,12 +3,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   addAssetVersion,
   assetLineage,
+  fillSpeakerSlots,
   findMovieUsages,
   importIntoUniverse,
   type MovieArc,
   type MovieAsset,
   type MovieAssetChanges,
   type MovieCanonFact,
+  type MovieCastMember,
   type MovieCharacter,
   type MovieImportPick,
   type MovieLocation,
@@ -27,6 +29,7 @@ import {
   getMovieWorld,
   saveMovieBlob,
   saveMovieStories,
+  saveMovieTakes,
   saveMovieUniverse,
   saveMovieWorld,
   sweepMovieStorage,
@@ -69,6 +72,15 @@ const insertAt = <T>(items: readonly T[], item: T, index: number) => [
   ...items.slice(index),
 ];
 
+/** Deleted takes lose their media but keep their cost, so waste tracking stays accurate. */
+export const softDeleteTake = <T extends { mediaBlobKey?: string; contactSheetBlobKey?: string }>(
+  take: T,
+  now: number
+): T & { deletedAt: number } => {
+  const { mediaBlobKey: _media, contactSheetBlobKey: _sheet, ...rest } = take;
+  return { ...(rest as T), deletedAt: now };
+};
+
 const upsert = <T extends { id: string }>(items: readonly T[], item: T) =>
   items.some(({ id }) => id === item.id)
     ? items.map((entry) => (entry.id === item.id ? item : entry))
@@ -80,6 +92,8 @@ export interface NewMovieAsset {
   name: string;
   description?: string;
   tags?: string[];
+  origin?: MovieAsset['origin'];
+  generation?: MovieAsset['generation'];
 }
 
 /** One universe with every change applied to the stored copy inside the persistence queue. */
@@ -278,33 +292,36 @@ const useMovieUniverse = (universeId: string | undefined, isWorkspaceReady: bool
     async (entries: NewMovieAsset[]) => {
       const now = Date.now();
       const blobs: Array<[string, Blob]> = [];
-      const created: MovieAsset[] = entries.map(({ blob, info, name, description, tags }) => {
-        const id = newId();
-        const blobKey = blob ? newId() : undefined;
-        if (blob && blobKey) blobs.push([blobKey, blob]);
-        return {
-          id,
-          universeId: universeId ?? '',
-          lineageId: id,
-          version: 1,
-          kind: info?.kind ?? 'image',
-          origin: 'upload',
-          name,
-          description: description ?? '',
-          tags: tags ?? [],
-          createdAt: now,
-          ...(blobKey ? { blobKey } : {}),
-          ...(info
-            ? {
-                mediaType: info.mediaType,
-                size: info.size,
-                width: info.width,
-                height: info.height,
-                durationSec: info.durationSec,
-              }
-            : {}),
-        };
-      });
+      const created: MovieAsset[] = entries.map(
+        ({ blob, info, name, description, tags, origin, generation }) => {
+          const id = newId();
+          const blobKey = blob ? newId() : undefined;
+          if (blob && blobKey) blobs.push([blobKey, blob]);
+          return {
+            id,
+            universeId: universeId ?? '',
+            lineageId: id,
+            version: 1,
+            kind: info?.kind ?? 'image',
+            origin: origin ?? 'upload',
+            name,
+            description: description ?? '',
+            tags: tags ?? [],
+            createdAt: now,
+            ...(generation ? { generation } : {}),
+            ...(blobKey ? { blobKey } : {}),
+            ...(info
+              ? {
+                  mediaType: info.mediaType,
+                  size: info.size,
+                  width: info.width,
+                  height: info.height,
+                  durationSec: info.durationSec,
+                }
+              : {}),
+          };
+        }
+      );
       await mutate(
         (current) => ({
           ...current,
@@ -520,6 +537,107 @@ const useMovieUniverse = (universeId: string | undefined, isWorkspaceReady: bool
     [mutate]
   );
 
+  /** Saves a scene. A new scene goes to the end of its story. */
+  const saveScene = useCallback(
+    (scene: MovieScene) =>
+      mutate((current) => ({
+        ...current,
+        scenes: upsert(current.scenes, scene),
+        stories: current.stories.map((story) =>
+          story.id === scene.storyId && !story.sceneIds.includes(scene.id)
+            ? { ...story, sceneIds: [...story.sceneIds, scene.id], updatedAt: Date.now() }
+            : story
+        ),
+      })),
+    [mutate]
+  );
+
+  /**
+   * Merges a change into the stored scene, so edits from the editor, a render (seed) and an
+   * approval never overwrite each other's fields.
+   */
+  const updateScene = useCallback(
+    (sceneId: string, patch: Partial<Omit<MovieScene, 'id' | 'storyId'>>) =>
+      mutate((current) => {
+        if (!current.scenes.some(({ id }) => id === sceneId)) return current;
+        return {
+          ...current,
+          scenes: current.scenes.map((scene) => {
+            if (scene.id !== sceneId) return scene;
+            const next = { ...scene, ...patch };
+            for (const key of Object.keys(patch) as Array<keyof typeof patch>)
+              if (patch[key] === undefined) delete next[key];
+            return next;
+          }),
+        };
+      }),
+    [mutate]
+  );
+
+  const moveScene = useCallback(
+    (storyId: string, sceneId: string, toIndex: number) =>
+      mutate((current) => ({
+        ...current,
+        stories: current.stories.map((story) => {
+          if (story.id !== storyId || !story.sceneIds.includes(sceneId)) return story;
+          const sceneIds = story.sceneIds.filter((id) => id !== sceneId);
+          sceneIds.splice(Math.max(0, Math.min(toIndex, sceneIds.length)), 0, sceneId);
+          return { ...story, sceneIds, updatedAt: Date.now() };
+        }),
+      })),
+    [mutate]
+  );
+
+  /** Deletes a scene. Its takes lose their media but stay in the story's spend. */
+  const removeScene = useCallback(
+    (sceneId: string) =>
+      mutate(
+        async (current) => {
+          const scene = current.scenes.find(({ id }) => id === sceneId);
+          if (!scene) return current;
+          const now = Date.now();
+          const takes = await getMovieTakes(scene.storyId);
+          await saveMovieTakes(
+            scene.storyId,
+            takes.map((take) =>
+              take.sceneId === sceneId && !take.deletedAt ? softDeleteTake(take, now) : take
+            )
+          );
+          return {
+            ...current,
+            scenes: current.scenes.filter(({ id }) => id !== sceneId),
+            stories: current.stories.map((story) =>
+              story.sceneIds.includes(sceneId)
+                ? {
+                    ...story,
+                    sceneIds: story.sceneIds.filter((id) => id !== sceneId),
+                    updatedAt: now,
+                  }
+                : story
+            ),
+          };
+        },
+        { sweep: true }
+      ),
+    [mutate]
+  );
+
+  /** Binds a template story's speaker slots to characters. */
+  const fillSlots = useCallback(
+    (storyId: string, bindings: Record<string, MovieCastMember>) =>
+      mutate((current) => {
+        const story = current.stories.find(({ id }) => id === storyId);
+        if (!story) return current;
+        const result = fillSpeakerSlots(story, current.scenes, bindings);
+        return {
+          ...current,
+          stories: current.stories.map((entry) => (entry.id === storyId ? result.story : entry)),
+          scenes: result.scenes,
+        };
+      }),
+    [mutate]
+  );
+
   /** Copies a character, location or asset from another universe into this one. */
   const importRecord = useCallback(
     async (sourceUniverseId: string, pick: MovieImportPick) => {
@@ -563,6 +681,11 @@ const useMovieUniverse = (universeId: string | undefined, isWorkspaceReady: bool
     restoreArc,
     saveStory,
     removeStory,
+    saveScene,
+    updateScene,
+    moveScene,
+    removeScene,
+    fillSlots,
     importRecord,
   };
 };

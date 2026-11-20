@@ -19,6 +19,7 @@ export const DEFAULT_MOVIE_READINESS: MovieReadinessConfig = {
 export const DEFAULT_MOVIE_RENDER: MovieRenderDefaults = {
   draftModel: null,
   finalModel: null,
+  imageModel: null,
   aspectRatio: '16:9',
   resolution: '720p',
   generateAudio: true,

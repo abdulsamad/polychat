@@ -5,4 +5,6 @@ export * from './assets';
 export * from './references';
 export * from './copy';
 export * from './prompt';
+export * from './cost';
+export * from './render';
 export * from './sample';

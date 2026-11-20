@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router';
 import { BookOpenIcon, PlusIcon, Trash2Icon } from 'lucide-react';
 
 import { createMovieStory, type MovieStory, type MovieStoryKind } from 'utils';
@@ -42,13 +43,15 @@ export const storyKindLabels: Record<MovieStoryKind, string> = {
   prequel: 'Prequel',
 };
 
-const StorySheet = ({
+export const StorySheet = ({
   open,
   story,
   isNew,
   data,
   movie,
   onClose,
+  onSaved,
+  onDeleted,
 }: {
   open: boolean;
   story: MovieStory;
@@ -56,6 +59,8 @@ const StorySheet = ({
   data: MovieUniverseData;
   movie: MovieUniverseState;
   onClose: () => void;
+  onSaved?: (story: MovieStory) => void;
+  onDeleted?: () => void;
 }) => {
   const [draft, setDraft] = useState(story);
   const [budget, setBudget] = useState(story.budget === undefined ? '' : String(story.budget));
@@ -85,6 +90,7 @@ const StorySheet = ({
           };
           try {
             await movie.saveStory(next);
+            onSaved?.(next);
           } catch (error) {
             reportMovieError(error, 'Could not save the story');
             return false;
@@ -223,6 +229,7 @@ const StorySheet = ({
                 try {
                   await movie.removeStory(story.id);
                   onClose();
+                  onDeleted?.();
                 } catch (error) {
                   reportMovieError(error, `Could not delete ${story.title}`);
                 }
@@ -244,6 +251,8 @@ const StoriesSection = ({
   movie: MovieUniverseState;
 }) => {
   const editor = useEditor<MovieStory>();
+  const navigate = useNavigate();
+  const openStory = (storyId: string) => navigate(`/movie/${data.universe.id}/story/${storyId}`);
   const create = () =>
     editor.edit(
       createMovieStory({
@@ -276,7 +285,7 @@ const StoriesSection = ({
             const scenes = data.scenes.filter(({ storyId }) => storyId === story.id).length;
             return (
               <li key={story.id} className="min-w-0">
-                <MovieTile className="h-full" onClick={() => editor.edit(story)}>
+                <MovieTile className="h-full" onClick={() => openStory(story.id)}>
                   <span className="flex items-start justify-between gap-2">
                     <span className="truncate font-semibold tracking-tight">{story.title}</span>
                     <Badge variant="outline" className="shrink-0">
@@ -325,6 +334,7 @@ const StoriesSection = ({
           data={data}
           movie={movie}
           onClose={editor.close}
+          onSaved={(saved) => editor.isNew && openStory(saved.id)}
         />
       )}
     </section>

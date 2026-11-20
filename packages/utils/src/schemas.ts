@@ -68,6 +68,10 @@ const referenceMediaSchema = attachmentShape.extend({
 
 /** The most text one chat request may carry: its prompt plus any earlier messages sent as context. */
 export const MAX_CHAT_CONTENT_CHARS = 64_000;
+/** Request cap for video input references; models that report a lower limit get fewer. */
+export const MAX_VIDEO_INPUT_REFERENCES = 4;
+/** Request cap for a video prompt. */
+export const MAX_VIDEO_PROMPT_CHARS = 4_000;
 
 export const chatRequestSchema = z
   .object({
@@ -121,8 +125,8 @@ export const imageRequestSchema = z.object({
 
 export const videoRequestSchema = z.object({
   model: z.string().trim().min(1).max(200),
-  prompt: z.string().min(1).max(4_000),
-  inputReferences: z.array(referenceMediaSchema).max(4).optional(),
+  prompt: z.string().min(1).max(MAX_VIDEO_PROMPT_CHARS),
+  inputReferences: z.array(referenceMediaSchema).max(MAX_VIDEO_INPUT_REFERENCES).optional(),
   duration: z.number().int().min(1).max(60).optional(),
   resolution: z.string().trim().min(1).max(32).optional(),
   aspectRatio: z.string().trim().min(1).max(16).optional(),
