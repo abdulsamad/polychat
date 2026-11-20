@@ -177,11 +177,24 @@ const parseOpenRouterVideoModels = (response: VideoModelResponse): ModelOption[]
       Array.isArray(value) && value.every((item) => typeof item === 'number') ? value : undefined;
     const getStringArray = (value: unknown) =>
       Array.isArray(value) && value.every((item) => typeof item === 'string') ? value : undefined;
+    const pricing = entry.pricing_skus;
+    const pricingSkus =
+      pricing && typeof pricing === 'object' && !Array.isArray(pricing)
+        ? Object.fromEntries(
+            Object.entries(pricing).filter(
+              (sku): sku is [string, string] => typeof sku[1] === 'string'
+            )
+          )
+        : undefined;
     const videoCapabilities = {
       durations: getNumberArray(entry.supported_durations),
       resolutions: getStringArray(entry.supported_resolutions),
       aspectRatios: getStringArray(entry.supported_aspect_ratios),
       ...(typeof entry.generate_audio === 'boolean' ? { generateAudio: entry.generate_audio } : {}),
+      ...(pricingSkus && Object.keys(pricingSkus).length ? { pricingSkus } : {}),
+      ...(getStringArray(entry.supported_frame_images)
+        ? { frameImages: getStringArray(entry.supported_frame_images) }
+        : {}),
     } satisfies VideoModelCapabilities;
     return [
       {

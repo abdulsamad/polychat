@@ -18,6 +18,7 @@ import { toast } from 'sonner';
 
 import { latestAssetVersions } from 'utils';
 import { cn } from '@/utils';
+import { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
 import useCompareWorkspace from '@/hooks/useCompareWorkspace';
 import useMovieLibrary from '@/hooks/useMovieLibrary';
 import useMovieUniverse, { type MovieUniverseData } from '@/hooks/useMovieUniverse';
@@ -35,6 +36,7 @@ import ArcsSection from '@/components/Movie/ArcsSection';
 import AssetsSection from '@/components/Movie/AssetsSection';
 import CanonSection from '@/components/Movie/CanonSection';
 import CharactersSection from '@/components/Movie/CharactersSection';
+import { GenerateImageProvider } from '@/components/Movie/GenerateImage';
 import ImportDialog, { type MovieImportType } from '@/components/Movie/ImportDialog';
 import LocationsSection from '@/components/Movie/LocationsSection';
 import SettingsSection from '@/components/Movie/SettingsSection';
@@ -178,6 +180,11 @@ const MovieUniversePage = () => {
   const { isReady, error: workspaceError, retry } = useCompareWorkspace();
   const movie = useMovieUniverse(universeId, isReady);
   const library = useMovieLibrary(isReady);
+  const { videoModels, imageModels, isProviderAvailable } = useByokModelAvailability();
+  const movieImageModels = imageModels.filter(
+    ({ provider, name }) => provider === 'openrouter' && name.includes('/')
+  );
+  const movieVideoModels = videoModels.filter(({ provider }) => provider === 'openrouter');
   const [action, setAction] = useState<UniverseAction | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const active = sections.find(({ id }) => id === (section ?? 'characters'))?.id;
@@ -317,17 +324,28 @@ const MovieUniversePage = () => {
 
         <SectionNav universeId={universe.id} active={active} data={data} />
 
-        {active === 'characters' && (
-          <CharactersSection data={data} movie={movie} onImport={openImport} />
-        )}
-        {active === 'locations' && (
-          <LocationsSection data={data} movie={movie} onImport={openImport} />
-        )}
-        {active === 'assets' && <AssetsSection data={data} movie={movie} onImport={openImport} />}
-        {active === 'canon' && <CanonSection data={data} movie={movie} />}
-        {active === 'arcs' && <ArcsSection data={data} movie={movie} />}
-        {active === 'stories' && <StoriesSection data={data} movie={movie} />}
-        {active === 'settings' && <SettingsSection key={universe.id} data={data} movie={movie} />}
+        <GenerateImageProvider universe={universe} imageModels={movieImageModels} movie={movie}>
+          {active === 'characters' && (
+            <CharactersSection data={data} movie={movie} onImport={openImport} />
+          )}
+          {active === 'locations' && (
+            <LocationsSection data={data} movie={movie} onImport={openImport} />
+          )}
+          {active === 'assets' && <AssetsSection data={data} movie={movie} onImport={openImport} />}
+          {active === 'canon' && <CanonSection data={data} movie={movie} />}
+          {active === 'arcs' && <ArcsSection data={data} movie={movie} />}
+          {active === 'stories' && <StoriesSection data={data} movie={movie} />}
+          {active === 'settings' && (
+            <SettingsSection
+              key={universe.id}
+              data={data}
+              movie={movie}
+              videoModels={movieVideoModels}
+              imageModels={movieImageModels}
+              hasVideoKey={isProviderAvailable('openrouter')}
+            />
+          )}
+        </GenerateImageProvider>
       </div>
 
       {importType && (

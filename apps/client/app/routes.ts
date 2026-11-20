@@ -5,6 +5,7 @@ export default [
     // Static routes rank above the dynamic thread route, so /compare and /movie are never thread ids.
     route('/compare', 'routes/compare.tsx'),
     route('/movie', 'routes/movie.tsx'),
+    route('/movie/:universeId/story/:storyId', 'routes/movie-story.tsx'),
     route('/movie/:universeId/:section?', 'routes/movie-universe.tsx'),
     route('/:threadId?', 'routes/home.tsx'),
     route('/*', 'routes/not-found.tsx'), // Fix for dev server error
