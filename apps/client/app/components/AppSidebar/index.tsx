@@ -9,6 +9,7 @@ import {
   UserRoundPenIcon,
   ArrowUpRightIcon,
   ChevronDown,
+  ClapperboardIcon,
   Columns3Icon,
   SettingsIcon,
 } from 'lucide-react';
@@ -60,11 +61,12 @@ const AppSidebar = () => {
   const { isLoaded, isSignedIn, signOut } = useAuth();
   const { setOpenMobile, isMobile } = useSidebar();
   const isCompareRoute = Boolean(useMatch('/compare'));
+  const isMovieRoute = Boolean(useMatch('/movie/*'));
 
   const addNewChat = useCallback(() => {
     setOpenMobile(false);
 
-    if (!hasMessages && !isCompareRoute) {
+    if (!hasMessages && !isCompareRoute && !isMovieRoute) {
       toast.info('You are already in a new chat. Start typing your message!', {
         dismissible: true,
         closeButton: true,
@@ -73,7 +75,7 @@ const AppSidebar = () => {
     }
 
     navigate('/');
-  }, [hasMessages, isCompareRoute, navigate, setOpenMobile]);
+  }, [hasMessages, isCompareRoute, isMovieRoute, navigate, setOpenMobile]);
 
   // On phones the sidebar sheet closes first, so Settings never opens on top of it.
   const openSettings = useCallback(() => {
@@ -116,6 +118,23 @@ const AppSidebar = () => {
                   }}>
                   <Columns3Icon />
                   <span>Compare models</span>
+                </NavLink>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+            <SidebarMenuItem>
+              <SidebarMenuButton asChild isActive={isMovieRoute} className="h-9">
+                <NavLink
+                  to="/movie"
+                  onClick={() => {
+                    // Same as Compare: close the mobile sheet before the page changes underneath it.
+                    if (isMobile) {
+                      flushSync(() => setOpenMobile(false));
+                    } else {
+                      setOpenMobile(false);
+                    }
+                  }}>
+                  <ClapperboardIcon />
+                  <span>Movie Maker</span>
                 </NavLink>
               </SidebarMenuButton>
             </SidebarMenuItem>
