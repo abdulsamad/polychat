@@ -127,6 +127,16 @@ export const videoRequestSchema = z.object({
   model: z.string().trim().min(1).max(200),
   prompt: z.string().min(1).max(MAX_VIDEO_PROMPT_CHARS),
   inputReferences: z.array(referenceMediaSchema).max(MAX_VIDEO_INPUT_REFERENCES).optional(),
+  /** Exact first or last frames (OpenRouter `frame_images`); providers then ignore references. */
+  frameImages: z
+    .array(
+      z.object({
+        frameType: z.enum(['first_frame', 'last_frame']),
+        dataUrl: referenceImageSchema.shape.dataUrl,
+      })
+    )
+    .max(2)
+    .optional(),
   duration: z.number().int().min(1).max(60).optional(),
   resolution: z.string().trim().min(1).max(32).optional(),
   aspectRatio: z.string().trim().min(1).max(16).optional(),
@@ -142,3 +152,4 @@ export type ImageAttachment = NonNullable<
 >[number];
 export type ImageReference = z.infer<typeof referenceImageSchema>;
 export type VideoReference = z.infer<typeof referenceMediaSchema>;
+export type VideoFrameImage = NonNullable<VideoRequest['frameImages']>[number];

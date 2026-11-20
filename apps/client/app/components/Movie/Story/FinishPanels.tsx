@@ -1,0 +1,494 @@
+import { useEffect, useRef, useState } from 'react';
+import { CircleAlertIcon, DownloadIcon, LoaderCircleIcon, PlusIcon, XIcon } from 'lucide-react';
+
+import type { MovieExportPlan, MovieStory, MovieUniverse } from 'utils';
+import type { MovieUniverseData, MovieUniverseState } from '@/hooks/useMovieUniverse';
+import { exportStory, type MovieExportResult } from '@/utils/movie-export';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
+import { EditorSheet, reportMovieError, ResponsiveSheet } from '../shared';
+import { tierLabels } from './TakeCard';
+
+const formatDuration = (seconds: number) =>
+  `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, '0')}`;
+
+const fileName = (title: string) =>
+  `${
+    title
+      .trim()
+      .replace(/[^\p{L}\p{N}]+/gu, '-')
+      .replace(/^-|-$/g, '')
+      .toLowerCase() || 'movie'
+  }.mp4`;
+
+/**
+ * Stitches the approved takes and inserts into one MP4 on this device. Nothing is uploaded and
+ * no model is called.
+ */
+export const ExportSheet = ({
+  open,
+  onOpenChange,
+  plan,
+  story,
+  universe,
+  onExported,
+  onWrapUp,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  plan: MovieExportPlan;
+  story: MovieStory;
+  universe: MovieUniverse;
+  /** Saves the export as an asset. */
+  onExported: (result: MovieExportResult) => Promise<void>;
+  onWrapUp: () => void;
+}) => {
+  const [evenLoudness, setEvenLoudness] = useState(true);
+  const [endCard, setEndCard] = useState(false);
+  const [endTitle, setEndTitle] = useState(story.title);
+  const [state, setState] = useState<
+    | { phase: 'idle' }
+    | { phase: 'running'; progress: number }
+    | { phase: 'done'; url: string; result: MovieExportResult }
+    | { phase: 'error'; message: string }
+  >({ phase: 'idle' });
+  const controllerRef = useRef<AbortController | null>(null);
+  const url = state.phase === 'done' ? state.url : undefined;
+
+  useEffect(
+    () => () => {
+      if (url) URL.revokeObjectURL(url);
+    },
+    [url]
+  );
+
+  const run = async () => {
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    setState({ phase: 'running', progress: 0 });
+    try {
+      const result = await exportStory(plan, {
+        aspectRatio: universe.defaults.aspectRatio,
+        resolution: universe.defaults.resolution,
+        evenLoudness,
+        ...(endCard && endTitle.trim()
+          ? { endCard: { title: endTitle.trim(), durationSec: 2.5 } }
+          : {}),
+        signal: controller.signal,
+        onProgress: (progress) => setState({ phase: 'running', progress }),
+      });
+      await onExported(result);
+      setState({ phase: 'done', url: URL.createObjectURL(result.blob), result });
+    } catch (error) {
+      if (controller.signal.aborted) {
+        setState({ phase: 'idle' });
+        return;
+      }
+      console.error('Export failed', error);
+      setState({
+        phase: 'error',
+        message: error instanceof Error && error.message ? error.message : 'The export failed.',
+      });
+    } finally {
+      controllerRef.current = null;
+    }
+  };
+
+  const running = state.phase === 'running';
+  return (
+    <ResponsiveSheet
+      open={open}
+      onOpenChange={(next) => !running && onOpenChange(next)}
+      title="Export movie"
+      description="Joins the approved takes and inserts in story order into one MP4, on this device."
+      footer={
+        state.phase === 'done' ? (
+          <>
+            <Button type="button" variant="outline" className="h-11 sm:h-9" onClick={onWrapUp}>
+              Wrap up story
+            </Button>
+            <Button asChild className="h-11 sm:h-9">
+              <a href={state.url} download={fileName(story.title)}>
+                <DownloadIcon />
+                Download MP4
+              </a>
+            </Button>
+          </>
+        ) : running ? (
+          <Button
+            type="button"
+            variant="outline"
+            className="h-11 sm:h-9"
+            onClick={() => controllerRef.current?.abort()}>
+            Stop export
+          </Button>
+        ) : (
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              className="h-11 sm:h-9"
+              onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              className="h-11 sm:h-9"
+              disabled={plan.missing.length > 0 || !plan.segments.length}
+              onClick={() => void run()}>
+              {state.phase === 'error' ? 'Try again' : 'Export MP4'}
+            </Button>
+          </>
+        )
+      }>
+      <p className="text-sm text-muted-foreground tabular-nums">
+        {plan.segments.length} {plan.segments.length === 1 ? 'scene' : 'scenes'} -{' '}
+        {formatDuration(plan.durationSec + (endCard ? 2.5 : 0))}
+      </p>
+
+      {plan.missing.length > 0 && (
+        <section className="flex flex-col gap-2 rounded-lg bg-muted/60 p-3" aria-label="Not ready">
+          <p className="text-sm font-medium">Finish these scenes first</p>
+          <ul className="flex flex-col gap-1.5">
+            {plan.missing.map(({ number, title, reason }) => (
+              <li key={number} className="flex gap-2 text-sm">
+                <CircleAlertIcon
+                  className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400"
+                  aria-hidden="true"
+                />
+                <span>
+                  <span className="font-medium tabular-nums">{number}.</span> {title}: {reason}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {plan.segments.length > 0 && (
+        <ol className="flex flex-col divide-y divide-border rounded-lg border border-border">
+          {plan.segments.map((segment) => (
+            <li key={segment.scene.id} className="flex items-center gap-3 px-3 py-2 text-sm">
+              <span className="w-6 shrink-0 text-muted-foreground tabular-nums">
+                {segment.number}.
+              </span>
+              <span className="min-w-0 flex-1 truncate">
+                {segment.scene.title || 'Untitled scene'}
+              </span>
+              <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                {segment.kind === 'take' ? tierLabels[segment.take.tier] : 'Insert'} -{' '}
+                {segment.durationSec.toFixed(1)}s
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+
+      {state.phase !== 'done' && (
+        <fieldset className="flex flex-col gap-3" disabled={running}>
+          <legend className="sr-only">Export options</legend>
+          <label className="flex items-start gap-3 text-sm">
+            <Checkbox
+              className="mt-0.5"
+              checked={evenLoudness}
+              onCheckedChange={(value) => setEvenLoudness(value === true)}
+            />
+            <span>
+              <span className="font-medium">Even out loudness</span>
+              <span className="block text-muted-foreground">
+                Adjusts each scene's volume using the level measured on its take.
+              </span>
+            </span>
+          </label>
+          <label className="flex items-start gap-3 text-sm">
+            <Checkbox
+              className="mt-0.5"
+              checked={endCard}
+              onCheckedChange={(value) => setEndCard(value === true)}
+            />
+            <span className="flex min-w-0 flex-1 flex-col gap-2">
+              <span>
+                <span className="font-medium">Add an end card</span>
+                <span className="block text-muted-foreground">
+                  A short title card after the last scene.
+                </span>
+              </span>
+              {endCard && (
+                <Input
+                  aria-label="End card text"
+                  value={endTitle}
+                  onChange={(event) => setEndTitle(event.target.value)}
+                />
+              )}
+            </span>
+          </label>
+        </fieldset>
+      )}
+
+      {running && (
+        <section className="flex flex-col gap-2" aria-live="polite">
+          <span className="flex items-center gap-2 text-sm font-medium">
+            <LoaderCircleIcon
+              className="size-4 animate-spin motion-reduce:animate-none"
+              aria-hidden="true"
+            />
+            Exporting {Math.round(state.progress * 100)}%
+          </span>
+          <span
+            className="h-1.5 overflow-hidden rounded-full bg-muted"
+            role="progressbar"
+            aria-label="Export progress"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(state.progress * 100)}>
+            <span
+              className="block h-full origin-left rounded-full bg-primary"
+              style={{ transform: `scaleX(${state.progress})` }}
+            />
+          </span>
+          <p className="text-xs text-muted-foreground">Keep this page open until it finishes.</p>
+        </section>
+      )}
+
+      {state.phase === 'done' && (
+        <section className="flex flex-col gap-2">
+          <video
+            src={state.url}
+            controls
+            playsInline
+            className="max-h-[50dvh] w-full rounded-lg bg-black"
+          />
+          <p className="text-xs text-muted-foreground tabular-nums">
+            {state.result.width}x{state.result.height}
+            {state.result.copied ? ', joined without re-encoding' : ', re-encoded'}
+            {state.result.hasAudio ? '' : ', no audio (this browser cannot encode audio)'}. Saved to
+            this universe's assets.
+          </p>
+        </section>
+      )}
+
+      {state.phase === 'error' && (
+        <p className="flex gap-2 text-sm text-destructive">
+          <CircleAlertIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          {state.message}
+        </p>
+      )}
+    </ResponsiveSheet>
+  );
+};
+
+/**
+ * After a story is exported: record what is now true and tick off the arc beats it moved. Nothing
+ * changes until Save.
+ */
+export const WrapUpSheet = ({
+  open,
+  onClose,
+  story,
+  data,
+  movie,
+}: {
+  open: boolean;
+  onClose: () => void;
+  story: MovieStory;
+  data: MovieUniverseData;
+  movie: MovieUniverseState;
+}) => {
+  const { world } = data;
+  const arcs = world.arcs.filter(({ id }) => story.arcIds.includes(id));
+  const active = world.canon.filter(({ status }) => status === 'active');
+  const [newFacts, setNewFacts] = useState<string[]>(['']);
+  const [retired, setRetired] = useState<string[]>([]);
+  const [done, setDone] = useState<Record<string, string[]>>(() =>
+    Object.fromEntries(
+      arcs.map((arc) => [arc.id, arc.beats.filter((beat) => beat.done).map(({ id }) => id)])
+    )
+  );
+  const [resolved, setResolved] = useState<string[]>(
+    arcs.filter(({ status }) => status === 'resolved').map(({ id }) => id)
+  );
+  const facts = newFacts.map((text) => text.trim()).filter(Boolean);
+  const dirty =
+    facts.length > 0 ||
+    retired.length > 0 ||
+    arcs.some(
+      (arc) =>
+        (arc.status === 'resolved') !== resolved.includes(arc.id) ||
+        arc.beats.some((beat) => beat.done !== done[arc.id]?.includes(beat.id))
+    );
+
+  return (
+    <EditorSheet
+      open={open}
+      onOpenChange={(next) => !next && onClose()}
+      title="Wrap up story"
+      description="Record what this story made true, so later stories stay consistent. Nothing changes until you save."
+      dirty={dirty}
+      onSave={async () => {
+        const now = Date.now();
+        try {
+          await movie.updateWorld((current) => ({
+            ...current,
+            canon: [
+              ...current.canon.map((fact) =>
+                retired.includes(fact.id) ? { ...fact, status: 'retired' as const } : fact
+              ),
+              ...facts.map((text) => ({
+                id: crypto.randomUUID(),
+                universeId: data.universe.id,
+                text,
+                sourceStoryId: story.id,
+                status: 'active' as const,
+                createdAt: now,
+              })),
+            ],
+            arcs: current.arcs.map((arc) =>
+              story.arcIds.includes(arc.id)
+                ? {
+                    ...arc,
+                    beats: arc.beats.map((beat) => ({
+                      ...beat,
+                      done: Boolean(done[arc.id]?.includes(beat.id)),
+                    })),
+                    status: resolved.includes(arc.id) ? 'resolved' : 'open',
+                  }
+                : arc
+            ),
+          }));
+        } catch (error) {
+          reportMovieError(error, 'Could not save the wrap-up');
+          return false;
+        }
+      }}>
+      <section className="flex flex-col gap-2" aria-labelledby="wrap-new">
+        <h3 id="wrap-new" className="text-sm font-semibold tracking-tight">
+          New canon from this story
+        </h3>
+        <ul className="flex flex-col gap-2">
+          {newFacts.map((text, index) => (
+            <li key={index} className="flex gap-2">
+              <Input
+                aria-label={`New fact ${index + 1}`}
+                value={text}
+                placeholder="Tony now knows the old man was Sheru Bhai."
+                onChange={(event) =>
+                  setNewFacts(
+                    newFacts.map((entry, position) =>
+                      position === index ? event.target.value : entry
+                    )
+                  )
+                }
+              />
+              {newFacts.length > 1 && (
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  aria-label={`Remove fact ${index + 1}`}
+                  onClick={() => setNewFacts(newFacts.filter((_, position) => position !== index))}>
+                  <XIcon />
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="self-start"
+          onClick={() => setNewFacts([...newFacts, ''])}>
+          <PlusIcon />
+          Another fact
+        </Button>
+      </section>
+
+      {arcs.length > 0 && (
+        <section className="flex flex-col gap-3" aria-labelledby="wrap-arcs">
+          <h3 id="wrap-arcs" className="text-sm font-semibold tracking-tight">
+            Arcs this story moved
+          </h3>
+          {arcs.map((arc) => (
+            <fieldset
+              key={arc.id}
+              className="flex flex-col gap-2 rounded-xl border border-border p-3">
+              <legend className="px-1 text-sm font-medium">{arc.title}</legend>
+              {arc.beats.length ? (
+                arc.beats.map((beat) => (
+                  <label key={beat.id} className="flex items-center gap-3 text-sm">
+                    <Checkbox
+                      checked={Boolean(done[arc.id]?.includes(beat.id))}
+                      onCheckedChange={(value) =>
+                        setDone({
+                          ...done,
+                          [arc.id]:
+                            value === true
+                              ? [...(done[arc.id] ?? []), beat.id]
+                              : (done[arc.id] ?? []).filter((id) => id !== beat.id),
+                        })
+                      }
+                    />
+                    {beat.text}
+                  </label>
+                ))
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  No beats. Add them in the universe's Arcs.
+                </p>
+              )}
+              <label className="mt-1 flex items-center gap-3 border-t border-border pt-2 text-sm">
+                <Checkbox
+                  checked={resolved.includes(arc.id)}
+                  onCheckedChange={(value) =>
+                    setResolved(
+                      value === true
+                        ? [...resolved, arc.id]
+                        : resolved.filter((id) => id !== arc.id)
+                    )
+                  }
+                />
+                This arc is resolved
+              </label>
+            </fieldset>
+          ))}
+        </section>
+      )}
+
+      {active.length > 0 && (
+        <section className="flex flex-col gap-2" aria-labelledby="wrap-canon">
+          <h3 id="wrap-canon" className="text-sm font-semibold tracking-tight">
+            Active canon
+          </h3>
+          <p className="text-xs text-muted-foreground">Retire facts this story made untrue.</p>
+          <ul className="flex flex-col gap-1.5">
+            {active.map((fact) => (
+              <li key={fact.id}>
+                <label className="flex items-start gap-3 rounded-lg bg-muted/60 px-3 py-2 text-sm">
+                  <Checkbox
+                    className="mt-0.5"
+                    checked={retired.includes(fact.id)}
+                    onCheckedChange={(value) =>
+                      setRetired(
+                        value === true
+                          ? [...retired, fact.id]
+                          : retired.filter((id) => id !== fact.id)
+                      )
+                    }
+                    aria-label={`Retire: ${fact.text}`}
+                  />
+                  <span
+                    className={
+                      retired.includes(fact.id) ? 'text-muted-foreground line-through' : ''
+                    }>
+                    {fact.text}
+                  </span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </EditorSheet>
+  );
+};

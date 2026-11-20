@@ -20,7 +20,13 @@ import {
   getReportedCostUsd,
   openRouterReasoning,
 } from 'utils';
-import { fetchVideoApi, OPENROUTER_APP_HEADERS, parseVideoJob, type VideoJob } from 'utils';
+import {
+  fetchVideoApi,
+  OPENROUTER_APP_HEADERS,
+  parseVideoJob,
+  type VideoFrameImage,
+  type VideoJob,
+} from 'utils';
 import { finishVideoJob } from './video-jobs';
 import type { ByokProvider } from './byok-vault';
 import type { IBaseModelConfig } from '@/store';
@@ -607,6 +613,7 @@ export const generateByokVideo = async ({
   prompt,
   modelConfig,
   inputReferences = [],
+  frameImages = [],
   signal,
   onJob,
 }: {
@@ -615,6 +622,7 @@ export const generateByokVideo = async ({
   prompt: string;
   modelConfig?: IBaseModelConfig;
   inputReferences?: ImageAttachment[];
+  frameImages?: VideoFrameImage[];
   signal?: AbortSignal;
   onJob?: (job: VideoJob, downloading: boolean) => void;
 }) => {
@@ -631,6 +639,15 @@ export const generateByokVideo = async ({
                 ? { type: 'video_url', video_url: { url: reference.dataUrl } }
                 : { type: 'image_url', image_url: { url: reference.dataUrl } }
             ),
+          }
+        : {}),
+      ...(frameImages.length
+        ? {
+            frame_images: frameImages.map(({ frameType, dataUrl }) => ({
+              type: 'image_url',
+              image_url: { url: dataUrl },
+              frame_type: frameType,
+            })),
           }
         : {}),
       ...(modelConfig?.duration ? { duration: modelConfig.duration } : {}),

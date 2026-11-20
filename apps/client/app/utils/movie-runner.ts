@@ -1,4 +1,4 @@
-import { VideoApiError, type MovieTake } from 'utils';
+import { VideoApiError, type MovieAsset, type MovieReferenceRole, type MovieTake } from 'utils';
 
 import { enqueuePersistence } from '@/store';
 import { getGeneratedVideo } from './api-calls';
@@ -7,9 +7,12 @@ import {
   getActiveWorkspaceAccount,
   getMovieBlob,
   getMovieTakes,
+  getMovieWorld,
   saveMovieBlob,
   saveMovieTakes,
+  saveMovieWorld,
 } from './lforage';
+import { analyzeTakeMedia } from './movie-analysis';
 import { downscaleImage, generateMovieImage, toReferenceAttachment } from './movie-openrouter';
 import { finishVideoJob, isVideoJobActive } from './video-jobs';
 
@@ -17,19 +20,26 @@ import { finishVideoJob, isVideoJobActive } from './video-jobs';
  * Movie Maker renders run here, outside any component, so they keep going while the user moves
  * around the app. Every state change is written to the story's takes document first; screens
  * re-read it when notified. The job id is saved as soon as OpenRouter accepts a video, so a reload
- * resumes polling instead of paying for another render.
+ * resumes polling instead of paying for another render. Finished videos are then analyzed on the
+ * device: frames for continuity, a contact sheet and the free checks.
  */
 
 export interface MovieRenderReference {
   assetId: string;
   blobKey: string;
   name: string;
+  role: MovieReferenceRole;
 }
 
-interface RenderJob {
-  takeId: string;
+/** Where a take lives. */
+export interface MovieRenderScope {
   storyId: string;
+  universeId: string;
   accountId: string;
+}
+
+interface RenderJob extends MovieRenderScope {
+  takeId: string;
   kind: 'video' | 'image' | 'resume';
   model: string;
   prompt: string;
@@ -63,11 +73,15 @@ export const getRenderState = (takeId: string): 'queued' | 'running' | undefined
       ? 'queued'
       : undefined;
 
-const writeTake = (job: RenderJob, change: (take: MovieTake) => MovieTake, blob?: Blob) =>
+const writeTake = (
+  scope: MovieRenderScope & { takeId: string },
+  change: (take: MovieTake) => MovieTake,
+  blob?: Blob
+) =>
   enqueuePersistence(async () => {
-    if (getActiveWorkspaceAccount() !== job.accountId) throw new WorkspaceChangedError();
-    const takes = await getMovieTakes(job.storyId);
-    const current = takes.find(({ id }) => id === job.takeId);
+    if (getActiveWorkspaceAccount() !== scope.accountId) throw new WorkspaceChangedError();
+    const takes = await getMovieTakes(scope.storyId);
+    const current = takes.find(({ id }) => id === scope.takeId);
     if (!current || current.deletedAt) return;
     let blobKey: string | undefined;
     if (blob) {
@@ -76,22 +90,125 @@ const writeTake = (job: RenderJob, change: (take: MovieTake) => MovieTake, blob?
     }
     const next = change(current);
     await saveMovieTakes(
-      job.storyId,
+      scope.storyId,
       takes.map((take) =>
-        take.id === job.takeId ? { ...next, ...(blobKey ? { mediaBlobKey: blobKey } : {}) } : take
+        take.id === scope.takeId ? { ...next, ...(blobKey ? { mediaBlobKey: blobKey } : {}) } : take
       )
     );
-  }).then(() => notify(job.storyId));
+  }).then(() => notify(scope.storyId));
 
-const loadReferences = async (job: RenderJob) =>
+const loadReferences = async (references: readonly MovieRenderReference[]) =>
   Promise.all(
-    job.references.map(async ({ assetId, blobKey, name }) => {
+    references.map(async ({ assetId, blobKey, name }) => {
       const blob = await getMovieBlob(blobKey);
       if (!blob)
         throw new VideoApiError(`The reference image "${name}" is missing from this device.`);
       return toReferenceAttachment(blob, name, assetId);
     })
   );
+
+/* Analysis: one take at a time, so phones are never asked to decode two videos at once. */
+
+const analysisQueue: Array<MovieRenderScope & { takeId: string }> = [];
+let analyzing = false;
+
+const analyze = async (scope: MovieRenderScope & { takeId: string }) => {
+  const take = (await getMovieTakes(scope.storyId)).find(({ id }) => id === scope.takeId);
+  if (!take?.mediaBlobKey || take.deletedAt || take.tier === 'preview' || take.checks?.technical)
+    return;
+  const blob = await getMovieBlob(take.mediaBlobKey);
+  if (!blob) return;
+  const analysis = await analyzeTakeMedia(blob, take.settings);
+  await enqueuePersistence(async () => {
+    if (getActiveWorkspaceAccount() !== scope.accountId) throw new WorkspaceChangedError();
+    const takes = await getMovieTakes(scope.storyId);
+    const current = takes.find(({ id }) => id === scope.takeId);
+    if (!current || current.deletedAt) return;
+    const now = Date.now();
+    const frame = (position: 'first' | 'last', blobKey: string): MovieAsset => {
+      const id = crypto.randomUUID();
+      return {
+        id,
+        universeId: scope.universeId,
+        lineageId: id,
+        version: 1,
+        kind: 'image',
+        origin: 'frame',
+        name: `${position === 'first' ? 'First' : 'Last'} frame of a ${current.tier} take`,
+        description: '',
+        tags: ['frame', position],
+        blobKey,
+        mediaType: 'image/jpeg',
+        width: analysis.frameSize.width,
+        height: analysis.frameSize.height,
+        createdAt: now,
+      };
+    };
+    const [firstKey, lastKey, sheetKey] = [
+      crypto.randomUUID(),
+      crypto.randomUUID(),
+      crypto.randomUUID(),
+    ];
+    await saveMovieBlob(firstKey, analysis.firstFrame);
+    await saveMovieBlob(lastKey, analysis.lastFrame);
+    await saveMovieBlob(sheetKey, analysis.contactSheet);
+    const first = frame('first', firstKey);
+    const last = frame('last', lastKey);
+    const world = await getMovieWorld(scope.universeId);
+    await saveMovieWorld(scope.universeId, { ...world, assets: [...world.assets, first, last] });
+    await saveMovieTakes(
+      scope.storyId,
+      takes.map((entry) =>
+        entry.id === scope.takeId
+          ? {
+              ...entry,
+              firstFrameAssetId: first.id,
+              lastFrameAssetId: last.id,
+              contactSheetBlobKey: sheetKey,
+              checks: { ...entry.checks, ...analysis.checks },
+            }
+          : entry
+      )
+    );
+  });
+  notify(scope.storyId);
+};
+
+const pumpAnalysis = async () => {
+  if (analyzing) return;
+  analyzing = true;
+  try {
+    while (analysisQueue.length) {
+      const next = analysisQueue.shift()!;
+      await analyze(next).catch((error) => {
+        if (!(error instanceof WorkspaceChangedError))
+          console.warn('A take could not be analyzed', error);
+      });
+    }
+  } finally {
+    analyzing = false;
+  }
+};
+
+const queueAnalysis = (scope: MovieRenderScope & { takeId: string }) => {
+  if (!scope.universeId || !scope.storyId) return;
+  if (analysisQueue.some(({ takeId }) => takeId === scope.takeId)) return;
+  analysisQueue.push(scope);
+  void pumpAnalysis();
+};
+
+/** Analyzes finished video takes that have no frames or checks yet, such as older takes. */
+export const analyzeMissingTakes = (takes: readonly MovieTake[], scope: MovieRenderScope) => {
+  for (const take of takes)
+    if (
+      take.status === 'ready' &&
+      take.tier !== 'preview' &&
+      take.mediaBlobKey &&
+      !take.deletedAt &&
+      !take.checks?.technical
+    )
+      queueAnalysis({ ...scope, takeId: take.id });
+};
 
 const execute = async (job: RenderJob) => {
   const { signal } = job.controller;
@@ -103,7 +220,7 @@ const execute = async (job: RenderJob) => {
     if (!apiKey) throw new VideoApiError('Unlock or add your OpenRouter BYOK key in Settings.');
 
     if (job.kind === 'image') {
-      const references = await loadReferences(job);
+      const references = await loadReferences(job.references);
       const { blob, cost } = await generateMovieImage({
         apiKey,
         model: job.model,
@@ -147,7 +264,12 @@ const execute = async (job: RenderJob) => {
         onProgress
       );
     } else {
-      const references = await loadReferences(job);
+      // An exact first frame goes in `frame_images`; everything else is a reference image.
+      const frames = job.references.filter(({ role }) => role === 'first-frame');
+      const [references, frameAttachments] = await Promise.all([
+        loadReferences(job.references.filter(({ role }) => role !== 'first-frame')),
+        loadReferences(frames),
+      ]);
       const response = await getGeneratedVideo({
         prompt: job.prompt,
         model: job.model,
@@ -161,6 +283,10 @@ const execute = async (job: RenderJob) => {
           ...(job.settings.seed !== undefined ? { seed: job.settings.seed } : {}),
         },
         inputReferences: references,
+        frameImages: frameAttachments.map(({ dataUrl }) => ({
+          frameType: 'first_frame' as const,
+          dataUrl,
+        })),
         signal,
         onJob: onProgress,
       });
@@ -182,6 +308,7 @@ const execute = async (job: RenderJob) => {
       }),
       blob
     );
+    queueAnalysis(job);
   } catch (error) {
     if (error instanceof WorkspaceChangedError || getActiveWorkspaceAccount() !== job.accountId)
       return;
@@ -224,19 +351,26 @@ const enqueue = (job: Omit<RenderJob, 'controller'>) => {
   pump();
 };
 
+const resumeJob = (take: MovieTake, scope: MovieRenderScope) =>
+  enqueue({
+    ...scope,
+    takeId: take.id,
+    kind: 'resume',
+    model: take.model,
+    prompt: take.assembledPrompt,
+    settings: take.settings,
+    references: [],
+    jobId: take.jobId,
+  });
+
 /** Starts a saved take. The take must already be stored with status "submitting". */
 export const startMovieRender = (
   take: MovieTake,
-  {
-    storyId,
-    accountId,
-    references,
-  }: { storyId: string; accountId: string; references: MovieRenderReference[] }
+  { references, ...scope }: MovieRenderScope & { references: MovieRenderReference[] }
 ) =>
   enqueue({
+    ...scope,
     takeId: take.id,
-    storyId,
-    accountId,
     kind: take.tier === 'preview' ? 'image' : 'video',
     model: take.model,
     prompt: take.assembledPrompt,
@@ -265,53 +399,28 @@ export const cancelMovieRender = (takeId: string) => {
  * Picks up takes left behind by a reload: accepted video jobs resume polling, which costs nothing.
  * Takes that never got a job id cannot be recovered and are marked failed.
  */
-export const resumeMovieTakes = (
-  takes: readonly MovieTake[],
-  { storyId, accountId }: { storyId: string; accountId: string }
-) => {
+export const resumeMovieTakes = (takes: readonly MovieTake[], scope: MovieRenderScope) => {
   for (const take of takes) {
     if (take.deletedAt || getRenderState(take.id)) continue;
     const isStuck = take.status === 'submitting' || take.status === 'generating';
     if (!isStuck) continue;
     if (take.tier !== 'preview' && take.status === 'generating' && take.jobId) {
       if (isVideoJobActive(take.jobId) || take.error) continue;
-      enqueue({
-        takeId: take.id,
-        storyId,
-        accountId,
-        kind: 'resume',
-        model: take.model,
-        prompt: take.assembledPrompt,
-        settings: take.settings,
-        references: [],
-        jobId: take.jobId,
-      });
+      resumeJob(take, scope);
       continue;
     }
-    void writeTake({ takeId: take.id, storyId, accountId } as RenderJob, (current) => ({
+    void writeTake({ ...scope, takeId: take.id }, (current) => ({
       ...current,
       status: 'failed',
       error:
         'The page closed before OpenRouter confirmed this render. Check your OpenRouter activity before rendering again.',
     })).catch(() => undefined);
   }
+  analyzeMissingTakes(takes, scope);
 };
 
 /** Checks an accepted job again on request, for example after a timeout. */
-export const checkMovieTakeAgain = (
-  take: MovieTake,
-  { storyId, accountId }: { storyId: string; accountId: string }
-) => {
+export const checkMovieTakeAgain = (take: MovieTake, scope: MovieRenderScope) => {
   if (!take.jobId || take.tier === 'preview' || isVideoJobActive(take.jobId)) return;
-  enqueue({
-    takeId: take.id,
-    storyId,
-    accountId,
-    kind: 'resume',
-    model: take.model,
-    prompt: take.assembledPrompt,
-    settings: take.settings,
-    references: [],
-    jobId: take.jobId,
-  });
+  resumeJob(take, scope);
 };
