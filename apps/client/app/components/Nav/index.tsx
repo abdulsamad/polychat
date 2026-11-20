@@ -5,8 +5,9 @@ import { SidebarTrigger } from '@/components/ui/sidebar';
 import SettingsDropdown from './SettingsDropdown';
 
 const Nav = () => {
-  // Thread settings act on the selected thread, which the compare page does not use.
+  // Thread settings act on the selected thread, which the compare and movie pages do not use.
   const isCompareRoute = Boolean(useMatch('/compare'));
+  const isMovieRoute = Boolean(useMatch('/movie/*'));
 
   return (
     <>
@@ -19,7 +20,7 @@ const Nav = () => {
           </span>
         </h1>
         <div className="ml-auto flex flex-col items-center gap-2 sm:flex-row">
-          {!isCompareRoute && <SettingsDropdown />}
+          {!isCompareRoute && !isMovieRoute && <SettingsDropdown />}
         </div>
       </nav>
     </>

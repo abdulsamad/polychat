@@ -2,8 +2,10 @@ import { type RouteConfig, layout, route } from '@react-router/dev/routes';
 
 export default [
   layout('./layouts/home.tsx', [
-    // Static routes rank above the dynamic thread route, so /compare is never a thread id.
+    // Static routes rank above the dynamic thread route, so /compare and /movie are never thread ids.
     route('/compare', 'routes/compare.tsx'),
+    route('/movie', 'routes/movie.tsx'),
+    route('/movie/:universeId/:section?', 'routes/movie-universe.tsx'),
     route('/:threadId?', 'routes/home.tsx'),
     route('/*', 'routes/not-found.tsx'), // Fix for dev server error
   ]),
