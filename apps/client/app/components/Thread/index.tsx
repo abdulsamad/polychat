@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useRef, type HTMLAttributes } from 'react';
+import { useCallback, useEffect, useRef, useState, type HTMLAttributes } from 'react';
 import { useAtomValue } from 'jotai';
 import { useUser } from '@clerk/react-router';
 import clsx from 'clsx';
-import { useReducedMotion } from 'motion/react';
-import { RotateCcwIcon } from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { ArrowDownIcon, RotateCcwIcon } from 'lucide-react';
 
 import {
   threadAtom,
@@ -55,6 +55,8 @@ const Thread = ({ className }: ThreadProps) => {
   );
   const hasMessages = messages.length > 0;
   const shouldStickToBottom = useRef(true);
+  // Mirrors the ref for rendering: true once the reader scrolls away from the newest message.
+  const [isDetached, setIsDetached] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const bottomSentinelRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -68,10 +70,16 @@ const Thread = ({ className }: ThreadProps) => {
   const reducedMotion = useReducedMotion();
   const { isMobile, openMobile } = useSidebar();
 
-  const stopAutoScroll = useCallback(() => {
+  const setStickToBottom = useCallback((stick: boolean) => {
+    shouldStickToBottom.current = stick;
+    setIsDetached(!stick);
+  }, []);
+
+  // The reader's input always wins over a programmatic scroll. Whether to keep following is
+  // then decided by where they end up, so a tap at the bottom does not stop following.
+  const cancelAutoScroll = useCallback(() => {
     autoScrollInProgressRef.current = false;
     pendingScrollRef.current = false;
-    shouldStickToBottom.current = false;
     if (scrollTimerRef.current !== null) {
       clearTimeout(scrollTimerRef.current);
       scrollTimerRef.current = null;
@@ -81,6 +89,38 @@ const Thread = ({ className }: ThreadProps) => {
       autoScrollTimeoutRef.current = null;
     }
   }, []);
+
+  /** Scrolls to the newest message, ignoring the scroll events it causes while it runs. */
+  const scrollToLatest = useCallback(
+    (behavior: ScrollBehavior) => {
+      const sentinel = bottomSentinelRef.current;
+      if (!sentinel) return;
+
+      autoScrollInProgressRef.current = true;
+      sentinel.scrollIntoView({ behavior, block: 'end' });
+      lastScrollAtRef.current = Date.now();
+      if (autoScrollTimeoutRef.current !== null) clearTimeout(autoScrollTimeoutRef.current);
+      autoScrollTimeoutRef.current = setTimeout(
+        () => {
+          autoScrollInProgressRef.current = false;
+          autoScrollTimeoutRef.current = null;
+          // A scroll event racing late layout can mark the view as away while it sits at the
+          // bottom; settle on where it actually ended up.
+          const viewport = rootRef.current?.querySelector<HTMLElement>(
+            '[data-slot="scroll-area-viewport"]'
+          );
+          if (
+            viewport &&
+            viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 24
+          ) {
+            setStickToBottom(true);
+          }
+        },
+        behavior === 'smooth' ? 650 : 100
+      );
+    },
+    [setStickToBottom]
+  );
 
   const scheduleScrollToBottom = useCallback(
     (behavior: ScrollBehavior = reducedMotion ? 'auto' : 'smooth') => {
@@ -94,25 +134,12 @@ const Thread = ({ className }: ThreadProps) => {
       scrollTimerRef.current = setTimeout(() => {
         scrollTimerRef.current = null;
         pendingScrollRef.current = false;
-        if (!shouldStickToBottom.current || !bottomSentinelRef.current) return;
+        if (!shouldStickToBottom.current) return;
 
-        autoScrollInProgressRef.current = true;
-        bottomSentinelRef.current.scrollIntoView({
-          behavior,
-          block: 'end',
-        });
-        lastScrollAtRef.current = Date.now();
-        if (autoScrollTimeoutRef.current !== null) clearTimeout(autoScrollTimeoutRef.current);
-        autoScrollTimeoutRef.current = setTimeout(
-          () => {
-            autoScrollInProgressRef.current = false;
-            autoScrollTimeoutRef.current = null;
-          },
-          reducedMotion ? 100 : 650
-        );
+        scrollToLatest(behavior);
       }, delay);
     },
-    [reducedMotion]
+    [reducedMotion, scrollToLatest]
   );
 
   useEffect(() => {
@@ -124,7 +151,7 @@ const Thread = ({ className }: ThreadProps) => {
     if (!viewport || !sentinel || !content) return;
 
     const handleViewportInteraction = () => {
-      stopAutoScroll();
+      cancelAutoScroll();
     };
 
     const handleViewportScroll = () => {
@@ -132,11 +159,11 @@ const Thread = ({ className }: ThreadProps) => {
 
       const distanceFromBottom = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
       if (distanceFromBottom <= 24) {
-        shouldStickToBottom.current = true;
+        setStickToBottom(true);
         return;
       }
 
-      shouldStickToBottom.current = false;
+      setStickToBottom(false);
       pendingScrollRef.current = false;
       if (scrollTimerRef.current !== null) {
         clearTimeout(scrollTimerRef.current);
@@ -151,15 +178,18 @@ const Thread = ({ className }: ThreadProps) => {
 
     const viewportBounds = viewport.getBoundingClientRect();
     const sentinelBounds = sentinel.getBoundingClientRect();
-    shouldStickToBottom.current =
-      sentinelBounds.top < viewportBounds.bottom + 24 && sentinelBounds.bottom > viewportBounds.top;
+    setStickToBottom(
+      sentinelBounds.top < viewportBounds.bottom + 24 && sentinelBounds.bottom > viewportBounds.top
+    );
 
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (entry.isIntersecting) {
-          shouldStickToBottom.current = true;
-        } else if (!pendingScrollRef.current) {
-          shouldStickToBottom.current = false;
+          setStickToBottom(true);
+        } else if (!pendingScrollRef.current && !autoScrollInProgressRef.current) {
+          // New content pushes the sentinel out of view before the follow-up scroll lands;
+          // only a reader scrolling away should stop following.
+          setStickToBottom(false);
           if (scrollTimerRef.current !== null) {
             clearTimeout(scrollTimerRef.current);
             scrollTimerRef.current = null;
@@ -170,11 +200,15 @@ const Thread = ({ className }: ThreadProps) => {
     );
     observer.observe(sentinel);
 
+    // Content growing, or the viewport shrinking (a taller composer), keeps a following reader
+    // at the bottom. Resize callbacks run before intersection ones, so the pending scroll also
+    // stops the sentinel briefly leaving view from reading as the reader scrolling away.
     const resizeObserver = new ResizeObserver(() => {
       if (!initialScrollReadyRef.current) return;
       scheduleScrollToBottom('auto');
     });
     resizeObserver.observe(content);
+    resizeObserver.observe(viewport);
 
     return () => {
       observer.disconnect();
@@ -184,7 +218,7 @@ const Thread = ({ className }: ThreadProps) => {
       viewport.removeEventListener('wheel', handleViewportInteraction);
       viewport.removeEventListener('scroll', handleViewportScroll);
     };
-  }, [hasMessages, scheduleScrollToBottom, stopAutoScroll]);
+  }, [hasMessages, scheduleScrollToBottom, cancelAutoScroll, setStickToBottom]);
 
   useEffect(() => {
     return () => {
@@ -202,19 +236,29 @@ const Thread = ({ className }: ThreadProps) => {
     const initialScrollTimer = setTimeout(() => {
       initialScrollThreadIdRef.current = thread.id;
       initialScrollReadyRef.current = true;
-      shouldStickToBottom.current = true;
-      bottomSentinelRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' });
-      lastScrollAtRef.current = Date.now();
+      setStickToBottom(true);
+      scrollToLatest('auto');
     }, 0);
 
     return () => clearTimeout(initialScrollTimer);
-  }, [thread, scheduleScrollToBottom, isMobile, openMobile]);
+  }, [thread, isMobile, openMobile, setStickToBottom, scrollToLatest]);
+
+  // Starting a request (send, retry or a queued message) brings the reader back to the newest
+  // message, even from far up the thread. Runs before the scroll effect below.
+  useEffect(() => {
+    if (isChatResponseLoading) setStickToBottom(true);
+  }, [isChatResponseLoading, setStickToBottom]);
 
   useEffect(() => {
     if (thread && initialScrollThreadIdRef.current === thread.id) {
       scheduleScrollToBottom();
     }
   }, [messages, thread, scheduleScrollToBottom]);
+
+  const jumpToLatest = () => {
+    setStickToBottom(true);
+    scrollToLatest(reducedMotion ? 'auto' : 'smooth');
+  };
 
   const userInfo = useCallback(
     (profile: string | null): UserInfo => ({
@@ -232,92 +276,124 @@ const Thread = ({ className }: ThreadProps) => {
             : profile === 'custom'
               ? '/polychat-mark.png'
               : `/icons/${profile}.png`,
-        messageClassNames: 'border-border/80 bg-card/80 text-card-foreground shadow-sm',
+        // Replies read as the page itself, not a card, so they get the full column width.
+        messageClassNames:
+          'text-foreground !rounded-none !border-0 !bg-transparent !px-0 !py-0.5 !shadow-none',
       },
     }),
     [thread, user]
+  );
+  const latestAssistantId = messages.reduce<string | undefined>(
+    (latest, { id, role }) => (role === 'assistant' ? id : latest),
+    undefined
   );
   const isImageModel =
     thread?.settings.modelType === 'image' ||
     supportedImageModels.some(({ name }) => name === thread?.settings.model);
 
   return (
-    <ScrollArea
-      ref={rootRef}
-      className={clsx(
-        'thread-scroll box-border min-w-0 px-3 sm:px-5 lg:px-8 [&_[data-radix-scroll-area-viewport]>div]:!block [&_[data-radix-scroll-area-viewport]>div]:w-full [&_[data-radix-scroll-area-viewport]>div]:min-w-0',
-        className
-      )}>
-      <div
-        ref={contentRef}
-        className="mx-auto min-h-full w-full min-w-0 max-w-5xl overflow-x-clip pb-5">
-        {hasMessages ? (
-          <>
-            {messages.map((chat) => {
-              const { role, metadata } = chat;
-              // The error banner offers Retry while the failure is live; after a reload or
-              // thread switch only the failed message itself can. Other messages get no retry
-              // props, so their memo is not invalidated.
-              const isRetryTarget = !chatError && chat.id === retryableMessageId;
-              return (
-                <Message
-                  key={chat.id}
-                  {...userInfo(metadata.profile)[role]}
-                  {...chat}
-                  {...(isRetryTarget ? { onRetry: retryMessage, canRetry } : {})}
-                />
-              );
-            })}
-            {(isChatResponseLoading || (isImageModel && Boolean(chatError))) &&
-              (isImageModel ? (
-                <ImageGenerating
-                  error={isChatResponseLoading ? undefined : chatError}
-                  onRetry={retryableMessageId ? retryMessage : undefined}
-                  canRetry={canRetry}
-                  size={
-                    thread?.settings.modelConfig &&
-                    'size' in thread.settings.modelConfig &&
-                    typeof thread.settings.modelConfig.size === 'string'
-                      ? thread.settings.modelConfig.size
-                      : undefined
-                  }
-                />
-              ) : (
-                <Typing />
-              ))}
-            {chatError && !isImageModel && (
-              <Alert variant="destructive" className="my-4">
-                <AlertTitle>Generation failed</AlertTitle>
-                <AlertDescription>
-                  <p>{chatError}</p>
-                  {retryableMessageId && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="mt-2 h-9 border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                      disabled={!canRetry}
-                      onClick={() => void retryMessage()}>
-                      <RotateCcwIcon />
-                      Retry
-                    </Button>
-                  )}
-                </AlertDescription>
-              </Alert>
-            )}
-            {queuedJob && (
-              <p className="px-2 py-3 text-center text-sm text-muted-foreground" role="status">
-                Queued - waiting for the current response to finish.
-              </p>
-            )}
-            <UsageStatus />
-            <div ref={bottomSentinelRef} aria-hidden="true" className="h-1" />
-          </>
-        ) : (
-          <Empty name={getName(user)} showHints={showHints} />
+    <div className={clsx('relative min-w-0', className)}>
+      <ScrollArea
+        ref={rootRef}
+        className="thread-scroll box-border h-full min-w-0 px-3 sm:px-5 lg:px-8">
+        <div
+          ref={contentRef}
+          className={clsx(
+            'mx-auto w-full min-w-0 max-w-5xl flex-1 overflow-x-clip pb-5',
+            // Messages stay in block flow so their margins collapse; the empty state fills the height.
+            !hasMessages && 'flex flex-col'
+          )}>
+          {hasMessages ? (
+            <>
+              {messages.map((chat) => {
+                const { role, metadata } = chat;
+                // The error banner offers Retry while the failure is live; after a reload or
+                // thread switch only the failed message itself can. Other messages get no retry
+                // props, so their memo is not invalidated.
+                const isRetryTarget = !chatError && chat.id === retryableMessageId;
+                return (
+                  <Message
+                    key={chat.id}
+                    {...userInfo(metadata.profile)[role]}
+                    {...chat}
+                    {...(isRetryTarget ? { onRetry: retryMessage, canRetry } : {})}
+                    {...(chat.id === latestAssistantId ? { isLatest: true } : {})}
+                  />
+                );
+              })}
+              {(isChatResponseLoading || (isImageModel && Boolean(chatError))) &&
+                (isImageModel ? (
+                  <ImageGenerating
+                    error={isChatResponseLoading ? undefined : chatError}
+                    onRetry={retryableMessageId ? retryMessage : undefined}
+                    canRetry={canRetry}
+                    size={
+                      thread?.settings.modelConfig &&
+                      'size' in thread.settings.modelConfig &&
+                      typeof thread.settings.modelConfig.size === 'string'
+                        ? thread.settings.modelConfig.size
+                        : undefined
+                    }
+                  />
+                ) : (
+                  <Typing />
+                ))}
+              {chatError && !isImageModel && (
+                <Alert variant="destructive" className="my-4">
+                  <AlertTitle>Generation failed</AlertTitle>
+                  <AlertDescription>
+                    <p>{chatError}</p>
+                    {retryableMessageId && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="mt-2 h-9 border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                        disabled={!canRetry}
+                        onClick={() => void retryMessage()}>
+                        <RotateCcwIcon />
+                        Retry
+                      </Button>
+                    )}
+                  </AlertDescription>
+                </Alert>
+              )}
+              {queuedJob && (
+                <p className="px-2 py-3 text-center text-sm text-muted-foreground" role="status">
+                  Queued - waiting for the current response to finish.
+                </p>
+              )}
+              <UsageStatus />
+              <div ref={bottomSentinelRef} aria-hidden="true" className="h-1" />
+            </>
+          ) : (
+            <Empty name={getName(user)} showHints={showHints} />
+          )}
+        </div>
+      </ScrollArea>
+      <AnimatePresence>
+        {hasMessages && isDetached && (
+          <motion.div
+            key="jump-to-latest"
+            className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center"
+            initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.9, y: 4 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.9 }}
+            transition={{ duration: 0.15, ease: [0.23, 1, 0.32, 1] }}>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              title="Jump to latest message"
+              className="pointer-events-auto size-9 rounded-full border-border/70 bg-background/85 shadow-md backdrop-blur-md active:scale-[0.97] pointer-coarse:size-11"
+              onClick={jumpToLatest}>
+              <ArrowDownIcon className="size-4" />
+              <span className="sr-only">Jump to latest message</span>
+            </Button>
+          </motion.div>
         )}
-      </div>
-    </ScrollArea>
+      </AnimatePresence>
+    </div>
   );
 };
 
