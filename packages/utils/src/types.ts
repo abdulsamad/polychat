@@ -17,7 +17,8 @@ export type modelProviderType =
   | 'anthropic'
   | 'mistral'
   | 'deepseek'
-  | 'openrouter';
+  | 'openrouter'
+  | 'ollama';
 
 export type availableModelsType =
   | Parameters<GoogleGenerativeAIProvider['chat']>[0]

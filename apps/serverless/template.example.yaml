@@ -25,10 +25,6 @@ Resources:
           CLERK_AUTHORIZED_PARTIES: !Ref ClerkAuthorizedParties
           LAMBDA_PROXY_SECRET: !Ref LambdaProxySecret
           GEMINI_API_KEY: !Ref GeminiAPIKey
-          OPENAI_API_KEY: !Ref OpenAIAPIKey
-          ANTHROPIC_API_KEY: !Ref AnthropicAPIKey
-          MISTRAL_API_KEY: !Ref MistralAPIKey
-          DEEPSEEK_API_KEY: !Ref DeepSeekAPIKey
           OPENROUTER_API_KEY: !Ref OpenRouterAPIKey
     Metadata:
       BuildMethod: esbuild
@@ -147,18 +143,6 @@ Parameters:
     Type: String
     NoEcho: true
   GeminiAPIKey:
-    Type: String
-    NoEcho: true
-  OpenAIAPIKey:
-    Type: String
-    NoEcho: true
-  AnthropicAPIKey:
-    Type: String
-    NoEcho: true
-  MistralAPIKey:
-    Type: String
-    NoEcho: true
-  DeepSeekAPIKey:
     Type: String
     NoEcho: true
   OpenRouterAPIKey:

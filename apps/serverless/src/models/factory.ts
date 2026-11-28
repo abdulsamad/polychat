@@ -2,14 +2,7 @@ import { ImageModel, LanguageModel } from 'ai';
 
 import type { availableModelsType } from 'utils';
 
-import {
-  googleClient,
-  openAiClient,
-  anthropicClient,
-  mistralClient,
-  deepseekClient,
-  openRouterClient,
-} from '.';
+import { googleClient, openRouterClient } from '.';
 
 class ModelFactory {
   private static instance: ModelFactory;
@@ -52,30 +45,6 @@ class ModelFactory {
         break;
       }
 
-      case modelName.startsWith('gpt'): {
-        model = openAiClient(modelName);
-
-        break;
-      }
-
-      case modelName.startsWith('claude'): {
-        model = anthropicClient(modelName);
-
-        break;
-      }
-
-      case modelName.startsWith('mistral'): {
-        model = mistralClient(modelName);
-
-        break;
-      }
-
-      case modelName.startsWith('deepseek'): {
-        model = deepseekClient(modelName);
-
-        break;
-      }
-
       default: {
         throw new Error(`Unsupported model: ${modelName}`);
       }
@@ -97,9 +66,6 @@ class ModelFactory {
     switch (true) {
       case modelName.includes('/'):
         model = openRouterClient.imageModel(modelName);
-        break;
-      case modelName.startsWith('dall-e') || modelName.startsWith('gpt-image'):
-        model = openAiClient.imageModel(modelName);
         break;
       default:
         throw new Error(`Unsupported image model: ${modelName}`);

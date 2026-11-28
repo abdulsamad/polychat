@@ -7,6 +7,7 @@ export const byokProviders: Array<{ id: ByokProvider; label: string }> = [
   { id: 'mistral', label: 'Mistral' },
   { id: 'deepseek', label: 'DeepSeek' },
   { id: 'openrouter', label: 'OpenRouter' },
+  { id: 'ollama', label: 'Ollama' },
 ];
 
 export type DangerAction = 'delete-chats' | 'reset-data';

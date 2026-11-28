@@ -16,7 +16,8 @@ PolyChat is a model evaluation app for focused conversations and creative work.
 - **Inspect usage** - Enable detailed token counts for individual messages and the active thread.
 - **Keep your work close** - Store threads, messages, generated images, preferences, and custom instructions locally in your browser.
 - **Manage local data** - Rename or delete individual threads, delete all chats, or reset all local data from Settings.
-- **Bring your own keys** - Use Google Gemini, OpenAI, Anthropic, Mistral, DeepSeek, or OpenRouter keys through a browser-local session key or encrypted vault. Adding a key discovers the models available to it from that provider.
+- **Bring your own keys** - Use Google Gemini, OpenAI, Anthropic, Mistral, DeepSeek, or OpenRouter keys through a browser-local session key or encrypted vault. Adding a key discovers the models available to it from that provider. Requests go from your browser straight to the provider.
+- **Run local models** - Point PolyChat at an Ollama server (default `http://localhost:11434`) to chat with the models you have pulled, including thinking models. When PolyChat is served from anywhere other than localhost, start Ollama with `OLLAMA_ORIGINS=<PolyChat origin> ollama serve`; Settings shows the exact command.
 - **Keep chatting while answers stream** - Send messages in several threads; requests queue and keep streaming in the background while you switch between threads.
 - **Write and read naturally** - Use a responsive TipTap composer with the thread's model one tap away, voice input, and speech playback where your browser supports them.
 - **Work with rich answers** - Stream Markdown responses with tables, links, lists, syntax-highlighted code, copy actions, and downloadable files. Copy or share the latest reply from the buttons beneath it, or open a message context menu to copy, share, copy images, or delete a message (with Undo).
@@ -31,7 +32,7 @@ PolyChat is a local-first React application backed by a small authenticated API:
 - React 19, React Router 7, TypeScript 7, and Tailwind CSS 4
 - TipTap, Jotai, shadcn, and Radix UI for the interface
 - Clerk for authentication
-- Vercel AI SDK 7 with Google, OpenAI, Anthropic, Mistral, DeepSeek, and OpenRouter provider integrations
+- Vercel AI SDK 7 with Google, OpenAI, Anthropic, Mistral, DeepSeek, OpenRouter, and OpenAI-compatible (Ollama) provider integrations. The shared server hosts only Gemini (through Google) and OpenRouter models; every other provider runs from the browser with your key
 - Hono, Node.js 22, and AWS Lambda for authenticated chat, image, and video requests
 - IndexedDB via localForage for local threads, images, compare votes, run history, suites, and the encrypted BYOK vault
 
@@ -193,7 +194,7 @@ PolyChat uses Node.js 22.12+, pnpm 11+, a Clerk development instance, and at lea
 - Node.js 22.12 or newer
 - pnpm 11 or newer
 - A Clerk development application
-- At least one provider key for Gemini, OpenAI, Anthropic, Mistral, or DeepSeek if you are using the server-backed API. Signed-in users can alternatively configure a supported provider key through the browser-local BYOK settings.
+- A Gemini or OpenRouter key if you are using the server-backed API. Other providers, and Ollama, are configured in the browser-local BYOK settings instead.
 
 Install workspace dependencies from the repository root:
 
@@ -226,10 +227,6 @@ CLERK_AUTHORIZED_PARTIES=http://localhost:3000
 
 # Supply only the providers you intend to use locally.
 GEMINI_API_KEY=your_key
-OPENAI_API_KEY=
-ANTHROPIC_API_KEY=
-MISTRAL_API_KEY=
-DEEPSEEK_API_KEY=
 OPENROUTER_API_KEY=
 ```
 
