@@ -7,6 +7,8 @@ catalog:
   '@ai-sdk/google': ^4.0.106
   '@ai-sdk/mistral': ^4.0.73
   '@ai-sdk/openai': ^4.0.103
+  # Exact: 3.0.79 shares @ai-sdk/provider-utils 5.0.69 with the providers above.
+  '@ai-sdk/openai-compatible': 3.0.79
   '@openrouter/ai-sdk-provider': ^3.1.0
   ai: ^7.0.154
 allowBuilds:

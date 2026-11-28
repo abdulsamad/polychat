@@ -76,7 +76,8 @@ const hasInputModality = (entry: Record<string, unknown>, modality: string) => {
   return Array.isArray(modalities) && modalities.some((value) => value === modality);
 };
 
-const providerEndpoints: Record<ByokProvider, string> = {
+// Ollama has no fixed endpoint: its server URL is the stored credential.
+const providerEndpoints: Record<Exclude<ByokProvider, 'ollama'>, string> = {
   google: 'https://generativelanguage.googleapis.com/v1beta/models',
   openai: 'https://api.openai.com/v1/models',
   anthropic: 'https://api.anthropic.com/v1/models',
@@ -96,7 +97,10 @@ const displayName = (modelId: string) =>
 const hasReasoningModelId = (provider: modelProviderType, modelId: string) => {
   if (provider === 'openai') return /^(?:gpt-5|o\d)/i.test(modelId) && !/chat/i.test(modelId);
   if (provider === 'google') return /gemini-(?:2\.5|3)/i.test(modelId);
-  if (provider === 'anthropic') return /claude-(?:3-7|4)/i.test(modelId);
+  // Claude 3.7 and every model named after it (claude-sonnet-4-5, claude-opus-5-5, ...).
+  if (provider === 'anthropic') {
+    return /claude-(?:3-7|[4-9]|opus|sonnet|haiku|fable)/i.test(modelId);
+  }
   if (provider === 'deepseek') return /reasoner|reasoning|deepseek-v4/i.test(modelId);
   return /reasoner|reasoning/i.test(modelId);
 };
@@ -249,17 +253,26 @@ const parseModels = (provider: ByokProvider, response: ProviderModelResponse): M
       (provider !== 'openai' && (hasImageOutput(entry) || isImageModelId(rawId)));
 
     if (provider === 'openai' && !isOpenAITextModel(rawId) && !isImage) return [];
-    if (provider === 'mistral') {
-      const capabilities = entry.capabilities;
-      if (
-        capabilities &&
-        typeof capabilities === 'object' &&
-        'completion_chat' in capabilities &&
-        capabilities.completion_chat !== true
-      ) {
-        return [];
-      }
+    const capabilities =
+      entry.capabilities && typeof entry.capabilities === 'object'
+        ? (entry.capabilities as Record<string, unknown>)
+        : undefined;
+    if (
+      provider === 'mistral' &&
+      capabilities &&
+      'completion_chat' in capabilities &&
+      capabilities.completion_chat !== true
+    ) {
+      return [];
     }
+
+    // Model lists rarely state image input: every Claude model reads images, Mistral says so in
+    // its capabilities, and OpenAI's vision models are known by name.
+    const supportsVision =
+      hasImageInput(entry) ||
+      provider === 'anthropic' ||
+      (provider === 'mistral' && capabilities?.vision === true) ||
+      (provider === 'openai' && /(gpt-4o|gpt-4\.1|gpt-5|^o[134])/i.test(rawId));
 
     return [
       {
@@ -268,7 +281,7 @@ const parseModels = (provider: ByokProvider, response: ProviderModelResponse): M
           rawId,
           getString(entry.display_name) || getString(entry.name),
           undefined,
-          hasImageInput(entry) || (provider === 'openai' && /(gpt-4o|gpt-4\.1|gpt-5)/i.test(rawId)),
+          supportsVision,
           hasReasoningModelId(provider, rawId) || hasReasoningParameter(entry)
         ),
         type: isImage ? 'image' : 'text',
@@ -278,7 +291,50 @@ const parseModels = (provider: ByokProvider, response: ProviderModelResponse): M
   });
 };
 
+/**
+ * Lists the chat models pulled into an Ollama server. /api/tags names them; /api/show adds
+ * capabilities, so embedding-only models drop out and vision and thinking models are marked.
+ */
+const fetchOllamaModels = async (baseUrl: string, signal: AbortSignal) => {
+  const response = await fetch(`${baseUrl}/api/tags`, { signal });
+  if (!response.ok) throw new Error('Could not list Ollama models');
+  const { models = [] } = (await response.json()) as ProviderModelResponse;
+  const names = models.flatMap((entry) => {
+    const name = getString(entry.model) || getString(entry.name);
+    return name ? [name] : [];
+  });
+
+  const options = await Promise.all(
+    names.map(async (name): Promise<ModelOption | null> => {
+      const capabilities = await fetch(`${baseUrl}/api/show`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: name }),
+        signal,
+      })
+        .then((show) => (show.ok ? show.json() : {}))
+        .then((details: { capabilities?: unknown }) =>
+          Array.isArray(details.capabilities) ? details.capabilities.map(String) : undefined
+        )
+        .catch(() => undefined);
+      if (capabilities && !capabilities.includes('completion')) return null;
+
+      return toModelOption(
+        'ollama',
+        name,
+        name,
+        undefined,
+        capabilities?.includes('vision') ?? false,
+        capabilities?.includes('thinking') ?? false
+      );
+    })
+  );
+  return options.filter((option): option is ModelOption => option !== null);
+};
+
 const fetchProviderModels = async (provider: ByokProvider, apiKey: string, signal: AbortSignal) => {
+  if (provider === 'ollama') return fetchOllamaModels(apiKey, signal);
+
   const headers: Record<string, string> = { Accept: 'application/json' };
   let endpoint = providerEndpoints[provider];
 
@@ -288,6 +344,7 @@ const fetchProviderModels = async (provider: ByokProvider, apiKey: string, signa
   } else if (provider === 'anthropic') {
     headers['x-api-key'] = apiKey;
     headers['anthropic-version'] = '2023-06-01';
+    headers['anthropic-dangerous-direct-browser-access'] = 'true';
   } else {
     headers.Authorization = `Bearer ${apiKey}`;
   }

@@ -36,6 +36,7 @@ export const modelProviders = [
   'mistral',
   'deepseek',
   'openrouter',
+  'ollama',
 ] as const;
 
 export const modelProviderLabels: Record<SupportedModel['provider'], string> = {
@@ -45,6 +46,7 @@ export const modelProviderLabels: Record<SupportedModel['provider'], string> = {
   mistral: 'Mistral',
   deepseek: 'DeepSeek',
   openrouter: 'OpenRouter',
+  ollama: 'Ollama',
 };
 
 export const supportedModels = [

@@ -14,7 +14,7 @@ const PRICING_ENDPOINT = 'https://openrouter.ai/api/v1/models';
 const PRICING_TTL_MS = 24 * 60 * 60 * 1000;
 
 /** OpenRouter namespaces models by vendor; direct providers map onto those slugs. */
-const openRouterPrefixes: Record<Exclude<modelProviderType, 'openrouter'>, string> = {
+const openRouterPrefixes: Record<Exclude<modelProviderType, 'openrouter' | 'ollama'>, string> = {
   google: 'google',
   openai: 'openai',
   anthropic: 'anthropic',
@@ -86,6 +86,11 @@ export const resolveModelPrice = (
   model: string,
   provider: modelProviderType
 ): ModelPrice | undefined =>
-  table[
-    normalizeModelId(provider === 'openrouter' ? model : `${openRouterPrefixes[provider]}/${model}`)
-  ];
+  // Ollama runs on the user's own hardware, so its answers cost nothing here.
+  provider === 'ollama'
+    ? { input: 0, output: 0 }
+    : table[
+        normalizeModelId(
+          provider === 'openrouter' ? model : `${openRouterPrefixes[provider]}/${model}`
+        )
+      ];

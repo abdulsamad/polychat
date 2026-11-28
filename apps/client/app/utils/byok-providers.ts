@@ -1,14 +1,16 @@
-import { generateImage, streamText } from 'ai';
+import { APICallError, generateImage, streamText } from 'ai';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createDeepSeek } from '@ai-sdk/deepseek';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createMistral } from '@ai-sdk/mistral';
 import { createOpenAI } from '@ai-sdk/openai';
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 
 import {
   getAssistantConfig,
   supportedModels,
+  modelProviderLabels,
   type availableModelsType,
   type modelProviderType,
   type ImageAttachment,
@@ -31,36 +33,71 @@ export const providerForModel = (
   return definition.provider;
 };
 
-const createProvider = (provider: ByokProvider, apiKey: string) => {
+/** `credential` is the API key, or for Ollama the server URL. */
+const createProvider = (provider: ByokProvider, credential: string) => {
   switch (provider) {
     case 'google':
-      return createGoogleGenerativeAI({ apiKey });
+      return createGoogleGenerativeAI({ apiKey: credential });
     case 'openai':
-      return createOpenAI({ apiKey });
+      return createOpenAI({ apiKey: credential });
     case 'anthropic':
-      return createAnthropic({ apiKey });
+      return createAnthropic({
+        apiKey: credential,
+        // Anthropic only answers browser (CORS) requests that opt in with this header.
+        headers: { 'anthropic-dangerous-direct-browser-access': 'true' },
+      });
     case 'mistral':
-      return createMistral({ apiKey });
+      return createMistral({ apiKey: credential });
     case 'deepseek':
-      return createDeepSeek({ apiKey });
+      return createDeepSeek({ apiKey: credential });
     case 'openrouter':
       return createOpenRouter({
-        apiKey,
+        apiKey: credential,
         headers: {
           'X-Title': 'PolyChat',
         },
       });
+    case 'ollama':
+      // Ollama serves an OpenAI-style API under /v1; this client also streams reasoning.
+      return createOpenAICompatible({
+        name: 'ollama',
+        baseURL: `${credential}/v1`,
+        includeUsage: true,
+      });
   }
 };
 
-const modelInstance = (
-  model: availableModelsType,
-  apiKey: string,
-  explicitProvider?: modelProviderType
-) => {
-  const providerName = providerForModel(model, explicitProvider);
-  const provider = createProvider(providerName, apiKey) as any;
-  return providerName === 'openrouter' ? provider(model) : provider.chat(model);
+const languageModel = (provider: ByokProvider, model: availableModelsType, credential: string) => {
+  const client = createProvider(provider, credential) as any;
+  if (provider === 'openrouter') return client(model);
+  if (provider === 'ollama') return client.chatModel(model);
+  return client.chat(model);
+};
+
+/** Turns a provider failure into a message that says what to fix. */
+const describeProviderError = (provider: ByokProvider, credential: string, error: unknown) => {
+  const label = modelProviderLabels[provider];
+  const status = APICallError.isInstance(error) ? error.statusCode : undefined;
+
+  if (status === undefined) {
+    // Some providers (OpenAI) leave CORS headers off error responses, so the browser reports
+    // a rejected key as a network failure.
+    if (provider !== 'ollama') {
+      return `Could not reach ${label}. Check your API key and connection.`;
+    }
+    const origin = typeof window === 'undefined' ? 'this site' : window.location.origin;
+    return `Could not reach Ollama at ${credential}. Check that it is running and that OLLAMA_ORIGINS allows ${origin}.`;
+  }
+  if (status === 401 || status === 403) {
+    return `${label} rejected the API key. Check it in Settings.`;
+  }
+  if (status === 402 || status === 429) {
+    return `${label} refused the request: rate limit reached or no credit left.`;
+  }
+  if (status === 404) return `${label} could not find this model, or your key cannot use it.`;
+  // Bad requests carry the provider's own explanation, such as a model that cannot read images.
+  const detail = status === 400 && error instanceof Error ? error.message.slice(0, 200) : '';
+  return detail ? `${label}: ${detail}` : `${label} request failed (${status}).`;
 };
 
 export const streamByokText = async ({
@@ -96,8 +133,9 @@ export const streamByokText = async ({
   signal?: AbortSignal;
 }): Promise<ReadableStream<ChatStreamPart>> => {
   const config = { ...getAssistantConfig(profile, language, customInstructions), ...modelConfig };
+  const providerName = providerForModel(model, provider);
   const result = streamText({
-    model: modelInstance(model, apiKey, provider),
+    model: languageModel(providerName, model, apiKey),
     instructions: config.prompt,
     messages: messages?.map(toModelMessage) || [
       { role: 'user', content: toModelContent(prompt || '', imageAttachments) },
@@ -113,15 +151,16 @@ export const streamByokText = async ({
     abortSignal: signal,
     stopSequences: config.stopSequences,
     maxRetries,
-    providerOptions: model.startsWith('gemini')
-      ? {
-          google: {
-            safetySettings: [
-              { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_ONLY_HIGH' },
-            ],
-          },
-        }
-      : undefined,
+    providerOptions:
+      providerName === 'google'
+        ? {
+            google: {
+              safetySettings: [
+                { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_ONLY_HIGH' },
+              ],
+            },
+          }
+        : undefined,
   } as any);
 
   return new ReadableStream<ChatStreamPart>({
@@ -170,14 +209,20 @@ export const streamByokText = async ({
             };
             controller.enqueue({ type: 'metadata', metadata });
           } else if (part.type === 'error') {
-            controller.enqueue({ type: 'error', error: 'Provider request failed' });
+            controller.enqueue({
+              type: 'error',
+              error: describeProviderError(providerName, apiKey, part.error),
+            });
             controller.close();
             return;
           }
         }
         controller.close();
-      } catch {
-        controller.enqueue({ type: 'error', error: 'Provider request failed' });
+      } catch (error) {
+        controller.enqueue({
+          type: 'error',
+          error: describeProviderError(providerName, apiKey, error),
+        });
         controller.close();
       }
     },
