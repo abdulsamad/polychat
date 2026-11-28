@@ -2,7 +2,12 @@ import { useMemo, useState } from 'react';
 import { ImportIcon, PlusIcon, Trash2Icon, UsersIcon, XIcon } from 'lucide-react';
 import { toast } from 'sonner';
 
-import { formatCharacterBlock, type MovieCharacter, type MovieLook } from 'utils';
+import {
+  characterReferencePrompt,
+  formatCharacterBlock,
+  type MovieCharacter,
+  type MovieLook,
+} from 'utils';
 import type { MovieUniverseData, MovieUniverseState } from '@/hooks/useMovieUniverse';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -16,7 +21,7 @@ import {
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { AssetThumb, ReferencePicker } from './AssetMedia';
-import { characterReferencePrompt, useGenerateImage } from './GenerateImage';
+import { useGenerateImage } from './GenerateImage';
 import {
   EditorSheet,
   EmptyState,

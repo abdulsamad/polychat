@@ -2,13 +2,13 @@ import { useMemo, useState } from 'react';
 import { ImportIcon, MapPinIcon, PlusIcon, Trash2Icon } from 'lucide-react';
 import { toast } from 'sonner';
 
-import type { MovieLocation } from 'utils';
+import { locationReferencePrompt, type MovieLocation } from 'utils';
 import type { MovieUniverseData, MovieUniverseState } from '@/hooks/useMovieUniverse';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { AssetThumb, ReferencePicker } from './AssetMedia';
-import { locationReferencePrompt, useGenerateImage } from './GenerateImage';
+import { useGenerateImage } from './GenerateImage';
 import {
   EditorSheet,
   EmptyState,

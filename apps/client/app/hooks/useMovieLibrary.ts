@@ -2,11 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
   createMovieUniverse,
-  createSampleUniverse,
   createUniverseFromTemplate,
   duplicateUniverse,
   emptyMovieWorld,
   saveAsTemplate,
+  type MovieSample,
   type MovieUniverse,
   type MovieUniverseBundle,
 } from 'utils';
@@ -16,8 +16,10 @@ import {
   getActiveWorkspaceAccount,
   getMovieUniverses,
   loadMovieBundle,
+  saveMovieBlob,
   saveMovieBundle,
 } from '@/utils/lforage';
+import { prepareSample } from '@/utils/movie-samples';
 
 const newId = () => crypto.randomUUID();
 
@@ -98,8 +100,15 @@ const useMovieLibrary = (isWorkspaceReady: boolean) => {
     [create]
   );
 
+  /** Downloads the sample's media first, so the persistence queue never waits on the network. */
   const loadSample = useCallback(
-    () => create(() => createSampleUniverse({ newId, now: Date.now() })),
+    async (sample: MovieSample, onProgress?: (loaded: number, total: number) => void) => {
+      const { bundle, blobs } = await prepareSample(sample, { newId, now: Date.now() }, onProgress);
+      return create(async () => {
+        for (const [blobKey, blob] of blobs) await saveMovieBlob(blobKey, blob);
+        return bundle;
+      });
+    },
     [create]
   );
 
