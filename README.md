@@ -29,7 +29,7 @@ PolyChat is a model evaluation app for focused conversations and creative work.
 
 PolyChat is a local-first React application backed by a small authenticated API:
 
-- React 19, React Router 7, TypeScript 7, and Tailwind CSS 4
+- React 19, React Router 8, TypeScript 7, and Tailwind CSS 4
 - TipTap, Jotai, shadcn, and Radix UI for the interface
 - Clerk for authentication
 - Vercel AI SDK 7 with Google, OpenAI, Anthropic, Mistral, DeepSeek, OpenRouter, and OpenAI-compatible (Ollama) provider integrations. The shared server hosts only Gemini (through Google) and OpenRouter models; every other provider runs from the browser with your key
