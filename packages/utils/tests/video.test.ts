@@ -42,7 +42,14 @@ test('authenticated video requests reject redirects and preserve actionable erro
   const original = globalThis.fetch;
   globalThis.fetch = async (url, init) => {
     assert.equal(url, 'https://openrouter.ai/api/v1/videos/job');
-    assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer user-key');
+    const headers = new Headers(init?.headers);
+    assert.equal(headers.get('Authorization'), 'Bearer user-key');
+    assert.equal(
+      headers.get('HTTP-Referer'),
+      'https://polychat.abdulsamad.dev',
+      'credits PolyChat'
+    );
+    assert.equal(headers.get('X-OpenRouter-Title'), 'PolyChat');
     assert.equal(init?.redirect, 'error');
     return new Response('{}', { status: 402 });
   };
