@@ -1,4 +1,6 @@
 import {
+  useEffect,
+  useEffectEvent,
   useId,
   useLayoutEffect,
   useRef,
@@ -114,7 +116,9 @@ export const getModelInitial = (model: ModelOption) =>
   (model.provider === 'openrouter'
     ? getOpenRouterParts(model.text).provider
     : modelProviderLabels[model.provider]
-  ).charAt(0);
+  )
+    .charAt(0)
+    .toUpperCase();
 
 // Input abilities, so a multimodal model reads as one in every tab. Image and video models
 // take image input as references, which their discovery also reports as vision.
@@ -668,6 +672,11 @@ interface ModelMultiPickerProps {
   /** Beside the Done button: a limit just reached, or a note about the picks. */
   status?: ReactNode;
   onOpenChange?: (open: boolean) => void;
+  /**
+   * Keeps the picker shut, and shuts it if it becomes disabled while open. The trigger stays
+   * pressable, so the caller can say why.
+   */
+  disabled?: boolean;
   align?: 'start' | 'center' | 'end';
   onAddProviderKey?: () => void;
 }
@@ -687,14 +696,21 @@ export const ModelMultiPicker = ({
   summary,
   status,
   onOpenChange,
+  disabled = false,
   align = 'start',
   onAddProviderKey,
 }: ModelMultiPickerProps) => {
   const [open, setOpen] = useState(false);
   const changeOpen = (next: boolean) => {
+    if (next && disabled) return;
     setOpen(next);
     onOpenChange?.(next);
   };
+  // The desktop popover is not modal, so a run can start beside it; picks must not change then.
+  const close = useEffectEvent(() => changeOpen(false));
+  useEffect(() => {
+    if (disabled && open) close();
+  }, [disabled, open]);
   const showTabs = new Set(models.map(({ type }) => type)).size > 1;
   const addProviderKey =
     onAddProviderKey &&
