@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import {
   buildPanes,
+  getModelToggleBlocker,
   getSlotProblems,
   nextSlotModel,
   slotsFromColumns,
@@ -197,4 +198,23 @@ test("a follow-up that kept only sample 2 still shows that sample's answer when 
     panes.filter(({ column }) => column).map(({ key }) => key),
     ['c2', 'c3']
   );
+});
+
+test('the models list keeps at least two columns, counting samples', () => {
+  const two = [slot('a', 'gpt-a'), slot('b', 'gemini-a')];
+  assert.match(getModelToggleBlocker(two, 'gpt-a', isShared) ?? '', /at least 2/);
+  // Three samples of one model are still a comparison once the other model goes.
+  const samples = [slot('a', 'gpt-a', { samples: 3 }), slot('b', 'gemini-a')];
+  assert.equal(getModelToggleBlocker(samples, 'gemini-a', isShared), undefined);
+  assert.match(getModelToggleBlocker(samples, 'gpt-a', isShared) ?? '', /at least 2/);
+});
+
+test('the models list refuses a ninth column and a fifth shared one, not a mismatch', () => {
+  const eight = [slot('a', 'claude-a', { samples: 3 }), slot('b', 'claude-b', { samples: 3 })];
+  eight.push(slot('c', 'gpt-a', { samples: 2 }));
+  assert.match(getModelToggleBlocker(eight, 'gemini-a', isShared) ?? '', /up to 8/);
+  const fullShared = [slot('a', 'gpt-a', { samples: 2 }), slot('b', 'gemini-a', { samples: 2 })];
+  assert.match(getModelToggleBlocker(fullShared, 'gpt-b', isShared) ?? '', /Shared models/);
+  assert.equal(getModelToggleBlocker(fullShared, 'claude-a', isShared), undefined);
+  assert.equal(getModelToggleBlocker([slot('a', 'claude-a')], 'banana', isShared), undefined);
 });
