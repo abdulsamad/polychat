@@ -18,7 +18,7 @@ import {
   type ChatStreamPart,
   getReportedCostUsd,
 } from 'utils';
-import { fetchVideoApi, parseVideoJob, type VideoJob } from 'utils';
+import { fetchVideoApi, OPENROUTER_APP_HEADERS, parseVideoJob, type VideoJob } from 'utils';
 import { finishVideoJob } from './video-jobs';
 import type { ByokProvider } from './byok-vault';
 import type { IBaseModelConfig } from '@/store';
@@ -53,9 +53,7 @@ const createProvider = (provider: ByokProvider, credential: string) => {
     case 'openrouter':
       return createOpenRouter({
         apiKey: credential,
-        headers: {
-          'X-Title': 'PolyChat',
-        },
+        headers: OPENROUTER_APP_HEADERS,
       });
     case 'ollama':
       // Ollama serves an OpenAI-style API under /v1; this client also streams reasoning.

@@ -1,3 +1,5 @@
+import { OPENROUTER_APP_HEADERS } from './openrouter';
+
 export const OPENROUTER_VIDEO_ORIGIN = 'https://openrouter.ai';
 
 /** Never send a user's credential to a URL supplied by an untrusted response. */
@@ -62,6 +64,7 @@ export const fetchVideoApi = async (url: string, apiKey: string, init: RequestIn
       ? AbortSignal.any([init.signal, AbortSignal.timeout(120000)])
       : AbortSignal.timeout(120000),
     headers: {
+      ...OPENROUTER_APP_HEADERS,
       ...Object.fromEntries(new Headers(init.headers)),
       Authorization: `Bearer ${apiKey}`,
     },
