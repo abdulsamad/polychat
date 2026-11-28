@@ -107,7 +107,8 @@ test('the Halcyon Guard sample has scripted stories that pass the render checks'
 test('every sample builds a consistent universe', () => {
   assert.deepEqual(
     MOVIE_SAMPLES.map(({ id }) => id),
-    ['halcyon-guard', 'sheru-bhai']
+    ['halcyon-guard'],
+    'Sheru Bhai is internal and not offered in the picker'
   );
   for (const sample of MOVIE_SAMPLES)
     assertIntegrity(sample.create({ newId: idFactory(sample.id), now: 1 }).bundle);
