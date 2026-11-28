@@ -358,6 +358,51 @@
   transition: opacity 160ms var(--ease-out);
 }
 
+/* Files dragged over the page: the composer lifts to receive them and the content behind it
+   recedes. Composers set data-file-drop; the page needs no state of its own. */
+.file-drop-target {
+  transition-property: border-color, box-shadow, transform;
+  transition-duration: 200ms;
+  transition-timing-function: var(--ease-out);
+}
+
+.file-drop-target[data-file-drop='accept'] {
+  border-color: hsl(var(--primary));
+  box-shadow:
+    0 0 0 4px hsl(var(--primary) / 0.16),
+    0 20px 48px hsl(var(--primary) / 0.18);
+  transform: translateY(-2px) scale(1.01);
+}
+
+/* Refused drops stay put and drop the focus glow, so nothing reads as an invitation. */
+.file-drop-target[data-file-drop='refuse'] {
+  border-color: hsl(var(--muted-foreground) / 0.4);
+  box-shadow: 0 12px 36px hsl(var(--foreground) / 0.08);
+}
+
+.file-drop-recede {
+  transition-property: opacity, filter, transform;
+  transition-duration: 200ms;
+  transition-timing-function: var(--ease-out);
+}
+
+.file-drop-scope:has([data-file-drop]) .file-drop-recede {
+  opacity: 0.45;
+  filter: blur(2px);
+  transform: scale(0.99);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .file-drop-overlay {
+    background-color: hsl(var(--card));
+    backdrop-filter: none;
+  }
+
+  .file-drop-scope:has([data-file-drop]) .file-drop-recede {
+    filter: none;
+  }
+}
+
 @starting-style {
   .composer-attachment-entry {
     opacity: 0;
@@ -506,6 +551,21 @@
   }
 
   .composer-attachment-entry {
+    transform: none;
+  }
+
+  /* Drops still read through color and dimming, without the lift, scale or blur. */
+  .file-drop-target,
+  .file-drop-recede {
+    transition-duration: 160ms !important;
+  }
+
+  .file-drop-target[data-file-drop='accept'] {
+    transform: none;
+  }
+
+  .file-drop-scope:has([data-file-drop]) .file-drop-recede {
+    filter: none;
     transform: none;
   }
 
