@@ -298,8 +298,8 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
 
   return (
     <Suspense fallback={<Loading />}>
-      <div className="flex h-full min-h-0 min-w-0 flex-col">
-        <section className="min-h-0 min-w-0 flex-1">
+      <div className="file-drop-scope flex h-full min-h-0 min-w-0 flex-col">
+        <section className="file-drop-recede min-h-0 min-w-0 flex-1">
           <Thread className="h-full" />
         </section>
         {/* A soft fade, not a hairline, marks where the thread scrolls under the composer. */}
