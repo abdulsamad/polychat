@@ -37,13 +37,15 @@ overrides:
   fast-uri: 3.1.9
   body-parser@2: 2.4.0
   serialize-javascript: 7.1.3
-  follow-redirects: '>=1.16.1 <2'
+  follow-redirects: '>=1.16.2 <2'
   undici@7: '>=7.30.1 <8'
   undici@8: '>=8.12.2 <9'
   js-yaml: 4.3.2
   morgan: '>=1.12.0'
   prismjs: '>=1.30.0'
-  qs: 6.16.0
+  qs: '>=6.16.1 <7'
   uuid: '>=11.1.1'
+  seroval@1: '>=1.6.11 <1.7'
+  workbox-build>glob: ^14.0.2
 
 # apps/** packages/** means "all subdirectories" resulting in next error. Once an app has built, your workspace declaration is picking up apps/docs/.next as a workspace.
