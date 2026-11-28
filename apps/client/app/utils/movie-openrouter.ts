@@ -1,4 +1,9 @@
-import { VideoApiError, type ImageAttachment, type MovieImagePrice } from 'utils';
+import {
+  OPENROUTER_APP_HEADERS,
+  VideoApiError,
+  type ImageAttachment,
+  type MovieImagePrice,
+} from 'utils';
 
 const OPENROUTER_API = 'https://openrouter.ai/api/v1';
 /** OpenRouter model ids are "vendor/model". Anything else never reaches a URL. */
@@ -23,6 +28,7 @@ const request = async (path: string, apiKey: string, init: RequestInit = {}) => 
       ? AbortSignal.any([init.signal, AbortSignal.timeout(180000)])
       : AbortSignal.timeout(180000),
     headers: {
+      ...OPENROUTER_APP_HEADERS,
       ...Object.fromEntries(new Headers(init.headers)),
       Authorization: `Bearer ${apiKey}`,
     },
