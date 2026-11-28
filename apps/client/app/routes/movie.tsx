@@ -293,7 +293,7 @@ const MovieLibraryPage = () => {
         open={samplesOpen}
         onOpenChange={(open) => !loadingSample && setSamplesOpen(open)}
         title="Load a sample universe"
-        description="You get your own copy to change. Reference images are left for you to add."
+        description="You get your own copy to change."
         className="pb-[calc(1rem+env(safe-area-inset-bottom,0px))]">
         <ul className="flex flex-col gap-2">
           {MOVIE_SAMPLES.map((sample) => (
