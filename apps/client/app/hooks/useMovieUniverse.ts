@@ -520,6 +520,48 @@ const useMovieUniverse = (universeId: string | undefined, isWorkspaceReady: bool
     [mutate]
   );
 
+  /**
+   * Changes the stored story, so an assist that records its cost never overwrites edits saved
+   * meanwhile, and the other way round.
+   */
+  const updateStory = useCallback(
+    (storyId: string, change: (story: MovieStory) => MovieStory) =>
+      mutate((current) => {
+        if (!current.stories.some(({ id }) => id === storyId)) return current;
+        return {
+          ...current,
+          stories: current.stories.map((story) =>
+            story.id === storyId ? { ...change(story), updatedAt: Date.now() } : story
+          ),
+        };
+      }),
+    [mutate]
+  );
+
+  /** Adds scenes to the end of a story in one save, optionally changing the story too. */
+  const addScenes = useCallback(
+    (storyId: string, scenes: readonly MovieScene[], change?: (story: MovieStory) => MovieStory) =>
+      mutate((current) => {
+        const story = current.stories.find(({ id }) => id === storyId);
+        if (!story) throw new Error('This story no longer exists.');
+        const added = scenes.map((scene) => ({ ...scene, storyId }));
+        return {
+          ...current,
+          scenes: [...current.scenes, ...added],
+          stories: current.stories.map((entry) =>
+            entry.id === storyId
+              ? {
+                  ...(change ? change(entry) : entry),
+                  sceneIds: [...entry.sceneIds, ...added.map(({ id }) => id)],
+                  updatedAt: Date.now(),
+                }
+              : entry
+          ),
+        };
+      }),
+    [mutate]
+  );
+
   /** Deletes a story with its scenes and takes. Canon facts it produced stay, unlinked. */
   const removeStory = useCallback(
     (storyId: string) =>
@@ -687,6 +729,8 @@ const useMovieUniverse = (universeId: string | undefined, isWorkspaceReady: bool
     removeArc,
     restoreArc,
     saveStory,
+    updateStory,
+    addScenes,
     removeStory,
     saveScene,
     updateScene,

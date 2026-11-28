@@ -1,4 +1,4 @@
-import type { MovieScene, MovieTake } from './types';
+import type { MovieAiCall, MovieScene, MovieTake } from './types';
 
 export type MovieCostEstimate =
   | {
@@ -180,9 +180,21 @@ export const takeSpend = (
   return take.estimatedCost ?? 0;
 };
 
+/**
+ * What an AI assist call counts against the budget: its reported cost, otherwise its estimate.
+ * A call that was rejected or never sent is not billed.
+ */
+export const aiCallSpend = (call: Pick<MovieAiCall, 'actualCost' | 'estimatedCost' | 'status'>) => {
+  if (call.actualCost !== undefined) return call.actualCost;
+  if (call.status === 'failed') return 0;
+  return call.estimatedCost ?? 0;
+};
+
 export interface MovieStorySpend {
-  /** Everything spent or committed on the story, deleted takes included. */
+  /** Everything spent or committed on the story, deleted takes and AI assists included. */
   spent: number;
+  /** Spend on AI assists, included in spent. */
+  assists: number;
   /** Spend on deleted takes and on takes that lost to an approved take of the same tier. */
   wasted: number;
   /** Estimates of takes still rendering, included in spent. */
@@ -193,7 +205,8 @@ export interface MovieStorySpend {
 /** Totals for the spend panel and the budget check. */
 export const summarizeStorySpend = (
   takes: readonly MovieTake[],
-  scenes: readonly Pick<MovieScene, 'id' | 'approvedTakeId'>[]
+  scenes: readonly Pick<MovieScene, 'id' | 'approvedTakeId'>[],
+  aiCalls: readonly MovieAiCall[] = []
 ): MovieStorySpend => {
   const approved = new Map(
     scenes.flatMap(({ id, approvedTakeId }) => {
@@ -201,7 +214,7 @@ export const summarizeStorySpend = (
       return take ? [[id, take] as const] : [];
     })
   );
-  const summary: MovieStorySpend = { spent: 0, wasted: 0, pending: 0, byScene: {} };
+  const summary: MovieStorySpend = { spent: 0, assists: 0, wasted: 0, pending: 0, byScene: {} };
   for (const take of takes) {
     const cost = takeSpend(take);
     const scene = (summary.byScene[take.sceneId] ??= { spent: 0, wasted: 0, takes: 0, retakes: 0 });
@@ -219,5 +232,7 @@ export const summarizeStorySpend = (
     if (take.tier !== 'preview') scene.takes += 1;
   }
   for (const scene of Object.values(summary.byScene)) scene.retakes = Math.max(0, scene.takes - 1);
+  for (const call of aiCalls) summary.assists += aiCallSpend(call);
+  summary.spent += summary.assists;
   return summary;
 };

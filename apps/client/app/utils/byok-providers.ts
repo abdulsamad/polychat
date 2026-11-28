@@ -1,4 +1,15 @@
-import { APICallError, RetryError, generateImage, isStepCount, streamText, tool } from 'ai';
+import {
+  APICallError,
+  RetryError,
+  generateImage,
+  generateText,
+  isStepCount,
+  jsonSchema,
+  NoObjectGeneratedError,
+  Output,
+  streamText,
+  tool,
+} from 'ai';
 import { z } from 'zod';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createDeepSeek } from '@ai-sdk/deepseek';
@@ -529,6 +540,97 @@ export const streamByokText = async ({
 };
 
 const dataUrlToBase64 = (dataUrl: string) => dataUrl.slice(dataUrl.indexOf(',') + 1);
+
+/** Thrown when a model answered without usable JSON. The answer was still billed. */
+export class ByokJsonError extends Error {
+  constructor(
+    message: string,
+    readonly usage: { inputTokens?: number; outputTokens?: number }
+  ) {
+    super(message);
+    this.name = 'ByokJsonError';
+  }
+}
+
+/** The JSON object in a reply that wrapped it in prose or a code fence. */
+const extractJsonObject = (text: string | undefined) => {
+  if (!text) return undefined;
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  if (start < 0 || end <= start) return undefined;
+  try {
+    return JSON.parse(text.slice(start, end + 1)) as unknown;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * One structured call with a fixed system prompt, outside the chat profiles: the model is asked
+ * for JSON matching `schema`, and the caller checks every field. Only OpenRouter reports a cost.
+ */
+export const generateByokJson = async ({
+  model,
+  provider,
+  apiKey,
+  system,
+  prompt,
+  imageAttachments,
+  schema,
+  maxOutputTokens,
+  temperature,
+  signal,
+}: {
+  model: string;
+  provider: modelProviderType;
+  apiKey: string;
+  system: string;
+  prompt: string;
+  imageAttachments?: ImageAttachment[];
+  schema: Record<string, unknown>;
+  maxOutputTokens: number;
+  temperature: number;
+  signal?: AbortSignal;
+}): Promise<{
+  output: unknown;
+  costUsd?: number;
+  usage: { inputTokens?: number; outputTokens?: number };
+}> => {
+  const providerName = providerForModel(model as availableModelsType, provider);
+  try {
+    const result = await generateText({
+      model: languageModel(providerName, model as availableModelsType, apiKey),
+      instructions: system,
+      messages: [{ role: 'user', content: toModelContent(prompt, imageAttachments) }],
+      output: Output.object({ schema: jsonSchema(schema) }),
+      maxOutputTokens,
+      temperature,
+      abortSignal: signal,
+      // A retry would bill a second answer the estimate did not count.
+      maxRetries: 0,
+    } as any);
+    return {
+      output: result.output,
+      costUsd: getReportedCostUsd(result.providerMetadata),
+      usage: { inputTokens: result.usage.inputTokens, outputTokens: result.usage.outputTokens },
+    };
+  } catch (error) {
+    if (NoObjectGeneratedError.isInstance(error)) {
+      const usage = {
+        inputTokens: error.usage?.inputTokens,
+        outputTokens: error.usage?.outputTokens,
+      };
+      const recovered = extractJsonObject(error.text);
+      if (recovered !== undefined) return { output: recovered, usage };
+      throw new ByokJsonError(
+        'The model did not answer with usable JSON. Try again, or choose another model.',
+        usage
+      );
+    }
+    if (signal?.aborted) throw error;
+    throw new Error(describeProviderError(providerName, apiKey, error));
+  }
+};
 
 const toModelContent = (text: string, imageAttachments: ImageAttachment[] = []) => {
   if (!imageAttachments.length) return text;

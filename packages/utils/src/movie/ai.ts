@@ -97,7 +97,9 @@ const hasOverride = (override?: MovieAiSettingsOverride) =>
     Object.entries(override).some(
       ([, value]) =>
         value !== undefined &&
-        (typeof value !== 'object' || Object.values(value).some((entry) => entry !== undefined))
+        (typeof value !== 'object' ||
+          value === null ||
+          Object.values(value).some((entry) => entry !== undefined))
     )
   );
 

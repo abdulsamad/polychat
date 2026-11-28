@@ -8,5 +8,6 @@ export * from './prompt';
 export * from './cost';
 export * from './render';
 export * from './checks';
+export * from './assist';
 export * from './export';
 export * from './sample';

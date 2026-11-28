@@ -1226,6 +1226,7 @@ const SceneEditor = ({
                           )
                         }
                         actions={takeActions}
+                        characters={data.world.characters}
                       />
                     </li>
                   ))}

@@ -36,6 +36,10 @@ export interface MovieAiSettings {
   seedMode: MovieSeedMode;
   /** USD. A call auto-confirms only when the spend policy allows it and its estimate is at most this. */
   autoConfirmLimit: number;
+  /** OpenRouter chat model for script drafts, scene splits and canon suggestions. */
+  textModel?: string | null;
+  /** OpenRouter chat model that reads images, for consistency checks. */
+  visionModel?: string | null;
 }
 
 export type MovieAiSettingsOverride = Partial<Omit<MovieAiSettings, 'aiAssist' | 'creativity'>> & {
@@ -190,6 +194,25 @@ export interface MovieAiDecision {
   createdAt: number;
 }
 
+/** One AI assist call. Kept on the story so assists count toward its spend and budget. */
+export interface MovieAiCall {
+  id: string;
+  feature: MovieAiFeature;
+  /** 'clarify' phrases questions before the main call. */
+  step: 'clarify' | 'generate';
+  model: string;
+  estimatedCost?: number;
+  actualCost?: number;
+  /**
+   * 'invalid': the model answered without usable JSON, and was still billed. 'cancelled': stopped
+   * after it was sent, so it may have been billed. 'failed': rejected or never sent, not billed.
+   */
+  status: 'done' | 'invalid' | 'cancelled' | 'failed';
+  /** The take a consistency check looked at. */
+  takeId?: string;
+  createdAt: number;
+}
+
 export type MovieStoryKind = 'sequel' | 'standalone' | 'side' | 'prequel';
 
 export interface MovieSpeakerSlot {
@@ -218,6 +241,11 @@ export interface MovieStory {
   budget?: number;
   finalExportAssetId?: string;
   aiOverride?: MovieAiSettingsOverride;
+  /** The story written out, by the user or from an accepted AI draft. Scenes can be split from it. */
+  script?: string;
+  /** Choices an AI draft made that the user did not specify, shown so they can be reviewed. */
+  aiDecisions?: MovieAiDecision[];
+  aiCalls?: MovieAiCall[];
   createdAt: number;
   updatedAt: number;
 }

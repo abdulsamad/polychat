@@ -172,12 +172,15 @@ const SettingsSection = ({
   movie,
   videoModels,
   imageModels,
+  textModels,
   hasVideoKey,
 }: {
   data: MovieUniverseData;
   movie: MovieUniverseState;
   videoModels: readonly ModelOption[];
   imageModels: readonly ModelOption[];
+  /** OpenRouter chat models for AI assists. */
+  textModels: readonly ModelOption[];
   hasVideoKey: boolean;
 }) => {
   const [draft, setDraft] = useState(data.universe);
@@ -190,6 +193,9 @@ const SettingsSection = ({
   const draftModelLabel = useId();
   const finalModelLabel = useId();
   const imageModelLabel = useId();
+  const textModelLabel = useId();
+  const visionModelLabel = useId();
+  const visionModels = textModels.filter(({ supportsVision }) => supportsVision);
 
   /** updatedAt changes on every save, so it never counts as an edit. */
   const comparable = (universe: MovieUniverse) => JSON.stringify({ ...universe, updatedAt: 0 });
@@ -504,6 +510,46 @@ const SettingsSection = ({
           value={numbers.autoConfirmLimit}
           onChange={(autoConfirmLimit) => setNumbers({ ...numbers, autoConfirmLimit })}
         />
+        <div className="grid gap-5 sm:grid-cols-2">
+          <div
+            className="flex min-w-0 flex-col gap-1.5"
+            role="group"
+            aria-labelledby={textModelLabel}>
+            <span id={textModelLabel} className="text-sm font-medium">
+              Writing model
+            </span>
+            <ModelCombobox
+              models={textModels}
+              value={draft.ai.textModel ?? ''}
+              placeholder="Choose a chat model"
+              disabled={!textModels.length}
+              className="w-full"
+              onValueChange={(model) => updateAi({ textModel: model })}
+            />
+            <p className="text-xs text-muted-foreground">
+              Drafts scripts, splits them into scenes and suggests canon updates.
+            </p>
+          </div>
+          <div
+            className="flex min-w-0 flex-col gap-1.5"
+            role="group"
+            aria-labelledby={visionModelLabel}>
+            <span id={visionModelLabel} className="text-sm font-medium">
+              Checking model
+            </span>
+            <ModelCombobox
+              models={visionModels}
+              value={draft.ai.visionModel ?? ''}
+              placeholder="Choose a model that reads images"
+              disabled={!visionModels.length}
+              className="w-full"
+              onValueChange={(model) => updateAi({ visionModel: model })}
+            />
+            <p className="text-xs text-muted-foreground">
+              Compares finished takes with each character's reference image.
+            </p>
+          </div>
+        </div>
         <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
           <CollapsibleTrigger asChild>
             <Button type="button" variant="ghost" className="-ml-3 self-start">
