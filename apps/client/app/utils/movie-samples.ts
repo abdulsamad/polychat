@@ -5,6 +5,7 @@ import {
   type MovieSampleMedia,
   type MovieUniverseBundle,
 } from 'utils';
+import { downscaleImage } from './movie-openrouter';
 
 const manifests = new Map<string, Promise<MovieSampleMedia | null>>();
 
@@ -74,5 +75,20 @@ export const prepareSample = async (
     }
   };
   await Promise.all(Array.from({ length: Math.min(4, files.length) }, worker));
-  return { bundle, blobs };
+
+  // Rendered takes get their thumbnail when the render finishes. A sample's takes arrive
+  // finished, so theirs are made here from each take's first frame, at the same size.
+  const blobByKey = new Map(blobs);
+  const assets = new Map(bundle.world.assets.map((asset) => [asset.id, asset]));
+  const takes = await Promise.all(
+    bundle.takes.map(async (take) => {
+      if (take.thumbnail || !take.firstFrameAssetId) return take;
+      const frame = blobByKey.get(assets.get(take.firstFrameAssetId)?.blobKey ?? '');
+      const thumbnail = frame
+        ? await downscaleImage(frame, 480, 0.78).catch(() => undefined)
+        : undefined;
+      return thumbnail ? { ...take, thumbnail } : take;
+    })
+  );
+  return { bundle: { ...bundle, takes }, blobs };
 };
