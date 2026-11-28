@@ -1,3 +1,8 @@
+// The client has no test runner, and node cannot resolve the `@/` alias or extensionless imports,
+// so bundle first (esbuild reads the alias from the tsconfig), then run with node's test runner:
+//   esbuild apps/client/app/utils/compare-slots.test.ts --bundle --platform=node --format=esm \
+//     --tsconfig=apps/client/tsconfig.json '--external:node:*' --outfile=/tmp/compare-slots.test.mjs
+//   node --test /tmp/compare-slots.test.mjs
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
@@ -177,4 +182,19 @@ test('a new pane prefers an unused model and stays within the shared limit', () 
   assert.equal(nextSlotModel([slot('a', 'gpt-a')], models, findModel, isShared)?.name, 'gpt-b');
   const fullShared = [slot('a', 'gpt-a', { samples: 2 }), slot('b', 'gemini-a', { samples: 2 })];
   assert.equal(nextSlotModel(fullShared, models, findModel, isShared)?.name, 'claude-a');
+});
+
+test("a follow-up that kept only sample 2 still shows that sample's answer when reopened", () => {
+  // Sample 1 failed, so the follow-up continued sample 2 alone.
+  const columns = [
+    column('c2', 'gpt-a', { slotId: 'a', sample: 2 }),
+    column('c3', 'gemini-a', { slotId: 'b' }),
+  ];
+  const slots = slotsFromColumns(columns);
+  assert.equal(slots.find(({ id }) => id === 'a')?.samples, 2);
+  const panes = buildPanes(slots, columns);
+  assert.deepEqual(
+    panes.filter(({ column }) => column).map(({ key }) => key),
+    ['c2', 'c3']
+  );
 });

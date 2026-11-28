@@ -57,22 +57,28 @@ export const countSharedColumns = (
  * its panes. Older saved runs have no slot ids and fall back to the configuration, which is unique
  * within a run. `fixedOrder` sorts the slots by configuration, so an unvoted blind run's shuffled
  * column order is not copied into the visible slot order.
+ *
+ * A slot keeps room for its highest sample number, not just its column count: a follow-up drops
+ * columns without an answer, so a slot may be left with only its second sample.
  */
 export const slotsFromColumns = (
-  columns: readonly Pick<ICompareRunColumn, 'model' | 'settings' | 'slotId'>[],
+  columns: readonly Pick<ICompareRunColumn, 'model' | 'settings' | 'slotId' | 'sample'>[],
   { fixedOrder = false }: { fixedOrder?: boolean } = {}
 ) => {
   const slots = new Map<string, CompareSlot>();
-  for (const { model, settings, slotId } of columns) {
+  const counts = new Map<string, number>();
+  for (const { model, settings, slotId, sample } of columns) {
     const key = configurationKey(model, settings);
     const group = slotId ?? `config:${key}`;
-    const slot = slots.get(group);
-    if (slot) slot.samples = (slot.samples ?? 1) + 1;
-    else
-      slots.set(group, {
-        ...createCompareSlot(model, { settings }),
-        ...(slotId ? { id: slotId } : {}),
-      });
+    const count = (counts.get(group) ?? 0) + 1;
+    counts.set(group, count);
+    const existing = slots.get(group);
+    const slot = existing ?? {
+      ...createCompareSlot(model, { settings }),
+      ...(slotId ? { id: slotId } : {}),
+    };
+    const samples = Math.max(count, sample ?? 1, existing?.samples ?? 1);
+    slots.set(group, samples > 1 ? { ...slot, samples } : slot);
   }
   const result = [...slots.values()];
   return fixedOrder

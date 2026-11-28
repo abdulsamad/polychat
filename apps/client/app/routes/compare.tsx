@@ -281,9 +281,11 @@ const Compare = () => {
     entries.length >= MIN_COMPARE_MODELS && entries.length <= MAX_COMPARE_MODELS && !slotProblem;
   const selectionReason = slotProblem
     ? `Pane ${problemPaneIndex + 1}: ${slotProblem.title} ${slotProblem.hint}`
-    : !hasValidSelection
-      ? 'Choose at least two models to compare.'
-      : undefined;
+    : entries.length > MAX_COMPARE_MODELS
+      ? `A comparison can have up to ${MAX_COMPARE_MODELS} models. Remove one.`
+      : !hasValidSelection
+        ? 'Choose at least two models to compare.'
+        : undefined;
   const SlotProblemIcon = slotProblem ? slotProblemIcons[slotProblem.kind] : AlertCircleIcon;
   const followUpModels = isFollowingUp && run ? run.columns.filter(hasOutput) : [];
   const trimmedPrompt = prompt.trim();
@@ -611,7 +613,11 @@ const Compare = () => {
       setPickerPaneKey((current) => (isOpen ? paneKey : current === paneKey ? null : current)),
     []
   );
-  /** Removes one pane: a sample of its slot, or the slot itself. Undo puts it back. */
+  /**
+   * Removes one pane: the slot itself, or its last sample (the only sample pane offered a remove
+   * button, so the pane that leaves is always the one clicked). Undo puts it back while it still
+   * fits the column limit.
+   */
   const removePane = useCallback(
     (paneKey: string) => {
       const pane = panesRef.current.find(({ key }) => key === paneKey);
@@ -619,12 +625,8 @@ const Compare = () => {
       const { slot } = pane;
       const samples = slot.samples ?? 1;
       let restore: (current: CompareSlot[]) => CompareSlot[];
+      setRemovedPaneKey(paneKey);
       if (samples > 1) {
-        // Samples are interchangeable, so the slot's last sample pane is the one that goes.
-        const leaving = panesRef.current.find(
-          (candidate) => candidate.slot.id === slot.id && candidate.sample === samples
-        );
-        setRemovedPaneKey(leaving?.key ?? paneKey);
         setSlots((current) =>
           current.map((item) => (item.id === slot.id ? { ...item, samples: samples - 1 } : item))
         );
@@ -632,18 +634,35 @@ const Compare = () => {
           current.map((item) => (item.id === slot.id ? { ...item, samples } : item));
       } else {
         const index = slotsRef.current.findIndex(({ id }) => id === slot.id);
-        setRemovedPaneKey(paneKey);
         setSlots((current) => current.filter(({ id }) => id !== slot.id));
         restore = (current) =>
           current.some(({ id }) => id === slot.id)
             ? current
             : [...current.slice(0, index), slot, ...current.slice(index)];
       }
+      const undo = (current: CompareSlot[]) => {
+        const restored = restore(current);
+        return countSlotColumns(restored) > MAX_COMPARE_MODELS ? current : restored;
+      };
       toast(`Removed ${findModel(slot.model)?.text ?? slot.model}`, {
-        action: { label: 'Undo', onClick: () => setSlots(restore) },
+        action: { label: 'Undo', onClick: () => setSlots(undo) },
       });
     },
     [findModel]
+  );
+  // The removed pane's key only marks the one exit; clear it so a later pane reusing the key
+  // (the same sample added back) leaves at once like any other.
+  useEffect(() => {
+    if (!removedPaneKey) return undefined;
+    const timer = window.setTimeout(() => setRemovedPaneKey(null), 400);
+    return () => window.clearTimeout(timer);
+  }, [removedPaneKey]);
+  const changeColumnSettings = useCallback(
+    (columnId: string, next: { settings: CompareSlotSettings; samples: number }) => {
+      const pane = panesRef.current.find(({ column }) => column?.id === columnId);
+      if (pane) changeSettings(pane.slot.id, next);
+    },
+    [changeSettings]
   );
   const removeColumnPane = useCallback(
     (columnId: string) => {
@@ -922,11 +941,23 @@ const Compare = () => {
               removedKey={removedPaneKey}>
               {panes.map((pane, index) => {
                 const { column, slot, sample } = pane;
-                const canRemovePane = canEditSlots && totalColumns > MIN_COMPARE_MODELS;
+                // Only a slot's last sample can be removed, so the pane that leaves is the one
+                // clicked; earlier samples go by lowering the count in settings.
+                const canRemovePane =
+                  canEditSlots &&
+                  totalColumns > MIN_COMPARE_MODELS &&
+                  sample === (slot.samples ?? 1);
+                // Panes move only when one is added or removed before them, so their layout is
+                // measured then, not on every stream flush.
+                const layoutDependency = `${index}/${panes.length}`;
                 if (column && run) {
                   const cost = getColumnCost(column);
                   return (
-                    <ComparePane key={pane.key} paneKey={pane.key} animateIn={false}>
+                    <ComparePane
+                      key={pane.key}
+                      paneKey={pane.key}
+                      animateIn={false}
+                      layoutDependency={layoutDependency}>
                       <CompareColumn
                         index={index}
                         column={column}
@@ -960,8 +991,12 @@ const Compare = () => {
                         onVideoPlaybackChange={handleVideoPlaybackChange}
                         isViewerOpen={isViewerOpen}
                         modelOptions={pickerOptions}
+                        modelOption={findModel(slot.model)}
                         canPickModel={canEditSlots && !isRunning}
                         onPickModel={pickModelForColumn}
+                        samples={slot.samples ?? 1}
+                        maxSamples={maxSamplesFor(slot)}
+                        onChangeSettings={changeColumnSettings}
                         onAddProviderKey={openByokSettings}
                         // Removing a pane would reveal a blind model, so it waits for the vote.
                         onRemove={
@@ -979,7 +1014,8 @@ const Compare = () => {
                   <ComparePane
                     key={pane.key}
                     paneKey={pane.key}
-                    animateIn={addedPaneKeys.current.has(pane.key)}>
+                    animateIn={addedPaneKeys.current.has(pane.key)}
+                    layoutDependency={layoutDependency}>
                     <PaneSetupCard
                       paneKey={pane.key}
                       slot={slot}

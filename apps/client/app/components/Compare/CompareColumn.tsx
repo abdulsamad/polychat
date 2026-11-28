@@ -45,9 +45,14 @@ import type { IVideoMessage } from '@/store';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import { ModelCombobox } from '@/components/ModelCombobox';
 import { PANE_MORPH_SPRING } from '@/components/Compare/pane-motion';
-import type { CompareOutputType, CompareRubricCriterion } from '@/utils/lforage';
+import type {
+  CompareOutputType,
+  CompareRubricCriterion,
+  CompareSlotSettings,
+} from '@/utils/lforage';
 import CompareVoteButton from '@/components/Compare/CompareVoteButton';
 import RubricPopover from '@/components/Compare/RubricPopover';
+import SlotSettingsPopover from '@/components/Compare/SlotSettingsPopover';
 import Image from '@/components/Message/Image';
 import Text from '@/components/Message/Text';
 import Video from '@/components/Message/Video';
@@ -207,6 +212,16 @@ interface CompareColumnProps {
   /** Turns the header name into the model picker, for swapping the model before the next run. */
   canPickModel?: boolean;
   onPickModel?: (columnId: string, model: string) => void;
+  /** This pane's model, which decides the settings offered. */
+  modelOption?: ModelOption;
+  /** The pane's slot sample count, and the most it can take within the run's limits. */
+  samples?: number;
+  maxSamples?: number;
+  /** Changes the pane's settings or samples for the next run (shown with the model picker). */
+  onChangeSettings?: (
+    columnId: string,
+    next: { settings: CompareSlotSettings; samples: number }
+  ) => void;
   onAddProviderKey?: () => void;
   /** Removes this pane's model from the comparison. */
   onRemove?: (columnId: string) => void;
@@ -244,6 +259,10 @@ const CompareColumn = ({
   modelOptions,
   canPickModel = false,
   onPickModel,
+  modelOption,
+  samples = 1,
+  maxSamples = 1,
+  onChangeSettings,
   onAddProviderKey,
   onRemove,
   nameLayoutId,
@@ -445,6 +464,7 @@ const CompareColumn = ({
               trigger={
                 <button
                   type="button"
+                  title={displayLabel}
                   aria-label={`${displayLabel}. Change model for the next run`}
                   className="absolute -inset-x-1.5 -inset-y-1 rounded-lg transition-colors duration-150 outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring"
                 />
@@ -470,6 +490,8 @@ const CompareColumn = ({
                   header when the run starts. Never set while names are hidden. */}
               <motion.span
                 layoutId={nameLayoutId}
+                // Measured when the pane changes, not on every stream flush.
+                layoutDependency={nameLayoutId}
                 transition={{ layout: shouldReduceMotion ? { duration: 0 } : PANE_MORPH_SPRING }}
                 className="inline-block max-w-full truncate align-bottom">
                 {displayLabel}
@@ -514,6 +536,17 @@ const CompareColumn = ({
             onClick={() => onStop(id)}>
             <CircleStopIcon />
           </Button>
+        )}
+        {/* Settings for the next run stay reachable after a run, beside the model picker. */}
+        {canSwapModel && onChangeSettings && (
+          <SlotSettingsPopover
+            label={displayLabel}
+            model={modelOption}
+            settings={column.settings}
+            samples={samples}
+            maxSamples={maxSamples}
+            onChange={(next) => onChangeSettings(id, next)}
+          />
         )}
         {onRemove && !isActive && (
           <Button

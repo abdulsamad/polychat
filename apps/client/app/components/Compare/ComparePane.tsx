@@ -26,6 +26,11 @@ interface ComparePaneProps {
   paneKey: string;
   /** A pane the user just added grows in; panes that appear with a run or the page do not. */
   animateIn: boolean;
+  /**
+   * Changes when the pane can have moved (its position or the pane count). Layout is measured
+   * only then, not on every render, since the route re-renders on each stream flush.
+   */
+  layoutDependency: string;
   children: ReactNode;
 }
 
@@ -39,7 +44,7 @@ interface ComparePaneProps {
  * grid card grows out of its pane's frame; closing it, the frame flies back from its card and
  * fades once the pane's content is back.
  */
-const ComparePane = ({ ref, paneKey, animateIn, children }: ComparePaneProps) => {
+const ComparePane = ({ ref, paneKey, animateIn, layoutDependency, children }: ComparePaneProps) => {
   const shouldReduceMotion = useReducedMotion();
   const overview = usePaneOverview();
   const hidden = shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96 };
@@ -48,6 +53,7 @@ const ComparePane = ({ ref, paneKey, animateIn, children }: ComparePaneProps) =>
       ref={ref}
       data-pane={paneKey}
       layout="position"
+      layoutDependency={layoutDependency}
       className="relative flex h-full min-h-0 w-full min-w-0 shrink-0 snap-start snap-always flex-col sm:w-[calc(50%-0.375rem)] lg:w-[calc(50%-0.5rem)] xl:w-auto xl:min-w-60 xl:flex-1"
       initial={animateIn ? hidden : false}
       animate={{ opacity: 1, scale: 1 }}
@@ -69,6 +75,7 @@ const ComparePane = ({ ref, paneKey, animateIn, children }: ComparePaneProps) =>
         <motion.div
           aria-hidden="true"
           layoutId={paneFrameLayoutId(paneKey)}
+          layoutDependency={layoutDependency}
           layoutCrossfade={false}
           className="pointer-events-none absolute inset-0 rounded-2xl border bg-card shadow-sm transition-opacity duration-150 ease-[var(--ease-out)]"
           style={{ borderRadius: 16, opacity: overview.isClosing ? 1 : 0 }}
@@ -196,6 +203,7 @@ export const PaneSetupCard = memo(
                 <motion.span
                   key={slot.model}
                   layoutId={paneNameLayoutId(slot.id, sample)}
+                  layoutDependency={paneKey}
                   initial={{ opacity: 0, filter: 'blur(3px)' }}
                   animate={{ opacity: 1, filter: 'blur(0px)' }}
                   transition={{
@@ -234,6 +242,7 @@ export const PaneSetupCard = memo(
                 variant="outline"
                 size="sm"
                 disabled={!canEdit}
+                aria-label={`Settings for ${name}: ${settingsSummary || 'default settings'}`}
                 className="h-8 max-w-full gap-1.5 rounded-full px-3 text-xs font-medium">
                 <SlidersHorizontalIcon className="size-3.5" />
                 <span className="truncate">{settingsSummary || 'Default settings'}</span>
@@ -246,10 +255,9 @@ export const PaneSetupCard = memo(
             </span>
           )}
         </div>
+        {/* Not a live region: the banner above the composer already announces the problem. */}
         {problem && (
-          <p
-            role="status"
-            className="flex max-w-72 items-start gap-1.5 rounded-xl bg-destructive/10 px-3 py-2 text-left text-xs text-destructive duration-200 ease-[var(--ease-out)] animate-in fade-in-0">
+          <p className="flex max-w-72 items-start gap-1.5 rounded-xl bg-destructive/10 px-3 py-2 text-left text-xs text-destructive duration-200 ease-[var(--ease-out)] animate-in fade-in-0">
             <AlertCircleIcon className="mt-px size-3.5 shrink-0" aria-hidden="true" />
             <span>
               <span className="font-medium">{problem.title}</span> {problem.hint}
