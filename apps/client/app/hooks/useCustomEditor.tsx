@@ -55,7 +55,7 @@ const useCustomEditor = () => {
   const thread = useAtomValue(threadAtom);
   const { user } = useUser();
   const accountId = user?.id ?? getAnonymousWorkspaceAccount();
-  const { findModel } = useByokModelAvailability();
+  const { models, findModel } = useByokModelAvailability();
   const [imageAttachments, setImageAttachments] = useState<ImageAttachment[]>([]);
   const { isChatLoading, isQueued, submitMessage, stopChat, cancelQueuedMessage } =
     useSubmitMessage();
@@ -255,6 +255,9 @@ const useCustomEditor = () => {
 
   return {
     editor,
+    // The composer's model picker reads these, so the page runs one fewer model discovery.
+    models,
+    selectedModel,
     handleSubmit,
     isChatLoading,
     isQueued,
