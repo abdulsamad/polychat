@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, type ReactElement } from 'react';
 import { SlidersHorizontalIcon } from 'lucide-react';
 
 import type { profilesType } from 'utils';
@@ -38,6 +38,8 @@ interface SlotSettingsPopoverProps {
   /** Highest sample count that still fits in the column budget. */
   maxSamples: number;
   disabled?: boolean;
+  /** Replaces the icon button, e.g. a settings chip on a compare pane. Must forward its ref. */
+  trigger?: ReactElement;
   onChange: (next: { settings: CompareSlotSettings; samples: number }) => void;
 }
 
@@ -129,6 +131,7 @@ const SlotSettingsPopover = ({
   samples,
   maxSamples,
   disabled,
+  trigger,
   onChange,
 }: SlotSettingsPopoverProps) => {
   const temperatureId = useId();
@@ -150,27 +153,31 @@ const SlotSettingsPopover = ({
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          disabled={disabled}
-          aria-label={`Settings for ${label}${isCustomized ? ' (customized)' : ''}`}
-          title="Model settings"
-          className={cn(
-            'relative size-9 shrink-0 rounded-full text-muted-foreground hover:text-foreground',
-            isCustomized && 'text-primary'
-          )}>
-          <SlidersHorizontalIcon className="size-4" />
-          {isCustomized && (
-            <span
-              aria-hidden="true"
-              className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-primary duration-150 ease-[var(--ease-out)] animate-in fade-in-0 motion-safe:zoom-in-90"
-            />
-          )}
-        </Button>
+        {trigger ?? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            disabled={disabled}
+            aria-label={`Settings for ${label}${isCustomized ? ' (customized)' : ''}`}
+            title="Model settings"
+            className={cn(
+              'relative size-9 shrink-0 rounded-full text-muted-foreground hover:text-foreground',
+              isCustomized && 'text-primary'
+            )}>
+            <SlidersHorizontalIcon className="size-4" />
+            {isCustomized && (
+              <span
+                aria-hidden="true"
+                className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-primary duration-150 ease-[var(--ease-out)] animate-in fade-in-0 motion-safe:zoom-in-90"
+              />
+            )}
+          </Button>
+        )}
       </PopoverTrigger>
-      <PopoverContent align="start" className="flex w-72 flex-col gap-3 rounded-2xl p-3">
+      <PopoverContent
+        align={trigger ? 'center' : 'start'}
+        className="flex w-72 flex-col gap-3 rounded-2xl p-3">
         <div className="px-1">
           <p className="truncate text-sm font-semibold tracking-tight text-foreground">{label}</p>
           <p className="text-xs text-muted-foreground">Applies to this slot only.</p>
@@ -338,8 +345,8 @@ const SlotSettingsPopover = ({
             ))}
           </div>
           <p className="text-[0.6875rem] text-pretty text-muted-foreground">
-            Runs this configuration in several columns to check consistency. Up to four columns in
-            total.
+            Runs this configuration in several panes to check consistency. Up to 8 panes in total, 4
+            of them on shared models.
           </p>
         </div>
 
