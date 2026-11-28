@@ -18,8 +18,8 @@ PolyChat is a model evaluation app for focused conversations and creative work.
 - **Manage local data** - Rename or delete individual threads, delete all chats, or reset all local data from Settings.
 - **Bring your own keys** - Use Google Gemini, OpenAI, Anthropic, Mistral, DeepSeek, or OpenRouter keys through a browser-local session key or encrypted vault. Adding a key discovers the models available to it from that provider.
 - **Keep chatting while answers stream** - Send messages in several threads; requests queue and keep streaming in the background while you switch between threads.
-- **Write and read naturally** - Use a responsive TipTap composer, voice input, and speech playback where your browser supports them.
-- **Work with rich answers** - Stream Markdown responses with tables, links, lists, syntax-highlighted code, copy actions, and downloadable files. Open a message context menu to copy, share, copy images, or delete messages with confirmation.
+- **Write and read naturally** - Use a responsive TipTap composer with the thread's model one tap away, voice input, and speech playback where your browser supports them.
+- **Work with rich answers** - Stream Markdown responses with tables, links, lists, syntax-highlighted code, copy actions, and downloadable files. Copy or share the latest reply from the buttons beneath it, or open a message context menu to copy, share, copy images, or delete a message (with Undo).
 - **Create visuals** - Generate images from prompts, choose supported image options, and download the results. Generate short videos through an OpenRouter key, with duration, resolution, aspect ratio, and audio options where the model supports them.
 - **Add image and document context** - Attach images or PDF, DOC, DOCX, TXT, Markdown, CSV, and JSON files to models that advertise file support. Unsupported models show a clear validation message instead of sending.
 - **Stay comfortable anywhere** - Light, dark, and system themes, keyboard-friendly controls, and layouts that adapt from desktop to mobile.

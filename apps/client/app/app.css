@@ -428,8 +428,17 @@
   margin: 0;
 }
 
+/* The thread follows new content itself, so browser scroll anchoring would only fight it. */
+.thread-scroll [data-slot='scroll-area-viewport'] {
+  overflow-anchor: none;
+}
+
+/* Radix wraps content in a display: table div; a flex column keeps it full width and lets the
+   thread fill the viewport, so the empty state can center its greeting. */
 .thread-scroll [data-slot='scroll-area-viewport'] > div {
-  display: block !important;
+  display: flex !important;
+  flex-direction: column;
+  min-block-size: 100%;
   min-inline-size: 0 !important;
 }
 
