@@ -38,10 +38,6 @@ required_vars=(
   LAMBDA_PROXY_SECRET
   ALLOWED_ORIGINS
   GEMINI_API_KEY
-  OPENAI_API_KEY
-  ANTHROPIC_API_KEY
-  MISTRAL_API_KEY
-  DEEPSEEK_API_KEY
   OPENROUTER_API_KEY
 )
 
@@ -69,10 +65,6 @@ sam deploy \
   "ClerkAuthorizedParties=${CLERK_AUTHORIZED_PARTIES}" \
   "LambdaProxySecret=${LAMBDA_PROXY_SECRET}" \
   "GeminiAPIKey=${GEMINI_API_KEY}" \
-  "OpenAIAPIKey=${OPENAI_API_KEY}" \
-  "AnthropicAPIKey=${ANTHROPIC_API_KEY}" \
-  "MistralAPIKey=${MISTRAL_API_KEY}" \
-  "DeepSeekAPIKey=${DEEPSEEK_API_KEY}" \
   "OpenRouterAPIKey=${OPENROUTER_API_KEY}" \
     "AllowedOrigins=${ALLOWED_ORIGINS:-*}"
 

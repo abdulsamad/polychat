@@ -18,6 +18,12 @@ import {
   isProviderConfigured,
   type ByokProvider,
 } from '@/utils/byok-vault';
+import {
+  DEFAULT_OLLAMA_URL,
+  getOllamaOriginsCommand,
+  normalizeOllamaUrl,
+  pingOllama,
+} from '@/utils/ollama';
 import { byokProviders, type ConfirmState } from '@/components/AppSidebar/UserSettings/shared';
 
 interface UseByokSettingsOptions {
@@ -108,7 +114,13 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
   };
 
   const handleSaveKey = async (persistent: boolean) => {
-    if (!apiKey.trim()) return;
+    const isOllama = provider === 'ollama';
+    // Ollama stores its server URL; blank means the default local server.
+    const value = isOllama ? normalizeOllamaUrl(apiKey) : apiKey.trim();
+    if (!value) {
+      if (isOllama) toast.error(`Enter a server URL such as ${DEFAULT_OLLAMA_URL}.`);
+      return;
+    }
     try {
       if (persistent) {
         if (!vaultExists) {
@@ -120,7 +132,7 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
             accountId,
             passphrase,
             provider,
-            apiKey,
+            value,
             prfSupported
           );
           if (prfSupported && !createdWithDevice) {
@@ -133,13 +145,29 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
             toast.error('Unlock the vault before saving a provider key.');
             return;
           }
-          await saveProviderKey(accountId, provider, apiKey);
+          await saveProviderKey(accountId, provider, value);
         }
       } else {
-        setSessionProviderKey(accountId, provider, apiKey);
+        setSessionProviderKey(accountId, provider, value);
       }
       setApiKey('');
       await refreshVault();
+      if (isOllama) {
+        const version = await pingOllama(value);
+        if (version) {
+          toast.success(`Connected to Ollama ${version}`, {
+            description: persistent ? 'Saved to your vault.' : 'Active for this session.',
+          });
+        } else {
+          const command = getOllamaOriginsCommand();
+          toast.warning(`Saved, but Ollama did not answer at ${value}`, {
+            description: command
+              ? `Check that it is running and started with ${command}`
+              : 'Check that Ollama is running.',
+          });
+        }
+        return;
+      }
       toast.success(
         persistent ? 'Provider key saved securely' : 'Provider key active for this session'
       );
