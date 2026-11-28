@@ -169,7 +169,12 @@ const CompareComposer = ({
             <li
               key={image.id}
               className="composer-attachment-entry relative size-14 shrink-0 overflow-hidden rounded-xl border border-border/70 bg-muted">
-              <img src={image.dataUrl} alt={image.name} className="size-full object-cover" />
+              <img
+                src={image.dataUrl}
+                alt={image.name}
+                draggable={false}
+                className="size-full object-cover"
+              />
               <Button
                 type="button"
                 variant="secondary"

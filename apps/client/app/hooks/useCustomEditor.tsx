@@ -97,7 +97,7 @@ const useCustomEditor = () => {
         ? Number.POSITIVE_INFINITY
         : MAX_IMAGE_ATTACHMENTS - imageAttachments.length;
       if (!isByok && remainingSlots <= 0) {
-        toast.error(`You can attach up to ${MAX_IMAGE_ATTACHMENTS} images.`);
+        toast.error(`You can attach up to ${MAX_IMAGE_ATTACHMENTS} files.`);
         return;
       }
 

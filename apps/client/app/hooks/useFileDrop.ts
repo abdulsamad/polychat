@@ -20,8 +20,12 @@ export interface FileDropState {
 const hasFiles = (event: DragEvent) => Boolean(event.dataTransfer?.types.includes('Files'));
 
 const readMediaTypes = (dataTransfer: DataTransfer) => {
-  const files = Array.from(dataTransfer.items).filter(({ kind }) => kind === 'file');
-  return files.length ? files.map(({ type }) => type) : null;
+  const types = Array.from(dataTransfer.items)
+    .filter(({ kind }) => kind === 'file')
+    .map(({ type }) => type);
+  // An empty type means unknown, not unsupported: Chrome reports one for an image dragged from a
+  // page, whose file only gets its real type at drop.
+  return types.length && types.every(Boolean) ? types : null;
 };
 
 // Behind a dialog, sheet or inert page, the drag belongs to whatever is on top.
@@ -130,18 +134,31 @@ const useFileDrop = (
       if (files.length && isDroppable(droppedDrag)) dropFiles(files);
     };
 
+    // No pointer events fire during a drag, so one arriving means the drag is over even if its
+    // last event never reached the window.
+    const handlePointer = () => {
+      if (current) end();
+    };
+
     const listeners = [
       ['dragenter', handleDragEnter],
       ['dragover', handleDragOver],
       ['dragleave', handleDragLeave],
       ['drop', handleDrop],
     ] as const;
+    const pointerEvents = ['pointermove', 'pointerdown'] as const;
     for (const [type, listener] of listeners) {
       window.addEventListener(type, listener, { capture: true });
+    }
+    for (const type of pointerEvents) {
+      window.addEventListener(type, handlePointer, { capture: true, passive: true });
     }
     return () => {
       for (const [type, listener] of listeners) {
         window.removeEventListener(type, listener, { capture: true });
+      }
+      for (const type of pointerEvents) {
+        window.removeEventListener(type, handlePointer, { capture: true });
       }
     };
   }, [targetRef]);
