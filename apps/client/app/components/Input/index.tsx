@@ -5,13 +5,14 @@ import { useAtomValue } from 'jotai';
 import { motion, useReducedMotion } from 'motion/react';
 
 import useCustomTiptapEditor from '@/hooks/useCustomEditor';
-import { IS_SPEECH_RECOGNITION_SUPPORTED } from '@/utils';
+import { ATTACHMENT_TYPES, IS_SPEECH_RECOGNITION_SUPPORTED } from '@/utils';
 import { speechPlaybackAtom } from '@/store';
 import useSpeechSynthesis from '@/hooks/useSpeechSynthesis';
 import Voice from '@/components/Input/Voice';
 import { Button } from '@/components/ui/button';
 import ImageAttachment from '@/components/Message/ImageAttachment';
 import ModelPicker from '@/components/Input/ModelPicker';
+import FileDropOverlay from '@/components/Input/FileDropOverlay';
 
 const Text = () => {
   const {
@@ -29,6 +30,8 @@ const Text = () => {
     canAttachFiles,
     addImageFiles,
     removeImageAttachment,
+    dropTargetRef,
+    fileDrop,
   } = useCustomTiptapEditor();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const isSpeaking = useAtomValue(speechPlaybackAtom);
@@ -45,10 +48,17 @@ const Text = () => {
   }, []);
   const showVoice = !hasText && imageAttachments.length === 0 && IS_SPEECH_RECOGNITION_SUPPORTED();
   const actionKey = isChatLoading ? 'stop' : isQueued ? 'queued' : showVoice ? 'voice' : 'send';
+  const acceptedTypes = [
+    ...(canAttachImages ? ATTACHMENT_TYPES.image : []),
+    ...(canAttachVideos ? ATTACHMENT_TYPES.video : []),
+    ...(canAttachFiles ? ATTACHMENT_TYPES.document : []),
+  ].join(',');
 
   return (
     <form
-      className="composer-shell flex min-w-0 flex-col gap-1 rounded-[1.4rem] border border-input bg-card/95 p-1.5 shadow-[0_12px_36px_hsl(var(--foreground)/0.08)] transition-[border-color,box-shadow] focus-within:border-ring focus-within:shadow-[0_0_0_3px_hsl(var(--ring)/0.18)] sm:p-2"
+      ref={dropTargetRef}
+      data-file-drop={fileDrop ? (fileDrop.refused ? 'refuse' : 'accept') : undefined}
+      className="composer-shell file-drop-target relative flex min-w-0 flex-col gap-1 rounded-[1.4rem] border border-input bg-card/95 p-1.5 shadow-[0_12px_36px_hsl(var(--foreground)/0.08)] focus-within:border-ring focus-within:shadow-[0_0_0_3px_hsl(var(--ring)/0.18)] sm:p-2"
       onSubmit={(event) => {
         event.preventDefault();
         void handleSubmit();
@@ -73,7 +83,7 @@ const Text = () => {
             <input
               ref={fileInputRef}
               type="file"
-              accept={`${canAttachImages ? 'image/jpeg,image/png,image/webp,image/gif,' : ''}${canAttachVideos ? 'video/mp4,video/webm,' : ''}${canAttachFiles ? 'application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/markdown,text/csv,application/json' : ''}`}
+              accept={acceptedTypes}
               multiple
               className="sr-only"
               tabIndex={-1}
@@ -168,6 +178,7 @@ const Text = () => {
       <p id="composer-help" className="sr-only">
         Press Enter to send. Press Shift and Enter for a new line.
       </p>
+      <FileDropOverlay state={fileDrop} />
     </form>
   );
 };

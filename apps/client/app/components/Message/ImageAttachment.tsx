@@ -55,6 +55,7 @@ const ImageAttachment = ({ attachment, compact = false, onRemove }: ImageAttachm
               : 'block max-h-80 w-full object-contain'
           }
           loading="lazy"
+          draggable={!compact}
           onError={() => setImageError(true)}
         />
       )}

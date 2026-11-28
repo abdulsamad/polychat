@@ -459,7 +459,7 @@ const Compare = () => {
       start(suitePrompt, suiteEntries, { blind, suite: tag })
     );
   };
-  const addImages = async (files: FileList) => {
+  const addImages = async (files: File[] | FileList) => {
     const picked = Array.from(files).filter(({ type }) =>
       COMPARE_IMAGE_TYPES.split(',').includes(type)
     );
@@ -772,7 +772,7 @@ const Compare = () => {
 
   return (
     // Relative so the suite results sheet covers the page below the navbar, and nothing above it.
-    <div className="relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
+    <div className="file-drop-scope relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
       {/* The page stays mounted under the sheet but out of reach for focus and pointers. */}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col" inert={Boolean(suiteView)}>
         <CompareTally
@@ -813,7 +813,9 @@ const Compare = () => {
           </div>
         </CompareTally>
 
-        <section aria-label="Answers" className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <section
+          aria-label="Answers"
+          className="file-drop-recede flex min-h-0 min-w-0 flex-1 flex-col">
           {run && (
             <>
               <div className="flex min-w-0 shrink-0 flex-col gap-2 px-3 pt-3 sm:px-5 lg:gap-3 lg:px-8 lg:pt-5">
