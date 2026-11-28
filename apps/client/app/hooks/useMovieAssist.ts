@@ -138,7 +138,7 @@ const useMovieAssist = <T>({
       const worded =
         outcome.output === undefined
           ? current.ask
-          : applyClarifyResult(current.ask, outcome.output);
+          : applyClarifyResult(current.ask, outcome.output, latest.current.spec.ctx.world);
       current.ask = worded;
       // The prompt reads answers from every gap, so the worded options must be there too.
       current.gaps = current.gaps.map(

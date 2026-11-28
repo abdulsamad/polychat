@@ -22,6 +22,7 @@ import {
   planAssistQuestions,
   readLabel,
   sceneFromSuggestion,
+  withNames,
   type MovieAssistContext,
 } from '../src/movie/assist';
 import { duplicateUniverse } from '../src/movie/copy';
@@ -285,16 +286,20 @@ test('only premise and tone need a model to word them, and its answer is cleaned
   assert.match(request.prompt, /- tone:/);
   assert.doesNotMatch(request.prompt, /- length:/);
 
-  const worded = applyClarifyResult(gaps, {
-    questions: [
-      {
-        topic: 'tone',
-        question: '  Which   mood? ',
-        options: ['Slapstick', 'Slapstick', 'Underworld drama', 'x'.repeat(500), 'Five', 'Six'],
-      },
-      { topic: 'cast', question: 'Ignored', options: ['nope'] },
-    ],
-  });
+  const worded = applyClarifyResult(
+    gaps,
+    {
+      questions: [
+        {
+          topic: 'tone',
+          question: '  Which   mood? ',
+          options: ['Slapstick', 'Slapstick', 'Underworld drama', 'x'.repeat(500), 'Five', 'Six'],
+        },
+        { topic: 'cast', question: 'Ignored', options: ['nope'] },
+      ],
+    },
+    ctx.world
+  );
   const tone = worded.find(({ gap }) => gap === 'tone')!;
   assert.equal(tone.question, 'Which mood?');
   assert.deepEqual(
@@ -302,14 +307,15 @@ test('only premise and tone need a model to word them, and its answer is cleaned
     ['option-1', 'option-2', 'option-3'],
     'duplicates go and at most four options are read'
   );
-  assert.equal(tone.options[2].label.length, 120);
+  assert.equal(tone.options[2].label.length, 160);
+  assert.ok(tone.options[2].label.endsWith('...'), 'cut text says so');
   assert.equal(worded.find(({ gap }) => gap === 'cast')?.question, 'Who is in this story?');
   assert.equal(
     worded.find(({ gap }) => gap === 'premise')?.question,
     'What is this story about?',
     'a topic the model skipped keeps its own wording'
   );
-  assert.deepEqual(applyClarifyResult(gaps, 'not json'), gaps);
+  assert.deepEqual(applyClarifyResult(gaps, 'not json', ctx.world), gaps);
 
   const answered = buildScriptDraftRequest({
     ctx,
@@ -713,4 +719,47 @@ test('a blocked assist says what to do', () => {
     ) ?? '',
     /character/
   );
+});
+
+test('labels in prose become names, long text is cut at a word, and places are not repeated', () => {
+  const labels = assistLabels(world());
+  assert.equal(
+    withNames('C2 waves at C1-L2 near P1. ABC12 and C9 stay.', labels),
+    'Bholu waves at Sheru Bhai near Seaside cafe. ABC12 and C9 stay.'
+  );
+  const draft = parseScriptDraft(
+    {
+      scenes: [
+        {
+          heading: 'INT. SEASIDE CAFE - DUSK',
+          place: 'P1',
+          action: 'C1 enters P1 and C2 stands up.',
+          dialogue: [{ speaker: 'C2', line: 'Welcome, C1.', delivery: 'nervous' }],
+        },
+      ],
+      decisions: [{ field: 'Look', value: 'C1-L2 for the reveal' }],
+    },
+    world()
+  )!;
+  assert.equal(draft.scenes[0].action, 'Sheru Bhai enters Seaside cafe and Bholu stands up.');
+  assert.equal(draft.scenes[0].dialogue[0].line, 'Welcome, Sheru Bhai.');
+  assert.deepEqual(draft.decisions, [{ field: 'Look', value: 'Sheru Bhai for the reveal' }]);
+  assert.equal(
+    formatScript(draft, world()).split('\n')[0],
+    '1. INT. SEASIDE CAFE - DUSK',
+    'the heading already names the place'
+  );
+
+  const premise = parseCanonSuggest(
+    {
+      newFacts: [`C2 ${'really '.repeat(40)}trusts C1.`],
+      retireFacts: [],
+      beatsDone: [],
+      resolveArcs: [],
+    },
+    context({ arcIds: ['rise'] })
+  )!.newFacts[0];
+  assert.ok(premise.startsWith('Bholu really'));
+  assert.ok(premise.endsWith('really...'), 'cut at a word');
+  assert.ok(premise.length <= 200);
 });

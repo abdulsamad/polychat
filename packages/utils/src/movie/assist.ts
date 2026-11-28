@@ -37,7 +37,7 @@ export const MOVIE_ASSIST_LIMITS = {
   scriptChars: 12_000,
   chars: {
     question: 160,
-    option: 120,
+    option: 160,
     title: 80,
     action: 700,
     camera: 240,
@@ -199,22 +199,43 @@ export const readLabel = (value: unknown) => {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** One line of text, whitespace collapsed and cut to `max` characters. */
-const cleanText = (value: unknown, max: number) =>
-  typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max).trim() : '';
+/** One line of text, whitespace collapsed. Longer text is cut at a word and ends with "...". */
+const cleanText = (value: unknown, max: number) => {
+  if (typeof value !== 'string') return '';
+  const text = value.replace(/\s+/g, ' ').trim();
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max - 3);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > max / 2 ? cut.slice(0, space) : cut).replace(/[\s,.;:-]+$/, '')}...`;
+};
 
 const cleanList = (value: unknown, max: number): unknown[] =>
   Array.isArray(value) ? value.slice(0, max) : [];
 
 const unique = <T>(values: readonly T[]) => [...new Set(values)];
 
-const cleanDecisions = (value: unknown, max: number) =>
+const cleanDecisions = (value: unknown, max: number, labels: MovieAssistLabels) =>
   cleanList(value, max).flatMap((entry) => {
     if (!isRecord(entry)) return [];
     const field = cleanText(entry.field, MOVIE_ASSIST_LIMITS.chars.decisionField);
-    const decided = cleanText(entry.value, MOVIE_ASSIST_LIMITS.chars.decisionValue);
+    const decided = prose(entry.value, MOVIE_ASSIST_LIMITS.chars.decisionValue, labels);
     return field && decided ? [{ field, value: decided }] : [];
   });
+
+/**
+ * Puts names back where a model wrote a label in prose, so "C2 steps in at P4" reads "Marcus
+ * Vale steps in at The Fold". Labels belong only in the speaker, cast and place fields.
+ */
+export const withNames = (text: string, labels: MovieAssistLabels) =>
+  text.replace(/\b([CP])(\d+)(?:-L\d+)?\b/g, (match, kind: string, number: string) =>
+    kind === 'C'
+      ? (labels.characters.get(`C${number}`)?.name ?? match)
+      : (labels.places.get(`P${number}`)?.name ?? match)
+  );
+
+/** Text the user reads: cleaned, cut to `max`, with names instead of labels. */
+const prose = (value: unknown, max: number, labels: MovieAssistLabels) =>
+  cleanText(typeof value === 'string' ? withNames(value, labels) : value, max);
 
 // Context -----------------------------------------------------------------------------------
 
@@ -512,7 +533,7 @@ export const buildClarifyRequest = (
     feature,
     step: 'clarify',
     system:
-      'You write short multiple-choice questions that help someone specify a short AI video story. Options are short, distinct and fit the universe. Reply with JSON only, matching the schema. No commentary.',
+      'You write short multiple-choice questions that help someone specify a short AI video story. Options are distinct, fit the universe and are each one plain sentence of at most 15 words, with names instead of labels. Reply with JSON only, matching the schema. No commentary.',
     prompt: joinSections([
       universeLines(ctx.universe).join('\n'),
       section('Characters', characterLines(ctx.world, labels)),
@@ -532,19 +553,21 @@ export const buildClarifyRequest = (
 /** Fills the worded questions from the model's answer. A topic it skipped keeps its own text. */
 export const applyClarifyResult = (
   questions: readonly MovieAssistQuestion[],
-  raw: unknown
+  raw: unknown,
+  world: MovieWorld
 ): MovieAssistQuestion[] => {
+  const labels = assistLabels(world);
   const worded = new Map<string, { question: string; options: string[] }>();
   if (isRecord(raw))
     for (const entry of cleanList(raw.questions, MOVIE_ASSIST_LIMITS.questions)) {
       if (!isRecord(entry) || typeof entry.topic !== 'string') continue;
       const options = unique(
         cleanList(entry.options, MOVIE_ASSIST_LIMITS.options)
-          .map((option) => cleanText(option, MOVIE_ASSIST_LIMITS.chars.option))
+          .map((option) => prose(option, MOVIE_ASSIST_LIMITS.chars.option, labels))
           .filter(Boolean)
       );
       worded.set(entry.topic, {
-        question: cleanText(entry.question, MOVIE_ASSIST_LIMITS.chars.question),
+        question: prose(entry.question, MOVIE_ASSIST_LIMITS.chars.question, labels),
         options,
       });
     }
@@ -690,7 +713,7 @@ export const buildScriptDraftRequest = ({
     step: 'generate',
     system: [
       'You draft scripts for short AI-generated videos built from separate clips of up to 8 seconds.',
-      'Use only the characters, looks and places listed, by their labels. Each scene is one clip: one place, a few visible actions, at most a few short lines of dialogue.',
+      'Use only the characters, looks and places listed. Put labels only in the speaker and place fields; in headings, action and dialogue, call people and places by name. Each scene is one clip: one place, a few visible actions, at most a few short lines of dialogue.',
       `Write dialogue in ${languageName(ctx.universe.language)}. Describe only what the camera sees and hears.`,
       `Write at most ${MOVIE_ASSIST_LIMITS.scenes} scenes. Reply with JSON only, matching the schema. No commentary, no markdown.`,
     ].join(' '),
@@ -710,7 +733,7 @@ export const buildScriptDraftRequest = ({
       section('The user decided', decided),
       notesLines(notes).join('\n'),
       section(
-        'Decide these yourself and record each choice in "decisions" as a short field and value',
+        'Decide these yourself and record each choice in "decisions" as a short field and value. List nothing else there',
         toFill
       ),
     ]),
@@ -735,13 +758,13 @@ const cleanDialogue = (value: unknown, labels: MovieAssistLabels) =>
   cleanList(value, MOVIE_ASSIST_LIMITS.dialogueLines).flatMap((entry) => {
     if (!isRecord(entry)) return [];
     const character = labels.characters.get(readLabel(entry.speaker));
-    const line = cleanText(entry.line, MOVIE_ASSIST_LIMITS.chars.line);
+    const line = prose(entry.line, MOVIE_ASSIST_LIMITS.chars.line, labels);
     return character && line
       ? [
           {
             characterId: character.id,
             line,
-            delivery: cleanText(entry.delivery, MOVIE_ASSIST_LIMITS.chars.delivery),
+            delivery: prose(entry.delivery, MOVIE_ASSIST_LIMITS.chars.delivery, labels),
           },
         ]
       : [];
@@ -753,13 +776,13 @@ export const parseScriptDraft = (raw: unknown, world: MovieWorld): MovieScriptDr
   const labels = assistLabels(world);
   const scenes = cleanList(raw.scenes, MOVIE_ASSIST_LIMITS.scenes).flatMap((entry) => {
     if (!isRecord(entry)) return [];
-    const action = cleanText(entry.action, MOVIE_ASSIST_LIMITS.chars.action);
+    const action = prose(entry.action, MOVIE_ASSIST_LIMITS.chars.action, labels);
     const dialogue = cleanDialogue(entry.dialogue, labels);
     if (!action && !dialogue.length) return [];
     const place = labels.places.get(readLabel(entry.place));
     return [
       {
-        heading: cleanText(entry.heading, MOVIE_ASSIST_LIMITS.chars.title),
+        heading: prose(entry.heading, MOVIE_ASSIST_LIMITS.chars.title, labels),
         ...(place ? { locationId: place.id } : {}),
         action,
         dialogue,
@@ -767,7 +790,10 @@ export const parseScriptDraft = (raw: unknown, world: MovieWorld): MovieScriptDr
     ];
   });
   if (!scenes.length) return null;
-  return { scenes, decisions: cleanDecisions(raw.decisions, MOVIE_ASSIST_LIMITS.decisions) };
+  return {
+    scenes,
+    decisions: cleanDecisions(raw.decisions, MOVIE_ASSIST_LIMITS.decisions, labels),
+  };
 };
 
 /** The draft as plain script text, the same every time for the same draft. */
@@ -775,9 +801,12 @@ export const formatScript = (draft: MovieScriptDraft, world: MovieWorld) =>
   draft.scenes
     .map((scene, index) => {
       const place = world.locations.find(({ id }) => id === scene.locationId);
-      const heading = [scene.heading || `Scene ${index + 1}`, place?.name]
-        .filter(Boolean)
-        .join(' - ');
+      const title = scene.heading || `Scene ${index + 1}`;
+      // Models often name the place in the heading already; it is not repeated.
+      const heading =
+        place && !title.toLowerCase().includes(place.name.toLowerCase())
+          ? `${title} - ${place.name}`
+          : title;
       const lines = scene.dialogue.map(({ characterId, line, delivery }) => {
         const name = world.characters.find(({ id }) => id === characterId)?.name ?? 'Someone';
         return `${name}${delivery ? ` (${delivery})` : ''}: ${line}`;
@@ -863,7 +892,8 @@ export const buildSceneSplitRequest = ({
       `You split a script into scenes for AI video clips of at most ${longest} seconds each.`,
       `A scene has one place and one continuous action, and its dialogue must be speakable in its clip at about ${wordsPerSecond} words per second.`,
       "Keep the script's events, order and dialogue; do not invent events. Split a long moment into several scenes.",
-      'Use only the labels listed. Every speaker must be in the scene cast. Write action as what the camera sees, in the present tense.',
+      'Use only the labels listed, and only in the cast, place and speaker fields; elsewhere call people and places by name. Every speaker must be in the scene cast. Write action as what the camera sees, in the present tense.',
+      'In "decisions", record only choices the script left open, such as a look, a camera style or a place, and leave it empty otherwise. Never explain timing, word counts or scene order there.',
       `Set continuesPrevious when a scene picks up exactly where the one before ended. Write at most ${MOVIE_ASSIST_LIMITS.scenes} scenes.`,
       'Reply with JSON only, matching the schema. No commentary, no markdown.',
     ].join(' '),
@@ -948,7 +978,7 @@ export const parseSceneSplit = (
     const dialogue = lines.filter(({ characterId }) =>
       cast.some((member) => member.characterId === characterId)
     );
-    const action = cleanText(entry.action, MOVIE_ASSIST_LIMITS.chars.action);
+    const action = prose(entry.action, MOVIE_ASSIST_LIMITS.chars.action, labels);
     if (!action && !dialogue.length) return [];
 
     const needed = estimateDialogueSeconds(
@@ -967,17 +997,17 @@ export const parseSceneSplit = (
     return [
       {
         title:
-          cleanText(entry.title, MOVIE_ASSIST_LIMITS.chars.title) ||
+          prose(entry.title, MOVIE_ASSIST_LIMITS.chars.title, labels) ||
           `Scene ${ctx.scenes.length + index + 1}`,
         action,
-        camera: cleanText(entry.camera, MOVIE_ASSIST_LIMITS.chars.camera),
-        audioNotes: cleanText(entry.audioNotes, MOVIE_ASSIST_LIMITS.chars.audioNotes),
+        camera: prose(entry.camera, MOVIE_ASSIST_LIMITS.chars.camera, labels),
+        audioNotes: prose(entry.audioNotes, MOVIE_ASSIST_LIMITS.chars.audioNotes, labels),
         durationSec,
         cast,
         ...(locationId ? { locationId } : {}),
         dialogue,
         chainFromPrevious: entry.continuesPrevious === true && (index > 0 || ctx.scenes.length > 0),
-        decisions: cleanDecisions(entry.decisions, MOVIE_ASSIST_LIMITS.sceneDecisions),
+        decisions: cleanDecisions(entry.decisions, MOVIE_ASSIST_LIMITS.sceneDecisions, labels),
         tooLong: needed > longest,
       },
     ];
@@ -1066,7 +1096,7 @@ export const buildCanonSuggestRequest = (
     system: [
       "You keep a story universe's canon consistent.",
       'From a finished story, suggest new facts that are now true, existing facts it made untrue, beats it completed and arcs it resolved.',
-      `Suggest only what the story clearly shows. Each new fact is one short sentence. At most ${MOVIE_ASSIST_LIMITS.newFacts} new facts.`,
+      `Suggest only what the story clearly shows. Each new fact is one short sentence that names people and places, never labels. At most ${MOVIE_ASSIST_LIMITS.newFacts} new facts.`,
       'Use only the labels listed. Reply with JSON only, matching the schema. Empty lists are fine.',
     ].join(' '),
     prompt: joinSections([
@@ -1107,7 +1137,7 @@ export const parseCanonSuggest = (
   );
   const newFacts = unique(
     cleanList(raw.newFacts, MOVIE_ASSIST_LIMITS.newFacts)
-      .map((fact) => cleanText(fact, MOVIE_ASSIST_LIMITS.chars.fact))
+      .map((fact) => prose(fact, MOVIE_ASSIST_LIMITS.chars.fact, labels))
       .filter((fact) => fact && !known.has(fact.toLowerCase()))
   );
   const retireFactIds = unique(
@@ -1289,7 +1319,7 @@ export const parseConsistency = (
     reported.set(character.id, {
       present,
       matchesReference: present && entry.matchesReference === true,
-      notes: cleanText(entry.notes, MOVIE_ASSIST_LIMITS.chars.note),
+      notes: prose(entry.notes, MOVIE_ASSIST_LIMITS.chars.note, labels),
     });
   }
   return {
@@ -1302,7 +1332,7 @@ export const parseConsistency = (
       }),
     })),
     otherIssues: cleanList(raw.otherIssues, MOVIE_ASSIST_LIMITS.otherIssues)
-      .map((issue) => cleanText(issue, MOVIE_ASSIST_LIMITS.chars.note))
+      .map((issue) => prose(issue, MOVIE_ASSIST_LIMITS.chars.note, labels))
       .filter(Boolean),
   };
 };
