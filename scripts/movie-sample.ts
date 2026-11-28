@@ -35,6 +35,7 @@ import { createInterface } from 'node:readline/promises';
 import { parseArgs, promisify } from 'node:util';
 
 import type { VideoModelCapabilities } from '../packages/utils/src/models';
+import { OPENROUTER_APP_HEADERS } from '../packages/utils/src/openrouter';
 import { analyzeAudioSamples, evaluateTechnicalChecks } from '../packages/utils/src/movie/checks';
 import { estimateImageCost, type MovieImagePrice } from '../packages/utils/src/movie/cost';
 import { planSceneRender } from '../packages/utils/src/movie/render';
@@ -166,6 +167,7 @@ const openrouter = async (pathname: string, apiKey: string | null, init: Request
     redirect: 'error',
     signal: AbortSignal.timeout(180000),
     headers: {
+      ...OPENROUTER_APP_HEADERS,
       ...Object.fromEntries(new Headers(init.headers)),
       ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
     },
