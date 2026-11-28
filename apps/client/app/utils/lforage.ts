@@ -240,6 +240,8 @@ export interface ICompareRunColumn {
   settings?: CompareSlotSettings;
   /** 1-based sample number when a slot ran the same configuration more than once. */
   sample?: number;
+  /** The compare slot the column ran from, so its pane stays put when the run is reopened. */
+  slotId?: string;
   /** Earlier turns of this column's conversation, oldest first (follow-up runs only). */
   history?: CompareTurn[];
 }

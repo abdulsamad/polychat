@@ -6,7 +6,7 @@ PolyChat is a model evaluation app for focused conversations and creative work.
 
 ## Features
 
-- **Compare models side by side** - Send one prompt to two to four text models at once and watch the answers stream in parallel. Each answer shows time to first token, total time, input/output tokens, and cost. Vote for the best answer (or call a tie) to build a local leaderboard of wins, runs, and win rate per model.
+- **Compare models side by side** - Send one prompt to two to eight models at once (up to four on the shared models, the rest on your own keys) and watch the answers stream in parallel, one pane per model. Each answer shows time to first token, total time, input/output tokens, and cost. Vote for the best answer (or call a tie) to build a local leaderboard of wins, runs, and win rate per model.
 - **Run compare experiments** - Override temperature, max output tokens, and profile per slot, take 1-3 samples per slot, attach up to four images, and continue with follow-up turns. Judge blind, rate answers with a correctness, clarity, and conciseness rubric, and retry a failed column without rerunning the others.
 - **Save prompt suites** - Store up to 20 prompts as a suite and run them in sequence against the selected models. Browse run history, filter by suite run, view a per-model summary, and export runs as JSON or CSV.
 - **Choose the right model** - Switch between supported language, image, and video models from a single conversation workspace.

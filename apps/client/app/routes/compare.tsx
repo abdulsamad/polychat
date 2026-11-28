@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSetAtom } from 'jotai';
 import { useAuth, useClerk } from '@clerk/react-router';
 import {
@@ -6,7 +6,6 @@ import {
   ArrowRightIcon,
   ChartColumnIcon,
   CircleStopIcon,
-  Columns3Icon,
   CopyIcon,
   EyeIcon,
   EyeOffIcon,
@@ -14,6 +13,7 @@ import {
   HistoryIcon,
   KeyRoundIcon,
   ShapesIcon,
+  UsersIcon,
   type LucideIcon,
 } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
@@ -26,14 +26,29 @@ import { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
 import useCompareRun, {
   hasOutput,
   isSettledStatus,
-  MAX_COMPARE_MODELS,
-  MIN_COMPARE_MODELS,
   type CompareColumnState,
   type CompareEntry,
   type CompareRunState,
 } from '@/hooks/useCompareRun';
 import { useCompareSuites, useSuiteRunner } from '@/hooks/useCompareSuites';
-import { configurationKey } from '@/utils/compare-settings';
+import { describeSettings, normalizeSettings } from '@/utils/compare-settings';
+import {
+  BLIND_LETTERS,
+  buildPanes,
+  COMFORTABLE_COMPARE_MODELS,
+  countSharedColumns,
+  countSlotColumns,
+  createCompareSlot,
+  getSlotProblems,
+  getSlotsOutputType,
+  MAX_COMPARE_MODELS,
+  MAX_SHARED_COMPARE_MODELS,
+  MIN_COMPARE_MODELS,
+  nextSlotModel,
+  slotsFromColumns,
+  type CompareSlot,
+  type SlotProblem,
+} from '@/utils/compare-slots';
 import { buildSuiteReport, getSuiteExecutions } from '@/utils/compare-suite-report';
 import useCompareHistory from '@/hooks/useCompareHistory';
 import useCompareVotes from '@/hooks/useCompareVotes';
@@ -47,6 +62,7 @@ import {
   tokensPerSecond,
 } from '@/utils/compare-metrics';
 import type {
+  CompareSlotSettings,
   ICompareRun,
   ICompareRunColumn,
   ICompareSuite,
@@ -55,14 +71,13 @@ import type {
 import CompareColumn from '@/components/Compare/CompareColumn';
 import CompareComposer, { COMPARE_IMAGE_TYPES } from '@/components/Compare/CompareComposer';
 import CompareHistory from '@/components/Compare/CompareHistory';
-import ComparePickers, {
-  countSlotColumns,
-  createCompareSlot,
-  findSlotProblem,
-  getSlotsOutputType,
-  type SlotProblem,
-  type CompareSlot,
-} from '@/components/Compare/ComparePickers';
+import ComparePane, { PaneSetupCard } from '@/components/Compare/ComparePane';
+import CompareTrack, {
+  type CompareTrackHandle,
+  type PaneSummary,
+} from '@/components/Compare/CompareTrack';
+import { paneNameLayoutId } from '@/components/Compare/pane-motion';
+import { MAX_SAMPLES } from '@/components/Compare/SlotSettingsPopover';
 import CompareSuites from '@/components/Compare/CompareSuites';
 import ExpandablePrompt from '@/components/Compare/ExpandablePrompt';
 import SuiteStepper from '@/components/Compare/SuiteStepper';
@@ -91,7 +106,6 @@ const suggestions = [
   'What are the tradeoffs between REST and GraphQL for a mobile app?',
 ];
 
-const blindLetters = ['A', 'B', 'C', 'D'] as const;
 const blindPreferenceKey = 'polychat-compare-blind';
 
 const readBlindPreference = () => {
@@ -102,22 +116,11 @@ const readBlindPreference = () => {
   }
 };
 
-/** Rebuilds picker slots from saved columns: one slot per configuration, samples counted. */
-const slotsFromColumns = (columns: readonly ICompareRunColumn[]) => {
-  const slots = new Map<string, CompareSlot>();
-  for (const { model, settings } of columns) {
-    const key = configurationKey(model, settings);
-    const existing = slots.get(key);
-    if (existing) existing.samples = (existing.samples ?? 1) + 1;
-    else slots.set(key, createCompareSlot(model, { settings }));
-  }
-  return [...slots.values()];
-};
-
 const slotProblemIcons: Record<SlotProblem['kind'], LucideIcon> = {
   unavailable: AlertCircleIcon,
   mismatch: ShapesIcon,
   duplicate: CopyIcon,
+  'shared-limit': UsersIcon,
 };
 
 const savedRunDate = new Intl.DateTimeFormat(undefined, {
@@ -229,31 +232,61 @@ const Compare = () => {
     if (next.length !== slots.length) setSlots(next);
   }, [fillType, runnableModels, slots]);
 
-  // Each slot becomes one column per sample; samples are numbered only when there are several.
+  // A column runs on the shared keys unless the user has an unlocked key for its provider.
+  const isSharedModel = useCallback(
+    (name: string) => {
+      const option = findModel(name);
+      return option ? !isProviderAvailable(option.provider) : false;
+    },
+    [findModel, isProviderAvailable]
+  );
+  const slotProblems = useMemo(
+    () => getSlotProblems(slots, runnableModels, findModel, isSharedModel),
+    [findModel, isSharedModel, runnableModels, slots]
+  );
+  // Every slot sample is a pane; a shown run's columns sit on the panes they ran on.
+  const allPanes = useMemo(() => buildPanes(slots, run?.columns), [run?.columns, slots]);
+  // Editing a pane after a run hides that column; the rest of the run is then only a preview,
+  // so it can no longer be voted on or continued.
+  const isRunIntact = !run || allPanes.filter(({ column }) => column).length === run.columns.length;
+  // Follow-up mode applies only while the shown run can still be continued, and continues the
+  // run's own columns alone.
+  const isFollowingUp = isFollowUpMode && canFollowUp && isRunIntact;
+  const panes = useMemo(
+    () =>
+      isFollowingUp && run ? buildPanes(slots, run.columns, { includeNewSlots: false }) : allPanes,
+    [allPanes, isFollowingUp, run, slots]
+  );
+  // Columns run in the order the panes show them; samples are numbered only when there are several.
   const entries = useMemo(
     () =>
-      slots.flatMap(({ model, settings, samples = 1 }) => {
-        const option = runnableModels.find(({ name }) => name === model);
+      allPanes.flatMap(({ slot, sample }): CompareEntry[] => {
+        const option = runnableModels.find(({ name }) => name === slot.model);
         if (!option) return [];
-        return Array.from({ length: samples }, (_, index): CompareEntry => ({
-          model: option,
-          settings,
-          ...(samples > 1 ? { sample: index + 1 } : {}),
-        }));
+        return [
+          {
+            model: option,
+            settings: slot.settings,
+            slotId: slot.id,
+            ...((slot.samples ?? 1) > 1 ? { sample } : {}),
+          },
+        ];
       }),
-    [runnableModels, slots]
+    [allPanes, runnableModels]
   );
-  const slotProblem = findSlotProblem(slots, runnableModels, findModel);
+  const problemPaneIndex = panes.findIndex(({ slot }) => slotProblems.has(slot.id));
+  const slotProblem =
+    problemPaneIndex >= 0 ? slotProblems.get(panes[problemPaneIndex].slot.id) : undefined;
   const hasValidSelection =
     entries.length >= MIN_COMPARE_MODELS && entries.length <= MAX_COMPARE_MODELS && !slotProblem;
   const selectionReason = slotProblem
-    ? `${slotProblem.title} ${slotProblem.hint}`
-    : !hasValidSelection
-      ? 'Choose at least two columns to compare.'
-      : undefined;
+    ? `Pane ${problemPaneIndex + 1}: ${slotProblem.title} ${slotProblem.hint}`
+    : entries.length > MAX_COMPARE_MODELS
+      ? `A comparison can have up to ${MAX_COMPARE_MODELS} models. Remove one.`
+      : !hasValidSelection
+        ? 'Choose at least two models to compare.'
+        : undefined;
   const SlotProblemIcon = slotProblem ? slotProblemIcons[slotProblem.kind] : AlertCircleIcon;
-  // Follow-up mode applies only while the shown run can still be continued.
-  const isFollowingUp = isFollowUpMode && canFollowUp;
   const followUpModels = isFollowingUp && run ? run.columns.filter(hasOutput) : [];
   const trimmedPrompt = prompt.trim();
   const canSubmit =
@@ -290,8 +323,13 @@ const Compare = () => {
       return url ? { ...rest, [columnId]: url } : rest;
     });
   }, []);
+  // The run's columns still on their panes, in pane order; the viewer reviews only these.
+  const visibleColumns = useMemo(
+    () => panes.flatMap(({ column }) => (column ? [column] : [])),
+    [panes]
+  );
   // Derived from the run, so a new run or the next suite prompt closes the viewer by itself.
-  const isViewerOpen = Boolean(run?.columns.some(({ id }) => id === viewerColumnId));
+  const isViewerOpen = visibleColumns.some(({ id }) => id === viewerColumnId);
 
   const handleVote = useCallback(
     (winner: Parameters<typeof vote>[0], winnerColumnId?: string) => {
@@ -299,10 +337,10 @@ const Compare = () => {
     },
     [vote]
   );
-  const openByokSettings = () => {
+  const openByokSettings = useCallback(() => {
     setSettingsScrollTarget('byok');
     setSettingsOpen(true);
-  };
+  }, [setSettingsOpen, setSettingsScrollTarget]);
   const getColumnCost = useCallback(
     (column: ICompareRunColumn | CompareColumnState) =>
       resultCost(column, getPrice(column.model, column.provider)),
@@ -332,9 +370,9 @@ const Compare = () => {
     ? suites.suites.find(({ id }) => id === shownExecution.suiteId)
     : undefined;
   const runAgainColumns = shownExecution?.runs[0]?.columns ?? [];
-  const runAgainEntries = runAgainColumns.flatMap(({ model, settings, sample }) => {
+  const runAgainEntries = runAgainColumns.flatMap(({ model, settings, sample, slotId }) => {
     const option = runnableModels.find(({ name }) => name === model);
-    return option ? [{ model: option, settings, sample }] : [];
+    return option ? [{ model: option, settings, sample, slotId }] : [];
   });
   const runAgainBlocker = !suiteToRunAgain
     ? 'This suite was deleted.'
@@ -346,37 +384,45 @@ const Compare = () => {
         : undefined;
   const runSuiteAgain = () => {
     if (!suiteToRunAgain || runAgainBlocker || !shownExecution) return;
-    setSlots(slotsFromColumns(runAgainColumns));
-    runSuite(suiteToRunAgain, runAgainEntries, Boolean(shownExecution.runs[0]?.blind));
+    const blind = Boolean(shownExecution.runs[0]?.blind);
+    setSlots(slotsFromColumns(runAgainColumns, { fixedOrder: blind }));
+    runSuite(suiteToRunAgain, runAgainEntries, blind);
   };
-  // Rerun a saved prompt with the same configurations (and conversation, for follow-ups).
-  // Unavailable models are left in the pickers for the user to replace.
+  // Rerun a saved prompt with the same configurations (and conversation, for follow-ups); the
+  // panes take its models. If it cannot run, the saved run is shown instead, so its unavailable
+  // models stay on their panes for the user to replace.
   const rerun = (stored: ICompareRun) => {
     stopSuite();
     setIsFollowUpMode(false);
     setImages([]);
-    const rerunEntries = stored.columns.flatMap(({ model, settings, sample, history }) => {
+    const rerunEntries = stored.columns.flatMap(({ model, settings, sample, slotId, history }) => {
       const option = runnableModels.find(({ name }) => name === model);
-      return option ? [{ model: option, settings, sample, history }] : [];
+      return option ? [{ model: option, settings, sample, slotId, history }] : [];
     });
     setPrompt(stored.prompt);
-    setSlots(slotsFromColumns(stored.columns));
-    if (
-      rerunEntries.length === stored.columns.length &&
-      rerunEntries.length >= MIN_COMPARE_MODELS
-    ) {
-      start(stored.prompt, rerunEntries, { blind: Boolean(stored.blind) });
+    setSlots(slotsFromColumns(stored.columns, { fixedOrder: Boolean(stored.blind) }));
+    const canRun =
+      rerunEntries.length === stored.columns.length && rerunEntries.length >= MIN_COMPARE_MODELS;
+    if (canRun && start(stored.prompt, rerunEntries, { blind: Boolean(stored.blind) })) {
       if (stored.attachments?.length) {
         toast('Images are not kept in history, so this rerun was sent without them.');
       }
-    } else {
+      return;
+    }
+    open(stored);
+    if (!canRun) {
       toast.error('Some models from that run are unavailable. Pick replacements, then send.');
     }
   };
+  // A saved run's models become the panes, so the next Send asks them again. An unvoted blind
+  // run's slots are sorted, so the shuffled column order never shows in the slot order.
   const openRun = (stored: ICompareRun) => {
     stopSuite();
     setSuiteView(null);
     setIsFollowUpMode(false);
+    setSlots(
+      slotsFromColumns(stored.columns, { fixedOrder: Boolean(stored.blind && !stored.winner) })
+    );
     open(stored);
   };
   const stepSuite = (direction: -1 | 1) => {
@@ -488,6 +534,162 @@ const Compare = () => {
     }
   };
 
+  /* ---------- Panes: pick, add, remove ---------- */
+  const trackRef = useRef<CompareTrackHandle>(null);
+  /** The pane whose model picker is open. */
+  const [pickerPaneKey, setPickerPaneKey] = useState<string | null>(null);
+  /** The pane the user just removed; the only pane that fades out instead of leaving at once. */
+  const [removedPaneKey, setRemovedPaneKey] = useState<string | null>(null);
+  /** Panes added with "+", which grow in; panes that come with the page or a run do not. */
+  const addedPaneKeys = useRef(new Set<string>());
+  /** A pane just added: once it mounts, the track brings it into view, then its picker opens. */
+  const pendingPaneKey = useRef<string | null>(null);
+  // Handlers read the latest panes and slots without changing identity on every stream flush,
+  // which keeps the memoized columns from re-rendering.
+  const panesRef = useRef(panes);
+  const slotsRef = useRef(slots);
+  useEffect(() => {
+    panesRef.current = panes;
+    slotsRef.current = slots;
+  });
+
+  // A suite runs the configuration it started with, and follow-ups continue the run's own panes.
+  const canEditSlots = !activeSuite && !isFollowingUp;
+  const totalColumns = countSlotColumns(slots);
+  const sharedColumns = countSharedColumns(slots, isSharedModel);
+  const nextModel = nextSlotModel(slots, runnableModels, findModel, isSharedModel);
+  const canAddPane = canEditSlots && totalColumns < MAX_COMPARE_MODELS && Boolean(nextModel);
+  const addHint = !nextModel
+    ? 'No other model can be added.'
+    : totalColumns >= COMFORTABLE_COMPARE_MODELS
+      ? `Past ${COMFORTABLE_COMPARE_MODELS}, answers are harder to compare side by side.`
+      : undefined;
+  // The chat picker's list; models that cannot run here stay visible but locked.
+  const pickerOptions = useMemo(() => {
+    const runnable = new Set(runnableModels.map(({ name }) => name));
+    return models.map((model) =>
+      runnable.has(model.name) || model.disabled ? model : { ...model, disabled: true }
+    );
+  }, [models, runnableModels]);
+  const maxSamplesFor = (slot: CompareSlot) => {
+    const samples = slot.samples ?? 1;
+    const byTotal = MAX_COMPARE_MODELS - (totalColumns - samples);
+    const byShared = isSharedModel(slot.model)
+      ? MAX_SHARED_COMPARE_MODELS - (sharedColumns - samples)
+      : MAX_SAMPLES;
+    return Math.max(1, Math.min(MAX_SAMPLES, byTotal, byShared));
+  };
+
+  const pickModel = useCallback(
+    (slotId: string, model: string) => {
+      // Settings the new model does not offer (or of another type) are dropped.
+      setSlots((current) =>
+        current.map((slot) =>
+          slot.id === slotId
+            ? { ...slot, model, settings: normalizeSettings(slot.settings, findModel(model)) }
+            : slot
+        )
+      );
+      setPickerPaneKey(null);
+    },
+    [findModel]
+  );
+  const pickModelForColumn = useCallback(
+    (columnId: string, model: string) => {
+      const pane = panesRef.current.find(({ column }) => column?.id === columnId);
+      if (pane) pickModel(pane.slot.id, model);
+    },
+    [pickModel]
+  );
+  const changeSettings = useCallback(
+    (slotId: string, { settings, samples }: { settings: CompareSlotSettings; samples: number }) =>
+      setSlots((current) =>
+        current.map((slot) => (slot.id === slotId ? { ...slot, settings, samples } : slot))
+      ),
+    []
+  );
+  const setPickerOpen = useCallback(
+    (paneKey: string, isOpen: boolean) =>
+      setPickerPaneKey((current) => (isOpen ? paneKey : current === paneKey ? null : current)),
+    []
+  );
+  /**
+   * Removes one pane: the slot itself, or its last sample (the only sample pane offered a remove
+   * button, so the pane that leaves is always the one clicked). Undo puts it back while it still
+   * fits the column limit.
+   */
+  const removePane = useCallback(
+    (paneKey: string) => {
+      const pane = panesRef.current.find(({ key }) => key === paneKey);
+      if (!pane) return;
+      const { slot } = pane;
+      const samples = slot.samples ?? 1;
+      let restore: (current: CompareSlot[]) => CompareSlot[];
+      setRemovedPaneKey(paneKey);
+      if (samples > 1) {
+        setSlots((current) =>
+          current.map((item) => (item.id === slot.id ? { ...item, samples: samples - 1 } : item))
+        );
+        restore = (current) =>
+          current.map((item) => (item.id === slot.id ? { ...item, samples } : item));
+      } else {
+        const index = slotsRef.current.findIndex(({ id }) => id === slot.id);
+        setSlots((current) => current.filter(({ id }) => id !== slot.id));
+        restore = (current) =>
+          current.some(({ id }) => id === slot.id)
+            ? current
+            : [...current.slice(0, index), slot, ...current.slice(index)];
+      }
+      const undo = (current: CompareSlot[]) => {
+        const restored = restore(current);
+        return countSlotColumns(restored) > MAX_COMPARE_MODELS ? current : restored;
+      };
+      toast(`Removed ${findModel(slot.model)?.text ?? slot.model}`, {
+        action: { label: 'Undo', onClick: () => setSlots(undo) },
+      });
+    },
+    [findModel]
+  );
+  // The removed pane's key only marks the one exit; clear it so a later pane reusing the key
+  // (the same sample added back) leaves at once like any other.
+  useEffect(() => {
+    if (!removedPaneKey) return undefined;
+    const timer = window.setTimeout(() => setRemovedPaneKey(null), 400);
+    return () => window.clearTimeout(timer);
+  }, [removedPaneKey]);
+  const changeColumnSettings = useCallback(
+    (columnId: string, next: { settings: CompareSlotSettings; samples: number }) => {
+      const pane = panesRef.current.find(({ column }) => column?.id === columnId);
+      if (pane) changeSettings(pane.slot.id, next);
+    },
+    [changeSettings]
+  );
+  const removeColumnPane = useCallback(
+    (columnId: string) => {
+      const pane = panesRef.current.find(({ column }) => column?.id === columnId);
+      if (pane) removePane(pane.key);
+    },
+    [removePane]
+  );
+  const addPane = () => {
+    if (!canAddPane || !nextModel) return;
+    const slot = createCompareSlot(nextModel.name);
+    const key = `${slot.id}:1`;
+    addedPaneKeys.current.add(key);
+    pendingPaneKey.current = key;
+    setRemovedPaneKey(null);
+    setSlots((current) => [...current, slot]);
+  };
+  // Phones slide to the new pane first and open its sheet once the slide settles, so only one
+  // thing moves at a time; wider screens open the popover once the pane is in view.
+  useEffect(() => {
+    const key = pendingPaneKey.current;
+    const index = key ? panes.findIndex((pane) => pane.key === key) : -1;
+    if (!key || index < 0) return;
+    pendingPaneKey.current = null;
+    void trackRef.current?.scrollToIndex(index).then(() => setPickerPaneKey(key));
+  }, [panes]);
+
   if (workspaceError) {
     return (
       <div className="flex h-full min-h-0 items-center justify-center p-4">
@@ -532,6 +734,41 @@ const Compare = () => {
   const hasEnoughModels = (['text', 'image', 'video'] as const).some(
     (type) => runnableModels.filter((model) => model.type === type).length >= MIN_COMPARE_MODELS
   );
+  // What the page dots and the overview grid show; a hidden blind model shows only its letter.
+  const paneSummaries = panes.map(({ key, slot, sample, column }): PaneSummary => {
+    if (!column || !run) {
+      const samples = slot.samples ?? 1;
+      return {
+        key,
+        label: findModel(slot.model)?.text ?? slot.model,
+        status: slotProblems.get(slot.id)?.title ?? 'Ready to run',
+        excerpt: [
+          describeSettings(slot.settings) || 'Default settings',
+          samples > 1 && `Sample ${sample} of ${samples}`,
+        ]
+          .filter(Boolean)
+          .join(' - '),
+        hasProblem: slotProblems.has(slot.id),
+      };
+    }
+    const letter = BLIND_LETTERS[run.columns.indexOf(column)];
+    return {
+      key,
+      label: isIdentityHidden ? `Model ${letter}` : column.modelLabel,
+      status:
+        column.status === 'waiting' || column.status === 'streaming'
+          ? 'Answering'
+          : column.status === 'done'
+            ? 'Done'
+            : column.status === 'failed'
+              ? 'Failed'
+              : 'Stopped',
+      excerpt: column.content.trim().slice(0, 280) || column.error,
+      imageUrl: run.isMediaPruned ? undefined : column.image?.url,
+      isWinner: run.winnerColumnId ? run.winnerColumnId === column.id : run.winner === column.model,
+      hasProblem: !isIdentityHidden && slotProblems.has(slot.id),
+    };
+  });
 
   return (
     // Relative so the suite results sheet covers the page below the navbar, and nothing above it.
@@ -571,13 +808,13 @@ const Compare = () => {
               Compare models
             </h2>
             <p className="hidden truncate text-xs text-muted-foreground sm:block">
-              One prompt, up to four models, answers side by side.
+              One prompt, up to eight models, answers side by side.
             </p>
           </div>
         </CompareTally>
 
         <section aria-label="Answers" className="flex min-h-0 min-w-0 flex-1 flex-col">
-          {run ? (
+          {run && (
             <>
               <div className="flex min-w-0 shrink-0 flex-col gap-2 px-3 pt-3 sm:px-5 lg:gap-3 lg:px-8 lg:pt-5">
                 {run.suite && (
@@ -665,7 +902,9 @@ const Compare = () => {
                   {/* Stacked on phones so the status can wrap instead of being cut short. */}
                   <p className="flex min-w-0 flex-1 flex-col text-xs text-muted-foreground sm:flex-row sm:items-center sm:gap-2">
                     <span role="status" aria-live="polite" className="line-clamp-2 sm:truncate">
-                      {getRunStatus(run, getModelLabel)}
+                      {isRunIntact
+                        ? getRunStatus(run, getModelLabel)
+                        : 'Changed panes answer when you send again. Voting is off for this run.'}
                     </span>
                     {isSettled && !isIdentityHidden && (
                       <span
@@ -683,117 +922,151 @@ const Compare = () => {
                   </p>
                   <CompareRunVerdicts
                     winner={run.winner}
-                    canVote={canVote}
+                    canVote={canVote && isRunIntact}
                     isRunning={isRunning}
                     onVote={handleVote}
                   />
                 </div>
               </div>
-              <div className="flex min-h-0 min-w-0 flex-1 snap-x snap-mandatory scroll-px-3 gap-3 overflow-x-auto overscroll-x-contain px-3 py-3 [scrollbar-width:thin] sm:scroll-px-5 sm:px-5 lg:scroll-px-8 lg:gap-4 lg:px-8 lg:py-5 xl:overflow-x-hidden">
-                {run.columns.map((column, index) => {
+            </>
+          )}
+          {hasEnoughModels || run ? (
+            <CompareTrack
+              ref={trackRef}
+              panes={paneSummaries}
+              maxPanes={MAX_COMPARE_MODELS}
+              canAdd={canAddPane}
+              addHint={addHint}
+              onAdd={addPane}
+              removedKey={removedPaneKey}>
+              {panes.map((pane, index) => {
+                const { column, slot, sample } = pane;
+                // Only a slot's last sample can be removed, so the pane that leaves is the one
+                // clicked; earlier samples go by lowering the count in settings.
+                const canRemovePane =
+                  canEditSlots &&
+                  totalColumns > MIN_COMPARE_MODELS &&
+                  sample === (slot.samples ?? 1);
+                // Panes move only when one is added or removed before them, so their layout is
+                // measured then, not on every stream flush.
+                const layoutDependency = `${index}/${panes.length}`;
+                if (column && run) {
                   const cost = getColumnCost(column);
                   return (
-                    <CompareColumn
-                      key={column.id}
-                      index={index}
-                      column={column}
-                      canVote={canVote}
-                      isWinner={
-                        run.winnerColumnId
-                          ? run.winnerColumnId === column.id
-                          : run.winner === column.model
-                      }
-                      startedAt={column.startedAt ?? run.startedAt}
-                      isBestTtft={bests.ttft === column.id}
-                      isBestTotal={bests.total === column.id}
-                      isBestSpeed={bests.speed === column.id}
-                      isCheapest={bests.cost === column.id}
-                      costUsd={cost?.usd}
-                      isCostEstimate={Boolean(cost?.isEstimate)}
-                      blindLetter={run.blind ? blindLetters[index] : undefined}
-                      isIdentityHidden={isIdentityHidden}
-                      canRate={canVote}
-                      onRate={rate}
-                      onVote={handleVote}
-                      onStop={stopColumn}
-                      onRetry={canRetryColumns ? retryColumn : undefined}
-                      onVideoChange={updateColumnVideo}
-                      outputType={run.outputType ?? 'text'}
-                      isMediaPruned={Boolean(run.isMediaPruned)}
-                      currentPrompt={column.history?.length ? run.prompt : undefined}
-                      onExpand={setViewerColumnId}
-                      onVideoPlaybackChange={handleVideoPlaybackChange}
-                      isViewerOpen={isViewerOpen}
-                      className="w-[86%] shrink-0 snap-start sm:w-[calc(50%-0.375rem)] lg:w-[calc(50%-0.5rem)] xl:w-0 xl:flex-1"
-                    />
+                    <ComparePane
+                      key={pane.key}
+                      paneKey={pane.key}
+                      animateIn={false}
+                      layoutDependency={layoutDependency}>
+                      <CompareColumn
+                        index={index}
+                        column={column}
+                        canVote={canVote && isRunIntact}
+                        isWinner={
+                          run.winnerColumnId
+                            ? run.winnerColumnId === column.id
+                            : run.winner === column.model
+                        }
+                        startedAt={column.startedAt ?? run.startedAt}
+                        isBestTtft={bests.ttft === column.id}
+                        isBestTotal={bests.total === column.id}
+                        isBestSpeed={bests.speed === column.id}
+                        isCheapest={bests.cost === column.id}
+                        costUsd={cost?.usd}
+                        isCostEstimate={Boolean(cost?.isEstimate)}
+                        blindLetter={
+                          run.blind ? BLIND_LETTERS[run.columns.indexOf(column)] : undefined
+                        }
+                        isIdentityHidden={isIdentityHidden}
+                        canRate={canVote && isRunIntact}
+                        onRate={rate}
+                        onVote={handleVote}
+                        onStop={stopColumn}
+                        onRetry={canRetryColumns ? retryColumn : undefined}
+                        onVideoChange={updateColumnVideo}
+                        outputType={run.outputType ?? 'text'}
+                        isMediaPruned={Boolean(run.isMediaPruned)}
+                        currentPrompt={column.history?.length ? run.prompt : undefined}
+                        onExpand={setViewerColumnId}
+                        onVideoPlaybackChange={handleVideoPlaybackChange}
+                        isViewerOpen={isViewerOpen}
+                        modelOptions={pickerOptions}
+                        modelOption={findModel(slot.model)}
+                        canPickModel={canEditSlots && !isRunning}
+                        onPickModel={pickModelForColumn}
+                        samples={slot.samples ?? 1}
+                        maxSamples={maxSamplesFor(slot)}
+                        onChangeSettings={changeColumnSettings}
+                        onAddProviderKey={openByokSettings}
+                        // Removing a pane would reveal a blind model, so it waits for the vote.
+                        onRemove={
+                          canRemovePane && !isRunning && !isIdentityHidden
+                            ? removeColumnPane
+                            : undefined
+                        }
+                        nameLayoutId={run.blind ? undefined : paneNameLayoutId(slot.id, sample)}
+                        className="h-full"
+                      />
+                    </ComparePane>
                   );
-                })}
-              </div>
-            </>
+                }
+                return (
+                  <ComparePane
+                    key={pane.key}
+                    paneKey={pane.key}
+                    animateIn={addedPaneKeys.current.has(pane.key)}
+                    layoutDependency={layoutDependency}>
+                    <PaneSetupCard
+                      paneKey={pane.key}
+                      slot={slot}
+                      sample={sample}
+                      index={index}
+                      model={findModel(slot.model)}
+                      options={pickerOptions}
+                      problem={slotProblems.get(slot.id)}
+                      isShared={isSharedModel(slot.model)}
+                      canEdit={canEditSlots}
+                      canRemove={canRemovePane}
+                      maxSamples={maxSamplesFor(slot)}
+                      isPickerOpen={pickerPaneKey === pane.key}
+                      onPickerOpenChange={setPickerOpen}
+                      onPickModel={pickModel}
+                      onChangeSettings={changeSettings}
+                      onRemove={removePane}
+                      onAddProviderKey={openByokSettings}
+                    />
+                  </ComparePane>
+                );
+              })}
+            </CompareTrack>
           ) : (
             <div className="flex min-h-0 flex-1 overflow-y-auto px-4 py-6">
               <div className="m-auto flex max-w-lg flex-col items-center gap-3 text-center">
                 <span className="flex size-12 items-center justify-center rounded-2xl bg-accent text-accent-foreground">
-                  {hasEnoughModels ? (
-                    <Columns3Icon className="size-6" aria-hidden="true" />
-                  ) : (
-                    <KeyRoundIcon className="size-6" aria-hidden="true" />
-                  )}
+                  <KeyRoundIcon className="size-6" aria-hidden="true" />
                 </span>
-                {hasEnoughModels ? (
-                  <>
-                    <h3 className="text-lg font-semibold tracking-tight text-balance text-foreground">
-                      Ask once, compare every answer
-                    </h3>
-                    <p className="text-sm text-pretty text-muted-foreground">
-                      Pick two to four chat, image or video models below and send one prompt.
-                      Answers appear side by side with timing, token usage and cost. Then vote for
-                      the best one to build your own leaderboard.
-                    </p>
-                    <ul className="mt-1 flex flex-col items-stretch gap-2 sm:items-center">
-                      {suggestions.map((suggestion, index) => (
-                        <li
-                          key={suggestion}
-                          className="empty-hint-entry"
-                          style={{ animationDelay: `${index * 50}ms` }}>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="h-auto min-h-9 w-full rounded-full px-4 py-2 text-left whitespace-normal text-muted-foreground hover:text-foreground sm:w-auto"
-                            onClick={() => setPrompt(suggestion)}>
-                            {suggestion}
-                          </Button>
-                        </li>
-                      ))}
-                    </ul>
-                  </>
-                ) : (
-                  <>
-                    <h3 className="text-lg font-semibold tracking-tight text-balance text-foreground">
-                      {!isSignedIn
-                        ? 'Sign in or add a key to compare models'
-                        : 'Compare needs at least two models'}
-                    </h3>
-                    <p className="text-sm text-pretty text-muted-foreground">
-                      {!isSignedIn
-                        ? 'The shared models need an account. You can also add your own provider key (BYOK) in Settings to compare the models it unlocks.'
-                        : 'Add or unlock a provider key (BYOK) in Settings to unlock more models.'}
-                    </p>
-                    <div className="mt-1 flex flex-wrap justify-center gap-2">
-                      {!isSignedIn && (
-                        <Button type="button" onClick={() => void clerk.redirectToSignIn()}>
-                          Sign in
-                          <ArrowRightIcon />
-                        </Button>
-                      )}
-                      <Button type="button" variant="outline" onClick={openByokSettings}>
-                        <KeyRoundIcon />
-                        Open BYOK settings
-                      </Button>
-                    </div>
-                  </>
-                )}
+                <h3 className="text-lg font-semibold tracking-tight text-balance text-foreground">
+                  {!isSignedIn
+                    ? 'Sign in or add a key to compare models'
+                    : 'Compare needs at least two models'}
+                </h3>
+                <p className="text-sm text-pretty text-muted-foreground">
+                  {!isSignedIn
+                    ? 'The shared models need an account. You can also add your own provider key (BYOK) in Settings to compare the models it unlocks.'
+                    : 'Add or unlock a provider key (BYOK) in Settings to unlock more models.'}
+                </p>
+                <div className="mt-1 flex flex-wrap justify-center gap-2">
+                  {!isSignedIn && (
+                    <Button type="button" onClick={() => void clerk.redirectToSignIn()}>
+                      Sign in
+                      <ArrowRightIcon />
+                    </Button>
+                  )}
+                  <Button type="button" variant="outline" onClick={openByokSettings}>
+                    <KeyRoundIcon />
+                    Open BYOK settings
+                  </Button>
+                </div>
               </div>
             </div>
           )}
@@ -811,9 +1084,30 @@ const Compare = () => {
                   compare again.
                 </p>
               )}
-              {/* The one place slot problems are explained (the slots only get a red border). It
-                sits above the composer, so it stays in view however far the slot row scrolls,
-                grows out of the composer and leaves the same way; reduced motion only fades it. */}
+              {!run && !trimmedPrompt && (
+                <ul
+                  aria-label="Example prompts"
+                  className="mb-2 flex min-w-0 gap-2 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none]">
+                  {suggestions.map((suggestion, index) => (
+                    <li
+                      key={suggestion}
+                      className="empty-hint-entry shrink-0"
+                      style={{ animationDelay: `${index * 50}ms` }}>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-8 rounded-full px-3 text-xs text-muted-foreground hover:text-foreground"
+                        onClick={() => setPrompt(suggestion)}>
+                        {suggestion}
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {/* Names the first pane with a problem; the pane itself explains it too, so the
+                reason stays in view even when that pane is scrolled away. It grows out of the
+                composer and leaves the same way; reduced motion only fades it. */}
               <AnimatePresence initial={false}>
                 {slotProblem && !isFollowingUp && (
                   <motion.div
@@ -837,9 +1131,19 @@ const Compare = () => {
                       className="flex w-auto max-w-full items-center gap-2 rounded-[1.25rem] border-destructive/25 bg-destructive/10 px-3 py-1.5 text-xs text-foreground dark:border-destructive/50 [&>svg]:static [&>svg]:size-3.5 [&>svg]:shrink-0 [&>svg+div]:translate-y-0 [&>svg~*]:pl-0">
                       <SlotProblemIcon aria-hidden="true" />
                       <AlertDescription className="text-xs text-pretty">
-                        <span className="font-medium">{slotProblem.title}</span>{' '}
+                        <span className="font-medium">
+                          Pane {problemPaneIndex + 1}: {slotProblem.title}
+                        </span>{' '}
                         <span className="text-muted-foreground">{slotProblem.hint}</span>
                       </AlertDescription>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="-my-1 -mr-1.5 h-7 shrink-0 rounded-full px-2.5 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+                        onClick={() => void trackRef.current?.scrollToIndex(problemPaneIndex)}>
+                        Show
+                      </Button>
                     </Alert>
                   </motion.div>
                 )}
@@ -860,7 +1164,7 @@ const Compare = () => {
                   setImages((current) => current.filter((image) => image.id !== id))
                 }
                 followUp={
-                  run && canFollowUp
+                  run && canFollowUp && isRunIntact
                     ? {
                         isActive: isFollowingUp,
                         parentPrompt: run.prompt,
@@ -868,18 +1172,14 @@ const Compare = () => {
                       }
                     : undefined
                 }>
-                <div className="flex min-w-0 items-start gap-1.5">
-                  <div className="min-w-0 flex-1">
-                    <ComparePickers
-                      models={models}
-                      runnableModels={runnableModels}
-                      slots={slots}
-                      findModel={findModel}
-                      onChange={setSlots}
-                      onAddProviderKey={openByokSettings}
-                      disabled={isFollowingUp}
-                    />
-                  </div>
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <p className="min-w-0 flex-1 truncate px-2 text-xs text-muted-foreground tabular-nums">
+                    {totalColumns} of {MAX_COMPARE_MODELS} models
+                    <span className="hidden sm:inline">
+                      {' '}
+                      - {sharedColumns} of {MAX_SHARED_COMPARE_MODELS} shared
+                    </span>
+                  </p>
                   <CompareSuites
                     suites={suites.suites}
                     isLoading={suites.isLoading}
@@ -920,13 +1220,17 @@ const Compare = () => {
       </div>
       {run && viewerColumnId && isViewerOpen && (
         <CompareMediaViewer
-          columns={run.columns}
+          columns={visibleColumns}
           initialColumnId={viewerColumnId}
-          blindLetters={run.blind ? blindLetters : undefined}
+          blindLetters={
+            run.blind
+              ? visibleColumns.map((column) => BLIND_LETTERS[run.columns.indexOf(column)])
+              : undefined
+          }
           isIdentityHidden={isIdentityHidden}
           winner={run.winner}
           winnerColumnId={run.winnerColumnId}
-          canVote={canVote}
+          canVote={canVote && isRunIntact}
           isRunning={isRunning}
           videoPlaybackUrls={videoPlaybackUrls}
           onVote={handleVote}
