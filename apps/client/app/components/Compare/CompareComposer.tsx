@@ -10,8 +10,11 @@ import {
 import type { ImageAttachment } from 'utils';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
+import FileDropOverlay from '@/components/Input/FileDropOverlay';
+import useFileDrop, { summarizeDrop, type FileDrag, type FileDropState } from '@/hooks/useFileDrop';
+import { ATTACHMENT_TYPES, getAttachmentKind, MAX_IMAGE_ATTACHMENTS } from '@/utils';
 
-export const COMPARE_IMAGE_TYPES = 'image/jpeg,image/png,image/webp,image/gif';
+export const COMPARE_IMAGE_TYPES = ATTACHMENT_TYPES.image.join(',');
 
 /** Mirrors the server-side prompt limit in `chatRequestSchema`. */
 const MAX_PROMPT_LENGTH = 32_000;
@@ -29,7 +32,7 @@ interface CompareComposerProps {
   /** Images can only be attached when every model in the run accepts them. */
   canAttachImages: boolean;
   attachImagesHint: string;
-  onAddImages: (files: FileList) => void;
+  onAddImages: (files: File[] | FileList) => void;
   onRemoveImage: (id: string) => void;
   /** Present when the shown run can be continued. */
   followUp?: {
@@ -55,9 +58,45 @@ const CompareComposer = ({
   onRemoveImage,
   followUp,
 }: CompareComposerProps) => {
+  const formRef = useRef<HTMLFormElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const isFollowingUp = Boolean(followUp?.isActive);
+
+  // Images go to every model in the run, so a drop follows the same rule as the attach button.
+  const getDropState = ({ mediaTypes }: FileDrag): FileDropState => {
+    if (!canAttachImages) {
+      return { refused: true, title: "Can't attach images here", detail: attachImagesHint };
+    }
+    const room = MAX_IMAGE_ATTACHMENTS - images.length;
+    if (room <= 0) {
+      return {
+        refused: true,
+        title: 'Attachment limit reached',
+        detail: `You can attach up to ${MAX_IMAGE_ATTACHMENTS} images.`,
+      };
+    }
+    if (!mediaTypes) {
+      return { refused: false, title: 'Drop to attach', detail: 'JPEG, PNG, WebP or GIF images' };
+    }
+    const { usable, detail } = summarizeDrop(
+      mediaTypes,
+      (mediaType) => getAttachmentKind(mediaType) === 'image',
+      room
+    );
+    return usable.length
+      ? { refused: false, title: 'Drop to attach', detail }
+      : {
+          refused: true,
+          title: 'Compare accepts images only',
+          detail: 'Drop JPEG, PNG, WebP or GIF images.',
+        };
+  };
+  const fileDrag = useFileDrop(formRef, {
+    canDrop: (drag) => !getDropState(drag).refused,
+    onDrop: onAddImages,
+  });
+  const fileDrop = fileDrag && getDropState(fileDrag);
 
   // Grow with the content; CSS caps it at 4 lines on mobile and 6 lines on larger screens.
   useLayoutEffect(() => {
@@ -92,9 +131,11 @@ const CompareComposer = ({
 
   return (
     <form
+      ref={formRef}
       onSubmit={handleSubmit}
       aria-label="Compare prompt"
-      className="flex min-w-0 flex-col gap-2 rounded-[1.4rem] border border-input bg-card/95 p-2 shadow-[0_12px_36px_hsl(var(--foreground)/0.08)] transition-[border-color,box-shadow] focus-within:border-ring focus-within:shadow-[0_0_0_3px_hsl(var(--ring)/0.18)] motion-reduce:transition-none">
+      data-file-drop={fileDrop ? (fileDrop.refused ? 'refuse' : 'accept') : undefined}
+      className="file-drop-target relative flex min-w-0 flex-col gap-2 rounded-[1.4rem] border border-input bg-card/95 p-2 shadow-[0_12px_36px_hsl(var(--foreground)/0.08)] focus-within:border-ring focus-within:shadow-[0_0_0_3px_hsl(var(--ring)/0.18)]">
       {children}
       {followUp && (
         <div className="flex min-w-0 items-center gap-2 px-1 duration-150 ease-[var(--ease-out)] animate-in fade-in-0">
@@ -128,7 +169,12 @@ const CompareComposer = ({
             <li
               key={image.id}
               className="composer-attachment-entry relative size-14 shrink-0 overflow-hidden rounded-xl border border-border/70 bg-muted">
-              <img src={image.dataUrl} alt={image.name} className="size-full object-cover" />
+              <img
+                src={image.dataUrl}
+                alt={image.name}
+                draggable={false}
+                className="size-full object-cover"
+              />
               <Button
                 type="button"
                 variant="secondary"
@@ -208,6 +254,7 @@ const CompareComposer = ({
         Press Enter to compare. Press Shift and Enter for a new line.
         {disabledReason ? ` ${disabledReason}` : ''}
       </p>
+      <FileDropOverlay state={fileDrop} />
     </form>
   );
 };

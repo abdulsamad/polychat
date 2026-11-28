@@ -12,6 +12,28 @@ export const MAX_IMAGE_ATTACHMENTS = 4;
 // so the final JSON request is larger than the original files.
 export const MAX_HOSTED_FILE_BYTES = 2 * 1024 * 1024;
 
+/** Media types a message can carry, matching `chatRequestSchema` and video `inputReferences`. */
+export const ATTACHMENT_TYPES = {
+  image: ['image/jpeg', 'image/png', 'image/webp', 'image/gif'],
+  video: ['video/mp4', 'video/webm'],
+  document: [
+    'application/pdf',
+    'application/msword',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'text/plain',
+    'text/markdown',
+    'text/csv',
+    'application/json',
+  ],
+} as const;
+
+export type AttachmentKind = keyof typeof ATTACHMENT_TYPES;
+
+export const getAttachmentKind = (mediaType: string) =>
+  (Object.keys(ATTACHMENT_TYPES) as AttachmentKind[]).find((kind) =>
+    (ATTACHMENT_TYPES[kind] as readonly string[]).includes(mediaType)
+  );
+
 export const readFileAsDataUrl = (file: File) =>
   new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
