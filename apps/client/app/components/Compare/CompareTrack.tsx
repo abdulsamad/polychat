@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -24,8 +25,8 @@ import {
 /** Without `scrollend` (older iOS Safari), a scroll counts as settled after this much quiet. */
 const SCROLL_IDLE_MS = 120;
 const SCROLL_SETTLE_CAP_MS = 900;
-/** Page dots: one 16px step per pane, a 6px dot centered in each. */
-const DOT_STEP = 16;
+/** Page dots: one 24px step per pane (the minimum target size), a 6px dot centered in each. */
+const DOT_STEP = 24;
 const DOT_SIZE = 6;
 /** Frames fly back from the overview with the morph spring; panes then drop their frames. */
 const OVERVIEW_CLOSE_MS = 450;
@@ -134,7 +135,8 @@ const CompareTrack = ({
 
   // One pass per frame while scrolling: the dot indicator moves 1:1 with the scroll (written
   // straight to the DOM, no easing), and the pane nearest the snap edge becomes the active one.
-  useEffect(() => {
+  // The first pass runs before paint, so a row that fits never flashes its dots.
+  useLayoutEffect(() => {
     const scroller = scrollerRef.current;
     if (!scroller) return undefined;
     let frame = 0;
@@ -179,7 +181,13 @@ const CompareTrack = ({
     };
   }, [paneCount, isOverflowing]);
 
-  const closeOverview = useCallback(() => {
+  const overviewRef = useRef<HTMLDivElement>(null);
+  const overviewToggleRef = useRef<HTMLButtonElement>(null);
+  /** Where focus goes once the overview closes: the picked pane, or back to the toggle. */
+  const focusAfterClose = useRef<HTMLElement | null>(null);
+  const openOverview = () => setIsOverviewOpen(true);
+  const closeOverview = useCallback((focusTarget: HTMLElement | null = null) => {
+    focusAfterClose.current = focusTarget ?? overviewToggleRef.current;
     setIsOverviewOpen(false);
     setIsOverviewClosing(true);
   }, []);
@@ -187,14 +195,19 @@ const CompareTrack = ({
   useEffect(() => {
     if (!isOverflowing) setIsOverviewOpen(false);
   }, [isOverflowing]);
+  // Focus follows the view: into the grid (on the pane in view) when it opens, and to the picked
+  // pane or the toggle when it closes. Scrolling is never moved by focus.
   useEffect(() => {
-    if (!isOverviewOpen) return undefined;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') closeOverview();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [closeOverview, isOverviewOpen]);
+    if (isOverviewOpen) {
+      const card =
+        overviewRef.current?.querySelector<HTMLElement>('button[aria-current="true"]') ??
+        overviewRef.current?.querySelector<HTMLElement>('button');
+      card?.focus({ preventScroll: true });
+      return;
+    }
+    focusAfterClose.current?.focus({ preventScroll: true });
+    focusAfterClose.current = null;
+  }, [isOverviewOpen]);
   useEffect(() => {
     if (!isOverviewClosing) return undefined;
     const timer = window.setTimeout(() => setIsOverviewClosing(false), OVERVIEW_CLOSE_MS);
@@ -205,7 +218,12 @@ const CompareTrack = ({
     const scroller = scrollerRef.current;
     const pane = getPanes()[index];
     if (scroller && pane) scroller.scrollLeft = pane.offsetLeft - getSnapOffset(scroller);
-    closeOverview();
+    // The pane's model control (its card, or the answer's header) rather than its remove button.
+    closeOverview(
+      pane?.querySelector<HTMLElement>('button[aria-label*="Change model"]') ??
+        pane?.querySelector<HTMLElement>('button') ??
+        null
+    );
   };
 
   const isLast = activeIndex >= paneCount - 1;
@@ -232,6 +250,7 @@ const CompareTrack = ({
               <motion.button
                 type="button"
                 layout="position"
+                layoutDependency={paneCount}
                 transition={{ layout: shouldReduceMotion ? { duration: 0 } : PANE_LAYOUT_SPRING }}
                 disabled={!canAdd}
                 title={addHint}
@@ -300,9 +319,15 @@ const CompareTrack = ({
             {isOverviewOpen && (
               <motion.div
                 key="overview"
+                ref={overviewRef}
                 role="dialog"
                 aria-label="All panes"
                 className="absolute inset-0 z-20 overflow-hidden"
+                onKeyDown={(event) => {
+                  if (event.key !== 'Escape') return;
+                  event.stopPropagation();
+                  closeOverview();
+                }}
                 exit={{ opacity: 1, transition: { duration: 0.3 } }}>
                 <motion.div
                   aria-hidden="true"
@@ -390,7 +415,7 @@ const CompareTrack = ({
                   onClick={() =>
                     isOverviewOpen ? openFromOverview(index) : void scrollToIndex(index)
                   }
-                  className="flex h-8 w-4 items-center justify-center">
+                  className="flex h-8 w-6 items-center justify-center">
                   <span
                     className={cn(
                       'size-1.5 rounded-full transition-colors duration-150',
@@ -410,13 +435,14 @@ const CompareTrack = ({
               />
             </div>
             <Button
+              ref={overviewToggleRef}
               type="button"
               variant="ghost"
               size="icon"
               aria-pressed={isOverviewOpen}
               aria-label={isOverviewOpen ? 'Back to the panes' : 'Show every pane'}
               title={isOverviewOpen ? 'Back to the panes' : 'Show every pane'}
-              onClick={() => (isOverviewOpen ? closeOverview() : setIsOverviewOpen(true))}
+              onClick={() => (isOverviewOpen ? closeOverview() : openOverview())}
               className={cn(
                 'absolute right-2 size-9 rounded-xl text-muted-foreground hover:text-foreground sm:right-4 lg:right-7',
                 isOverviewOpen &&
