@@ -1,10 +1,13 @@
 import {
+  useEffect,
+  useEffectEvent,
   useId,
   useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent,
   type ReactElement,
+  type ReactNode,
 } from 'react';
 import {
   BrainCircuit,
@@ -108,6 +111,15 @@ const getOpenRouterParts = (text: string) => {
 export const getDisplayName = (model: ModelOption) =>
   model.provider === 'openrouter' ? getOpenRouterParts(model.text).name : model.text;
 
+/** One letter for a model's avatar: its maker, so models served through OpenRouter differ. */
+export const getModelInitial = (model: ModelOption) =>
+  (model.provider === 'openrouter'
+    ? getOpenRouterParts(model.text).provider
+    : modelProviderLabels[model.provider]
+  )
+    .charAt(0)
+    .toUpperCase();
+
 // Input abilities, so a multimodal model reads as one in every tab. Image and video models
 // take image input as references, which their discovery also reports as vision.
 const getCapabilities = (model: ModelOption) =>
@@ -183,16 +195,32 @@ const ModelRow = ({ model, showType }: { model: ModelOption; showType: boolean }
   );
 };
 
+/** A checkbox drawn inside a list row; the row carries the checked state for assistive tech. */
+const CheckboxMark = ({ checked }: { checked: boolean }) => (
+  <span
+    aria-hidden="true"
+    data-checked={checked || undefined}
+    className="group/check flex size-4 shrink-0 items-center justify-center rounded-[5px] border border-muted-foreground/45 text-primary-foreground transition-[background-color,border-color] duration-150 ease-[var(--ease-out)] data-checked:border-primary data-checked:bg-primary motion-reduce:transition-none">
+    <Check
+      strokeWidth={3}
+      className="size-3! scale-75 opacity-0 transition-[opacity,scale] duration-150 ease-[var(--ease-out)] group-data-checked/check:scale-100 group-data-checked/check:opacity-100 motion-reduce:transition-none"
+    />
+  </span>
+);
+
 const ModelOptionContent = ({
   models,
   onSelect,
   selectedValue,
+  selectedValues,
   command = false,
   showType = false,
 }: {
   models: readonly ModelOption[];
   onSelect?: (value: string) => void;
   selectedValue?: string;
+  /** Turns the rows into checkboxes, for picking several models. */
+  selectedValues?: ReadonlySet<string>;
   command?: boolean;
   showType?: boolean;
 }) =>
@@ -207,9 +235,14 @@ const ModelOptionContent = ({
             key={model.name}
             value={`${label} ${model.text}`}
             disabled={model.disabled}
+            aria-checked={selectedValues ? selectedValues.has(model.name) : undefined}
             className="min-w-0"
             onSelect={() => onSelect?.(model.name)}>
-            <Check className={cn('opacity-0', model.name === selectedValue && 'opacity-100')} />
+            {selectedValues ? (
+              <CheckboxMark checked={selectedValues.has(model.name)} />
+            ) : (
+              <Check className={cn('opacity-0', model.name === selectedValue && 'opacity-100')} />
+            )}
             <ModelRow model={model} showType={showType} />
           </CommandItem>
         ))}
@@ -338,6 +371,7 @@ const EmptyModelTab = ({
 const ModelPickerPanel = ({
   models,
   value,
+  selectedValues,
   showTabs,
   onSelect,
   onAddProviderKey,
@@ -345,7 +379,8 @@ const ModelPickerPanel = ({
   listClassName,
 }: {
   models: readonly ModelOption[];
-  value: string;
+  value?: string;
+  selectedValues?: ReadonlySet<string>;
   showTabs: boolean;
   onSelect: (value: string) => void;
   onAddProviderKey?: () => void;
@@ -357,7 +392,7 @@ const ModelPickerPanel = ({
   const idPrefix = useId();
   const activeTab = modelTabs.find(({ id }) => id === tab) ?? modelTabs[0];
   const tabModels = tab === 'all' ? models : models.filter(({ type }) => type === tab);
-  const lockedCount = tabModels.filter(({ disabled }) => disabled).length;
+  const hasLockedModels = tabModels.some(({ disabled }) => disabled);
 
   return (
     <Command className={cn('min-h-0 min-w-0 flex-1', className)}>
@@ -386,6 +421,7 @@ const ModelPickerPanel = ({
               command
               showType={showTabs && tab === 'all'}
               selectedValue={value}
+              selectedValues={selectedValues}
               onSelect={onSelect}
             />
           </CommandList>
@@ -393,20 +429,121 @@ const ModelPickerPanel = ({
           <EmptyModelTab tab={activeTab} onAddProviderKey={onAddProviderKey} />
         )}
       </div>
-      {onAddProviderKey && lockedCount > 0 && (
+      {onAddProviderKey && hasLockedModels && (
         <Button
           type="button"
           variant="ghost"
           className="h-auto w-full shrink-0 justify-start gap-2 rounded-none border-t bg-primary/[0.04] px-3 py-2.5 text-xs font-medium text-primary hover:bg-primary/10 hover:text-primary active:scale-100"
           onClick={onAddProviderKey}>
           <KeyRound />
+          {/* No count: a key also discovers models that are not listed yet, so any number
+              shown here would undersell it. */}
           <span className="min-w-0 flex-1 truncate text-left">
-            Unlock {lockedCount} more {lockedCount === 1 ? 'model' : 'models'} with your own key
+            Unlock more models with your own key
           </span>
           <ChevronRight className="opacity-70" />
         </Button>
       )}
     </Command>
+  );
+};
+
+// A rounded search field and taller rows suit touch, like a native sheet.
+const sheetPanelClassName =
+  'bg-background [&_[cmdk-input-wrapper]]:mx-2 [&_[cmdk-input-wrapper]]:rounded-xl [&_[cmdk-input-wrapper]]:border-b-0 [&_[cmdk-input-wrapper]]:bg-muted [&_[cmdk-item]]:py-2.5';
+
+interface PickerShellProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  trigger: ReactElement;
+  title: string;
+  description: string;
+  /** Beside the title in its header row. */
+  aside?: ReactNode;
+  /** Gives the popover the sheet's title row; otherwise the title only names the popover. */
+  showTitle?: boolean;
+  align: 'start' | 'center' | 'end';
+  popoverClassName?: string;
+  /** The picker itself, told whether it sits in the phone sheet. */
+  children: (isSheet: boolean) => ReactNode;
+}
+
+/** Where a model picker opens: a bottom sheet on phones, a popover on its trigger elsewhere. */
+const PickerShell = ({
+  open,
+  onOpenChange,
+  trigger,
+  title,
+  description,
+  aside,
+  showTitle = false,
+  align,
+  popoverClassName,
+  children,
+}: PickerShellProps) => {
+  const [isNestedSheet, setIsNestedSheet] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const titleId = useId();
+  const isMobile = useIsMobile();
+
+  // On top of another vaul drawer (Settings on phones), closing this sheet must leave the
+  // parent's iOS body lock in place. Checked on every open, including one on mount.
+  useLayoutEffect(() => {
+    if (open) setIsNestedSheet(Boolean(triggerRef.current?.closest('[data-vaul-drawer]')));
+  }, [open]);
+
+  if (isMobile) {
+    return (
+      <Drawer
+        open={open}
+        onOpenChange={onOpenChange}
+        nested={isNestedSheet}
+        shouldScaleBackground={false}>
+        <DrawerTrigger asChild ref={triggerRef}>
+          {trigger}
+        </DrawerTrigger>
+        <DrawerContent
+          data-model-combobox-popover
+          className="h-[min(85dvh,40rem)] rounded-t-2xl pb-[env(safe-area-inset-bottom)]">
+          <DrawerHeader className="flex items-center gap-2 px-4 pt-3 pb-2 text-left">
+            <DrawerTitle className="min-w-0 flex-1 text-base">{title}</DrawerTitle>
+            {aside}
+            <DrawerDescription className="sr-only">{description}</DrawerDescription>
+          </DrawerHeader>
+          {children(true)}
+        </DrawerContent>
+      </Drawer>
+    );
+  }
+
+  return (
+    <Popover open={open} onOpenChange={onOpenChange} modal={false}>
+      <PopoverTrigger asChild ref={triggerRef}>
+        {trigger}
+      </PopoverTrigger>
+      <PopoverContent
+        aria-label={showTitle ? undefined : title}
+        aria-labelledby={showTitle ? titleId : undefined}
+        className={cn(
+          'z-[60] box-border flex w-[--radix-popover-trigger-width] max-w-[calc(100vw-1rem)] min-w-0 flex-col overflow-hidden p-0',
+          popoverClassName
+        )}
+        data-vaul-no-drag
+        data-model-combobox-popover
+        align={align}>
+        {showTitle && (
+          <div className="flex min-w-0 shrink-0 items-center gap-2 border-b px-3 py-2.5">
+            <h2
+              id={titleId}
+              className="min-w-0 flex-1 truncate text-sm font-semibold tracking-tight">
+              {title}
+            </h2>
+            {aside}
+          </div>
+        )}
+        {children(false)}
+      </PopoverContent>
+    </Popover>
   );
 };
 
@@ -432,15 +569,6 @@ export const ModelCombobox = ({
     if (!isControlled) setUncontrolledOpen(next);
     onOpenChange?.(next);
   };
-  const [isNestedSheet, setIsNestedSheet] = useState(false);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const isMobile = useIsMobile();
-
-  // On top of another vaul drawer (Settings on phones), closing this sheet must leave the
-  // parent's iOS body lock in place. Checked on every open, including one on mount.
-  useLayoutEffect(() => {
-    if (open) setIsNestedSheet(Boolean(triggerRef.current?.closest('[data-vaul-drawer]')));
-  }, [open]);
   // Tabs only help when the list mixes chat, image, and video models.
   const showTabs = new Set(models.map(({ type }) => type)).size > 1;
   const selectedModel = models.find((model) => model.name === value);
@@ -489,71 +617,148 @@ export const ModelCombobox = ({
     </Button>
   );
 
-  if (isMobile) {
-    return (
-      <Drawer
-        open={open}
-        onOpenChange={setOpen}
-        nested={isNestedSheet}
-        shouldScaleBackground={false}>
-        <DrawerTrigger asChild ref={triggerRef}>
-          {trigger}
-        </DrawerTrigger>
-        <DrawerContent
-          data-model-combobox-popover
-          className="h-[min(85dvh,40rem)] rounded-t-2xl pb-[env(safe-area-inset-bottom)]">
-          <DrawerHeader className="px-4 pb-2 pt-3 text-left">
-            <DrawerTitle className="text-base">Choose a model</DrawerTitle>
-            <DrawerDescription className="sr-only">
-              Search models, or filter them by what they create.
-            </DrawerDescription>
-          </DrawerHeader>
-          <ModelPickerPanel
-            models={models}
-            value={value}
-            showTabs={showTabs}
-            onSelect={selectModel}
-            onAddProviderKey={addProviderKey}
-            // A rounded search field and taller rows suit touch, like a native sheet.
-            className="bg-background [&_[cmdk-input-wrapper]]:mx-2 [&_[cmdk-input-wrapper]]:rounded-xl [&_[cmdk-input-wrapper]]:border-b-0 [&_[cmdk-input-wrapper]]:bg-muted [&_[cmdk-item]]:py-2.5"
-            listClassName="max-h-none"
-          />
-        </DrawerContent>
-      </Drawer>
-    );
-  }
-
   return (
-    <Popover open={open} onOpenChange={setOpen} modal={false}>
-      <PopoverTrigger asChild ref={triggerRef}>
-        {trigger}
-      </PopoverTrigger>
-      <PopoverContent
-        className={cn(
-          'z-[60] box-border flex w-[--radix-popover-trigger-width] max-w-[calc(100vw-1rem)] min-w-0 flex-col overflow-hidden p-0',
-          // A fixed height keeps the popover still while switching tabs.
-          showTabs
-            ? 'h-[min(70dvh,32rem,var(--radix-popover-content-available-height))] min-w-72'
-            : 'max-h-[min(70dvh,32rem,var(--radix-popover-content-available-height))]',
-          contentClassName
-        )}
-        data-vaul-no-drag
-        data-model-combobox-popover
-        align={align}>
+    <PickerShell
+      open={open}
+      onOpenChange={setOpen}
+      trigger={trigger}
+      title="Choose a model"
+      description="Search models, or filter them by what they create."
+      align={align}
+      popoverClassName={cn(
+        // A fixed height keeps the popover still while switching tabs.
+        showTabs
+          ? 'h-[min(70dvh,32rem,var(--radix-popover-content-available-height))] min-w-72'
+          : 'max-h-[min(70dvh,32rem,var(--radix-popover-content-available-height))]',
+        contentClassName
+      )}>
+      {(isSheet) => (
         <ModelPickerPanel
           models={models}
           value={value}
           showTabs={showTabs}
           onSelect={selectModel}
           onAddProviderKey={addProviderKey}
-          className={showTabs ? '[&_[cmdk-input-wrapper]]:border-b-0' : undefined}
+          className={
+            isSheet
+              ? sheetPanelClassName
+              : showTabs
+                ? '[&_[cmdk-input-wrapper]]:border-b-0'
+                : undefined
+          }
           listClassName={
-            showTabs
+            isSheet || showTabs
               ? 'max-h-none'
               : 'max-h-[min(70dvh,32rem,var(--radix-popover-content-available-height))]'
           }
         />
-      </PopoverContent>
-    </Popover>
+      )}
+    </PickerShell>
+  );
+};
+
+interface ModelMultiPickerProps {
+  models: readonly ModelOption[];
+  /** The picked models, by name. */
+  values: ReadonlySet<string>;
+  /** Called with a model's name each time its row is ticked or unticked. */
+  onToggle: (value: string) => void;
+  /** Opens the picker. It must forward its ref and props (a `Button` does). */
+  trigger: ReactElement;
+  title: string;
+  description: string;
+  /** Beside the title, such as how many models are picked. */
+  summary?: ReactNode;
+  /** Beside the Done button: a limit just reached, or a note about the picks. */
+  status?: ReactNode;
+  onOpenChange?: (open: boolean) => void;
+  /**
+   * Keeps the picker shut, and shuts it if it becomes disabled while open. The trigger stays
+   * pressable, so the caller can say why.
+   */
+  disabled?: boolean;
+  align?: 'start' | 'center' | 'end';
+  onAddProviderKey?: () => void;
+}
+
+/**
+ * Picks several models from the same list as `ModelCombobox`, one checkbox per row. It stays
+ * open and every row stays in place while models are ticked, so the caller applies each toggle
+ * at once and explains any it refuses in `status`.
+ */
+export const ModelMultiPicker = ({
+  models,
+  values,
+  onToggle,
+  trigger,
+  title,
+  description,
+  summary,
+  status,
+  onOpenChange,
+  disabled = false,
+  align = 'start',
+  onAddProviderKey,
+}: ModelMultiPickerProps) => {
+  const [open, setOpen] = useState(false);
+  const changeOpen = (next: boolean) => {
+    if (next && disabled) return;
+    setOpen(next);
+    onOpenChange?.(next);
+  };
+  // The desktop popover is not modal, so a run can start beside it; picks must not change then.
+  const close = useEffectEvent(() => changeOpen(false));
+  useEffect(() => {
+    if (disabled && open) close();
+  }, [disabled, open]);
+  const showTabs = new Set(models.map(({ type }) => type)).size > 1;
+  const addProviderKey =
+    onAddProviderKey &&
+    (() => {
+      changeOpen(false);
+      onAddProviderKey();
+    });
+
+  return (
+    <PickerShell
+      open={open}
+      onOpenChange={changeOpen}
+      trigger={trigger}
+      title={title}
+      description={description}
+      aside={summary}
+      showTitle
+      align={align}
+      popoverClassName="h-[min(70dvh,34rem,var(--radix-popover-content-available-height))] w-80">
+      {(isSheet) => (
+        <>
+          <ModelPickerPanel
+            models={models}
+            selectedValues={values}
+            showTabs={showTabs}
+            onSelect={onToggle}
+            onAddProviderKey={addProviderKey}
+            className={
+              isSheet
+                ? sheetPanelClassName
+                : showTabs
+                  ? '[&_[cmdk-input-wrapper]]:border-b-0'
+                  : undefined
+            }
+            listClassName="max-h-none"
+          />
+          <div className="flex min-w-0 shrink-0 items-center gap-3 border-t px-3 py-2">
+            <div className="min-w-0 flex-1 text-xs text-muted-foreground">{status}</div>
+            <Button
+              type="button"
+              size="sm"
+              className="h-9 shrink-0 rounded-full px-4"
+              onClick={() => changeOpen(false)}>
+              Done
+            </Button>
+          </div>
+        </>
+      )}
+    </PickerShell>
   );
 };
