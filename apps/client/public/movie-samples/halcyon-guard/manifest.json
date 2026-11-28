@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "images": {
+    "news-alert": {
+      "file": "news-alert.jpg",
+      "mediaType": "image/jpeg",
+      "bytes": 176366,
+      "width": 1170,
+      "height": 2532
+    }
+  },
+  "takes": {}
+}

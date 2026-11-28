@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { formatDistanceToNow } from 'date-fns';
 import {
   AlertCircleIcon,
+  ChevronRightIcon,
   ClapperboardIcon,
   LayoutTemplateIcon,
   LoaderCircleIcon,
@@ -12,7 +13,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 
-import { languages, type MovieUniverse } from 'utils';
+import { languages, MOVIE_SAMPLES, type MovieSample, type MovieUniverse } from 'utils';
 import useCompareWorkspace from '@/hooks/useCompareWorkspace';
 import useMovieLibrary from '@/hooks/useMovieLibrary';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -25,8 +26,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { EmptyState, reportMovieError } from '@/components/Movie/shared';
+import { EmptyState, reportMovieError, ResponsiveSheet } from '@/components/Movie/shared';
 import UniverseDialogs, { type UniverseAction } from '@/components/Movie/UniverseDialogs';
+import { loadSampleManifest, sampleMediaBytes } from '@/utils/movie-samples';
 import Loading from '@/loading';
 
 import type { Route } from './+types/movie';
@@ -38,6 +40,34 @@ export const meta = ({}: Route.MetaArgs) => [
     content: 'Build a reusable story world and turn it into multi-scene AI videos.',
   },
 ];
+
+const formatMb = (bytes: number) => `${(bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0)} MB`;
+
+/** What each sample with media downloads, once its manifest has loaded. */
+const useSampleSizes = (enabled: boolean) => {
+  const [sizes, setSizes] = useState<Record<string, { bytes: number; clips: boolean }>>({});
+  useEffect(() => {
+    if (!enabled) return;
+    let active = true;
+    for (const sample of MOVIE_SAMPLES)
+      loadSampleManifest(sample)
+        .then((media) => {
+          if (active && media)
+            setSizes((current) => ({
+              ...current,
+              [sample.id]: {
+                bytes: sampleMediaBytes(media),
+                clips: Object.keys(media.takes).length > 0,
+              },
+            }));
+        })
+        .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [enabled]);
+  return sizes;
+};
 
 const languageLabel = (code: string) =>
   languages.find((language) => language.code === code)?.text ?? code;
@@ -109,7 +139,13 @@ const MovieLibraryPage = () => {
   const library = useMovieLibrary(isReady);
   const navigate = useNavigate();
   const [action, setAction] = useState<UniverseAction | null>(null);
-  const [loadingSample, setLoadingSample] = useState(false);
+  const [samplesOpen, setSamplesOpen] = useState(false);
+  /** The id of the sample being copied in, while it downloads and saves. */
+  const [loadingSample, setLoadingSample] = useState<string | null>(null);
+  const [sampleProgress, setSampleProgress] = useState<{ loaded: number; total: number } | null>(
+    null
+  );
+  const sampleSizes = useSampleSizes(samplesOpen);
 
   if (workspaceError)
     return (
@@ -133,24 +169,25 @@ const MovieLibraryPage = () => {
   const universes = library.universes.filter(({ isTemplate }) => !isTemplate).sort(byNewest);
   const templates = library.universes.filter(({ isTemplate }) => isTemplate).sort(byNewest);
 
-  const loadSample = async () => {
-    setLoadingSample(true);
+  const loadSample = async (sample: MovieSample) => {
+    setLoadingSample(sample.id);
+    setSampleProgress(null);
     try {
-      navigate(`/movie/${await library.loadSample()}`);
+      const universeId = await library.loadSample(sample, (loaded, total) =>
+        setSampleProgress({ loaded, total })
+      );
+      setSamplesOpen(false);
+      navigate(`/movie/${universeId}`);
     } catch (error) {
       reportMovieError(error, 'Could not load the sample universe');
     } finally {
-      setLoadingSample(false);
+      setLoadingSample(null);
     }
   };
 
   const sampleButton = (
-    <Button type="button" variant="outline" disabled={loadingSample} onClick={loadSample}>
-      {loadingSample ? (
-        <LoaderCircleIcon className="animate-spin motion-reduce:animate-none" />
-      ) : (
-        <SparklesIcon />
-      )}
+    <Button type="button" variant="outline" onClick={() => setSamplesOpen(true)}>
+      <SparklesIcon />
       Load sample universe
     </Button>
   );
@@ -202,7 +239,7 @@ const MovieLibraryPage = () => {
           <EmptyState
             icon={<ClapperboardIcon />}
             title="Start your first universe"
-            description="Load the sample to see how a world fits together, or start from a blank one."
+            description="Load a sample to see how a world fits together, or start from a blank one."
             actions={
               <>
                 {sampleButton}
@@ -252,6 +289,58 @@ const MovieLibraryPage = () => {
           </>
         )}
       </div>
+      <ResponsiveSheet
+        open={samplesOpen}
+        onOpenChange={(open) => !loadingSample && setSamplesOpen(open)}
+        title="Load a sample universe"
+        description="You get your own copy to change. Reference images are left for you to add."
+        className="pb-[calc(1rem+env(safe-area-inset-bottom,0px))]">
+        <ul className="flex flex-col gap-2">
+          {MOVIE_SAMPLES.map((sample) => (
+            <li key={sample.id}>
+              <button
+                type="button"
+                disabled={loadingSample !== null}
+                aria-busy={loadingSample === sample.id}
+                onClick={() => void loadSample(sample)}
+                className="flex w-full items-center gap-3 rounded-lg border border-border bg-background p-3 text-left transition-[border-color,transform] duration-150 ease-[var(--ease-out)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:scale-[0.98] disabled:opacity-60 motion-reduce:active:scale-100 [@media(hover:hover)_and_(pointer:fine)]:hover:border-foreground/25">
+                <span className="flex min-w-0 flex-1 flex-col gap-1">
+                  <span className="text-sm font-semibold text-foreground">{sample.name}</span>
+                  <span className="text-xs leading-relaxed text-muted-foreground">
+                    {sample.summary}
+                  </span>
+                  {loadingSample === sample.id && sampleProgress && sampleProgress.total > 0 ? (
+                    <span
+                      className="text-xs font-medium text-foreground tabular-nums"
+                      aria-live="polite">
+                      Downloading {formatMb(sampleProgress.loaded)} of{' '}
+                      {formatMb(sampleProgress.total)}
+                    </span>
+                  ) : (
+                    sampleSizes[sample.id] && (
+                      <span className="text-xs text-muted-foreground tabular-nums">
+                        Includes {sampleSizes[sample.id].clips ? 'images and clips' : 'images'},{' '}
+                        {formatMb(sampleSizes[sample.id].bytes)} download
+                      </span>
+                    )
+                  )}
+                </span>
+                {loadingSample === sample.id ? (
+                  <LoaderCircleIcon
+                    className="size-4 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <ChevronRightIcon
+                    className="size-4 shrink-0 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </ResponsiveSheet>
       <UniverseDialogs
         action={action}
         onClose={() => setAction(null)}
