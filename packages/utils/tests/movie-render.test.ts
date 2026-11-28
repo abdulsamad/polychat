@@ -72,8 +72,8 @@ const context = (overrides: Partial<MovieSceneContext> = {}): MovieSceneContext 
     language: 'hi-IN',
     styleBlock: 'Premium 3D animated film.',
     defaults: {
-      draftModel: 'google/veo-3.1',
-      finalModel: 'google/veo-3.1',
+      draftModel: 'test/video-model',
+      finalModel: 'test/video-model',
       imageModel: 'image-model',
       aspectRatio: '9:16',
       resolution: '720p',
@@ -310,7 +310,28 @@ test('references keep their order, skip media-less assets and drop from the end 
     limited.dropped.map(({ assetId }) => assetId),
     ['car-img', 'frame-img']
   );
-  assert.equal(plan(chained).references.length, 4, 'the default limit is 4');
+  assert.equal(plan(chained).references.length, 4, 'a model with no known limit gets 4');
+  const onVeo = {
+    ...chained,
+    universe: {
+      ...chained.universe,
+      defaults: { ...chained.universe.defaults, draftModel: 'google/veo-3.1-fast' },
+    },
+  };
+  assert.deepEqual(
+    plan(onVeo).dropped.map(({ assetId }) => assetId),
+    ['car-img', 'frame-img'],
+    'Veo 3.1 takes 3 reference images'
+  );
+  assert.equal(
+    planSceneRender(onVeo, {
+      tier: 'draft',
+      capabilities: { ...veo, maxReferences: 2 },
+      hasApiKey: true,
+    }).references.length,
+    2,
+    'a limit the provider reports wins'
+  );
   assert.equal(
     plan(chained).prompt.includes('Continuity'),
     false,
