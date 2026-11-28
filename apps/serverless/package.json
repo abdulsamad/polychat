@@ -17,7 +17,7 @@
     "@openrouter/ai-sdk-provider": "catalog:",
     "@hono/node-server": "^2.1.5",
     "ai": "catalog:",
-    "hono": "^4.13.14",
+    "hono": "^4.13.16",
     "jose": "^6.2.13",
     "utils": "workspace:*",
     "zod": "^4.6.7"
