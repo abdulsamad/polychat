@@ -10,7 +10,8 @@
  * Options:
  *   --image-model ID       OpenRouter image model (default bytedance-seed/seedream-5-0-lite)
  *   --video-model ID       OpenRouter video model (default google/veo-3.1-fast)
- *   --max-references N     Reference images per video request (default 3, Veo's limit)
+ *   --max-references N     Reference images per video request (default: the model's documented
+ *                          limit, 3 for Veo 3.1, otherwise the app's cap of 4)
  *   --redo KEY             Regenerate one item; a take also redoes the later takes of its story
  *   --yes                  Skip the spend confirmation
  *
@@ -57,13 +58,14 @@ const { values: args } = parseArgs({
     yes: { type: 'boolean', default: false },
     'image-model': { type: 'string', default: 'bytedance-seed/seedream-5-0-lite' },
     'video-model': { type: 'string', default: 'google/veo-3.1-fast' },
-    'max-references': { type: 'string', default: '3' },
+    'max-references': { type: 'string' },
     redo: { type: 'string', multiple: true, default: [] },
   },
 });
 const imageModel = args['image-model'];
 const videoModel = args['video-model'];
-const maxReferences = Number.parseInt(args['max-references'], 10);
+const maxReferences =
+  args['max-references'] === undefined ? undefined : Number(args['max-references']);
 
 const usd = (value: number) => `$${value.toFixed(2)}`;
 const fail = (message: string): never => {
@@ -211,7 +213,7 @@ const loadVideoCapabilities = async (): Promise<VideoModelCapabilities> => {
       )
     ),
     frameImages: strings(entry!.supported_frame_images),
-    maxReferences,
+    ...(maxReferences ? { maxReferences } : {}),
   };
 };
 
@@ -479,6 +481,9 @@ const renderTake = async (
 };
 
 const main = async () => {
+  if (maxReferences !== undefined && !(Number.isInteger(maxReferences) && maxReferences > 0)) {
+    fail('--max-references must be a whole number above 0.');
+  }
   const media = await loadManifest();
   const slots = build(media);
 
