@@ -7,6 +7,7 @@ import {
   BookCheckIcon,
   CheckCircle2Icon,
   ChevronLeftIcon,
+  ChevronRightIcon,
   ClapperboardIcon,
   DownloadIcon,
   FilmIcon,
@@ -17,6 +18,7 @@ import {
   PencilIcon,
   PlayIcon,
   PlusIcon,
+  ScrollTextIcon,
   Trash2Icon,
   UsersIcon,
   WalletIcon,
@@ -24,6 +26,14 @@ import {
 import { toast } from 'sonner';
 
 import {
+  assistBlockedReason,
+  buildConsistencyRequest,
+  canRunAutomatically,
+  consistencySubjects,
+  creativityTemperature,
+  estimateAssistCost,
+  mergeAiSettings,
+  parseConsistency,
   planStoryExport,
   readinessGate,
   resolveAiBehaviour,
@@ -32,6 +42,9 @@ import {
   shouldAutoConfirm,
   summarizeStorySpend,
   planSceneRender,
+  type MovieAiCall,
+  type MovieAssistRequest,
+  type MovieConsistencySubject,
   type MovieScene,
   type MovieTake,
   type MovieTakeTier,
@@ -39,6 +52,8 @@ import {
 import { cn } from '@/utils';
 import { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
 import useCompareWorkspace from '@/hooks/useCompareWorkspace';
+import type { MovieAssistEstimate } from '@/hooks/useMovieAssist';
+import useModelPricing from '@/hooks/useModelPricing';
 import useMovieTakes from '@/hooks/useMovieTakes';
 import useMovieUniverse from '@/hooks/useMovieUniverse';
 import { useImageEndpoints, useOpenRouterKey } from '@/hooks/useOpenRouterKey';
@@ -49,6 +64,7 @@ import {
   startMovieRender,
   subscribeMovieRuns,
 } from '@/utils/movie-runner';
+import { runMovieAssist } from '@/utils/movie-assist';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import {
   AlertDialog,
@@ -72,8 +88,10 @@ import {
 import { GenerateImageProvider, useGenerateImage } from '@/components/Movie/GenerateImage';
 import { EmptyState, formatEstimate, formatUsd, reportMovieError } from '@/components/Movie/shared';
 import { storyKindLabels, StorySheet } from '@/components/Movie/StoriesSection';
+import { AssistConfirmSheet } from '@/components/Movie/Story/AssistPanel';
 import { ExportSheet, WrapUpSheet } from '@/components/Movie/Story/FinishPanels';
 import RenderConfirm, { type PendingRender } from '@/components/Movie/Story/RenderConfirm';
+import { ScriptSheet } from '@/components/Movie/Story/ScriptSheet';
 import SceneEditor, { type SceneEditorTab } from '@/components/Movie/Story/SceneEditor';
 import { StoryPlayer, TakeComparison } from '@/components/Movie/Story/StoryPlayer';
 import {
@@ -94,7 +112,25 @@ export const meta = ({}: Route.MetaArgs) => [
 ];
 
 type Panel =
-  'details' | 'setup' | 'slots' | 'spend' | 'batch' | 'player' | 'export' | 'wrapup' | null;
+  | 'details'
+  | 'setup'
+  | 'slots'
+  | 'script'
+  | 'spend'
+  | 'batch'
+  | 'player'
+  | 'export'
+  | 'wrapup'
+  | null;
+
+/** A consistency check waiting for its cost to be confirmed. */
+interface PendingCheck {
+  take: MovieTake;
+  subjects: MovieConsistencySubject[];
+  request: MovieAssistRequest;
+  estimate: MovieAssistEstimate;
+  model: string;
+}
 
 const CenteredMessage = ({ title, children }: { title: string; children: React.ReactNode }) => (
   <div className="flex h-full min-h-0 items-center justify-center p-4">
@@ -143,6 +179,13 @@ const MovieStoryPage = () => {
   const [comparison, setComparison] = useState<[MovieTake, MovieTake] | null>(null);
   const [deleteScene, setDeleteScene] = useState<MovieScene | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
+  const [pendingCheck, setPendingCheck] = useState<PendingCheck | null>(null);
+  const [checking, setChecking] = useState<ReadonlySet<string>>(() => new Set());
+  const { getPrice: getModelPrice } = useModelPricing();
+  const getTextPrice = useCallback(
+    (model: string) => getModelPrice(model, 'openrouter'),
+    [getModelPrice]
+  );
   /** Set when an export finished, so closing the export sheet opens the wrap-up. */
   const exportedRef = useRef(false);
 
@@ -181,7 +224,10 @@ const MovieStoryPage = () => {
       imageModels.filter(({ provider, name }) => provider === 'openrouter' && name.includes('/')),
     [imageModels]
   );
-  const spend = useMemo(() => summarizeStorySpend(takes, scenes), [takes, scenes]);
+  const spend = useMemo(
+    () => summarizeStorySpend(takes, scenes, story?.aiCalls),
+    [takes, scenes, story]
+  );
 
   const planFor = useCallback(
     (scene: MovieScene, tier: MovieTakeTier) => {
@@ -204,6 +250,29 @@ const MovieStoryPage = () => {
     },
     [apiKey, data, imageEndpoints.endpoints, movieVideoModels, scenes, story, takes]
   );
+
+  const requestCheckRef = useRef<(take: MovieTake, automatic: boolean) => void>(() => {});
+  /** Whether each take had its contact sheet when last seen, to spot takes finishing now. */
+  const sheetsSeenRef = useRef<Map<string, boolean> | null>(null);
+  // A consistency check set to run on its own starts when a take finishes its free checks.
+  useEffect(() => {
+    if (takesState.isLoading) return;
+    const seen = sheetsSeenRef.current;
+    sheetsSeenRef.current = new Map(
+      takes.map((take) => [take.id, Boolean(take.contactSheetBlobKey)])
+    );
+    if (!seen) return;
+    for (const take of takes)
+      if (
+        take.contactSheetBlobKey &&
+        seen.get(take.id) === false &&
+        take.status === 'ready' &&
+        take.tier !== 'preview' &&
+        !take.deletedAt &&
+        !take.checks?.consistency
+      )
+        requestCheckRef.current(take, true);
+  }, [takes, takesState.isLoading]);
 
   if (workspaceError)
     return (
@@ -242,6 +311,111 @@ const MovieStoryPage = () => {
 
   const { universe } = data;
   const behaviour = resolveAiBehaviour(universe, story);
+  const aiSettings = mergeAiSettings(universe.ai, story.aiOverride);
+  const draftDurations =
+    movieVideoModels.find(({ name }) => name === universe.defaults.draftModel)?.videoCapabilities
+      ?.durations ?? [];
+
+  const runConsistencyCheck = async ({
+    take,
+    subjects,
+    request,
+    estimate,
+    model,
+  }: PendingCheck) => {
+    setChecking((current) => new Set(current).add(take.id));
+    try {
+      const outcome = await runMovieAssist({
+        request,
+        model,
+        apiKey,
+        price: getTextPrice(model),
+        estimatedCost: estimate.usd,
+        takeId: take.id,
+      });
+      const result =
+        outcome.output === undefined
+          ? null
+          : parseConsistency(outcome.output, subjects, data.world);
+      const call: MovieAiCall =
+        outcome.output !== undefined && !result
+          ? { ...outcome.call, status: 'invalid' }
+          : outcome.call;
+      if (call.status !== 'failed')
+        await movie.updateStory(story.id, (current) => ({
+          ...current,
+          aiCalls: [...(current.aiCalls ?? []), call],
+        }));
+      if (!result) {
+        toast.error('The consistency check did not finish', {
+          description: outcome.error ?? 'The answer had nothing usable in it.',
+        });
+        return;
+      }
+      const cost = call.actualCost ?? call.estimatedCost;
+      await takesState.updateTake(take.id, (current) => ({
+        ...current,
+        checks: {
+          ...current.checks,
+          consistency: {
+            model,
+            ...(cost !== undefined ? { cost } : {}),
+            checkedAt: Date.now(),
+            ...result,
+          },
+        },
+      }));
+    } catch (error) {
+      reportMovieError(error, 'Could not save the consistency check');
+    } finally {
+      setChecking((current) => {
+        const next = new Set(current);
+        next.delete(take.id);
+        return next;
+      });
+    }
+  };
+
+  /**
+   * Builds the check and shows its cost, or runs it now when the spend rules allow. Started on
+   * its own, it runs only within the auto-confirm limit and never asks.
+   */
+  const requestConsistencyCheck = (take: MovieTake, automatic = false) => {
+    const scene = data.scenes.find(({ id }) => id === take.sceneId);
+    if (!scene || !take.contactSheetBlobKey || checking.has(take.id)) return;
+    if (automatic && !canRunAutomatically(behaviour, 'consistencyCheck')) return;
+    const say = (message: string) => {
+      if (!automatic) toast.error(message);
+    };
+    const model = aiSettings.visionModel;
+    const blocked = assistBlockedReason(
+      'consistencyCheck',
+      { universe, world: data.world, story, scenes },
+      { model, hasApiKey: Boolean(apiKey) }
+    );
+    if (blocked || !model) return say(blocked ?? 'Choose a checking model in Settings.');
+    const subjects = consistencySubjects(scene, take, data.world);
+    if (!subjects.length) return say('This scene has no cast to check.');
+    const request = buildConsistencyRequest({
+      universe,
+      world: data.world,
+      scene,
+      subjects,
+      contactSheetBlobKey: take.contactSheetBlobKey,
+      temperature: creativityTemperature(behaviour.creativity.consistencyCheck),
+    });
+    const estimate = estimateAssistCost(request, getTextPrice(model));
+    if (estimate.usd === undefined)
+      return say(`${estimate.reason} Choose a checking model with a price in Settings.`);
+    if (story.budget !== undefined && spend.spent + estimate.usd > story.budget)
+      return say(
+        `This check could take the story over its ${formatUsd(story.budget)} budget. Raise the budget to continue.`
+      );
+    const check = { take, subjects, request, estimate: { ...estimate, usd: estimate.usd }, model };
+    if (shouldAutoConfirm(behaviour, 'assist', estimate.usd)) void runConsistencyCheck(check);
+    else if (!automatic) setPendingCheck(check);
+  };
+  requestCheckRef.current = requestConsistencyCheck;
   const editingScene = editing ? data.scenes.find(({ id }) => id === editing.sceneId) : undefined;
 
   const openScene = (sceneId: string, tab: SceneEditorTab = 'script') => {
@@ -456,6 +630,8 @@ const MovieStoryPage = () => {
     onCancel: (take: MovieTake) => cancelMovieRender(take.id),
     onCheckAgain: (take: MovieTake) =>
       checkMovieTakeAgain(take, { storyId: story.id, universeId: universe.id, accountId }),
+    onCheckConsistency: (take: MovieTake) => requestConsistencyCheck(take),
+    consistencyChecking: checking,
   };
 
   const approvedTakeOf = (scene: MovieScene) => {
@@ -550,6 +726,10 @@ const MovieStoryPage = () => {
                     <UsersIcon />
                     Cast, places and canon
                   </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setPanel('script')}>
+                    <ScrollTextIcon />
+                    Script
+                  </DropdownMenuItem>
                   <DropdownMenuItem onSelect={() => setPanel('spend')}>
                     <WalletIcon />
                     Spend
@@ -605,6 +785,25 @@ const MovieStoryPage = () => {
                 />
               </span>
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setPanel('script')}
+            className="flex items-center gap-3 rounded-xl border border-border bg-card p-3 text-left shadow-sm transition-[border-color] duration-150 ease-[var(--ease-out)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [@media(hover:hover)_and_(pointer:fine)]:hover:border-foreground/25">
+            <ScrollTextIcon className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="text-sm font-medium">Script</span>
+              <span className="line-clamp-2 text-xs text-muted-foreground">
+                {story.script?.trim()
+                  ? story.script.trim()
+                  : 'Write the story out, or draft it with AI, then split it into scenes.'}
+              </span>
+            </span>
+            <ChevronRightIcon
+              className="size-4 shrink-0 text-muted-foreground"
+              aria-hidden="true"
+            />
           </button>
 
           {story.speakerSlots.length > 0 && (
@@ -700,12 +899,16 @@ const MovieStoryPage = () => {
               <EmptyState
                 icon={<ClapperboardIcon />}
                 title="No scenes yet"
-                description="Add a scene for each shot. Each one starts with the story's cast and first location."
+                description="Add a scene for each shot, or write the script and split it into scenes. Each scene starts with the story's cast and first location."
                 actions={
                   <>
                     <Button type="button" variant="outline" onClick={() => setPanel('setup')}>
                       <UsersIcon />
                       Story setup
+                    </Button>
+                    <Button type="button" variant="outline" onClick={() => setPanel('script')}>
+                      <ScrollTextIcon />
+                      Script
                     </Button>
                     <Button type="button" onClick={() => void addScene()}>
                       <PlusIcon />
@@ -927,8 +1130,45 @@ const MovieStoryPage = () => {
         />
       )}
       {panel === 'wrapup' && (
-        <WrapUpSheet open onClose={() => setPanel(null)} story={story} data={data} movie={movie} />
+        <WrapUpSheet
+          open
+          onClose={() => setPanel(null)}
+          story={story}
+          data={data}
+          movie={movie}
+          scenes={scenes}
+          spent={spend.spent}
+          apiKey={apiKey}
+          getPrice={getTextPrice}
+        />
       )}
+      {panel === 'script' && (
+        <ScriptSheet
+          open
+          onOpenChange={(open) => !open && setPanel(null)}
+          story={story}
+          scenes={scenes}
+          data={data}
+          movie={movie}
+          spent={spend.spent}
+          apiKey={apiKey}
+          getPrice={getTextPrice}
+          durations={draftDurations}
+        />
+      )}
+      <AssistConfirmSheet
+        pending={pendingCheck}
+        title="Check consistency"
+        description="An AI model compares 10 frames of the take with each character's reference image. Nothing is sent until you confirm."
+        spent={spend.spent}
+        budget={story.budget}
+        onOpenChange={(open) => !open && setPendingCheck(null)}
+        onConfirm={() => {
+          if (!pendingCheck) return;
+          setPendingCheck(null);
+          void runConsistencyCheck(pendingCheck);
+        }}
+      />
       <SpendSheet
         open={panel === 'spend'}
         onOpenChange={(open) => setPanel(open ? 'spend' : null)}

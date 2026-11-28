@@ -7,10 +7,18 @@ import {
   LoaderCircleIcon,
   PlayIcon,
   RefreshCwIcon,
+  SparklesIcon,
   Trash2Icon,
 } from 'lucide-react';
 
-import { summarizeChecks, takeSpend, type MovieAsset, type MovieTake } from 'utils';
+import {
+  consistencyIssueCount,
+  summarizeChecks,
+  takeSpend,
+  type MovieAsset,
+  type MovieCharacter,
+  type MovieTake,
+} from 'utils';
 import { cn } from '@/utils';
 import useMovieBlobUrl from '@/hooks/useMovieBlobUrl';
 import {
@@ -190,12 +198,92 @@ const ContactSheet = ({ blobKey }: { blobKey: string }) => {
   );
 };
 
+/** What the AI consistency check reported, with each character's notes a tap away. */
+const ConsistencyResult = ({
+  result,
+  characters,
+}: {
+  result: NonNullable<NonNullable<MovieTake['checks']>['consistency']>;
+  characters: readonly MovieCharacter[];
+}) => {
+  const issues = consistencyIssueCount(result);
+  return (
+    <Collapsible>
+      <CollapsibleTrigger className="group flex items-center gap-1 rounded-md text-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+        <Badge
+          variant="outline"
+          className={cn(
+            'gap-1 font-medium',
+            issues
+              ? 'border-amber-500/50 text-amber-700 dark:text-amber-400'
+              : 'text-muted-foreground'
+          )}>
+          <SparklesIcon className="size-3" aria-hidden="true" />
+          {issues
+            ? `${issues} consistency ${issues === 1 ? 'issue' : 'issues'}`
+            : 'Characters match'}
+        </Badge>
+        <ChevronDownIcon
+          className="size-3.5 text-muted-foreground transition-transform duration-150 group-data-[state=open]:rotate-180 motion-reduce:transition-none"
+          aria-hidden="true"
+        />
+      </CollapsibleTrigger>
+      <CollapsibleContent className="mt-2 flex flex-col gap-2">
+        <ul className="flex flex-col gap-1.5 text-sm">
+          {result.characters.map((entry) => {
+            const name =
+              characters.find(({ id }) => id === entry.characterId)?.name ?? 'A removed character';
+            const verdict = !entry.present
+              ? 'Not seen'
+              : entry.matchesReference
+                ? 'Matches'
+                : 'Differs';
+            return (
+              <li key={entry.characterId} className="rounded-lg bg-muted/60 px-3 py-2">
+                <span className="font-medium">{name}</span>
+                <span
+                  className={cn(
+                    'ml-2 text-xs',
+                    verdict === 'Matches'
+                      ? 'text-muted-foreground'
+                      : 'text-amber-700 dark:text-amber-400'
+                  )}>
+                  {verdict}
+                </span>
+                {entry.notes && (
+                  <span className="mt-0.5 block text-xs text-muted-foreground">{entry.notes}</span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        {result.otherIssues.length > 0 && (
+          <ul className="flex list-disc flex-col gap-1 pl-5 text-xs text-muted-foreground">
+            {result.otherIssues.map((issue) => (
+              <li key={issue}>{issue}</li>
+            ))}
+          </ul>
+        )}
+        <p className="text-xs text-muted-foreground">
+          Checked by {modelShortName(result.model)}
+          {result.cost !== undefined && ` for ${formatUsd(result.cost)}`}. AI checks can be wrong,
+          so compare with the contact sheet.
+        </p>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+};
+
 export interface TakeCardActions {
   onApprove: (take: MovieTake) => void;
   onRegenerate: (take: MovieTake) => void;
   onDelete: (take: MovieTake) => void;
   onCancel: (take: MovieTake) => void;
   onCheckAgain: (take: MovieTake) => void;
+  /** Starts the AI consistency check, which always shows its cost first. */
+  onCheckConsistency?: (take: MovieTake) => void;
+  /** Takes whose consistency check is running. */
+  consistencyChecking?: ReadonlySet<string>;
 }
 
 const TakeCard = ({
@@ -206,11 +294,14 @@ const TakeCard = ({
   isCompareSelected,
   onCompareChange,
   actions,
+  characters = [],
 }: {
   take: MovieTake;
   isApproved: boolean;
   runState?: 'queued' | 'running';
   assets: ReadonlyMap<string, MovieAsset>;
+  /** Names the characters in consistency results. */
+  characters?: readonly MovieCharacter[];
   isCompareSelected: boolean;
   onCompareChange?: (selected: boolean) => void;
   actions: TakeCardActions;
@@ -268,6 +359,9 @@ const TakeCard = ({
         <>
           <TakeMedia take={take} />
           {isVideo && <CheckBadges take={take} />}
+          {isVideo && take.checks?.consistency && (
+            <ConsistencyResult result={take.checks.consistency} characters={characters} />
+          )}
         </>
       ) : (
         <div
@@ -345,6 +439,25 @@ const TakeCard = ({
             {take.status === 'ready' ? 'Retake' : 'Try again'}
           </Button>
         )}
+        {take.status === 'ready' &&
+          isVideo &&
+          take.contactSheetBlobKey &&
+          actions.onCheckConsistency &&
+          (actions.consistencyChecking?.has(take.id) ? (
+            <Button type="button" size="sm" variant="outline" disabled>
+              <LoaderCircleIcon className="animate-spin motion-reduce:animate-none" />
+              Checking...
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => actions.onCheckConsistency?.(take)}>
+              <SparklesIcon />
+              {take.checks?.consistency ? 'Check again with AI' : 'Check consistency'}
+            </Button>
+          ))}
         {take.status === 'ready' && isVideo && onCompareChange && (
           <label className="flex h-8 items-center gap-2 rounded-md px-2 text-sm text-muted-foreground">
             <Checkbox

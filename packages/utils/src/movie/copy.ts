@@ -151,6 +151,7 @@ export const duplicateUniverse = (
   for (const story of stories) {
     ids.add(story.id);
     for (const slot of story.speakerSlots) ids.add(slot.id);
+    for (const decision of story.aiDecisions ?? []) ids.add(decision.id);
   }
   for (const scene of scenes) {
     ids.add(scene.id);
@@ -206,7 +207,8 @@ export const duplicateUniverse = (
       updatedAt: now,
     }),
     world,
-    stories: stories.map((story) =>
+    // Spend stays with the original, as it does for takes.
+    stories: stories.map(({ aiCalls: _aiCalls, ...story }) =>
       compact({
         ...story,
         id: ids.get(story.id),
@@ -218,6 +220,10 @@ export const duplicateUniverse = (
         sceneIds: ids.list(story.sceneIds),
         speakerSlots: story.speakerSlots.map((slot) => ({ ...slot, id: ids.get(slot.id) })),
         finalExportAssetId: ids.find(story.finalExportAssetId),
+        aiDecisions: story.aiDecisions?.map((decision) => ({
+          ...decision,
+          id: ids.get(decision.id),
+        })),
       })
     ),
     scenes: scenes.map((scene) =>

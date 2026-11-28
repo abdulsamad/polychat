@@ -6,6 +6,8 @@ export interface ModelPrice {
   input: number;
   output: number;
   cacheRead?: number;
+  /** USD per input image, for the few models that charge one. */
+  image?: number;
 }
 
 export type PriceTable = Record<string, ModelPrice>;
@@ -45,7 +47,13 @@ const parsePriceTable = (body: unknown): PriceTable => {
     const input = toPrice(pricing?.prompt);
     const output = toPrice(pricing?.completion);
     if (typeof id !== 'string' || input === undefined || output === undefined) continue;
-    table[normalizeModelId(id)] = { input, output, cacheRead: toPrice(pricing?.input_cache_read) };
+    const image = toPrice(pricing?.image);
+    table[normalizeModelId(id)] = {
+      input,
+      output,
+      cacheRead: toPrice(pricing?.input_cache_read),
+      ...(image ? { image } : {}),
+    };
   }
   return table;
 };

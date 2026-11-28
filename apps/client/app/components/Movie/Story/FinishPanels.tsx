@@ -1,13 +1,29 @@
 import { useEffect, useRef, useState } from 'react';
 import { CircleAlertIcon, DownloadIcon, LoaderCircleIcon, PlusIcon, XIcon } from 'lucide-react';
 
-import type { MovieExportPlan, MovieStory, MovieUniverse } from 'utils';
+import {
+  assistBlockedReason,
+  buildCanonSuggestRequest,
+  canRunAutomatically,
+  mergeAiSettings,
+  parseCanonSuggest,
+  resolveAiBehaviour,
+  type MovieAiCall,
+  type MovieCanonSuggestions,
+  type MovieExportPlan,
+  type MovieScene,
+  type MovieStory,
+  type MovieTextPrice,
+  type MovieUniverse,
+} from 'utils';
+import useMovieAssist from '@/hooks/useMovieAssist';
 import type { MovieUniverseData, MovieUniverseState } from '@/hooks/useMovieUniverse';
 import { exportStory, type MovieExportResult } from '@/utils/movie-export';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { EditorSheet, reportMovieError, ResponsiveSheet } from '../shared';
+import { AssistPanel } from './AssistPanel';
 import { tierLabels } from './TakeCard';
 
 const formatDuration = (seconds: number) =>
@@ -288,14 +304,23 @@ export const WrapUpSheet = ({
   story,
   data,
   movie,
+  scenes,
+  spent,
+  apiKey,
+  getPrice,
 }: {
   open: boolean;
   onClose: () => void;
   story: MovieStory;
   data: MovieUniverseData;
   movie: MovieUniverseState;
+  /** The story's scenes in order, which the AI reads for suggestions. */
+  scenes: readonly MovieScene[];
+  spent: number;
+  apiKey: string;
+  getPrice: (model: string) => MovieTextPrice | undefined;
 }) => {
-  const { world } = data;
+  const { world, universe } = data;
   const arcs = world.arcs.filter(({ id }) => story.arcIds.includes(id));
   const active = world.canon.filter(({ status }) => status === 'active');
   const [newFacts, setNewFacts] = useState<string[]>(['']);
@@ -309,6 +334,42 @@ export const WrapUpSheet = ({
     arcs.filter(({ status }) => status === 'resolved').map(({ id }) => id)
   );
   const facts = newFacts.map((text) => text.trim()).filter(Boolean);
+
+  const ctx = { universe, world, story, scenes };
+  const model = mergeAiSettings(universe.ai, story.aiOverride).textModel;
+  const blocked = assistBlockedReason('canonSuggest', ctx, { model, hasApiKey: Boolean(apiKey) });
+  const assist = useMovieAssist<MovieCanonSuggestions>({
+    universe,
+    story,
+    apiKey,
+    getPrice,
+    spent,
+    recordCall: (call: MovieAiCall) =>
+      movie.updateStory(story.id, (current) => ({
+        ...current,
+        aiCalls: [...(current.aiCalls ?? []), call],
+      })),
+    spec: {
+      feature: 'canonSuggest',
+      ctx,
+      model,
+      questions: () => [],
+      build: ({ temperature }) => buildCanonSuggestRequest(ctx, temperature),
+      parse: (output) => parseCanonSuggest(output, ctx),
+    },
+  });
+
+  // Set to run on its own, the suggestions start as the sheet opens.
+  useEffect(() => {
+    if (!blocked && canRunAutomatically(resolveAiBehaviour(universe, story), 'canonSuggest'))
+      assist.start({ automatic: true });
+    // Once per opening: the sheet is mounted fresh each time.
+  }, []);
+
+  const toggleFact = (fact: string, on: boolean) => {
+    const kept = newFacts.filter((text) => text.trim() && text !== fact);
+    setNewFacts(on ? [...kept, fact] : kept.length ? kept : ['']);
+  };
   const dirty =
     facts.length > 0 ||
     retired.length > 0 ||
@@ -361,6 +422,139 @@ export const WrapUpSheet = ({
           return false;
         }
       }}>
+      <AssistPanel
+        assist={assist}
+        title="Suggest updates"
+        description="Reads the finished scenes and suggests new facts, facts it made untrue and arc beats it completed."
+        actionLabel="Suggest updates"
+        runningLabel="Reading the story..."
+        model={model}
+        blockedReason={blocked}
+        budget={story.budget}>
+        {(result, close) => {
+          const retire = active.filter(({ id }) => result.retireFactIds.includes(id));
+          const empty =
+            !result.newFacts.length &&
+            !retire.length &&
+            !result.beats.length &&
+            !result.resolveArcIds.length;
+          const row = 'flex items-start gap-3 rounded-lg bg-muted/60 px-3 py-2 text-sm';
+          return (
+            <div className="flex flex-col gap-3">
+              {empty ? (
+                <p className="text-sm text-muted-foreground">
+                  Nothing to suggest: this story did not change the canon or its arcs.
+                </p>
+              ) : (
+                <>
+                  <p className="text-xs text-muted-foreground">
+                    Ticked suggestions fill in the form below. Nothing changes until you save.
+                  </p>
+                  <ul className="flex flex-col gap-1.5" aria-label="Suggestions">
+                    {result.newFacts.map((fact) => (
+                      <li key={`fact-${fact}`}>
+                        <label className={row}>
+                          <Checkbox
+                            className="mt-0.5"
+                            checked={newFacts.includes(fact)}
+                            onCheckedChange={(value) => toggleFact(fact, value === true)}
+                          />
+                          <span>
+                            <span className="text-muted-foreground">New fact: </span>
+                            {fact}
+                          </span>
+                        </label>
+                      </li>
+                    ))}
+                    {retire.map((fact) => (
+                      <li key={`retire-${fact.id}`}>
+                        <label className={row}>
+                          <Checkbox
+                            className="mt-0.5"
+                            checked={retired.includes(fact.id)}
+                            onCheckedChange={(value) =>
+                              setRetired(
+                                value === true
+                                  ? [...retired, fact.id]
+                                  : retired.filter((id) => id !== fact.id)
+                              )
+                            }
+                          />
+                          <span>
+                            <span className="text-muted-foreground">No longer true: </span>
+                            {fact.text}
+                          </span>
+                        </label>
+                      </li>
+                    ))}
+                    {result.beats.map(({ arcId, beatId }) => {
+                      const arc = arcs.find(({ id }) => id === arcId);
+                      const beat = arc?.beats.find(({ id }) => id === beatId);
+                      if (!arc || !beat) return null;
+                      return (
+                        <li key={`beat-${beatId}`}>
+                          <label className={row}>
+                            <Checkbox
+                              className="mt-0.5"
+                              checked={Boolean(done[arcId]?.includes(beatId))}
+                              onCheckedChange={(value) =>
+                                setDone({
+                                  ...done,
+                                  [arcId]:
+                                    value === true
+                                      ? [...(done[arcId] ?? []), beatId]
+                                      : (done[arcId] ?? []).filter((id) => id !== beatId),
+                                })
+                              }
+                            />
+                            <span>
+                              <span className="text-muted-foreground">{arc.title}, done: </span>
+                              {beat.text}
+                            </span>
+                          </label>
+                        </li>
+                      );
+                    })}
+                    {result.resolveArcIds.map((arcId) => {
+                      const arc = arcs.find(({ id }) => id === arcId);
+                      if (!arc) return null;
+                      return (
+                        <li key={`arc-${arcId}`}>
+                          <label className={row}>
+                            <Checkbox
+                              className="mt-0.5"
+                              checked={resolved.includes(arcId)}
+                              onCheckedChange={(value) =>
+                                setResolved(
+                                  value === true
+                                    ? [...resolved, arcId]
+                                    : resolved.filter((id) => id !== arcId)
+                                )
+                              }
+                            />
+                            <span>
+                              <span className="text-muted-foreground">Resolved: </span>
+                              {arc.title}
+                            </span>
+                          </label>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </>
+              )}
+              <Button
+                type="button"
+                variant="ghost"
+                className="h-11 self-end sm:h-9"
+                onClick={close}>
+                Hide suggestions
+              </Button>
+            </div>
+          );
+        }}
+      </AssistPanel>
+
       <section className="flex flex-col gap-2" aria-labelledby="wrap-new">
         <h3 id="wrap-new" className="text-sm font-semibold tracking-tight">
           New canon from this story

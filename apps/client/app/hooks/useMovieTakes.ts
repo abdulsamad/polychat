@@ -84,6 +84,23 @@ const useMovieTakes = (
     [load, storyId]
   );
 
+  /** Changes the stored take, so results saved by the render runner meanwhile are kept. */
+  const updateTake = useCallback(
+    async (takeId: string, change: (take: MovieTake) => MovieTake) => {
+      if (!storyId) return;
+      await enqueuePersistence(async () => {
+        const stored = await getMovieTakes(storyId);
+        if (!stored.some(({ id }) => id === takeId)) return;
+        await saveMovieTakes(
+          storyId,
+          stored.map((take) => (take.id === takeId ? change(take) : take))
+        );
+      });
+      await load();
+    },
+    [load, storyId]
+  );
+
   /** Deletes a take's media; its cost stays in the story's spend. */
   const deleteTake = useCallback(
     async (takeId: string) => {
@@ -114,6 +131,7 @@ const useMovieTakes = (
     error,
     reload: load,
     addTake,
+    updateTake,
     deleteTake,
   };
 };
