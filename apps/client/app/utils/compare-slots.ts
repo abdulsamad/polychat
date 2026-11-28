@@ -179,6 +179,36 @@ export const nextSlotModel = (
   return candidates.find(({ name }) => !used.has(name)) ?? candidates[0];
 };
 
+/**
+ * Why ticking or unticking a model in the models list would break a column limit, or nothing
+ * when it fits. Unticking removes every pane of the model; ticking adds one pane. A model of
+ * another type may still be added: its pane explains the mismatch, and that is how a run
+ * switches type (add the new models, then untick the old ones).
+ */
+export const getModelToggleBlocker = (
+  slots: readonly CompareSlot[],
+  model: string,
+  isSharedModel: (name: string) => boolean
+) => {
+  const columns = countSlotColumns(slots);
+  const modelColumns = countSlotColumns(slots.filter((slot) => slot.model === model));
+  if (modelColumns) {
+    return columns - modelColumns < MIN_COMPARE_MODELS
+      ? `Keep at least ${MIN_COMPARE_MODELS} models to compare.`
+      : undefined;
+  }
+  if (columns >= MAX_COMPARE_MODELS) {
+    return `A comparison can have up to ${MAX_COMPARE_MODELS} models.`;
+  }
+  if (
+    isSharedModel(model) &&
+    countSharedColumns(slots, isSharedModel) >= MAX_SHARED_COMPARE_MODELS
+  ) {
+    return `Shared models are limited to ${MAX_SHARED_COMPARE_MODELS} per run. Add your own key for more.`;
+  }
+  return undefined;
+};
+
 /** The parts of a run column that tie it to the slot it came from. */
 export type PaneColumn = Pick<ICompareRunColumn, 'id' | 'model' | 'settings' | 'sample' | 'slotId'>;
 

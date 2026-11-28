@@ -1,6 +1,12 @@
 import { memo, type ReactNode, type Ref } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { AlertCircleIcon, KeyRoundIcon, SlidersHorizontalIcon, XIcon } from 'lucide-react';
+import {
+  AlertCircleIcon,
+  ChevronDownIcon,
+  KeyRoundIcon,
+  SlidersHorizontalIcon,
+  XIcon,
+} from 'lucide-react';
 
 import { modelProviderLabels } from 'utils';
 import { cn } from '@/utils';
@@ -8,7 +14,7 @@ import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import { describeSettings } from '@/utils/compare-settings';
 import type { CompareSlotSettings } from '@/utils/lforage';
 import type { CompareSlot, SlotProblem } from '@/utils/compare-slots';
-import { getDisplayName, ModelCombobox } from '@/components/ModelCombobox';
+import { getDisplayName, getModelInitial, ModelCombobox } from '@/components/ModelCombobox';
 import SlotSettingsPopover from '@/components/Compare/SlotSettingsPopover';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -191,11 +197,11 @@ export const PaneSetupCard = memo(
               type="button"
               disabled={!canEdit}
               aria-label={`Pane ${index + 1}: ${name}. Change model`}
-              className="flex max-w-full min-w-0 flex-col items-center gap-2.5 rounded-2xl px-5 py-4 transition-[background-color,scale] duration-150 ease-[var(--ease-out)] outline-none focus-visible:ring-2 focus-visible:ring-ring hover:bg-muted/70 active:scale-[0.97] disabled:hover:bg-transparent disabled:active:scale-100 motion-reduce:transition-none motion-reduce:active:scale-100">
+              className="group/model flex max-w-full min-w-0 flex-col items-center gap-2.5 rounded-2xl px-5 py-4 transition-[background-color,scale] duration-150 ease-[var(--ease-out)] outline-none focus-visible:ring-2 focus-visible:ring-ring hover:bg-muted/70 active:scale-[0.97] disabled:hover:bg-transparent disabled:active:scale-100 data-[state=open]:bg-muted/70 motion-reduce:transition-none motion-reduce:active:scale-100">
               <span
                 aria-hidden="true"
                 className="flex size-14 items-center justify-center rounded-2xl bg-accent text-2xl font-semibold text-accent-foreground">
-                {(model ? modelProviderLabels[model.provider] : slot.model).charAt(0)}
+                {model ? getModelInitial(model) : slot.model.charAt(0).toUpperCase()}
               </span>
               {/* A new pick settles in with a short blur; the first render is static. */}
               {/* The name also travels into the answer's header when the run starts, and back. */}
@@ -215,15 +221,26 @@ export const PaneSetupCard = memo(
                   {name}
                 </motion.span>
               </AnimatePresence>
-              {meta && <span className="text-xs text-muted-foreground">{meta}</span>}
-              <span
-                className={cn(
-                  'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[0.6875rem] font-medium',
-                  isShared ? 'bg-muted text-muted-foreground' : 'bg-accent text-accent-foreground'
-                )}>
-                {!isShared && <KeyRoundIcon className="size-3" aria-hidden="true" />}
-                {isShared ? 'Shared' : 'Your key'}
+              <span className="flex flex-wrap items-center justify-center gap-1.5 text-xs text-muted-foreground">
+                {meta}
+                <span
+                  className={cn(
+                    'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[0.6875rem] font-medium',
+                    isShared ? 'bg-muted text-muted-foreground' : 'bg-accent text-accent-foreground'
+                  )}>
+                  {!isShared && <KeyRoundIcon className="size-3" aria-hidden="true" />}
+                  {isShared ? 'Shared' : 'Your key'}
+                </span>
               </span>
+              {/* Says in words that the card is a picker, since a big name alone reads as a label. */}
+              {canEdit && (
+                <span
+                  aria-hidden="true"
+                  className="mt-0.5 inline-flex h-8 items-center gap-1 rounded-full border bg-background pr-2.5 pl-3.5 text-xs font-medium text-foreground shadow-xs transition-[border-color] duration-150 ease-[var(--ease-out)] group-hover/model:border-primary/50 group-data-[state=open]/model:border-primary/50 motion-reduce:transition-none">
+                  Change
+                  <ChevronDownIcon className="size-3.5 text-muted-foreground" />
+                </span>
+              )}
             </button>
           }
         />

@@ -39,6 +39,7 @@ import {
   countSharedColumns,
   countSlotColumns,
   createCompareSlot,
+  getModelToggleBlocker,
   getSlotProblems,
   getSlotsOutputType,
   MAX_COMPARE_MODELS,
@@ -71,6 +72,7 @@ import type {
 import CompareColumn from '@/components/Compare/CompareColumn';
 import CompareComposer, { COMPARE_IMAGE_TYPES } from '@/components/Compare/CompareComposer';
 import CompareHistory from '@/components/Compare/CompareHistory';
+import CompareModelsPicker from '@/components/Compare/CompareModelsPicker';
 import ComparePane, { PaneSetupCard } from '@/components/Compare/ComparePane';
 import CompareTrack, {
   type CompareTrackHandle,
@@ -542,8 +544,17 @@ const Compare = () => {
   const [removedPaneKey, setRemovedPaneKey] = useState<string | null>(null);
   /** Panes added with "+", which grow in; panes that come with the page or a run do not. */
   const addedPaneKeys = useRef(new Set<string>());
-  /** A pane just added: once it mounts, the track brings it into view, then its picker opens. */
-  const pendingPaneKey = useRef<string | null>(null);
+  /**
+   * A pane just added: once it mounts, the track brings it into view, and a pane added with "+"
+   * then opens its picker.
+   */
+  const pendingPane = useRef<{ slotId: string; openPicker: boolean } | null>(null);
+  /**
+   * Slots unticked in the models list since it opened, by model, so ticking one again brings back
+   * its settings, samples and any answer. They return at the model's first old index, so setup
+   * panes may come back grouped or reordered; result panes follow the run's column order.
+   */
+  const untickedSlots = useRef(new Map<string, { slots: CompareSlot[]; index: number }>());
   // Handlers read the latest panes and slots without changing identity on every stream flush,
   // which keeps the memoized columns from re-rendering.
   const panesRef = useRef(panes);
@@ -674,20 +685,60 @@ const Compare = () => {
   const addPane = () => {
     if (!canAddPane || !nextModel) return;
     const slot = createCompareSlot(nextModel.name);
-    const key = `${slot.id}:1`;
-    addedPaneKeys.current.add(key);
-    pendingPaneKey.current = key;
+    addedPaneKeys.current.add(`${slot.id}:1`);
+    pendingPane.current = { slotId: slot.id, openPicker: true };
     setRemovedPaneKey(null);
     setSlots((current) => [...current, slot]);
+  };
+  /**
+   * Ticking a model in the models list adds its pane, or brings back the slot unticked since the
+   * list opened; unticking removes every pane of the model. `getModelToggleBlocker` has already
+   * checked the limits for one new column.
+   */
+  const toggleModel = (name: string) => {
+    const index = slots.findIndex(({ model }) => model === name);
+    if (index >= 0) {
+      untickedSlots.current.set(name, {
+        slots: slots.filter(({ model }) => model === name),
+        index,
+      });
+      setRemovedPaneKey(panes.find(({ slot }) => slot.model === name)?.key ?? null);
+      setSlots(slots.filter(({ model }) => model !== name));
+      return;
+    }
+    const saved = untickedSlots.current.get(name);
+    untickedSlots.current.delete(name);
+    const restored = saved && [
+      ...slots.slice(0, saved.index),
+      ...saved.slots,
+      ...slots.slice(saved.index),
+    ];
+    // Samples can make an unticked slot bigger than the one column that was checked.
+    const canRestore =
+      restored &&
+      countSlotColumns(restored) <= MAX_COMPARE_MODELS &&
+      countSharedColumns(restored, isSharedModel) <= MAX_SHARED_COMPARE_MODELS;
+    const added = canRestore ? saved.slots : [createCompareSlot(name)];
+    added.forEach(({ id, samples = 1 }) => {
+      for (let sample = 1; sample <= samples; sample += 1) {
+        addedPaneKeys.current.add(`${id}:${sample}`);
+      }
+    });
+    pendingPane.current = { slotId: added[0].id, openPicker: false };
+    setRemovedPaneKey(null);
+    setSlots(canRestore ? restored : [...slots, ...added]);
   };
   // Phones slide to the new pane first and open its sheet once the slide settles, so only one
   // thing moves at a time; wider screens open the popover once the pane is in view.
   useEffect(() => {
-    const key = pendingPaneKey.current;
-    const index = key ? panes.findIndex((pane) => pane.key === key) : -1;
-    if (!key || index < 0) return;
-    pendingPaneKey.current = null;
-    void trackRef.current?.scrollToIndex(index).then(() => setPickerPaneKey(key));
+    const pending = pendingPane.current;
+    const index = pending ? panes.findIndex(({ slot }) => slot.id === pending.slotId) : -1;
+    if (!pending || index < 0) return;
+    pendingPane.current = null;
+    const { key } = panes[index];
+    void trackRef.current?.scrollToIndex(index).then(() => {
+      if (pending.openPicker) setPickerPaneKey(key);
+    });
   }, [panes]);
 
   if (workspaceError) {
@@ -1175,13 +1226,38 @@ const Compare = () => {
                     : undefined
                 }>
                 <div className="flex min-w-0 items-center gap-1.5">
-                  <p className="min-w-0 flex-1 truncate px-2 text-xs text-muted-foreground tabular-nums">
-                    {totalColumns} of {MAX_COMPARE_MODELS} models
-                    <span className="hidden sm:inline">
-                      {' '}
-                      - {sharedColumns} of {MAX_SHARED_COMPARE_MODELS} shared
-                    </span>
-                  </p>
+                  <div className="flex min-w-0 flex-1">
+                    <CompareModelsPicker
+                      options={pickerOptions}
+                      picked={[...new Set(slots.map(({ model }) => model))]}
+                      findModel={findModel}
+                      columns={totalColumns}
+                      sharedColumns={sharedColumns}
+                      disabledReason={
+                        activeSuite
+                          ? 'Models stay fixed while a suite runs.'
+                          : isFollowingUp
+                            ? 'Follow-ups continue with the same models.'
+                            : isRunning
+                              ? 'Wait for the run to finish.'
+                              : isIdentityHidden
+                                ? 'Vote first. Changing models now would reveal the blind run.'
+                                : undefined
+                      }
+                      hideIdentity={isIdentityHidden}
+                      problem={
+                        slotProblem
+                          ? `Pane ${problemPaneIndex + 1}: ${slotProblem.title}`
+                          : undefined
+                      }
+                      getBlocker={(name) => getModelToggleBlocker(slots, name, isSharedModel)}
+                      onToggle={toggleModel}
+                      onOpenChange={(open) => {
+                        if (!open) untickedSlots.current.clear();
+                      }}
+                      onAddProviderKey={openByokSettings}
+                    />
+                  </div>
                   <CompareSuites
                     suites={suites.suites}
                     isLoading={suites.isLoading}

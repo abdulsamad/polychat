@@ -12,6 +12,7 @@ import {
   BrainCircuitIcon,
   CircleCheckIcon,
   CircleSlashIcon,
+  ChevronDownIcon,
   ChevronRightIcon,
   CircleStopIcon,
   CoinsIcon,
@@ -484,7 +485,7 @@ const CompareColumn = ({
             )}>
             <h3
               id={headingId}
-              className="truncate text-sm font-semibold tracking-tight text-foreground"
+              className="flex min-w-0 items-center gap-1 text-sm font-semibold tracking-tight text-foreground"
               title={displayLabel}>
               {/* Shares its layout id with the pane's setup card, so the name travels into the
                   header when the run starts. Never set while names are hidden. */}
@@ -493,9 +494,16 @@ const CompareColumn = ({
                 // Measured when the pane changes, not on every stream flush.
                 layoutDependency={nameLayoutId}
                 transition={{ layout: shouldReduceMotion ? { duration: 0 } : PANE_MORPH_SPRING }}
-                className="inline-block max-w-full truncate align-bottom">
+                className="min-w-0 truncate">
                 {displayLabel}
               </motion.span>
+              {/* The name is the picker's trigger; the chevron says so. */}
+              {canSwapModel && (
+                <ChevronDownIcon
+                  aria-hidden="true"
+                  className="size-3.5 shrink-0 text-muted-foreground"
+                />
+              )}
             </h3>
             <p
               className="truncate text-xs text-muted-foreground"
