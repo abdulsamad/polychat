@@ -33,34 +33,6 @@ const GenerateContext = createContext<OpenGenerate | null>(null);
 /** Opens the AI image dialog. Returns undefined outside a provider, so callers can hide the option. */
 export const useGenerateImage = () => useContext(GenerateContext) ?? undefined;
 
-/** A deterministic starting prompt for a character look's reference image. */
-export const characterReferencePrompt = (
-  universe: Pick<MovieUniverse, 'styleBlock'>,
-  character: { name: string; bible: string },
-  look?: { name: string; description: string }
-) =>
-  [
-    `Character reference image of ${character.name}: full body, facing the camera, plain neutral background, even studio lighting.`,
-    character.bible.trim(),
-    look?.description.trim(),
-    universe.styleBlock.trim(),
-  ]
-    .filter(Boolean)
-    .join(' ');
-
-/** A deterministic starting prompt for a location's reference image. */
-export const locationReferencePrompt = (
-  universe: Pick<MovieUniverse, 'styleBlock'>,
-  location: { name: string; description: string }
-) =>
-  [
-    `Establishing shot of ${location.name}, no people.`,
-    location.description.trim(),
-    universe.styleBlock.trim(),
-  ]
-    .filter(Boolean)
-    .join(' ');
-
 const GenerateImageDialog = ({
   open,
   request,

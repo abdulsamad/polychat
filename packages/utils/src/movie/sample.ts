@@ -1,17 +1,442 @@
-import { createMovieUniverse } from './defaults';
-import type { MovieIdFactory, MovieLook, MovieUniverseBundle } from './types';
+import { z } from 'zod';
 
-/** A text-only demo universe. Reference images are left for the user to add. */
-export const createSampleUniverse = ({
-  newId,
-  now,
-}: {
+import { createMovieStory, createMovieUniverse } from './defaults';
+import { characterReferencePrompt, locationReferencePrompt, propReferencePrompt } from './prompt';
+import type {
+  MovieArc,
+  MovieAsset,
+  MovieCanonFact,
+  MovieCastMember,
+  MovieCharacter,
+  MovieDialogueLine,
+  MovieIdFactory,
+  MovieLocation,
+  MovieLook,
+  MovieReferenceRole,
+  MovieScene,
+  MovieStory,
+  MovieTake,
+  MovieTakeReference,
+  MovieUniverse,
+  MovieUniverseBundle,
+} from './types';
+
+interface SampleIds {
   newId: MovieIdFactory;
   now: number;
-}): MovieUniverseBundle => {
+}
+
+/** A plain file name inside the sample's media folder; never a path. */
+const fileName = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,99}$/);
+const mediaFile = z.object({
+  file: fileName,
+  mediaType: z.string().regex(/^(image|video)\/[a-z0-9.+-]+$/),
+  bytes: z.number().int().nonnegative(),
+});
+const imageFile = mediaFile.extend({
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  generation: z.object({ model: z.string(), prompt: z.string() }).optional(),
+});
+const roles = [
+  'character',
+  'location',
+  'scene-asset',
+  'previous-frame',
+  'first-frame',
+] as const satisfies readonly MovieReferenceRole[];
+const sampleReference = z.object({
+  key: z.string(),
+  role: z.enum(roles),
+  character: z.string().optional(),
+});
+const takeMedia = mediaFile.extend({
+  model: z.string(),
+  prompt: z.string(),
+  settings: z.object({
+    durationSec: z.number().positive(),
+    resolution: z.string(),
+    aspectRatio: z.string(),
+    generateAudio: z.boolean(),
+    seed: z.number().int().optional(),
+  }),
+  references: z.array(sampleReference),
+  droppedReferences: z.array(sampleReference),
+  firstFrame: imageFile,
+  lastFrame: imageFile,
+  contactSheet: mediaFile,
+  checks: z.object({
+    technical: z
+      .object({
+        durationSec: z.number(),
+        width: z.number(),
+        height: z.number(),
+        hasAudio: z.boolean(),
+        durationMatches: z.boolean(),
+        resolutionMatches: z.boolean().nullable(),
+        aspectRatioMatches: z.boolean().nullable(),
+      })
+      .optional(),
+    audio: z
+      .object({
+        peakDb: z.number(),
+        rmsDb: z.number(),
+        silentGaps: z.array(z.object({ startSec: z.number(), endSec: z.number() })),
+      })
+      .optional(),
+  }),
+});
+
+/**
+ * The media manifest of a sample, written by scripts/movie-sample.sh next to the files it lists.
+ * Images and takes are keyed by the sample's own media keys, never by record ids.
+ */
+export const movieSampleMediaSchema = z.object({
+  version: z.literal(1),
+  images: z.record(z.string(), imageFile),
+  takes: z.record(z.string(), takeMedia),
+});
+export type MovieSampleMedia = z.infer<typeof movieSampleMediaSchema>;
+export type MovieSampleTakeMedia = MovieSampleMedia['takes'][string];
+export type MovieSampleImage = MovieSampleMedia['images'][string];
+
+/** An image a sample can carry, with the prompt the media script generates it from. */
+export interface MovieSampleImageSlot {
+  key: string;
+  name: string;
+  prompt: string;
+  aspectRatio: string;
+  /** Images sent with the prompt, so a second look keeps the same face. */
+  referenceKeys: string[];
+  /** Drawn by hand and committed with the sample instead of generated. */
+  handmade?: boolean;
+}
+
+/** A scene the media script renders, in story order. */
+export interface MovieSampleTakeSlot {
+  key: string;
+  storyId: string;
+  sceneId: string;
+}
+
+export interface MovieSampleBuild {
+  bundle: MovieUniverseBundle;
+  /** Media to store before the bundle, fetched from the sample's media folder. */
+  files: Array<{ blobKey: string; file: string; mediaType: string; bytes: number }>;
+  imageSlots: MovieSampleImageSlot[];
+  takeSlots: MovieSampleTakeSlot[];
+  /** The media key of every keyed character and asset, by record id. */
+  keyOf: ReadonlyMap<string, string>;
+}
+
+type SceneDraft = Partial<Omit<MovieScene, 'id' | 'storyId'>> & {
+  title: string;
+  /** Media key of the scene's sample take; only keyed scenes are rendered for the sample. */
+  key?: string;
+};
+type StoryDraft = Partial<Omit<MovieStory, 'id' | 'universeId' | 'sceneIds'>> & { title: string };
+
+/**
+ * Builders for sample records. Every record gets the sample's universe id, and ids are drawn in
+ * call order, so a sample built twice with the same id factory and media is identical. Records
+ * given a media key pick up their file from `media` when it has one.
+ */
+const sampleKit = (
+  universe: MovieUniverse,
+  { newId, now }: SampleIds,
+  media?: MovieSampleMedia
+) => {
+  const universeId = universe.id;
+  const stories: MovieStory[] = [];
+  const scenes: MovieScene[] = [];
+  const takes: MovieTake[] = [];
+  const mediaAssets: MovieAsset[] = [];
+  const files: MovieSampleBuild['files'] = [];
+  const imageSlots: MovieSampleImageSlot[] = [];
+  const takeSlots: MovieSampleTakeSlot[] = [];
+  const idOf = new Map<string, string>();
+  const keyOf = new Map<string, string>();
+  const lookKeys = new Map<MovieLook, string>();
+  const register = (key: string, id: string) => {
+    idOf.set(key, id);
+    keyOf.set(id, key);
+  };
+  const storeFile = ({ file, mediaType, bytes }: z.infer<typeof mediaFile>) => {
+    const blobKey = newId();
+    files.push({ blobKey, file, mediaType, bytes });
+    return blobKey;
+  };
+  const imageFields = (image: MovieSampleImage) => ({
+    blobKey: storeFile(image),
+    mediaType: image.mediaType,
+    size: image.bytes,
+    width: image.width,
+    height: image.height,
+    ...(image.generation ? { origin: 'generated' as const, generation: image.generation } : {}),
+  });
+  /** A new image asset for a keyed look, location or take frame. */
+  const imageAsset = (
+    key: string,
+    image: MovieSampleImage,
+    fields: Pick<MovieAsset, 'name' | 'origin' | 'tags'>
+  ): MovieAsset => {
+    const id = newId();
+    const asset: MovieAsset = {
+      id,
+      universeId,
+      lineageId: id,
+      version: 1,
+      kind: 'image',
+      description: '',
+      createdAt: now,
+      ...fields,
+      ...imageFields(image),
+    };
+    mediaAssets.push(asset);
+    register(key, id);
+    return asset;
+  };
+
+  const resolveReference = (
+    reference: MovieSampleTakeMedia['references'][number]
+  ): MovieTakeReference | undefined => {
+    const assetId = idOf.get(reference.key);
+    const characterId = reference.character ? idOf.get(reference.character) : undefined;
+    if (!assetId || (reference.character && !characterId)) return undefined;
+    return { assetId, version: 1, role: reference.role, ...(characterId ? { characterId } : {}) };
+  };
+
+  /** The approved draft take of a keyed scene, or undefined when its media does not fit. */
+  const sampleTake = (scene: MovieScene, key: string): MovieTake | undefined => {
+    const take = media?.takes[key];
+    if (!take) return undefined;
+    const references = take.references.map(resolveReference);
+    const dropped = take.droppedReferences.map(resolveReference);
+    // A take must record exactly what was sent, so an unresolved reference drops the take.
+    if ([...references, ...dropped].some((reference) => !reference)) return undefined;
+    const frame = (position: 'first' | 'last', image: MovieSampleImage) =>
+      imageAsset(`${key}#${position}`, image, {
+        name: `${position === 'first' ? 'First' : 'Last'} frame of a draft take`,
+        origin: 'frame',
+        tags: ['frame', position],
+      });
+    const firstFrame = frame('first', take.firstFrame);
+    const lastFrame = frame('last', take.lastFrame);
+    return {
+      id: newId(),
+      sceneId: scene.id,
+      tier: 'draft',
+      model: take.model,
+      settings: take.settings,
+      assembledPrompt: take.prompt,
+      references: references as MovieTakeReference[],
+      droppedReferences: dropped as MovieTakeReference[],
+      status: 'ready',
+      mediaBlobKey: storeFile(take),
+      firstFrameAssetId: firstFrame.id,
+      lastFrameAssetId: lastFrame.id,
+      contactSheetBlobKey: storeFile(take.contactSheet),
+      checks: take.checks,
+      aiDecisions: [],
+      createdAt: now,
+      completedAt: now,
+    };
+  };
+
+  return {
+    look: (name: string, description: string, key?: string): MovieLook => {
+      const look = { id: newId(), name, description, referenceAssetIds: [] };
+      if (key) lookKeys.set(look, key);
+      return look;
+    },
+    character: ({
+      key,
+      looks,
+      ...fields
+    }: Pick<MovieCharacter, 'name' | 'bible' | 'looks'> &
+      Partial<Pick<MovieCharacter, 'aliases' | 'voice' | 'traits' | 'relationships'>> & {
+        key?: string;
+      }): MovieCharacter => {
+      const id = newId();
+      if (key) register(key, id);
+      let firstLookKey: string | undefined;
+      return {
+        id,
+        universeId,
+        aliases: [],
+        voice: '',
+        traits: '',
+        relationships: '',
+        ...fields,
+        looks: looks.map((look) => {
+          const lookKey = lookKeys.get(look);
+          if (!lookKey) return look;
+          const name = `${fields.name} - ${look.name}`;
+          imageSlots.push({
+            key: lookKey,
+            name,
+            prompt:
+              characterReferencePrompt(universe, fields, look) +
+              (firstLookKey
+                ? ' Keep the face, hair and build exactly as in the reference image.'
+                : ''),
+            aspectRatio: '2:3',
+            referenceKeys: firstLookKey ? [firstLookKey] : [],
+          });
+          firstLookKey ??= lookKey;
+          const image = media?.images[lookKey];
+          if (!image) return look;
+          const asset = imageAsset(lookKey, image, { name, origin: 'upload', tags: ['character'] });
+          return { ...look, referenceAssetIds: [asset.id] };
+        }),
+      };
+    },
+    location: (name: string, description: string, key?: string): MovieLocation => {
+      const location: MovieLocation = {
+        id: newId(),
+        universeId,
+        name,
+        description,
+        referenceAssetIds: [],
+      };
+      if (!key) return location;
+      imageSlots.push({
+        key,
+        name,
+        prompt: locationReferencePrompt(universe, location),
+        aspectRatio: '16:9',
+        referenceKeys: [],
+      });
+      const image = media?.images[key];
+      if (!image) return location;
+      const asset = imageAsset(key, image, { name, origin: 'upload', tags: ['location'] });
+      return { ...location, referenceAssetIds: [asset.id] };
+    },
+    /** A prop or brand item; it carries its file itself when the media has one. */
+    asset: (
+      name: string,
+      description: string,
+      tags: string[],
+      key?: string,
+      { aspectRatio = '1:1', handmade = false } = {}
+    ): MovieAsset => {
+      const id = newId();
+      const asset: MovieAsset = {
+        id,
+        universeId,
+        lineageId: id,
+        version: 1,
+        kind: 'image',
+        origin: 'upload',
+        name,
+        description,
+        tags,
+        createdAt: now,
+      };
+      if (!key) return asset;
+      register(key, id);
+      imageSlots.push({
+        key,
+        name,
+        prompt: propReferencePrompt(universe, asset),
+        aspectRatio,
+        referenceKeys: [],
+        ...(handmade ? { handmade } : {}),
+      });
+      const image = media?.images[key];
+      return image ? { ...asset, ...imageFields(image) } : asset;
+    },
+    canon: (text: string): MovieCanonFact => ({
+      id: newId(),
+      universeId,
+      text,
+      status: 'active',
+      createdAt: now,
+    }),
+    arc: (title: string, description: string, beats: string[]): MovieArc => ({
+      id: newId(),
+      universeId,
+      title,
+      description,
+      beats: beats.map((text) => ({ id: newId(), text, done: false })),
+      status: 'open',
+    }),
+    cast: (character: MovieCharacter, look: MovieLook): MovieCastMember => ({
+      characterId: character.id,
+      lookId: look.id,
+    }),
+    line: (character: MovieCharacter, line: string, delivery = ''): MovieDialogueLine => ({
+      id: newId(),
+      speaker: { type: 'character', characterId: character.id },
+      line,
+      delivery,
+    }),
+    /** Adds a story with its scenes in order; keyed scenes get their sample take approved. */
+    story: (fields: StoryDraft, drafts: SceneDraft[], storyKey?: string) => {
+      const storyId = newId();
+      const storyScenes = drafts.map(({ key, ...draft }): MovieScene => {
+        const scene: MovieScene = {
+          type: 'generated',
+          action: '',
+          camera: '',
+          dialogue: [],
+          audioNotes: '',
+          durationSec: 8,
+          cast: [],
+          assetIds: [],
+          chainFromPrevious: false,
+          aiDecisions: [],
+          ...draft,
+          id: newId(),
+          storyId,
+        };
+        if (!key || !storyKey || scene.type !== 'generated') return scene;
+        const sceneKey = `${storyKey}/${key}`;
+        takeSlots.push({ key: sceneKey, storyId, sceneId: scene.id });
+        const take = sampleTake(scene, sceneKey);
+        if (!take) return scene;
+        takes.push(take);
+        return {
+          ...scene,
+          approvedTakeId: take.id,
+          ...(take.settings.seed !== undefined ? { seed: take.settings.seed } : {}),
+        };
+      });
+      scenes.push(...storyScenes);
+      stories.push(
+        createMovieStory({
+          ...fields,
+          id: storyId,
+          universeId,
+          now,
+          sceneIds: storyScenes.map(({ id }) => id),
+        })
+      );
+    },
+    /** Finishes a sample: the world's described assets come first, then the media-born ones. */
+    build: (
+      world: Omit<MovieUniverseBundle['world'], 'assets'> & { assets: MovieAsset[] }
+    ): MovieSampleBuild => ({
+      bundle: {
+        universe,
+        world: { ...world, assets: [...world.assets, ...mediaAssets] },
+        stories,
+        scenes,
+        takes,
+      },
+      files,
+      imageSlots,
+      takeSlots,
+      keyOf,
+    }),
+  };
+};
+
+/** Hindi, vertical. Characters, places and canon only; no stories. */
+export const createSheruBhaiSample = (ids: SampleIds): MovieSampleBuild => {
   const universe = createMovieUniverse({
-    id: newId(),
-    now,
+    id: ids.newId(),
+    now: ids.now,
     name: 'Sheru Bhai Universe',
     description: "Sample universe with Sheru Bhai, Bholu, Tiger Tony and Bholu's Maa.",
     styleBlock:
@@ -26,142 +451,428 @@ export const createSampleUniverse = ({
       generateAudio: true,
     },
   });
-  const universeId = universe.id;
-  const look = (name: string, description: string): MovieLook => ({
-    id: newId(),
-    name,
-    description,
-    referenceAssetIds: [],
-  });
-  const character = (
-    name: string,
-    bible: string,
-    voice: string,
-    looks: MovieLook[],
-    relationships = ''
-  ) => ({
-    id: newId(),
-    universeId,
-    name,
-    aliases: [],
-    bible,
-    voice,
-    traits: '',
-    relationships,
-    looks,
-  });
-  const hypercarId = newId();
+  const kit = sampleKit(universe, ids);
 
-  return {
-    universe,
-    world: {
-      characters: [
-        character(
-          'Sheru Bhai',
+  return kit.build({
+    characters: [
+      kit.character({
+        name: 'Sheru Bhai',
+        bible:
           'Lion Man, about 7 ft tall, broad muscular humanoid body with human hands, golden lion head with a thick dark-golden mane with deep brown tips, amber-gold eyes, strong jaw, small vertical scar above the left eyebrow, gold lion-head signet ring on the right index finger.',
-          'Deep, slow, powerful bass.',
-          [
-            look(
-              'Royal suit',
-              'Black velvet three-piece suit with gold-embroidered lapels, gold chain with a lion pendant, diamond gold watch.'
-            ),
-            look(
-              'Beggar disguise',
-              'Faded brown woolen shawl over the head, round spectacles, torn grey kurta-pyjama, wooden walking stick.'
-            ),
-            look('Revealed', 'Mane free, torn grey kurta, no shawl or spectacles.'),
-          ]
-        ),
-        character(
-          'Bholu',
+        voice: 'Deep, slow, powerful bass.',
+        looks: [
+          kit.look(
+            'Royal suit',
+            'Black velvet three-piece suit with gold-embroidered lapels, gold chain with a lion pendant, diamond gold watch.'
+          ),
+          kit.look(
+            'Beggar disguise',
+            'Faded brown woolen shawl over the head, round spectacles, torn grey kurta-pyjama, wooden walking stick.'
+          ),
+          kit.look('Revealed', 'Mane free, torn grey kurta, no shawl or spectacles.'),
+        ],
+      }),
+      kit.character({
+        name: 'Bholu',
+        bible:
           'Young, stocky, slightly chubby Bear Man with chocolate-brown fur, round ears and kind dark-brown eyes. He has NO mane.',
-          'Warm, calm, medium-pitched young male.',
-          [
-            look(
-              'Delivery uniform',
-              'Plain orange t-shirt with no text, navy cargo pants, grey sneakers, orange backpack, black digital watch.'
-            ),
-          ],
-          "Son of Bholu's Maa."
-        ),
-        character(
-          'Tiger Tony',
-          'Lean Tiger Man with pale green eyes and a diamond stud in his left ear.',
-          'Fast, mocking, slightly high-pitched.',
-          [
-            look(
-              'Influencer',
-              'Red studded leather jacket, black t-shirt, ripped jeans, white sneakers, gold chains, phone on a selfie stick.'
-            ),
-          ]
-        ),
-        character(
-          "Bholu's Maa",
-          'Elderly Bear Woman with a greying muzzle.',
-          '',
-          [look('Saree', 'Cream cotton saree with a maroon border.')],
-          'Mother of Bholu.'
-        ),
-      ],
-      locations: [
-        {
-          id: newId(),
-          universeId,
-          name: 'Marble mansion',
-          description: 'A grand marble mansion.',
-          referenceAssetIds: [],
-        },
-        {
-          id: newId(),
-          universeId,
-          name: 'Seaside café promenade',
-          description: 'A seaside café promenade at sunset.',
-          referenceAssetIds: [],
-        },
-      ],
-      assets: [
-        {
-          id: hypercarId,
-          universeId,
-          lineageId: hypercarId,
-          version: 1,
-          kind: 'image',
-          origin: 'upload',
-          name: 'Gold hypercar',
-          description: 'A gold hypercar.',
-          tags: ['vehicle'],
-          createdAt: now,
-        },
-      ],
-      canon: [
-        {
-          id: newId(),
-          universeId,
-          text: 'Tony now knows the old man was Sheru Bhai.',
-          status: 'active',
-          createdAt: now,
-        },
-        {
-          id: newId(),
-          universeId,
-          text: 'Bholu owns the gold car.',
-          status: 'active',
-          createdAt: now,
-        },
-      ],
-      arcs: [
-        {
-          id: newId(),
-          universeId,
-          title: "Bholu's rise",
-          description: '',
-          beats: [],
-          status: 'open',
-        },
-      ],
-    },
-    stories: [],
-    scenes: [],
-    takes: [],
-  };
+        voice: 'Warm, calm, medium-pitched young male.',
+        relationships: "Son of Bholu's Maa.",
+        looks: [
+          kit.look(
+            'Delivery uniform',
+            'Plain orange t-shirt with no text, navy cargo pants, grey sneakers, orange backpack, black digital watch.'
+          ),
+        ],
+      }),
+      kit.character({
+        name: 'Tiger Tony',
+        bible: 'Lean Tiger Man with pale green eyes and a diamond stud in his left ear.',
+        voice: 'Fast, mocking, slightly high-pitched.',
+        looks: [
+          kit.look(
+            'Influencer',
+            'Red studded leather jacket, black t-shirt, ripped jeans, white sneakers, gold chains, phone on a selfie stick.'
+          ),
+        ],
+      }),
+      kit.character({
+        name: "Bholu's Maa",
+        bible: 'Elderly Bear Woman with a greying muzzle.',
+        relationships: 'Mother of Bholu.',
+        looks: [kit.look('Saree', 'Cream cotton saree with a maroon border.')],
+      }),
+    ],
+    locations: [
+      kit.location('Marble mansion', 'A grand marble mansion.'),
+      kit.location('Seaside café promenade', 'A seaside café promenade at sunset.'),
+    ],
+    assets: [kit.asset('Gold hypercar', 'A gold hypercar.', ['vehicle'])],
+    canon: [
+      kit.canon('Tony now knows the old man was Sheru Bhai.'),
+      kit.canon('Bholu owns the gold car.'),
+    ],
+    arcs: [kit.arc("Bholu's rise", '', [])],
+  });
 };
+
+/**
+ * English, widescreen. An original superhero team with two fully scripted stories, so every scene
+ * can be rendered once reference images are added. No real or licensed characters.
+ */
+export const createHalcyonGuardSample = (
+  ids: SampleIds,
+  media?: MovieSampleMedia
+): MovieSampleBuild => {
+  const universe = createMovieUniverse({
+    id: ids.newId(),
+    now: ids.now,
+    name: 'Halcyon Guard',
+    description:
+      'Sample superhero universe: a young team protecting Port Meridian from a villain who redraws the city.',
+    styleBlock:
+      'Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting.',
+    language: 'en-US',
+    defaults: {
+      draftModel: null,
+      finalModel: null,
+      imageModel: null,
+      aspectRatio: '16:9',
+      resolution: '720p',
+      generateAudio: true,
+    },
+  });
+  const kit = sampleKit(universe, ids, media);
+
+  const riyaStreet = kit.look(
+    'Street',
+    'Faded olive bomber jacket over a white t-shirt, black cargo joggers, scuffed white high-top sneakers, black wireless earbuds, courier bag across the chest.',
+    'riya-street'
+  );
+  const riyaSuit = kit.look(
+    'Suit',
+    'Fitted navy armored suit with cyan seams, a glowing cyan wave emblem on the chest, fingerless navy gloves, no mask, hair tied back.',
+    'riya-suit'
+  );
+  const riya = kit.character({
+    key: 'riya',
+    name: 'Riya Sen',
+    aliases: ['Tidewire'],
+    bible:
+      'Indian woman, 19, slim athletic build, warm brown skin, sharp dark eyes, shoulder-length black hair with one electric-blue streak on the left side, small silver hoop in the right ear. When her power is active, glowing cyan lightning lines trace along her forearms and hands.',
+    voice: 'Quick, bright, slightly sarcastic young female voice.',
+    traits: 'Brave, impulsive, jokes when scared.',
+    relationships: 'Mentored by Marcus Vale. Best friends with Juno Park.',
+    looks: [riyaStreet, riyaSuit],
+  });
+
+  const marcusArmor = kit.look(
+    'Field armor',
+    'Matte charcoal tactical armor with amber shoulder plates, thick bronze bracer on the left forearm, heavy black boots.',
+    'marcus-armor'
+  );
+  const marcusCivilian = kit.look(
+    'Civilian',
+    'Dark green henley, worn denim jacket, grey trousers, brown work boots, the bronze bracer still on the left forearm.',
+    'marcus-civilian'
+  );
+  const marcus = kit.character({
+    key: 'marcus',
+    name: 'Marcus Vale',
+    aliases: ['Bulwark'],
+    bible:
+      'Black man, mid-40s, 6 ft 4, broad shoulders, close-cropped grey-flecked hair and short beard, calm brown eyes, faded burn scar on the right side of the neck. Projects a translucent amber hexagonal hard-light shield from the bracer on his left forearm.',
+    voice: 'Low, steady, warm baritone.',
+    traits: 'Patient, protective, a former firefighter.',
+    relationships: 'Leader of the Halcyon Guard. Mentor to Riya Sen.',
+    looks: [marcusArmor, marcusCivilian],
+  });
+
+  const junoWorkshop = kit.look(
+    'Workshop',
+    'Oversized yellow hoodie with rolled sleeves, utility apron full of tools, purple sneakers, magnifying goggles pushed up on the forehead.',
+    'juno-workshop'
+  );
+  const juno = kit.character({
+    key: 'juno',
+    name: 'Juno Park',
+    aliases: ['Glint'],
+    bible:
+      'Korean-American teen, 16, small and wiry, round glasses, messy black bob haircut, ink smudges on the fingers. Always followed by three palm-sized silver drones with blue lights.',
+    voice: 'Fast, nerdy, excited teen voice.',
+    traits: 'Genius engineer, talks too fast, hates being underestimated.',
+    relationships: "Best friends with Riya Sen. Builds the Guard's gear.",
+    looks: [junoWorkshop],
+  });
+
+  const silasCoat = kit.look(
+    'Map coat',
+    'Long midnight-blue coat with brass buttons and a map-print lining, high collar, black leather gloves, a long brass quill in the right hand.',
+    'silas-coat'
+  );
+  const silas = kit.character({
+    key: 'silas',
+    name: 'Silas Grey',
+    aliases: ['The Cartographer'],
+    bible:
+      'Pale man, 50s, very tall and thin, gaunt face, slicked-back silver hair, a thin scar across the right cheek, pale grey eyes. Draws glowing violet lines in the air with his brass quill, and what he draws becomes real.',
+    voice: 'Soft, precise, amused older male voice with a slight rasp.',
+    traits: 'Calm and theatrical. Believes the city is a rough draft he can improve.',
+    relationships: 'Enemy of the Halcyon Guard.',
+    looks: [silasCoat],
+  });
+
+  const bridge = kit.location(
+    'Harbor bridge',
+    'A long steel suspension bridge over Port Meridian harbor at dusk, six lanes of traffic, orange sky, container ships below.',
+    'harbor-bridge'
+  );
+  const rooftop = kit.location(
+    'Halcyon Tower rooftop',
+    'Night rooftop of a glass tower with a helipad and a round holographic briefing table glowing amber, the lit Port Meridian skyline behind.',
+    'tower-rooftop'
+  );
+  const lab = kit.location(
+    "Juno's garage lab",
+    'A cluttered converted garage with drones hanging from the ceiling, three curved monitors, workbenches, neon strip lights and a holographic projector.',
+    'garage-lab'
+  );
+  const fold = kit.location(
+    'The Fold',
+    'A pocket dimension of torn city streets that curve up into a violet sky, buildings hanging upside down, glowing violet map lines on every surface.',
+    'the-fold'
+  );
+
+  const emblem = kit.asset(
+    'Halcyon Guard emblem',
+    'A cyan and amber shield emblem: a wave inside a hexagon.',
+    ['logo'],
+    'emblem'
+  );
+  const newsAlert = kit.asset(
+    'Bridge news alert',
+    'Phone screenshot of a breaking news alert: "Mystery hero stops falling bus on Harbor Bridge".',
+    ['insert'],
+    'news-alert',
+    { aspectRatio: '9:19.5', handmade: true }
+  );
+  const map = kit.asset(
+    "The Cartographer's map",
+    'A large hand-drawn map of Port Meridian on old yellowed paper, covered in glowing violet ink lines.',
+    ['prop'],
+    'map'
+  );
+
+  const joinsArc = kit.arc('Riya joins the Guard', 'From hiding her powers to choosing the team.', [
+    'Riya saves the bridge on her own',
+    'Marcus offers her a place on the team',
+    'Riya fights beside the Guard in her own suit',
+  ]);
+  const mapArc = kit.arc("The Cartographer's map", 'Every fold in the city comes from one map.', [
+    'The first fold opens over the harbor',
+    'Juno traces the folds back to the map',
+    'The map is destroyed',
+  ]);
+
+  kit.story(
+    {
+      title: 'First Spark',
+      logline:
+        'A fold rips open over the harbor bridge, and a courier with a secret has seconds to choose between running and saving a bus full of strangers.',
+      kind: 'standalone',
+      cast: [
+        kit.cast(riya, riyaStreet),
+        kit.cast(marcus, marcusArmor),
+        kit.cast(juno, junoWorkshop),
+      ],
+      locationIds: [bridge.id, rooftop.id],
+      assetIds: [newsAlert.id, emblem.id],
+      arcIds: [joinsArc.id, mapArc.id],
+      budget: 10,
+    },
+    [
+      {
+        key: 'bridge-at-dusk',
+        title: 'Bridge at dusk',
+        action:
+          'Riya rides her e-bike across the harbor bridge through slow traffic, earbuds in. A jagged violet crack tears open in the sky above the bridge and she brakes hard.',
+        camera: 'Wide tracking shot alongside the bike, then tilt up to the crack.',
+        dialogue: [kit.line(riya, "Okay. That's new.", 'Under her breath')],
+        audioNotes: 'Traffic, wind off the water, then a low rising hum.',
+        cast: [kit.cast(riya, riyaStreet)],
+        locationId: bridge.id,
+      },
+      {
+        key: 'the-bus',
+        title: 'The bus',
+        action:
+          'The crack drags a city bus sideways toward the bridge railing. Riya drops her bike, cyan lightning races down her arms, and she grabs the rear bumper and hauls the bus back onto the road.',
+        camera: 'Low angle close on her glowing hands, then pull back to reveal the whole bus.',
+        dialogue: [kit.line(riya, 'Not today.', 'Through gritted teeth')],
+        audioNotes: 'Screeching metal, electric crackle, passengers shouting.',
+        cast: [kit.cast(riya, riyaStreet)],
+        locationId: bridge.id,
+        chainFromPrevious: true,
+      },
+      {
+        key: 'bulwark-arrives',
+        title: 'Bulwark arrives',
+        action:
+          'Marcus lands beside Riya and raises his amber hexagonal shield as chunks of steel fall from the crack. He glances at the lightning fading from her arms.',
+        camera: 'Medium two-shot, slow push in as the debris bounces off the shield.',
+        dialogue: [
+          kit.line(marcus, 'Nice grip. Got a name?', 'Calm, half smiling'),
+          kit.line(riya, "Not one I'm telling you.", 'Out of breath'),
+        ],
+        audioNotes: 'Heavy impacts on the shield, the hum fading.',
+        cast: [kit.cast(riya, riyaStreet), kit.cast(marcus, marcusArmor)],
+        locationId: bridge.id,
+        chainFromPrevious: true,
+      },
+      {
+        title: 'News alert',
+        type: 'insert',
+        durationSec: 4,
+        insert: {
+          layout: 'phone-screen',
+          ...(newsAlert.blobKey ? { assetId: newsAlert.id } : {}),
+        },
+      },
+      {
+        key: 'rooftop-offer',
+        title: 'Rooftop offer',
+        action:
+          'On the rooftop at night, Marcus holds out a small glowing Halcyon Guard emblem to Riya while Juno sits on the helipad edge steering three silver drones overhead.',
+        camera: 'Slow orbit around the two of them with the city skyline behind.',
+        dialogue: [
+          kit.line(marcus, 'This city needs people who run toward the cracks.', 'Quiet, sincere'),
+          kit.line(riya, "Then I'm already late.", 'Taking the emblem'),
+        ],
+        audioNotes: 'Wind, distant sirens, the soft whir of drones.',
+        cast: [
+          kit.cast(riya, riyaStreet),
+          kit.cast(marcus, marcusArmor),
+          kit.cast(juno, junoWorkshop),
+        ],
+        locationId: rooftop.id,
+        assetIds: [emblem.id],
+      },
+    ],
+    'first-spark'
+  );
+
+  kit.story(
+    {
+      title: "The Cartographer's Map",
+      logline:
+        'Juno traces every fold to one hand-drawn map, and the Guard must steal it from a city that rearranges itself around them.',
+      kind: 'sequel',
+      cast: [
+        kit.cast(riya, riyaSuit),
+        kit.cast(marcus, marcusArmor),
+        kit.cast(juno, junoWorkshop),
+        kit.cast(silas, silasCoat),
+      ],
+      locationIds: [lab.id, fold.id],
+      assetIds: [map.id],
+      arcIds: [mapArc.id],
+      budget: 10,
+    },
+    [
+      {
+        title: 'The pattern',
+        action:
+          'Juno spins a hologram of the harbor covered in violet dots while Riya, now in her suit, and Marcus lean over the workbench to study it.',
+        camera: 'Over-the-shoulder shot through the hologram, rack focus to their faces.',
+        dialogue: [
+          kit.line(juno, 'Every fold opened where someone drew a line. His map.', 'Fast, excited'),
+          kit.line(marcus, 'Then we take the map.', 'Decided'),
+        ],
+        audioNotes: 'Computer fans, the hologram buzzing, drones beeping.',
+        cast: [
+          kit.cast(juno, junoWorkshop),
+          kit.cast(riya, riyaSuit),
+          kit.cast(marcus, marcusArmor),
+        ],
+        locationId: lab.id,
+      },
+      {
+        title: 'Into the fold',
+        action:
+          'Riya, Marcus and Juno step through a violet portal onto a street that bends upward into the sky, upside-down buildings hanging above them.',
+        camera:
+          'Behind the three of them as they step through, then crane up to show the street curling overhead.',
+        audioNotes: 'A deep whoosh, then eerie silence and creaking stone.',
+        cast: [
+          kit.cast(riya, riyaSuit),
+          kit.cast(marcus, marcusArmor),
+          kit.cast(juno, junoWorkshop),
+        ],
+        locationId: fold.id,
+      },
+      {
+        title: 'The Cartographer',
+        action:
+          'Silas Grey stands on a floating slab of road with the map pinned in the air beside him, sketching glowing violet lines with his quill as the street behind the heroes folds shut.',
+        camera: 'Slow dolly toward Silas, the heroes small in the foreground.',
+        dialogue: [kit.line(silas, 'You walked into my drawing. Mind the edges.', 'Amused')],
+        audioNotes: 'Scratching quill, stone grinding as the street folds.',
+        cast: [kit.cast(silas, silasCoat), kit.cast(riya, riyaSuit), kit.cast(marcus, marcusArmor)],
+        locationId: fold.id,
+        assetIds: [map.id],
+        chainFromPrevious: true,
+      },
+      {
+        title: 'Tearing the map',
+        action:
+          "Marcus's shield blocks a violet line while Riya leaps past him and drives cyan lightning into the map, which burns bright cyan as the whole fold collapses into light.",
+        camera: 'Fast push in on Riya, then a wide shot as the fold dissolves.',
+        dialogue: [kit.line(riya, 'Your map. My rules.', 'Fierce')],
+        audioNotes: 'Electric roar, paper burning, a final bright boom.',
+        cast: [kit.cast(riya, riyaSuit), kit.cast(marcus, marcusArmor), kit.cast(silas, silasCoat)],
+        locationId: fold.id,
+        assetIds: [map.id],
+      },
+    ]
+  );
+
+  return kit.build({
+    characters: [riya, marcus, juno, silas],
+    locations: [bridge, rooftop, lab, fold],
+    assets: [emblem, newsAlert, map],
+    canon: [
+      kit.canon('Riya has kept her powers secret from everyone, even Juno.'),
+      kit.canon('The Cartographer can only open a fold where he has drawn it on his map.'),
+      kit.canon("Marcus's shield cracks after three heavy hits in a row."),
+    ],
+    arcs: [joinsArc, mapArc],
+  });
+};
+
+export interface MovieSample {
+  id: string;
+  name: string;
+  /** One line for the sample picker. */
+  summary: string;
+  /** Folder of the sample's media and manifest.json, served next to the app. */
+  mediaPath?: string;
+  create: (ids: SampleIds, media?: MovieSampleMedia) => MovieSampleBuild;
+}
+
+export const MOVIE_SAMPLES: readonly MovieSample[] = [
+  {
+    id: 'halcyon-guard',
+    name: 'Halcyon Guard',
+    summary:
+      'Superhero team, widescreen, English. A finished story to play and export, and a second one scripted for you to render.',
+    mediaPath: '/movie-samples/halcyon-guard/',
+    create: createHalcyonGuardSample,
+  },
+  {
+    id: 'sheru-bhai',
+    name: 'Sheru Bhai Universe',
+    summary:
+      'Animal gangsters, vertical, Hindi. Characters, looks, places and canon to build your own stories on.',
+    create: createSheruBhaiSample,
+  },
+];
