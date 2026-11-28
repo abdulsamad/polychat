@@ -65,6 +65,20 @@ export const resolveRenderSettings = (
   };
 };
 
+/**
+ * Reference image limits that providers document but OpenRouter's model list does not report,
+ * matched by model id prefix. Veo 3.1: https://ai.google.dev/gemini-api/docs/veo
+ */
+const DOCUMENTED_VIDEO_REFERENCE_LIMITS: ReadonlyArray<readonly [prefix: string, limit: number]> = [
+  ['google/veo-3.1', 3],
+];
+
+/** The documented reference limit for a video model, when its provider publishes one. */
+export const documentedVideoReferenceLimit = (model: string | null | undefined) =>
+  model
+    ? DOCUMENTED_VIDEO_REFERENCE_LIMITS.find(([prefix]) => model.startsWith(prefix))?.[1]
+    : undefined;
+
 /** The reference limit for a model: its reported limit, never above the request cap. */
 export const referenceLimitFor = (reported?: number) =>
   reported && reported > 0
@@ -526,7 +540,9 @@ export const planSceneRender = (
   const limit =
     tier === 'preview'
       ? referenceLimitFor(imageReferenceLimit)
-      : referenceLimitFor(capabilities?.maxReferences);
+      : referenceLimitFor(
+          capabilities?.maxReferences ?? documentedVideoReferenceLimit(settings.model)
+        );
   const { sent, dropped } = selectSceneReferences(ctx, limit, tier);
   const prompt = assembleScenePrompt({ ...ctx, references: sent, settings, tier });
   const estimate: MovieCostEstimate =
