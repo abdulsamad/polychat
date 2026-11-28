@@ -868,11 +868,4 @@ export const MOVIE_SAMPLES: readonly MovieSample[] = [
     mediaPath: '/movie-samples/halcyon-guard/',
     create: createHalcyonGuardSample,
   },
-  {
-    id: 'sheru-bhai',
-    name: 'Sheru Bhai Universe',
-    summary:
-      'Animal gangsters, vertical, Hindi. Characters, looks, places and canon to build your own stories on.',
-    create: createSheruBhaiSample,
-  },
 ];
