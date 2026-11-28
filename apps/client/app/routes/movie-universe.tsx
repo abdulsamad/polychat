@@ -180,7 +180,11 @@ const MovieUniversePage = () => {
   const { isReady, error: workspaceError, retry } = useCompareWorkspace();
   const movie = useMovieUniverse(universeId, isReady);
   const library = useMovieLibrary(isReady);
-  const { videoModels, imageModels, isProviderAvailable } = useByokModelAvailability();
+  const { videoModels, imageModels, textModels, isProviderAvailable } = useByokModelAvailability();
+  // Assists use the same OpenRouter key as renders, so only its own model ids are offered.
+  const movieTextModels = textModels.filter(
+    ({ provider, name }) => provider === 'openrouter' && name.includes('/')
+  );
   const movieImageModels = imageModels.filter(
     ({ provider, name }) => provider === 'openrouter' && name.includes('/')
   );
@@ -342,6 +346,7 @@ const MovieUniversePage = () => {
               movie={movie}
               videoModels={movieVideoModels}
               imageModels={movieImageModels}
+              textModels={movieTextModels}
               hasVideoKey={isProviderAvailable('openrouter')}
             />
           )}

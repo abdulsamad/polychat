@@ -151,7 +151,7 @@ export const selectSceneReferences = (
   return { sent: candidates.slice(0, max), dropped: candidates.slice(max) };
 };
 
-const languageName = (code: string) =>
+export const languageName = (code: string) =>
   languages.find((language) => language.code === code)?.text ?? code;
 
 const speakerName = (
@@ -556,7 +556,7 @@ export const planSceneRender = (
           generateAudio: settings.generateAudio,
           referenceCount: sent.length,
         });
-  const spent = summarizeStorySpend(ctx.takes, ctx.scenes).spent;
+  const spent = summarizeStorySpend(ctx.takes, ctx.scenes, ctx.story.aiCalls).spent;
   return {
     tier,
     settings,

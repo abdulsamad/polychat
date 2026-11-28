@@ -352,6 +352,11 @@ export const SpendSheet = ({
         Includes {formatUsd(spend.pending)} estimated for renders still running.
       </p>
     )}
+    {spend.assists > 0 && (
+      <p className="text-sm text-muted-foreground tabular-nums">
+        Includes {formatUsd(spend.assists)} on AI assists.
+      </p>
+    )}
     <table className="w-full text-sm">
       <thead className="text-left text-xs text-muted-foreground">
         <tr>
