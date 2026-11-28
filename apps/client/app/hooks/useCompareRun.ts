@@ -7,6 +7,12 @@ import { VideoApiError, type ImageAttachment } from 'utils';
 import { configAtom, enqueuePersistence, type IMessage, type IVideoMessage } from '@/store';
 import { toModelConfig } from '@/utils/compare-settings';
 import {
+  COMFORTABLE_COMPARE_MODELS,
+  MAX_COMPARE_MODELS,
+  MAX_SHARED_COMPARE_MODELS,
+  MIN_COMPARE_MODELS,
+} from '@/utils/compare-slots';
+import {
   getGeneratedImage,
   getGeneratedText,
   getGeneratedVideo,
@@ -31,11 +37,9 @@ import {
 } from '@/utils/lforage';
 import type { ModelOption } from './useByokModelAvailability';
 
-/** Matches the chat stream throttle so four parallel streams do not re-render per chunk. */
+/** Matches the chat stream throttle so parallel streams do not re-render per chunk. */
 const STREAM_UPDATE_INTERVAL_MS = 60;
 
-export const MIN_COMPARE_MODELS = 2;
-export const MAX_COMPARE_MODELS = 4;
 /** The image request schema accepts at most four reference images. */
 const MAX_REFERENCE_IMAGES = 4;
 const STOPPED_VIDEO_MESSAGE = 'Stopped checking. The provider may still be generating your video.';
@@ -77,6 +81,8 @@ export interface CompareEntry {
   model: Pick<ModelOption, 'name' | 'text' | 'provider' | 'type'>;
   settings?: CompareSlotSettings;
   sample?: number;
+  /** The compare slot (pane) the column runs for. */
+  slotId?: string;
   history?: CompareTurn[];
   /** The column's own previous image, sent back so an image follow-up refines it. Live only. */
   referenceImage?: ImageAttachment;
@@ -335,7 +341,12 @@ const useCompareRun = ({
 
   const scheduleFlush = useCallback(() => {
     if (flushTimerRef.current === null) {
-      flushTimerRef.current = setTimeout(flush, STREAM_UPDATE_INTERVAL_MS);
+      // Every flush re-renders each streaming column's Markdown, so wide runs flush half as often.
+      const interval =
+        columnsRef.current.length > COMFORTABLE_COMPARE_MODELS
+          ? STREAM_UPDATE_INTERVAL_MS * 2
+          : STREAM_UPDATE_INTERVAL_MS;
+      flushTimerRef.current = setTimeout(flush, interval);
     }
   }, [flush]);
 
@@ -678,26 +689,32 @@ const useCompareRun = ({
       const { blind = false, keepOrder = false, imageAttachments, parentRunId, suite } = options;
       const prompt = rawPrompt.trim();
       if (!prompt || entries.length < MIN_COMPARE_MODELS) return false;
+      if (entries.length > MAX_COMPARE_MODELS) {
+        toast.error(`A comparison can have up to ${MAX_COMPARE_MODELS} columns.`);
+        return false;
+      }
 
-      const picked = entries.slice(0, MAX_COMPARE_MODELS);
       // Votes and metrics only compare like with like, so a run has one output type.
-      const outputTypes = new Set(picked.map(({ model }) => model.type));
+      const outputTypes = new Set(entries.map(({ model }) => model.type));
       if (outputTypes.size !== 1) return false;
       const [outputType] = outputTypes;
       // Blind runs shuffle the picker order, so a column's position says nothing about its model.
-      const ordered = blind && !keepOrder ? shuffle(picked) : picked;
-      const columns = ordered.map(({ model, settings, sample, history }): CompareColumnState => ({
-        id: crypto.randomUUID(),
-        model: model.name,
-        modelLabel: model.text,
-        provider: providerForModel(model.name, model.provider),
-        status: 'waiting',
-        content: '',
-        isThinking: false,
-        ...(settings && Object.keys(settings).length ? { settings } : {}),
-        ...(sample ? { sample } : {}),
-        ...(history?.length ? { history } : {}),
-      }));
+      const ordered = blind && !keepOrder ? shuffle(entries) : entries;
+      const columns = ordered.map(
+        ({ model, settings, sample, slotId, history }): CompareColumnState => ({
+          id: crypto.randomUUID(),
+          model: model.name,
+          modelLabel: model.text,
+          provider: providerForModel(model.name, model.provider),
+          status: 'waiting',
+          content: '',
+          isThinking: false,
+          ...(settings && Object.keys(settings).length ? { settings } : {}),
+          ...(sample ? { sample } : {}),
+          ...(slotId ? { slotId } : {}),
+          ...(history?.length ? { history } : {}),
+        })
+      );
 
       // Mirror the chat composer: a configured but locked vault key must be unlocked first.
       const lockedProviders = [
@@ -715,9 +732,16 @@ const useCompareRun = ({
         toast.error(`Unlock your ${lockedProviders.join(', ')} BYOK vault key before comparing.`);
         return false;
       }
-      const needsSignIn = columns.some(({ provider }) => !getProviderKey(accountId, provider));
-      if (needsSignIn && !isSignedIn) {
+      const sharedColumns = columns.filter(({ provider }) => !getProviderKey(accountId, provider));
+      if (sharedColumns.length && !isSignedIn) {
         toast.error('Sign in or add a BYOK key to use the shared models.');
+        return false;
+      }
+      // The pickers flag this too; the API has no per-run limit of its own.
+      if (sharedColumns.length > MAX_SHARED_COMPARE_MODELS) {
+        toast.error(
+          `Shared models are limited to ${MAX_SHARED_COMPARE_MODELS} per run. Use models on your own key for the rest.`
+        );
         return false;
       }
 
@@ -791,6 +815,7 @@ const useCompareRun = ({
           },
           settings: column.settings,
           sample: column.sample,
+          slotId: column.slotId,
           history: [
             ...(column.history ?? []),
             { prompt: parent.prompt, answer: parent.outputType ? '' : column.content },
@@ -836,7 +861,7 @@ const useCompareRun = ({
       if (!column || column.status !== 'failed') return;
       if (savedVoteRef.current?.runId === runId) staleVoteRunRef.current = runId;
 
-      const { id, model, modelLabel, provider, settings, sample, history } = column;
+      const { id, model, modelLabel, provider, settings, sample, slotId, history } = column;
       columnsRef.current[index] = {
         id,
         model,
@@ -848,6 +873,7 @@ const useCompareRun = ({
         startedAt: performance.now(),
         ...(settings ? { settings } : {}),
         ...(sample ? { sample } : {}),
+        ...(slotId ? { slotId } : {}),
         ...(history ? { history } : {}),
       };
       const controller = new AbortController();

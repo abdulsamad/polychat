@@ -1,4 +1,12 @@
-import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import {
+  memo,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
 import {
   AlertCircleIcon,
   BrainCircuitIcon,
@@ -12,9 +20,11 @@ import {
   RotateCcwIcon,
   TriangleAlertIcon,
   TrophyIcon,
+  XIcon,
   ZapIcon,
   type LucideIcon,
 } from 'lucide-react';
+import { motion, useReducedMotion } from 'motion/react';
 
 import { modelProviderLabels } from 'utils';
 import { cn } from '@/utils';
@@ -32,6 +42,9 @@ import {
   type CompareColumnStatus,
 } from '@/hooks/useCompareRun';
 import type { IVideoMessage } from '@/store';
+import type { ModelOption } from '@/hooks/useByokModelAvailability';
+import { ModelCombobox } from '@/components/ModelCombobox';
+import { PANE_MORPH_SPRING } from '@/components/Compare/pane-motion';
 import type { CompareOutputType, CompareRubricCriterion } from '@/utils/lforage';
 import CompareVoteButton from '@/components/Compare/CompareVoteButton';
 import RubricPopover from '@/components/Compare/RubricPopover';
@@ -187,8 +200,18 @@ interface CompareColumnProps {
   onVideoPlaybackChange: (columnId: string, url: string | undefined) => void;
   /** Pauses the inline video while the viewer is on top of it. */
   isViewerOpen: boolean;
-  /** Position in the run, used to stagger the entrance by 40ms per column. */
+  /** Position in the run, used to stagger the entrance by 40ms per column (capped). */
   index: number;
+  /** The picker's list for swapping this pane's model; pass a stable (memoized) array. */
+  modelOptions?: readonly ModelOption[];
+  /** Turns the header name into the model picker, for swapping the model before the next run. */
+  canPickModel?: boolean;
+  onPickModel?: (columnId: string, model: string) => void;
+  onAddProviderKey?: () => void;
+  /** Removes this pane's model from the comparison. */
+  onRemove?: (columnId: string) => void;
+  /** Shared with the pane's setup card so the model name travels between them. */
+  nameLayoutId?: string;
   className?: string;
 }
 
@@ -218,8 +241,15 @@ const CompareColumn = ({
   onVideoPlaybackChange,
   isViewerOpen,
   index,
+  modelOptions,
+  canPickModel = false,
+  onPickModel,
+  onAddProviderKey,
+  onRemove,
+  nameLayoutId,
   className,
 }: CompareColumnProps) => {
+  const shouldReduceMotion = useReducedMotion();
   const { id, model, modelLabel, provider, status, content, error, isThinking, usage } = column;
   const { image, video } = column;
   const headingId = `compare-column-${id}`;
@@ -272,16 +302,19 @@ const CompareColumn = ({
       ) : null,
     [turns]
   );
+  // Up to eight columns stream at once; deferring lets React skip Markdown renders it cannot fit
+  // in a frame, while the latest text still lands once the stream settles.
+  const deferredContent = useDeferredValue(content);
   const answer = useMemo(
     () =>
-      content.trim() ? (
+      deferredContent.trim() ? (
         <Text
           isUser={false}
-          message={content}
+          message={deferredContent}
           messageClassNames="!border-0 !bg-transparent !shadow-none"
         />
       ) : null,
-    [content]
+    [deferredContent]
   );
   // The image editor keeps its own transform state, so it is keyed by the image it shows. A
   // pruned run has no media left to load, only the note below.
@@ -304,6 +337,9 @@ const CompareColumn = ({
   const isPrunedOutput = isMediaPruned && Boolean(image || video);
   const isActive = status === 'waiting' || status === 'streaming';
   const isLive = isActive && startedAt > 0;
+  const canSwapModel = Boolean(
+    canPickModel && modelOptions && onPickModel && !isIdentityHidden && !isActive
+  );
   const thinking = thinkingMs(column);
   const words = hasContent ? wordCount(content) : 0;
   const finishNotice = column.finishReason ? finishNotices[column.finishReason] : undefined;
@@ -378,7 +414,7 @@ const CompareColumn = ({
       aria-busy={isActive}
       // Entrance runs once per run (columns remount with a new id). CSS keyframes run off the
       // main thread while four streams start; reduced motion keeps only the fade.
-      style={{ animationDelay: `${index * 40}ms` }}
+      style={{ animationDelay: `${Math.min(index, 3) * 40}ms` }}
       className={cn(
         'relative flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl bg-card/80 shadow-sm transition-[border-color,box-shadow] duration-200 ease-[var(--ease-out)] fill-mode-backwards animate-in fade-in-0 motion-safe:slide-in-from-bottom-2 motion-reduce:transition-none',
         isWinner && 'border-primary/70 shadow-[0_0_0_1px_hsl(var(--primary)/0.45)]',
@@ -393,41 +429,71 @@ const CompareColumn = ({
           </span>
         )}
         {/* Keyed by visibility, so the reveal after a blind vote resolves in like a focus pull,
-            staggered with the columns. */}
-        <div
-          key={isIdentityHidden ? 'hidden' : 'revealed'}
-          style={blindLetter ? { animationDelay: `${index * 40}ms` } : undefined}
-          className={cn(
-            'min-w-0 flex-1',
-            // Only the reveal animates; a hidden column already enters with its card.
-            blindLetter &&
-              !isIdentityHidden &&
-              'duration-250 ease-[var(--ease-out)] fill-mode-backwards animate-in fade-in-0 motion-safe:blur-in-xs'
-          )}>
-          <h3
-            id={headingId}
-            className="truncate text-sm font-semibold tracking-tight text-foreground"
-            title={displayLabel}>
-            {displayLabel}
-          </h3>
-          <p
-            className="truncate text-xs text-muted-foreground"
-            title={
-              !isIdentityHidden && column.servedModelId
-                ? `Served by ${column.servedModelId}`
-                : undefined
-            }>
-            {isIdentityHidden ? (
-              'Revealed after you vote'
-            ) : (
-              <>
-                {modelProviderLabels[provider]}
-                {column.servedModelId && <> - served by {column.servedModelId}</>}
-              </>
-            )}
-          </p>
-          {/* Settings and samples are part of the experiment design, so they show even in blind runs. */}
-          {variant && <p className="truncate text-[0.6875rem] text-primary">{variant}</p>}
+            staggered with the columns. The model picker sits under the text as one tap target;
+            it is never offered while a blind run hides names, since the picker marks the model. */}
+        <div className="relative flex min-w-0 flex-1">
+          {canSwapModel && modelOptions && onPickModel && (
+            <ModelCombobox
+              models={modelOptions}
+              value={model}
+              align="start"
+              contentClassName="min-w-80"
+              onAddProviderKey={onAddProviderKey}
+              onValueChange={(next) => {
+                if (next && next !== model) onPickModel(id, next);
+              }}
+              trigger={
+                <button
+                  type="button"
+                  aria-label={`${displayLabel}. Change model for the next run`}
+                  className="absolute -inset-x-1.5 -inset-y-1 rounded-lg transition-colors duration-150 outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring"
+                />
+              }
+            />
+          )}
+          <div
+            key={isIdentityHidden ? 'hidden' : 'revealed'}
+            style={blindLetter ? { animationDelay: `${Math.min(index, 3) * 40}ms` } : undefined}
+            className={cn(
+              'relative min-w-0 flex-1',
+              canSwapModel && 'pointer-events-none',
+              // Only the reveal animates; a hidden column already enters with its card.
+              blindLetter &&
+                !isIdentityHidden &&
+                'duration-250 ease-[var(--ease-out)] fill-mode-backwards animate-in fade-in-0 motion-safe:blur-in-xs'
+            )}>
+            <h3
+              id={headingId}
+              className="truncate text-sm font-semibold tracking-tight text-foreground"
+              title={displayLabel}>
+              {/* Shares its layout id with the pane's setup card, so the name travels into the
+                  header when the run starts. Never set while names are hidden. */}
+              <motion.span
+                layoutId={nameLayoutId}
+                transition={{ layout: shouldReduceMotion ? { duration: 0 } : PANE_MORPH_SPRING }}
+                className="inline-block max-w-full truncate align-bottom">
+                {displayLabel}
+              </motion.span>
+            </h3>
+            <p
+              className="truncate text-xs text-muted-foreground"
+              title={
+                !isIdentityHidden && column.servedModelId
+                  ? `Served by ${column.servedModelId}`
+                  : undefined
+              }>
+              {isIdentityHidden ? (
+                'Revealed after you vote'
+              ) : (
+                <>
+                  {modelProviderLabels[provider]}
+                  {column.servedModelId && <> - served by {column.servedModelId}</>}
+                </>
+              )}
+            </p>
+            {/* Settings and samples are part of the experiment design, so they show even in blind runs. */}
+            {variant && <p className="truncate text-[0.6875rem] text-primary">{variant}</p>}
+          </div>
         </div>
         {isWinner && (
           <TrophyIcon
@@ -447,6 +513,18 @@ const CompareColumn = ({
             aria-label={`Stop ${displayLabel}`}
             onClick={() => onStop(id)}>
             <CircleStopIcon />
+          </Button>
+        )}
+        {onRemove && !isActive && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="-mr-1.5 size-9 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+            title="Remove from the comparison"
+            aria-label={`Remove ${displayLabel} from the comparison`}
+            onClick={() => onRemove(id)}>
+            <XIcon />
           </Button>
         )}
       </header>

@@ -1,4 +1,11 @@
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactElement,
+} from 'react';
 import {
   BrainCircuit,
   Check,
@@ -59,6 +66,17 @@ interface ModelComboboxProps {
   className?: string;
   // Opens the picker on mount, for a slot the user just added.
   defaultOpen?: boolean;
+  /** Controls the picker; leave unset to let it manage its own state. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /**
+   * Replaces the default button, e.g. a compare pane's model card. It must forward its ref and
+   * props (a `Button` or a native `button` does). Always opens the searchable popover or sheet.
+   */
+  trigger?: ReactElement;
+  /** Extra classes for the desktop popover, e.g. a width for a narrow trigger. */
+  contentClassName?: string;
+  align?: 'start' | 'center' | 'end';
   // Opens the BYOK key settings; enables the unlock hints for locked and empty categories.
   onAddProviderKey?: () => void;
 }
@@ -87,7 +105,7 @@ const getOpenRouterParts = (text: string) => {
   return { provider: text.slice(0, separator).trim(), name: text.slice(separator + 1).trim() };
 };
 
-const getDisplayName = (model: ModelOption) =>
+export const getDisplayName = (model: ModelOption) =>
   model.provider === 'openrouter' ? getOpenRouterParts(model.text).name : model.text;
 
 // Input abilities, so a multimodal model reads as one in every tab. Image and video models
@@ -400,9 +418,20 @@ export const ModelCombobox = ({
   disabled,
   className,
   defaultOpen = false,
+  open: controlledOpen,
+  onOpenChange,
+  trigger: customTrigger,
+  contentClassName,
+  align = 'start',
   onAddProviderKey,
 }: ModelComboboxProps) => {
-  const [open, setOpen] = useState(defaultOpen);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
+  const isControlled = controlledOpen !== undefined;
+  const open = isControlled ? controlledOpen : uncontrolledOpen;
+  const setOpen = (next: boolean) => {
+    if (!isControlled) setUncontrolledOpen(next);
+    onOpenChange?.(next);
+  };
   const [isNestedSheet, setIsNestedSheet] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const isMobile = useIsMobile();
@@ -416,7 +445,8 @@ export const ModelCombobox = ({
   const showTabs = new Set(models.map(({ type }) => type)).size > 1;
   const selectedModel = models.find((model) => model.name === value);
 
-  if (!showTabs && models.length <= 10) {
+  // A short single-type list uses a plain select, unless the caller supplies its own trigger.
+  if (!showTabs && models.length <= 10 && !customTrigger && !isControlled) {
     return (
       <Select
         value={value}
@@ -446,14 +476,15 @@ export const ModelCombobox = ({
       setOpen(false);
       onAddProviderKey();
     });
-  const trigger = (
+  const trigger = customTrigger ?? (
     <Button
-      ref={triggerRef}
       variant="outline"
       role="combobox"
       disabled={disabled}
       className={cn('w-full justify-between font-normal', className)}>
-      <span className="truncate">{selectedModel ? getDisplayName(selectedModel) : placeholder}</span>
+      <span className="truncate">
+        {selectedModel ? getDisplayName(selectedModel) : placeholder}
+      </span>
       <ChevronsUpDown className="ml-2 size-4 shrink-0 opacity-50" />
     </Button>
   );
@@ -465,7 +496,9 @@ export const ModelCombobox = ({
         onOpenChange={setOpen}
         nested={isNestedSheet}
         shouldScaleBackground={false}>
-        <DrawerTrigger asChild>{trigger}</DrawerTrigger>
+        <DrawerTrigger asChild ref={triggerRef}>
+          {trigger}
+        </DrawerTrigger>
         <DrawerContent
           data-model-combobox-popover
           className="h-[min(85dvh,40rem)] rounded-t-2xl pb-[env(safe-area-inset-bottom)]">
@@ -492,18 +525,21 @@ export const ModelCombobox = ({
 
   return (
     <Popover open={open} onOpenChange={setOpen} modal={false}>
-      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+      <PopoverTrigger asChild ref={triggerRef}>
+        {trigger}
+      </PopoverTrigger>
       <PopoverContent
         className={cn(
           'z-[60] box-border flex w-[--radix-popover-trigger-width] max-w-[calc(100vw-1rem)] min-w-0 flex-col overflow-hidden p-0',
           // A fixed height keeps the popover still while switching tabs.
           showTabs
             ? 'h-[min(70dvh,32rem,var(--radix-popover-content-available-height))] min-w-72'
-            : 'max-h-[min(70dvh,32rem,var(--radix-popover-content-available-height))]'
+            : 'max-h-[min(70dvh,32rem,var(--radix-popover-content-available-height))]',
+          contentClassName
         )}
         data-vaul-no-drag
         data-model-combobox-popover
-        align="start">
+        align={align}>
         <ModelPickerPanel
           models={models}
           value={value}

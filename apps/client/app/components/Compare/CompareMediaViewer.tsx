@@ -294,7 +294,11 @@ const CompareMediaViewer = ({
                 isGrid
                   ? cn(
                       'grid gap-3 overflow-y-auto p-3 lg:gap-4 lg:p-4',
-                      columns.length === 3 ? 'grid-cols-3' : 'grid-cols-2'
+                      columns.length === 3
+                        ? 'grid-cols-3'
+                        : columns.length > 4
+                          ? 'grid-cols-3 lg:grid-cols-4'
+                          : 'grid-cols-2'
                     )
                   : 'flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none]'
               )}>
@@ -407,7 +411,11 @@ const CompareMediaViewer = ({
                   <button
                     key={column.id}
                     type="button"
-                    className="flex size-9 items-center justify-center rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    className={cn(
+                      'flex h-9 items-center justify-center rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                      // Up to eight dots still fit beside the verdicts on a phone.
+                      columns.length > 4 ? 'w-6' : 'w-9'
+                    )}
                     aria-label={`Show ${getLabel(index)}`}
                     aria-current={index === activeIndex ? 'true' : undefined}
                     onClick={() => goTo(index)}>
