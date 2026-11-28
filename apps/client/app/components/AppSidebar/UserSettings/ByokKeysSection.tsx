@@ -9,8 +9,10 @@ import {
 } from 'lucide-react';
 
 import type { ByokProvider } from '@/utils/byok-vault';
+import { DEFAULT_OLLAMA_URL, getOllamaOriginsCommand } from '@/utils/ollama';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import CopyButton from '@/components/Message/CopyButton';
 import {
   Select,
   SelectContent,
@@ -52,6 +54,10 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
     handleResetVault,
     handleLock,
   } = byok;
+  const isOllama = provider === 'ollama';
+  const ollamaOriginsCommand = isOllama ? getOllamaOriginsCommand() : undefined;
+  // An HTTPS page may call http://localhost, but browsers block plain HTTP to other machines.
+  const isSecurePage = typeof window !== 'undefined' && window.location.protocol === 'https:';
 
   return (
     <section
@@ -172,10 +178,12 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
         </Select>
         <div className="relative">
           <Input
-            type="password"
+            type={isOllama ? 'url' : 'password'}
+            inputMode={isOllama ? 'url' : undefined}
             value={apiKey}
             onChange={(event) => setApiKey(event.target.value)}
-            placeholder="Provider API key"
+            placeholder={isOllama ? DEFAULT_OLLAMA_URL : 'Provider API key'}
+            aria-label={isOllama ? 'Ollama server URL' : 'Provider API key'}
             autoComplete="off"
             spellCheck={false}
             className="pr-11"
@@ -184,7 +192,7 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
             type="button"
             variant="ghost"
             size="icon"
-            aria-label="Paste provider API key"
+            aria-label={isOllama ? 'Paste server URL' : 'Paste provider API key'}
             title="Paste from clipboard"
             className="absolute right-1 top-1/2 size-7 -translate-y-1/2 text-muted-foreground hover:text-foreground"
             onClick={() => void handlePasteApiKey()}>
@@ -192,6 +200,26 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
           </Button>
         </div>
       </div>
+
+      {isOllama ? (
+        <div className="mt-2 space-y-1.5 text-xs text-muted-foreground">
+          <p>
+            Your browser talks to Ollama directly. Leave the URL blank for {DEFAULT_OLLAMA_URL}.
+          </p>
+          {ollamaOriginsCommand ? (
+            <>
+              <p>Ollama only answers sites it trusts. Start it with:</p>
+              <div className="flex items-center gap-1 rounded-md border border-border/60 bg-background/70 py-1 pl-2.5 pr-1">
+                <code className="min-w-0 flex-1 break-all font-mono text-[11px] text-foreground">
+                  {ollamaOriginsCommand}
+                </code>
+                <CopyButton text={ollamaOriginsCommand} label="Command" className="shrink-0" />
+              </div>
+              {isSecurePage ? <p>A server on another machine needs an HTTPS address.</p> : null}
+            </>
+          ) : null}
+        </div>
+      ) : null}
 
       {!vaultExists ? (
         <div className="mt-3 grid gap-3 sm:grid-cols-2">

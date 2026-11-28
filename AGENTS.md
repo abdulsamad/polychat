@@ -82,7 +82,8 @@ There is no reliable test suite configured in the individual packages currently.
 - `packages/utils/src/types.ts` derives provider-compatible model IDs from the AI SDK provider types.
 - `packages/utils/src/models.ts` validates the supported model catalog with `satisfies` while preserving literal model names. Do not replace this with a broad `SupportedModel[]` annotation; that widens the client model union to `string`.
 - When adding a model, update the catalog and provider/model routing together. Confirm the name is accepted by the corresponding AI SDK provider type.
-- Keep AI SDK core and provider package major versions aligned across `apps/serverless` and `packages/utils`.
+- Keep AI SDK core and provider package major versions aligned across `apps/serverless` and `packages/utils`. `@ai-sdk/openai-compatible` (Ollama) is pinned exactly in the catalog so it shares `@ai-sdk/provider-utils` with the other providers; move it together with them.
+- BYOK credentials live in the browser vault (`byok-vault.ts`), one string per provider. For Ollama that string is the server URL (`utils/ollama.ts` normalizes it), not a secret. Anthropic browser calls need the `anthropic-dangerous-direct-browser-access` header, in both chat and model discovery.
 
 ## Serverless API rules
 
@@ -90,7 +91,7 @@ There is no reliable test suite configured in the individual packages currently.
 - Authentication is applied by `authMiddleware` before `/chat`, `/image`, and the `/video` routes. Preserve bearer-token verification and issuer/algorithm checks.
 - `CLERK_AUTHORIZED_PARTIES` is a required, comma-separated allowlist of exact frontend origins checked against the Clerk JWT `azp` claim. Include the protocol and port when applicable, such as `http://localhost:3000` or `https://mydomain.example.com`; do not include URL paths.
 - Controllers should return appropriate HTTP status codes and avoid leaking provider credentials or sensitive internals.
-- Provider clients are created in `src/models/index.ts`; model selection and caching belong in `src/models/factory.ts`.
+- Provider clients are created in `src/models/index.ts`; model selection and caching belong in `src/models/factory.ts`. The server only hosts the catalog models marked enabled, so it creates just the Google (Gemini) and OpenRouter clients; OpenAI, Anthropic, Mistral, DeepSeek and Ollama are BYOK and run in the browser (`apps/client/app/utils/byok-providers.ts`).
 - AI SDK v7 uses current APIs such as `LanguageModel`, `generateImage`, `imageModel`, and `maxOutputTokens`. Keep provider-specific settings under `providerOptions`.
 - Serverless aliases (`@controllers/*`, `@middlewares/*`, `@models/*`, `@/index`, and `@types`) are intentionally retained. Their TypeScript 7-compatible `paths` entries point into `./src/*`; do not replace them with broad relative-import rewrites.
 - Serverless uses `moduleResolution: "Bundler"` for TypeScript 7 compatibility. Local `ts-node` development uses `TS_NODE_BASEURL=.` with `tsconfig-paths/register` to resolve the same aliases.
