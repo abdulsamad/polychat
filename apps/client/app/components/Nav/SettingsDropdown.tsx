@@ -2,12 +2,13 @@ import { useCallback, useEffect, useState } from 'react';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { SlidersHorizontal } from 'lucide-react';
 
-import { getDefaultModelConfig, profileGroups, imageSizes } from 'utils';
+import { profileGroups, imageSizes } from 'utils';
 
 import {
   configAtom,
   threadAtom,
   updateThreadSettingsAtom,
+  selectThreadModelAtom,
   threadSettingsOpenAtom,
   userSettingsOpenAtom,
   userSettingsScrollTargetAtom,
@@ -51,6 +52,7 @@ const SettingsDropdown = () => {
   const [config, setConfig] = useAtom(configAtom);
   const thread = useAtomValue(threadAtom);
   const updateThreadSettings = useSetAtom(updateThreadSettingsAtom);
+  const selectThreadModel = useSetAtom(selectThreadModelAtom);
   const [isThreadSettingsOpen, setThreadSettingsOpen] = useAtom(threadSettingsOpenAtom);
   const setUserSettingsOpen = useSetAtom(userSettingsOpenAtom);
   const setUserSettingsScrollTarget = useSetAtom(userSettingsScrollTargetAtom);
@@ -90,27 +92,15 @@ const SettingsDropdown = () => {
     (name: string, value: string) => {
       if (!thread) return null;
 
-      if (name === 'model' || name === 'profile') {
-        const selectedModel = name === 'model' ? findModel(value) : undefined;
-        updateThreadSettings({
-          [name]: value,
-          ...(name === 'model'
-            ? {
-                modelProvider: selectedModel?.provider,
-                modelType: selectedModel?.type,
-                modelConfig: getDefaultModelConfig(
-                  value,
-                  selectedModel?.imageCapabilities,
-                  selectedModel?.videoCapabilities
-                ),
-              }
-            : {}),
-        } as Parameters<typeof updateThreadSettings>[0]);
+      if (name === 'model') {
+        selectThreadModel({ name: value, option: findModel(value) });
+      } else if (name === 'profile') {
+        updateThreadSettings({ profile: value } as Parameters<typeof updateThreadSettings>[0]);
       } else {
         setConfig({ ...config, [name]: value } as typeof config);
       }
     },
-    [config, findModel, setConfig, thread, updateThreadSettings]
+    [config, findModel, selectThreadModel, setConfig, thread, updateThreadSettings]
   );
 
   const updateCheckSetting = useCallback(

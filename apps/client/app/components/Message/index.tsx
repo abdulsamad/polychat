@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
+import { memo, useEffect, useRef, type MouseEvent, type PointerEvent } from 'react';
 import clsx from 'clsx';
 import { AlertCircleIcon, CopyIcon, RotateCcwIcon, ShareIcon, Trash2Icon } from 'lucide-react';
 import { toast } from 'sonner';
@@ -12,6 +12,7 @@ import {
   IImageMessage,
   IVideoMessage,
   removeThreadMessageAtom,
+  restoreThreadMessageAtom,
   selectMessageAtom,
   selectedMessageAtom,
   selectionModeAtom,
@@ -28,17 +29,8 @@ import {
 } from '@/components/ui/context-menu';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
 
+import CopyButton from './CopyButton';
 import Image from './Image';
 import Text from './Text';
 import ImageAttachment from './ImageAttachment';
@@ -52,6 +44,8 @@ interface ExtraProps extends IMessageCommons {
   /** Set only on the latest user message whose request failed or was interrupted. */
   onRetry?: () => void;
   canRetry?: boolean;
+  /** The newest assistant reply keeps its actions visible; older ones show them on hover. */
+  isLatest?: boolean;
 }
 
 type MessageProps = ExtraProps &
@@ -74,12 +68,13 @@ const MessageContent = ({
   metadata,
   onRetry,
   canRetry = true,
+  isLatest = false,
 }: MessageProps) => {
   const { model, usage, finishReason, cancelled, requestState, emptyResponse, reasoningComplete } =
     metadata;
-  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const thread = useAtomValue(threadAtom);
   const removeThreadMessage = useSetAtom(removeThreadMessageAtom);
+  const restoreThreadMessage = useSetAtom(restoreThreadMessageAtom);
   const upsertThreadMessage = useSetAtom(upsertThreadMessageAtom);
   const selectMessage = useSetAtom(selectMessageAtom);
   const toggleSelectedMessage = useSetAtom(toggleSelectedMessageAtom);
@@ -93,6 +88,9 @@ const MessageContent = ({
   const isVideo = type === 'video_url';
   const isUser = role === 'user';
   const displayModel = thread?.metadata.isDemo ? 'Model' : model;
+  const showActions =
+    !isUser && !isImage && !isVideo && requestState !== 'streaming' && Boolean(content.trim());
+  const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
   useEffect(() => clearLongPress, []);
   useEffect(() => {
@@ -182,12 +180,17 @@ const MessageContent = ({
     }
   };
 
+  // Deleting is forgiven with Undo rather than guarded by a confirmation dialog.
   const deleteMessage = () => {
     if (!thread) return;
 
-    removeThreadMessage({ threadId: thread.id, id });
-    setIsDeleteDialogOpen(false);
-    toast.success('Message deleted');
+    const threadId = thread.id;
+    const removed = removeThreadMessage({ threadId, id });
+    if (!removed) return;
+
+    toast('Message deleted', {
+      action: { label: 'Undo', onClick: () => restoreThreadMessage({ threadId, ...removed }) },
+    });
   };
 
   const clearLongPress = () => {
@@ -241,10 +244,9 @@ const MessageContent = ({
           <article
             className={clsx(
               'chat chat-message-entry relative flex w-full min-w-0 scroll-mb-10 select-none transition-[background-color,box-shadow,filter] duration-150 data-[state=open]:z-20 data-[state=open]:bg-accent/40 data-[state=open]:blur-[1px] data-[state=open]:ring-1 data-[state=open]:ring-ring/30 data-[state=open]:ring-offset-2 data-[state=open]:ring-offset-background',
-              'my-5 rounded-2xl',
+              'group/message my-5 rounded-2xl',
               isSelected && 'chat-selection-highlight',
-              chatOrigin,
-              isUser ? 'pr-2 sm:pr-0' : 'pl-2 sm:pl-0'
+              chatOrigin
             )}
             data-type={type}
             data-selected={isSelected ? 'true' : undefined}
@@ -272,9 +274,10 @@ const MessageContent = ({
                   isUser && 'flex-row-reverse'
                 )}>
                 {/* Name and User or Profile Image */}
+                {/* Phones skip avatars so the reply gets the whole width. */}
                 {!isImage && !isVideo && (
-                  <div className="flex w-9 shrink-0 flex-col items-center justify-center gap-1 sm:w-14">
-                    <div className="size-8 overflow-hidden rounded-full border border-border bg-muted sm:size-10">
+                  <div className="hidden w-14 shrink-0 flex-col items-center justify-center gap-1 sm:flex">
+                    <div className="size-10 overflow-hidden rounded-full border border-border bg-muted">
                       <img
                         className="size-full object-cover"
                         src={avatarImageSrc}
@@ -283,7 +286,7 @@ const MessageContent = ({
                         width={40}
                       />
                     </div>
-                    <span className="hidden w-14 truncate text-center text-xs text-muted-foreground capitalize sm:block">
+                    <span className="w-14 truncate text-center text-xs text-muted-foreground capitalize">
                       {name}
                     </span>
                   </div>
@@ -381,8 +384,35 @@ const MessageContent = ({
                 className={clsx(
                   'flex min-w-0 max-w-full flex-wrap items-center gap-x-1 pt-1.5 text-xs text-muted-foreground',
                   isUser ? 'justify-end' : 'justify-start',
-                  !isImage && (isUser ? 'pr-11 sm:pr-[4.25rem]' : 'pl-11 sm:pl-[4.25rem]')
+                  !isImage && (isUser ? 'sm:pr-[4.25rem]' : 'sm:pl-[4.25rem]')
                 )}>
+                {showActions && (
+                  <span
+                    className={clsx(
+                      // Pulls the icons' padding back so they line up with the reply's text.
+                      '-ml-2.5 mr-1 flex items-center sm:-ml-2',
+                      !isLatest &&
+                        'hidden opacity-0 transition-opacity duration-150 group-hover/message:opacity-100 focus-within:opacity-100 [@media(hover:hover)]:flex'
+                    )}>
+                    <CopyButton
+                      text={content}
+                      label="Message"
+                      className="hover:text-foreground pointer-coarse:size-9"
+                    />
+                    {canShare && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        title="Share message"
+                        className="size-7 text-muted-foreground hover:text-foreground active:scale-[0.95] pointer-coarse:size-9"
+                        onClick={() => void shareMessage()}>
+                        <ShareIcon className="size-3.5" />
+                        <span className="sr-only">Share message</span>
+                      </Button>
+                    )}
+                  </span>
+                )}
                 {!isUser &&
                   (usage || finishReason) &&
                   (usage ? (
@@ -482,30 +512,12 @@ const MessageContent = ({
           )}
           <ContextMenuItem
             className="gap-2 text-destructive focus:bg-destructive/10 focus:text-destructive [&>svg]:size-3.5 [&>svg]:shrink-0"
-            onSelect={() => setIsDeleteDialogOpen(true)}>
+            onSelect={deleteMessage}>
             <Trash2Icon />
             Delete message
           </ContextMenuItem>
         </ContextMenuContent>
       </ContextMenu>
-      <AlertDialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
-        <AlertDialogContent className="origin-center">
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete this message?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This message will be permanently deleted from this chat. This action cannot be undone.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              onClick={deleteMessage}>
-              Delete message
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </>
   );
 };

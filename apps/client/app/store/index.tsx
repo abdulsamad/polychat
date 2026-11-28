@@ -14,6 +14,7 @@ import type {
 
 import { defaultModel, getDefaultModelConfig } from 'utils';
 
+import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import {
   getActiveWorkspaceAccount,
   getThreads,
@@ -214,14 +215,35 @@ export const upsertThreadMessageAtom = atom(
   }
 );
 
+/** Removes one message and returns it with its position, so the caller can offer Undo. */
 export const removeThreadMessageAtom = atom(
   null,
   (get, set, update: { threadId: ThreadId; id: string }) => {
     const messages = get(threadMessagesAtom)[update.threadId] || [];
+    const index = messages.findIndex((message) => message.id === update.id);
+    if (index === -1) return undefined;
+
     set(threadMessagesAtom, {
       ...get(threadMessagesAtom),
       [update.threadId]: messages.filter((message) => message.id !== update.id),
     });
+    return { message: messages[index], index };
+  }
+);
+
+/** Puts a removed message back where it was, unless it already returned (e.g. a stream update). */
+export const restoreThreadMessageAtom = atom(
+  null,
+  (get, set, update: { threadId: ThreadId; message: IMessage; index: number }) => {
+    const current = get(threadMessagesAtom);
+    if (!(update.threadId in current)) return;
+
+    const messages = current[update.threadId];
+    if (messages.some(({ id }) => id === update.message.id)) return;
+
+    const nextMessages = messages.slice();
+    nextMessages.splice(Math.min(update.index, nextMessages.length), 0, update.message);
+    set(threadMessagesAtom, { ...current, [update.threadId]: nextMessages });
   }
 );
 
@@ -536,6 +558,33 @@ export const updateThreadSettingsAtom = atom(
       ...thread,
       settings: { ...thread.settings, ...update },
     });
+  }
+);
+
+/** Switches the thread's model and resets its settings to that model's defaults. */
+export const selectThreadModelAtom = atom(
+  null,
+  (
+    _get,
+    set,
+    {
+      name,
+      option,
+    }: {
+      name: string;
+      option?: Pick<ModelOption, 'provider' | 'type' | 'imageCapabilities' | 'videoCapabilities'>;
+    }
+  ) => {
+    set(updateThreadSettingsAtom, {
+      model: name,
+      modelProvider: option?.provider,
+      modelType: option?.type,
+      modelConfig: getDefaultModelConfig(
+        name,
+        option?.imageCapabilities,
+        option?.videoCapabilities
+      ),
+    } as Partial<IThreadSettings<enabledModelsType>>);
   }
 );
 

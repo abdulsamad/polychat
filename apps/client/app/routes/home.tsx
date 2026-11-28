@@ -41,7 +41,7 @@ import {
   hasSeenStartedToast,
 } from '@/utils/lforage';
 import { createDemoWorkspace } from '@/utils/demo-threads';
-import { getProviderKey } from '@/utils/byok-vault';
+import { getProviderKey, subscribeVault } from '@/utils/byok-vault';
 import { providerForModel } from '@/utils/byok-providers';
 import { abortAllStreams } from '@/utils/chat-stream-registry';
 import Input from '@/components/Input';
@@ -73,6 +73,9 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
   const setUserSettingsOpen = useSetAtom(userSettingsOpenAtom);
   const setWorkspaceReady = useSetAtom(workspaceReadyAtom);
   const [isWorkspaceLoaded, setIsWorkspaceLoaded] = useState(false);
+  // Adding or removing a key in Settings decides whether the composer is unlocked, so re-render.
+  const [, setVaultVersion] = useState(0);
+  useEffect(() => subscribeVault(() => setVaultVersion((version) => version + 1)), []);
   const shouldReduceMotion = useReducedMotion();
   const messagesByThreadRef = useRef(messagesByThread);
 
@@ -299,7 +302,8 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
         <section className="min-h-0 min-w-0 flex-1">
           <Thread className="h-full" />
         </section>
-        <section className="shrink-0 border-t border-border/70 bg-background/95 px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm sm:px-5 sm:pt-4">
+        {/* A soft fade, not a hairline, marks where the thread scrolls under the composer. */}
+        <section className="relative shrink-0 bg-background px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] before:pointer-events-none before:absolute before:inset-x-0 before:-top-6 before:h-6 before:bg-linear-to-t before:from-background before:to-transparent sm:px-5 sm:pt-3">
           <div className="mx-auto grid w-full max-w-4xl">
             <AnimatePresence initial={false}>
               <motion.div
