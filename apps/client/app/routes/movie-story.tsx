@@ -53,6 +53,7 @@ import { cn } from '@/utils';
 import { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
 import useCompareWorkspace from '@/hooks/useCompareWorkspace';
 import type { MovieAssistEstimate } from '@/hooks/useMovieAssist';
+import useDragScroll from '@/hooks/useDragScroll';
 import useModelPricing from '@/hooks/useModelPricing';
 import useMovieTakes from '@/hooks/useMovieTakes';
 import useMovieUniverse from '@/hooks/useMovieUniverse';
@@ -181,6 +182,8 @@ const MovieStoryPage = () => {
   const [dragId, setDragId] = useState<string | null>(null);
   const [pendingCheck, setPendingCheck] = useState<PendingCheck | null>(null);
   const [checking, setChecking] = useState<ReadonlySet<string>>(() => new Set());
+  /** Mouse and pen drag the scene timeline like a finger swipes it. */
+  const timelineDrag = useDragScroll<HTMLOListElement>();
   const { getPrice: getModelPrice } = useModelPricing();
   const getTextPrice = useCallback(
     (model: string) => getModelPrice(model, 'openrouter'),
@@ -824,7 +827,9 @@ const MovieStoryPage = () => {
 
           {scenes.length > 0 && (
             <section aria-label="Timeline" className="-mx-4 sm:-mx-6">
-              <ol className="flex snap-x snap-mandatory gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:px-6 [&::-webkit-scrollbar]:hidden">
+              <ol
+                {...timelineDrag}
+                className="flex snap-x snap-mandatory scroll-px-4 gap-2 overflow-x-auto overscroll-x-contain px-4 pb-1 select-none [scrollbar-width:none] data-[dragging=true]:cursor-grabbing data-[dragging=true]:snap-none sm:scroll-px-6 sm:px-6 [@media(hover:hover)_and_(pointer:fine)]:cursor-grab [&::-webkit-scrollbar]:hidden">
                 {scenes.map((scene, index) => {
                   const approved = approvedTakeOf(scene);
                   const latest = takes
