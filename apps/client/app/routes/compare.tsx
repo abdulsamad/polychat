@@ -551,7 +551,8 @@ const Compare = () => {
   const pendingPane = useRef<{ slotId: string; openPicker: boolean } | null>(null);
   /**
    * Slots unticked in the models list since it opened, by model, so ticking one again brings back
-   * its settings, samples and any answer, in its old place.
+   * its settings, samples and any answer. They return at the model's first old index, so setup
+   * panes may come back grouped or reordered; result panes follow the run's column order.
    */
   const untickedSlots = useRef(new Map<string, { slots: CompareSlot[]; index: number }>());
   // Handlers read the latest panes and slots without changing identity on every stream flush,
@@ -1243,6 +1244,7 @@ const Compare = () => {
                                 ? 'Vote first. Changing models now would reveal the blind run.'
                                 : undefined
                       }
+                      hideIdentity={isIdentityHidden}
                       problem={
                         slotProblem
                           ? `Pane ${problemPaneIndex + 1}: ${slotProblem.title}`

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { ChevronDownIcon } from 'lucide-react';
+import { toast } from 'sonner';
 
 import { cn } from '@/utils';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
@@ -17,7 +18,10 @@ const NOTICE_MS = 3000;
 interface CompareModelsPickerProps {
   /** The picker's list; models that cannot run here stay visible but locked. */
   options: readonly ModelOption[];
-  /** The models in the comparison by name, in pane order, each once. */
+  /**
+   * The models in the comparison by name, each once, in slot order. Never pane order: a blind
+   * run's panes are shuffled, and the avatars must not map onto them.
+   */
   picked: readonly string[];
   findModel: (name: string) => ModelOption | undefined;
   /** Columns the comparison fills (samples count), which the limits apply to. */
@@ -25,6 +29,8 @@ interface CompareModelsPickerProps {
   sharedColumns: number;
   /** Why the models cannot change right now, such as a run in progress. */
   disabledReason?: string;
+  /** An unvoted blind run is shown: the button names no models and shows no avatars. */
+  hideIdentity?: boolean;
   /** What blocks the current picks from running, such as mixed model types. */
   problem?: string;
   /** Why toggling a model would break a limit, or nothing when it fits. */
@@ -46,6 +52,7 @@ const CompareModelsPicker = ({
   columns,
   sharedColumns,
   disabledReason,
+  hideIdentity = false,
   problem,
   getBlocker,
   onToggle,
@@ -70,6 +77,11 @@ const CompareModelsPicker = ({
   });
   const labels = pickedModels.map(({ label }) => label).join(', ');
   const selected = new Set(picked);
+  // A picked model that can no longer run (a saved run's model, a removed key) stays tickable,
+  // so it can be unticked here; once unticked it is locked like any other.
+  const listModels = options.map((model) =>
+    model.disabled && selected.has(model.name) ? { ...model, disabled: false } : model
+  );
   const status =
     notice?.text ??
     problem ??
@@ -79,8 +91,9 @@ const CompareModelsPicker = ({
 
   return (
     <ModelMultiPicker
-      models={options}
+      models={listModels}
       values={selected}
+      disabled={Boolean(disabledReason)}
       title="Choose models"
       description="Tick a model to add its pane, untick it to remove the pane."
       summary={
@@ -109,17 +122,29 @@ const CompareModelsPicker = ({
       }}
       onAddProviderKey={onAddProviderKey}
       trigger={
+        // Not natively disabled: a disabled button takes no pointer or focus, so its reason
+        // could never be read. A press says why instead, and the picker refuses to open.
         <Button
           type="button"
           variant="outline"
-          disabled={Boolean(disabledReason)}
-          title={disabledReason ?? `Models: ${labels}`}
-          aria-label={`${columns} models: ${labels}. Change models`}
-          className="h-9 max-w-full min-w-0 gap-2 rounded-full pr-2.5 pl-1.5 text-sm font-medium active:scale-[0.97] data-[state=open]:bg-accent data-[state=open]:text-accent-foreground">
-          <span aria-hidden="true" className="flex shrink-0 -space-x-1.5">
+          aria-disabled={disabledReason ? true : undefined}
+          title={disabledReason ?? (hideIdentity ? undefined : `Models: ${labels}`)}
+          aria-label={
+            hideIdentity
+              ? `${columns} models. Change models`
+              : `${columns} models: ${labels}. Change models`
+          }
+          aria-description={disabledReason}
+          onClick={disabledReason ? () => toast(disabledReason) : undefined}
+          className={cn(
+            'h-9 max-w-full min-w-0 gap-2 rounded-full pr-2.5 pl-1.5 text-sm font-medium active:scale-[0.97] data-[state=open]:bg-accent data-[state=open]:text-accent-foreground',
+            hideIdentity && 'pl-3',
+            disabledReason && 'opacity-50 active:scale-100'
+          )}>
+          <span aria-hidden="true" className="flex shrink-0 -space-x-1.5 empty:hidden">
             {/* A newly picked model's avatar settles in; the first paint and removals are instant. */}
             <AnimatePresence initial={false}>
-              {pickedModels.slice(0, MAX_AVATARS).map(({ name, initial }) => (
+              {(hideIdentity ? [] : pickedModels.slice(0, MAX_AVATARS)).map(({ name, initial }) => (
                 <motion.span
                   key={name}
                   className="flex size-6 items-center justify-center rounded-full border-2 border-background bg-accent text-[0.625rem] font-semibold text-accent-foreground"
