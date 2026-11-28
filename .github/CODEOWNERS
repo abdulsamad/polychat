@@ -1,0 +1,4 @@
+# Request review from the repository owner on every pull request,
+# including Dependabot ones. GitHub skips the request when the owner
+# is the pull request's author.
+* @abdulsamad
