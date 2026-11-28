@@ -24,6 +24,11 @@ import {
 } from '@/utils/byok-vault';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
 
+// The app is also reachable on its pages.dev address; this tells crawlers which one is canonical.
+// Link previews (LinkedIn, X, Slack) also need absolute image URLs.
+const siteUrl = 'https://polychat.abdulsamad.dev/';
+const ogImageUrl = new URL('/og-image.jpg', siteUrl).href;
+
 export const meta: MetaFunction = () => [
   { charSet: 'utf-8' },
   {
@@ -41,13 +46,14 @@ export const meta: MetaFunction = () => [
       'Compare AI models, generate images, and keep conversations in one local-first workspace.',
   },
   { property: 'og:type', content: 'website' },
+  { property: 'og:url', content: siteUrl },
   { property: 'og:title', content: 'PolyChat - The AI Chat App' },
   {
     property: 'og:description',
     content:
       'Compare AI models, generate images, and keep conversations in one local-first workspace.',
   },
-  { property: 'og:image', content: '/og-image.jpg' },
+  { property: 'og:image', content: ogImageUrl },
   { property: 'og:image:width', content: '1200' },
   { property: 'og:image:height', content: '630' },
   { name: 'twitter:card', content: 'summary_large_image' },
@@ -57,10 +63,11 @@ export const meta: MetaFunction = () => [
     content:
       'Compare AI models, generate images, and keep conversations in one local-first workspace.',
   },
-  { name: 'twitter:image', content: '/og-image.jpg' },
+  { name: 'twitter:image', content: ogImageUrl },
 ];
 
 export const links: Route.LinksFunction = () => [
+  { rel: 'canonical', href: siteUrl },
   { rel: 'preconnect', href: 'https://fonts.googleapis.com' },
   { rel: 'preconnect', href: 'https://fonts.gstatic.com', crossOrigin: 'anonymous' },
   {
