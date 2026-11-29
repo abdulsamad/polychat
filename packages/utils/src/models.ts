@@ -82,8 +82,8 @@ export const supportedModels = [
   },
   // Locked hints: not served by us, unlocked when the user adds a BYOK key.
   {
-    name: 'gemini-3.1-pro-preview',
-    text: 'Gemini 3.1 Pro',
+    name: 'gemini-4-argon',
+    text: 'Gemini 4 Argon',
     type: 'text',
     disabled: true,
     provider: 'google',
@@ -92,8 +92,8 @@ export const supportedModels = [
     supportsReasoning: true,
   },
   {
-    name: 'gpt-5.6-luna',
-    text: 'GPT-5.6 Luna',
+    name: 'gpt-6.2-sol',
+    text: 'GPT-6.2 Sol',
     type: 'text',
     disabled: true,
     provider: 'openai',
@@ -102,8 +102,8 @@ export const supportedModels = [
     supportsReasoning: true,
   },
   {
-    name: 'gpt-5.6-sol',
-    text: 'GPT-5.6 Sol',
+    name: 'gpt-6.2-astra',
+    text: 'GPT-6.2 Astra',
     type: 'text',
     disabled: true,
     provider: 'openai',
@@ -122,8 +122,8 @@ export const supportedModels = [
     supportsReasoning: true,
   },
   {
-    name: 'claude-sonnet-5',
-    text: 'Claude Sonnet 5',
+    name: 'claude-sonnet-5-5',
+    text: 'Claude Sonnet 5.5',
     type: 'text',
     disabled: true,
     provider: 'anthropic',
@@ -164,8 +164,8 @@ export const supportedModels = [
     provider: 'deepseek',
   },
   {
-    name: 'nano-banana-pro-preview',
-    text: 'Nano Banana Pro',
+    name: 'gemini-nano-banana-2.1',
+    text: 'Nano Banana 2.1',
     type: 'image',
     disabled: true,
     provider: 'google',
