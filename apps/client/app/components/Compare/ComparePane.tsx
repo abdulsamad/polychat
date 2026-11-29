@@ -230,7 +230,7 @@ export const PaneSetupCard = memo(
                     isShared ? 'bg-muted text-muted-foreground' : 'bg-accent text-accent-foreground'
                   )}>
                   {!isShared && <KeyRoundIcon className="size-3" aria-hidden="true" />}
-                  {isShared ? 'Shared' : 'Your key'}
+                  {isShared ? 'Free' : 'Your key'}
                 </span>
               </span>
               {/* Says in words that the card is a picker, since a big name alone reads as a label. */}

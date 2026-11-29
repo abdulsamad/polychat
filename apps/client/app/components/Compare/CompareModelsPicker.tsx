@@ -87,7 +87,7 @@ const CompareModelsPicker = ({
     notice?.text ??
     problem ??
     (sharedColumns > 0
-      ? `${sharedColumns} of ${MAX_SHARED_COMPARE_MODELS} shared models in use.`
+      ? `${sharedColumns} of ${MAX_SHARED_COMPARE_MODELS} free models in use.`
       : 'Tick a model to add its pane.');
 
   return (

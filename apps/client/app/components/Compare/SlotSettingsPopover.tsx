@@ -346,7 +346,7 @@ const SlotSettingsPopover = ({
           </div>
           <p className="text-[0.6875rem] text-pretty text-muted-foreground">
             Runs this configuration in several panes to check consistency. Up to 8 panes in total, 4
-            of them on shared models.
+            of them on free models.
           </p>
         </div>
 
