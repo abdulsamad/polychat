@@ -64,6 +64,35 @@ test('authenticated video requests reject redirects and preserve actionable erro
   }
 });
 
+test('a refused video says why, and only a 401 blames the key', async () => {
+  const original = globalThis.fetch;
+  const reply = (status: number, body: unknown) => {
+    globalThis.fetch = async () => new Response(JSON.stringify(body), { status });
+  };
+  try {
+    reply(403, {
+      error: {
+        message: 'Your request was flagged by the provider.',
+        metadata: { reasons: ['self-harm'] },
+      },
+    });
+    await assert.rejects(
+      fetchVideoApi('/api/v1/videos', 'user-key'),
+      (error: unknown) =>
+        error instanceof VideoApiError &&
+        error.status === 403 &&
+        error.message ===
+          'OpenRouter refused this video: Your request was flagged by the provider. (self-harm)'
+    );
+    reply(403, 'not json');
+    await assert.rejects(fetchVideoApi('/api/v1/videos', 'user-key'), /content filter may have/);
+    reply(401, { error: { message: 'No auth credentials found' } });
+    await assert.rejects(fetchVideoApi('/api/v1/videos', 'user-key'), /could not authorize/);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
 test('malformed job responses are rejected before polling', () => {
   for (const value of [
     null,
