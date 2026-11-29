@@ -1,4 +1,4 @@
-import type { modelProviderType } from 'utils';
+import { OPENROUTER_APP_HEADERS, type modelProviderType } from 'utils';
 import { lforage, modelPricingKey } from './lforage';
 
 /** USD per token, as published by OpenRouter. */
@@ -67,7 +67,7 @@ export const loadPriceTable = () => {
       // A broken cache entry only costs a refetch.
     }
 
-    const response = await fetch(PRICING_ENDPOINT);
+    const response = await fetch(PRICING_ENDPOINT, { headers: OPENROUTER_APP_HEADERS });
     if (!response.ok) throw new Error(`Model prices request failed: ${response.status}`);
     const prices = parsePriceTable(await response.json());
     await lforage
