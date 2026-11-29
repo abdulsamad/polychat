@@ -1,5 +1,7 @@
 import {
+  describeOpenRouterRefusal,
   OPENROUTER_APP_HEADERS,
+  readOpenRouterError,
   VideoApiError,
   type ImageAttachment,
   type MovieImagePrice,
@@ -9,14 +11,16 @@ const OPENROUTER_API = 'https://openrouter.ai/api/v1';
 /** OpenRouter model ids are "vendor/model". Anything else never reaches a URL. */
 const MODEL_ID_PATTERN = /^[a-z0-9][\w.-]*\/[\w.:-]+$/i;
 
-const errorFor = (status: number) =>
-  status === 401 || status === 403
-    ? 'Your OpenRouter key could not authorize this request. Check your key in Settings.'
-    : status === 402
-      ? 'Your OpenRouter account has insufficient credits.'
-      : status === 429
-        ? 'OpenRouter is rate limiting requests. Wait a moment and try again.'
-        : `OpenRouter returned an error (${status}).`;
+const errorFor = async (response: Response) => {
+  const { status } = response;
+  if (status === 401 || status === 403)
+    return describeOpenRouterRefusal(status, await readOpenRouterError(response), 'request');
+  return status === 402
+    ? 'Your OpenRouter account has insufficient credits.'
+    : status === 429
+      ? 'OpenRouter is rate limiting requests. Wait a moment and try again.'
+      : `OpenRouter returned an error (${status}).`;
+};
 
 const request = async (path: string, apiKey: string, init: RequestInit = {}) => {
   if (!apiKey.trim())
@@ -33,7 +37,7 @@ const request = async (path: string, apiKey: string, init: RequestInit = {}) => 
       Authorization: `Bearer ${apiKey}`,
     },
   });
-  if (!response.ok) throw new VideoApiError(errorFor(response.status), response.status);
+  if (!response.ok) throw new VideoApiError(await errorFor(response), response.status);
   return response;
 };
 
