@@ -26,6 +26,7 @@ import { useIsMobile } from '@/hooks/use-mobile';
 import { hasOutput, isSettledStatus, type CompareColumnState } from '@/hooks/useCompareRun';
 import CompareRunVerdicts from '@/components/Compare/CompareRunVerdicts';
 import CompareVoteButton from '@/components/Compare/CompareVoteButton';
+import { ModelLogo, ModelRouteLogo } from '@/components/ModelCombobox';
 import ImageEditorDialog from '@/components/Message/ImageEditorDialog';
 import { Button } from '@/components/ui/button';
 import {
@@ -191,6 +192,10 @@ const CompareMediaViewer = ({
           'duration-250 ease-[var(--ease-out)] animate-in fade-in-0 motion-safe:blur-in-xs'
       )}>
       <p className="flex min-w-0 items-center gap-1.5 text-sm font-semibold tracking-tight text-foreground">
+        {/* A mark would name the model, so it waits for the reveal like the name. */}
+        {!isIdentityHidden && (
+          <ModelLogo model={{ provider: column.provider, text: column.modelLabel }} />
+        )}
         <span className="truncate" title={getLabel(index)}>
           {getLabel(index)}
         </span>
@@ -202,8 +207,18 @@ const CompareMediaViewer = ({
           />
         )}
       </p>
-      <p className="truncate text-xs text-muted-foreground">
-        {isIdentityHidden ? 'Revealed after you vote' : modelProviderLabels[column.provider]}
+      <p className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+        {isIdentityHidden ? (
+          <span className="truncate">Revealed after you vote</span>
+        ) : (
+          <>
+            <ModelRouteLogo
+              model={{ provider: column.provider, text: column.modelLabel }}
+              className="size-3"
+            />
+            <span className="truncate">{modelProviderLabels[column.provider]}</span>
+          </>
+        )}
       </p>
     </div>
   );

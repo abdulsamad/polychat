@@ -9,7 +9,7 @@ import {
   userSettingsScrollTargetAtom,
 } from '@/store';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
-import { ModelCombobox, getDisplayName } from '@/components/ModelCombobox';
+import { ModelCombobox, ModelLogo, getDisplayName } from '@/components/ModelCombobox';
 import { Button } from '@/components/ui/button';
 
 interface ModelPickerProps {
@@ -52,6 +52,7 @@ const ModelPicker = ({ models, selectedModel }: ModelPickerProps) => {
           variant="ghost"
           title={`Model: ${label}`}
           className="h-9 min-w-0 max-w-[min(16rem,55vw)] gap-1 rounded-full px-3 text-sm font-medium text-muted-foreground hover:text-foreground active:scale-[0.97] data-[state=open]:bg-accent data-[state=open]:text-foreground">
+          {selectedModel && <ModelLogo model={selectedModel} className="mr-1" />}
           <span className="truncate">{label}</span>
           <ChevronDownIcon className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
           <span className="sr-only">, change model</span>
