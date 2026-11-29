@@ -33,7 +33,7 @@ import { useIsMobile } from '@/hooks/use-mobile';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import { useProviderKeyStatus } from '@/hooks/useProviderKeyStatus';
 import type { ByokProvider, ProviderKeyStatus } from '@/utils/byok-vault';
-import { findProviderByName, ProviderLogo } from '@/components/ProviderLogo';
+import { BrandLogo, findBrandByName } from '@/components/BrandLogo';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -215,9 +215,9 @@ const getModelMaker = (model: ModelIdentity) =>
     ? getOpenRouterParts(model.text).provider
     : modelProviderLabels[model.provider];
 
-/** The provider whose mark stands for a model's maker, when there is one. */
+/** The brand whose mark stands for a model's maker, when there is one. */
 const getMakerLogo = (model: ModelIdentity) =>
-  model.provider === 'openrouter' ? findProviderByName(getModelMaker(model)) : model.provider;
+  model.provider === 'openrouter' ? findBrandByName(getModelMaker(model)) : model.provider;
 
 /**
  * A model's mark: its maker's, so a model served through OpenRouter shows who made it, or the
@@ -234,7 +234,7 @@ export const ModelLogo = ({
   className?: string;
 }) =>
   model ? (
-    <ProviderLogo provider={getMakerLogo(model) ?? model.provider} className={className} />
+    <BrandLogo brand={getMakerLogo(model) ?? model.provider} className={className} />
   ) : (
     <span
       aria-hidden="true"
@@ -259,20 +259,20 @@ export const ModelRouteLogo = ({
 }) => {
   const makerLogo = getMakerLogo(model);
   if (!makerLogo || makerLogo === model.provider) return null;
-  return <ProviderLogo provider={model.provider} className={className} />;
+  return <BrandLogo brand={model.provider} className={className} />;
 };
 
 /** A group's heading, each name beside its mark: "OpenRouter - Anthropic" shows both. */
 const GroupHeading = ({ provider, maker }: { provider: ByokProvider; maker?: string }) => {
-  const makerLogo = maker ? findProviderByName(maker) : undefined;
+  const makerLogo = maker ? findBrandByName(maker) : undefined;
   return (
     <span className="flex min-w-0 items-center gap-1.5">
-      <ProviderLogo provider={provider} className="size-3.5" />
+      <BrandLogo brand={provider} className="size-3.5" />
       <span className={maker ? 'shrink-0' : 'truncate'}>{modelProviderLabels[provider]}</span>
       {maker && (
         <>
           <span>-</span>
-          {makerLogo && <ProviderLogo provider={makerLogo} className="size-3.5" />}
+          {makerLogo && <BrandLogo brand={makerLogo} className="size-3.5" />}
           <span className="truncate">{maker}</span>
         </>
       )}
@@ -317,7 +317,7 @@ const getGroups = (models: readonly ModelOption[]) =>
 
     return [...nested.entries()].map(([nestedMaker, nestedModels]) => {
       // OpenRouter's own models, such as its free router, are not named twice.
-      const maker = findProviderByName(nestedMaker) === provider ? undefined : nestedMaker;
+      const maker = findBrandByName(nestedMaker) === provider ? undefined : nestedMaker;
       return {
         label: maker
           ? `${modelProviderLabels[provider]} - ${maker}`
@@ -578,7 +578,7 @@ const KeyOfferGroup = ({
           keywords={[label, ...keywords]}
           className="group/offer min-w-0"
           onSelect={() => onAddProviderKey(provider)}>
-          <ProviderLogo provider={provider} />
+          <BrandLogo brand={provider} />
           <span className="flex min-w-0 flex-1 items-baseline gap-2">
             <span className="shrink-0">{label}</span>
             <span className="min-w-0 truncate text-xs text-muted-foreground">{hint}</span>
