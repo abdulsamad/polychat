@@ -15,7 +15,12 @@ import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import { describeSettings } from '@/utils/compare-settings';
 import type { CompareSlotSettings } from '@/utils/lforage';
 import type { CompareSlot, SlotProblem } from '@/utils/compare-slots';
-import { getDisplayName, getModelInitial, ModelCombobox } from '@/components/ModelCombobox';
+import {
+  getDisplayName,
+  ModelCombobox,
+  ModelLogo,
+  ModelRouteLogo,
+} from '@/components/ModelCombobox';
 import SlotSettingsPopover from '@/components/Compare/SlotSettingsPopover';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -199,11 +204,7 @@ export const PaneSetupCard = memo(
               disabled={!canEdit}
               aria-label={`Pane ${index + 1}: ${name}. Change model`}
               className="group/model flex max-w-full min-w-0 flex-col items-center gap-2.5 rounded-2xl px-5 py-4 transition-[background-color,scale] duration-150 ease-[var(--ease-out)] outline-none focus-visible:ring-2 focus-visible:ring-ring hover:bg-muted/70 active:scale-[0.97] disabled:hover:bg-transparent disabled:active:scale-100 data-[state=open]:bg-muted/70 motion-reduce:transition-none motion-reduce:active:scale-100">
-              <span
-                aria-hidden="true"
-                className="flex size-14 items-center justify-center rounded-2xl bg-accent text-2xl font-semibold text-accent-foreground">
-                {model ? getModelInitial(model) : slot.model.charAt(0).toUpperCase()}
-              </span>
+              <ModelLogo model={model} fallback={slot.model} className="size-12 text-2xl" />
               {/* A new pick settles in with a short blur; the first render is static. */}
               {/* The name also travels into the answer's header when the run starts, and back. */}
               <AnimatePresence initial={false}>
@@ -223,6 +224,8 @@ export const PaneSetupCard = memo(
                 </motion.span>
               </AnimatePresence>
               <span className="flex flex-wrap items-center justify-center gap-1.5 text-xs text-muted-foreground">
+                {/* The mark above is the maker's; OpenRouter's sits beside its own name here. */}
+                {model && <ModelRouteLogo model={model} className="size-3.5" />}
                 {meta}
                 <span
                   className={cn(

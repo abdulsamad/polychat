@@ -45,7 +45,7 @@ import {
 } from '@/hooks/useCompareRun';
 import type { IVideoMessage } from '@/store';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
-import { ModelCombobox } from '@/components/ModelCombobox';
+import { ModelCombobox, ModelLogo, ModelRouteLogo } from '@/components/ModelCombobox';
 import { PANE_MORPH_SPRING } from '@/components/Compare/pane-motion';
 import type {
   CompareOutputType,
@@ -488,6 +488,10 @@ const CompareColumn = ({
               id={headingId}
               className="flex min-w-0 items-center gap-1 text-sm font-semibold tracking-tight text-foreground"
               title={displayLabel}>
+              {/* A mark would name the model, so it waits for the reveal like the name. */}
+              {!isIdentityHidden && (
+                <ModelLogo model={{ provider, text: modelLabel }} className="mr-1" />
+              )}
               {/* Shares its layout id with the pane's setup card, so the name travels into the
                   header when the run starts. Never set while names are hidden. */}
               <motion.span
@@ -507,18 +511,21 @@ const CompareColumn = ({
               )}
             </h3>
             <p
-              className="truncate text-xs text-muted-foreground"
+              className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground"
               title={
                 !isIdentityHidden && column.servedModelId
                   ? `Served by ${column.servedModelId}`
                   : undefined
               }>
               {isIdentityHidden ? (
-                'Revealed after you vote'
+                <span className="truncate">Revealed after you vote</span>
               ) : (
                 <>
-                  {modelProviderLabels[provider]}
-                  {column.servedModelId && <> - served by {column.servedModelId}</>}
+                  <ModelRouteLogo model={{ provider, text: modelLabel }} className="size-3" />
+                  <span className="truncate">
+                    {modelProviderLabels[provider]}
+                    {column.servedModelId && <> - served by {column.servedModelId}</>}
+                  </span>
                 </>
               )}
             </p>

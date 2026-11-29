@@ -19,11 +19,9 @@ import {
   Film,
   ImageIcon,
   ImagePlus,
-  KeyRound,
   LayoutGrid,
   MessageSquare,
   Paperclip,
-  Plug,
   type LucideIcon,
 } from 'lucide-react';
 import { defaultFilter } from 'cmdk';
@@ -35,6 +33,7 @@ import { useIsMobile } from '@/hooks/use-mobile';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import { useProviderKeyStatus } from '@/hooks/useProviderKeyStatus';
 import type { ByokProvider, ProviderKeyStatus } from '@/utils/byok-vault';
+import { findProviderByName, ProviderLogo } from '@/components/ProviderLogo';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -207,14 +206,79 @@ const getOpenRouterParts = (text: string) => {
 export const getDisplayName = (model: ModelOption) =>
   model.provider === 'openrouter' ? getOpenRouterParts(model.text).name : model.text;
 
-/** One letter for a model's avatar: its maker, so models served through OpenRouter differ. */
-export const getModelInitial = (model: ModelOption) =>
-  (model.provider === 'openrouter'
+/** What names a model: its provider and its listed text. A Compare column keeps both. */
+type ModelIdentity = Pick<ModelOption, 'provider' | 'text'>;
+
+/** Who made a model. OpenRouter names the maker before a colon; other providers make their own. */
+const getModelMaker = (model: ModelIdentity) =>
+  model.provider === 'openrouter'
     ? getOpenRouterParts(model.text).provider
-    : modelProviderLabels[model.provider]
-  )
-    .charAt(0)
-    .toUpperCase();
+    : modelProviderLabels[model.provider];
+
+/** The provider whose mark stands for a model's maker, when there is one. */
+const getMakerLogo = (model: ModelIdentity) =>
+  model.provider === 'openrouter' ? findProviderByName(getModelMaker(model)) : model.provider;
+
+/**
+ * A model's mark: its maker's, so a model served through OpenRouter shows who made it, or the
+ * provider's when the maker has none here. A model that is no longer listed shows the first letter
+ * of `fallback` (its id) instead. Size comes from `className`, text size too for the letter.
+ */
+export const ModelLogo = ({
+  model,
+  fallback = '',
+  className,
+}: {
+  model?: ModelIdentity;
+  fallback?: string;
+  className?: string;
+}) =>
+  model ? (
+    <ProviderLogo provider={getMakerLogo(model) ?? model.provider} className={className} />
+  ) : (
+    <span
+      aria-hidden="true"
+      className={cn(
+        'flex size-4 shrink-0 items-center justify-center rounded-full bg-muted font-semibold text-muted-foreground',
+        className
+      )}>
+      {fallback.charAt(0).toUpperCase()}
+    </span>
+  );
+
+/**
+ * The serving provider's mark, for beside its name, when it differs from the model's own mark:
+ * OpenRouter's under an Anthropic model it serves. Otherwise nothing, so no mark shows twice.
+ */
+export const ModelRouteLogo = ({
+  model,
+  className,
+}: {
+  model: ModelIdentity;
+  className?: string;
+}) => {
+  const makerLogo = getMakerLogo(model);
+  if (!makerLogo || makerLogo === model.provider) return null;
+  return <ProviderLogo provider={model.provider} className={className} />;
+};
+
+/** A group's heading, each name beside its mark: "OpenRouter - Anthropic" shows both. */
+const GroupHeading = ({ provider, maker }: { provider: ByokProvider; maker?: string }) => {
+  const makerLogo = maker ? findProviderByName(maker) : undefined;
+  return (
+    <span className="flex min-w-0 items-center gap-1.5">
+      <ProviderLogo provider={provider} className="size-3.5" />
+      <span className={maker ? 'shrink-0' : 'truncate'}>{modelProviderLabels[provider]}</span>
+      {maker && (
+        <>
+          <span>-</span>
+          {makerLogo && <ProviderLogo provider={makerLogo} className="size-3.5" />}
+          <span className="truncate">{maker}</span>
+        </>
+      )}
+    </span>
+  );
+};
 
 // Input abilities, so a multimodal model reads as one in every tab. Image and video models
 // take image input as references, which their discovery also reports as vision.
@@ -228,25 +292,41 @@ const getCapabilities = (model: ModelOption) =>
     model.supportsVideoReferences && { label: 'Video references', icon: Film },
   ].filter((capability): capability is { label: string; icon: LucideIcon } => Boolean(capability));
 
+interface ModelGroup {
+  label: string;
+  provider: ByokProvider;
+  /** Who made the group's models, when it is not the provider: OpenRouter serves many makers. */
+  maker?: string;
+  models: ModelOption[];
+}
+
 const getGroups = (models: readonly ModelOption[]) =>
-  modelProviders.flatMap((provider) => {
+  modelProviders.flatMap((provider): ModelGroup[] => {
     const providerModels = models.filter((model) => model.provider === provider);
     if (!providerModels.length) return [];
 
     if (provider !== 'openrouter') {
-      return [{ label: modelProviderLabels[provider], models: providerModels }];
+      return [{ label: modelProviderLabels[provider], provider, models: providerModels }];
     }
 
     const nested = new Map<string, ModelOption[]>();
     providerModels.forEach((model) => {
-      const nestedProvider = getOpenRouterParts(model.text).provider;
-      nested.set(nestedProvider, [...(nested.get(nestedProvider) || []), model]);
+      const maker = getModelMaker(model);
+      nested.set(maker, [...(nested.get(maker) || []), model]);
     });
 
-    return [...nested.entries()].map(([nestedProvider, nestedModels]) => ({
-      label: `${modelProviderLabels[provider]} - ${nestedProvider}`,
-      models: nestedModels,
-    }));
+    return [...nested.entries()].map(([nestedMaker, nestedModels]) => {
+      // OpenRouter's own models, such as its free router, are not named twice.
+      const maker = findProviderByName(nestedMaker) === provider ? undefined : nestedMaker;
+      return {
+        label: maker
+          ? `${modelProviderLabels[provider]} - ${maker}`
+          : modelProviderLabels[provider],
+        provider,
+        maker,
+        models: nestedModels,
+      };
+    });
   });
 
 const ModelRow = ({
@@ -344,11 +424,11 @@ const ModelOptionContent = ({
   const isFree = (model: ModelOption) =>
     !model.isDiscovered && getKeyStatus(model.provider) !== 'ready';
 
-  return getGroups(models).map(({ label, models: groupedModels }) =>
+  return getGroups(models).map(({ label, provider, maker, models: groupedModels }) =>
     command ? (
       <CommandGroup
         key={label}
-        heading={label}
+        heading={<GroupHeading provider={provider} maker={maker} />}
         className="[&_[cmdk-group-heading]]:mx-1 [&_[cmdk-group-heading]]:max-w-[calc(100vw-2rem)] [&_[cmdk-group-heading]]:truncate [&_[cmdk-group-heading]]:rounded-md [&_[cmdk-group-heading]]:bg-muted/60 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:text-foreground">
         {groupedModels.map((model) => (
           <CommandItem
@@ -370,7 +450,7 @@ const ModelOptionContent = ({
     ) : (
       <SelectGroup key={label}>
         <SelectLabel className="mx-1 my-1 block max-w-[calc(100vw-2rem)] truncate rounded-md bg-muted/60 px-2 py-1.5 text-xs font-semibold text-foreground">
-          {label}
+          <GroupHeading provider={provider} maker={maker} />
         </SelectLabel>
         {groupedModels.map((model) => (
           <SelectItem
@@ -490,7 +570,6 @@ const KeyOfferGroup = ({
     className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pt-2.5 [&_[cmdk-group-heading]]:pb-1">
     {offers.map(({ provider, hints, keywords, status }) => {
       const label = modelProviderLabels[provider];
-      const Icon = provider === 'ollama' ? Plug : KeyRound;
       const hint = hints[tab] ?? hints.all;
       return (
         <CommandItem
@@ -499,7 +578,7 @@ const KeyOfferGroup = ({
           keywords={[label, ...keywords]}
           className="group/offer min-w-0"
           onSelect={() => onAddProviderKey(provider)}>
-          <Icon aria-hidden="true" className="text-muted-foreground" />
+          <ProviderLogo provider={provider} />
           <span className="flex min-w-0 flex-1 items-baseline gap-2">
             <span className="shrink-0">{label}</span>
             <span className="min-w-0 truncate text-xs text-muted-foreground">{hint}</span>
@@ -739,7 +818,12 @@ export const ModelCombobox = ({
         <SelectTrigger className={cn('min-w-0', className)}>
           {/* The trigger shows the model name only; the options keep the capability hints. */}
           <SelectValue placeholder={placeholder}>
-            {selectedModel && getDisplayName(selectedModel)}
+            {selectedModel && (
+              <span className="flex min-w-0 items-center gap-2">
+                <ModelLogo model={selectedModel} />
+                <span className="truncate">{getDisplayName(selectedModel)}</span>
+              </span>
+            )}
           </SelectValue>
         </SelectTrigger>
         <SelectContent className="w-[--radix-select-trigger-width] max-w-[calc(100vw-1rem)] min-w-0">
@@ -765,8 +849,11 @@ export const ModelCombobox = ({
       role="combobox"
       disabled={disabled}
       className={cn('w-full justify-between font-normal', className)}>
-      <span className="truncate">
-        {selectedModel ? getDisplayName(selectedModel) : placeholder}
+      <span className="flex min-w-0 items-center gap-2">
+        {selectedModel && <ModelLogo model={selectedModel} />}
+        <span className="truncate">
+          {selectedModel ? getDisplayName(selectedModel) : placeholder}
+        </span>
       </span>
       <ChevronsUpDown className="ml-2 size-4 shrink-0 opacity-50" />
     </Button>
