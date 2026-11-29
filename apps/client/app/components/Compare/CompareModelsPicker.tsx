@@ -7,11 +7,11 @@ import type { ByokProvider } from '@/utils/byok-vault';
 import { cn } from '@/utils';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import { MAX_COMPARE_MODELS, MAX_SHARED_COMPARE_MODELS } from '@/utils/compare-slots';
-import { getDisplayName, getModelInitial, ModelMultiPicker } from '@/components/ModelCombobox';
+import { getDisplayName, ModelLogo, ModelMultiPicker } from '@/components/ModelCombobox';
 import { EASE_OUT } from '@/components/Compare/pane-motion';
 import { Button } from '@/components/ui/button';
 
-/** Avatars shown on the button; the count covers the rest. */
+/** Model marks shown on the button; the count covers the rest. */
 const MAX_AVATARS = 3;
 /** How long a refused tick explains itself before the usual note returns. */
 const NOTICE_MS = 3000;
@@ -70,11 +70,7 @@ const CompareModelsPicker = ({
 
   const pickedModels = picked.map((name) => {
     const model = findModel(name);
-    return {
-      name,
-      label: model ? getDisplayName(model) : name,
-      initial: model ? getModelInitial(model) : name.charAt(0).toUpperCase(),
-    };
+    return { name, model, label: model ? getDisplayName(model) : name };
   });
   const labels = pickedModels.map(({ label }) => label).join(', ');
   const selected = new Set(picked);
@@ -138,23 +134,23 @@ const CompareModelsPicker = ({
           aria-description={disabledReason}
           onClick={disabledReason ? () => toast(disabledReason) : undefined}
           className={cn(
-            'h-9 max-w-full min-w-0 gap-2 rounded-full pr-2.5 pl-1.5 text-sm font-medium active:scale-[0.97] data-[state=open]:bg-accent data-[state=open]:text-accent-foreground',
-            hideIdentity && 'pl-3',
+            'h-9 max-w-full min-w-0 gap-2 rounded-full px-3 text-sm font-medium active:scale-[0.97] data-[state=open]:bg-accent data-[state=open]:text-accent-foreground',
             disabledReason && 'opacity-50 active:scale-100'
           )}>
-          <span aria-hidden="true" className="flex shrink-0 -space-x-1.5 empty:hidden">
-            {/* A newly picked model's avatar settles in; the first paint and removals are instant. */}
+          {/* Spaced, never stacked: brand rules forbid overlapping or crowding the marks. */}
+          <span aria-hidden="true" className="flex shrink-0 gap-1.5 empty:hidden">
+            {/* A newly picked model's mark settles in; the first paint and removals are instant. */}
             <AnimatePresence initial={false}>
-              {(hideIdentity ? [] : pickedModels.slice(0, MAX_AVATARS)).map(({ name, initial }) => (
+              {(hideIdentity ? [] : pickedModels.slice(0, MAX_AVATARS)).map(({ name, model }) => (
                 <motion.span
                   key={name}
-                  className="flex size-6 items-center justify-center rounded-full border-2 border-background bg-accent text-[0.625rem] font-semibold text-accent-foreground"
+                  className="flex"
                   initial={
                     shouldReduceMotion ? { opacity: 0 } : { opacity: 0, transform: 'scale(0.6)' }
                   }
                   animate={{ opacity: 1, transform: 'scale(1)' }}
                   transition={{ duration: 0.18, ease: EASE_OUT }}>
-                  {initial}
+                  <ModelLogo model={model} fallback={name} className="text-[0.5625rem]" />
                 </motion.span>
               ))}
             </AnimatePresence>
