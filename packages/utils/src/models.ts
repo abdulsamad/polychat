@@ -11,7 +11,6 @@ export type SupportedModel = {
   name: availableModelsType;
   text: string;
   type: 'text' | 'image' | 'video';
-  isSpecial?: boolean;
   isExperimental?: boolean;
   provider: modelProviderType;
   supportsVision?: boolean;
@@ -55,7 +54,6 @@ export const supportedModels = [
     name: 'openrouter/free',
     text: 'OpenRouter Free Models',
     type: 'text',
-    isSpecial: true,
     provider: 'openrouter',
     supportsVision: true,
     supportsFiles: true,
