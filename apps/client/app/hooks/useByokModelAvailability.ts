@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useUser } from '@clerk/react-router';
 
 import {
+  OPENROUTER_APP_HEADERS,
   supportedModels,
   type ImageModelCapabilities,
   type VideoModelCapabilities,
@@ -348,6 +349,8 @@ const fetchProviderModels = async (provider: ByokProvider, apiKey: string, signa
   } else {
     headers.Authorization = `Bearer ${apiKey}`;
   }
+  // Only OpenRouter reads app attribution; other providers would reject the extra headers.
+  if (provider === 'openrouter') Object.assign(headers, OPENROUTER_APP_HEADERS);
 
   const models: ModelOption[] = [];
   let pageToken: string | undefined;
