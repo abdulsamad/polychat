@@ -17,6 +17,7 @@ import {
   type ByokProvider,
 } from '@/utils/byok-vault';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
+import { hasOpenAIVisionModelId, hasReasoningModelId } from '@/utils/model-capabilities';
 
 export type ModelOption = Omit<SupportedModel, 'name' | 'disabled'> & {
   name: string;
@@ -94,17 +95,6 @@ const displayName = (modelId: string) =>
     .replace(/^models\//, '')
     .replace(/[-_]+/g, ' ')
     .replace(/\b\w/g, (character) => character.toUpperCase());
-
-const hasReasoningModelId = (provider: modelProviderType, modelId: string) => {
-  if (provider === 'openai') return /^(?:gpt-5|o\d)/i.test(modelId) && !/chat/i.test(modelId);
-  if (provider === 'google') return /gemini-(?:2\.5|3)/i.test(modelId);
-  // Claude 3.7 and every model named after it (claude-sonnet-4-5, claude-opus-5-5, ...).
-  if (provider === 'anthropic') {
-    return /claude-(?:3-7|[4-9]|opus|sonnet|haiku|fable)/i.test(modelId);
-  }
-  if (provider === 'deepseek') return /reasoner|reasoning|deepseek-v4/i.test(modelId);
-  return /reasoner|reasoning/i.test(modelId);
-};
 
 const hasReasoningParameter = (entry: Record<string, unknown>) => {
   const supportedParameters = entry.supported_parameters;
@@ -273,7 +263,7 @@ const parseModels = (provider: ByokProvider, response: ProviderModelResponse): M
       hasImageInput(entry) ||
       provider === 'anthropic' ||
       (provider === 'mistral' && capabilities?.vision === true) ||
-      (provider === 'openai' && /(gpt-4o|gpt-4\.1|gpt-5|^o[134])/i.test(rawId));
+      (provider === 'openai' && hasOpenAIVisionModelId(rawId));
 
     return [
       {
