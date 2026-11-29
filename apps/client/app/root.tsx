@@ -5,6 +5,8 @@ import { ClerkProvider, useUser } from '@clerk/react-router';
 import { KeyRound, Loader2, RotateCcw } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { POLYCHAT_APP_DESCRIPTION, POLYCHAT_APP_NAME } from 'utils';
+
 import type { Route } from './+types/root';
 import ErrorBoundary from './error';
 import Layout from './layout';
@@ -23,51 +25,21 @@ import {
   hasDeviceUnlock,
 } from '@/utils/byok-vault';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
+import { appStructuredData, pageMeta } from '@/utils/seo';
 
-// The app is also reachable on its pages.dev address; this tells crawlers which one is canonical.
-// Link previews (LinkedIn, X, Slack) also need absolute image URLs.
-const siteUrl = 'https://polychat.abdulsamad.dev/';
-const ogImageUrl = new URL('/og-image.jpg', siteUrl).href;
-
+// The home page's tags. They are also the static HTML every path is first served with, and the
+// fallback for routes without their own meta, such as chat threads: private, browser-only pages
+// that point search engines back to the home page.
 export const meta: MetaFunction = () => [
-  { charSet: 'utf-8' },
-  {
-    name: 'viewport',
-    content:
-      'width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content',
-  },
-  { name: 'theme-color', media: '(prefers-color-scheme: light)', content: '#f4f6fb' },
-  { name: 'theme-color', media: '(prefers-color-scheme: dark)', content: '#080d16' },
-  { name: 'color-scheme', content: 'light dark' },
-  { title: 'PolyChat - The AI Chat App' },
-  {
-    name: 'description',
-    content:
-      'Compare AI models, generate images, and keep conversations in one local-first workspace.',
-  },
-  { property: 'og:type', content: 'website' },
-  { property: 'og:url', content: siteUrl },
-  { property: 'og:title', content: 'PolyChat - The AI Chat App' },
-  {
-    property: 'og:description',
-    content:
-      'Compare AI models, generate images, and keep conversations in one local-first workspace.',
-  },
-  { property: 'og:image', content: ogImageUrl },
-  { property: 'og:image:width', content: '1200' },
-  { property: 'og:image:height', content: '630' },
-  { name: 'twitter:card', content: 'summary_large_image' },
-  { name: 'twitter:title', content: 'PolyChat - The AI Chat App' },
-  {
-    name: 'twitter:description',
-    content:
-      'Compare AI models, generate images, and keep conversations in one local-first workspace.',
-  },
-  { name: 'twitter:image', content: ogImageUrl },
+  ...pageMeta({
+    title: `AI Chat App for Gemini, GPT, Claude and More | ${POLYCHAT_APP_NAME}`,
+    description: POLYCHAT_APP_DESCRIPTION,
+    path: '/',
+  }),
+  { 'script:ld+json': appStructuredData },
 ];
 
 export const links: Route.LinksFunction = () => [
-  { rel: 'canonical', href: siteUrl },
   { rel: 'preconnect', href: 'https://fonts.googleapis.com' },
   { rel: 'preconnect', href: 'https://fonts.gstatic.com', crossOrigin: 'anonymous' },
   {

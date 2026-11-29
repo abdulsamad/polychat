@@ -91,11 +91,11 @@ const Empty = ({ name, showHints }: IEmpty) => {
       </div>
       {showPrompts && showHints && (
         <section className="mt-6 w-full max-w-3xl" aria-labelledby="empty-prompts-heading">
-          <h3
+          <h2
             id="empty-prompts-heading"
             className="mb-2 text-left text-xs font-medium text-muted-foreground sm:my-3 sm:text-center sm:text-base sm:font-semibold sm:text-foreground">
             Try a prompt
-          </h3>
+          </h2>
           <div className="-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-2 overflow-x-auto overscroll-x-contain px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 sm:pb-0 [&::-webkit-scrollbar]:hidden">
             {hints!.map((hint, index) => (
               <Button

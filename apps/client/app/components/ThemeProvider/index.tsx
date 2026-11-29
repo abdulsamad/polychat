@@ -3,7 +3,7 @@ import { ThemeProvider as NextThemesProvider, useTheme } from 'next-themes';
 import { type ThemeProviderProps } from 'next-themes';
 
 // Matches --background so the status bar blends into the nav.
-const THEME_COLORS = { light: '#f4f6fb', dark: '#080d16' } as const;
+export const THEME_COLORS = { light: '#f4f6fb', dark: '#080d16' } as const;
 
 // The theme is class-based, so the per-scheme theme-color metas follow the OS until we sync them.
 function ThemeColorSync() {

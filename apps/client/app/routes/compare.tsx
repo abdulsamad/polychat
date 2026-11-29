@@ -19,7 +19,7 @@ import {
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { toast } from 'sonner';
 
-import { defaultModel, type ImageAttachment } from 'utils';
+import { defaultModel, POLYCHAT_APP_NAME, type ImageAttachment } from 'utils';
 import {
   byokProviderRequestAtom,
   userSettingsOpenAtom,
@@ -56,6 +56,7 @@ import {
   type SlotProblem,
 } from '@/utils/compare-slots';
 import { buildSuiteReport, getSuiteExecutions } from '@/utils/compare-suite-report';
+import { pageMeta } from '@/utils/seo';
 import useCompareHistory from '@/hooks/useCompareHistory';
 import useCompareVotes from '@/hooks/useCompareVotes';
 import useCompareWorkspace from '@/hooks/useCompareWorkspace';
@@ -99,13 +100,12 @@ import Loading from '@/loading';
 
 import type { Route } from './+types/compare';
 
-export const meta = ({}: Route.MetaArgs) => [
-  { title: 'Compare models - PolyChat' },
-  {
-    name: 'description',
-    content: 'Send one prompt to several AI models and compare their answers side by side.',
-  },
-];
+export const meta = ({}: Route.MetaArgs) =>
+  pageMeta({
+    title: `Compare AI Models Side by Side | ${POLYCHAT_APP_NAME}`,
+    description: `Send one prompt to up to ${MAX_COMPARE_MODELS} AI models and compare their answers side by side, with speed, token and cost metrics. Vote for the best, or judge them blind.`,
+    path: '/compare',
+  });
 
 const suggestions = [
   'Explain the CAP theorem with a real-world analogy.',
@@ -865,9 +865,9 @@ const Compare = () => {
             />
           }>
           <div className="min-w-0 flex-1">
-            <h2 className="truncate text-base font-semibold tracking-tight text-foreground">
+            <h1 className="truncate text-base font-semibold tracking-tight text-foreground">
               Compare models
-            </h2>
+            </h1>
             <p className="hidden truncate text-xs text-muted-foreground sm:block">
               One prompt, up to eight models, answers side by side.
             </p>
@@ -1108,11 +1108,11 @@ const Compare = () => {
                 <span className="flex size-12 items-center justify-center rounded-2xl bg-accent text-accent-foreground">
                   <KeyRoundIcon className="size-6" aria-hidden="true" />
                 </span>
-                <h3 className="text-lg font-semibold tracking-tight text-balance text-foreground">
+                <h2 className="text-lg font-semibold tracking-tight text-balance text-foreground">
                   {!isSignedIn
                     ? 'Sign in or add a key to compare models'
                     : 'Compare needs at least two models'}
-                </h3>
+                </h2>
                 <p className="text-sm text-pretty text-muted-foreground">
                   {!isSignedIn
                     ? 'The free models need an account. You can also add your own provider key (BYOK) in Settings to compare the models it unlocks.'
