@@ -540,7 +540,9 @@ const main = async () => {
       ? `\n${images.length} images and ${takes.length} takes, up to ${usd(total)} in total.`
       : '\nEverything is generated already.'
   );
-  if (args['dry-run'] || !(images.length + takes.length)) {
+  // A dry run only plans: it never writes, so previewing a --redo cannot drop the current take.
+  if (args['dry-run']) return;
+  if (!(images.length + takes.length)) {
     await saveManifest(media);
     return;
   }
