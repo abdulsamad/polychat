@@ -484,7 +484,7 @@ const CompareColumn = ({
                 !isIdentityHidden &&
                 'duration-250 ease-[var(--ease-out)] fill-mode-backwards animate-in fade-in-0 motion-safe:blur-in-xs'
             )}>
-            <h3
+            <h2
               id={headingId}
               className="flex min-w-0 items-center gap-1 text-sm font-semibold tracking-tight text-foreground"
               title={displayLabel}>
@@ -505,7 +505,7 @@ const CompareColumn = ({
                   className="size-3.5 shrink-0 text-muted-foreground"
                 />
               )}
-            </h3>
+            </h2>
             <p
               className="truncate text-xs text-muted-foreground"
               title={

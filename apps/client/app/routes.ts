@@ -1,6 +1,9 @@
 import { type RouteConfig, layout, route } from '@react-router/dev/routes';
 
 export default [
+  // Files for crawlers, prerendered at build time (see react-router.config.ts).
+  route('/robots.txt', 'routes/robots.ts'),
+  route('/sitemap.xml', 'routes/sitemap.ts'),
   layout('./layouts/home.tsx', [
     // Static routes rank above the dynamic thread route, so /compare is never a thread id.
     route('/compare', 'routes/compare.tsx'),

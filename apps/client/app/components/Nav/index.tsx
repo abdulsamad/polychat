@@ -12,12 +12,13 @@ const Nav = () => {
     <>
       <nav className="relative flex h-[calc(3.5rem+env(safe-area-inset-top,0px))] w-full shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-background/90 px-3 pt-[calc(0.25rem+env(safe-area-inset-top,0px))] pb-1 backdrop-blur-sm sm:px-4">
         <SidebarTrigger />
-        <h1 className="absolute left-1/2 flex -translate-x-1/2 items-center gap-2 text-lg leading-6 font-semibold tracking-tight text-foreground lg:text-xl">
+        {/* The wordmark, not a heading: each page names itself in its own h1. */}
+        <div className="absolute left-1/2 flex -translate-x-1/2 items-center gap-2 text-lg leading-6 font-semibold tracking-tight text-foreground lg:text-xl">
           <img src="/polychat-navbar.png" alt="" className="size-7" aria-hidden="true" />
           <span>
             <span className="font-mono text-primary">Poly</span>Chat
           </span>
-        </h1>
+        </div>
         <div className="ml-auto flex flex-col items-center gap-2 sm:flex-row">
           {!isCompareRoute && <SettingsDropdown />}
         </div>

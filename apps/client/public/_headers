@@ -1,0 +1,7 @@
+# Keep the pages.dev copies of the site (production and previews) out of search results, so only
+# the custom domain is indexed. Cloudflare Pages reads this file; it is not served.
+https://:project.pages.dev/*
+	X-Robots-Tag: noindex
+
+https://:version.:project.pages.dev/*
+	X-Robots-Tag: noindex

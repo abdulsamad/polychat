@@ -1,6 +1,12 @@
 import React from 'react';
 import { Link } from 'react-router';
 
+import { POLYCHAT_APP_NAME } from 'utils';
+import { noindexMeta } from '@/utils/seo';
+
+// Every path is served with a 200, so this keeps missing pages out of search results.
+export const meta = () => noindexMeta(`Page not found | ${POLYCHAT_APP_NAME}`);
+
 const NotFound: React.FC = () => {
   return (
     <div className="flex flex-col items-center justify-center min-h-[60vh] text-center">

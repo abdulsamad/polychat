@@ -1,5 +1,4 @@
-/** PolyChat's public address. OpenRouter credits usage to the app this URL names. */
-export const POLYCHAT_APP_URL = 'https://polychat.abdulsamad.dev';
+import { POLYCHAT_APP_NAME, POLYCHAT_APP_URL } from './site';
 
 /**
  * Headers that credit a request to PolyChat in OpenRouter's activity, analytics and rankings.
@@ -8,5 +7,5 @@ export const POLYCHAT_APP_URL = 'https://polychat.abdulsamad.dev';
  */
 export const OPENROUTER_APP_HEADERS = {
   'HTTP-Referer': POLYCHAT_APP_URL,
-  'X-OpenRouter-Title': 'PolyChat',
+  'X-OpenRouter-Title': POLYCHAT_APP_NAME,
 } as const;

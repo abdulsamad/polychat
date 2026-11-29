@@ -45,7 +45,7 @@ interface SuiteReportProps {
 
 const Section = ({ title, children }: { title: string; children: ReactNode }) => (
   <section aria-label={title} className="flex min-w-0 flex-col gap-2 lg:gap-3">
-    <h4 className="px-1 text-sm font-semibold tracking-tight text-foreground">{title}</h4>
+    <h3 className="px-1 text-sm font-semibold tracking-tight text-foreground">{title}</h3>
     {children}
   </section>
 );
@@ -122,11 +122,11 @@ const SuiteReport = ({
             </span>
             <div className="min-w-0 flex-1">
               <p className="text-xs text-muted-foreground">Suite results</p>
-              <h3
+              <h2
                 className="truncate text-base font-semibold tracking-tight text-foreground"
                 title={execution.suiteName}>
                 {execution.suiteName}
-              </h3>
+              </h2>
               <p className="text-xs text-muted-foreground tabular-nums">{meta.join(' - ')}</p>
             </div>
             {closeButton}

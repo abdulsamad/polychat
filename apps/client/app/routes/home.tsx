@@ -53,10 +53,7 @@ import { ArrowRightIcon, SparklesIcon } from 'lucide-react';
 
 import type { Route } from './+types/home';
 
-export const meta = ({}: Route.MetaArgs) => [
-  { title: 'PolyChat - The AI Chat App' },
-  { name: 'description', content: 'Welcome to PolyChat!' },
-];
+// No meta of its own: the root's home page tags apply, and threads point back to the home page.
 
 const Home = ({ params: { threadId } }: Route.ComponentProps) => {
   const setThread = useSetAtom(threadAtom);
