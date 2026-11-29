@@ -54,6 +54,41 @@ export const parseVideoJob = (value: unknown): VideoJob => {
   return job;
 };
 
+/**
+ * OpenRouter's own explanation of a failed request, such as why a content filter refused it.
+ * Empty when the body has none.
+ */
+export const readOpenRouterError = async (response: Response) => {
+  try {
+    const body = (await response.clone().json()) as {
+      error?: { message?: unknown; metadata?: { reasons?: unknown } };
+    };
+    const message = typeof body.error?.message === 'string' ? body.error.message : '';
+    const reasons = Array.isArray(body.error?.metadata?.reasons)
+      ? body.error.metadata.reasons.filter((reason): reason is string => typeof reason === 'string')
+      : [];
+    return [message, reasons.length ? `(${reasons.join(', ')})` : '']
+      .filter(Boolean)
+      .join(' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 300);
+  } catch {
+    return '';
+  }
+};
+
+/**
+ * What to tell the user about a refused request. 403 is not only a key problem: OpenRouter also
+ * returns it when a content filter flags the prompt or an image.
+ */
+export const describeOpenRouterRefusal = (status: number, detail: string, subject: string) =>
+  status === 401
+    ? `Your OpenRouter key could not authorize this ${subject}. Check your key in Settings.`
+    : detail
+      ? `OpenRouter refused this ${subject}: ${detail}`
+      : `OpenRouter refused this ${subject}. A content filter may have flagged the prompt or an image, or your key cannot use this model.`;
+
 export const fetchVideoApi = async (url: string, apiKey: string, init: RequestInit = {}) => {
   if (!apiKey.trim())
     throw new VideoApiError('Unlock or add your OpenRouter BYOK key in Settings.');
@@ -72,7 +107,7 @@ export const fetchVideoApi = async (url: string, apiKey: string, init: RequestIn
   if (!response.ok) {
     const fallback =
       response.status === 401 || response.status === 403
-        ? 'Your OpenRouter key could not authorize this video. Check your key in Settings.'
+        ? describeOpenRouterRefusal(response.status, await readOpenRouterError(response), 'video')
         : response.status === 402
           ? 'Your OpenRouter account has insufficient credits.'
           : response.status === 429
