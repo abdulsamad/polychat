@@ -274,18 +274,84 @@
         }
       }
     },
-    "first-spark/rooftop-offer": {
-      "file": "first-spark--rooftop-offer.mp4",
+    "first-spark/first-patrol": {
+      "file": "first-spark--first-patrol.mp4",
       "mediaType": "video/mp4",
-      "bytes": 2946327,
+      "bytes": 3280953,
       "model": "google/veo-3.1-fast",
-      "prompt": "Format: 8-second video, 16:9 aspect ratio. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting.\n\nLocation: Halcyon Tower rooftop. Night rooftop of a glass tower with a helipad and a round holographic briefing table glowing amber, the lit Port Meridian skyline behind.\n\nCharacter 1: Riya Sen (matches reference image 1).\nIndian woman, 19, slim athletic build, warm brown skin, sharp dark eyes, shoulder-length black hair with one electric-blue streak on the left side, small silver hoop in the right ear. When her power is active, glowing cyan lightning lines trace along her forearms and hands.\nLook \"Street\": Faded olive bomber jacket over a white t-shirt, black cargo joggers, scuffed white high-top sneakers, black wireless earbuds, courier bag across the chest.\nVoice: Quick, bright, slightly sarcastic young female voice.\n\nCharacter 2: Marcus Vale (matches reference image 2).\nBlack man, mid-40s, 6 ft 4, broad shoulders, close-cropped grey-flecked hair and short beard, calm brown eyes, faded burn scar on the right side of the neck. Projects a translucent amber hexagonal hard-light shield from the bracer on his left forearm.\nLook \"Field armor\": Matte charcoal tactical armor with amber shoulder plates, thick bronze bracer on the left forearm, heavy black boots.\nVoice: Low, steady, warm baritone.\n\nCharacter 3: Juno Park (matches reference image 3).\nKorean-American teen, 16, small and wiry, round glasses, messy black bob haircut, ink smudges on the fingers. Always followed by three palm-sized silver drones with blue lights.\nLook \"Workshop\": Oversized yellow hoodie with rolled sleeves, utility apron full of tools, purple sneakers, magnifying goggles pushed up on the forehead.\nVoice: Fast, nerdy, excited teen voice.\n\nProps:\n- Halcyon Guard emblem: A cyan and amber shield emblem: a wave inside a hexagon.\n\nAction: On the rooftop at night, Marcus holds out a small glowing Halcyon Guard emblem to Riya while Juno sits on the helipad edge steering three silver drones overhead.\nCamera: Slow orbit around the two of them with the city skyline behind.\n\nDialogue in English (United States), spoken in this order. Only the character who is speaking moves their mouth; everyone else keeps their mouth closed and stays silent.\nMarcus Vale (Quiet, sincere): \"This city needs people who run toward the cracks.\"\nRiya Sen (Taking the emblem): \"Then I'm already late.\"\n\nAudio: Wind, distant sirens, the soft whir of drones.\n\nNo subtitles, captions, on-screen text, logos or watermarks.",
+      "prompt": "Format: 8-second video, 16:9 aspect ratio. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting.\n\nLocation: Halcyon Tower rooftop (matches reference image 3). Night rooftop of a glass tower with a helipad and a round holographic briefing table glowing amber, the lit Port Meridian skyline behind.\n\nCharacter 1: Riya Sen (matches reference image 1).\nIndian woman, 19, slim athletic build, warm brown skin, sharp dark eyes, shoulder-length black hair with one electric-blue streak on the left side, small silver hoop in the right ear. When her power is active, glowing cyan lightning lines trace along her forearms and hands.\nLook \"Suit\": Fitted navy armored suit with cyan seams, a glowing cyan wave emblem on the chest, fingerless navy gloves, no mask, hair tied back.\nVoice: Quick, bright, slightly sarcastic young female voice.\n\nCharacter 2: Marcus Vale (matches reference image 2).\nBlack man, mid-40s, 6 ft 4, broad shoulders, close-cropped grey-flecked hair and short beard, calm brown eyes, faded burn scar on the right side of the neck. Projects a translucent amber hexagonal hard-light shield from the bracer on his left forearm.\nLook \"Field armor\": Matte charcoal tactical armor with amber shoulder plates, thick bronze bracer on the left forearm, heavy black boots.\nVoice: Low, steady, warm baritone.\n\nAction: On the tower rooftop at night, Riya in her navy suit and Marcus in his armor stand side by side as a new violet crack splits the sky over the skyline. Cyan lightning runs down her arms, his amber shield flares, and they charge across the helipad toward it.\nCamera: Behind the two of them, slow push in as the crack widens, then follow as they break into a run.\n\nDialogue in English (United States), spoken in this order. Only the character who is speaking moves their mouth; everyone else keeps their mouth closed and stays silent.\nMarcus Vale (Calm): \"Ready, Tidewire?\"\nRiya Sen (Grinning): \"Born ready.\"\n\nAudio: Wind across the roof, crackling lightning, a deep rumble from the crack.\n\nNo subtitles, captions, on-screen text, logos or watermarks.",
       "settings": {
         "durationSec": 8,
         "resolution": "720p",
         "aspectRatio": "16:9",
         "generateAudio": true,
-        "seed": 343990303
+        "seed": 282727940
+      },
+      "references": [
+        {
+          "key": "riya-suit",
+          "role": "character",
+          "character": "riya"
+        },
+        {
+          "key": "marcus-armor",
+          "role": "character",
+          "character": "marcus"
+        },
+        {
+          "key": "tower-rooftop",
+          "role": "location"
+        }
+      ],
+      "droppedReferences": [],
+      "firstFrame": {
+        "file": "first-spark--first-patrol-first.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 108891,
+        "width": 1280,
+        "height": 720
+      },
+      "lastFrame": {
+        "file": "first-spark--first-patrol-last.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 154554,
+        "width": 1280,
+        "height": 720
+      },
+      "contactSheet": {
+        "file": "first-spark--first-patrol-sheet.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 53568
+      },
+      "checks": {
+        "technical": {
+          "durationSec": 8,
+          "width": 1280,
+          "height": 720,
+          "hasAudio": true,
+          "durationMatches": true,
+          "resolutionMatches": true,
+          "aspectRatioMatches": true
+        },
+        "audio": {
+          "peakDb": -1.2,
+          "rmsDb": -13.9,
+          "silentGaps": []
+        }
+      }
+    },
+    "first-spark/rooftop-offer": {
+      "file": "first-spark--rooftop-offer.mp4",
+      "mediaType": "video/mp4",
+      "bytes": 2084486,
+      "model": "google/veo-3.1-fast",
+      "prompt": "Format: 8-second video, 16:9 aspect ratio. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting.\n\nLocation: Halcyon Tower rooftop (matches reference image 3). Night rooftop of a glass tower with a helipad and a round holographic briefing table glowing amber, the lit Port Meridian skyline behind.\n\nCharacter 1: Riya Sen (matches reference image 1).\nIndian woman, 19, slim athletic build, warm brown skin, sharp dark eyes, shoulder-length black hair with one electric-blue streak on the left side, small silver hoop in the right ear. When her power is active, glowing cyan lightning lines trace along her forearms and hands.\nLook \"Street\": Faded olive bomber jacket over a white t-shirt, black cargo joggers, scuffed white high-top sneakers, black wireless earbuds, courier bag across the chest.\nVoice: Quick, bright, slightly sarcastic young female voice.\n\nCharacter 2: Marcus Vale (matches reference image 2).\nBlack man, mid-40s, 6 ft 4, broad shoulders, close-cropped grey-flecked hair and short beard, calm brown eyes, faded burn scar on the right side of the neck. Projects a translucent amber hexagonal hard-light shield from the bracer on his left forearm.\nLook \"Field armor\": Matte charcoal tactical armor with amber shoulder plates, thick bronze bracer on the left forearm, heavy black boots.\nVoice: Low, steady, warm baritone.\n\nAction: On the open helipad of the tower rooftop at night, Marcus holds out a small glowing cyan and amber Halcyon Guard emblem to Riya, the lit skyline behind them.\nCamera: Slow orbit around the two of them with the city skyline behind.\n\nDialogue in English (United States), spoken in this order. Only the character who is speaking moves their mouth; everyone else keeps their mouth closed and stays silent.\nMarcus Vale (Quiet, sincere): \"This city needs people who run toward the cracks.\"\nRiya Sen (Taking the emblem): \"Then I'm already late.\"\n\nAudio: Wind, distant sirens, a helicopter far away.\n\nNo subtitles, captions, on-screen text, logos or watermarks.",
+      "settings": {
+        "durationSec": 8,
+        "resolution": "720p",
+        "aspectRatio": "16:9",
+        "generateAudio": true,
+        "seed": 1979493004
       },
       "references": [
         {
@@ -299,39 +365,29 @@
           "character": "marcus"
         },
         {
-          "key": "juno-workshop",
-          "role": "character",
-          "character": "juno"
-        }
-      ],
-      "droppedReferences": [
-        {
           "key": "tower-rooftop",
           "role": "location"
-        },
-        {
-          "key": "emblem",
-          "role": "scene-asset"
         }
       ],
+      "droppedReferences": [],
       "firstFrame": {
         "file": "first-spark--rooftop-offer-first.jpg",
         "mediaType": "image/jpeg",
-        "bytes": 141084,
+        "bytes": 110441,
         "width": 1280,
         "height": 720
       },
       "lastFrame": {
         "file": "first-spark--rooftop-offer-last.jpg",
         "mediaType": "image/jpeg",
-        "bytes": 116018,
+        "bytes": 97861,
         "width": 1280,
         "height": 720
       },
       "contactSheet": {
         "file": "first-spark--rooftop-offer-sheet.jpg",
         "mediaType": "image/jpeg",
-        "bytes": 69446
+        "bytes": 57162
       },
       "checks": {
         "technical": {
@@ -344,8 +400,74 @@
           "aspectRatioMatches": true
         },
         "audio": {
-          "peakDb": -6.4,
-          "rmsDb": -26.2,
+          "peakDb": -9.9,
+          "rmsDb": -26.8,
+          "silentGaps": []
+        }
+      }
+    },
+    "first-spark/suit-up": {
+      "file": "first-spark--suit-up.mp4",
+      "mediaType": "video/mp4",
+      "bytes": 2549449,
+      "model": "google/veo-3.1-fast",
+      "prompt": "Format: 8-second video, 16:9 aspect ratio. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting.\n\nLocation: Juno's garage lab (matches reference image 3). A cluttered converted garage with drones hanging from the ceiling, three curved monitors, workbenches, neon strip lights and a holographic projector.\n\nCharacter 1: Riya Sen (matches reference image 1).\nIndian woman, 19, slim athletic build, warm brown skin, sharp dark eyes, shoulder-length black hair with one electric-blue streak on the left side, small silver hoop in the right ear. When her power is active, glowing cyan lightning lines trace along her forearms and hands.\nLook \"Suit\": Fitted navy armored suit with cyan seams, a glowing cyan wave emblem on the chest, fingerless navy gloves, no mask, hair tied back.\nVoice: Quick, bright, slightly sarcastic young female voice.\n\nCharacter 2: Juno Park (matches reference image 2).\nKorean-American teen, 16, small and wiry, round glasses, messy black bob haircut, ink smudges on the fingers. Always followed by three palm-sized silver drones with blue lights.\nLook \"Workshop\": Oversized yellow hoodie with rolled sleeves, utility apron full of tools, purple sneakers, magnifying goggles pushed up on the forehead.\nVoice: Fast, nerdy, excited teen voice.\n\nAction: In Juno's garage lab, Riya steps out from behind a workbench in her new navy suit and the wave emblem on her chest lights up cyan. Juno spins around on her stool, grinning, three drones circling her head.\nCamera: Low angle on Riya as she steps into the light, then cut wide to include Juno.\n\nDialogue in English (United States), spoken in this order. Only the character who is speaking moves their mouth; everyone else keeps their mouth closed and stays silent.\nJuno Park (Fast, proud): \"Shock-proof, waterproof, and it matches your hair.\"\nRiya Sen (Laughing): \"You are a genius.\"\n\nAudio: Electric hum as the emblem lights, drone propellers, a radio playing softly.\n\nNo subtitles, captions, on-screen text, logos or watermarks.",
+      "settings": {
+        "durationSec": 8,
+        "resolution": "720p",
+        "aspectRatio": "16:9",
+        "generateAudio": true,
+        "seed": 212883328
+      },
+      "references": [
+        {
+          "key": "riya-suit",
+          "role": "character",
+          "character": "riya"
+        },
+        {
+          "key": "juno-workshop",
+          "role": "character",
+          "character": "juno"
+        },
+        {
+          "key": "garage-lab",
+          "role": "location"
+        }
+      ],
+      "droppedReferences": [],
+      "firstFrame": {
+        "file": "first-spark--suit-up-first.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 87486,
+        "width": 1280,
+        "height": 720
+      },
+      "lastFrame": {
+        "file": "first-spark--suit-up-last.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 106303,
+        "width": 1280,
+        "height": 720
+      },
+      "contactSheet": {
+        "file": "first-spark--suit-up-sheet.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 65635
+      },
+      "checks": {
+        "technical": {
+          "durationSec": 8,
+          "width": 1280,
+          "height": 720,
+          "hasAudio": true,
+          "durationMatches": true,
+          "resolutionMatches": true,
+          "aspectRatioMatches": true
+        },
+        "audio": {
+          "peakDb": -7.7,
+          "rmsDb": -23.1,
           "silentGaps": []
         }
       }
@@ -411,6 +533,67 @@
         "audio": {
           "peakDb": -0.7,
           "rmsDb": -13,
+          "silentGaps": []
+        }
+      }
+    },
+    "first-spark/the-watcher": {
+      "file": "first-spark--the-watcher.mp4",
+      "mediaType": "video/mp4",
+      "bytes": 2443374,
+      "model": "google/veo-3.1-fast",
+      "prompt": "Format: 8-second video, 16:9 aspect ratio. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting.\n\nLocation: Harbor bridge (matches reference image 2). A long steel suspension bridge over Port Meridian harbor at dusk, six lanes of traffic, orange sky, container ships below.\n\nCharacter 1: Silas Grey (matches reference image 1).\nPale man, 50s, very tall and thin, gaunt face, slicked-back silver hair, a thin scar across the right cheek, pale grey eyes. Draws glowing violet lines in the air with his brass quill, and what he draws becomes real.\nLook \"Map coat\": Long midnight-blue coat with brass buttons and a map-print lining, high collar, black leather gloves, a long brass quill in the right hand.\nVoice: Soft, precise, amused older male voice with a slight rasp.\n\nAction: High on top of a bridge tower in the dark, a tall thin figure in a long coat draws a glowing violet line in the air with a brass quill, and the crack in the sky seals shut behind him.\nCamera: Start close on the quill tip, then pull back to his silhouette against the harbor lights.\n\nDialogue in English (United States), spoken in this order. Only the character who is speaking moves their mouth; everyone else keeps their mouth closed and stays silent.\nSilas Grey (Soft, amused): \"A first draft. Not bad.\"\n\nAudio: Wind howling around the tower, the scratch of a quill, a deep hum fading out.\n\nNo subtitles, captions, on-screen text, logos or watermarks.",
+      "settings": {
+        "durationSec": 8,
+        "resolution": "720p",
+        "aspectRatio": "16:9",
+        "generateAudio": true,
+        "seed": 859840665
+      },
+      "references": [
+        {
+          "key": "silas-coat",
+          "role": "character",
+          "character": "silas"
+        },
+        {
+          "key": "harbor-bridge",
+          "role": "location"
+        }
+      ],
+      "droppedReferences": [],
+      "firstFrame": {
+        "file": "first-spark--the-watcher-first.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 71409,
+        "width": 1280,
+        "height": 720
+      },
+      "lastFrame": {
+        "file": "first-spark--the-watcher-last.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 80852,
+        "width": 1280,
+        "height": 720
+      },
+      "contactSheet": {
+        "file": "first-spark--the-watcher-sheet.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 53402
+      },
+      "checks": {
+        "technical": {
+          "durationSec": 8,
+          "width": 1280,
+          "height": 720,
+          "hasAudio": true,
+          "durationMatches": true,
+          "resolutionMatches": true,
+          "aspectRatioMatches": true
+        },
+        "audio": {
+          "peakDb": -3.9,
+          "rmsDb": -18.9,
           "silentGaps": []
         }
       }
