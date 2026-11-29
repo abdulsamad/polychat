@@ -1115,7 +1115,7 @@ const Compare = () => {
                 </h3>
                 <p className="text-sm text-pretty text-muted-foreground">
                   {!isSignedIn
-                    ? 'The shared models need an account. You can also add your own provider key (BYOK) in Settings to compare the models it unlocks.'
+                    ? 'The free models need an account. You can also add your own provider key (BYOK) in Settings to compare the models it unlocks.'
                     : 'Add or unlock a provider key (BYOK) in Settings to unlock more models.'}
                 </p>
                 <div className="mt-1 flex flex-wrap justify-center gap-2">

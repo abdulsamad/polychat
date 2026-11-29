@@ -214,7 +214,7 @@ test('the models list refuses a ninth column and a fifth shared one, not a misma
   eight.push(slot('c', 'gpt-a', { samples: 2 }));
   assert.match(getModelToggleBlocker(eight, 'gemini-a', isShared) ?? '', /up to 8/);
   const fullShared = [slot('a', 'gpt-a', { samples: 2 }), slot('b', 'gemini-a', { samples: 2 })];
-  assert.match(getModelToggleBlocker(fullShared, 'gpt-b', isShared) ?? '', /Shared models/);
+  assert.match(getModelToggleBlocker(fullShared, 'gpt-b', isShared) ?? '', /Free models/);
   assert.equal(getModelToggleBlocker(fullShared, 'claude-a', isShared), undefined);
   assert.equal(getModelToggleBlocker([slot('a', 'claude-a')], 'banana', isShared), undefined);
 });

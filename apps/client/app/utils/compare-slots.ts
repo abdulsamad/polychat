@@ -151,7 +151,7 @@ export const getSlotProblems = (
       if (sharedColumns > MAX_SHARED_COMPARE_MODELS) {
         problems.set(id, {
           kind: 'shared-limit',
-          title: `Shared models are limited to ${MAX_SHARED_COMPARE_MODELS} per run.`,
+          title: `Free models are limited to ${MAX_SHARED_COMPARE_MODELS} per run.`,
           hint: 'Pick a model on your own key, or remove one.',
         });
       }
@@ -204,7 +204,7 @@ export const getModelToggleBlocker = (
     isSharedModel(model) &&
     countSharedColumns(slots, isSharedModel) >= MAX_SHARED_COMPARE_MODELS
   ) {
-    return `Shared models are limited to ${MAX_SHARED_COMPARE_MODELS} per run. Add your own key for more.`;
+    return `Free models are limited to ${MAX_SHARED_COMPARE_MODELS} per run. Add your own key for more.`;
   }
   return undefined;
 };
