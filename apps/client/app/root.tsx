@@ -12,6 +12,7 @@ import ErrorBoundary from './error';
 import Layout from './layout';
 import Loading from './loading';
 
+import './fonts.css';
 import './app.css';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -40,11 +41,14 @@ export const meta: MetaFunction = () => [
 ];
 
 export const links: Route.LinksFunction = () => [
-  { rel: 'preconnect', href: 'https://fonts.googleapis.com' },
-  { rel: 'preconnect', href: 'https://fonts.gstatic.com', crossOrigin: 'anonymous' },
+  // Inter is served from this site (fonts.css). Almost every page needs the Latin file first, so
+  // it starts downloading with the HTML; the other scripts load only when a page uses them.
   {
-    rel: 'stylesheet',
-    href: 'https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&display=swap',
+    rel: 'preload',
+    href: '/fonts/inter-v20/latin.woff2',
+    as: 'font',
+    type: 'font/woff2',
+    crossOrigin: 'anonymous',
   },
   { rel: 'icon', href: '/favicon.ico' },
   { rel: 'manifest', href: '/manifest.webmanifest' },
