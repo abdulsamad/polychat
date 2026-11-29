@@ -69,10 +69,22 @@ test('the Halcyon Guard sample has scripted stories that pass the render checks'
   assert.deepEqual(
     sample.stories.map(({ title, sceneIds }) => [title, sceneIds.length]),
     [
-      ['First Spark', 5],
+      ['First Spark', 8],
       ["The Cartographer's Map", 4],
     ]
   );
+
+  // Veo takes three reference images, cast first. Each unchained First Spark scene must fit its
+  // cast, its place and its props in three, or the place is the first thing left out.
+  const firstSpark = sample.stories.find(({ title }) => title === 'First Spark')!;
+  for (const id of firstSpark.sceneIds) {
+    const scene = sample.scenes.find((entry) => entry.id === id)!;
+    if (scene.type === 'insert' || scene.chainFromPrevious) continue;
+    assert.ok(
+      scene.cast.length + (scene.locationId ? 1 : 0) + scene.assetIds.length <= 3,
+      `${scene.title} fits three reference images`
+    );
+  }
 
   // With a model chosen, the only blockers left are approving the scene a chained scene follows.
   const universe = {
@@ -155,6 +167,9 @@ test('sample media wires images into looks, places and props, and takes into app
       'first-spark/the-bus',
       'first-spark/bulwark-arrives',
       'first-spark/rooftop-offer',
+      'first-spark/the-watcher',
+      'first-spark/suit-up',
+      'first-spark/first-patrol',
     ]
   );
   assert.deepEqual(imageSlots.find(({ key }) => key === 'riya-suit')?.referenceKeys, [

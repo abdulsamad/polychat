@@ -684,8 +684,9 @@ export const createHalcyonGuardSample = (
         kit.cast(riya, riyaStreet),
         kit.cast(marcus, marcusArmor),
         kit.cast(juno, junoWorkshop),
+        kit.cast(silas, silasCoat),
       ],
-      locationIds: [bridge.id, rooftop.id],
+      locationIds: [bridge.id, rooftop.id, lab.id],
       assetIds: [newsAlert.id, emblem.id],
       arcIds: [joinsArc.id, mapArc.id],
       budget: 10,
@@ -742,20 +743,58 @@ export const createHalcyonGuardSample = (
         key: 'rooftop-offer',
         title: 'Rooftop offer',
         action:
-          'On the rooftop at night, Marcus holds out a small glowing Halcyon Guard emblem to Riya while Juno sits on the helipad edge steering three silver drones overhead.',
+          'On the open helipad of the tower rooftop at night, Marcus holds out a small glowing cyan and amber Halcyon Guard emblem to Riya, the lit skyline behind them.',
         camera: 'Slow orbit around the two of them with the city skyline behind.',
         dialogue: [
           kit.line(marcus, 'This city needs people who run toward the cracks.', 'Quiet, sincere'),
           kit.line(riya, "Then I'm already late.", 'Taking the emblem'),
         ],
-        audioNotes: 'Wind, distant sirens, the soft whir of drones.',
-        cast: [
-          kit.cast(riya, riyaStreet),
-          kit.cast(marcus, marcusArmor),
-          kit.cast(juno, junoWorkshop),
-        ],
+        audioNotes: 'Wind, distant sirens, a helicopter far away.',
+        // Two characters and the rooftop fill Veo's three reference images, so the place holds.
+        cast: [kit.cast(riya, riyaStreet), kit.cast(marcus, marcusArmor)],
         locationId: rooftop.id,
-        assetIds: [emblem.id],
+      },
+      {
+        key: 'the-watcher',
+        title: 'The watcher',
+        action:
+          'High on top of a bridge tower in the dark, a tall thin figure in a long coat draws a glowing violet line in the air with a brass quill, and the crack in the sky seals shut behind him.',
+        camera:
+          'Start close on the quill tip, then pull back to his silhouette against the harbor lights.',
+        dialogue: [kit.line(silas, 'A first draft. Not bad.', 'Soft, amused')],
+        audioNotes: 'Wind howling around the tower, the scratch of a quill, a deep hum fading out.',
+        cast: [kit.cast(silas, silasCoat)],
+        locationId: bridge.id,
+      },
+      {
+        key: 'suit-up',
+        title: 'Suit up',
+        action:
+          "In Juno's garage lab, Riya steps out from behind a workbench in her new navy suit and the wave emblem on her chest lights up cyan. Juno spins around on her stool, grinning, three drones circling her head.",
+        camera: 'Low angle on Riya as she steps into the light, then cut wide to include Juno.',
+        dialogue: [
+          kit.line(juno, 'Shock-proof, waterproof, and it matches your hair.', 'Fast, proud'),
+          kit.line(riya, 'You are a genius.', 'Laughing'),
+        ],
+        audioNotes: 'Electric hum as the emblem lights, drone propellers, a radio playing softly.',
+        cast: [kit.cast(riya, riyaSuit), kit.cast(juno, junoWorkshop)],
+        locationId: lab.id,
+      },
+      {
+        key: 'first-patrol',
+        title: 'First patrol',
+        action:
+          'On the tower rooftop at night, Riya in her navy suit and Marcus in his armor stand side by side as a new violet crack splits the sky over the skyline. Cyan lightning runs down her arms, his amber shield flares, and they charge across the helipad toward it.',
+        camera:
+          'Behind the two of them, slow push in as the crack widens, then follow as they break into a run.',
+        dialogue: [
+          kit.line(marcus, 'Ready, Tidewire?', 'Calm'),
+          kit.line(riya, 'Born ready.', 'Grinning'),
+        ],
+        // Sound effects only: Veo withheld a take whose notes asked for an orchestral swell.
+        audioNotes: 'Wind across the roof, crackling lightning, a deep rumble from the crack.',
+        cast: [kit.cast(riya, riyaSuit), kit.cast(marcus, marcusArmor)],
+        locationId: rooftop.id,
       },
     ],
     'first-spark'
