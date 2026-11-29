@@ -20,7 +20,12 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { toast } from 'sonner';
 
 import { defaultModel, type ImageAttachment } from 'utils';
-import { userSettingsOpenAtom, userSettingsScrollTargetAtom } from '@/store';
+import {
+  byokProviderRequestAtom,
+  userSettingsOpenAtom,
+  userSettingsScrollTargetAtom,
+} from '@/store';
+import type { ByokProvider } from '@/utils/byok-vault';
 import { cn, MAX_HOSTED_FILE_BYTES, MAX_IMAGE_ATTACHMENTS, readFileAsDataUrl } from '@/utils';
 import { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
 import useCompareRun, {
@@ -157,6 +162,7 @@ const Compare = () => {
   const clerk = useClerk();
   const setSettingsOpen = useSetAtom(userSettingsOpenAtom);
   const setSettingsScrollTarget = useSetAtom(userSettingsScrollTargetAtom);
+  const setByokProviderRequest = useSetAtom(byokProviderRequestAtom);
   const shouldReduceMotion = useReducedMotion();
   const { models, findModel, isModelAvailable, isProviderAvailable } = useByokModelAvailability();
   const { getPrice } = useModelPricing();
@@ -339,10 +345,14 @@ const Compare = () => {
     },
     [vote]
   );
-  const openByokSettings = useCallback(() => {
-    setSettingsScrollTarget('byok');
-    setSettingsOpen(true);
-  }, [setSettingsOpen, setSettingsScrollTarget]);
+  const openByokSettings = useCallback(
+    (provider?: ByokProvider) => {
+      setByokProviderRequest(provider ?? null);
+      setSettingsScrollTarget('byok');
+      setSettingsOpen(true);
+    },
+    [setByokProviderRequest, setSettingsOpen, setSettingsScrollTarget]
+  );
   const getColumnCost = useCallback(
     (column: ICompareRunColumn | CompareColumnState) =>
       resultCost(column, getPrice(column.model, column.provider)),
@@ -1115,7 +1125,7 @@ const Compare = () => {
                       <ArrowRightIcon />
                     </Button>
                   )}
-                  <Button type="button" variant="outline" onClick={openByokSettings}>
+                  <Button type="button" variant="outline" onClick={() => openByokSettings()}>
                     <KeyRoundIcon />
                     Open BYOK settings
                   </Button>

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { useAtom } from 'jotai';
+import { useAtom, useSetAtom } from 'jotai';
 import { SlidersHorizontalIcon } from 'lucide-react';
 import { useUser } from '@clerk/react-router';
 
-import { userSettingsScrollTargetAtom } from '@/store';
+import { byokProviderRequestAtom, userSettingsScrollTargetAtom } from '@/store';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
 import type { ByokProvider } from '@/utils/byok-vault';
 import {
@@ -41,6 +41,7 @@ interface UserSettingsDialogProps {
 
 const UserSettingsDialog = ({ open, onOpenChange }: UserSettingsDialogProps) => {
   const [scrollTarget, setScrollTarget] = useAtom(userSettingsScrollTargetAtom);
+  const setByokProviderRequest = useSetAtom(byokProviderRequestAtom);
   const { user } = useUser();
   const accountId = user?.id ?? getAnonymousWorkspaceAccount();
   const isMobile = useIsMobile();
@@ -123,7 +124,10 @@ const UserSettingsDialog = ({ open, onOpenChange }: UserSettingsDialogProps) => 
           models={availability.models}
           findModel={availability.findModel}
           customInstructions={customInstructionsDraft}
-          onAddProviderKey={() => setScrollTarget('byok')}
+          onAddProviderKey={(provider) => {
+            setByokProviderRequest(provider);
+            setScrollTarget('byok');
+          }}
         />
         <DangerZoneSection isPending={isDangerActionPending} onRequestAction={setDangerAction} />
         <ConfirmActionDialog confirm={confirm} onConfirm={handleConfirmAction} />

@@ -3,6 +3,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { ChevronDownIcon } from 'lucide-react';
 import { toast } from 'sonner';
 
+import type { ByokProvider } from '@/utils/byok-vault';
 import { cn } from '@/utils';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import { MAX_COMPARE_MODELS, MAX_SHARED_COMPARE_MODELS } from '@/utils/compare-slots';
@@ -37,7 +38,7 @@ interface CompareModelsPickerProps {
   getBlocker: (model: string) => string | undefined;
   onToggle: (model: string) => void;
   onOpenChange?: (open: boolean) => void;
-  onAddProviderKey?: () => void;
+  onAddProviderKey?: (provider: ByokProvider) => void;
 }
 
 /**

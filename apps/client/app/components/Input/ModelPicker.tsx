@@ -2,6 +2,7 @@ import { useAtomValue, useSetAtom } from 'jotai';
 import { ChevronDownIcon } from 'lucide-react';
 
 import {
+  byokProviderRequestAtom,
   selectThreadModelAtom,
   threadAtom,
   userSettingsOpenAtom,
@@ -25,6 +26,7 @@ const ModelPicker = ({ models, selectedModel }: ModelPickerProps) => {
   const selectThreadModel = useSetAtom(selectThreadModelAtom);
   const setUserSettingsOpen = useSetAtom(userSettingsOpenAtom);
   const setUserSettingsScrollTarget = useSetAtom(userSettingsScrollTargetAtom);
+  const setByokProviderRequest = useSetAtom(byokProviderRequestAtom);
 
   if (!thread) return null;
 
@@ -38,7 +40,8 @@ const ModelPicker = ({ models, selectedModel }: ModelPickerProps) => {
       onValueChange={(value) =>
         selectThreadModel({ name: value, option: models.find(({ name }) => name === value) })
       }
-      onAddProviderKey={() => {
+      onAddProviderKey={(provider) => {
+        setByokProviderRequest(provider);
         setUserSettingsScrollTarget('byok');
         setUserSettingsOpen(true);
       }}

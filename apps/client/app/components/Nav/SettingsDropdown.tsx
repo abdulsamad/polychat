@@ -5,6 +5,7 @@ import { SlidersHorizontal } from 'lucide-react';
 import { profileGroups, imageSizes } from 'utils';
 
 import {
+  byokProviderRequestAtom,
   configAtom,
   threadAtom,
   updateThreadSettingsAtom,
@@ -56,6 +57,7 @@ const SettingsDropdown = () => {
   const [isThreadSettingsOpen, setThreadSettingsOpen] = useAtom(threadSettingsOpenAtom);
   const setUserSettingsOpen = useSetAtom(userSettingsOpenAtom);
   const setUserSettingsScrollTarget = useSetAtom(userSettingsScrollTargetAtom);
+  const setByokProviderRequest = useSetAtom(byokProviderRequestAtom);
   const { models, findModel, isProviderAvailable } = useByokModelAvailability();
   const isMobile = useIsMobile();
   const [pendingUserSettingsTarget, setPendingUserSettingsTarget] =
@@ -180,7 +182,10 @@ const SettingsDropdown = () => {
             models={models}
             value={model}
             onValueChange={(value) => updateSetting('model', value)}
-            onAddProviderKey={() => openUserSettings('byok')}
+            onAddProviderKey={(provider) => {
+              setByokProviderRequest(provider);
+              openUserSettings('byok');
+            }}
             placeholder="Model"
           />
         </div>

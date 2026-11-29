@@ -540,6 +540,17 @@ export const isProviderConfigured = async (accountId: string, provider: ByokProv
 };
 export const isProviderConfiguredSync = (accountId: string, provider: ByokProvider) =>
   configuredProviders.get(accountId)?.has(provider) ?? false;
+export type ProviderKeyStatus = 'ready' | 'locked' | 'missing';
+/** Ready to use now, saved in a vault that is still locked, or never added. */
+export const getProviderKeyStatus = (
+  accountId: string,
+  provider: ByokProvider
+): ProviderKeyStatus =>
+  getProviderKey(accountId, provider)
+    ? 'ready'
+    : isProviderConfiguredSync(accountId, provider)
+      ? 'locked'
+      : 'missing';
 export const getVaultSnapshot = (accountId: string) => ({
   hasVault: activeAccount === accountId,
   unlocked: isVaultUnlocked(accountId),

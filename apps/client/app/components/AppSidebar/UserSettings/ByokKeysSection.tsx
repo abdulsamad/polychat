@@ -46,6 +46,7 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
     setShowConfirmPassphrase,
     configuredProviderIds,
     unlockPassphraseRef,
+    apiKeyInputRef,
     handleUnlock,
     handleEnableDeviceUnlock,
     handleSaveKey,
@@ -75,8 +76,7 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
               : 'Saved keys require your passphrase.'}
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
-            This starter list is for testing. Add a provider key to unlock more models from that
-            provider.
+            Add a provider key to use every model it offers, alongside the free ones we host.
           </p>
         </div>
       </div>
@@ -178,6 +178,7 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
         </Select>
         <div className="relative">
           <Input
+            ref={apiKeyInputRef}
             type={isOllama ? 'url' : 'password'}
             inputMode={isOllama ? 'url' : undefined}
             value={apiKey}
