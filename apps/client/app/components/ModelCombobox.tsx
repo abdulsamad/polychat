@@ -249,7 +249,16 @@ const getGroups = (models: readonly ModelOption[]) =>
     }));
   });
 
-const ModelRow = ({ model, showType }: { model: ModelOption; showType: boolean }) => {
+const ModelRow = ({
+  model,
+  showType,
+  isFree,
+}: {
+  model: ModelOption;
+  showType: boolean;
+  /** Runs on the shared server: free, within the limits it shares with everyone. */
+  isFree: boolean;
+}) => {
   const capabilities = getCapabilities(model);
   const capabilityLabel = capabilities.map(({ label }) => label).join(', ');
   const typeLabel =
@@ -285,7 +294,16 @@ const ModelRow = ({ model, showType }: { model: ModelOption; showType: boolean }
           BYOK
         </Badge>
       )}
-      {model.isSpecial && <Badge variant="outline">Special</Badge>}
+      {/* Where the model runs, like BYOK. The limits are explained when one is reached. */}
+      {isFree && (
+        <Badge
+          variant="outline"
+          className={metaBadgeClassName}
+          title="Free on our shared server, with daily limits. Add your own key for full access.">
+          Free
+          <span className="sr-only"> on our shared server, with daily limits</span>
+        </Badge>
+      )}
       {model.isExperimental && <Badge variant="outline">Experimental</Badge>}
     </span>
   );
@@ -319,8 +337,14 @@ const ModelOptionContent = ({
   selectedValues?: ReadonlySet<string>;
   command?: boolean;
   showType?: boolean;
-}) =>
-  getGroups(models).map(({ label, models: groupedModels }) =>
+}) => {
+  const getKeyStatus = useProviderKeyStatus();
+  // A hosted model runs on the user's own key once they add that provider's, so it is only
+  // free, and limited, without one.
+  const isFree = (model: ModelOption) =>
+    !model.isDiscovered && getKeyStatus(model.provider) !== 'ready';
+
+  return getGroups(models).map(({ label, models: groupedModels }) =>
     command ? (
       <CommandGroup
         key={label}
@@ -339,7 +363,7 @@ const ModelOptionContent = ({
             ) : (
               <Check className={cn('opacity-0', model.name === selectedValue && 'opacity-100')} />
             )}
-            <ModelRow model={model} showType={showType} />
+            <ModelRow model={model} showType={showType} isFree={isFree(model)} />
           </CommandItem>
         ))}
       </CommandGroup>
@@ -354,12 +378,13 @@ const ModelOptionContent = ({
             value={model.name}
             disabled={model.disabled}
             className="min-w-0">
-            <ModelRow model={model} showType={showType} />
+            <ModelRow model={model} showType={showType} isFree={isFree(model)} />
           </SelectItem>
         ))}
       </SelectGroup>
     )
   );
+};
 
 const ModelTypeTabs = ({
   value,
