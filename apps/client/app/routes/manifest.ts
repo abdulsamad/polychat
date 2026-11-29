@@ -1,0 +1,31 @@
+import { POLYCHAT_APP_DESCRIPTION, POLYCHAT_APP_NAME } from 'utils';
+
+const icon = (file: string, size: number, purpose: 'any' | 'maskable' = 'any') => ({
+  src: `/${file}`,
+  sizes: `${size}x${size}`,
+  type: 'image/png',
+  purpose,
+});
+
+// Prerendered to /manifest.webmanifest at build time, so the install name and description come
+// from the shared site constants. vite.config.ts cannot import them (see react-router.config.ts).
+export const loader = () =>
+  Response.json(
+    {
+      name: `${POLYCHAT_APP_NAME} - The AI Chat App`,
+      short_name: POLYCHAT_APP_NAME,
+      description: POLYCHAT_APP_DESCRIPTION,
+      start_url: '/',
+      display: 'standalone',
+      background_color: '#f5f5f5',
+      theme_color: '#AD46FF',
+      icons: [
+        ...[32, 48, 96, 144, 192, 512].map((size) => icon(`${size}x${size}.png`, size)),
+        ...[192, 512].map((size) => icon(`maskable-${size}x${size}.png`, size, 'maskable')),
+      ],
+      categories: ['productivity', 'ai', 'chat'],
+      orientation: 'portrait',
+      prefer_related_applications: false,
+    },
+    { headers: { 'Content-Type': 'application/manifest+json' } }
+  );
