@@ -23,14 +23,18 @@ import {
   LayoutGrid,
   MessageSquare,
   Paperclip,
+  Plug,
   type LucideIcon,
 } from 'lucide-react';
+import { defaultFilter } from 'cmdk';
 
 import { modelProviderLabels, modelProviders } from 'utils';
 
 import { cn } from '@/utils';
 import { useIsMobile } from '@/hooks/use-mobile';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
+import { useProviderKeyStatus } from '@/hooks/useProviderKeyStatus';
+import type { ByokProvider, ProviderKeyStatus } from '@/utils/byok-vault';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -40,6 +44,7 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
+  CommandSeparator,
 } from '@/components/ui/command';
 import {
   Drawer,
@@ -80,8 +85,11 @@ interface ModelComboboxProps {
   /** Extra classes for the desktop popover, e.g. a width for a narrow trigger. */
   contentClassName?: string;
   align?: 'start' | 'center' | 'end';
-  // Opens the BYOK key settings; enables the unlock hints for locked and empty categories.
-  onAddProviderKey?: () => void;
+  /**
+   * Opens Settings at this provider's key. Enables the rows that offer each provider not yet
+   * connected, at the end of the list.
+   */
+  onAddProviderKey?: (provider: ByokProvider) => void;
 }
 
 type ModelTab = 'all' | ModelOption['type'];
@@ -99,6 +107,94 @@ const modelTabs: readonly ModelTabOption[] = [
   { id: 'image', label: 'Image', noun: 'image models', icon: ImageIcon },
   { id: 'video', label: 'Video', noun: 'video models', icon: Clapperboard },
 ];
+
+interface KeyOffer {
+  provider: ByokProvider;
+  /** What the provider's own key adds, by tab. Chat falls back to the All wording. */
+  hints: { all: string } & Partial<Record<ModelTab, string>>;
+  /** Tabs where the provider has models to offer. */
+  types: readonly ModelOption['type'][];
+  /** Names people search for, so a search for a model we cannot list still finds its provider. */
+  keywords: readonly string[];
+}
+
+// Hosted models are listed by name; the rest are offered per provider, because each provider
+// lists its own models once its key is added. Nothing here names a model version, so it does
+// not go stale when providers ship new models.
+const keyOffers: readonly KeyOffer[] = [
+  {
+    provider: 'google',
+    hints: { all: 'All models and Nano Banana', text: 'All models', image: 'Nano Banana' },
+    types: ['text', 'image'],
+    keywords: ['gemini', 'nano banana', 'imagen'],
+  },
+  {
+    provider: 'openai',
+    hints: { all: 'GPT and GPT Image', text: 'GPT models', image: 'GPT Image' },
+    types: ['text', 'image'],
+    keywords: ['gpt', 'chatgpt', 'o3', 'o4', 'dall-e'],
+  },
+  {
+    provider: 'anthropic',
+    hints: { all: 'Claude models' },
+    types: ['text'],
+    keywords: ['claude', 'opus', 'sonnet', 'haiku', 'fable'],
+  },
+  {
+    provider: 'mistral',
+    hints: { all: 'Large, Medium and Codestral' },
+    types: ['text'],
+    keywords: ['magistral', 'codestral', 'ministral', 'pixtral'],
+  },
+  {
+    provider: 'deepseek',
+    hints: { all: 'Chat and reasoning models' },
+    types: ['text'],
+    keywords: ['reasoner', 'r1'],
+  },
+  {
+    provider: 'openrouter',
+    hints: {
+      all: 'Hundreds of models, plus video',
+      text: 'Hundreds of models',
+      image: 'Image models from many labs',
+      video: 'Video models from many labs',
+    },
+    types: ['text', 'image', 'video'],
+    keywords: ['llama', 'qwen', 'grok', 'kimi', 'flux', 'veo', 'sora'],
+  },
+  {
+    provider: 'ollama',
+    hints: { all: 'Models on your computer' },
+    types: ['text'],
+    keywords: ['local', 'offline', 'llama', 'gemma', 'qwen'],
+  },
+];
+
+const keyOfferValue = (provider: ByokProvider) => `Add a ${modelProviderLabels[provider]} key`;
+const keyOfferValues = new Set(keyOffers.map(({ provider }) => keyOfferValue(provider)));
+
+// A provider's row answers only a search it plainly contains, not cmdk's loose letter-by-letter
+// match, and ranks below any listed model that matches too.
+const filterModels: typeof defaultFilter = (value, search, keywords) => {
+  const score = defaultFilter(value, search, keywords);
+  if (!keyOfferValues.has(value)) return score;
+  const query = search.trim().toLowerCase();
+  const isPlainMatch = [value, ...(keywords ?? [])].some((text) =>
+    text.toLowerCase().includes(query)
+  );
+  return isPlainMatch ? score / 2 : 0;
+};
+
+const getKeyOffers = (
+  tab: ModelTab,
+  getStatus: (provider: ByokProvider) => ProviderKeyStatus
+) =>
+  keyOffers.flatMap((offer) => {
+    const status = getStatus(offer.provider);
+    if (status === 'ready' || (tab !== 'all' && !offer.types.includes(tab))) return [];
+    return [{ ...offer, status }];
+  });
 
 const metaBadgeClassName = 'shrink-0 px-1.5 py-0 text-[10px] font-medium text-muted-foreground';
 
@@ -337,36 +433,68 @@ const ModelTypeTabs = ({
   );
 };
 
-const EmptyModelTab = ({
-  tab,
-  onAddProviderKey,
-}: {
-  tab: ModelTabOption;
-  onAddProviderKey?: () => void;
-}) => {
+const EmptyModelTab = ({ tab }: { tab: ModelTabOption }) => {
   const Icon = tab.icon;
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 py-8 text-center">
       <span className="flex size-10 items-center justify-center rounded-full bg-muted text-muted-foreground">
         <Icon className="size-5" aria-hidden="true" />
       </span>
-      <div className="grid gap-1">
-        <p className="text-sm font-medium">No {tab.noun} yet</p>
-        {onAddProviderKey && (
-          <p className="text-balance text-xs text-muted-foreground">
-            Add your own provider key to unlock {tab.noun}.
-          </p>
-        )}
-      </div>
-      {onAddProviderKey && (
-        <Button type="button" size="sm" className="rounded-full" onClick={onAddProviderKey}>
-          <KeyRound />
-          Add API key
-        </Button>
-      )}
+      <p className="text-sm font-medium">No {tab.noun} yet</p>
     </div>
   );
 };
+
+/**
+ * One row per provider not connected yet. It reads like a model row, quieter, and opens Settings
+ * at that provider's key, so the next step is pasting it.
+ */
+const KeyOfferGroup = ({
+  offers,
+  tab,
+  heading,
+  onAddProviderKey,
+}: {
+  offers: ReturnType<typeof getKeyOffers>;
+  tab: ModelTab;
+  heading: string;
+  onAddProviderKey: (provider: ByokProvider) => void;
+}) => (
+  <CommandGroup
+    heading={heading}
+    className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pt-2.5 [&_[cmdk-group-heading]]:pb-1">
+    {offers.map(({ provider, hints, keywords, status }) => {
+      const label = modelProviderLabels[provider];
+      const Icon = provider === 'ollama' ? Plug : KeyRound;
+      const hint = hints[tab] ?? hints.all;
+      return (
+        <CommandItem
+          key={provider}
+          value={keyOfferValue(provider)}
+          keywords={[label, ...keywords]}
+          className="group/offer min-w-0"
+          onSelect={() => onAddProviderKey(provider)}>
+          <Icon aria-hidden="true" className="text-muted-foreground" />
+          <span className="flex min-w-0 flex-1 items-baseline gap-2">
+            <span className="shrink-0">{label}</span>
+            <span className="min-w-0 truncate text-xs text-muted-foreground">{hint}</span>
+          </span>
+          {/* The heading already says these rows add a key, so only a saved key that is still
+              locked names its different step. */}
+          <span className="flex shrink-0 items-center gap-0.5 text-xs text-muted-foreground transition-[color] duration-150 ease-[ease] group-data-[selected=true]/offer:text-foreground">
+            {status === 'locked' && 'Unlock'}
+            <ChevronRight aria-hidden="true" className="size-3.5!" />
+          </span>
+          {status !== 'locked' && (
+            <span className="sr-only">
+              , {provider === 'ollama' ? 'connect your server' : 'add your key'}
+            </span>
+          )}
+        </CommandItem>
+      );
+    })}
+  </CommandGroup>
+);
 
 const ModelPickerPanel = ({
   models,
@@ -383,19 +511,20 @@ const ModelPickerPanel = ({
   selectedValues?: ReadonlySet<string>;
   showTabs: boolean;
   onSelect: (value: string) => void;
-  onAddProviderKey?: () => void;
+  onAddProviderKey?: (provider: ByokProvider) => void;
   className?: string;
   listClassName?: string;
 }) => {
   // Mounted with the popover or sheet, so every open starts on All with an empty search.
   const [tab, setTab] = useState<ModelTab>('all');
   const idPrefix = useId();
+  const getKeyStatus = useProviderKeyStatus();
   const activeTab = modelTabs.find(({ id }) => id === tab) ?? modelTabs[0];
   const tabModels = tab === 'all' ? models : models.filter(({ type }) => type === tab);
-  const hasLockedModels = tabModels.some(({ disabled }) => disabled);
+  const offers = onAddProviderKey ? getKeyOffers(tab, getKeyStatus) : [];
 
   return (
-    <Command className={cn('min-h-0 min-w-0 flex-1', className)}>
+    <Command filter={filterModels} className={cn('min-h-0 min-w-0 flex-1', className)}>
       <CommandInput className="min-w-0" placeholder={`Search ${activeTab.noun}...`} />
       {showTabs && (
         <div className="border-b px-2 py-2">
@@ -407,7 +536,7 @@ const ModelPickerPanel = ({
         role={showTabs ? 'tabpanel' : undefined}
         aria-labelledby={showTabs ? `${idPrefix}-tab-${tab}` : undefined}
         className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {tabModels.length > 0 ? (
+        {tabModels.length > 0 || offers.length > 0 ? (
           <CommandList
             className={cn(
               'min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y',
@@ -424,26 +553,24 @@ const ModelPickerPanel = ({
               selectedValues={selectedValues}
               onSelect={onSelect}
             />
+            {onAddProviderKey && offers.length > 0 && (
+              <>
+                {tabModels.length > 0 && <CommandSeparator className="mx-0 my-1" />}
+                <KeyOfferGroup
+                  offers={offers}
+                  tab={tab}
+                  heading={
+                    tabModels.length > 0 ? 'More with your own key' : `Add a key for ${activeTab.noun}`
+                  }
+                  onAddProviderKey={onAddProviderKey}
+                />
+              </>
+            )}
           </CommandList>
         ) : (
-          <EmptyModelTab tab={activeTab} onAddProviderKey={onAddProviderKey} />
+          <EmptyModelTab tab={activeTab} />
         )}
       </div>
-      {onAddProviderKey && hasLockedModels && (
-        <Button
-          type="button"
-          variant="ghost"
-          className="h-auto w-full shrink-0 justify-start gap-2 rounded-none border-t bg-primary/[0.04] px-3 py-2.5 text-xs font-medium text-primary hover:bg-primary/10 hover:text-primary active:scale-100"
-          onClick={onAddProviderKey}>
-          <KeyRound />
-          {/* No count: a key also discovers models that are not listed yet, so any number
-              shown here would undersell it. */}
-          <span className="min-w-0 flex-1 truncate text-left">
-            Unlock more models with your own key
-          </span>
-          <ChevronRight className="opacity-70" />
-        </Button>
-      )}
     </Command>
   );
 };
@@ -569,12 +696,15 @@ export const ModelCombobox = ({
     if (!isControlled) setUncontrolledOpen(next);
     onOpenChange?.(next);
   };
+  const getKeyStatus = useProviderKeyStatus();
   // Tabs only help when the list mixes chat, image, and video models.
   const showTabs = new Set(models.map(({ type }) => type)).size > 1;
   const selectedModel = models.find((model) => model.name === value);
+  const hasKeyOffers = Boolean(onAddProviderKey) && getKeyOffers('all', getKeyStatus).length > 0;
 
-  // A short single-type list uses a plain select, unless the caller supplies its own trigger.
-  if (!showTabs && models.length <= 10 && !customTrigger && !isControlled) {
+  // A short single-type list uses a plain select, unless the caller supplies its own trigger or
+  // the list ends with providers to connect, which only the searchable picker shows.
+  if (!showTabs && models.length <= 10 && !customTrigger && !isControlled && !hasKeyOffers) {
     return (
       <Select
         value={value}
@@ -600,9 +730,9 @@ export const ModelCombobox = ({
   };
   const addProviderKey =
     onAddProviderKey &&
-    (() => {
+    ((provider: ByokProvider) => {
       setOpen(false);
-      onAddProviderKey();
+      onAddProviderKey(provider);
     });
   const trigger = customTrigger ?? (
     <Button
@@ -678,7 +808,7 @@ interface ModelMultiPickerProps {
    */
   disabled?: boolean;
   align?: 'start' | 'center' | 'end';
-  onAddProviderKey?: () => void;
+  onAddProviderKey?: (provider: ByokProvider) => void;
 }
 
 /**
@@ -714,9 +844,9 @@ export const ModelMultiPicker = ({
   const showTabs = new Set(models.map(({ type }) => type)).size > 1;
   const addProviderKey =
     onAddProviderKey &&
-    (() => {
+    ((provider: ByokProvider) => {
       changeOpen(false);
-      onAddProviderKey();
+      onAddProviderKey(provider);
     });
 
   return (

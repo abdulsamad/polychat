@@ -28,6 +28,7 @@ import {
 import { motion, useReducedMotion } from 'motion/react';
 
 import { modelProviderLabels } from 'utils';
+import type { ByokProvider } from '@/utils/byok-vault';
 import { cn } from '@/utils';
 import {
   formatCost,
@@ -223,7 +224,7 @@ interface CompareColumnProps {
     columnId: string,
     next: { settings: CompareSlotSettings; samples: number }
   ) => void;
-  onAddProviderKey?: () => void;
+  onAddProviderKey?: (provider: ByokProvider) => void;
   /** Removes this pane's model from the comparison. */
   onRemove?: (columnId: string) => void;
   /** Shared with the pane's setup card so the model name travels between them. */

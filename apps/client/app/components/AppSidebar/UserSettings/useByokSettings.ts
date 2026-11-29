@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useAtom } from 'jotai';
 import { toast } from 'sonner';
 
 import {
@@ -16,8 +17,10 @@ import {
   unlockVault,
   isPrfSupported,
   isProviderConfigured,
+  isProviderConfiguredSync,
   type ByokProvider,
 } from '@/utils/byok-vault';
+import { byokProviderRequestAtom } from '@/store';
 import {
   DEFAULT_OLLAMA_URL,
   getOllamaOriginsCommand,
@@ -45,6 +48,8 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
   const [showConfirmPassphrase, setShowConfirmPassphrase] = useState(false);
   const [configuredProviderIds, setConfiguredProviderIds] = useState<ByokProvider[]>([]);
   const unlockPassphraseRef = useRef<HTMLInputElement>(null);
+  const apiKeyInputRef = useRef<HTMLInputElement>(null);
+  const [requestedProvider, setRequestedProvider] = useAtom(byokProviderRequestAtom);
 
   const refreshVault = async () => {
     setVaultExists(await hasVault(accountId));
@@ -74,6 +79,19 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
       setIsPrfSupportResolved(true);
     });
   }, [open]);
+
+  // Arriving from a model picker's provider row: pick that provider and ready its key field.
+  // A key already saved in a locked vault needs the unlock field instead, which focuses itself.
+  useEffect(() => {
+    if (!open || !requestedProvider) return;
+    setRequestedProvider(null);
+    if (isProviderConfiguredSync(accountId, requestedProvider)) return;
+
+    setProvider(requestedProvider);
+    // Not cancelled on cleanup: clearing the request above re-runs this effect, and the frame
+    // must outlive that. After the dialog's own first focus, so the key field keeps it.
+    requestAnimationFrame(() => apiKeyInputRef.current?.focus({ preventScroll: true }));
+  }, [accountId, open, requestedProvider, setRequestedProvider]);
 
   useEffect(() => {
     if (!open || !vaultExists || vaultUnlocked || !isPrfSupportResolved || deviceUnlock) return;
@@ -256,6 +274,7 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     setShowConfirmPassphrase,
     configuredProviderIds,
     unlockPassphraseRef,
+    apiKeyInputRef,
     handleUnlock,
     handleEnableDeviceUnlock,
     handleSaveKey,

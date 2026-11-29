@@ -5,6 +5,7 @@ import type { enabledModelsType } from 'utils';
 import { getDefaultModelConfig, imageSizes, profileGroups } from 'utils';
 
 import type { IThreadSettings } from '@/store';
+import type { ByokProvider } from '@/utils/byok-vault';
 import { setUserSettings } from '@/utils/lforage';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -29,7 +30,7 @@ interface ThreadDefaultsSectionProps {
   models: ModelAvailability['models'];
   findModel: ModelAvailability['findModel'];
   customInstructions: string;
-  onAddProviderKey: () => void;
+  onAddProviderKey: (provider: ByokProvider) => void;
 }
 
 const ThreadDefaultsSection = ({

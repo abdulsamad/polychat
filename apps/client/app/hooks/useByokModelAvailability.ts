@@ -379,10 +379,12 @@ const fetchProviderModels = async (provider: ByokProvider, apiKey: string, signa
   return models;
 };
 
-const catalogOptions = supportedModels.map((model) => ({ ...model })) as ModelOption[];
-const imageModelNames = new Set(
-  catalogOptions.filter(({ type }) => type === 'image').map(({ name }) => name)
-);
+// The hosted models, served without a key. Everything else is discovered from a provider's own
+// model list once the user adds that provider's key.
+const catalogOptions: ModelOption[] = supportedModels.map((model) => ({
+  ...model,
+  disabled: false,
+}));
 
 export const useByokModelAvailability = () => {
   const { user } = useUser();
@@ -424,20 +426,15 @@ export const useByokModelAvailability = () => {
       ...Array.from(discoveredByName.values()).filter(({ name }) => !catalogNames.has(name)),
     ].map((model) => ({
       ...model,
-      // Catalog entries marked disabled are locked hints for BYOK providers;
-      // they unlock once the user stores a key for that provider.
-      disabled:
-        (model.disabled && !(model.type === 'text' && getProviderKey(accountId, model.provider))) ||
-        ((model.type === 'image' || model.type === 'video') &&
-          !getProviderKey(accountId, model.provider)),
+      // A key removed since discovery locks its models until the list refreshes.
+      disabled: Boolean(model.isDiscovered) && !getProviderKey(accountId, model.provider),
     }));
   }, [accountId, discoveredModels, vaultVersion]);
 
   const isModelAvailable = useCallback(
     (model: ModelOption) =>
       !model.disabled &&
-      (Boolean(getProviderKey(accountId, model.provider)) ||
-        (!model.isDiscovered && !imageModelNames.has(model.name))),
+      (!model.isDiscovered || Boolean(getProviderKey(accountId, model.provider))),
     [accountId, vaultVersion]
   );
 

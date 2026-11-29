@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 
 import { modelProviderLabels } from 'utils';
+import type { ByokProvider } from '@/utils/byok-vault';
 import { cn } from '@/utils';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import { describeSettings } from '@/utils/compare-settings';
@@ -125,7 +126,7 @@ interface PaneSetupCardProps {
     next: { settings: CompareSlotSettings; samples: number }
   ) => void;
   onRemove: (paneKey: string) => void;
-  onAddProviderKey?: () => void;
+  onAddProviderKey?: (provider: ByokProvider) => void;
   paneKey: string;
 }
 

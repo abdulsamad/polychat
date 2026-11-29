@@ -11,7 +11,6 @@ export type SupportedModel = {
   name: availableModelsType;
   text: string;
   type: 'text' | 'image' | 'video';
-  disabled: boolean;
   isSpecial?: boolean;
   isExperimental?: boolean;
   provider: modelProviderType;
@@ -49,13 +48,14 @@ export const modelProviderLabels: Record<SupportedModel['provider'], string> = {
   ollama: 'Ollama',
 };
 
+// The models the shared server hosts, on its own provider keys. Everything else comes from the
+// provider's own model list once the user adds a key, so it never needs updating here.
 export const supportedModels = [
   {
     name: 'openrouter/free',
     text: 'OpenRouter Free Models',
     type: 'text',
     isSpecial: true,
-    disabled: false,
     provider: 'openrouter',
     supportsVision: true,
     supportsFiles: true,
@@ -65,7 +65,6 @@ export const supportedModels = [
     name: 'gemini-4-hydrogen',
     text: 'Gemini 4 Hydrogen',
     type: 'text',
-    disabled: false,
     provider: 'google',
     supportsVision: true,
     supportsFiles: true,
@@ -75,7 +74,6 @@ export const supportedModels = [
     name: 'gemini-3.8-flash',
     text: 'Gemini 3.8 Flash',
     type: 'text',
-    disabled: false,
     provider: 'google',
     supportsVision: true,
     supportsFiles: true,
@@ -85,7 +83,6 @@ export const supportedModels = [
     name: 'gemini-3.6-flash',
     text: 'Gemini 3.6 Flash',
     type: 'text',
-    disabled: false,
     provider: 'google',
     supportsVision: true,
     supportsFiles: true,
@@ -95,118 +92,28 @@ export const supportedModels = [
     name: 'gemini-3.5-flash-lite',
     text: 'Gemini 3.5 Flash Lite',
     type: 'text',
-    disabled: false,
     provider: 'google',
     supportsVision: true,
     supportsFiles: true,
     supportsReasoning: true,
-  },
-  // Locked hints: not served by us, unlocked when the user adds a BYOK key.
-  {
-    name: 'gemini-4-argon',
-    text: 'Gemini 4 Argon',
-    type: 'text',
-    disabled: true,
-    provider: 'google',
-    supportsVision: true,
-    supportsFiles: true,
-    supportsReasoning: true,
-  },
-  {
-    name: 'gpt-6.2-sol',
-    text: 'GPT-6.2 Sol',
-    type: 'text',
-    disabled: true,
-    provider: 'openai',
-    supportsVision: true,
-    supportsFiles: true,
-    supportsReasoning: true,
-  },
-  {
-    name: 'gpt-6.2-astra',
-    text: 'GPT-6.2 Astra',
-    type: 'text',
-    disabled: true,
-    provider: 'openai',
-    supportsVision: true,
-    supportsFiles: true,
-    supportsReasoning: true,
-  },
-  {
-    name: 'claude-opus-5-5',
-    text: 'Claude Opus 5.5',
-    type: 'text',
-    disabled: true,
-    provider: 'anthropic',
-    supportsVision: true,
-    supportsFiles: true,
-    supportsReasoning: true,
-  },
-  {
-    name: 'claude-sonnet-5-5',
-    text: 'Claude Sonnet 5.5',
-    type: 'text',
-    disabled: true,
-    provider: 'anthropic',
-    supportsVision: true,
-    supportsFiles: true,
-    supportsReasoning: true,
-  },
-  {
-    name: 'mistral-large-latest',
-    text: 'Mistral Large',
-    type: 'text',
-    isSpecial: false,
-    disabled: true,
-    provider: 'mistral',
-  },
-  {
-    name: 'mistral-medium-latest',
-    text: 'Mistral Medium',
-    type: 'text',
-    isSpecial: false,
-    disabled: true,
-    provider: 'mistral',
-  },
-  {
-    name: 'deepseek-v4-flash',
-    text: 'DeepSeek V4 Flash',
-    type: 'text',
-    isSpecial: false,
-    disabled: true,
-    provider: 'deepseek',
-  },
-  {
-    name: 'deepseek-v4-pro',
-    text: 'DeepSeek V4 Pro',
-    type: 'text',
-    isSpecial: false,
-    disabled: true,
-    provider: 'deepseek',
-  },
-  {
-    name: 'gemini-nano-banana-2.1',
-    text: 'Nano Banana 2.1',
-    type: 'image',
-    disabled: true,
-    provider: 'google',
   },
 ] as const satisfies readonly SupportedModel[];
 
 export const defaultModel = 'openrouter/free' satisfies (typeof supportedModels)[number]['name'];
 
-export const supportedTextModels: SupportedModel[] = supportedModels.filter(
+const hostedModels: readonly SupportedModel[] = supportedModels;
+
+export const supportedTextModels: SupportedModel[] = hostedModels.filter(
   ({ type }) => type === 'text'
 );
 
-export const supportedImageModels: SupportedModel[] = supportedModels.filter(
+export const supportedImageModels: SupportedModel[] = hostedModels.filter(
   ({ type }) => type === 'image'
 );
 
-// Disabled entries are locked hints that unlock only with the user's own key.
 // Hosted routes must check this before spending the server's provider keys.
 export const isHostedModel = (name: string, type: SupportedModel['type']) =>
-  supportedModels.some((model) => model.name === name && model.type === type && !model.disabled);
+  hostedModels.some((model) => model.name === name && model.type === type);
 
 export const modelsForProvider = (
   models: readonly SupportedModel[],
