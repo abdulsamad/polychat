@@ -165,7 +165,7 @@ export const streamByokText = async ({
           style: 'vivid',
           signal,
         });
-        return { base64: image.b64_json, mediaType: image.mediaType };
+        return { base64: image.b64_json, mediaType: image.mediaType, usage: image.usage };
       },
       // The picture goes to the user, not back into the model's context.
       toModelOutput: () => ({
@@ -218,6 +218,17 @@ export const streamByokText = async ({
         hasOutput = true;
         controller.enqueue(part);
       };
+      // Progress is not output: a request whose only parts were progress can still be retried.
+      let pendingImages = 0;
+      const setPendingImages = (count: number) => {
+        pendingImages = count;
+        controller.enqueue({ type: 'image-progress', pending: count });
+      };
+      // Tokens the image model reported, added to the chat model's own totals at the end.
+      const imageUsage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
+      let imageUsageUnreported = false;
+      const withImageTokens = (chatTokens: number | undefined, imageTokens: number) =>
+        chatTokens === undefined ? undefined : chatTokens + imageTokens;
 
       const pump = async (withImageTool: boolean) => {
         for await (const part of startStream(withImageTool).fullStream) {
@@ -233,8 +244,29 @@ export const streamByokText = async ({
                 name: `generated-file.${part.file.mediaType.split('/')[1] || 'bin'}`,
               },
             });
-          else if (part.type === 'tool-result' && part.toolName === 'generate_image') {
-            const image = part.output as { base64: string; mediaType: string };
+          else if (part.type === 'tool-call' && part.toolName === 'generate_image') {
+            setPendingImages(pendingImages + 1);
+          } else if (part.type === 'tool-error' && part.toolName === 'generate_image') {
+            setPendingImages(pendingImages - 1);
+          } else if (part.type === 'tool-result' && part.toolName === 'generate_image') {
+            const image = part.output as {
+              base64: string;
+              mediaType: string;
+              usage?: ChatResponseMetadata['usage'];
+            };
+            setPendingImages(pendingImages - 1);
+            const { inputTokens, outputTokens, totalTokens } = image.usage ?? {};
+            const imageTotal =
+              totalTokens ??
+              (inputTokens !== undefined || outputTokens !== undefined
+                ? (inputTokens ?? 0) + (outputTokens ?? 0)
+                : undefined);
+            if (imageTotal === undefined) imageUsageUnreported = true;
+            else {
+              imageUsage.inputTokens += inputTokens ?? 0;
+              imageUsage.outputTokens += outputTokens ?? 0;
+              imageUsage.totalTokens += imageTotal;
+            }
             // Named after the image model so the user can see what made (and billed) it.
             const fileName = String(imageTool?.model).replace(/[^\w.-]+/g, '-');
             send({
@@ -246,6 +278,9 @@ export const streamByokText = async ({
               },
             });
           } else if (part.type === 'finish-step') {
+            // A step's tool results arrive before its end, so anything still pending never ran
+            // (the SDK skips tools when a step stops for another reason, such as the length limit).
+            if (pendingImages) setPendingImages(0);
             responseId = part.response.id;
             responseModelId = part.response.modelId;
             responseTimestamp = part.response.timestamp.toISOString();
@@ -255,12 +290,16 @@ export const streamByokText = async ({
           } else if (part.type === 'finish') {
             const metadata: ChatResponseMetadata = {
               usage: {
-                inputTokens: part.totalUsage.inputTokens,
-                outputTokens: part.totalUsage.outputTokens,
-                totalTokens: part.totalUsage.totalTokens,
+                inputTokens: withImageTokens(part.totalUsage.inputTokens, imageUsage.inputTokens),
+                outputTokens: withImageTokens(
+                  part.totalUsage.outputTokens,
+                  imageUsage.outputTokens
+                ),
+                totalTokens: withImageTokens(part.totalUsage.totalTokens, imageUsage.totalTokens),
                 reasoningTokens: part.totalUsage.outputTokenDetails.reasoningTokens,
                 cachedInputTokens: part.totalUsage.inputTokenDetails.cacheReadTokens,
               },
+              ...(imageUsageUnreported ? { imageUsageUnreported } : {}),
               finishReason: finishReason || part.finishReason,
               costUsd,
               responseId,
@@ -280,6 +319,7 @@ export const streamByokText = async ({
         } catch (error) {
           // A model that cannot call tools still gets to answer, just without the image tool.
           if (withImageTool && !hasOutput && !signal?.aborted && isToolRejection(error)) {
+            if (pendingImages) setPendingImages(0);
             withImageTool = false;
             continue;
           }

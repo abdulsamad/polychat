@@ -218,6 +218,19 @@
   --animate-wave: wave 500ms var(--ease-out) 160ms both;
   --animate-reasoning-down: reasoning-down 160ms ease-out;
   --animate-reasoning-up: reasoning-up 160ms ease-out;
+  --animate-brand-pulse: brand-pulse 1.6s ease-in-out infinite;
+
+  @keyframes brand-pulse {
+    0%,
+    100% {
+      opacity: 1;
+      transform: scale(1);
+    }
+    50% {
+      opacity: 0.55;
+      transform: scale(0.94);
+    }
+  }
 
   @keyframes typing {
     0% {

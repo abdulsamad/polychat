@@ -29,6 +29,7 @@ import {
 } from '@/components/ui/context-menu';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import ImageGenerating from '@/components/Thread/ImageGenerating';
 
 import CopyButton from './CopyButton';
 import Image from './Image';
@@ -64,14 +65,23 @@ const MessageContent = ({
   video_url: video,
   imageAttachments,
   fileAttachments,
+  pendingImages = 0,
   role,
   metadata,
   onRetry,
   canRetry = true,
   isLatest = false,
 }: MessageProps) => {
-  const { model, usage, finishReason, cancelled, requestState, emptyResponse, reasoningComplete } =
-    metadata;
+  const {
+    model,
+    usage,
+    imageUsageUnreported,
+    finishReason,
+    cancelled,
+    requestState,
+    emptyResponse,
+    reasoningComplete,
+  } = metadata;
   const thread = useAtomValue(threadAtom);
   const removeThreadMessage = useSetAtom(removeThreadMessageAtom);
   const restoreThreadMessage = useSetAtom(restoreThreadMessageAtom);
@@ -348,6 +358,11 @@ const MessageContent = ({
                         compact={isUser || !attachment.mediaType.startsWith('image/')}
                       />
                     ))}
+                    {/* Holds the place of each picture the reply's image tool is still making. */}
+                    {requestState === 'streaming' &&
+                      Array.from({ length: pendingImages }, (_, index) => (
+                        <ImageGenerating key={index} />
+                      ))}
                     {!isUser && finishReason === 'length' && (
                       <Alert className="w-full max-w-[40rem] border-border/70 bg-muted/40 px-3 py-2 text-xs text-muted-foreground [&>svg]:left-3 [&>svg]:top-2.5 [&>svg]:size-3.5 [&>svg~*]:pl-5">
                         <AlertCircleIcon aria-hidden="true" />
@@ -452,6 +467,11 @@ const MessageContent = ({
                   ) : (
                     <span>Finish: {finishReason}</span>
                   ))}
+                {!isUser && usage && imageUsageUnreported && (
+                  <span title="The image model did not report its usage, so the total covers the text only.">
+                    (image not counted)
+                  </span>
+                )}
                 {!isUser && showDetailedUsage && usage && displayModel && (
                   <span className="basis-full" />
                 )}
