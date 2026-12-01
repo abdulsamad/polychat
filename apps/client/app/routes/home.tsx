@@ -17,15 +17,20 @@ import {
   replaceMessagesAtom,
   messageSaveEffect,
   resetChatQueueAtom,
+  byokProviderRequestAtom,
   selectedMessageIdsAtom,
+  selectThreadModelAtom,
   threadAtom,
   threadMessagesAtom,
   threadSettingsOpenAtom,
   threadSaveEffect,
   userSettingsOpenAtom,
+  userSettingsScrollTargetAtom,
   waitForPersistence,
   workspaceReadyAtom,
 } from '@/store';
+import type { modelProviderType } from 'utils';
+import { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
 import {
   getConfig,
   getActiveWorkspaceAccount,
@@ -89,6 +94,31 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
         providerForModel(thread.settings.model, thread.settings.modelProvider)
       )
   );
+  const { textModels } = useByokModelAvailability();
+  const selectThreadModel = useSetAtom(selectThreadModelAtom);
+  const setUserSettingsScrollTarget = useSetAtom(userSettingsScrollTargetAtom);
+  const setByokProviderRequest = useSetAtom(byokProviderRequestAtom);
+
+  // Signed out, a thread only runs on a model whose provider has a key, and new threads start on
+  // a hosted model. Once a key is added, move the thread to that provider's first model so the
+  // composer appears without a trip to thread settings.
+  const byokFallbackModel =
+    isLoaded && !user?.id && thread && !thread.metadata.isDemo && !hasByokKey
+      ? textModels.find(
+          (model) => !model.disabled && Boolean(getProviderKey(workspaceAccountId, model.provider))
+        )
+      : undefined;
+  useEffect(() => {
+    if (byokFallbackModel) {
+      selectThreadModel({ name: byokFallbackModel.name, option: byokFallbackModel });
+    }
+  }, [byokFallbackModel, selectThreadModel]);
+
+  const openKeySettings = (provider: modelProviderType | null = null) => {
+    setByokProviderRequest(provider);
+    setUserSettingsScrollTarget('byok');
+    setUserSettingsOpen(true);
+  };
 
   // Subscribe to thread, message side effects to save changes locally
   useAtomValue(threadSaveEffect);
@@ -329,17 +359,35 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
                     </Button>
                   </div>
                 ) : !user?.id && !hasByokKey ? (
-                  <div className="flex items-center justify-between gap-4 rounded-2xl border border-primary/20 bg-primary/[0.04] px-4 py-3">
-                    <p className="text-sm text-muted-foreground">
-                      Sign in to start a chat with the models you configure.
+                  <div className="rounded-2xl border border-primary/20 bg-primary/[0.04] px-4 py-3">
+                    <div className="flex items-center justify-between gap-4">
+                      <p className="text-sm text-foreground">Sign in to start chatting.</p>
+                      <Button
+                        type="button"
+                        className="shrink-0"
+                        onClick={() => void clerk.redirectToSignIn()}>
+                        Try now
+                        <ArrowRightIcon className="ml-2 size-4" />
+                      </Button>
+                    </div>
+                    {/* The quieter route: no account, nothing through our servers. */}
+                    <p className="mt-3 border-t border-primary/10 pt-3 text-xs leading-5 text-muted-foreground">
+                      Prefer to keep it private?{' '}
+                      <button
+                        type="button"
+                        className="rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        onClick={() => openKeySettings()}>
+                        Use your own API key
+                      </button>
+                      . It stays in this browser, and your chats go straight to the provider. Or{' '}
+                      <button
+                        type="button"
+                        className="rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        onClick={() => openKeySettings('ollama')}>
+                        run models fully offline with Ollama
+                      </button>
+                      .
                     </p>
-                    <Button
-                      type="button"
-                      className="shrink-0"
-                      onClick={() => void clerk.redirectToSignIn()}>
-                      Sign in to chat
-                      <ArrowRightIcon className="ml-2 size-4" />
-                    </Button>
                   </div>
                 ) : (
                   <Input />
