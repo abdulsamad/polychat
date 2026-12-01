@@ -27,6 +27,7 @@ import { isDiscardedStream } from '@/utils/chat-stream-registry';
 import { markStartedToastAsSeen } from '@/utils/lforage';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
 import { Button } from '@/components/ui/button';
+import { useByokModelAvailability } from './useByokModelAvailability';
 import useSpeechSynthesis from './useSpeechSynthesis';
 
 const STREAM_UPDATE_INTERVAL_MS = 60;
@@ -108,6 +109,7 @@ const useHandleChatResponse = () => {
   const accountId = user?.id ?? getAnonymousWorkspaceAccount();
   const [play] = useSound('notification.mp3');
   const { speak } = useSpeechSynthesis();
+  const { findModel, imageModels } = useByokModelAvailability();
   const openByokSettings = () => {
     setSettingsScrollTarget('byok');
     setSettingsOpen(true);
@@ -290,6 +292,20 @@ const useHandleChatResponse = () => {
 
         return { status: 'completed' as const };
       } else {
+        // With the user's own key, a text model can make pictures through the first image model
+        // its provider lists, preferring one that accepts the user's attached images.
+        const referenceImages = imageAttachments.filter((attachment) =>
+          attachment.mediaType.startsWith('image/')
+        );
+        const providerImageModels =
+          apiKey && findModel(thread.settings.model)?.supportsTools !== false
+            ? imageModels.filter((model) => model.provider === provider && !model.disabled)
+            : [];
+        const imageToolModel =
+          providerImageModels.find(
+            (model) => !referenceImages.length || model.supportsImageReferences
+          ) ?? providerImageModels[0];
+
         const stream = await getGeneratedText({
           ...(thread.settings.conversationContextMode === 'multi-turn'
             ? {
@@ -311,6 +327,13 @@ const useHandleChatResponse = () => {
           language,
           customInstructions: thread.settings.profile === 'custom' ? customInstructions : undefined,
           modelConfig,
+          imageTool: imageToolModel && {
+            model: imageToolModel.name,
+            referenceImages:
+              imageToolModel.supportsImageReferences && referenceImages.length
+                ? referenceImages
+                : undefined,
+          },
           getToken,
           apiKey,
           signal,
