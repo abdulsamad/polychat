@@ -9,6 +9,8 @@ export interface ChatResponseMetadata {
   finishReason?: string;
   /** Exact request cost in USD when the provider reports it (OpenRouter usage accounting). */
   costUsd?: number;
+  /** A picture made during the reply came back without usage, so `usage` leaves it out. */
+  imageUsageUnreported?: boolean;
   responseId?: string;
   modelId?: string;
   timestamp?: string;
@@ -32,5 +34,7 @@ export type ChatStreamPart =
   | { type: 'reasoning'; text: string }
   | { type: 'reasoning-end' }
   | { type: 'file'; file: GeneratedFileAttachment }
+  /** How many pictures the reply is still generating, sent whenever that number changes. */
+  | { type: 'image-progress'; pending: number }
   | { type: 'metadata'; metadata: ChatResponseMetadata }
   | { type: 'error'; error: string };

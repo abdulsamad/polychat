@@ -45,11 +45,15 @@ export interface IMessageCommons {
   content: string; // URL or Text
   imageAttachments?: ImageAttachment[];
   fileAttachments?: ImageAttachment[];
+  /** Pictures the reply is still generating. Only set while it streams. */
+  pendingImages?: number;
   metadata: {
     profile: null | profilesType; // null is for self
     timestamp: number;
     model: enabledModelsType;
     usage?: IMessageUsage;
+    /** A picture in the reply came back without usage, so `usage` leaves it out. */
+    imageUsageUnreported?: boolean;
     finishReason?: string;
     cancelled?: boolean;
     responseId?: string;
