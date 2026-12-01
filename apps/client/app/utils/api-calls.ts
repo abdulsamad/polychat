@@ -15,7 +15,12 @@ import {
 
 import { type VideoJob } from 'utils';
 import { IConfig, type IBaseModelConfig } from '@/store/index';
-import { generateByokImage, generateByokVideo, streamByokText } from './byok-providers';
+import {
+  generateByokImage,
+  generateByokVideo,
+  streamByokText,
+  type ImageToolOptions,
+} from './byok-providers';
 
 const configuredBaseURL = import.meta.env.VITE_API_ENDPOINT?.trim();
 const baseURL = configuredBaseURL ? configuredBaseURL.replace(/\/+$/, '') : '/api';
@@ -58,6 +63,8 @@ interface IGetGeneratedTextBase {
   customInstructions?: string;
   modelConfig?: IBaseModelConfig;
   imageAttachments?: ImageAttachment[];
+  /** Only used with the user's own key; the hosted server has no image models. */
+  imageTool?: ImageToolOptions;
   language?: string;
   getToken: (options?: GetTokenOptions) => Promise<string | null>;
   apiKey?: string;
@@ -95,6 +102,7 @@ export const getGeneratedText = async ({
   customInstructions,
   modelConfig,
   imageAttachments,
+  imageTool,
   maxRetries,
   signal,
 }: IGetGeneratedText): Promise<ReadableStream<ChatStreamPart> | ErrorType> => {
@@ -127,6 +135,7 @@ export const getGeneratedText = async ({
         prompt,
         messages,
         imageAttachments,
+        imageTool,
         apiKey,
         maxRetries,
         signal,

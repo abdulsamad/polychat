@@ -25,6 +25,8 @@ export type ModelOption = Omit<SupportedModel, 'name' | 'disabled'> & {
   isDiscovered?: boolean;
   imageCapabilities?: ImageModelCapabilities;
   videoCapabilities?: VideoModelCapabilities;
+  /** False only when the provider's model list says the model cannot call tools. */
+  supportsTools?: boolean;
 };
 
 interface VideoModelResponse {
@@ -277,6 +279,12 @@ const parseModels = (provider: ByokProvider, response: ProviderModelResponse): M
         ),
         type: isImage ? 'image' : 'text',
         ...(isImage ? { supportsImageReferences: hasImageInput(entry) } : {}),
+        // OpenRouter rejects a request with tools when no endpoint for the model supports them.
+        ...(provider === 'openrouter' &&
+        Array.isArray(entry.supported_parameters) &&
+        !entry.supported_parameters.includes('tools')
+          ? { supportsTools: false }
+          : {}),
       },
     ];
   });
