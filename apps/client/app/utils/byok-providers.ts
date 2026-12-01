@@ -1,4 +1,5 @@
-import { APICallError, generateImage, streamText } from 'ai';
+import { APICallError, generateImage, isStepCount, streamText, tool } from 'ai';
+import { z } from 'zod';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createDeepSeek } from '@ai-sdk/deepseek';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
@@ -98,6 +99,17 @@ const describeProviderError = (provider: ByokProvider, credential: string, error
   return detail ? `${label}: ${detail}` : `${label} request failed (${status}).`;
 };
 
+/** An image model from the chat model's own provider, offered to it as a generate_image tool. */
+export interface ImageToolOptions {
+  model: availableModelsType;
+  /** The user's attached images, sent only when the image model accepts references. */
+  referenceImages?: ImageAttachment[];
+}
+
+// Models that cannot call tools answer a request that includes them with a 400, 404 or 422.
+const isToolRejection = (error: unknown) =>
+  APICallError.isInstance(error) && [400, 404, 422].includes(error.statusCode ?? 0);
+
 export const streamByokText = async ({
   model,
   provider,
@@ -107,6 +119,7 @@ export const streamByokText = async ({
   prompt,
   messages,
   imageAttachments,
+  imageTool,
   customInstructions,
   modelConfig,
   maxRetries,
@@ -124,6 +137,8 @@ export const streamByokText = async ({
     imageAttachments?: ImageAttachment[];
   }>;
   imageAttachments?: ImageAttachment[];
+  /** Lets a text-only model make pictures through an image model from the same provider. */
+  imageTool?: ImageToolOptions;
   customInstructions?: string;
   modelConfig?: IBaseModelConfig;
   /** Provider retries on transient errors; omitted keeps the AI SDK default. */
@@ -132,34 +147,64 @@ export const streamByokText = async ({
 }): Promise<ReadableStream<ChatStreamPart>> => {
   const config = { ...getAssistantConfig(profile, language, customInstructions), ...modelConfig };
   const providerName = providerForModel(model, provider);
-  const result = streamText({
-    model: languageModel(providerName, model, apiKey),
-    instructions: config.prompt,
-    messages: messages?.map(toModelMessage) || [
-      { role: 'user', content: toModelContent(prompt || '', imageAttachments) },
-    ],
-    temperature: config.temperature,
-    seed: config.seed,
-    tools: config.tools,
-    toolChoice: config.toolChoice,
-    maxOutputTokens: config.maxTokens,
-    topP: config.topP,
-    frequencyPenalty: config.frequencyPenalty,
-    presencePenalty: config.presencePenalty,
-    abortSignal: signal,
-    stopSequences: config.stopSequences,
-    maxRetries,
-    providerOptions:
-      providerName === 'google'
-        ? {
-            google: {
-              safetySettings: [
-                { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_ONLY_HIGH' },
-              ],
-            },
-          }
-        : undefined,
-  } as any);
+  const imageTools = imageTool && {
+    generate_image: tool({
+      description:
+        'Generate an image from a text description. Use it only when the user asks for an image, drawing or picture. The image is shown to the user automatically, so do not repeat it as a link, SVG or base64.',
+      inputSchema: z.object({
+        prompt: z.string().describe('A detailed description of the image to generate.'),
+      }),
+      execute: async ({ prompt: imagePrompt }) => {
+        const image = await generateByokImage({
+          model: imageTool.model,
+          provider: providerName,
+          apiKey,
+          prompt: imagePrompt,
+          referenceImages: imageTool.referenceImages,
+          quality: 'standard',
+          style: 'vivid',
+          signal,
+        });
+        return { base64: image.b64_json, mediaType: image.mediaType };
+      },
+      // The picture goes to the user, not back into the model's context.
+      toModelOutput: () => ({
+        type: 'text',
+        value: 'The image was generated and is already shown to the user.',
+      }),
+    }),
+  };
+  const startStream = (withImageTool: boolean) =>
+    streamText({
+      model: languageModel(providerName, model, apiKey),
+      instructions: config.prompt,
+      messages: messages?.map(toModelMessage) || [
+        { role: 'user', content: toModelContent(prompt || '', imageAttachments) },
+      ],
+      temperature: config.temperature,
+      seed: config.seed,
+      tools: withImageTool ? { ...config.tools, ...imageTools } : config.tools,
+      // One round of image generation, then the model writes its reply.
+      stopWhen: withImageTool ? isStepCount(2) : undefined,
+      toolChoice: config.toolChoice,
+      maxOutputTokens: config.maxTokens,
+      topP: config.topP,
+      frequencyPenalty: config.frequencyPenalty,
+      presencePenalty: config.presencePenalty,
+      abortSignal: signal,
+      stopSequences: config.stopSequences,
+      maxRetries,
+      providerOptions:
+        providerName === 'google'
+          ? {
+              google: {
+                safetySettings: [
+                  { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_ONLY_HIGH' },
+                ],
+              },
+            }
+          : undefined,
+    } as any);
 
   return new ReadableStream<ChatStreamPart>({
     async start(controller) {
@@ -168,14 +213,19 @@ export const streamByokText = async ({
       let responseTimestamp: string | undefined;
       let finishReason: string | undefined;
       let costUsd: number | undefined;
-      try {
-        for await (const part of result.fullStream) {
-          if (part.type === 'text-delta') controller.enqueue({ type: 'text', text: part.text });
-          else if (part.type === 'reasoning-delta')
-            controller.enqueue({ type: 'reasoning', text: part.text });
-          else if (part.type === 'reasoning-end') controller.enqueue({ type: 'reasoning-end' });
+      let hasOutput = false;
+      const send = (part: ChatStreamPart) => {
+        hasOutput = true;
+        controller.enqueue(part);
+      };
+
+      const pump = async (withImageTool: boolean) => {
+        for await (const part of startStream(withImageTool).fullStream) {
+          if (part.type === 'text-delta') send({ type: 'text', text: part.text });
+          else if (part.type === 'reasoning-delta') send({ type: 'reasoning', text: part.text });
+          else if (part.type === 'reasoning-end') send({ type: 'reasoning-end' });
           else if (part.type === 'file')
-            controller.enqueue({
+            send({
               type: 'file',
               file: {
                 base64: part.file.base64,
@@ -183,7 +233,19 @@ export const streamByokText = async ({
                 name: `generated-file.${part.file.mediaType.split('/')[1] || 'bin'}`,
               },
             });
-          else if (part.type === 'finish-step') {
+          else if (part.type === 'tool-result' && part.toolName === 'generate_image') {
+            const image = part.output as { base64: string; mediaType: string };
+            // Named after the image model so the user can see what made (and billed) it.
+            const fileName = String(imageTool?.model).replace(/[^\w.-]+/g, '-');
+            send({
+              type: 'file',
+              file: {
+                base64: image.base64,
+                mediaType: image.mediaType,
+                name: `${fileName}.${image.mediaType.split('/')[1] || 'png'}`,
+              },
+            });
+          } else if (part.type === 'finish-step') {
             responseId = part.response.id;
             responseModelId = part.response.modelId;
             responseTimestamp = part.response.timestamp.toISOString();
@@ -206,23 +268,29 @@ export const streamByokText = async ({
               timestamp: responseTimestamp,
             };
             controller.enqueue({ type: 'metadata', metadata });
-          } else if (part.type === 'error') {
-            controller.enqueue({
-              type: 'error',
-              error: describeProviderError(providerName, apiKey, part.error),
-            });
-            controller.close();
-            return;
-          }
+          } else if (part.type === 'error') throw part.error;
         }
-        controller.close();
-      } catch (error) {
-        controller.enqueue({
-          type: 'error',
-          error: describeProviderError(providerName, apiKey, error),
-        });
-        controller.close();
+      };
+
+      let withImageTool = Boolean(imageTools);
+      for (;;) {
+        try {
+          await pump(withImageTool);
+          break;
+        } catch (error) {
+          // A model that cannot call tools still gets to answer, just without the image tool.
+          if (withImageTool && !hasOutput && !signal?.aborted && isToolRejection(error)) {
+            withImageTool = false;
+            continue;
+          }
+          controller.enqueue({
+            type: 'error',
+            error: describeProviderError(providerName, apiKey, error),
+          });
+          break;
+        }
       }
+      controller.close();
     },
   });
 };
@@ -296,6 +364,7 @@ export const generateByokImage = async ({
 
   return {
     b64_json: result.image.base64,
+    mediaType: result.image.mediaType,
     ...(typeof revisedPrompt === 'string' ? { revisedPrompt } : {}),
     usage: {
       inputTokens: result.usage.inputTokens,
