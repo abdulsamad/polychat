@@ -1,4 +1,4 @@
-import { Loader2Icon } from 'lucide-react';
+import { Spinner } from '@/components/ui/spinner';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -62,7 +62,7 @@ const ConfirmActionDialog = ({ confirm, onConfirm }: ConfirmActionDialogProps) =
                 event.preventDefault();
                 onConfirm();
               }}>
-              {isPending ? <Loader2Icon className="size-4 animate-spin" /> : null}
+              {isPending ? <Spinner aria-hidden="true" /> : null}
               {isPending ? 'Working…' : providerToRemove ? 'Remove key' : 'Continue'}
             </Button>
           </AlertDialogAction>

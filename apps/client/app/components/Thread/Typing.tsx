@@ -1,10 +1,11 @@
 const Typing = () => (
-  <div className="max-w-[60px]">
-    <div className="flex items-center justify-center gap-1 h-6">
-      <div className="h-1 w-1 animate-typing rounded-full bg-muted-foreground"></div>
-      <div className="h-1 w-1 animate-typing rounded-full bg-muted-foreground [animation-delay:150ms]"></div>
-      <div className="h-1 w-1 animate-typing rounded-full bg-muted-foreground [animation-delay:300ms]"></div>
+  <div className="max-w-[60px]" role="status">
+    <div className="flex h-6 items-center justify-center gap-1" aria-hidden="true">
+      <div className="size-1.5 animate-typing rounded-full bg-primary"></div>
+      <div className="size-1.5 animate-typing rounded-full bg-primary [animation-delay:150ms]"></div>
+      <div className="size-1.5 animate-typing rounded-full bg-primary [animation-delay:300ms]"></div>
     </div>
+    <span className="sr-only">Writing a reply</span>
   </div>
 );
 

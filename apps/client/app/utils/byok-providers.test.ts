@@ -22,6 +22,17 @@ const chunk = (delta: object, finishReason: string | null = null) => ({
   choices: [{ index: 0, delta, finish_reason: finishReason }],
 });
 
+// The usage chunk OpenAI streams last when include_usage is on.
+const usageChunk = (prompt: number, completion: number) => ({
+  ...chunk({}),
+  choices: [],
+  usage: {
+    prompt_tokens: prompt,
+    completion_tokens: completion,
+    total_tokens: prompt + completion,
+  },
+});
+
 const sse = (events: object[]) =>
   new Response(
     [...events.map((event) => `data: ${JSON.stringify(event)}\n\n`), 'data: [DONE]\n\n'].join(''),
@@ -42,10 +53,20 @@ const toolCallReply = () =>
       ],
     }),
     chunk({}, 'tool_calls'),
+    usageChunk(10, 5),
   ]);
 
 const textReply = (text: string) =>
-  sse([chunk({ role: 'assistant', content: text }), chunk({}, 'stop')]);
+  sse([chunk({ role: 'assistant', content: text }), chunk({}, 'stop'), usageChunk(20, 8)]);
+
+const imageReply = (usage?: object) =>
+  Response.json({ created: 1, data: [{ b64_json: PNG_BASE64 }], ...(usage ? { usage } : {}) });
+
+const metadataOf = (parts: ChatStreamPart[]) =>
+  parts.find((part) => part.type === 'metadata')?.metadata;
+
+const progressOf = (parts: ChatStreamPart[]) =>
+  parts.flatMap((part) => (part.type === 'image-progress' ? [part.pending] : []));
 
 interface Call {
   url: string;
@@ -88,12 +109,25 @@ const chat = (imageTool?: Parameters<typeof streamByokText>[0]['imageTool']) =>
 test('a text model draws through generate_image, then writes its reply', async () => {
   const calls = stubFetch(({ url }, index) => {
     if (url.endsWith('/images/generations')) {
-      return Response.json({ created: 1, data: [{ b64_json: PNG_BASE64 }] });
+      return imageReply({ input_tokens: 50, output_tokens: 1000, total_tokens: 1050 });
     }
     return index === 0 ? toolCallReply() : textReply('Here is your fox.');
   });
 
   const parts = await readAll(await chat({ model: 'gpt-image-test' }));
+
+  // The placeholder appears while the picture is made and goes once it arrives.
+  assert.deepEqual(progressOf(parts), [1, 0]);
+  assert.ok(
+    parts.findIndex((part) => part.type === 'image-progress') <
+      parts.findIndex((part) => part.type === 'file')
+  );
+  // Both chat steps plus the image model's tokens.
+  const usage = metadataOf(parts)?.usage;
+  assert.equal(usage?.inputTokens, 10 + 20 + 50);
+  assert.equal(usage?.outputTokens, 5 + 8 + 1000);
+  assert.equal(usage?.totalTokens, 15 + 28 + 1050);
+  assert.equal(metadataOf(parts)?.imageUsageUnreported, undefined);
 
   const file = parts.find((part) => part.type === 'file');
   assert.deepEqual(file, {
@@ -117,6 +151,36 @@ test('a text model draws through generate_image, then writes its reply', async (
   assert.ok(!JSON.stringify(secondChat.body.messages).includes(PNG_BASE64));
   assert.match(JSON.stringify(secondChat.body.messages), /already shown to the user/);
   assert.equal(calls.length, 3);
+});
+
+test('an image without reported usage is flagged and left out of the totals', async () => {
+  stubFetch(({ url }, index) => {
+    if (url.endsWith('/images/generations')) return imageReply();
+    return index === 0 ? toolCallReply() : textReply('Here is your fox.');
+  });
+
+  const parts = await readAll(await chat({ model: 'gpt-image-test' }));
+
+  assert.ok(parts.some((part) => part.type === 'file'));
+  assert.equal(metadataOf(parts)?.usage?.totalTokens, 15 + 28);
+  assert.equal(metadataOf(parts)?.imageUsageUnreported, true);
+});
+
+test('a failed image clears its placeholder and the model still replies', async () => {
+  stubFetch(({ url }, index) => {
+    if (url.endsWith('/images/generations')) {
+      return Response.json({ error: { message: 'blocked by safety system' } }, { status: 400 });
+    }
+    return index === 0 ? toolCallReply() : textReply('I could not draw that.');
+  });
+
+  const parts = await readAll(await chat({ model: 'gpt-image-test' }));
+
+  assert.deepEqual(progressOf(parts), [1, 0]);
+  assert.ok(!parts.some((part) => part.type === 'file'));
+  assert.ok(!parts.some((part) => part.type === 'error'));
+  assert.equal(parts.find((part) => part.type === 'text')?.text, 'I could not draw that.');
+  assert.equal(metadataOf(parts)?.imageUsageUnreported, undefined);
 });
 
 test('a model that rejects tools is asked again without the image tool', async () => {
@@ -161,4 +225,49 @@ test('a rejected API key is reported, not retried without the tool', async () =>
   assert.deepEqual(parts, [
     { type: 'error', error: 'OpenAI rejected the API key. Check it in Settings.' },
   ]);
+});
+
+test('progress alone does not block the retry without tools after a failed image', async () => {
+  const calls = stubFetch(({ url, body }, index) => {
+    if (url.endsWith('/images/generations')) {
+      return Response.json({ error: { message: 'blocked by safety system' } }, { status: 400 });
+    }
+    if (index === 0) return toolCallReply();
+    return body.tools
+      ? Response.json({ error: { message: 'tool messages not supported' } }, { status: 400 })
+      : textReply('Plain answer.');
+  });
+
+  const parts = await readAll(await chat({ model: 'gpt-image-test' }));
+
+  assert.equal(calls.length, 4);
+  assert.equal(calls[3].body.tools, undefined);
+  assert.ok(!parts.some((part) => part.type === 'error'));
+  assert.equal(parts.find((part) => part.type === 'text')?.text, 'Plain answer.');
+  assert.equal(progressOf(parts).at(-1), 0);
+});
+
+test('a tool call that never runs (step cut off at the length limit) clears its placeholder', async () => {
+  stubFetch(() =>
+    sse([
+      chunk({
+        role: 'assistant',
+        tool_calls: [
+          {
+            index: 0,
+            id: 'call_1',
+            type: 'function',
+            function: { name: 'generate_image', arguments: '{"prompt":"a red fox"}' },
+          },
+        ],
+      }),
+      chunk({}, 'length'),
+      usageChunk(10, 5),
+    ])
+  );
+
+  const parts = await readAll(await chat({ model: 'gpt-image-test' }));
+
+  assert.deepEqual(progressOf(parts), [1, 0]);
+  assert.ok(!parts.some((part) => part.type === 'file'));
 });

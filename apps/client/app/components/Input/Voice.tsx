@@ -1,10 +1,11 @@
 import { useAtomValue } from 'jotai';
-import { Mic, MicOff, Loader2 } from 'lucide-react';
+import { Mic, MicOff } from 'lucide-react';
 import clsx from 'clsx';
 
 import { threadLoadingAtom } from '@/store';
 import useSpeech from '@/hooks/useSpeech';
 import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
 
 const Voice = () => {
   const isChatResponseLoading = useAtomValue(threadLoadingAtom);
@@ -34,7 +35,7 @@ const Voice = () => {
       disabled={isBusy && !isListening}
       aria-pressed={isListening}>
       {isTranscribing || isChatResponseLoading ? (
-        <Loader2 className="size-4 animate-spin" />
+        <Spinner aria-hidden="true" />
       ) : isListening ? (
         <MicOff className="size-4 transition-transform duration-200 group-hover:scale-110" />
       ) : (

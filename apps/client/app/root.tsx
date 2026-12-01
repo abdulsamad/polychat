@@ -2,7 +2,7 @@ import { MetaFunction, Outlet } from 'react-router';
 import { useEffect, useState } from 'react';
 import { Provider } from 'jotai';
 import { ClerkProvider, useUser } from '@clerk/react-router';
-import { KeyRound, Loader2, RotateCcw } from 'lucide-react';
+import { KeyRound, RotateCcw } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { POLYCHAT_APP_DESCRIPTION, POLYCHAT_APP_NAME } from 'utils';
@@ -16,6 +16,7 @@ import './fonts.css';
 import './app.css';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Spinner } from '@/components/ui/spinner';
 import {
   hasVault,
   isVaultUnlocked,
@@ -145,7 +146,7 @@ const VaultLockOverlay = () => {
         <div className="relative">
           <div className="mb-6 flex size-12 items-center justify-center rounded-2xl border border-border/70 bg-background/55 shadow-inner backdrop-blur-xl">
             {isChecking ? (
-              <Loader2 className="size-5 animate-spin text-primary" />
+              <Spinner className="size-5 text-primary" />
             ) : (
               <KeyRound className="size-5 text-primary" />
             )}
@@ -180,7 +181,7 @@ const VaultLockOverlay = () => {
                 type="submit"
                 className="h-11 rounded-xl"
                 disabled={isUnlocking || (!deviceUnlock && !passphrase)}>
-                {isUnlocking ? <Loader2 className="size-4 animate-spin" /> : null}
+                {isUnlocking ? <Spinner aria-hidden="true" /> : null}
                 {passphrase || !deviceUnlock ? 'Unlock with passphrase' : 'Unlock with device'}
               </Button>
               <Button
