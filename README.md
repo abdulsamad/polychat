@@ -16,8 +16,8 @@ PolyChat is a model evaluation app for focused conversations and creative work.
 - **Inspect usage** - Enable detailed token counts for individual messages and the active thread.
 - **Keep your work close** - Store threads, messages, generated images, preferences, and custom instructions locally in your browser.
 - **Manage local data** - Rename or delete individual threads, delete all chats, or reset all local data from Settings.
-- **Bring your own keys** - Use Google Gemini, OpenAI, Anthropic, Mistral, DeepSeek, or OpenRouter keys through a browser-local session key or encrypted vault. Adding a key discovers the models available to it from that provider. Requests go from your browser straight to the provider.
-- **Run local models** - Point PolyChat at an Ollama server (default `http://localhost:11434`) to chat with the models you have pulled, including thinking models. When PolyChat is served from anywhere other than localhost, start Ollama with `OLLAMA_ORIGINS=<PolyChat origin> ollama serve`; Settings shows the exact command.
+- **Bring your own keys** - Use Google Gemini, OpenAI, Anthropic, Mistral, DeepSeek, or OpenRouter keys through a browser-local session key or encrypted vault, with no account needed. Adding a key discovers the models available to it from that provider. Your key is kept only in your browser and requests go straight to the provider: it never reaches PolyChat's servers, whether you are signed in or not.
+- **Run local models** - Point PolyChat at an Ollama server (default `http://localhost:11434`) to chat fully offline with the models you have pulled, including thinking models. When PolyChat is served from anywhere other than localhost, start Ollama with `OLLAMA_ORIGINS=<PolyChat origin> ollama serve`; Settings shows the exact command.
 - **Keep chatting while answers stream** - Send messages in several threads; requests queue and keep streaming in the background while you switch between threads.
 - **Write and read naturally** - Use a responsive TipTap composer with the thread's model one tap away, voice input, and speech playback where your browser supports them.
 - **Work with rich answers** - Stream Markdown responses with tables, links, lists, syntax-highlighted code, copy actions, and downloadable files. Copy or share the latest reply from the buttons beneath it, or open a message context menu to copy, share, copy images, or delete a message (with Undo).
@@ -147,7 +147,27 @@ The diagram covers the chat workspace, compare mode, local persistence, the gene
 
 BYOK provider keys are managed in the browser. PolyChat does not store the vault or its
 passphrase on the server. The vault is persisted in IndexedDB through localForage and is
-scoped to the signed-in Clerk account.
+scoped to the signed-in Clerk account, or to an anonymous browser workspace when you use
+PolyChat without signing in.
+
+### Where your key goes
+
+Your key is kept only in your browser and never reaches PolyChat's servers, whether you
+are signed in or not:
+
+- Chat, image, and video requests, plus model lists, go from the browser straight to the
+  provider's own API using your key. Video requests are only allowed to reach OpenRouter's
+  video API.
+- The server has no route that accepts a provider key. It serves only the shared hosted
+  models, using PolyChat's own Gemini and OpenRouter keys.
+- A key added with **Use this session** lives only in memory and is gone when you reload
+  or close the tab. A saved key is stored encrypted in the vault described below.
+- For Ollama, the stored value is your server address. Prompts go only to that server, so
+  with a local Ollama your prompts never leave your machine.
+
+The provider you choose still receives your prompts and bills your key as usual.
+
+### Vault encryption
 
 The vault uses envelope encryption:
 
