@@ -1,17 +1,35 @@
-import { DownloadIcon } from 'lucide-react';
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
+import { CodeIcon, DownloadIcon, EyeIcon } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { PrismAsync as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { oneDark, oneLight } from 'react-syntax-highlighter/dist/cjs/styles/prism';
 
 import { Button } from '@/components/ui/button';
+import { cn, downloadBlob } from '@/utils';
+import { getPreviewKind } from '@/utils/code-preview';
+import CodePreview from './CodePreview';
 import CopyButton from './CopyButton';
 
 interface CodeBlockProps {
   code: string;
   filename?: string;
   index: number;
+  /** Whether the block's closing fence has arrived. Previews wait for it. */
+  isComplete?: boolean;
   language?: string;
 }
+
+const views = ['code', 'preview'] as const;
+type View = (typeof views)[number];
+const viewLabels: Record<View, string> = { code: 'Code', preview: 'Preview' };
+const viewIcons = { code: CodeIcon, preview: EyeIcon } satisfies Record<View, unknown>;
 
 const extensionByLanguage: Record<string, string> = {
   bash: 'sh',
@@ -44,7 +62,42 @@ const safeFilename = (filename: string) => {
     .trim();
 };
 
-const CodeBlock = ({ code, filename, index, language = 'text' }: CodeBlockProps) => {
+/**
+ * Eases the block's height to its content's, so switching between code and preview, a diagram
+ * finishing, or a page resizing glides instead of jumping. Off while the code is still streaming
+ * in, so the block grows with the text, and instant for reduced motion.
+ */
+const SmoothHeight = ({ enabled, children }: { enabled: boolean; children: ReactNode }) => {
+  const contentRef = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState<number>();
+
+  useLayoutEffect(() => {
+    const content = contentRef.current;
+    if (!enabled || !content) {
+      setHeight(undefined);
+      return;
+    }
+    const observer = new ResizeObserver(() => setHeight(content.offsetHeight));
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [enabled]);
+
+  return (
+    <div
+      style={enabled ? { height } : undefined}
+      className="overflow-hidden transition-[height] duration-200 ease-[var(--ease-out)] motion-reduce:transition-none">
+      <div ref={contentRef}>{children}</div>
+    </div>
+  );
+};
+
+const CodeBlock = ({
+  code,
+  filename,
+  index,
+  isComplete = true,
+  language = 'text',
+}: CodeBlockProps) => {
   const normalizedLanguage = language.toLowerCase();
   const extension =
     extensionByLanguage[normalizedLanguage] ||
@@ -53,20 +106,76 @@ const CodeBlock = ({ code, filename, index, language = 'text' }: CodeBlockProps)
   const { resolvedTheme } = useTheme();
   // Dark is the default until the resolved theme is known.
   const codeTheme = resolvedTheme === 'light' ? oneLight : oneDark;
-
-  const downloadCode = () => {
-    const blob = new Blob([code], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-
-    link.href = url;
-    link.download = downloadName;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const previewKind = getPreviewKind(normalizedLanguage);
+  const [view, setView] = useState<View>('code');
+  // Panels fade in only after a switch, not when the reply first appears.
+  const [hasSwitched, setHasSwitched] = useState(false);
+  const switchTo = (next: View) => {
+    setView(next);
+    setHasSwitched(true);
   };
+  const panelEnter = hasSwitched && 'animate-in fade-in-0 duration-150 motion-reduce:animate-none';
+  const tabsId = useId();
+  const showsPreview = Boolean(previewKind && isComplete && view === 'preview');
+  const selectedView: View = showsPreview ? 'preview' : 'code';
+  const tabId = (tab: View) => `${tabsId}-${tab}-tab`;
+  const panelId = `${tabsId}-panel`;
+
+  // Arrow keys move between the two tabs, as in any tab list.
+  const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const other: View = selectedView === 'code' ? 'preview' : 'code';
+    const keyTargets: Record<string, View> = {
+      ArrowLeft: other,
+      ArrowRight: other,
+      Home: 'code',
+      End: 'preview',
+    };
+    const next = keyTargets[event.key];
+    if (!next) return;
+    event.preventDefault();
+    if (next === 'preview' && !isComplete) return;
+    switchTo(next);
+    document.getElementById(tabId(next))?.focus();
+  };
+
+  const downloadCode = () =>
+    downloadBlob(new Blob([code], { type: 'text/plain;charset=utf-8' }), downloadName);
+
+  const panels =
+    showsPreview && previewKind ? (
+      <div
+        id={panelId}
+        role="tabpanel"
+        aria-labelledby={tabId('preview')}
+        className={cn(panelEnter)}>
+        <CodePreview code={code} kind={previewKind} name={downloadName.replace(/\.[^.]+$/, '')} />
+      </div>
+    ) : (
+      <div
+        {...(previewKind
+          ? { id: panelId, role: 'tabpanel', 'aria-labelledby': tabId('code') }
+          : {})}
+        className={cn(
+          'block w-full min-w-0 max-w-full overflow-x-auto overscroll-x-contain [contain:inline-size] [scrollbar-gutter:stable]',
+          panelEnter
+        )}>
+        <SyntaxHighlighter
+          wrapLongLines={false}
+          PreTag="div"
+          CodeTag="code"
+          customStyle={{
+            background: 'transparent',
+            margin: 0,
+            minWidth: 'max-content',
+            padding: '1rem',
+          }}
+          codeTagProps={{ className: 'font-mono text-[0.8125rem] leading-6' }}
+          language={normalizedLanguage}
+          style={codeTheme}>
+          {code}
+        </SyntaxHighlighter>
+      </div>
+    );
 
   return (
     <figure className="my-4 block w-full min-w-0 max-w-full overflow-hidden rounded-xl border border-code-foreground/10 bg-code text-code-foreground shadow-sm">
@@ -80,6 +189,40 @@ const CodeBlock = ({ code, filename, index, language = 'text' }: CodeBlockProps)
           </span>
         </div>
         <div className="flex shrink-0 items-center gap-1">
+          {previewKind && (
+            <div
+              role="tablist"
+              aria-label="Show code or preview"
+              className="mr-1 flex items-center rounded-md border border-code-foreground/10 p-0.5">
+              {views.map((tab) => {
+                const Icon = viewIcons[tab];
+                const isSelected = selectedView === tab;
+                const isWaiting = tab === 'preview' && !isComplete;
+
+                return (
+                  <button
+                    key={tab}
+                    id={tabId(tab)}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    aria-controls={panelId}
+                    tabIndex={isSelected ? 0 : -1}
+                    disabled={isWaiting}
+                    title={isWaiting ? 'Preview opens once the code finishes' : undefined}
+                    onClick={() => switchTo(tab)}
+                    onKeyDown={onTabKeyDown}
+                    className={cn(
+                      'flex h-6 items-center gap-1 rounded-[0.3rem] px-1.5 font-sans text-xs text-code-foreground/70 transition-colors duration-150 hover:text-code-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50 sm:px-2',
+                      isSelected && 'bg-code-foreground/10 text-code-foreground'
+                    )}>
+                    <Icon className="size-3.5" aria-hidden="true" />
+                    {viewLabels[tab]}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           <CopyButton
             text={code}
             label="Code"
@@ -98,23 +241,7 @@ const CodeBlock = ({ code, filename, index, language = 'text' }: CodeBlockProps)
           </Button>
         </div>
       </figcaption>
-      <div className="block w-full min-w-0 max-w-full overflow-x-auto overscroll-x-contain [contain:inline-size] [scrollbar-gutter:stable]">
-        <SyntaxHighlighter
-          wrapLongLines={false}
-          PreTag="div"
-          CodeTag="code"
-          customStyle={{
-            background: 'transparent',
-            margin: 0,
-            minWidth: 'max-content',
-            padding: '1rem',
-          }}
-          codeTagProps={{ className: 'font-mono text-[0.8125rem] leading-6' }}
-          language={normalizedLanguage}
-          style={codeTheme}>
-          {code}
-        </SyntaxHighlighter>
-      </div>
+      {previewKind ? <SmoothHeight enabled={isComplete}>{panels}</SmoothHeight> : panels}
     </figure>
   );
 };
