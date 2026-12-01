@@ -5,6 +5,7 @@ import {
   EyeIcon,
   EyeOffIcon,
   KeyRoundIcon,
+  ShieldCheckIcon,
   XIcon,
 } from 'lucide-react';
 
@@ -71,12 +72,7 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
         <div>
           <h2 className="text-sm font-semibold">Bring your own keys</h2>
           <p className="text-xs text-muted-foreground">
-            {(vaultExists ? deviceUnlock : prfSupported)
-              ? 'Saved keys unlock with your device. Your passphrase is kept as a recovery option.'
-              : 'Saved keys require your passphrase.'}
-          </p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Add a provider key to use every model it offers, alongside the free ones we host.
+            Use every model a provider offers, with your own key.
           </p>
         </div>
       </div>
@@ -260,6 +256,18 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
           </div>
         </div>
       ) : null}
+
+      {/* Keys are only ever read in the browser: requests go straight to the provider. */}
+      <p className="mt-3 flex items-start gap-2 rounded-lg border border-emerald-500/20 bg-emerald-500/[0.06] px-3 py-2 text-xs leading-5 text-foreground/80">
+        <ShieldCheckIcon
+          className="mt-0.5 size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400"
+          aria-hidden="true"
+        />
+        <span>
+          Your {isOllama ? 'server address' : 'key'} is kept only in this browser and sent straight
+          to the provider. It never reaches our servers, signed in or not.
+        </span>
+      </p>
 
       <div className="mt-3 flex flex-wrap gap-2">
         <Button type="button" variant="secondary" onClick={() => void handleSaveKey(false)}>
