@@ -13,6 +13,7 @@ import { getProviderKey, isProviderConfigured } from '@/utils/byok-vault';
 import {
   type ChatJob,
   type IMessage,
+  removeThreadMessageAtom,
   upsertThreadMessageAtom,
   userSettingsOpenAtom,
   userSettingsScrollTargetAtom,
@@ -100,6 +101,7 @@ interface handleChatResponseProps {
 
 const useHandleChatResponse = () => {
   const upsertThreadMessage = useSetAtom(upsertThreadMessageAtom);
+  const removeThreadMessage = useSetAtom(removeThreadMessageAtom);
   const setSettingsOpen = useSetAtom(userSettingsOpenAtom);
   const setSettingsScrollTarget = useSetAtom(userSettingsScrollTargetAtom);
   const [isPending, startTransition] = useTransition();
@@ -351,6 +353,8 @@ const useHandleChatResponse = () => {
         let content = '';
         let reasoning = '';
         let fileAttachments: NonNullable<IMessage['fileAttachments']> = [];
+        let pendingImages = 0;
+        let wroteStreamingMessage = false;
         let reasoningComplete = false;
         let responseMetadata: Extract<ChatStreamPart, { type: 'metadata' }> | undefined;
         let updateTimeoutId: ReturnType<typeof setTimeout> | null = null;
@@ -383,6 +387,9 @@ const useHandleChatResponse = () => {
                 ...(responseMetadata
                   ? {
                       usage: responseMetadata.metadata.usage,
+                      ...(responseMetadata.metadata.imageUsageUnreported
+                        ? { imageUsageUnreported: true }
+                        : {}),
                       finishReason: responseMetadata.metadata.finishReason,
                       responseId: responseMetadata.metadata.responseId,
                       responseModelId: responseMetadata.metadata.modelId,
@@ -404,6 +411,7 @@ const useHandleChatResponse = () => {
           updateTimeoutId = null;
           if (isDiscardedStream(signal)) return;
 
+          wroteStreamingMessage = true;
           startTransition(() => {
             upsertThreadMessage({
               threadId: thread.id,
@@ -412,6 +420,7 @@ const useHandleChatResponse = () => {
                 content,
                 ...(reasoning ? { reasoning } : {}),
                 ...(fileAttachments.length ? { fileAttachments } : {}),
+                ...(pendingImages ? { pendingImages } : {}),
                 metadata: {
                   model: thread.settings.model,
                   timestamp,
@@ -435,6 +444,15 @@ const useHandleChatResponse = () => {
           }
         };
 
+        // A reply stopped or failed before producing anything (say, while its picture was still
+        // generating) leaves no empty streaming bubble behind.
+        const saveOrDiscard = (finishReason: string, cancelled = false) => {
+          if (content || reasoning || fileAttachments.length || responseMetadata)
+            saveAssistantMessage(finishReason, cancelled);
+          else if (wroteStreamingMessage && !isDiscardedStream(signal))
+            removeThreadMessage({ threadId: thread.id, id: job.assistantMessageId });
+        };
+
         try {
           while (true) {
             const { value, done } = await reader.read();
@@ -444,8 +462,7 @@ const useHandleChatResponse = () => {
                 clearTimeout(updateTimeoutId);
                 updateTimeoutId = null;
               }
-              if (content || reasoning || fileAttachments.length || responseMetadata)
-                saveAssistantMessage('stop', true);
+              saveOrDiscard('stop', true);
               return { status: 'cancelled' as const };
             }
 
@@ -499,6 +516,9 @@ const useHandleChatResponse = () => {
                 },
               ];
               scheduleMessageUpdate();
+            } else if (part.type === 'image-progress') {
+              pendingImages = part.pending;
+              scheduleMessageUpdate();
             } else if (part.type === 'metadata') {
               responseMetadata = part;
             } else {
@@ -518,16 +538,14 @@ const useHandleChatResponse = () => {
           }
 
           if (!signal?.aborted) {
-            if (content || reasoning || fileAttachments.length || responseMetadata)
-              saveAssistantMessage('error');
+            saveOrDiscard('error');
             throw error;
           }
 
           // Keep the generated portion visible after Stop. If the provider
           // finished before the abort reached the stream, retain its usage
           // and response details as well.
-          if (content || reasoning || fileAttachments.length || responseMetadata)
-            saveAssistantMessage('stop', true);
+          saveOrDiscard('stop', true);
         }
 
         return { status: signal?.aborted ? ('cancelled' as const) : ('completed' as const) };

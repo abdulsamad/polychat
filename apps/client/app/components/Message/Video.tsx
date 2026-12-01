@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { DownloadIcon, FilmIcon, LoaderCircleIcon, RefreshCwIcon } from 'lucide-react';
+import { DownloadIcon, FilmIcon, RefreshCwIcon } from 'lucide-react';
 import { useUser } from '@clerk/react-router';
 import { useSetAtom } from 'jotai';
 import { fetchVideoApi, VideoApiError } from 'utils';
@@ -11,6 +11,7 @@ import { getProviderKey, subscribeVault } from '@/utils/byok-vault';
 import { finishVideoJob, isVideoJobActive } from '@/utils/video-jobs';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { Spinner } from '@/components/ui/spinner';
 
 interface VideoProps {
   /** The message or compare column the video belongs to. */
@@ -161,10 +162,7 @@ const Video = ({ id, video, onChange: save, onPlaybackUrlChange, isPaused }: Vid
           className="flex min-h-48 flex-col items-center justify-center gap-3 p-5 text-center"
           aria-live="polite">
           {(generating && !canResume) || checking ? (
-            <LoaderCircleIcon
-              className="size-7 animate-spin motion-reduce:animate-none text-muted-foreground"
-              aria-hidden="true"
-            />
+            <Spinner className="size-7 text-primary" aria-hidden="true" />
           ) : (
             <FilmIcon className="size-7 text-muted-foreground" aria-hidden="true" />
           )}
@@ -231,10 +229,7 @@ const Video = ({ id, video, onChange: save, onPlaybackUrlChange, isPaused }: Vid
             className="flex aspect-video items-center justify-center p-4"
             role="status"
             aria-label="Loading video">
-            <LoaderCircleIcon
-              className="size-6 animate-spin motion-reduce:animate-none text-muted-foreground"
-              aria-hidden="true"
-            />
+            <Spinner className="size-6 text-primary" aria-hidden="true" />
           </CardContent>
         </Card>
       )}

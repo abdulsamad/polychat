@@ -13,7 +13,6 @@ import {
   Columns2Icon,
   FilmIcon,
   ImageOffIcon,
-  LoaderCircleIcon,
   RectangleHorizontalIcon,
   SlidersHorizontalIcon,
   TrophyIcon,
@@ -29,6 +28,7 @@ import CompareVoteButton from '@/components/Compare/CompareVoteButton';
 import { ModelLogo, ModelRouteLogo } from '@/components/ModelCombobox';
 import ImageEditorDialog from '@/components/Message/ImageEditorDialog';
 import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
 import {
   DialogClose,
   DialogDescription,
@@ -380,10 +380,7 @@ const CompareMediaViewer = ({
                           {image ? (
                             <ImageOffIcon className="size-7" aria-hidden="true" />
                           ) : note.isLoading ? (
-                            <LoaderCircleIcon
-                              className="size-7 animate-spin motion-reduce:animate-none"
-                              aria-hidden="true"
-                            />
+                            <Spinner className="size-7 text-primary" aria-hidden="true" />
                           ) : (
                             <FilmIcon className="size-7" aria-hidden="true" />
                           )}
