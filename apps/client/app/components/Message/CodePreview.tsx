@@ -1,18 +1,9 @@
-import {
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  type ComponentProps,
-  type ReactNode,
-} from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { DownloadIcon, Maximize2Icon, RotateCcwIcon, TriangleAlertIcon } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { toast } from 'sonner';
 import { POLYCHAT_APP_NAME } from 'utils';
 
-import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Spinner } from '@/components/ui/spinner';
 import { cn, downloadBlob } from '@/utils';
@@ -22,24 +13,8 @@ import {
   type PreviewKind,
 } from '@/utils/code-preview';
 
-const Toolbar = ({ children }: { children: ReactNode }) => (
-  <div className="flex items-center justify-end gap-1 border-t border-code-foreground/10 bg-code-header px-2.5 py-1 sm:px-3">
-    {children}
-  </div>
-);
-
-const ToolbarButton = ({ className, ...props }: ComponentProps<typeof Button>) => (
-  <Button
-    type="button"
-    variant="ghost"
-    size="sm"
-    className={cn(
-      'h-7 shrink-0 px-2 text-xs text-code-foreground hover:bg-code-foreground/10 hover:text-code-foreground',
-      className
-    )}
-    {...props}
-  />
-);
+import DiagramViewer from './DiagramViewer';
+import { Toolbar, ToolbarButton } from './PreviewToolbar';
 
 const PreviewError = ({ title, detail }: { title: string; detail: string }) => (
   <div role="alert" className="flex min-h-40 flex-col items-center justify-center gap-1.5 p-4">
@@ -279,6 +254,7 @@ const MermaidPreview = ({ code, name }: { code: string; name: string }) => {
   // Mermaid uses the id in CSS selectors, so keep only characters that are safe there.
   const id = `mermaid-${useId().replace(/[^\w-]/g, '')}`;
   const [state, setState] = useState<DiagramState>({ status: 'loading' });
+  const [isFullScreen, setIsFullScreen] = useState(false);
   const canvasRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -340,6 +316,10 @@ const MermaidPreview = ({ code, name }: { code: string; name: string }) => {
         />
       </div>
       <Toolbar>
+        <ToolbarButton onClick={() => setIsFullScreen(true)} aria-label="Full screen">
+          <Maximize2Icon className="size-3.5" />
+          <span className="hidden sm:inline">Full screen</span>
+        </ToolbarButton>
         <ToolbarButton onClick={saveSvg} aria-label="Download diagram as SVG">
           <DownloadIcon className="size-3.5" />
           SVG
@@ -349,6 +329,14 @@ const MermaidPreview = ({ code, name }: { code: string; name: string }) => {
           PNG
         </ToolbarButton>
       </Toolbar>
+      <DiagramViewer
+        open={isFullScreen}
+        onOpenChange={setIsFullScreen}
+        src={image.src}
+        alt="Diagram drawn from the Mermaid code"
+        width={image.width}
+        height={image.height}
+      />
     </div>
   );
 };
