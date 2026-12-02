@@ -477,7 +477,7 @@ const MessageContent = ({
                 )}
                 {!isUser && !showDetailedUsage && usage && displayModel && ' · '}
                 {!isUser && displayModel && (
-                  <span className="min-w-0 max-w-full break-words text-[11px] text-muted-foreground [overflow-wrap:anywhere]">
+                  <span className="min-w-0 max-w-full break-words font-mono text-[11px] text-muted-foreground [font-variant-ligatures:none] [overflow-wrap:anywhere]">
                     {displayModel}
                   </span>
                 )}

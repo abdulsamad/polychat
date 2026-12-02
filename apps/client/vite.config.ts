@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import { reactRouter } from '@react-router/dev/vite';
 import { reactRouterDevTools } from 'react-router-devtools';
 import tsconfigPaths from 'vite-tsconfig-paths';
@@ -6,12 +6,57 @@ import { VitePWA } from 'vite-plugin-pwa';
 import mkcert from 'vite-plugin-mkcert';
 import tailwindcss from '@tailwindcss/vite';
 
+/** Packages the app only imports on demand, such as Mermaid when a diagram is first shown. */
+const onDemandPackage =
+  /[\\/]node_modules[\\/](?:\.pnpm[\\/][^\\/]+[\\/]node_modules[\\/])?mermaid[\\/]/;
+
+/** Client chunks that only an on-demand package reaches, by file name. */
+const onDemandChunks = new Set<string>();
+
+/**
+ * Finds the chunks reached only through an on-demand package's lazy import, so the service worker
+ * leaves them out of its precache: they download when first used, not with every install.
+ */
+const findOnDemandChunks = (): Plugin => ({
+  name: 'polychat:find-on-demand-chunks',
+  apply: 'build',
+  generateBundle(_options, bundle) {
+    if (this.environment.name !== 'client') return;
+
+    const chunks = new Map(
+      Object.values(bundle).flatMap((output) =>
+        output.type === 'chunk' ? [[output.fileName, output] as const] : []
+      )
+    );
+    const imported = new Set(
+      [...chunks.values()].flatMap((chunk) => [...chunk.imports, ...chunk.dynamicImports])
+    );
+    const reached = new Set<string>();
+    const visit = (fileName: string) => {
+      const chunk = chunks.get(fileName);
+      if (!chunk || reached.has(fileName)) return;
+      if (chunk.isDynamicEntry && onDemandPackage.test(chunk.facadeModuleId ?? '')) return;
+      reached.add(fileName);
+      [...chunk.imports, ...chunk.dynamicImports].forEach(visit);
+    };
+
+    // Entries, and route modules the router loads by name, are where the app starts.
+    for (const chunk of chunks.values()) {
+      if (chunk.isEntry || !imported.has(chunk.fileName)) visit(chunk.fileName);
+    }
+    for (const fileName of chunks.keys()) {
+      if (!reached.has(fileName)) onDemandChunks.add(fileName);
+    }
+  },
+});
+
 export default defineConfig({
   plugins: [
     tailwindcss(),
     // reactRouterDevTools({}),
     reactRouter(),
     tsconfigPaths(),
+    findOnDemandChunks(),
     VitePWA({
       registerType: 'autoUpdate',
       outDir: 'build/client',
@@ -23,6 +68,14 @@ export default defineConfig({
       // precached, as the plugin did for the manifest it used to write.
       manifest: false,
       includeAssets: ['favicon.ico', '*x*.png'],
+      workbox: {
+        manifestTransforms: [
+          async (entries) => ({
+            manifest: entries.filter(({ url }) => !onDemandChunks.has(url)),
+            warnings: [],
+          }),
+        ],
+      },
     }),
     // mkcert(),
   ],

@@ -486,6 +486,19 @@
   margin: 0;
 }
 
+/* Code typed in the message box reads as code, as it does in replies. */
+.composer-editor code {
+  @apply rounded-md border border-border/70 bg-muted px-1.5 py-0.5 font-mono text-[0.85em];
+}
+
+.composer-editor pre {
+  @apply my-1 overflow-x-auto rounded-lg bg-muted px-3 py-2 font-mono text-[0.8125rem] leading-6;
+}
+
+.composer-editor pre code {
+  @apply rounded-none border-0 bg-transparent p-0 text-[length:inherit];
+}
+
 /* The thread follows new content itself, so browser scroll anchoring would only fight it. */
 .thread-scroll [data-slot='scroll-area-viewport'] {
   overflow-anchor: none;

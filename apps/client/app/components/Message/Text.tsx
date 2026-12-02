@@ -1,7 +1,8 @@
-import { isValidElement, type HTMLAttributes, type ReactNode } from 'react';
+import { isValidElement, useMemo, type HTMLAttributes, type ReactNode } from 'react';
 import { TerminalIcon } from 'lucide-react';
-import Markdown from 'react-markdown';
+import Markdown, { type Components, type Options } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import remarkMath from 'remark-math';
 import { ErrorBoundary, type FallbackProps } from 'react-error-boundary';
 import { clsx } from 'clsx';
 
@@ -18,6 +19,9 @@ import {
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import CodeBlock from '@/components/Message/CodeBlock';
 import CopyButton from '@/components/Message/CopyButton';
+import MathFormula from '@/components/Message/MathFormula';
+import { normalizeMath } from '@/utils/markdown-math';
+import { hasClosingFence } from '@/utils/code-preview';
 
 interface IText {
   isUser: boolean;
@@ -27,10 +31,13 @@ interface IText {
 
 interface MarkdownNode {
   children?: MarkdownNode[];
-  data?: { meta?: unknown };
+  data?: { meta?: unknown; hProperties?: Record<string, unknown> };
   lang?: string | null;
   meta?: string | null;
-  position?: { start: { line: number }; end: { line: number } };
+  position?: {
+    start: { line: number; offset?: number };
+    end: { line: number; offset?: number };
+  };
   type: string;
   value?: string;
 }
@@ -61,6 +68,35 @@ const remarkCodeFilenames = () => (tree: MarkdownNode) => {
   }
 };
 
+/**
+ * Numbers each code block in reading order and marks whether its closing fence has arrived, so a
+ * preview never runs code that is still streaming in. Both land on the block's `code` element.
+ */
+const remarkCodeBlocks = () => (tree: MarkdownNode, file: { value?: unknown }) => {
+  const source = String(file.value ?? '');
+  let blockIndex = 0;
+
+  const visit = (node: MarkdownNode) => {
+    if (node.type === 'code') {
+      blockIndex += 1;
+      const start = node.position?.start.offset;
+      const end = node.position?.end.offset;
+      node.data = {
+        ...node.data,
+        hProperties: {
+          ...node.data?.hProperties,
+          dataBlockIndex: blockIndex,
+          dataComplete:
+            start !== undefined && end !== undefined && hasClosingFence(source.slice(start, end)),
+        },
+      };
+    }
+    node.children?.forEach(visit);
+  };
+
+  visit(tree);
+};
+
 const getFilename = (meta?: string) => {
   if (!meta) return undefined;
 
@@ -79,8 +115,158 @@ const getTextContent = (content: ReactNode): string => {
   return '';
 };
 
+const markdownComponents: Components = {
+  code(props) {
+    const { children, className, node, ...rest } = props;
+    // remark-math marks formulas as code with these classes.
+    if (/\bmath-(?:inline|display)\b/.test(className || '')) {
+      return (
+        <MathFormula
+          tex={String(children).trim()}
+          display={className?.includes('math-display') ?? false}
+        />
+      );
+    }
+    const match = /language-([^\s]+)/.exec(className || '');
+    const code = String(children).replace(/\n$/, '');
+    const meta = typeof node?.data?.meta === 'string' ? node.data.meta : undefined;
+    const spansMultipleLines = node?.position?.start.line !== node?.position?.end.line;
+    const isBlock = Boolean(match || meta || spansMultipleLines);
+
+    if (isBlock) {
+      return (
+        <CodeBlock
+          code={code}
+          filename={getFilename(meta)}
+          index={Number(node?.properties.dataBlockIndex) || 1}
+          isComplete={node?.properties.dataComplete === true}
+          language={match?.[1] || 'text'}
+        />
+      );
+    }
+
+    return (
+      <code
+        {...rest}
+        className="rounded-md border border-border/70 bg-muted px-1.5 py-0.5 font-mono text-[0.85em] text-foreground [overflow-wrap:anywhere]">
+        {children}
+      </code>
+    );
+  },
+  pre: ({ children }) => <>{children}</>,
+  h1: ({ children }) => (
+    <h1 className="mt-6 mb-3 text-xl font-semibold tracking-tight text-balance first:mt-0 sm:text-2xl">
+      {children}
+    </h1>
+  ),
+  h2: ({ children }) => (
+    <h2 className="mt-6 mb-3 text-lg font-semibold tracking-tight text-balance first:mt-0 sm:text-xl">
+      {children}
+    </h2>
+  ),
+  h3: ({ children }) => (
+    <h3 className="mt-5 mb-2 text-base font-semibold text-balance first:mt-0 sm:text-lg">
+      {children}
+    </h3>
+  ),
+  p: ({ children }) => (
+    <p className="my-3 text-[0.9375rem] leading-7 [text-wrap:pretty] first:mt-0 last:mb-0 sm:text-base">
+      {children}
+    </p>
+  ),
+  ul: ({ children }) => (
+    <ul className="my-3 list-disc space-y-1.5 pl-6 marker:text-primary">{children}</ul>
+  ),
+  ol: ({ children }) => (
+    <ol className="my-3 list-decimal space-y-1.5 pl-6 marker:font-medium marker:text-muted-foreground">
+      {children}
+    </ol>
+  ),
+  li: ({ children }) => (
+    <li className="min-w-0 pl-1 leading-7 [overflow-wrap:anywhere]">{children}</li>
+  ),
+  blockquote: ({ children }) => {
+    const quoteText = getTextContent(children).trim();
+
+    return (
+      <blockquote className="relative my-4 min-w-0 border-l-2 border-primary/70 bg-muted/60 py-2 pr-12 pl-4 text-muted-foreground italic [overflow-wrap:anywhere]">
+        {quoteText && (
+          <span className="absolute top-1 right-1 not-italic">
+            <CopyButton text={quoteText} label="Quote" />
+          </span>
+        )}
+        {children}
+      </blockquote>
+    );
+  },
+  a: ({ children, href }) => (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer noopener"
+      className="font-medium text-primary underline decoration-primary/40 underline-offset-4 [overflow-wrap:anywhere] hover:decoration-primary">
+      {children}
+    </a>
+  ),
+  img: ({ src, alt, title }) => {
+    if (!src) return null;
+
+    return (
+      <figure className="my-4 min-w-0 max-w-full overflow-hidden rounded-xl border border-border bg-muted/30">
+        <img
+          src={src}
+          alt={alt || 'Image from assistant response'}
+          title={title}
+          loading="lazy"
+          decoding="async"
+          className="block h-auto max-h-[36rem] max-w-full object-contain"
+        />
+        {alt && (
+          <figcaption className="border-t border-border px-3 py-2 text-xs text-muted-foreground">
+            {alt}
+          </figcaption>
+        )}
+      </figure>
+    );
+  },
+  hr: () => <hr className="my-6 border-border" />,
+  table: ({ children }) => (
+    <Table className="my-4 min-w-[32rem] border-collapse overflow-hidden rounded-lg border border-border bg-card">
+      {children}
+    </Table>
+  ),
+  thead: ({ children }) => (
+    <TableHeader className="border-b border-border bg-muted text-foreground">
+      {children}
+    </TableHeader>
+  ),
+  tbody: ({ children }) => (
+    <TableBody className="divide-y divide-border bg-card">{children}</TableBody>
+  ),
+  tfoot: ({ children }) => (
+    <TableFooter className="border-t border-border bg-muted/70">{children}</TableFooter>
+  ),
+  tr: ({ children }) => (
+    <TableRow className="transition-colors hover:bg-accent/50">{children}</TableRow>
+  ),
+  th: ({ children }) => (
+    <TableHead className="px-4 py-3 text-left font-semibold text-foreground text-balance">
+      {children}
+    </TableHead>
+  ),
+  td: ({ children }) => <TableCell className="px-4 py-2.5 text-foreground">{children}</TableCell>,
+};
+
+// Single dollars stay text; normalizeMath turns math written with them into `$$`.
+const remarkPlugins: Options['remarkPlugins'] = [
+  remarkGfm,
+  [remarkMath, { singleDollarTextMath: false }],
+  remarkCodeFilenames,
+  remarkCodeBlocks,
+];
+
 const Text = ({ isUser, messageClassNames, message }: IText) => {
-  let codeBlockIndex = 0;
+  const markdown = useMemo(() => (isUser ? '' : normalizeMath(message || '')), [isUser, message]);
 
   return (
     <Card
@@ -95,143 +281,8 @@ const Text = ({ isUser, messageClassNames, message }: IText) => {
         </p>
       ) : (
         <ErrorBoundary fallbackRender={fallbackRender}>
-          <Markdown
-            remarkPlugins={[remarkGfm, remarkCodeFilenames]}
-            components={{
-              code(props) {
-                const { children, className, node, ...rest } = props;
-                const match = /language-([^\s]+)/.exec(className || '');
-                const code = String(children).replace(/\n$/, '');
-                const meta = typeof node?.data?.meta === 'string' ? node.data.meta : undefined;
-                const spansMultipleLines = node?.position?.start.line !== node?.position?.end.line;
-                const isBlock = Boolean(match || meta || spansMultipleLines);
-
-                if (isBlock) {
-                  codeBlockIndex += 1;
-                  return (
-                    <CodeBlock
-                      code={code}
-                      filename={getFilename(meta)}
-                      index={codeBlockIndex}
-                      language={match?.[1] || 'text'}
-                    />
-                  );
-                }
-
-                return (
-                  <code
-                    {...rest}
-                    className="rounded-md border border-border/70 bg-muted px-1.5 py-0.5 font-mono text-[0.85em] text-foreground [overflow-wrap:anywhere]">
-                    {children}
-                  </code>
-                );
-              },
-              pre: ({ children }) => <>{children}</>,
-              h1: ({ children }) => (
-                <h1 className="mt-6 mb-3 text-xl font-semibold tracking-tight text-balance first:mt-0 sm:text-2xl">
-                  {children}
-                </h1>
-              ),
-              h2: ({ children }) => (
-                <h2 className="mt-6 mb-3 text-lg font-semibold tracking-tight text-balance first:mt-0 sm:text-xl">
-                  {children}
-                </h2>
-              ),
-              h3: ({ children }) => (
-                <h3 className="mt-5 mb-2 text-base font-semibold text-balance first:mt-0 sm:text-lg">
-                  {children}
-                </h3>
-              ),
-              p: ({ children }) => (
-                <p className="my-3 text-[0.9375rem] leading-7 [text-wrap:pretty] first:mt-0 last:mb-0 sm:text-base">
-                  {children}
-                </p>
-              ),
-              ul: ({ children }) => (
-                <ul className="my-3 list-disc space-y-1.5 pl-6 marker:text-primary">{children}</ul>
-              ),
-              ol: ({ children }) => (
-                <ol className="my-3 list-decimal space-y-1.5 pl-6 marker:font-medium marker:text-muted-foreground">
-                  {children}
-                </ol>
-              ),
-              li: ({ children }) => (
-                <li className="min-w-0 pl-1 leading-7 [overflow-wrap:anywhere]">{children}</li>
-              ),
-              blockquote: ({ children }) => {
-                const quoteText = getTextContent(children).trim();
-
-                return (
-                  <blockquote className="relative my-4 min-w-0 border-l-2 border-primary/70 bg-muted/60 py-2 pr-12 pl-4 text-muted-foreground italic [overflow-wrap:anywhere]">
-                    {quoteText && (
-                      <span className="absolute top-1 right-1 not-italic">
-                        <CopyButton text={quoteText} label="Quote" />
-                      </span>
-                    )}
-                    {children}
-                  </blockquote>
-                );
-              },
-              a: ({ children, href }) => (
-                <a
-                  href={href}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                  className="font-medium text-primary underline decoration-primary/40 underline-offset-4 [overflow-wrap:anywhere] hover:decoration-primary">
-                  {children}
-                </a>
-              ),
-              img: ({ src, alt, title }) => {
-                if (!src) return null;
-
-                return (
-                  <figure className="my-4 min-w-0 max-w-full overflow-hidden rounded-xl border border-border bg-muted/30">
-                    <img
-                      src={src}
-                      alt={alt || 'Image from assistant response'}
-                      title={title}
-                      loading="lazy"
-                      decoding="async"
-                      className="block h-auto max-h-[36rem] max-w-full object-contain"
-                    />
-                    {alt && (
-                      <figcaption className="border-t border-border px-3 py-2 text-xs text-muted-foreground">
-                        {alt}
-                      </figcaption>
-                    )}
-                  </figure>
-                );
-              },
-              hr: () => <hr className="my-6 border-border" />,
-              table: ({ children }) => (
-                <Table className="my-4 min-w-[32rem] border-collapse overflow-hidden rounded-lg border border-border bg-card">
-                  {children}
-                </Table>
-              ),
-              thead: ({ children }) => (
-                <TableHeader className="border-b border-border bg-muted text-foreground">
-                  {children}
-                </TableHeader>
-              ),
-              tbody: ({ children }) => (
-                <TableBody className="divide-y divide-border bg-card">{children}</TableBody>
-              ),
-              tfoot: ({ children }) => (
-                <TableFooter className="border-t border-border bg-muted/70">{children}</TableFooter>
-              ),
-              tr: ({ children }) => (
-                <TableRow className="transition-colors hover:bg-accent/50">{children}</TableRow>
-              ),
-              th: ({ children }) => (
-                <TableHead className="px-4 py-3 text-left font-semibold text-foreground text-balance">
-                  {children}
-                </TableHead>
-              ),
-              td: ({ children }) => (
-                <TableCell className="px-4 py-2.5 text-foreground">{children}</TableCell>
-              ),
-            }}>
-            {message || ''}
+          <Markdown remarkPlugins={remarkPlugins} components={markdownComponents}>
+            {markdown}
           </Markdown>
         </ErrorBoundary>
       )}
