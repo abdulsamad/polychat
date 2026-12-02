@@ -298,6 +298,9 @@ const Thread = ({ className }: ThreadProps) => {
   );
   // Demo chats are read-only.
   const canEditMessages = Boolean(thread) && !thread?.metadata.isDemo;
+  // Only the last message can be regenerated: a prompt still waiting after the latest reply,
+  // say one that failed, would be replaced along with it.
+  const regenerableId = messages.at(-1)?.role === 'assistant' ? latestAssistantId : undefined;
   const isImageModel =
     thread?.settings.modelType === 'image' ||
     supportedImageModels.some(({ name }) => name === thread?.settings.model);
@@ -336,7 +339,7 @@ const Thread = ({ className }: ThreadProps) => {
                           canResend,
                         }
                       : {})}
-                    {...(canEditMessages && chat.id === latestAssistantId
+                    {...(canEditMessages && chat.id === regenerableId
                       ? { onRegenerate: regenerate, canResend }
                       : {})}
                   />

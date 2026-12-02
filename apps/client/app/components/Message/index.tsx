@@ -94,6 +94,9 @@ const MessageContent = ({
   canResend = true,
 }: MessageProps) => {
   const [isEditing, setIsEditing] = useState(false);
+  const editButtonRef = useRef<HTMLButtonElement>(null);
+  // Cancelling unmounts the focused field, so focus goes back to the Edit button it came from.
+  const returnFocusToEdit = useRef(false);
   const {
     model,
     usage,
@@ -127,6 +130,11 @@ const MessageContent = ({
   const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
   useEffect(() => clearLongPress, []);
+  useEffect(() => {
+    if (isEditing || !returnFocusToEdit.current) return;
+    returnFocusToEdit.current = false;
+    editButtonRef.current?.focus();
+  }, [isEditing]);
   useEffect(() => {
     if (!isVideo || !video?.url.startsWith('blob:')) return;
     return () => URL.revokeObjectURL(video.url);
@@ -236,7 +244,8 @@ const MessageContent = ({
 
   const handlePointerDown = (event: PointerEvent<HTMLElement>) => {
     isTouchInteraction.current = event.pointerType !== 'mouse';
-    if (event.pointerType === 'mouse' || isSelectionMode) return;
+    // While editing, a long press belongs to the field: it is how touch users paste.
+    if (event.pointerType === 'mouse' || isSelectionMode || isEditing) return;
     longPressTimer.current = setTimeout(() => {
       suppressNextClick.current = true;
       selectMessage(id);
@@ -244,7 +253,7 @@ const MessageContent = ({
   };
 
   const handleSelectionClickCapture = (event: MouseEvent<HTMLElement>) => {
-    if (!isSelectionMode) return;
+    if (!isSelectionMode || isEditing) return;
 
     event.preventDefault();
     event.stopPropagation();
@@ -268,13 +277,14 @@ const MessageContent = ({
     ) {
       return;
     }
-    if (isSelectionMode) toggleSelectedMessage(id);
+    if (isSelectionMode && !isEditing) toggleSelectedMessage(id);
   };
 
   return (
     <>
       <ContextMenu>
-        <ContextMenuTrigger asChild>
+        {/* While editing, right-click and long press open the field's own menu, with Paste. */}
+        <ContextMenuTrigger asChild disabled={isEditing}>
           <article
             className={clsx(
               'chat chat-message-entry relative flex w-full min-w-0 scroll-mb-10 select-none transition-[background-color,box-shadow,filter] duration-150 data-[state=open]:z-20 data-[state=open]:bg-accent/40 data-[state=open]:blur-[1px] data-[state=open]:ring-1 data-[state=open]:ring-ring/30 data-[state=open]:ring-offset-2 data-[state=open]:ring-offset-background',
@@ -291,7 +301,7 @@ const MessageContent = ({
             onClickCapture={handleSelectionClickCapture}
             onClick={handleClick}
             onContextMenu={(event) => {
-              if (isSelectionMode || isTouchInteraction.current) {
+              if (!isEditing && (isSelectionMode || isTouchInteraction.current)) {
                 event.preventDefault();
                 event.stopPropagation();
                 clearLongPress();
@@ -370,7 +380,10 @@ const MessageContent = ({
                           initialValue={content}
                           messagesAfter={messagesAfter}
                           canSend={canResend}
-                          onCancel={() => setIsEditing(false)}
+                          onCancel={() => {
+                            returnFocusToEdit.current = true;
+                            setIsEditing(false);
+                          }}
                           onSend={(edited) => {
                             const accepted = onEdit(id, edited);
                             if (accepted) setIsEditing(false);
@@ -486,6 +499,7 @@ const MessageContent = ({
                 {canEdit && !isEditing && (
                   <span className="hidden opacity-0 transition-opacity duration-150 group-hover/message:opacity-100 focus-within:opacity-100 [@media(hover:hover)]:flex">
                     <Button
+                      ref={editButtonRef}
                       type="button"
                       variant="ghost"
                       size="icon"
@@ -577,7 +591,11 @@ const MessageContent = ({
             </div>
           </article>
         </ContextMenuTrigger>
-        <ContextMenuContent>
+        <ContextMenuContent
+          // Choosing Edit focuses the editor; the closing menu must not take focus back.
+          onCloseAutoFocus={(event) => {
+            if (isEditing) event.preventDefault();
+          }}>
           <ContextMenuItem
             className="gap-2 [&>svg]:size-3.5 [&>svg]:shrink-0"
             disabled={!shareText}
