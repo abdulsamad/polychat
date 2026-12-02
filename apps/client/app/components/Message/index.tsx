@@ -521,12 +521,13 @@ const MessageContent = ({
                   </span>
                 )}
                 {/* With detailed usage, the model names the reply first and the chips follow below. */}
-                {!isUser && showDetailedUsage && usage && (
-                  <>
+                {!isUser && showDetailedUsage && usage && (modelLabel || actionButtons) && (
+                  // A row of its own, as tall as the buttons even while they hide, with the
+                  // chips' own 6px gap before them so the two groups read apart.
+                  <span className="mb-1.5 flex min-h-7 min-w-0 basis-full items-center">
                     {modelLabel}
                     {actionButtons}
-                    <span className="basis-full" />
-                  </>
+                  </span>
                 )}
                 {!isUser &&
                   (usage || finishReason) &&
