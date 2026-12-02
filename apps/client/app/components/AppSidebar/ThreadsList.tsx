@@ -1,14 +1,31 @@
-import { useState, useEffect, useCallback, useTransition, useRef } from 'react';
+import {
+  useState,
+  useEffect,
+  useCallback,
+  useTransition,
+  useRef,
+  useDeferredValue,
+  useMemo,
+} from 'react';
 import { flushSync } from 'react-dom';
 import { NavLink, useNavigate, useParams } from 'react-router';
-import { useAtom, useAtomValue, useSetAtom } from 'jotai';
-import { AlertCircleIcon, CheckIcon, Clock3Icon, PencilIcon, TrashIcon, XIcon } from 'lucide-react';
+import { atom, useAtom, useAtomValue, useSetAtom } from 'jotai';
+import {
+  AlertCircleIcon,
+  CheckIcon,
+  Clock3Icon,
+  PencilIcon,
+  SearchIcon,
+  TrashIcon,
+  XIcon,
+} from 'lucide-react';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
 
 import type { Route } from '@/react-router/types/root';
 import {
   IThreads,
+  type IMessage,
   clearThreadChatErrorAtom,
   enqueuePersistence,
   removeThreadMessagesAtom,
@@ -16,9 +33,11 @@ import {
   threadAtom,
   threadChatErrorsAtom,
   threadChatStateAtom,
+  threadMessagesAtom,
   threadsRefreshAtom,
   workspaceReadyAtom,
 } from '@/store';
+import { searchThreads, type SearchSnippet } from '@/utils/thread-search';
 import {
   getActiveWorkspaceAccount,
   getMessages,
@@ -48,6 +67,12 @@ import {
 
 import DeleteAlert from './DeleteAlert';
 
+// Search is built but hidden for now. Without the box the query stays empty, so nothing else
+// runs: no messages load and the list shows every chat. Set to true to bring it back.
+const SHOW_SEARCH = false;
+
+const noMessagesAtom = atom<Record<string, IMessage[]>>({});
+
 const ThreadsList = () => {
   const [thread, setThread] = useAtom(threadAtom);
   const replaceMessages = useSetAtom(replaceMessagesAtom);
@@ -68,6 +93,15 @@ const ThreadsList = () => {
 
   const { open, isMobile, setOpenMobile } = useSidebar();
 
+  // Search across chat titles and messages, all stored in this browser.
+  const [query, setQuery] = useState('');
+  const deferredQuery = useDeferredValue(query);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const isSearching = deferredQuery.trim().length > 0;
+  // Every chat's messages are already in memory, but they change on each streamed token, so
+  // the list follows them only while a search needs them.
+  const messagesByThread = useAtomValue(isSearching ? threadMessagesAtom : noMessagesAtom);
+
   const fetchThreads = useCallback(() => {
     const accountId = getActiveWorkspaceAccount();
     startTransition(async () => {
@@ -86,6 +120,21 @@ const ThreadsList = () => {
 
     fetchThreads();
   }, [fetchThreads, thread, threadsRefresh, workspaceReady]);
+
+  const searchResults = useMemo(() => {
+    if (!isSearching) return null;
+    return searchThreads(
+      threads.map(({ id, metadata }) => ({ id, name: metadata.name || '' })),
+      messagesByThread,
+      deferredQuery
+    );
+  }, [deferredQuery, isSearching, messagesByThread, threads]);
+  const visibleThreads = searchResults
+    ? searchResults.flatMap(({ id }) => threads.filter((thread) => thread.id === id))
+    : threads;
+  const snippets = new Map<string, SearchSnippet | undefined>(
+    searchResults?.map(({ id, snippet }) => [id, snippet])
+  );
 
   useEffect(() => {
     // Refetch threads when sidebar opens
@@ -198,9 +247,54 @@ const ThreadsList = () => {
   }
 
   return (
-    <ScrollArea className="h-[calc(100svh-210px)] overflow-hidden">
+    <ScrollArea className="threads-scroll h-[calc(100svh-210px)] overflow-hidden">
+      {SHOW_SEARCH && (
+        <div className="sticky top-0 z-10 bg-sidebar px-4 pt-2 pb-1">
+          <div className="relative">
+            <SearchIcon
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              ref={searchInputRef}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape' && query) {
+                  event.preventDefault();
+                  setQuery('');
+                }
+              }}
+              placeholder="Search chats"
+              aria-label="Search chats"
+              enterKeyHint="search"
+              autoComplete="off"
+              spellCheck={false}
+              className="h-8 bg-background pr-8 pl-8 text-sm"
+            />
+            {query && (
+              <Button
+                size="icon"
+                variant="ghost"
+                aria-label="Clear search"
+                onClick={() => {
+                  setQuery('');
+                  searchInputRef.current?.focus();
+                }}
+                className="absolute top-1/2 right-0.5 size-7 -translate-y-1/2 text-muted-foreground">
+                <XIcon className="size-3.5" />
+              </Button>
+            )}
+          </div>
+          {/* Always present, so screen readers announce the count when it first appears. */}
+          <p role="status" className="sr-only">
+            {searchResults &&
+              (searchResults.length === 1 ? '1 chat found' : `${searchResults.length} chats found`)}
+          </p>
+        </div>
+      )}
       <SidebarGroup>
-        <SidebarGroupLabel>Threads</SidebarGroupLabel>
+        <SidebarGroupLabel>{searchResults ? 'Results' : 'Threads'}</SidebarGroupLabel>
         <SidebarGroupContent>
           <SidebarMenu>
             {isPending
@@ -213,8 +307,9 @@ const ThreadsList = () => {
                   </div>
                 </SidebarMenuItem>
               ))
-              : threads.map(({ id, metadata: { name, timestamp, isDemo } }) => {
+              : visibleThreads.map(({ id, metadata: { name, timestamp, isDemo } }) => {
                 const isSelected = id === params.threadId;
+                const snippet = snippets.get(id);
                 const activity = threadChatState[id];
                 const error = threadChatErrors[id];
 
@@ -263,7 +358,10 @@ const ThreadsList = () => {
                             </Button>
                           </div>
                         ) : (
-                          <SidebarMenuButton asChild>
+                          <SidebarMenuButton
+                            asChild
+                            // A search snippet adds a second line, more than the menu's fixed row height.
+                            className={snippet ? 'h-auto' : undefined}>
                             <NavLink
                               to={`/${id}`}
                               onClick={(ev) => {
@@ -297,7 +395,8 @@ const ThreadsList = () => {
                                   className="absolute inset-y-1.5 left-0 w-1 rounded-full bg-sidebar-primary"
                                 />
                               )}
-                              <span className="flex min-w-0 w-60 flex-1 items-center gap-2 overflow-hidden">
+                              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                              <span className="flex w-full min-w-0 items-center gap-2 overflow-hidden">
                                 {activity?.state === 'streaming' && (
                                   <span
                                     aria-label="Generating response"
@@ -325,6 +424,16 @@ const ThreadsList = () => {
                                     Demo
                                   </Badge>
                                 )}
+                              </span>
+                              {snippet && (
+                                <span className="truncate text-left text-xs font-normal text-muted-foreground">
+                                  {snippet.before}
+                                  <mark className="rounded-sm bg-primary/20 px-0.5 text-foreground">
+                                    {snippet.match}
+                                  </mark>
+                                  {snippet.after}
+                                </span>
+                              )}
                               </span>
                             </NavLink>
                           </SidebarMenuButton>
@@ -354,6 +463,11 @@ const ThreadsList = () => {
                 );
               })}
           </SidebarMenu>
+          {searchResults && !searchResults.length && (
+            <p className="px-4 py-6 text-center text-sm text-muted-foreground">
+              No chats match &ldquo;{query.trim()}&rdquo;
+            </p>
+          )}
           <DeleteAlert
             open={threadToDelete !== null}
             isDemo={threads.some(({ id, metadata }) => id === threadToDelete && metadata.isDemo)}
