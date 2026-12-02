@@ -1,0 +1,11 @@
+<!doctype html>
+<!--
+  Cloudflare Pages serves the nearest 404.html for a missing file, so a request for a code file
+  that no longer exists (a stale tab after a deploy) gets a real 404 here. Without it, Pages falls
+  back to the app's index.html with status 200, which the browser can cache under the script's
+  address and keep failing to load, reloading the page again and again. Every other unknown path
+  still gets the app, through Pages' single-page-app fallback.
+-->
+<meta charset="utf-8" />
+<title>Not found</title>
+<p>Not found</p>
