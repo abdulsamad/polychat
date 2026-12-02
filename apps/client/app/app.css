@@ -501,6 +501,12 @@
   @apply rounded-none border-0 bg-transparent p-0 text-[length:inherit];
 }
 
+/* Radix wraps scroll content in a display: table div that grows to its widest line, so a long
+   chat title or search snippet would push the sidebar list past its edge instead of truncating. */
+.threads-scroll [data-slot='scroll-area-viewport'] > div {
+  display: block !important;
+}
+
 /* The thread follows new content itself, so browser scroll anchoring would only fight it. */
 .thread-scroll [data-slot='scroll-area-viewport'] {
   overflow-anchor: none;
