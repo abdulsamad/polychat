@@ -24,19 +24,45 @@ export interface ThreadSearchResult {
 const SNIPPET_BEFORE = 24;
 const SNIPPET_AFTER = 72;
 
-/** Markdown marks and line breaks would clutter a one-line snippet. */
+/**
+ * Markdown marks and line breaks would clutter a one-line snippet. Marks inside a word, as in
+ * user_id or 2*3, are part of the text and stay. The query goes through the same steps, so
+ * whatever someone types matches the text the way it is shown.
+ */
 const toPlainText = (text: string) =>
   text
     .replace(/```[^\n]*\n?/g, ' ')
-    .replace(/[*_`#>|~]+/g, '')
+    .replace(/^[ \t]*(?:#{1,6}|>+)[ \t]+/gm, '')
+    .replace(/(^|[^\p{L}\p{N}*_~`])[*_~`]+|[*_~`]+(?=[^\p{L}\p{N}]|$)/gu, '$1')
+    .replace(/\|/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 
 /** The query's words, lowercased; every one must appear for a thread to match. */
-export const toSearchTerms = (query: string) => query.toLowerCase().split(/\s+/).filter(Boolean);
+export const toSearchTerms = (query: string) =>
+  toPlainText(query).toLowerCase().split(' ').filter(Boolean);
 
-const snippetAround = (text: string, term: string): SearchSnippet | undefined => {
-  const index = text.toLowerCase().indexOf(term);
+interface PlainMessage {
+  content: string;
+  text: string;
+  lower: string;
+}
+
+// A streaming reply changes many times a second; every other message keeps its plain text.
+const plainTextCache = new WeakMap<SearchableMessage, PlainMessage>();
+
+const toPlainMessage = (message: SearchableMessage): PlainMessage => {
+  const content = message.content || '';
+  const cached = plainTextCache.get(message);
+  if (cached?.content === content) return cached;
+  const text = toPlainText(content);
+  const plain = { content, text, lower: text.toLowerCase() };
+  plainTextCache.set(message, plain);
+  return plain;
+};
+
+const snippetAround = ({ text, lower }: PlainMessage, term: string): SearchSnippet | undefined => {
+  const index = lower.indexOf(term);
   if (index === -1) return undefined;
 
   // Cut on word boundaries, so the snippet never opens or closes mid-word.
@@ -66,15 +92,13 @@ export const searchThreads = (
   if (!terms.length) return threads.map(({ id }) => ({ id }));
 
   return threads.flatMap(({ id, name }) => {
-    const texts = (messagesByThread[id] || [])
-      .map(({ content }) => toPlainText(content || ''))
-      .filter(Boolean);
-    const haystack = [name, ...texts].join('\n').toLowerCase();
-    if (!terms.every((term) => haystack.includes(term))) return [];
+    const title = name.toLowerCase();
+    const texts = (messagesByThread[id] || []).map(toPlainMessage).filter(({ text }) => text);
+    const found = (term: string) =>
+      title.includes(term) || texts.some(({ lower }) => lower.includes(term));
+    if (!terms.every(found)) return [];
 
-    const snippet = texts
-      .map((text) => snippetAround(text, terms[0]))
-      .find((found): found is SearchSnippet => Boolean(found));
-    return [{ id, snippet }];
+    const first = texts.find(({ lower }) => lower.includes(terms[0]));
+    return [{ id, snippet: first && snippetAround(first, terms[0]) }];
   });
 };

@@ -87,3 +87,30 @@ test('snippets start and end on whole words', () => {
   assert.equal(result.snippet?.before, '...me the formatting and ');
   assert.equal(result.snippet?.match, 'code');
 });
+
+test('marks that belong to a word still match, as typed', () => {
+  const code = {
+    x: [
+      {
+        content:
+          'Rename user_id to account_id, call __init__ in C#, then cd ~/projects, try a|b and 2*3.',
+      },
+    ],
+  };
+  const search = (query: string) => searchThreads([{ id: 'x', name: 'Code' }], code, query);
+
+  for (const query of ['user_id', '__init__', 'c#', '~/projects', 'a|b', '2*3']) {
+    assert.equal(search(query).length, 1, query);
+  }
+  assert.equal(search('user_id')[0].snippet?.before, 'Rename ');
+  assert.equal(search('user_id')[0].snippet?.match, 'user_id');
+});
+
+test('a message that grows while streaming is searched as it is now', () => {
+  const reply = { content: 'Thinking' };
+  const streaming = { x: [reply] };
+  assert.equal(searchThreads([{ id: 'x', name: 'Chat' }], streaming, 'answer').length, 0);
+
+  reply.content = 'Thinking about the answer';
+  assert.equal(searchThreads([{ id: 'x', name: 'Chat' }], streaming, 'answer').length, 1);
+});
