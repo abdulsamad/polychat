@@ -5,7 +5,7 @@
 //   node --test /tmp/chat-context.test.mjs
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MAX_CHAT_CONTENT_CHARS, type ImageAttachment } from 'utils';
+import { MAX_CHAT_CONTENT_CHARS, MAX_CHAT_MESSAGE_CHARS, type ImageAttachment } from 'utils';
 import { buildContextMessages, MAX_CONTEXT_MESSAGES, type ContextMessage } from './chat-context';
 
 const user = (content: string, imageAttachments?: ImageAttachment[]): ContextMessage => ({
@@ -99,4 +99,23 @@ test('a first message still goes out alone', () => {
   assert.deepEqual(buildContextMessages([], 'hello'), [
     { role: 'user', content: 'hello', imageAttachments: undefined },
   ]);
+});
+
+test('earlier messages stay within the per-message limit', () => {
+  // A long reply from a model with a high output limit, then a follow-up on a hosted model.
+  const longReply = 'r'.repeat(MAX_CHAT_MESSAGE_CHARS + 1_000);
+  const [, cut] = buildContextMessages([user('write a lot'), reply(longReply)], 'shorter?');
+
+  assert.equal(cut.content.length, MAX_CHAT_MESSAGE_CHARS);
+  assert.ok(cut.content.endsWith('[Cut short to fit the request limit]'));
+
+  // A prompt that only just fit, sent with a photo: its note must not push it over next time.
+  const nearLimit = 'p'.repeat(MAX_CHAT_MESSAGE_CHARS - 20);
+  const [earlier] = buildContextMessages(
+    [user(nearLimit, [photo('shot.png')]), reply('ok')],
+    'next'
+  );
+
+  assert.ok(earlier.content.length <= MAX_CHAT_MESSAGE_CHARS, `length ${earlier.content.length}`);
+  assert.ok(earlier.content.endsWith('[Attached earlier, not sent again: shot.png]'));
 });

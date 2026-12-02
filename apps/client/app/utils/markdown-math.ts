@@ -2,6 +2,7 @@
  * Models write math with several delimiters, and remark-math (run with single dollars off) reads
  * only `$$`. This rewrites, outside code:
  * - `\[ ... \]` into `$$` math, a display block when the delimiters stand on their own lines;
+ * - a line that is only `$$ ... $$` into a display block, which remark-math would read as inline;
  * - `\( ... \)` into inline `$$...$$`;
  * - `$...$` into inline `$$...$$`, but only under Pandoc's rule: the opening `$` is followed by a
  *   non-space, the closing `$` follows a non-space and is not followed by a digit. So prices such as
@@ -59,6 +60,12 @@ const normalizeProse = (text: string) => {
   const masked = text.replace(inlineCode, (span) => placeholder(spans.push(span) - 1));
 
   const converted = masked
+    // $$ x $$ alone on its line becomes a display block too. The formula may not hold $$ itself, so
+    // "$$a$$ and $$b$$" stays two inline formulas.
+    .replace(
+      /^([ \t]*)\$\$[ \t]*((?:(?!\$\$)[^\n])*?\S)[ \t]*\$\$[ \t]*$/gm,
+      '$1$$$$\n$1$2\n$1$$$$'
+    )
     // \[ x \] alone on its line becomes a display block, keeping the line's indent.
     .replace(/^([ \t]*)\\\[[ \t]*(\S[^\n]*?)[ \t]*\\\][ \t]*$/gm, '$1$$$$\n$1$2\n$1$$$$')
     .replace(/\\\[([\s\S]+?)\\\]/g, (_, math: string) => `$$${math}$$`)

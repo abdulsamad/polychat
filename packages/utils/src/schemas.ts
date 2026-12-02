@@ -12,9 +12,12 @@ export const imageModelSchema = z.string().trim().min(1).max(200);
 export const languageSchema = enumFrom(languages.map(({ code }) => code));
 export const profileSchema = enumFrom(profiles.map(({ code }) => code));
 
+/** The most text one message in a chat request may carry. */
+export const MAX_CHAT_MESSAGE_CHARS = 32_000;
+
 const messageSchema = z.object({
   role: z.enum(['system', 'user', 'assistant']),
-  content: z.string().max(32_000),
+  content: z.string().max(MAX_CHAT_MESSAGE_CHARS),
   imageAttachments: z
     .array(
       z.object({
