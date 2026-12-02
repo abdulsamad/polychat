@@ -287,6 +287,47 @@ const MessageContent = ({
     if (isSelectionMode && !isEditing) toggleSelectedMessage(id);
   };
 
+  const actionButtons = showActions && (
+    <span
+      className={clsx(
+        // After the model name, so buttons hidden until hover leave no gap before it.
+        'ml-1 flex items-center',
+        !isLatest &&
+          'hidden opacity-0 transition-opacity duration-150 group-hover/message:opacity-100 focus-within:opacity-100 [@media(hover:hover)]:flex'
+      )}>
+      <CopyButton
+        text={content}
+        label="Message"
+        className="hover:text-foreground pointer-coarse:size-9"
+      />
+      {canShare && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          title="Share message"
+          className="size-7 text-muted-foreground hover:text-foreground active:scale-[0.95] pointer-coarse:size-9"
+          onClick={() => void shareMessage()}>
+          <ShareIcon className="size-3.5" />
+          <span className="sr-only">Share message</span>
+        </Button>
+      )}
+      {onRegenerate && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          title={resendHint ?? 'Regenerate reply'}
+          disabled={!canResend}
+          className="size-7 text-muted-foreground hover:text-foreground active:scale-[0.95] pointer-coarse:size-9"
+          onClick={() => onRegenerate(id)}>
+          <RefreshCwIcon className="size-3.5" />
+          <span className="sr-only">Regenerate reply</span>
+        </Button>
+      )}
+    </span>
+  );
+
   return (
     <>
       <ContextMenu>
@@ -463,46 +504,6 @@ const MessageContent = ({
                   isUser ? 'justify-end' : 'justify-start',
                   !isImage && (isUser ? 'sm:pr-[4.25rem]' : 'sm:pl-[4.25rem]')
                 )}>
-                {showActions && (
-                  <span
-                    className={clsx(
-                      // Pulls the icons' padding back so they line up with the reply's text.
-                      '-ml-2.5 mr-1 flex items-center sm:-ml-2',
-                      !isLatest &&
-                        'hidden opacity-0 transition-opacity duration-150 group-hover/message:opacity-100 focus-within:opacity-100 [@media(hover:hover)]:flex'
-                    )}>
-                    <CopyButton
-                      text={content}
-                      label="Message"
-                      className="hover:text-foreground pointer-coarse:size-9"
-                    />
-                    {canShare && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        title="Share message"
-                        className="size-7 text-muted-foreground hover:text-foreground active:scale-[0.95] pointer-coarse:size-9"
-                        onClick={() => void shareMessage()}>
-                        <ShareIcon className="size-3.5" />
-                        <span className="sr-only">Share message</span>
-                      </Button>
-                    )}
-                    {onRegenerate && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        title={resendHint ?? 'Regenerate reply'}
-                        disabled={!canResend}
-                        className="size-7 text-muted-foreground hover:text-foreground active:scale-[0.95] pointer-coarse:size-9"
-                        onClick={() => onRegenerate(id)}>
-                        <RefreshCwIcon className="size-3.5" />
-                        <span className="sr-only">Regenerate reply</span>
-                      </Button>
-                    )}
-                  </span>
-                )}
                 {canEdit && !isEditing && (
                   <span className="hidden opacity-0 transition-opacity duration-150 group-hover/message:opacity-100 focus-within:opacity-100 [@media(hover:hover)]:flex">
                     <Button
@@ -520,9 +521,10 @@ const MessageContent = ({
                   </span>
                 )}
                 {/* With detailed usage, the model names the reply first and the chips follow below. */}
-                {!isUser && showDetailedUsage && usage && displayModel && (
+                {!isUser && showDetailedUsage && usage && (
                   <>
                     {modelLabel}
+                    {actionButtons}
                     <span className="basis-full" />
                   </>
                 )}
@@ -566,7 +568,12 @@ const MessageContent = ({
                   </span>
                 )}
                 {!isUser && !showDetailedUsage && usage && displayModel && ' · '}
-                {!isUser && displayModel && !(showDetailedUsage && usage) && modelLabel}
+                {!isUser && !(showDetailedUsage && usage) && (
+                  <>
+                    {modelLabel}
+                    {actionButtons}
+                  </>
+                )}
                 {!isUser && cancelled && (
                   <span className="inline-flex items-center rounded-full border border-muted-foreground/20 bg-muted/50 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
                     Cancelled
