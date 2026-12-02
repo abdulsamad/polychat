@@ -67,6 +67,10 @@ import {
 
 import DeleteAlert from './DeleteAlert';
 
+// Search is built but hidden for now. Without the box the query stays empty, so nothing else
+// runs: no messages load and the list shows every chat. Set to true to bring it back.
+const SHOW_SEARCH = false;
+
 const ThreadsList = () => {
   const [thread, setThread] = useAtom(threadAtom);
   const replaceMessages = useSetAtom(replaceMessagesAtom);
@@ -254,49 +258,51 @@ const ThreadsList = () => {
 
   return (
     <ScrollArea className="threads-scroll h-[calc(100svh-210px)] overflow-hidden">
-      <div className="sticky top-0 z-10 bg-sidebar px-4 pt-2 pb-1">
-        <div className="relative">
-          <SearchIcon
-            aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-          />
-          <Input
-            ref={searchInputRef}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape' && query) {
-                event.preventDefault();
-                setQuery('');
-              }
-            }}
-            placeholder="Search chats"
-            aria-label="Search chats"
-            enterKeyHint="search"
-            autoComplete="off"
-            spellCheck={false}
-            className="h-8 bg-background pr-8 pl-8 text-sm"
-          />
-          {query && (
-            <Button
-              size="icon"
-              variant="ghost"
-              aria-label="Clear search"
-              onClick={() => {
-                setQuery('');
-                searchInputRef.current?.focus();
+      {SHOW_SEARCH && (
+        <div className="sticky top-0 z-10 bg-sidebar px-4 pt-2 pb-1">
+          <div className="relative">
+            <SearchIcon
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              ref={searchInputRef}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape' && query) {
+                  event.preventDefault();
+                  setQuery('');
+                }
               }}
-              className="absolute top-1/2 right-0.5 size-7 -translate-y-1/2 text-muted-foreground">
-              <XIcon className="size-3.5" />
-            </Button>
+              placeholder="Search chats"
+              aria-label="Search chats"
+              enterKeyHint="search"
+              autoComplete="off"
+              spellCheck={false}
+              className="h-8 bg-background pr-8 pl-8 text-sm"
+            />
+            {query && (
+              <Button
+                size="icon"
+                variant="ghost"
+                aria-label="Clear search"
+                onClick={() => {
+                  setQuery('');
+                  searchInputRef.current?.focus();
+                }}
+                className="absolute top-1/2 right-0.5 size-7 -translate-y-1/2 text-muted-foreground">
+                <XIcon className="size-3.5" />
+              </Button>
+            )}
+          </div>
+          {searchResults && (
+            <p role="status" className="sr-only">
+              {searchResults.length === 1 ? '1 chat found' : `${searchResults.length} chats found`}
+            </p>
           )}
         </div>
-        {searchResults && (
-          <p role="status" className="sr-only">
-            {searchResults.length === 1 ? '1 chat found' : `${searchResults.length} chats found`}
-          </p>
-        )}
-      </div>
+      )}
       <SidebarGroup>
         <SidebarGroupLabel>{searchResults ? 'Results' : 'Threads'}</SidebarGroupLabel>
         <SidebarGroupContent>
