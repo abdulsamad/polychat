@@ -167,12 +167,18 @@ const useSubmitMessage = () => {
     [enqueuePrompt, messages, removeThreadMessage, thread]
   );
 
-  /** Asks again for a reply, by resending the user message it answered. */
+  /**
+   * Asks again for a reply, by resending the user message it answered. Only for the chat's last
+   * reply: a message sent after it would be replaced too.
+   */
   const regenerateReply = useCallback(
     (assistantMessageId: string) => {
       const index = messages.findIndex(({ id }) => id === assistantMessageId);
+      if (index === -1 || messages.slice(index + 1).some(({ role }) => role === 'user')) {
+        return false;
+      }
       const question = messages.slice(0, index).findLast(({ role }) => role === 'user');
-      return index !== -1 && question ? resendFrom(question.id) : false;
+      return question ? resendFrom(question.id) : false;
     },
     [messages, resendFrom]
   );

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -29,6 +29,7 @@ const MessageEditor = ({
 }: MessageEditorProps) => {
   const [draft, setDraft] = useState(initialValue);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
+  const warningId = useId();
   const isSendable = Boolean(draft.trim()) && canSend;
 
   // Open with the caret at the end, ready to keep typing.
@@ -55,6 +56,8 @@ const MessageEditor = ({
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={(event) => {
+          // Keys that pick or cancel an IME candidate are the input method's, not the editor's.
+          if (event.nativeEvent.isComposing) return;
           if (event.key === 'Escape') {
             event.preventDefault();
             onCancel();
@@ -64,12 +67,15 @@ const MessageEditor = ({
           }
         }}
         aria-label="Edit message"
+        aria-describedby={messagesAfter > 0 ? warningId : undefined}
         rows={3}
         className="max-h-80 min-h-20 resize-none border-0 bg-transparent px-2 shadow-none [field-sizing:content] focus-visible:ring-0"
       />
       <div className="flex flex-wrap items-center justify-between gap-2 px-1 pt-1">
         {messagesAfter > 0 && (
-          <p className="text-xs text-muted-foreground">{describeReplaced(messagesAfter)}</p>
+          <p id={warningId} className="text-xs text-muted-foreground">
+            {describeReplaced(messagesAfter)}
+          </p>
         )}
         <div className="ml-auto flex gap-2">
           <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
