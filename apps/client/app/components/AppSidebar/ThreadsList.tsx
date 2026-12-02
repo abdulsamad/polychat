@@ -362,7 +362,10 @@ const ThreadsList = () => {
                             </Button>
                           </div>
                         ) : (
-                          <SidebarMenuButton asChild>
+                          <SidebarMenuButton
+                            asChild
+                            // A search snippet adds a second line, more than the menu's fixed row height.
+                            className={snippet ? 'h-auto' : undefined}>
                             <NavLink
                               to={`/${id}`}
                               onClick={(ev) => {
@@ -382,8 +385,6 @@ const ThreadsList = () => {
                               className={({ isActive, isPending, isTransitioning }) =>
                                 [
                                   'relative flex w-0 min-w-0 flex-1 items-center justify-between gap-2 overflow-hidden rounded-lg p-2',
-                                  // A search snippet adds a second line, more than the menu's fixed row height.
-                                  snippet ? 'h-auto!' : '',
                                   isPending ? 'bg-primary/20' : '',
                                   isActive
                                     ? 'bg-sidebar-accent font-medium text-sidebar-foreground shadow-[inset_0_0_0_1px_hsl(var(--sidebar-primary)/0.3)]'
