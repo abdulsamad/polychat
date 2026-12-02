@@ -64,6 +64,11 @@ export interface IMessageCommons {
     requestState?: 'queued' | 'streaming' | 'failed' | 'interrupted';
     emptyResponse?: boolean;
     reasoningComplete?: boolean;
+    /**
+     * When the reply's answer started and how long it took in all, in ms from the request. Speed
+     * stats come from these; replies saved before they were recorded have none.
+     */
+    timing?: { ttftMs?: number; totalMs: number };
   };
   reasoning?: string;
 }

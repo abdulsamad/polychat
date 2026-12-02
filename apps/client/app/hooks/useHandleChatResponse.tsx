@@ -309,6 +309,9 @@ const useHandleChatResponse = () => {
             (model) => !referenceImages.length || model.supportsImageReferences
           ) ?? providerImageModels[0];
 
+        // Timing for speed stats, from the request to its first answer token and to its end.
+        const requestStartedAt = performance.now();
+        let ttftMs: number | undefined;
         const stream = await getGeneratedText({
           ...(thread.settings.conversationContextMode === 'multi-turn'
             ? {
@@ -400,6 +403,7 @@ const useHandleChatResponse = () => {
                 ...(finishReason ? { finishReason } : {}),
                 ...(cancelled ? { cancelled: true } : {}),
                 ...(emptyResponse ? { emptyResponse: true } : {}),
+                timing: { ttftMs, totalMs: Math.round(performance.now() - requestStartedAt) },
               },
               role: 'assistant',
               type: 'text',
@@ -495,6 +499,7 @@ const useHandleChatResponse = () => {
               scheduleMessageUpdate();
             } else if (part.type === 'text') {
               if (reasoning) reasoningComplete = true;
+              ttftMs ??= Math.round(performance.now() - requestStartedAt);
               content += part.text;
               scheduleMessageUpdate();
             } else if (part.type === 'file') {
