@@ -9,7 +9,7 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import { NavLink, useNavigate, useParams } from 'react-router';
-import { useAtom, useAtomValue, useSetAtom } from 'jotai';
+import { atom, useAtom, useAtomValue, useSetAtom } from 'jotai';
 import {
   AlertCircleIcon,
   CheckIcon,
@@ -71,6 +71,8 @@ import DeleteAlert from './DeleteAlert';
 // runs: no messages load and the list shows every chat. Set to true to bring it back.
 const SHOW_SEARCH = false;
 
+const noMessagesAtom = atom<Record<string, IMessage[]>>({});
+
 const ThreadsList = () => {
   const [thread, setThread] = useAtom(threadAtom);
   const replaceMessages = useSetAtom(replaceMessagesAtom);
@@ -95,9 +97,10 @@ const ThreadsList = () => {
   const [query, setQuery] = useState('');
   const deferredQuery = useDeferredValue(query);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const [storedMessages, setStoredMessages] = useState<Record<string, IMessage[]>>({});
-  const liveMessages = useAtomValue(threadMessagesAtom);
-  const hasQuery = query.trim().length > 0;
+  const isSearching = deferredQuery.trim().length > 0;
+  // Every chat's messages are already in memory, but they change on each streamed token, so
+  // the list follows them only while a search needs them.
+  const messagesByThread = useAtomValue(isSearching ? threadMessagesAtom : noMessagesAtom);
 
   const fetchThreads = useCallback(() => {
     const accountId = getActiveWorkspaceAccount();
@@ -118,27 +121,14 @@ const ThreadsList = () => {
     fetchThreads();
   }, [fetchThreads, thread, threadsRefresh, workspaceReady]);
 
-  // Messages load only once a search starts, and again as chats change while it is open.
-  useEffect(() => {
-    if (!hasQuery || !workspaceReady) return;
-    let isCurrent = true;
-    void getMessages().then((messages) => {
-      if (isCurrent) setStoredMessages(messages || {});
-    });
-    return () => {
-      isCurrent = false;
-    };
-  }, [hasQuery, workspaceReady, threads]);
-
   const searchResults = useMemo(() => {
-    if (!deferredQuery.trim()) return null;
+    if (!isSearching) return null;
     return searchThreads(
       threads.map(({ id, metadata }) => ({ id, name: metadata.name || '' })),
-      // Messages still in memory are the newest, so they win over the stored copy.
-      { ...storedMessages, ...liveMessages },
+      messagesByThread,
       deferredQuery
     );
-  }, [deferredQuery, liveMessages, storedMessages, threads]);
+  }, [deferredQuery, isSearching, messagesByThread, threads]);
   const visibleThreads = searchResults
     ? searchResults.flatMap(({ id }) => threads.filter((thread) => thread.id === id))
     : threads;
@@ -296,11 +286,11 @@ const ThreadsList = () => {
               </Button>
             )}
           </div>
-          {searchResults && (
-            <p role="status" className="sr-only">
-              {searchResults.length === 1 ? '1 chat found' : `${searchResults.length} chats found`}
-            </p>
-          )}
+          {/* Always present, so screen readers announce the count when it first appears. */}
+          <p role="status" className="sr-only">
+            {searchResults &&
+              (searchResults.length === 1 ? '1 chat found' : `${searchResults.length} chats found`)}
+          </p>
         </div>
       )}
       <SidebarGroup>
