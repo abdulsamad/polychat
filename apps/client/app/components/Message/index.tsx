@@ -97,6 +97,8 @@ const MessageContent = ({
   const editButtonRef = useRef<HTMLButtonElement>(null);
   // Cancelling unmounts the focused field, so focus goes back to the Edit button it came from.
   const returnFocusToEdit = useRef(false);
+  // Edit chosen from the menu opens once the menu has closed: while open, it holds focus.
+  const editWhenMenuCloses = useRef(false);
   const {
     model,
     usage,
@@ -592,9 +594,11 @@ const MessageContent = ({
           </article>
         </ContextMenuTrigger>
         <ContextMenuContent
-          // Choosing Edit focuses the editor; the closing menu must not take focus back.
           onCloseAutoFocus={(event) => {
-            if (isEditing) event.preventDefault();
+            if (!editWhenMenuCloses.current) return;
+            editWhenMenuCloses.current = false;
+            event.preventDefault();
+            setIsEditing(true);
           }}>
           <ContextMenuItem
             className="gap-2 [&>svg]:size-3.5 [&>svg]:shrink-0"
@@ -614,7 +618,9 @@ const MessageContent = ({
             <ContextMenuItem
               className="gap-2 [&>svg]:size-3.5 [&>svg]:shrink-0"
               disabled={!canResend || isEditing}
-              onSelect={() => setIsEditing(true)}>
+              onSelect={() => {
+                editWhenMenuCloses.current = true;
+              }}>
               <PencilIcon />
               Edit message
             </ContextMenuItem>
