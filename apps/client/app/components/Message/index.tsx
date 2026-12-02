@@ -1,6 +1,14 @@
-import { memo, useEffect, useRef, type MouseEvent, type PointerEvent } from 'react';
+import { memo, useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 import clsx from 'clsx';
-import { AlertCircleIcon, CopyIcon, RotateCcwIcon, ShareIcon, Trash2Icon } from 'lucide-react';
+import {
+  AlertCircleIcon,
+  CopyIcon,
+  PencilIcon,
+  RefreshCwIcon,
+  RotateCcwIcon,
+  ShareIcon,
+  Trash2Icon,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { ErrorBoundary, type FallbackProps } from 'react-error-boundary';
 
@@ -35,6 +43,7 @@ import CopyButton from './CopyButton';
 import Image from './Image';
 import Text from './Text';
 import ImageAttachment from './ImageAttachment';
+import MessageEditor from './MessageEditor';
 import ReasoningCollapsible from './ReasoningCollapsible';
 import Video from './Video';
 
@@ -47,6 +56,14 @@ interface ExtraProps extends IMessageCommons {
   canRetry?: boolean;
   /** The newest assistant reply keeps its actions visible; older ones show them on hover. */
   isLatest?: boolean;
+  /** Set on the user's messages: sends this message again with new text. */
+  onEdit?: (id: string, content: string) => boolean;
+  /** How many messages follow this one, which an edit replaces. */
+  messagesAfter?: number;
+  /** Set on the newest reply: asks for it again. */
+  onRegenerate?: (id: string) => boolean;
+  /** False while a reply is running or queued. */
+  canResend?: boolean;
 }
 
 type MessageProps = ExtraProps &
@@ -71,7 +88,12 @@ const MessageContent = ({
   onRetry,
   canRetry = true,
   isLatest = false,
+  onEdit,
+  messagesAfter = 0,
+  onRegenerate,
+  canResend = true,
 }: MessageProps) => {
+  const [isEditing, setIsEditing] = useState(false);
   const {
     model,
     usage,
@@ -100,6 +122,8 @@ const MessageContent = ({
   const displayModel = thread?.metadata.isDemo ? 'Model' : model;
   const showActions =
     !isUser && !isImage && !isVideo && requestState !== 'streaming' && Boolean(content.trim());
+  const canEdit = Boolean(onEdit) && isUser && type === 'text' && Boolean(content.trim());
+  const resendHint = canResend ? undefined : 'Wait for the current reply to finish';
   const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
   useEffect(() => clearLongPress, []);
@@ -340,13 +364,26 @@ const MessageContent = ({
                         reasoningComplete={reasoningComplete}
                       />
                     )}
-                    {content && (
-                      <Text
-                        isUser={isUser}
-                        messageClassNames={messageClassNames}
-                        message={content}
-                      />
-                    )}
+                    {content &&
+                      (isEditing && onEdit ? (
+                        <MessageEditor
+                          initialValue={content}
+                          messagesAfter={messagesAfter}
+                          canSend={canResend}
+                          onCancel={() => setIsEditing(false)}
+                          onSend={(edited) => {
+                            const accepted = onEdit(id, edited);
+                            if (accepted) setIsEditing(false);
+                            return accepted;
+                          }}
+                        />
+                      ) : (
+                        <Text
+                          isUser={isUser}
+                          messageClassNames={messageClassNames}
+                          message={content}
+                        />
+                      ))}
                     {imageAttachments?.map((attachment) => (
                       <ImageAttachment key={attachment.id} attachment={attachment} compact />
                     ))}
@@ -431,6 +468,34 @@ const MessageContent = ({
                         <span className="sr-only">Share message</span>
                       </Button>
                     )}
+                    {onRegenerate && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        title={resendHint ?? 'Regenerate reply'}
+                        disabled={!canResend}
+                        className="size-7 text-muted-foreground hover:text-foreground active:scale-[0.95] pointer-coarse:size-9"
+                        onClick={() => onRegenerate(id)}>
+                        <RefreshCwIcon className="size-3.5" />
+                        <span className="sr-only">Regenerate reply</span>
+                      </Button>
+                    )}
+                  </span>
+                )}
+                {canEdit && !isEditing && (
+                  <span className="hidden opacity-0 transition-opacity duration-150 group-hover/message:opacity-100 focus-within:opacity-100 [@media(hover:hover)]:flex">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      title={resendHint ?? 'Edit message'}
+                      disabled={!canResend}
+                      className="size-7 text-muted-foreground hover:text-foreground active:scale-[0.95]"
+                      onClick={() => setIsEditing(true)}>
+                      <PencilIcon className="size-3.5" />
+                      <span className="sr-only">Edit message</span>
+                    </Button>
                   </span>
                 )}
                 {!isUser &&
@@ -527,6 +592,24 @@ const MessageContent = ({
             <ShareIcon />
             Share message
           </ContextMenuItem>
+          {canEdit && (
+            <ContextMenuItem
+              className="gap-2 [&>svg]:size-3.5 [&>svg]:shrink-0"
+              disabled={!canResend || isEditing}
+              onSelect={() => setIsEditing(true)}>
+              <PencilIcon />
+              Edit message
+            </ContextMenuItem>
+          )}
+          {onRegenerate && (
+            <ContextMenuItem
+              className="gap-2 [&>svg]:size-3.5 [&>svg]:shrink-0"
+              disabled={!canResend}
+              onSelect={() => onRegenerate(id)}>
+              <RefreshCwIcon />
+              Regenerate reply
+            </ContextMenuItem>
+          )}
           {imageSource && (
             <ContextMenuItem
               className="gap-2 [&>svg]:size-3.5 [&>svg]:shrink-0"

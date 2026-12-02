@@ -141,24 +141,47 @@ const useSubmitMessage = () => {
   }, [messages]);
 
   /**
-   * Sends the failed prompt again with the thread's current settings. The failed message and any
-   * partial reply are replaced only once the new request is queued, so a rejected retry keeps them.
+   * Sends a user message again, as written or with `content` in its place, with the thread's
+   * current settings. It and everything after it are replaced only once the new request is
+   * queued, so a rejected resend keeps the conversation as it was.
    */
-  const retryMessage = useCallback(() => {
-    if (!thread || !retryableMessage) return false;
+  const resendFrom = useCallback(
+    (userMessageId: string, content?: string) => {
+      if (!thread) return false;
 
-    const index = messages.indexOf(retryableMessage);
-    const staleMessages = messages.slice(index);
-    const accepted = enqueuePrompt(
-      retryableMessage.content,
-      retryableMessage.imageAttachments ?? [],
-      messages.slice(0, index)
-    );
-    if (accepted) {
-      staleMessages.forEach(({ id }) => removeThreadMessage({ threadId: thread.id, id }));
-    }
-    return accepted;
-  }, [enqueuePrompt, messages, removeThreadMessage, retryableMessage, thread]);
+      const index = messages.findIndex(({ id }) => id === userMessageId);
+      const userMessage = messages[index];
+      if (!userMessage || userMessage.role !== 'user') return false;
+
+      const staleMessages = messages.slice(index);
+      const accepted = enqueuePrompt(
+        content ?? userMessage.content,
+        userMessage.imageAttachments ?? [],
+        messages.slice(0, index)
+      );
+      if (accepted) {
+        staleMessages.forEach(({ id }) => removeThreadMessage({ threadId: thread.id, id }));
+      }
+      return accepted;
+    },
+    [enqueuePrompt, messages, removeThreadMessage, thread]
+  );
+
+  /** Asks again for a reply, by resending the user message it answered. */
+  const regenerateReply = useCallback(
+    (assistantMessageId: string) => {
+      const index = messages.findIndex(({ id }) => id === assistantMessageId);
+      const question = messages.slice(0, index).findLast(({ role }) => role === 'user');
+      return index !== -1 && question ? resendFrom(question.id) : false;
+    },
+    [messages, resendFrom]
+  );
+
+  /** Sends the failed prompt again. */
+  const retryMessage = useCallback(
+    () => (retryableMessage ? resendFrom(retryableMessage.id) : false),
+    [resendFrom, retryableMessage]
+  );
 
   const stopChat = useCallback(() => {
     if (thread) abortThreadStream(thread.id);
@@ -176,6 +199,10 @@ const useSubmitMessage = () => {
     canRetry: Boolean(retryableMessage) && !isChatLoading && !queuedJob,
     retryableMessageId: retryableMessage?.id,
     retryMessage,
+    /** Whether an edit or regeneration can be sent now: nothing is running or queued. */
+    canResend: !isChatLoading && !queuedJob,
+    resendFrom,
+    regenerateReply,
     stopChat,
     cancelQueuedMessage,
   };
