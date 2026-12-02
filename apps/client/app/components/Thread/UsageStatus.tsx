@@ -1,45 +1,134 @@
+import { useMemo } from 'react';
 import { useAtomValue } from 'jotai';
 
-import { Badge } from '@/components/ui/badge';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { messagesAtom, threadAtom } from '@/store';
+import { cn } from '@/utils';
+import { formatDuration, formatSpeed, formatTokens, getThreadStats } from '@/utils/thread-stats';
 
+interface UsageFigures {
+  inputTokens?: number;
+  cachedInputTokens?: number;
+  outputTokens?: number;
+  reasoningTokens?: number;
+  tokensPerSecond?: number;
+  ttftMs?: number;
+}
+
+const Cell = ({
+  label,
+  value,
+  note,
+  className,
+}: {
+  label: string;
+  value?: string;
+  note?: string;
+  className?: string;
+}) => (
+  <div className={cn('grid content-start gap-0.5 px-4 py-3', className)}>
+    <dt className="text-xs text-muted-foreground">{label}</dt>
+    {value ? (
+      <dd className="font-mono text-lg font-semibold tracking-tight tabular-nums [font-variant-ligatures:none]">
+        {value}
+      </dd>
+    ) : (
+      <dd className="py-1 text-sm text-muted-foreground">Not yet</dd>
+    )}
+    {note && <dd className="text-xs text-muted-foreground">{note}</dd>}
+  </div>
+);
+
+/**
+ * Input with its cached share, output with thinking, speed and the wait for a first token, in a
+ * two-by-two grid.
+ */
+const UsageGrid = ({
+  figures,
+  speedNote,
+  ttftNote,
+}: {
+  figures: UsageFigures;
+  /** What the speed is: one reply's, or the chat's average. */
+  speedNote: string;
+  ttftNote: string;
+}) => {
+  const { inputTokens, cachedInputTokens, outputTokens, reasoningTokens, tokensPerSecond, ttftMs } =
+    figures;
+  const cachedShare =
+    inputTokens && cachedInputTokens ? Math.round((cachedInputTokens / inputTokens) * 100) : 0;
+
+  return (
+    <dl className="grid grid-cols-2">
+      <Cell
+        label="Input"
+        value={inputTokens !== undefined ? formatTokens(inputTokens) : undefined}
+        note={cachedShare ? `${cachedShare}% cached` : 'None cached'}
+      />
+      <Cell
+        label="Output"
+        value={outputTokens !== undefined ? formatTokens(outputTokens) : undefined}
+        note={reasoningTokens ? `${formatTokens(reasoningTokens)} thinking` : undefined}
+        className="border-l border-border/70"
+      />
+      <Cell
+        label="Speed"
+        value={tokensPerSecond !== undefined ? formatSpeed(tokensPerSecond) : undefined}
+        note={tokensPerSecond !== undefined ? speedNote : 'From new replies on'}
+        className="border-t border-border/70"
+      />
+      <Cell
+        label="First token"
+        value={ttftMs !== undefined ? formatDuration(ttftMs) : undefined}
+        note={ttftMs !== undefined ? ttftNote : 'From new replies on'}
+        className="border-t border-l border-border/70"
+      />
+    </dl>
+  );
+};
+
+/**
+ * The chat's usage while detailed usage is on: a quiet summary at the end of the thread, and the
+ * breakdown one tap away. Nothing counts up or slides: these are numbers to read, not decoration.
+ */
 const UsageStatus = () => {
   const messages = useAtomValue(messagesAtom);
   const showDetailedUsage = useAtomValue(threadAtom)?.settings.showDetailedUsage ?? false;
-  const usage = messages.reduce(
-    (totals, message) => {
-      if (message.role !== 'assistant' || !message.metadata.usage) return totals;
+  const stats = useMemo(() => getThreadStats(messages), [messages]);
 
-      return {
-        inputTokens: totals.inputTokens + (message.metadata.usage.inputTokens ?? 0),
-        outputTokens: totals.outputTokens + (message.metadata.usage.outputTokens ?? 0),
-        totalTokens: totals.totalTokens + (message.metadata.usage.totalTokens ?? 0),
-      };
-    },
-    { inputTokens: 0, outputTokens: 0, totalTokens: 0 }
-  );
+  // From the second reply on: with one, it would only repeat that reply's own numbers.
+  if (!showDetailedUsage || stats.replies < 2) return null;
 
-  if (!showDetailedUsage || !usage.totalTokens) return null;
+  const speed = stats.averageTokensPerSecond;
 
   return (
     <aside className="mx-auto mb-2 flex w-full max-w-5xl justify-center px-3 sm:px-5 lg:px-8">
-      <Badge
-        variant="outline"
-        className="h-auto max-w-full gap-2 rounded-full border-border/70 bg-muted/40 px-3 py-1.5 text-muted-foreground shadow-sm">
-        <span className="font-semibold text-foreground">Thread usage</span>
-        <span className="text-border" aria-hidden="true">
-          ·
-        </span>
-        <span>{usage.totalTokens.toLocaleString()} total</span>
-        <span className="hidden text-border sm:inline" aria-hidden="true">
-          ·
-        </span>
-        <span className="hidden sm:inline">{usage.inputTokens.toLocaleString()} input</span>
-        <span className="hidden text-border sm:inline" aria-hidden="true">
-          ·
-        </span>
-        <span className="hidden sm:inline">{usage.outputTokens.toLocaleString()} output</span>
-      </Badge>
+      <Popover>
+        <PopoverTrigger className="inline-flex max-w-full items-center gap-2 rounded-full border border-border/70 bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground shadow-sm transition-[transform,background-color] duration-150 ease-[var(--ease-out)] hover:bg-muted active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none">
+          <span className="font-semibold text-foreground">Chat usage</span>
+          <span aria-hidden="true">·</span>
+          <span className="font-mono tabular-nums">{formatTokens(stats.totalTokens)} tokens</span>
+          {speed !== undefined && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono tabular-nums">{formatSpeed(speed)}</span>
+            </>
+          )}
+        </PopoverTrigger>
+        <PopoverContent side="top" className="w-72 overflow-hidden p-0">
+          <div className="flex items-baseline justify-between border-b border-border/70 px-4 pt-3 pb-2">
+            <h2 className="text-sm font-medium">Chat usage</h2>
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {stats.replies === 1 ? '1 reply' : `${stats.replies} replies`}
+            </span>
+          </div>
+          <UsageGrid
+            figures={{ ...stats, tokensPerSecond: speed, ttftMs: stats.medianTtftMs }}
+            speedNote="Average"
+            ttftNote="Typical wait"
+          />
+        </PopoverContent>
+      </Popover>
     </aside>
   );
 };
