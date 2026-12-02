@@ -183,7 +183,8 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
             aria-label={isOllama ? 'Ollama server URL' : 'Provider API key'}
             autoComplete="off"
             spellCheck={false}
-            className="pr-11"
+            // Keys and URLs show as typed: no ligatures joining characters such as `--`.
+            className="pr-11 font-mono [font-variant-ligatures:none]"
           />
           <Button
             type="button"

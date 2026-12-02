@@ -85,3 +85,15 @@ export const getName = (user: ReturnType<typeof useUser>['user']) => {
 
   return user?.fullName || user.firstName || user.emailAddresses[0].emailAddress.split('@')[0];
 };
+
+/** Saves a blob as a file through a temporary link. */
+export const downloadBlob = (blob: Blob, filename: string) => {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
