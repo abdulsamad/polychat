@@ -346,7 +346,8 @@ export const getDefaultThread = (
   const defaultSettings: IThreadSettings<enabledModelsType> = {
     model: defaultModel,
     profile: 'normal',
-    conversationContextMode: 'single-turn',
+    // On by default so follow-ups work; buildContextMessages keeps the history bounded.
+    conversationContextMode: 'multi-turn',
     isTextToSpeechEnabled: false,
     showDetailedUsage: false,
     modelConfig: {

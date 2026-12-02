@@ -24,6 +24,7 @@ import {
   getGeneratedImage,
   getGeneratedVideo,
 } from '@/utils/api-calls';
+import { buildContextMessages } from '@/utils/chat-context';
 import { isDiscardedStream } from '@/utils/chat-stream-registry';
 import { markStartedToastAsSeen } from '@/utils/lforage';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
@@ -311,16 +312,11 @@ const useHandleChatResponse = () => {
         const stream = await getGeneratedText({
           ...(thread.settings.conversationContextMode === 'multi-turn'
             ? {
-                messages: [
-                  ...messages
-                    .filter(({ type }) => type === 'text')
-                    .map(({ role, content, imageAttachments }) => ({
-                      role,
-                      content,
-                      imageAttachments,
-                    })),
-                  { role: 'user', content: prompt, imageAttachments },
-                ] as Array<Pick<IMessage, 'role' | 'content' | 'imageAttachments'>>,
+                messages: buildContextMessages(
+                  messages.filter(({ type }) => type === 'text'),
+                  prompt,
+                  imageAttachments
+                ),
               }
             : { prompt, imageAttachments }),
           model: thread.settings.model,

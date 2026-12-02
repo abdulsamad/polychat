@@ -63,7 +63,8 @@ const referenceMediaSchema = attachmentShape.extend({
     .regex(/^data:(image\/(jpeg|png|webp|gif)|video\/(mp4|webm));base64,[A-Za-z0-9+/=]+$/),
 });
 
-const MAX_CHAT_CONTENT_CHARS = 64_000;
+/** The most text one chat request may carry: its prompt plus any earlier messages sent as context. */
+export const MAX_CHAT_CONTENT_CHARS = 64_000;
 
 export const chatRequestSchema = z
   .object({

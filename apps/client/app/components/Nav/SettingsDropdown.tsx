@@ -245,7 +245,7 @@ const SettingsDropdown = () => {
                   Context
                 </label>
                 <span className="text-xs text-muted-foreground">
-                  Send previous messages to the assistant and preserve context
+                  Sends recent messages (up to 20) so replies follow the chat. Uses more tokens.
                 </span>
               </div>
               <Checkbox
