@@ -125,6 +125,11 @@ const MessageContent = ({
   const isVideo = type === 'video_url';
   const isUser = role === 'user';
   const displayModel = thread?.metadata.isDemo ? 'Model' : model;
+  const modelLabel = displayModel && (
+    <span className="min-w-0 max-w-full break-words font-mono text-[11px] text-muted-foreground [font-variant-ligatures:none] [overflow-wrap:anywhere]">
+      {displayModel}
+    </span>
+  );
   const showActions =
     !isUser && !isImage && !isVideo && requestState !== 'streaming' && Boolean(content.trim());
   const canEdit = Boolean(onEdit) && isUser && type === 'text' && Boolean(content.trim());
@@ -514,6 +519,13 @@ const MessageContent = ({
                     </Button>
                   </span>
                 )}
+                {/* With detailed usage, the model names the reply first and the chips follow below. */}
+                {!isUser && showDetailedUsage && usage && displayModel && (
+                  <>
+                    {modelLabel}
+                    <span className="basis-full" />
+                  </>
+                )}
                 {!isUser &&
                   (usage || finishReason) &&
                   (usage ? (
@@ -553,15 +565,8 @@ const MessageContent = ({
                     (image not counted)
                   </span>
                 )}
-                {!isUser && showDetailedUsage && usage && displayModel && (
-                  <span className="basis-full" />
-                )}
                 {!isUser && !showDetailedUsage && usage && displayModel && ' · '}
-                {!isUser && displayModel && (
-                  <span className="min-w-0 max-w-full break-words font-mono text-[11px] text-muted-foreground [font-variant-ligatures:none] [overflow-wrap:anywhere]">
-                    {displayModel}
-                  </span>
-                )}
+                {!isUser && displayModel && !(showDetailedUsage && usage) && modelLabel}
                 {!isUser && cancelled && (
                   <span className="inline-flex items-center rounded-full border border-muted-foreground/20 bg-muted/50 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
                     Cancelled
