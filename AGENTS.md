@@ -64,12 +64,16 @@ There is no reliable test suite configured in the individual packages currently.
 - Jotai atoms live in `apps/client/app/store/index.tsx`. `threadAtom` and `messagesAtom` represent the active conversation.
 - Threads and messages are persisted through `apps/client/app/utils/lforage.ts`. Keep thread IDs stable and keep the route `/:threadId` synchronized with the active thread.
 - When changing sidebar navigation, avoid nesting interactive elements. `SidebarMenuButton asChild` should wrap a `NavLink` rather than placing an anchor inside a button.
+- Chat search in `components/AppSidebar/ThreadsList.tsx` is built but hidden (`SHOW_SEARCH`). The list subscribes to `threadMessagesAtom` only while a query is set, because that atom changes on every streamed token.
 - New/default threads must use a valid `enabledModelsType` model from `utils`; never use an empty string as a model value.
 - Keep message unions (`ITextMessage`/`IImageMessage`) and metadata consistent when adding or updating messages.
 - Client API calls use `VITE_API_ENDPOINT` and Clerk bearer tokens. Do not expose server-side provider keys in client code.
 - Respect the existing responsive/mobile sidebar behavior and close the mobile sidebar after navigation.
 - Keep the application shell based on `h-dvh` with `min-h-0` and `min-w-0` through nested flex layouts. Avoid `100vw` and hard-coded viewport height calculations that can cause mobile overflow.
 - Keep one visible TipTap editor instance. Synchronize external content only when it differs from the editor, and route non-editor prompt submissions through `useSubmitMessage` instead of clearing and reinserting editor content.
+- Edit and regenerate resend through `useSubmitMessage.resendFrom`, which removes the edited message and everything after it only once the new request is accepted. Regenerate is offered only when the last message is a reply, and the hook refuses otherwise, so a prompt sent after the latest reply is never dropped.
+- Replies record `metadata.timing` (`ttftMs`, `totalMs`) in `useHandleChatResponse`. Chat totals, average speed, and the median first-token wait are derived in `utils/thread-stats.ts`, never stored.
+- Cloudflare Pages serves the client. `public/assets/404.html` makes a missing code file a real 404; without it Pages serves `index.html` with a 200, which can be cached under a script URL and send React Router's unguarded module reload into a loop. Keep it, never add a top-level `404.html` (it turns off the fallback that serves every app route), and do not add `/* /index.html` redirect rules (Pages ignores them).
 - Preserve the composer keyboard contract: `Enter` submits, `Shift+Enter` inserts a line break, and IME composition must not submit. The editor grows to 4 lines on mobile and 6 lines on larger screens, then scrolls internally while keeping the active caret visible.
 - Keep message overflow contained at the component that owns it. Long text and URLs must wrap, while tables and fenced code blocks may scroll horizontally within their own boundaries.
 - Preserve the distinction between inline code and fenced code. `CodeBlock` owns syntax highlighting, filename metadata, copy, and download behavior. Download controls must remain keyboard accessible and visible on touch devices.
