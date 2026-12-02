@@ -53,6 +53,8 @@
     --chart-2: 173 58% 36%;
     --chart-3: 32 90% 46%;
     --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    /* For things moving on screen, such as a selection sliding between options. */
+    --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
     --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   }
 
