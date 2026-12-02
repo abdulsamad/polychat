@@ -1,0 +1,97 @@
+import { useEffect, useId, useRef, useState } from 'react';
+
+import { Button } from '@/components/ui/button';
+import { Textarea } from '@/components/ui/textarea';
+
+interface MessageEditorProps {
+  initialValue: string;
+  /** How many messages come after this one; sending replaces them. */
+  messagesAfter: number;
+  /** False while a reply is running or queued. */
+  canSend: boolean;
+  onCancel: () => void;
+  /** Returns whether the edit was accepted, so the editor stays open if it was not. */
+  onSend: (content: string) => boolean;
+}
+
+const describeReplaced = (count: number) =>
+  count === 1
+    ? 'Sending replaces the reply after this.'
+    : `Sending replaces the ${count} messages after this.`;
+
+/** Edits a sent message in place. Cmd or Ctrl+Enter sends, Escape cancels. */
+const MessageEditor = ({
+  initialValue,
+  messagesAfter,
+  canSend,
+  onCancel,
+  onSend,
+}: MessageEditorProps) => {
+  const [draft, setDraft] = useState(initialValue);
+  const fieldRef = useRef<HTMLTextAreaElement>(null);
+  const warningId = useId();
+  const isSendable = Boolean(draft.trim()) && canSend;
+
+  // Open with the caret at the end, ready to keep typing.
+  useEffect(() => {
+    const field = fieldRef.current;
+    if (!field) return;
+    field.focus();
+    field.setSelectionRange(field.value.length, field.value.length);
+  }, []);
+
+  const send = () => {
+    if (isSendable) onSend(draft);
+  };
+
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        send();
+      }}
+      className="w-full max-w-2xl origin-top-right animate-in rounded-2xl border border-border bg-card p-2 shadow-sm fade-in-0 zoom-in-95 duration-150 ease-[var(--ease-out)] motion-reduce:animate-none">
+      <Textarea
+        ref={fieldRef}
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        onKeyDown={(event) => {
+          // Keys that pick or cancel an IME candidate are the input method's, not the editor's.
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            onCancel();
+          } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+            event.preventDefault();
+            send();
+          }
+        }}
+        aria-label="Edit message"
+        aria-describedby={messagesAfter > 0 ? warningId : undefined}
+        rows={3}
+        className="max-h-80 min-h-20 resize-none border-0 bg-transparent px-2 shadow-none [field-sizing:content] focus-visible:ring-0"
+      />
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1 pt-1">
+        {messagesAfter > 0 && (
+          <p id={warningId} className="text-xs text-muted-foreground">
+            {describeReplaced(messagesAfter)}
+          </p>
+        )}
+        <div className="ml-auto flex gap-2">
+          <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            size="sm"
+            disabled={!isSendable}
+            title={canSend ? undefined : 'Wait for the current reply to finish'}>
+            Send
+          </Button>
+        </div>
+      </div>
+    </form>
+  );
+};
+
+export default MessageEditor;

@@ -48,7 +48,16 @@ const Thread = ({ className }: ThreadProps) => {
   const isChatResponseLoading = useAtomValue(threadLoadingAtom);
   const chatError = useAtomValue(threadChatErrorsAtom)[thread?.id || ''];
   const queuedJob = useAtomValue(threadQueuedJobAtom);
-  const { canRetry, retryableMessageId, retryMessage } = useSubmitMessage();
+  const { canRetry, retryableMessageId, retryMessage, canResend, resendFrom, regenerateReply } =
+    useSubmitMessage();
+  // Messages are memoized; stable callbacks keep a streaming reply from re-rendering them all.
+  const resendActions = useRef({ resendFrom, regenerateReply });
+  resendActions.current = { resendFrom, regenerateReply };
+  const editMessage = useCallback(
+    (id: string, content: string) => resendActions.current.resendFrom(id, content),
+    []
+  );
+  const regenerate = useCallback((id: string) => resendActions.current.regenerateReply(id), []);
   const { user } = useUser();
   const showHints = Boolean(
     user?.id || getVaultSnapshot(user?.id ?? getAnonymousWorkspaceAccount()).providers.length > 0
@@ -287,6 +296,11 @@ const Thread = ({ className }: ThreadProps) => {
     (latest, { id, role }) => (role === 'assistant' ? id : latest),
     undefined
   );
+  // Demo chats are read-only.
+  const canEditMessages = Boolean(thread) && !thread?.metadata.isDemo;
+  // Only the last message can be regenerated: a prompt still waiting after the latest reply,
+  // say one that failed, would be replaced along with it.
+  const regenerableId = messages.at(-1)?.role === 'assistant' ? latestAssistantId : undefined;
   const isImageModel =
     thread?.settings.modelType === 'image' ||
     supportedImageModels.some(({ name }) => name === thread?.settings.model);
@@ -305,7 +319,7 @@ const Thread = ({ className }: ThreadProps) => {
           )}>
           {hasMessages ? (
             <>
-              {messages.map((chat) => {
+              {messages.map((chat, index) => {
                 const { role, metadata } = chat;
                 // The error banner offers Retry while the failure is live; after a reload or
                 // thread switch only the failed message itself can. Other messages get no retry
@@ -318,6 +332,16 @@ const Thread = ({ className }: ThreadProps) => {
                     {...chat}
                     {...(isRetryTarget ? { onRetry: retryMessage, canRetry } : {})}
                     {...(chat.id === latestAssistantId ? { isLatest: true } : {})}
+                    {...(canEditMessages && role === 'user'
+                      ? {
+                          onEdit: editMessage,
+                          messagesAfter: messages.length - index - 1,
+                          canResend,
+                        }
+                      : {})}
+                    {...(canEditMessages && chat.id === regenerableId
+                      ? { onRegenerate: regenerate, canResend }
+                      : {})}
                   />
                 );
               })}
