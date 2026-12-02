@@ -77,6 +77,8 @@ const PreviewFrame = ({
 }) => {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(initialHtmlHeight);
+  const loads = useRef(0);
+  const [hasLeft, setHasLeft] = useState(false);
 
   useEffect(() => {
     if (!fitContent) return;
@@ -91,6 +93,21 @@ const PreviewFrame = ({
     return () => window.removeEventListener('message', onMessage);
   }, [fitContent]);
 
+  // The page itself loads once. Another load means it navigated away, and the new page sits outside
+  // the preview's policy, shown inline with no address bar: stop it rather than show it.
+  if (hasLeft) {
+    return (
+      <div
+        role="status"
+        className={cn(
+          'flex min-h-40 items-center justify-center bg-code p-4 text-center text-sm text-code-foreground/80',
+          className
+        )}>
+        The page tried to open another site, so the preview stopped. Restart to run it again.
+      </div>
+    );
+  }
+
   return (
     <iframe
       ref={frameRef}
@@ -98,6 +115,10 @@ const PreviewFrame = ({
       sandbox="allow-scripts allow-forms"
       referrerPolicy="no-referrer"
       srcDoc={srcDoc}
+      onLoad={() => {
+        loads.current += 1;
+        if (loads.current > 1) setHasLeft(true);
+      }}
       style={fitContent ? { height } : undefined}
       // Pages assume a white canvas, as in a browser tab, whatever the app's theme.
       className={cn('block w-full border-0 bg-white', className)}

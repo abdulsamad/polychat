@@ -46,10 +46,15 @@ const MathFormula = ({ tex, display }: { tex: string; display: boolean }) => {
     };
   }, [katex]);
 
-  const html = useMemo(
-    () => katex?.renderToString(tex, renderOptions(display)),
-    [katex, tex, display]
-  );
+  const html = useMemo(() => {
+    try {
+      return katex?.renderToString(tex, renderOptions(display));
+    } catch {
+      // throwOnError covers bad syntax only; a formula nested too deep still throws. Show its
+      // source rather than letting the error take down the whole reply.
+      return undefined;
+    }
+  }, [katex, tex, display]);
 
   if (display) {
     return html ? (

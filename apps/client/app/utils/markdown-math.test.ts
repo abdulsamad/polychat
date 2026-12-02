@@ -65,3 +65,15 @@ test('text without math is returned as is', () => {
   const text = 'Plain text with no math at all.';
   assert.equal(normalizeMath(text), text);
 });
+
+test('a line that is only $$ math becomes a display block', () => {
+  assert.equal(
+    normalizeMath('Sum:\n\n$$\\sum_{i=1}^n i = \\frac{n(n+1)}{2}$$\n\nSo.'),
+    'Sum:\n\n$$\n\\sum_{i=1}^n i = \\frac{n(n+1)}{2}\n$$\n\nSo.'
+  );
+  assert.equal(normalizeMath('1. Step\n   $$ y $$'), '1. Step\n   $$\n   y\n   $$');
+  // Two formulas on one line stay inline.
+  assert.equal(normalizeMath('$$a$$ and $$b$$'), '$$a$$ and $$b$$');
+  // A $$ line opening a multi-line block is left alone.
+  assert.equal(normalizeMath('$$\nx\n$$'), '$$\nx\n$$');
+});
