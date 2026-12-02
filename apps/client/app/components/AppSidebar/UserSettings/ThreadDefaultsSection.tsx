@@ -18,7 +18,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import ContextLength from '@/components/ContextLength';
 import { ModelCombobox } from '@/components/ModelCombobox';
+import { getContextMessageLimit } from '@/utils/chat-context';
 import type { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
 
 type ModelAvailability = ReturnType<typeof useByokModelAvailability>;
@@ -304,6 +306,13 @@ const ThreadDefaultsSection = ({
             </label>
           ))}
         </div>
+      )}
+      {defaultIsTextModel && (
+        <ContextLength
+          open={threadSettings.conversationContextMode === 'multi-turn'}
+          value={getContextMessageLimit(threadSettings.contextMessageLimit)}
+          onChange={(value) => void updateThreadSetting('contextMessageLimit', value)}
+        />
       )}
     </section>
   );

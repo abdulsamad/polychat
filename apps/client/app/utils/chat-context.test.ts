@@ -6,7 +6,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MAX_CHAT_CONTENT_CHARS, MAX_CHAT_MESSAGE_CHARS, type ImageAttachment } from 'utils';
-import { buildContextMessages, MAX_CONTEXT_MESSAGES, type ContextMessage } from './chat-context';
+import {
+  buildContextMessages,
+  getContextMessageLimit,
+  HOSTED_CONTEXT_MESSAGES,
+  type ContextMessage,
+} from './chat-context';
 
 const user = (content: string, imageAttachments?: ImageAttachment[]): ContextMessage => ({
   role: 'user',
@@ -43,12 +48,24 @@ test('the new prompt comes last, with its own attachments', () => {
 });
 
 test('history keeps only the newest messages, up to the cap', () => {
-  const messages = buildContextMessages(exchanges(30), 'next');
+  const messages = buildContextMessages(exchanges(30), 'next', undefined, { hosted: false });
   const history = messages.slice(0, -1);
 
-  assert.equal(history.length, MAX_CONTEXT_MESSAGES);
+  // The default for own-key models: the last 20 messages, ten exchanges.
+  assert.equal(history.length, 20);
   assert.equal(history[0].content, 'q20');
   assert.equal(history.at(-1)?.content, 'a29');
+});
+
+test('free models remember the last 10 messages whatever the chat chooses', () => {
+  for (const maxMessages of [20, 50, 100, 'all'] as const) {
+    const history = buildContextMessages(exchanges(30), 'next', undefined, { maxMessages }).slice(
+      0,
+      -1
+    );
+    assert.equal(history.length, 10, String(maxMessages));
+    assert.equal(history[0].content, 'q25');
+  }
 });
 
 test('history fits the server content limit together with the prompt', () => {
@@ -118,4 +135,41 @@ test('earlier messages stay within the per-message limit', () => {
 
   assert.ok(earlier.content.length <= MAX_CHAT_MESSAGE_CHARS, `length ${earlier.content.length}`);
   assert.ok(earlier.content.endsWith('[Attached earlier, not sent again: shot.png]'));
+});
+
+test('the chat chooses how many messages; free models stop at the hosted cap', () => {
+  const history = exchanges(60);
+  const count = (options: Parameters<typeof buildContextMessages>[3]) =>
+    buildContextMessages(history, 'next', undefined, options).length - 1;
+
+  assert.equal(count({ maxMessages: 10, hosted: true }), 10);
+  assert.equal(count({ maxMessages: 100, hosted: true }), HOSTED_CONTEXT_MESSAGES);
+  assert.equal(count({ maxMessages: 50, hosted: false }), 50);
+  assert.equal(count({ maxMessages: 100, hosted: false }), 100);
+});
+
+test("with the user's own key, the server's character limits do not apply", () => {
+  const long = 'x'.repeat(MAX_CHAT_MESSAGE_CHARS + 5_000);
+  const history = [user(long), reply(long), user(long), reply(long)];
+  const messages = buildContextMessages(history, 'next', undefined, { hosted: false });
+
+  assert.equal(messages.length, 5);
+  assert.ok(messages.slice(0, -1).every(({ content }) => content === long));
+});
+
+test('chats saved before the setting existed get the default', () => {
+  assert.equal(getContextMessageLimit(undefined), 20);
+  assert.equal(getContextMessageLimit(37), 20);
+  assert.equal(getContextMessageLimit('50'), 20);
+  assert.equal(getContextMessageLimit(50), 50);
+});
+
+test('All sends the whole chat with your own key; free models still stop at the cap', () => {
+  const history = exchanges(80);
+  const sent = (hosted: boolean) =>
+    buildContextMessages(history, 'next', undefined, { maxMessages: 'all', hosted }).length - 1;
+
+  assert.equal(sent(false), 160);
+  assert.equal(sent(true), HOSTED_CONTEXT_MESSAGES);
+  assert.equal(getContextMessageLimit('all'), 'all');
 });

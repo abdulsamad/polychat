@@ -48,6 +48,8 @@ import {
   DrawerTrigger,
 } from '@/components/ui/drawer';
 import { Separator } from '@/components/ui/separator';
+import ContextLength from '@/components/ContextLength';
+import { getContextMessageLimit } from '@/utils/chat-context';
 
 const SettingsDropdown = () => {
   const [config, setConfig] = useAtom(configAtom);
@@ -121,6 +123,7 @@ const SettingsDropdown = () => {
       model,
       profile,
       conversationContextMode,
+      contextMessageLimit,
       isTextToSpeechEnabled,
       showDetailedUsage,
       modelConfig,
@@ -237,25 +240,33 @@ const SettingsDropdown = () => {
             </div>
           </li>
           <li>
-            <div className="flex items-center justify-between gap-3 rounded-xl border border-border/60 bg-muted/30 px-3 py-2.5">
-              <div className="grid gap-1">
-                <label
-                  htmlFor="conversation-context-mode"
-                  className="text-sm font-medium leading-none">
-                  Context
-                </label>
-                <span className="text-xs text-muted-foreground">
-                  Sends recent messages (up to 20) so replies follow the chat. Uses more tokens.
-                </span>
+            <div className="rounded-xl border border-border/60 bg-muted/30 px-3 py-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <div className="grid gap-1">
+                  <label
+                    htmlFor="conversation-context-mode"
+                    className="text-sm font-medium leading-none">
+                    Context
+                  </label>
+                  <span className="text-xs text-muted-foreground">
+                    Sends recent messages so replies follow the chat. Uses more tokens.
+                  </span>
+                </div>
+                <Checkbox
+                  id="conversation-context-mode"
+                  checked={conversationContextMode === 'multi-turn'}
+                  onCheckedChange={(value) =>
+                    updateThreadSettings({
+                      conversationContextMode: value ? 'multi-turn' : 'single-turn',
+                    })
+                  }
+                />
               </div>
-              <Checkbox
-                id="conversation-context-mode"
-                checked={conversationContextMode === 'multi-turn'}
-                onCheckedChange={(value) =>
-                  updateThreadSettings({
-                    conversationContextMode: value ? 'multi-turn' : 'single-turn',
-                  })
-                }
+              <ContextLength
+                open={conversationContextMode === 'multi-turn'}
+                value={getContextMessageLimit(contextMessageLimit)}
+                onChange={(value) => updateThreadSettings({ contextMessageLimit: value })}
+                freeModel={!isByokModelAvailable}
               />
             </div>
           </li>

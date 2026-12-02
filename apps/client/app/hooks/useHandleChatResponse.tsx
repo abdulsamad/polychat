@@ -24,7 +24,7 @@ import {
   getGeneratedImage,
   getGeneratedVideo,
 } from '@/utils/api-calls';
-import { buildContextMessages } from '@/utils/chat-context';
+import { buildContextMessages, getContextMessageLimit } from '@/utils/chat-context';
 import { isDiscardedStream } from '@/utils/chat-stream-registry';
 import { markStartedToastAsSeen } from '@/utils/lforage';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
@@ -315,7 +315,11 @@ const useHandleChatResponse = () => {
                 messages: buildContextMessages(
                   messages.filter(({ type }) => type === 'text'),
                   prompt,
-                  imageAttachments
+                  imageAttachments,
+                  {
+                    maxMessages: getContextMessageLimit(thread.settings.contextMessageLimit),
+                    hosted: !apiKey,
+                  }
                 ),
               }
             : { prompt, imageAttachments }),

@@ -23,6 +23,7 @@ import {
   setMessages,
   setThreads,
 } from '@/utils/lforage';
+import type { ContextMessageLimit } from '@/utils/chat-context';
 
 // Editor
 
@@ -315,6 +316,11 @@ export interface IThreadSettings<T extends enabledModelsType> {
   modelType?: 'text' | 'image' | 'video';
   profile: profilesType;
   conversationContextMode: ConversationContextMode;
+  /**
+   * How many earlier messages context sends. Optional so chats saved before it existed load;
+   * read it through getContextMessageLimit, which supplies the default.
+   */
+  contextMessageLimit?: ContextMessageLimit;
   isTextToSpeechEnabled: boolean;
   showDetailedUsage: boolean;
   modelConfig: ModelConfig<T>;
