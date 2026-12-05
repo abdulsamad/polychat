@@ -148,7 +148,7 @@ export const CharacterSheet = ({
             value={draft.name}
             autoFocus={isNew}
             onChange={(event) => update({ name: event.target.value })}
-            placeholder="Sheru Bhai"
+            placeholder="Riya Sen"
             required
           />
         )}
@@ -239,7 +239,7 @@ export const CharacterSheet = ({
                   <Input
                     id={id}
                     value={look.name}
-                    placeholder="Royal suit"
+                    placeholder="Hero suit"
                     onChange={(event) => updateLook(look.id, { name: event.target.value })}
                   />
                 )}

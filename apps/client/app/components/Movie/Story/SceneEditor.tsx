@@ -590,7 +590,7 @@ const SceneEditorBody = ({
                 <Input
                   id={id}
                   value={draft.title}
-                  placeholder="Tony meets the old man"
+                  placeholder="Riya meets Bulwark"
                   onChange={(event) => update({ title: event.target.value })}
                 />
               )}
@@ -621,7 +621,7 @@ const SceneEditorBody = ({
             {draft.type === 'insert' ? (
               <Group title="Insert">
                 <p className="text-sm text-muted-foreground">
-                  An insert shows one of your images exactly as designed, such as an invitation on a
+                  An insert shows one of your images exactly as designed, such as a news alert on a
                   phone screen. It is built at export and never sent to a model.
                 </p>
                 <Field label="Image">
@@ -888,7 +888,7 @@ const SceneEditorBody = ({
                       aria-describedby={hint}
                       rows={4}
                       value={draft.action}
-                      placeholder="Bholu parks the gold car outside the cafe and steps out, grinning."
+                      placeholder="Riya brakes hard on the bridge as a violet crack tears open in the sky."
                       onChange={(event) => update({ action: event.target.value })}
                     />
                   )}

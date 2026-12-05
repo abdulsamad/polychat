@@ -116,7 +116,7 @@ export const StorySheet = ({
               id={id}
               value={draft.title}
               autoFocus={isNew}
-              placeholder="Sheru Bhai returns"
+              placeholder="The Cartographer returns"
               onChange={(event) => setDraft({ ...draft, title: event.target.value })}
               required
             />

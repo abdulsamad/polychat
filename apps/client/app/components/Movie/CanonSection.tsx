@@ -239,7 +239,7 @@ const CanonSection = ({ data, movie }: { data: MovieUniverseData; movie: MovieUn
           id={inputId}
           rows={2}
           value={text}
-          placeholder="Tony now knows the old man was Sheru Bhai."
+          placeholder="Juno now knows Riya is Tidewire."
           className="resize-none border-0 bg-transparent px-1 shadow-none focus-visible:ring-0"
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {
