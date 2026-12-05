@@ -246,7 +246,7 @@ test('audio analysis reports levels and long silences', () => {
   });
   assert.deepEqual(
     summarizeChecks({ audio: { peakDb: 0, rmsDb: -10, silentGaps: [{ startSec: 1, endSec: 3 }] } }),
-    ['Clipping', '1 silent gap']
+    ['Audio clipping', '1 silent gap']
   );
 });
 

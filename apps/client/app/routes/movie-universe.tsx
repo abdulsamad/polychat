@@ -51,7 +51,14 @@ export const meta = ({}: Route.MetaArgs) => [
   { name: 'description', content: 'Edit a Movie Maker universe.' },
 ];
 
+// Stories first: they are what a universe is for, and the tab must be visible on a phone.
 const sections = [
+  {
+    id: 'stories',
+    label: 'Stories',
+    icon: BookOpenIcon,
+    count: (data: MovieUniverseData) => data.stories.length,
+  },
   {
     id: 'characters',
     label: 'Characters',
@@ -84,12 +91,6 @@ const sections = [
     icon: RouteIcon,
     count: (data: MovieUniverseData) => data.world.arcs.length,
   },
-  {
-    id: 'stories',
-    label: 'Stories',
-    icon: BookOpenIcon,
-    count: (data: MovieUniverseData) => data.stories.length,
-  },
   { id: 'settings', label: 'Settings', icon: SlidersHorizontalIcon, count: undefined },
 ] as const satisfies ReadonlyArray<{
   id: string;
@@ -118,13 +119,15 @@ const SectionNav = ({
   const listRef = useRef<HTMLUListElement>(null);
   const activeRef = useRef<HTMLAnchorElement>(null);
   // Keep the current section visible on narrow screens, where the list scrolls sideways.
-  // scrollIntoView would also scroll the app shell, so only the list itself moves.
+  // scrollIntoView would also scroll the app shell, so only the list itself moves. The list's
+  // padding is where its edges fade, so the active tab stops clear of it.
   useEffect(() => {
     const list = listRef.current;
     const link = activeRef.current;
     if (!list || !link) return;
-    const start = link.offsetLeft - list.offsetLeft;
-    const end = start + link.offsetWidth;
+    const inset = parseFloat(getComputedStyle(list).paddingLeft) || 0;
+    const start = link.offsetLeft - list.offsetLeft - inset;
+    const end = link.offsetLeft - list.offsetLeft + link.offsetWidth + inset;
     if (start < list.scrollLeft) list.scrollLeft = start;
     else if (end > list.scrollLeft + list.clientWidth) list.scrollLeft = end - list.clientWidth;
   }, [active]);
@@ -132,10 +135,11 @@ const SectionNav = ({
   return (
     <nav
       aria-label="Universe sections"
-      className="sticky top-0 z-20 -mx-4 border-b border-border/60 bg-background/85 px-4 py-2 backdrop-blur-md sm:-mx-6 sm:px-6 [@media(prefers-reduced-transparency:reduce)]:bg-background [@media(prefers-reduced-transparency:reduce)]:backdrop-blur-none">
+      className="sticky top-0 z-20 -mx-4 border-b border-border/60 bg-background/85 py-2 backdrop-blur-md sm:-mx-6 [@media(prefers-reduced-transparency:reduce)]:bg-background [@media(prefers-reduced-transparency:reduce)]:backdrop-blur-none">
+      {/* The edges fade over the list's own padding, so a cut-off tab reads as "scroll for more". */}
       <ul
         ref={listRef}
-        className="flex gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        className="flex gap-1 overflow-x-auto px-4 [mask-image:linear-gradient(to_right,transparent,black_1rem,black_calc(100%-1rem),transparent)] [scrollbar-width:none] sm:px-6 sm:[mask-image:linear-gradient(to_right,transparent,black_1.5rem,black_calc(100%-1.5rem),transparent)] [&::-webkit-scrollbar]:hidden">
         {sections.map(({ id, label, icon: Icon, count }) => {
           const isActive = id === active;
           return (
@@ -145,7 +149,7 @@ const SectionNav = ({
                 to={`/movie/${universeId}/${id}`}
                 aria-current={isActive ? 'page' : undefined}
                 className={cn(
-                  'flex h-8 items-center gap-1.5 rounded-full px-3 text-sm transition-[color,background-color] duration-150 ease-[var(--ease-out)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [&_svg]:size-4',
+                  'flex h-9 items-center gap-1.5 rounded-full px-3 text-sm pointer-coarse:h-11 transition-[color,background-color] duration-150 ease-[var(--ease-out)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [&_svg]:size-4',
                   isActive
                     ? 'bg-secondary font-medium text-foreground'
                     : 'text-muted-foreground [@media(hover:hover)_and_(pointer:fine)]:hover:text-foreground'
@@ -191,7 +195,9 @@ const MovieUniversePage = () => {
   const movieVideoModels = videoModels.filter(({ provider }) => provider === 'openrouter');
   const [action, setAction] = useState<UniverseAction | null>(null);
   const [importOpen, setImportOpen] = useState(false);
-  const active = sections.find(({ id }) => id === (section ?? 'characters'))?.id;
+  // A universe opens on its stories once it has some, and on its cast while it is new.
+  const defaultSection = movie.data?.stories.length ? 'stories' : 'characters';
+  const active = sections.find(({ id }) => id === (section ?? defaultSection))?.id;
 
   if (workspaceError)
     return (

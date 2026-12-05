@@ -1,5 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
-import { CircleAlertIcon, DownloadIcon, LoaderCircleIcon, PlusIcon, XIcon } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import * as DialogPrimitive from '@radix-ui/react-dialog';
+import {
+  CircleAlertIcon,
+  DownloadIcon,
+  LoaderCircleIcon,
+  PlusIcon,
+  ShareIcon,
+  XIcon,
+} from 'lucide-react';
+import { toast } from 'sonner';
 
 import {
   assistBlockedReason,
@@ -9,6 +18,7 @@ import {
   parseCanonSuggest,
   resolveAiBehaviour,
   type MovieAiCall,
+  type MovieAsset,
   type MovieCanonSuggestions,
   type MovieExportPlan,
   type MovieScene,
@@ -17,8 +27,10 @@ import {
   type MovieUniverse,
 } from 'utils';
 import useMovieAssist from '@/hooks/useMovieAssist';
+import useScreenWakeLock from '@/hooks/useScreenWakeLock';
 import type { MovieUniverseData, MovieUniverseState } from '@/hooks/useMovieUniverse';
 import { exportStory, type MovieExportResult } from '@/utils/movie-export';
+import { getMovieBlob } from '@/utils/lforage';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -26,7 +38,7 @@ import { EditorSheet, reportMovieError, ResponsiveSheet } from '../shared';
 import { AssistPanel } from './AssistPanel';
 import { tierLabels } from './TakeCard';
 
-const formatDuration = (seconds: number) =>
+export const formatDuration = (seconds: number) =>
   `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, '0')}`;
 
 const fileName = (title: string) =>
@@ -37,6 +49,57 @@ const fileName = (title: string) =>
       .replace(/^-|-$/g, '')
       .toLowerCase() || 'movie'
   }.mp4`;
+
+/** The movie as a file for the share sheet, when this browser can share video files. */
+const useShareableMovie = (blob: Blob | undefined, title: string) =>
+  useMemo(() => {
+    if (!blob || typeof navigator === 'undefined' || !navigator.canShare) return undefined;
+    const file = new File([blob], fileName(title), { type: blob.type || 'video/mp4' });
+    return navigator.canShare({ files: [file] }) ? file : undefined;
+  }, [blob, title]);
+
+/** Opens the system share sheet, where a phone offers Save Video and the messaging apps. */
+const shareMovie = async (file: File, title: string) => {
+  try {
+    await navigator.share({ files: [file], title });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') return;
+    console.error('Failed to share the movie', error);
+    toast.error('The movie could not be shared');
+  }
+};
+
+/** Share where the system can, and always a download. */
+const SaveMovieButtons = ({
+  url,
+  file,
+  title,
+  onBlack = false,
+}: {
+  url: string;
+  file: File | undefined;
+  title: string;
+  /** On the black viewer an outline button takes the page's light background in light mode. */
+  onBlack?: boolean;
+}) => (
+  <>
+    <Button
+      asChild
+      variant={file ? (onBlack ? 'secondary' : 'outline') : 'default'}
+      className="h-11 sm:h-9">
+      <a href={url} download={fileName(title)}>
+        <DownloadIcon />
+        Download MP4
+      </a>
+    </Button>
+    {file && (
+      <Button type="button" className="h-11 sm:h-9" onClick={() => void shareMovie(file, title)}>
+        <ShareIcon />
+        Share
+      </Button>
+    )}
+  </>
+);
 
 /**
  * Stitches the approved takes and inserts into one MP4 on this device. Nothing is uploaded and
@@ -71,6 +134,12 @@ export const ExportSheet = ({
   >({ phase: 'idle' });
   const controllerRef = useRef<AbortController | null>(null);
   const url = state.phase === 'done' ? state.url : undefined;
+  const shareFile = useShareableMovie(
+    state.phase === 'done' ? state.result.blob : undefined,
+    story.title
+  );
+  // A phone that locks mid-export suspends the page, and the export with it.
+  useScreenWakeLock(state.phase === 'running');
 
   useEffect(
     () => () => {
@@ -116,21 +185,15 @@ export const ExportSheet = ({
     <ResponsiveSheet
       open={open}
       onOpenChange={(next) => !running && onOpenChange(next)}
-      title="Export movie"
-      description="Joins the approved takes and inserts in story order into one MP4, on this device."
+      title={state.phase === 'done' ? 'Your movie is ready' : 'Export movie'}
+      description={
+        state.phase === 'done'
+          ? `${formatDuration(state.result.durationSec)}, saved to this universe's assets.`
+          : 'Joins the approved takes and inserts in story order into one MP4, on this device.'
+      }
       footer={
         state.phase === 'done' ? (
-          <>
-            <Button type="button" variant="outline" className="h-11 sm:h-9" onClick={onWrapUp}>
-              Wrap up story
-            </Button>
-            <Button asChild className="h-11 sm:h-9">
-              <a href={state.url} download={fileName(story.title)}>
-                <DownloadIcon />
-                Download MP4
-              </a>
-            </Button>
-          </>
+          <SaveMovieButtons url={state.url} file={shareFile} title={story.title} />
         ) : running ? (
           <Button
             type="button"
@@ -158,12 +221,36 @@ export const ExportSheet = ({
           </>
         )
       }>
-      <p className="text-sm text-muted-foreground tabular-nums">
-        {plan.segments.length} {plan.segments.length === 1 ? 'scene' : 'scenes'} -{' '}
-        {formatDuration(plan.durationSec + (endCard ? 2.5 : 0))}
-      </p>
+      {state.phase === 'done' && (
+        <section className="flex flex-col gap-3">
+          <video
+            src={state.url}
+            controls
+            playsInline
+            className="max-h-[50dvh] w-full rounded-lg bg-black"
+          />
+          <p className="text-xs text-muted-foreground tabular-nums">
+            {state.result.width}x{state.result.height}
+            {state.result.copied ? ', joined without re-encoding' : ', re-encoded'}
+            {state.result.hasAudio ? '' : ', no audio (this browser cannot encode audio)'}.
+          </p>
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-lg bg-muted/60 px-3 py-2.5 text-sm">
+            <span className="text-muted-foreground">Next, record what this story made true.</span>
+            <Button type="button" size="sm" variant="outline" onClick={onWrapUp}>
+              Wrap up story
+            </Button>
+          </div>
+        </section>
+      )}
 
-      {plan.missing.length > 0 && (
+      {state.phase !== 'done' && (
+        <p className="text-sm text-muted-foreground tabular-nums">
+          {plan.segments.length} {plan.segments.length === 1 ? 'scene' : 'scenes'} -{' '}
+          {formatDuration(plan.durationSec + (endCard ? 2.5 : 0))}
+        </p>
+      )}
+
+      {state.phase !== 'done' && plan.missing.length > 0 && (
         <section className="flex flex-col gap-2 rounded-lg bg-muted/60 p-3" aria-label="Not ready">
           <p className="text-sm font-medium">Finish these scenes first</p>
           <ul className="flex flex-col gap-1.5">
@@ -182,7 +269,7 @@ export const ExportSheet = ({
         </section>
       )}
 
-      {plan.segments.length > 0 && (
+      {state.phase !== 'done' && plan.segments.length > 0 && (
         <ol className="flex flex-col divide-y divide-border rounded-lg border border-border">
           {plan.segments.map((segment) => (
             <li key={segment.scene.id} className="flex items-center gap-3 px-3 py-2 text-sm">
@@ -267,23 +354,6 @@ export const ExportSheet = ({
         </section>
       )}
 
-      {state.phase === 'done' && (
-        <section className="flex flex-col gap-2">
-          <video
-            src={state.url}
-            controls
-            playsInline
-            className="max-h-[50dvh] w-full rounded-lg bg-black"
-          />
-          <p className="text-xs text-muted-foreground tabular-nums">
-            {state.result.width}x{state.result.height}
-            {state.result.copied ? ', joined without re-encoding' : ', re-encoded'}
-            {state.result.hasAudio ? '' : ', no audio (this browser cannot encode audio)'}. Saved to
-            this universe's assets.
-          </p>
-        </section>
-      )}
-
       {state.phase === 'error' && (
         <p className="flex gap-2 text-sm text-destructive">
           <CircleAlertIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
@@ -291,6 +361,94 @@ export const ExportSheet = ({
         </p>
       )}
     </ResponsiveSheet>
+  );
+};
+
+/** The story's last export, full screen, with the same save and share as after exporting. */
+export const ExportViewer = ({
+  asset,
+  title,
+  onOpenChange,
+}: {
+  /** The export to show; the viewer is open while it is set. */
+  asset: MovieAsset | undefined;
+  title: string;
+  onOpenChange: (open: boolean) => void;
+}) => {
+  const [media, setMedia] = useState<{ blob: Blob; url: string }>();
+  const blobKey = asset?.blobKey;
+  const shareFile = useShareableMovie(media?.blob, title);
+
+  useEffect(() => {
+    setMedia(undefined);
+    if (!blobKey) return;
+    let active = true;
+    let url: string | undefined;
+    getMovieBlob(blobKey)
+      .then((blob) => {
+        if (!active || !blob) return;
+        url = URL.createObjectURL(blob);
+        setMedia({ blob, url });
+      })
+      .catch((error) => console.error('Failed to load the export', error));
+    return () => {
+      active = false;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [blobKey]);
+
+  return (
+    <DialogPrimitive.Root open={Boolean(asset)} onOpenChange={onOpenChange}>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0 motion-reduce:animate-none" />
+        <DialogPrimitive.Content
+          className="fixed inset-0 z-50 flex flex-col bg-black text-white outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:duration-150 motion-reduce:animate-none"
+          onOpenAutoFocus={(event) => event.preventDefault()}>
+          <header className="flex items-center gap-3 px-4 pt-[calc(0.75rem+env(safe-area-inset-top,0px))] pb-3">
+            <div className="min-w-0 flex-1">
+              <DialogPrimitive.Title className="truncate text-sm font-semibold">
+                {title}
+              </DialogPrimitive.Title>
+              <DialogPrimitive.Description className="text-xs text-white/60 tabular-nums">
+                Latest cut
+                {asset?.durationSec ? `, ${formatDuration(asset.durationSec)}` : ''}
+              </DialogPrimitive.Description>
+            </div>
+            <DialogPrimitive.Close asChild>
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                className="size-10 text-white hover:bg-white/10 hover:text-white"
+                aria-label="Close">
+                <XIcon />
+              </Button>
+            </DialogPrimitive.Close>
+          </header>
+          <div className="flex min-h-0 flex-1 items-center justify-center px-2">
+            {media ? (
+              <video
+                src={media.url}
+                className="size-full rounded-lg object-contain"
+                controls
+                autoPlay
+                playsInline
+              />
+            ) : (
+              <span
+                className="size-8 animate-spin rounded-full border-2 border-white/30 border-t-white motion-reduce:animate-none"
+                aria-label="Loading"
+              />
+            )}
+          </div>
+          {media && (
+            <footer className="flex justify-center gap-2 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))]">
+              <SaveMovieButtons url={media.url} file={shareFile} title={title} onBlack />
+            </footer>
+          )}
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
   );
 };
 

@@ -19,13 +19,23 @@ import {
   useEditor,
 } from './shared';
 
-const LocationSheet = ({
+/** A blank location to start the editor from. */
+export const newLocation = (universeId: string): MovieLocation => ({
+  id: crypto.randomUUID(),
+  universeId,
+  name: '',
+  description: '',
+  referenceAssetIds: [],
+});
+
+export const LocationSheet = ({
   open,
   location,
   isNew,
   data,
   movie,
   onClose,
+  onSaved,
 }: {
   open: boolean;
   location: MovieLocation;
@@ -33,6 +43,8 @@ const LocationSheet = ({
   data: MovieUniverseData;
   movie: MovieUniverseState;
   onClose: () => void;
+  /** Runs after a successful save, e.g. to put a new location into the scene being edited. */
+  onSaved?: (location: MovieLocation) => void;
 }) => {
   const generateImage = useGenerateImage();
   const [draft, setDraft] = useState(location);
@@ -67,7 +79,9 @@ const LocationSheet = ({
       canSave={Boolean(draft.name.trim())}
       onSave={async () => {
         try {
-          await movie.saveLocation({ ...draft, name: draft.name.trim() });
+          const saved = { ...draft, name: draft.name.trim() };
+          await movie.saveLocation(saved);
+          onSaved?.(saved);
         } catch (error) {
           reportMovieError(error, 'Could not save the location');
           return false;
@@ -144,17 +158,7 @@ const LocationsSection = ({
     [data.world.assets]
   );
   const { locations } = data.world;
-  const create = () =>
-    editor.edit(
-      {
-        id: crypto.randomUUID(),
-        universeId: data.universe.id,
-        name: '',
-        description: '',
-        referenceAssetIds: [],
-      },
-      true
-    );
+  const create = () => editor.edit(newLocation(data.universe.id), true);
   const actions = (
     <>
       <Button type="button" variant="outline" onClick={onImport}>

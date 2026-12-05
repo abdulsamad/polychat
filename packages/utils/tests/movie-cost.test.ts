@@ -6,6 +6,7 @@ import {
   estimateVideoCost,
   summarizeStorySpend,
   takeSpend,
+  videoPricePerSecond,
 } from '../src/movie/cost';
 import type { MovieTake } from '../src/movie/types';
 
@@ -127,4 +128,20 @@ test('spend counts reported costs, then estimates, and tracks waste and retakes'
   assert.equal(summary.pending, 3);
   assert.deepEqual(summary.byScene.a, { spent: 7.05, wasted: 1, takes: 3, retakes: 2 });
   assert.deepEqual(summary.byScene.b, { spent: 4, wasted: 1, takes: 2, retakes: 1 });
+});
+
+test('the per-second price lists a model before a clip is planned', () => {
+  const veo = {
+    duration_seconds_with_audio: '0.40',
+    duration_seconds_without_audio: '0.20',
+    minimum_cents_per_generation: '50',
+  };
+  const settings = { resolution: '720p', generateAudio: true };
+  assert.deepEqual(videoPricePerSecond(veo, settings), { usd: 0.4 });
+  assert.deepEqual(videoPricePerSecond(veo, { ...settings, generateAudio: false }), { usd: 0.2 });
+  assert.match(
+    videoPricePerSecond({ video_tokens: '0.000007' }, settings).reason ?? '',
+    /per video token/
+  );
+  assert.match(videoPricePerSecond(undefined, settings).reason ?? '', /does not publish/);
 });

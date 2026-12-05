@@ -176,7 +176,7 @@ const ContactSheet = ({ blobKey }: { blobKey: string }) => {
   const url = useMovieBlobUrl(open ? blobKey : undefined);
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
-      <CollapsibleTrigger className="group flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+      <CollapsibleTrigger className="group flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:-my-3 pointer-coarse:py-3">
         <ChevronDownIcon
           className="size-3.5 transition-transform duration-150 group-data-[state=open]:rotate-180 motion-reduce:transition-none"
           aria-hidden="true"
@@ -320,7 +320,7 @@ const TakeCard = ({
   return (
     <article
       className={cn(
-        'flex flex-col gap-3 rounded-xl border bg-card p-3 shadow-sm',
+        'flex flex-col gap-3 rounded-xl border bg-card p-3 shadow-sm transition-[border-color,box-shadow] duration-200 ease-[var(--ease-out)] motion-reduce:transition-none',
         isApproved ? 'border-primary/60 ring-1 ring-primary/30' : 'border-border'
       )}
       aria-label={`${tierLabels[take.tier]} take`}>
@@ -329,7 +329,9 @@ const TakeCard = ({
           {tierLabels[take.tier]}
         </Badge>
         {isApproved && (
-          <Badge variant="outline" className="gap-1 border-primary/50 text-primary">
+          <Badge
+            variant="outline"
+            className="gap-1 border-primary/50 text-primary duration-200 ease-[var(--ease-out)] animate-in fade-in-0 zoom-in-90 motion-reduce:animate-none">
             <CheckIcon className="size-3" aria-hidden="true" />
             Approved
           </Badge>
@@ -348,7 +350,7 @@ const TakeCard = ({
           type="button"
           size="icon"
           variant="ghost"
-          className="-my-1 -mr-1 size-8 text-muted-foreground"
+          className="-my-1 -mr-1 size-8 text-muted-foreground pointer-coarse:size-10"
           aria-label="Delete take"
           onClick={() => setConfirmDelete(true)}>
           <Trash2Icon />
@@ -408,7 +410,12 @@ const TakeCard = ({
 
       <div className="flex flex-wrap items-center gap-2">
         {isActive && (
-          <Button type="button" size="sm" variant="outline" onClick={() => actions.onCancel(take)}>
+          <Button
+            type="button"
+            size="sm"
+            className="pointer-coarse:h-10"
+            variant="outline"
+            onClick={() => actions.onCancel(take)}>
             <CircleStopIcon />
             Stop
           </Button>
@@ -417,6 +424,7 @@ const TakeCard = ({
           <Button
             type="button"
             size="sm"
+            className="pointer-coarse:h-10"
             variant="outline"
             onClick={() => actions.onCheckAgain(take)}>
             <RefreshCwIcon />
@@ -424,7 +432,11 @@ const TakeCard = ({
           </Button>
         )}
         {take.status === 'ready' && isVideo && !isApproved && (
-          <Button type="button" size="sm" onClick={() => actions.onApprove(take)}>
+          <Button
+            type="button"
+            size="sm"
+            className="pointer-coarse:h-10"
+            onClick={() => actions.onApprove(take)}>
             <CheckIcon />
             Approve
           </Button>
@@ -433,6 +445,7 @@ const TakeCard = ({
           <Button
             type="button"
             size="sm"
+            className="pointer-coarse:h-10"
             variant="outline"
             onClick={() => actions.onRegenerate(take)}>
             <RefreshCwIcon />
@@ -444,7 +457,12 @@ const TakeCard = ({
           take.contactSheetBlobKey &&
           actions.onCheckConsistency &&
           (actions.consistencyChecking?.has(take.id) ? (
-            <Button type="button" size="sm" variant="outline" disabled>
+            <Button
+              type="button"
+              size="sm"
+              className="pointer-coarse:h-10"
+              variant="outline"
+              disabled>
               <LoaderCircleIcon className="animate-spin motion-reduce:animate-none" />
               Checking...
             </Button>
@@ -452,6 +470,7 @@ const TakeCard = ({
             <Button
               type="button"
               size="sm"
+              className="pointer-coarse:h-10"
               variant="outline"
               onClick={() => actions.onCheckConsistency?.(take)}>
               <SparklesIcon />
@@ -459,7 +478,7 @@ const TakeCard = ({
             </Button>
           ))}
         {take.status === 'ready' && isVideo && onCompareChange && (
-          <label className="flex h-8 items-center gap-2 rounded-md px-2 text-sm text-muted-foreground">
+          <label className="flex h-8 items-center gap-2 rounded-md px-2 text-sm text-muted-foreground pointer-coarse:h-10">
             <Checkbox
               checked={isCompareSelected}
               onCheckedChange={(value) => onCompareChange(value === true)}
@@ -472,7 +491,7 @@ const TakeCard = ({
       {take.contactSheetBlobKey && <ContactSheet blobKey={take.contactSheetBlobKey} />}
 
       <Collapsible>
-        <CollapsibleTrigger className="group flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+        <CollapsibleTrigger className="group flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:-my-3 pointer-coarse:py-3">
           <ChevronDownIcon
             className="size-3.5 transition-transform duration-150 group-data-[state=open]:rotate-180 motion-reduce:transition-none"
             aria-hidden="true"

@@ -106,7 +106,11 @@ const useMovieLibrary = (isWorkspaceReady: boolean) => {
       const { bundle, blobs } = await prepareSample(sample, { newId, now: Date.now() }, onProgress);
       return create(async () => {
         for (const [blobKey, blob] of blobs) await saveMovieBlob(blobKey, blob);
-        return bundle;
+        // A second copy of a sample is numbered, so the two can be told apart in the list.
+        const taken = new Set((await getMovieUniverses()).map(({ name }) => name));
+        let name = bundle.universe.name;
+        for (let copy = 2; taken.has(name); copy++) name = `${bundle.universe.name} ${copy}`;
+        return { ...bundle, universe: { ...bundle.universe, name } };
       });
     },
     [create]

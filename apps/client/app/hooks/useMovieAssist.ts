@@ -168,7 +168,7 @@ const useMovieAssist = <T>({
         step: 'error',
         message:
           outcome.error ??
-          'The answer had nothing usable in it. Try again, or choose another model in Settings.',
+          'The answer had nothing usable in it. Try again, or choose another writing model for this universe.',
       });
       return;
     }
@@ -185,7 +185,7 @@ const useMovieAssist = <T>({
       if (!current.automatic)
         setState({
           step: 'error',
-          message: `${estimate.reason} Choose a model with a price in Settings, so its cost can be shown first.`,
+          message: `${estimate.reason} Choose a model with a published price, so its cost can be shown first.`,
         });
       else setState({ step: 'idle' });
       return false;

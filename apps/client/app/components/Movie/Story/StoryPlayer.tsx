@@ -1,9 +1,17 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { ChevronLeftIcon, ChevronRightIcon, PlayIcon, XIcon } from 'lucide-react';
+import {
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  DownloadIcon,
+  PlayIcon,
+  RotateCcwIcon,
+  XIcon,
+} from 'lucide-react';
 
 import type { MovieScene, MovieTake } from 'utils';
-import useMovieBlobUrl from '@/hooks/useMovieBlobUrl';
+import { cn } from '@/utils';
+import { useMovieBlobUrls } from '@/hooks/useMovieBlobUrl';
 import { Button } from '@/components/ui/button';
 import InsertCanvas from './InsertCanvas';
 import { TakeMedia, modelShortName, tierLabels } from './TakeCard';
@@ -19,38 +27,99 @@ export interface StoryPlayerItem {
 /**
  * Plays the approved takes in story order without exporting anything. Scenes without an approved
  * video are listed so the gaps are obvious.
+ *
+ * Every clip plays in the same video element: a phone allows sound only after a tap, and swapping
+ * the source of an element it already allowed keeps that permission, so the story plays through.
  */
 export const StoryPlayer = ({
   open,
   onOpenChange,
   items,
   aspectRatio,
+  onExport,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   items: readonly StoryPlayerItem[];
   aspectRatio: string;
+  /** Offered when the story has played to the end and is ready to export. */
+  onExport?: () => void;
 }) => {
-  const playable = items.filter(
-    ({ take, insert }) =>
-      Boolean(insert) || (take?.status === 'ready' && take.mediaBlobKey && take.tier !== 'preview')
+  const playable = useMemo(
+    () =>
+      items.filter(
+        ({ take, insert }) =>
+          Boolean(insert) ||
+          (take?.status === 'ready' && take.mediaBlobKey && take.tier !== 'preview')
+      ),
+    [items]
   );
   const [index, setIndex] = useState(0);
+  const [ended, setEnded] = useState(false);
   const current = playable[index];
-  const url = useMovieBlobUrl(open ? current?.take?.mediaBlobKey : undefined);
+  // Every clip is loaded once the player opens, so the next scene starts without a wait.
+  const urls = useMovieBlobUrls(
+    open
+      ? playable.flatMap(({ take, insert }) =>
+          !insert && take?.mediaBlobKey ? [take.mediaBlobKey] : []
+        )
+      : []
+  );
+  const url = current?.take?.mediaBlobKey ? urls.get(current.take.mediaBlobKey) : undefined;
   const videoRef = useRef<HTMLVideoElement>(null);
+  const fillRef = useRef<HTMLSpanElement>(null);
   const missing = items.filter((item) => !playable.includes(item));
+  const showsVideo = Boolean(current && !current.insert && url);
 
   useEffect(() => {
-    if (open) setIndex(0);
+    if (!open) return;
+    setIndex(0);
+    setEnded(false);
   }, [open]);
+
+  const jump = (next: number) => {
+    setEnded(false);
+    setIndex(next);
+  };
+  const advance = () => (index < playable.length - 1 ? setIndex(index + 1) : setEnded(true));
+
+  // A new source plays at once. If the browser refuses sound without a tap, the controls stay up.
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (!showsVideo || ended) {
+      video.pause();
+      return;
+    }
+    void video.play().catch(() => undefined);
+  }, [url, index, showsVideo, ended]);
+
+  // The current segment fills with the clip, drawn straight to the bar so it never re-renders.
+  useEffect(() => {
+    if (!open || !current || ended) return;
+    const startedAt = performance.now();
+    let frame = 0;
+    const tick = () => {
+      const fill = fillRef.current;
+      const video = videoRef.current;
+      const share = current.insert
+        ? (performance.now() - startedAt) / Math.max(current.scene.durationSec * 1000, 1)
+        : video?.duration
+          ? video.currentTime / video.duration
+          : 0;
+      if (fill) fill.style.transform = `scaleX(${Math.min(1, share)})`;
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [open, current, ended]);
 
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black data-[state=open]:animate-in data-[state=open]:fade-in-0 motion-reduce:animate-none" />
+        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:duration-150 data-[state=open]:animate-in data-[state=open]:fade-in-0 motion-reduce:animate-none" />
         <DialogPrimitive.Content
-          className="fixed inset-0 z-50 flex flex-col bg-black text-white outline-none"
+          className="fixed inset-0 z-50 flex flex-col bg-black text-white outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:duration-150 motion-reduce:animate-none"
           onOpenAutoFocus={(event) => event.preventDefault()}>
           <header className="flex items-center gap-3 px-4 pt-[calc(0.75rem+env(safe-area-inset-top,0px))] pb-3">
             <div className="min-w-0 flex-1">
@@ -61,7 +130,7 @@ export const StoryPlayer = ({
               </DialogPrimitive.Title>
               <DialogPrimitive.Description className="text-xs text-white/60 tabular-nums">
                 {current
-                  ? `${index + 1} of ${playable.length} ready to play`
+                  ? `Scene ${current.number} of ${items.length}`
                   : 'Approve a take in each scene to play the story.'}
               </DialogPrimitive.Description>
             </div>
@@ -77,7 +146,45 @@ export const StoryPlayer = ({
             </DialogPrimitive.Close>
           </header>
 
-          <div className="flex min-h-0 flex-1 items-center justify-center px-2">
+          {playable.length > 1 && (
+            <ol className="flex gap-1 px-4" aria-label="Scenes">
+              {playable.map((item, position) => (
+                <li
+                  key={item.scene.id}
+                  className="min-w-0 basis-0"
+                  style={{ flexGrow: item.scene.durationSec || 1 }}>
+                  <button
+                    type="button"
+                    className="flex h-6 w-full items-center focus-visible:outline-none pointer-coarse:h-9 [&:focus-visible>span]:ring-2 [&:focus-visible>span]:ring-white"
+                    aria-label={`Play scene ${item.number}: ${item.scene.title || 'Untitled scene'}`}
+                    aria-current={position === index ? 'step' : undefined}
+                    onClick={() => jump(position)}>
+                    <span className="relative h-1 w-full overflow-hidden rounded-full bg-white/25">
+                      <span
+                        ref={position === index ? fillRef : undefined}
+                        className="absolute inset-0 origin-left rounded-full bg-white"
+                        style={{
+                          transform: `scaleX(${position < index || (ended && position === index) ? 1 : 0})`,
+                        }}
+                      />
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ol>
+          )}
+
+          <div className="relative flex min-h-0 flex-1 items-center justify-center px-2">
+            <video
+              ref={videoRef}
+              src={url}
+              className={cn('size-full rounded-lg object-contain', !showsVideo && 'hidden')}
+              controls
+              autoPlay
+              playsInline
+              preload="auto"
+              onEnded={advance}
+            />
             {current?.insert ? (
               <InsertCanvas
                 key={`${current.scene.id}-${index}`}
@@ -86,30 +193,40 @@ export const StoryPlayer = ({
                 layout={current.scene.insert?.layout ?? 'phone-screen'}
                 durationSec={current.scene.durationSec}
                 aspectRatio={aspectRatio}
-                playing
-                onEnded={() => index < playable.length - 1 && setIndex(index + 1)}
+                playing={!ended}
+                onEnded={advance}
                 className="max-h-full max-w-full"
               />
-            ) : current && url ? (
-              <video
-                key={current.take?.id}
-                ref={videoRef}
-                src={url}
-                className="size-full rounded-lg object-contain"
-                controls
-                autoPlay
-                playsInline
-                onEnded={() => index < playable.length - 1 && setIndex(index + 1)}
-              />
-            ) : current ? (
+            ) : current && !url ? (
               <span
                 className="size-8 animate-spin rounded-full border-2 border-white/30 border-t-white motion-reduce:animate-none"
                 aria-label="Loading"
               />
-            ) : (
+            ) : !current ? (
               <p className="max-w-xs text-center text-sm text-white/70">
                 No scene has an approved video take yet.
               </p>
+            ) : null}
+            {ended && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/70 animate-in fade-in-0 motion-reduce:animate-none">
+                <p className="text-sm text-white/70">That's the story so far.</p>
+                <div className="flex flex-wrap justify-center gap-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="h-11"
+                    onClick={() => jump(0)}>
+                    <RotateCcwIcon />
+                    Play again
+                  </Button>
+                  {onExport && (
+                    <Button type="button" className="h-11" onClick={onExport}>
+                      <DownloadIcon />
+                      Export
+                    </Button>
+                  )}
+                </div>
+              </div>
             )}
           </div>
 
@@ -125,7 +242,7 @@ export const StoryPlayer = ({
                 variant="ghost"
                 className="h-11 text-white hover:bg-white/10 hover:text-white"
                 disabled={index === 0}
-                onClick={() => setIndex(index - 1)}>
+                onClick={() => jump(index - 1)}>
                 <ChevronLeftIcon />
                 Previous
               </Button>
@@ -134,7 +251,7 @@ export const StoryPlayer = ({
                 variant="ghost"
                 className="h-11 text-white hover:bg-white/10 hover:text-white"
                 disabled={index >= playable.length - 1}
-                onClick={() => setIndex(index + 1)}>
+                onClick={() => jump(index + 1)}>
                 Next
                 <ChevronRightIcon />
               </Button>

@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Input } from '@/components/ui/input';
 import { isAnswered, type MovieAssist, type MovieAssistEstimate } from '@/hooks/useMovieAssist';
+import { useOpenOpenRouterKey, useOpenRouterKey } from '@/hooks/useOpenRouterKey';
 import { cn } from '@/utils';
 import { formatEstimate, formatUsd, ResponsiveSheet } from '../shared';
 import { modelShortName } from './TakeCard';
@@ -177,6 +178,8 @@ export const AssistPanel = <T,>({
   const [notes, setNotes] = useState('');
   const notesId = useId();
   const { state } = assist;
+  const { apiKey } = useOpenRouterKey();
+  const openKeySettings = useOpenOpenRouterKey();
   const preview: MovieCostEstimate | undefined =
     state.step === 'idle' && !blockedReason && model ? assist.previewEstimate() : undefined;
 
@@ -207,7 +210,19 @@ export const AssistPanel = <T,>({
           <>
             {description && <p className="text-sm text-muted-foreground">{description}</p>}
             {blockedReason ? (
-              <p className="text-sm text-muted-foreground">{blockedReason}</p>
+              <div className="flex items-start gap-2">
+                <p className="flex-1 text-sm text-muted-foreground">{blockedReason}</p>
+                {!apiKey && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="-my-0.5 shrink-0 pointer-coarse:h-10"
+                    onClick={openKeySettings}>
+                    Add key
+                  </Button>
+                )}
+              </div>
             ) : (
               <div className="flex flex-col gap-2">
                 {withNotes && (
