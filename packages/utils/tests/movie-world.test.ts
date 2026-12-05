@@ -7,43 +7,11 @@ import { collectMovieBlobKeys, findMovieUsages } from '../src/movie/references';
 import { planSceneRender } from '../src/movie/render';
 import {
   createHalcyonGuardSample,
-  createSheruBhaiSample,
   MOVIE_SAMPLES,
   movieSampleMediaSchema,
   type MovieSampleMedia,
 } from '../src/movie/sample';
 import { assertIntegrity, idFactory, sourceBundle } from './movie-fixtures';
-
-test('the Sheru Bhai sample is text only and internally consistent', () => {
-  const { bundle: sample, files } = createSheruBhaiSample({ newId: idFactory('sample'), now: 1 });
-  assert.deepEqual(files, []);
-  assertIntegrity(sample);
-  assert.equal(sample.universe.language, 'hi-IN');
-  assert.equal(sample.universe.defaults.aspectRatio, '9:16');
-  assert.deepEqual(
-    sample.world.characters.map(({ name, looks }) => [name, looks.map((look) => look.name)]),
-    [
-      ['Sheru Bhai', ['Royal suit', 'Beggar disguise', 'Revealed']],
-      ['Bholu', ['Delivery uniform']],
-      ['Tiger Tony', ['Influencer']],
-      ["Bholu's Maa", ['Saree']],
-    ]
-  );
-  assert.equal(
-    sample.world.assets.every(({ blobKey }) => blobKey === undefined),
-    true
-  );
-  assert.deepEqual(
-    sample.world.canon.map(({ text }) => text),
-    ['Tony now knows the old man was Sheru Bhai.', 'Bholu owns the gold car.']
-  );
-  assert.equal(sample.world.arcs[0].title, "Bholu's rise");
-  assert.deepEqual(
-    createSheruBhaiSample({ newId: idFactory('sample'), now: 1 }).bundle,
-    sample,
-    'deterministic'
-  );
-});
 
 test('the Halcyon Guard sample has scripted stories that pass the render checks', () => {
   const { bundle: sample, files } = createHalcyonGuardSample({
@@ -119,8 +87,7 @@ test('the Halcyon Guard sample has scripted stories that pass the render checks'
 test('every sample builds a consistent universe', () => {
   assert.deepEqual(
     MOVIE_SAMPLES.map(({ id }) => id),
-    ['halcyon-guard'],
-    'Sheru Bhai is internal and not offered in the picker'
+    ['halcyon-guard']
   );
   for (const sample of MOVIE_SAMPLES)
     assertIntegrity(sample.create({ newId: idFactory(sample.id), now: 1 }).bundle);
