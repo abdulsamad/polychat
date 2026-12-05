@@ -41,7 +41,8 @@ const newLook = (name = 'Default'): MovieLook => ({
   referenceAssetIds: [],
 });
 
-const newCharacter = (universeId: string): MovieCharacter => ({
+/** A blank character with one look, to start the editor from. */
+export const newCharacter = (universeId: string): MovieCharacter => ({
   id: crypto.randomUUID(),
   universeId,
   name: '',
@@ -60,9 +61,19 @@ interface CharacterSheetProps {
   data: MovieUniverseData;
   movie: MovieUniverseState;
   onClose: () => void;
+  /** Runs after a successful save, e.g. to put a new character into the scene being edited. */
+  onSaved?: (character: MovieCharacter) => void;
 }
 
-const CharacterSheet = ({ open, character, isNew, data, movie, onClose }: CharacterSheetProps) => {
+export const CharacterSheet = ({
+  open,
+  character,
+  isNew,
+  data,
+  movie,
+  onClose,
+  onSaved,
+}: CharacterSheetProps) => {
   const generateImage = useGenerateImage();
   const [draft, setDraft] = useState(character);
   const [aliases, setAliases] = useState(joinList(character.aliases));
@@ -110,11 +121,13 @@ const CharacterSheet = ({ open, character, isNew, data, movie, onClose }: Charac
       canSave={canSave}
       onSave={async () => {
         try {
-          await movie.saveCharacter({
+          const saved = {
             ...next,
             name: next.name.trim(),
             looks: next.looks.map((look) => ({ ...look, name: look.name.trim() })),
-          });
+          };
+          await movie.saveCharacter(saved);
+          onSaved?.(saved);
         } catch (error) {
           reportMovieError(error, 'Could not save the character');
           return false;

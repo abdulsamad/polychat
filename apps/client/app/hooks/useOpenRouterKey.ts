@@ -1,6 +1,12 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { useUser } from '@clerk/react-router';
+import { useSetAtom } from 'jotai';
 
+import {
+  byokProviderRequestAtom,
+  userSettingsOpenAtom,
+  userSettingsScrollTargetAtom,
+} from '@/store';
 import { getProviderKey, subscribeVault } from '@/utils/byok-vault';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
 import { loadImageEndpoints, type MovieImageEndpoints } from '@/utils/movie-openrouter';
@@ -15,6 +21,18 @@ export const useOpenRouterKey = () => {
     () => ''
   );
   return { apiKey, accountId };
+};
+
+/** Opens Settings at the OpenRouter key: its field when none is saved, the unlock when one is. */
+export const useOpenOpenRouterKey = () => {
+  const setProviderRequest = useSetAtom(byokProviderRequestAtom);
+  const setScrollTarget = useSetAtom(userSettingsScrollTargetAtom);
+  const setSettingsOpen = useSetAtom(userSettingsOpenAtom);
+  return useCallback(() => {
+    setProviderRequest('openrouter');
+    setScrollTarget('byok');
+    setSettingsOpen(true);
+  }, [setProviderRequest, setScrollTarget, setSettingsOpen]);
 };
 
 /** Published prices and reference limit of an OpenRouter image model. */

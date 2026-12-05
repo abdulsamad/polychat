@@ -1,6 +1,5 @@
-import { useEffect, useId, useState, type ReactNode } from 'react';
-import { useBlocker } from 'react-router';
-import { useSetAtom } from 'jotai';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useBlocker, useLocation } from 'react-router';
 import { ChevronDownIcon, KeyRoundIcon, LoaderCircleIcon } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 
@@ -16,10 +15,11 @@ import {
   type MovieUniverse,
   type supportedLanguagesType,
 } from 'utils';
-import { userSettingsOpenAtom, userSettingsScrollTargetAtom } from '@/store';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
+import { useOpenOpenRouterKey } from '@/hooks/useOpenRouterKey';
 import type { MovieUniverseData, MovieUniverseState } from '@/hooks/useMovieUniverse';
 import { getVideoSettingOptions } from '@/utils/video-settings';
+import { withVideoPrices } from '@/utils/movie-models';
 import { ModelCombobox } from '@/components/ModelCombobox';
 import {
   AlertDialog,
@@ -188,8 +188,9 @@ const SettingsSection = ({
   const [saving, setSaving] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const reduceMotion = useReducedMotion();
-  const setSettingsOpen = useSetAtom(userSettingsOpenAtom);
-  const setSettingsTarget = useSetAtom(userSettingsScrollTargetAtom);
+  const openKeySettings = useOpenOpenRouterKey();
+  const { hash } = useLocation();
+  const renderingRef = useRef<HTMLDivElement>(null);
   const draftModelLabel = useId();
   const finalModelLabel = useId();
   const imageModelLabel = useId();
@@ -246,6 +247,25 @@ const SettingsSection = ({
     ({ name }) => name === (draft.defaults.draftModel ?? draft.defaults.finalModel)
   )?.videoCapabilities;
   const videoOptions = getVideoSettingOptions(capabilities);
+  const pricedVideoModels = useMemo(
+    () =>
+      withVideoPrices(videoModels, {
+        resolution: draft.defaults.resolution,
+        generateAudio: draft.defaults.generateAudio,
+      }),
+    [draft.defaults.generateAudio, draft.defaults.resolution, videoModels]
+  );
+
+  // A render blocker's "Choose model" lands here, on the Rendering group. scrollIntoView would
+  // also scroll the app shell, so only the page's own scroller moves.
+  useEffect(() => {
+    const anchor = renderingRef.current;
+    const scroller = anchor?.closest<HTMLElement>('.overflow-y-auto');
+    if (hash !== '#rendering' || !anchor || !scroller) return;
+    const margin = parseFloat(getComputedStyle(anchor).scrollMarginTop) || 0;
+    scroller.scrollTop +=
+      anchor.getBoundingClientRect().top - scroller.getBoundingClientRect().top - margin;
+  }, [hash]);
   const withCurrent = (values: readonly string[], current: string) =>
     values.includes(current) ? values : [current, ...values];
 
@@ -364,9 +384,10 @@ const SettingsSection = ({
         </Field>
       </SettingsGroup>
 
+      <div ref={renderingRef} id="rendering" className="-mt-6 scroll-mt-16" />
       <SettingsGroup
         title="Rendering"
-        description="Drafts use a cheaper model to find the shot; finals use a stronger one. Scenes can override these.">
+        description="Drafts use a cheaper model to find the shot; finals use a stronger one. Prices are per second at the resolution and audio below. Scenes can override these.">
         {!hasVideoKey && (
           <div className="flex flex-col gap-3 rounded-lg border border-border bg-muted/40 p-3 text-sm sm:flex-row sm:items-center sm:justify-between">
             <p className="text-muted-foreground">
@@ -376,10 +397,8 @@ const SettingsSection = ({
               type="button"
               size="sm"
               variant="outline"
-              onClick={() => {
-                setSettingsTarget('byok');
-                setSettingsOpen(true);
-              }}>
+              className="h-10 sm:h-8"
+              onClick={openKeySettings}>
               <KeyRoundIcon />
               Add key
             </Button>
@@ -401,7 +420,7 @@ const SettingsSection = ({
                 {label}
               </span>
               <ModelCombobox
-                models={videoModels}
+                models={pricedVideoModels}
                 value={draft.defaults[key] ?? ''}
                 placeholder="Choose a video model"
                 disabled={!videoModels.length}
@@ -715,7 +734,7 @@ const SettingsSection = ({
             animate={reduceMotion ? { opacity: 1 } : { opacity: 1, transform: 'translateY(0px)' }}
             exit={reduceMotion ? { opacity: 0 } : { opacity: 0, transform: 'translateY(8px)' }}
             transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
-            className="sticky bottom-4 z-10 flex items-center justify-between gap-3 rounded-xl border border-border bg-background/90 p-3 pl-4 shadow-lg backdrop-blur-md supports-[backdrop-filter]:bg-background/75">
+            className="sticky bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] z-10 flex items-center justify-between gap-3 rounded-xl border border-border bg-background/90 p-3 pl-4 shadow-lg backdrop-blur-md supports-[backdrop-filter]:bg-background/75">
             <span className="text-sm font-medium" role="status">
               {numbersValid ? 'Unsaved changes' : 'Fix the highlighted numbers to save'}
             </span>
@@ -725,7 +744,7 @@ const SettingsSection = ({
               </Button>
               <Button type="submit" disabled={!canSave || saving}>
                 {saving && <LoaderCircleIcon className="animate-spin motion-reduce:animate-none" />}
-                Save changes
+                Save
               </Button>
             </span>
           </motion.div>

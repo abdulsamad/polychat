@@ -143,7 +143,7 @@ export const summarizeChecks = (checks: MovieTakeChecks | undefined) => {
   const audio = checks?.audio;
   if (audio) {
     if (audio.rmsDb <= -60) notes.push('Silent audio');
-    if (audio.peakDb >= -0.5) notes.push('Clipping');
+    if (audio.peakDb >= -0.5) notes.push('Audio clipping');
     if (audio.silentGaps.length)
       notes.push(
         `${audio.silentGaps.length} silent gap${audio.silentGaps.length === 1 ? '' : 's'}`

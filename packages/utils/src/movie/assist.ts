@@ -1354,11 +1354,11 @@ export const assistBlockedReason = (
     script,
   }: { model: string | null | undefined; hasApiKey: boolean; script?: string }
 ) => {
-  if (!hasApiKey) return 'Add your OpenRouter key in Settings to use AI assists.';
+  if (!hasApiKey) return 'Add your OpenRouter key to use AI assists.';
   if (!model)
     return feature === 'consistencyCheck'
-      ? "Choose a checking model in the universe's Settings."
-      : "Choose a writing model in the universe's Settings.";
+      ? 'Choose a checking model for this universe.'
+      : 'Choose a writing model for this universe.';
   const hasCharacters = ctx.world.characters.some(({ looks }) => looks.length > 0);
   if ((feature === 'scriptDraft' || feature === 'sceneSplit') && !hasCharacters)
     return 'Add a character with a look to the universe first.';

@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { BookOpenIcon, PlusIcon, Trash2Icon } from 'lucide-react';
+import { BookOpenIcon, CheckCircle2Icon, FilmIcon, PlusIcon, Trash2Icon } from 'lucide-react';
 
 import { createMovieStory, type MovieStory, type MovieStoryKind } from 'utils';
 import type { MovieUniverseData, MovieUniverseState } from '@/hooks/useMovieUniverse';
+import { enqueuePersistence } from '@/store';
+import { getMovieTakes } from '@/utils/lforage';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -243,6 +245,45 @@ export const StorySheet = ({
   );
 };
 
+/**
+ * A poster per story: the frame of the first approved take in story order. Takes live in their
+ * own store per story, so they are read once here rather than kept in the universe data.
+ */
+const useStoryPosters = ({ stories, scenes }: MovieUniverseData) => {
+  const [posters, setPosters] = useState<Readonly<Record<string, string>>>({});
+  const approvals = stories
+    .map(
+      ({ id, sceneIds }) =>
+        `${id}:${sceneIds.map((sceneId) => scenes.find((scene) => scene.id === sceneId)?.approvedTakeId ?? '').join(',')}`
+    )
+    .join('|');
+
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      const next: Record<string, string> = {};
+      for (const story of stories) {
+        const approvedIds = story.sceneIds.flatMap(
+          (sceneId) => scenes.find(({ id }) => id === sceneId)?.approvedTakeId ?? []
+        );
+        if (!approvedIds.length) continue;
+        const takes = await enqueuePersistence(() => getMovieTakes(story.id));
+        const thumbnail = approvedIds
+          .map((takeId) => takes.find(({ id }) => id === takeId))
+          .find((take) => take?.thumbnail && !take.deletedAt)?.thumbnail;
+        if (thumbnail) next[story.id] = thumbnail;
+      }
+      if (active) setPosters(next);
+    })().catch((error) => console.error('Failed to load story posters', error));
+    return () => {
+      active = false;
+    };
+    // The approvals signature covers every input the posters depend on.
+  }, [approvals]);
+
+  return posters;
+};
+
 const StoriesSection = ({
   data,
   movie,
@@ -252,6 +293,7 @@ const StoriesSection = ({
 }) => {
   const editor = useEditor<MovieStory>();
   const navigate = useNavigate();
+  const posters = useStoryPosters(data);
   const openStory = (storyId: string) => navigate(`/movie/${data.universe.id}/story/${storyId}`);
   const create = () =>
     editor.edit(
@@ -282,10 +324,30 @@ const StoriesSection = ({
       {data.stories.length ? (
         <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {data.stories.map((story) => {
-            const scenes = data.scenes.filter(({ storyId }) => storyId === story.id).length;
+            const storyScenes = data.scenes.filter(({ storyId }) => storyId === story.id);
+            const scenes = storyScenes.length;
+            // An insert needs no take: it is built from its image at export.
+            const approved = storyScenes.filter((scene) =>
+              scene.type === 'insert'
+                ? Boolean(scene.insert?.assetId)
+                : Boolean(scene.approvedTakeId)
+            ).length;
+            const exported = data.world.assets.some(({ id }) => id === story.finalExportAssetId);
+            const poster = posters[story.id];
             return (
               <li key={story.id} className="min-w-0">
                 <MovieTile className="h-full" onClick={() => openStory(story.id)}>
+                  <span className="flex aspect-video w-full items-center justify-center overflow-hidden rounded-lg bg-muted">
+                    {poster ? (
+                      <img
+                        src={poster}
+                        alt=""
+                        className="size-full object-cover animate-in fade-in-0 duration-300 motion-reduce:animate-none"
+                      />
+                    ) : (
+                      <FilmIcon className="size-6 text-muted-foreground" aria-hidden="true" />
+                    )}
+                  </span>
                   <span className="flex items-start justify-between gap-2">
                     <span className="truncate font-semibold tracking-tight">{story.title}</span>
                     <Badge variant="outline" className="shrink-0">
@@ -298,8 +360,16 @@ const StoriesSection = ({
                   <span className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground tabular-nums">
                     <span>
                       {scenes} {scenes === 1 ? 'scene' : 'scenes'}
+                      {scenes > 0 && `, ${approved} approved`}
                     </span>
-                    {story.budget !== undefined && <span>Budget ${story.budget.toFixed(2)}</span>}
+                    {exported ? (
+                      <span className="flex items-center gap-1 text-foreground">
+                        <CheckCircle2Icon className="size-3.5 text-primary" aria-hidden="true" />
+                        Exported
+                      </span>
+                    ) : (
+                      story.budget !== undefined && <span>Budget ${story.budget.toFixed(2)}</span>
+                    )}
                     {story.speakerSlots.length > 0 && (
                       <Badge variant="secondary" className="font-medium">
                         {story.speakerSlots.length} speaker{' '}

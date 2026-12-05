@@ -470,16 +470,17 @@ export const getSceneReadiness = (
       `The prompt is ${prompt.length} characters; the limit is ${MAX_VIDEO_PROMPT_CHARS}.`
     );
 
+  // The key comes first: models are listed only once it is added.
+  if (!hasApiKey) hard('no-key', 'Add your OpenRouter key to render.');
   if (!settings.model)
     hard(
       'no-model',
       tier === 'preview'
-        ? 'Choose an image model in Settings.'
-        : `Choose a ${tier} model in Settings.`
+        ? 'Choose an image model for this universe.'
+        : `Choose a ${tier} model for this universe.`
     );
   else if (estimate.usd === undefined)
     hard('no-price', `${estimate.reason} Pick a model with a published price.`);
-  if (!hasApiKey) hard('no-key', 'Add your OpenRouter key in Settings to render.');
   if (
     story.budget !== undefined &&
     estimate.usd !== undefined &&

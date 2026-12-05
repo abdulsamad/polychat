@@ -124,11 +124,10 @@ const UniverseCard = ({
     <p className="line-clamp-2 text-sm text-muted-foreground">
       {universe.description || (universe.isTemplate ? 'Template' : 'No description yet.')}
     </p>
-    <p className="mt-auto flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground tabular-nums">
-      <span>{languageLabel(universe.language)}</span>
-      <span aria-hidden="true">-</span>
-      <span>{universe.defaults.aspectRatio}</span>
-      <span aria-hidden="true">-</span>
+    <p className="mt-auto flex flex-col gap-0.5 text-xs text-muted-foreground tabular-nums">
+      <span className="truncate">
+        {languageLabel(universe.language)} - {universe.defaults.aspectRatio}
+      </span>
       <span>Updated {formatDistanceToNow(universe.updatedAt, { addSuffix: true })}</span>
     </p>
   </Card>

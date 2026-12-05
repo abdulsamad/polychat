@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
+import { formatDistanceToNow } from 'date-fns';
 import {
   AlertCircleIcon,
   ArrowDownIcon,
@@ -90,7 +91,12 @@ import { GenerateImageProvider, useGenerateImage } from '@/components/Movie/Gene
 import { EmptyState, formatEstimate, formatUsd, reportMovieError } from '@/components/Movie/shared';
 import { storyKindLabels, StorySheet } from '@/components/Movie/StoriesSection';
 import { AssistConfirmSheet } from '@/components/Movie/Story/AssistPanel';
-import { ExportSheet, WrapUpSheet } from '@/components/Movie/Story/FinishPanels';
+import {
+  ExportSheet,
+  ExportViewer,
+  formatDuration,
+  WrapUpSheet,
+} from '@/components/Movie/Story/FinishPanels';
 import RenderConfirm, { type PendingRender } from '@/components/Movie/Story/RenderConfirm';
 import { ScriptSheet } from '@/components/Movie/Story/ScriptSheet';
 import SceneEditor, { type SceneEditorTab } from '@/components/Movie/Story/SceneEditor';
@@ -112,6 +118,8 @@ export const meta = ({}: Route.MetaArgs) => [
   { name: 'description', content: 'Write, render and review the scenes of a story.' },
 ];
 
+type BatchTier = Extract<MovieTakeTier, 'draft' | 'final'>;
+
 type Panel =
   | 'details'
   | 'setup'
@@ -121,6 +129,7 @@ type Panel =
   | 'batch'
   | 'player'
   | 'export'
+  | 'cut'
   | 'wrapup'
   | null;
 
@@ -181,6 +190,7 @@ const MovieStoryPage = () => {
   const [deleteScene, setDeleteScene] = useState<MovieScene | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
   const [pendingCheck, setPendingCheck] = useState<PendingCheck | null>(null);
+  const [batchTier, setBatchTier] = useState<BatchTier>('draft');
   const [checking, setChecking] = useState<ReadonlySet<string>>(() => new Set());
   /** Mouse and pen drag the scene timeline like a finger swipes it. */
   const timelineDrag = useDragScroll<HTMLOListElement>();
@@ -189,8 +199,6 @@ const MovieStoryPage = () => {
     (model: string) => getModelPrice(model, 'openrouter'),
     [getModelPrice]
   );
-  /** Set when an export finished, so closing the export sheet opens the wrap-up. */
-  const exportedRef = useRef(false);
 
   const { refresh } = movie;
   // Finished takes add frame assets to the universe, so its data is re-read quietly.
@@ -396,7 +404,7 @@ const MovieStoryPage = () => {
       { universe, world: data.world, story, scenes },
       { model, hasApiKey: Boolean(apiKey) }
     );
-    if (blocked || !model) return say(blocked ?? 'Choose a checking model in Settings.');
+    if (blocked || !model) return say(blocked ?? 'Choose a checking model for this universe.');
     const subjects = consistencySubjects(scene, take, data.world);
     if (!subjects.length) return say('This scene has no cast to check.');
     const request = buildConsistencyRequest({
@@ -409,7 +417,7 @@ const MovieStoryPage = () => {
     });
     const estimate = estimateAssistCost(request, getTextPrice(model));
     if (estimate.usd === undefined)
-      return say(`${estimate.reason} Choose a checking model with a price in Settings.`);
+      return say(`${estimate.reason} Choose a checking model with a published price.`);
     if (story.budget !== undefined && spend.spent + estimate.usd > story.budget)
       return say(
         `This check could take the story over its ${formatUsd(story.budget)} budget. Raise the budget to continue.`
@@ -425,6 +433,14 @@ const MovieStoryPage = () => {
     setEditing({ sceneId, tab, session: Date.now() });
     setEditorOpen(true);
   };
+  /** Shows another scene in the open editor, without closing and reopening the sheet. */
+  const stepToScene = (sceneId: string, tab: SceneEditorTab) =>
+    setEditing((current) => current && { ...current, sceneId, tab });
+  const sceneLink = (index: number) => {
+    const scene = scenes[index];
+    return scene ? { id: scene.id, number: index + 1, title: scene.title } : undefined;
+  };
+  const editingIndex = editingScene ? scenes.findIndex(({ id }) => id === editingScene.id) : -1;
 
   const addScene = async () => {
     const previous = scenes.at(-1);
@@ -552,21 +568,36 @@ const MovieStoryPage = () => {
     });
   };
 
-  const draftedSceneIds = new Set(
-    takes
-      .filter(
-        (take) =>
-          take.tier === 'draft' &&
-          !take.deletedAt &&
-          ['ready', 'submitting', 'generating'].includes(take.status)
-      )
-      .map(({ sceneId }) => sceneId)
-  );
-  const batchRows: BatchRow[] = (() => {
+  const approvedTakeOf = (scene: MovieScene) => {
+    const take = takes.find(({ id }) => id === scene.approvedTakeId);
+    return take && !take.deletedAt ? take : undefined;
+  };
+  /** Scenes with a take of this tier that is done or on its way. */
+  const scenesWithTier = (tier: BatchTier) =>
+    new Set(
+      takes
+        .filter(
+          (take) =>
+            take.tier === tier &&
+            !take.deletedAt &&
+            ['ready', 'submitting', 'generating'].includes(take.status)
+        )
+        .map(({ sceneId }) => sceneId)
+    );
+  const drafted = scenesWithTier('draft');
+  const finaled = scenesWithTier('final');
+  /**
+   * Drafts go to scenes with none yet; finals to scenes whose approved take is a draft and that
+   * have no final yet. Each list runs up the story spend in order, so the budget stop is exact.
+   */
+  const batchRowsFor = (tier: BatchTier): BatchRow[] => {
     let running = spend.spent;
     return scenes.flatMap((scene, index) => {
-      if (scene.type !== 'generated' || draftedSceneIds.has(scene.id)) return [];
-      const plan = planFor(scene, 'draft');
+      if (scene.type !== 'generated') return [];
+      if (tier === 'draft' && drafted.has(scene.id)) return [];
+      if (tier === 'final' && (finaled.has(scene.id) || approvedTakeOf(scene)?.tier !== 'draft'))
+        return [];
+      const plan = planFor(scene, tier);
       const gate = readinessGate(plan.issues, behaviour.readiness);
       const blocking = plan.issues.find(
         ({ level }) => level === 'hard' || (level === 'error' && gate === 'blocked')
@@ -582,20 +613,39 @@ const MovieStoryPage = () => {
       if (!skipReason && plan.estimate.usd !== undefined) running += plan.estimate.usd;
       return [{ scene, number: index + 1, estimate: plan.estimate, skipReason }];
     });
-  })();
+  };
+  const batchRows = { draft: batchRowsFor('draft'), final: batchRowsFor('final') };
+  const renderable = (tier: BatchTier) => batchRows[tier].filter((row) => !row.skipReason).length;
+  /**
+   * What the batch button offers next: drafts while any can render, then finals. When nothing can
+   * render, it still opens on the tier with scenes waiting, to show what stops them.
+   */
+  const nextBatchTier: BatchTier | undefined = renderable('draft')
+    ? 'draft'
+    : renderable('final')
+      ? 'final'
+      : batchRows.draft.length
+        ? 'draft'
+        : batchRows.final.length
+          ? 'final'
+          : undefined;
+  const openBatch = () => {
+    setBatchTier(nextBatchTier ?? 'draft');
+    setPanel('batch');
+  };
 
-  const runBatch = async () => {
+  const runBatch = async (tier: BatchTier) => {
     setPanel(null);
-    for (const row of batchRows) {
+    for (const row of batchRows[tier]) {
       if (row.skipReason) continue;
-      const plan = planFor(row.scene, 'draft');
+      const plan = planFor(row.scene, tier);
       await startRender(
         row.scene,
         plan,
         readinessGate(plan.issues, behaviour.readiness) === 'override'
       );
     }
-    toast.success('Drafts queued', {
+    toast.success(tier === 'draft' ? 'Drafts queued' : 'Finals queued', {
       description: 'Two render at a time. You can leave this page.',
     });
   };
@@ -637,10 +687,6 @@ const MovieStoryPage = () => {
     consistencyChecking: checking,
   };
 
-  const approvedTakeOf = (scene: MovieScene) => {
-    const take = takes.find(({ id }) => id === scene.approvedTakeId);
-    return take && !take.deletedAt ? take : undefined;
-  };
   const playerItems = scenes.map((scene, index) => {
     const image = assets.get(scene.insert?.assetId ?? '');
     const sound = assets.get(scene.insert?.soundAssetId ?? '');
@@ -681,6 +727,7 @@ const MovieStoryPage = () => {
     if (asset) await movie.saveStory({ ...story, finalExportAssetId: asset.id });
   };
   const budgetShare = story.budget ? Math.min(1, spend.spent / story.budget) : 0;
+  const latestCut = assets.get(story.finalExportAssetId ?? '');
 
   return (
     <GenerateImageProvider universe={universe} imageModels={movieImageModels} movie={movie}>
@@ -738,9 +785,9 @@ const MovieStoryPage = () => {
                     Spend
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem onSelect={() => setPanel('batch')}>
+                  <DropdownMenuItem onSelect={openBatch}>
                     <ClapperboardIcon />
-                    Render all drafts
+                    Render in a batch
                   </DropdownMenuItem>
                   <DropdownMenuItem onSelect={() => setPanel('export')}>
                     <DownloadIcon />
@@ -754,6 +801,28 @@ const MovieStoryPage = () => {
               </DropdownMenu>
             </header>
           </div>
+
+          {latestCut?.blobKey && (
+            <button
+              type="button"
+              onClick={() => setPanel('cut')}
+              className="flex items-center gap-3 rounded-xl border border-border bg-card p-3 text-left shadow-sm transition-[border-color,scale] duration-150 ease-[var(--ease-out)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:scale-[0.99] motion-reduce:active:scale-100 [@media(hover:hover)_and_(pointer:fine)]:hover:border-foreground/25">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+                <PlayIcon className="size-4 translate-x-px" aria-hidden="true" />
+              </span>
+              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="text-sm font-medium">Watch the latest cut</span>
+                <span className="truncate text-xs text-muted-foreground tabular-nums">
+                  {latestCut.durationSec ? `${formatDuration(latestCut.durationSec)} - ` : ''}
+                  exported {formatDistanceToNow(latestCut.createdAt, { addSuffix: true })}
+                </span>
+              </span>
+              <ChevronRightIcon
+                className="size-4 shrink-0 text-muted-foreground"
+                aria-hidden="true"
+              />
+            </button>
+          )}
 
           <button
             type="button"
@@ -1044,14 +1113,20 @@ const MovieStoryPage = () => {
         {scenes.length > 0 && (
           <div className="pointer-events-none sticky bottom-0 z-10 px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] sm:px-6">
             <div className="pointer-events-auto mx-auto flex max-w-3xl gap-2 rounded-2xl border border-border bg-background/85 p-2 shadow-lg backdrop-blur-md [@media(prefers-reduced-transparency:reduce)]:bg-background">
-              <Button
-                type="button"
-                variant="outline"
-                className="h-11 flex-1 px-2"
-                onClick={() => setPanel('batch')}>
-                <ClapperboardIcon />
-                Drafts
-              </Button>
+              {nextBatchTier && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-11 flex-1 flex-col gap-0 px-2 leading-tight"
+                  onClick={openBatch}>
+                  <span>Render {nextBatchTier}s</span>
+                  <span className="text-[11px] font-normal text-muted-foreground tabular-nums">
+                    {renderable(nextBatchTier)
+                      ? `${renderable(nextBatchTier)} ${renderable(nextBatchTier) === 1 ? 'scene' : 'scenes'}`
+                      : `${batchRows[nextBatchTier].length} not ready`}
+                  </span>
+                </Button>
+              )}
               <Button
                 type="button"
                 variant={canExport ? 'outline' : 'default'}
@@ -1080,7 +1155,11 @@ const MovieStoryPage = () => {
           open={isEditorOpen}
           onClose={() => setEditorOpen(false)}
           scene={editingScene}
-          sceneNumber={scenes.findIndex(({ id }) => id === editingScene.id) + 1}
+          sceneNumber={editingIndex + 1}
+          previousScene={sceneLink(editingIndex - 1)}
+          nextScene={sceneLink(editingIndex + 1)}
+          onOpenScene={stepToScene}
+          onOpenStoryDetails={() => setPanel('details')}
           initialTab={editing.tab}
           data={data}
           story={story}
@@ -1111,29 +1190,24 @@ const MovieStoryPage = () => {
         onOpenChange={(open) => setPanel(open ? 'player' : null)}
         items={playerItems}
         aspectRatio={universe.defaults.aspectRatio}
+        onExport={canExport ? () => setPanel('export') : undefined}
       />
       {panel === 'export' && (
         <ExportSheet
           open
-          onOpenChange={(open) => {
-            if (open) return;
-            // Once a story is exported, wrap it up: record what it made true.
-            setPanel(story.finalExportAssetId && exportedRef.current ? 'wrapup' : null);
-            exportedRef.current = false;
-          }}
+          onOpenChange={(open) => !open && setPanel(null)}
           plan={exportPlan}
           story={story}
           universe={universe}
-          onExported={async (result) => {
-            await saveExport(result);
-            exportedRef.current = true;
-          }}
-          onWrapUp={() => {
-            exportedRef.current = false;
-            setPanel('wrapup');
-          }}
+          onExported={saveExport}
+          onWrapUp={() => setPanel('wrapup')}
         />
       )}
+      <ExportViewer
+        asset={panel === 'cut' ? latestCut : undefined}
+        title={story.title}
+        onOpenChange={(open) => !open && setPanel(null)}
+      />
       {panel === 'wrapup' && (
         <WrapUpSheet
           open
@@ -1184,8 +1258,10 @@ const MovieStoryPage = () => {
       <BatchRenderSheet
         open={panel === 'batch'}
         onOpenChange={(open) => setPanel(open ? 'batch' : null)}
+        tier={batchTier}
+        onTierChange={setBatchTier}
         rows={batchRows}
-        onConfirm={() => void runBatch()}
+        onConfirm={() => void runBatch(batchTier)}
       />
       {panel === 'setup' && (
         <StorySetupSheet

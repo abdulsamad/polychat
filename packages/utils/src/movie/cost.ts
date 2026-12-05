@@ -69,22 +69,23 @@ const parseVideoSku = (key: string, value: string): VideoSku => {
 };
 
 /**
- * A conservative estimate for one clip: the highest per-second price that matches the requested
- * resolution and audio setting, times the duration, plus any per-reference charge, raised to the
- * provider minimum. Prices tied to another resolution or audio setting never apply.
+ * The per-second prices that apply at this resolution and audio setting, and the highest of them,
+ * or why none does.
  */
-export const estimateVideoCost = (
+type VideoRateMatch =
+  | { reason: string }
+  | {
+      skus: Array<{ key: string; sku: VideoSku }>;
+      perSecond: Array<{ key: string; usd: number }>;
+      rate: { key: string; usd: number };
+    };
+
+const matchVideoRate = (
   pricingSkus: Readonly<Record<string, string>> | undefined,
-  {
-    durationSec,
-    resolution,
-    generateAudio,
-    referenceCount,
-  }: { durationSec: number; resolution: string; generateAudio: boolean; referenceCount: number }
-): MovieCostEstimate => {
+  { resolution, generateAudio }: { resolution: string; generateAudio: boolean }
+): VideoRateMatch => {
   const entries = Object.entries(pricingSkus ?? {});
   if (!entries.length) return { reason: 'This model does not publish a price.' };
-  if (!(durationSec > 0)) return { reason: 'Choose a duration to see the price.' };
   const requested = normalizeResolution(resolution);
   const skus = entries.map(([key, value]) => ({ key, sku: parseVideoSku(key, value) }));
   const perSecond = skus.flatMap(({ key, sku }) =>
@@ -100,8 +101,41 @@ export const estimateVideoCost = (
         ? 'This model is priced per video token, which cannot be estimated before rendering.'
         : `This model publishes no price for ${resolution}${generateAudio ? ' with audio' : ''}.`,
     };
-
   const rate = perSecond.reduce((best, entry) => (entry.usd > best.usd ? entry : best));
+  return { skus, perSecond, rate };
+};
+
+/**
+ * What one second of video costs at this resolution and audio setting, for listing models before
+ * one is chosen. Undefined when no estimate is possible, so the model cannot be rendered with.
+ */
+export const videoPricePerSecond = (
+  pricingSkus: Readonly<Record<string, string>> | undefined,
+  settings: { resolution: string; generateAudio: boolean }
+): { usd: number } | { usd?: undefined; reason: string } => {
+  const matched = matchVideoRate(pricingSkus, settings);
+  return 'reason' in matched ? { reason: matched.reason } : { usd: matched.rate.usd };
+};
+
+/**
+ * A conservative estimate for one clip: the highest per-second price that matches the requested
+ * resolution and audio setting, times the duration, plus any per-reference charge, raised to the
+ * provider minimum. Prices tied to another resolution or audio setting never apply.
+ */
+export const estimateVideoCost = (
+  pricingSkus: Readonly<Record<string, string>> | undefined,
+  {
+    durationSec,
+    resolution,
+    generateAudio,
+    referenceCount,
+  }: { durationSec: number; resolution: string; generateAudio: boolean; referenceCount: number }
+): MovieCostEstimate => {
+  if (!(durationSec > 0) && Object.keys(pricingSkus ?? {}).length)
+    return { reason: 'Choose a duration to see the price.' };
+  const matched = matchVideoRate(pricingSkus, { resolution, generateAudio });
+  if ('reason' in matched) return { reason: matched.reason };
+  const { skus, perSecond, rate } = matched;
   const references =
     referenceCount > 0
       ? skus.flatMap(({ key, sku }) =>

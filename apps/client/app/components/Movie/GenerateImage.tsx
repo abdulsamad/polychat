@@ -5,7 +5,11 @@ import { toast } from 'sonner';
 import { estimateImageCost, type MovieUniverse } from 'utils';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import type { MovieUniverseState } from '@/hooks/useMovieUniverse';
-import { useImageEndpoints, useOpenRouterKey } from '@/hooks/useOpenRouterKey';
+import {
+  useImageEndpoints,
+  useOpenOpenRouterKey,
+  useOpenRouterKey,
+} from '@/hooks/useOpenRouterKey';
 import { generateMovieImage } from '@/utils/movie-openrouter';
 import { ModelCombobox } from '@/components/ModelCombobox';
 import { Button } from '@/components/ui/button';
@@ -49,6 +53,7 @@ const GenerateImageDialog = ({
   movie: MovieUniverseState;
 }) => {
   const { apiKey } = useOpenRouterKey();
+  const openKeySettings = useOpenOpenRouterKey();
   const [prompt, setPrompt] = useState(request?.prompt ?? '');
   const [model, setModel] = useState(universe.defaults.imageModel ?? '');
   const [aspectRatio, setAspectRatio] = useState(request?.aspectRatio ?? '2:3');
@@ -142,9 +147,19 @@ const GenerateImageDialog = ({
         </>
       }>
       {!apiKey && (
-        <p className="text-sm text-muted-foreground">
-          Add your OpenRouter key in Settings to generate images.
-        </p>
+        <div className="flex items-start gap-2">
+          <p className="flex-1 text-sm text-muted-foreground">
+            Add your OpenRouter key to generate images.
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="-my-0.5 shrink-0 pointer-coarse:h-10"
+            onClick={openKeySettings}>
+            Add key
+          </Button>
+        </div>
       )}
       <div className="flex flex-col gap-1.5">
         <span className="text-sm font-medium">Image model</span>

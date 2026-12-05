@@ -408,18 +408,40 @@ export interface BatchRow {
   skipReason?: string;
 }
 
-/** One confirmation and one total for drafting every scene that has no draft yet. */
+type BatchTier = 'draft' | 'final';
+
+const batchCopy: Record<BatchTier, { description: string; empty: string }> = {
+  draft: {
+    description: 'Drafts every scene that has none yet. Scenes that are not ready are left out.',
+    empty: 'Every scene already has a draft.',
+  },
+  final: {
+    description:
+      'Renders a final of every scene whose approved take is a draft. Scenes that are not ready are left out.',
+    empty: 'No scene is waiting for a final. Approve a draft of a scene first.',
+  },
+};
+
+/**
+ * One confirmation and one total for a whole tier: drafts for scenes with none, or finals for
+ * scenes with an approved draft.
+ */
 export const BatchRenderSheet = ({
   open,
   onOpenChange,
-  rows,
+  tier,
+  onTierChange,
+  rows: rowsByTier,
   onConfirm,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  rows: readonly BatchRow[];
+  tier: BatchTier;
+  onTierChange: (tier: BatchTier) => void;
+  rows: Readonly<Record<BatchTier, readonly BatchRow[]>>;
   onConfirm: () => void;
 }) => {
+  const rows = rowsByTier[tier];
   const included = rows.filter(({ skipReason }) => !skipReason);
   const total = included.reduce((sum, { estimate }) => sum + (estimate.usd ?? 0), 0);
   const isUpperBound = included.some(
@@ -429,8 +451,8 @@ export const BatchRenderSheet = ({
     <ResponsiveSheet
       open={open}
       onOpenChange={onOpenChange}
-      title="Render all drafts"
-      description="Drafts every scene that has none yet. Scenes that are not ready are left out."
+      title="Render in a batch"
+      description={batchCopy[tier].description}
       footer={
         <>
           <Button
@@ -445,14 +467,33 @@ export const BatchRenderSheet = ({
             className="h-11 sm:h-9"
             disabled={!included.length}
             onClick={onConfirm}>
-            Render {included.length} {included.length === 1 ? 'draft' : 'drafts'} for{' '}
+            Render {included.length} {included.length === 1 ? tier : `${tier}s`} for{' '}
             {isUpperBound ? 'up to ' : ''}
             {formatUsd(total)}
           </Button>
         </>
       }>
+      <div
+        className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1"
+        role="group"
+        aria-label="Tier">
+        {(['draft', 'final'] as const).map((option) => (
+          <Button
+            key={option}
+            type="button"
+            variant="ghost"
+            aria-pressed={tier === option}
+            className="h-9 aria-pressed:bg-background aria-pressed:shadow-sm pointer-coarse:h-10"
+            onClick={() => onTierChange(option)}>
+            {option === 'draft' ? 'Drafts' : 'Finals'}
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {rowsByTier[option].length}
+            </span>
+          </Button>
+        ))}
+      </div>
       {rows.length === 0 ? (
-        <p className="py-4 text-sm text-muted-foreground">Every scene already has a draft.</p>
+        <p className="py-4 text-sm text-muted-foreground">{batchCopy[tier].empty}</p>
       ) : (
         <ul className="flex flex-col divide-y divide-border">
           {rows.map(({ scene, number, estimate, skipReason }) => (
