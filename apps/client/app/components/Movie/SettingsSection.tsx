@@ -350,7 +350,7 @@ const SettingsSection = ({
               aria-describedby={hint}
               rows={3}
               value={draft.styleBlock}
-              placeholder="Premium cinematic 3D animated feature film, highly detailed fur and fabric."
+              placeholder="Stylized 3D animated superhero film, bold comic-book colors, cinematic lighting."
               onChange={(event) => setDraft({ ...draft, styleBlock: event.target.value })}
             />
           )}

@@ -101,7 +101,7 @@ export const LocationSheet = ({
             id={id}
             value={draft.name}
             autoFocus={isNew}
-            placeholder="Seaside café promenade"
+            placeholder="Harbor bridge at dusk"
             onChange={(event) => setDraft({ ...draft, name: event.target.value })}
             required
           />

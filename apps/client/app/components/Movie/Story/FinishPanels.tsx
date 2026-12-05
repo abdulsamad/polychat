@@ -723,7 +723,7 @@ export const WrapUpSheet = ({
               <Input
                 aria-label={`New fact ${index + 1}`}
                 value={text}
-                placeholder="Tony now knows the old man was Sheru Bhai."
+                placeholder="Juno now knows Riya is Tidewire."
                 onChange={(event) =>
                   setNewFacts(
                     newFacts.map((entry, position) =>

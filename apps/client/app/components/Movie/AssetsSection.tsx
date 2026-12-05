@@ -288,7 +288,7 @@ const PlaceholderSheet = ({
             id={id}
             autoFocus
             value={name}
-            placeholder="Gold hypercar"
+            placeholder="Halcyon Guard emblem"
             onChange={(event) => setName(event.target.value)}
           />
         )}

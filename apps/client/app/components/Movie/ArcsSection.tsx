@@ -120,7 +120,7 @@ const ArcSheet = ({
             id={id}
             value={draft.title}
             autoFocus={isNew}
-            placeholder="Bholu's rise"
+            placeholder="Riya joins the Guard"
             onChange={(event) => setDraft({ ...draft, title: event.target.value })}
             required
           />

@@ -185,7 +185,7 @@ const UniverseDialogs = ({
                 id={id}
                 autoFocus
                 value={name}
-                placeholder="Sheru Bhai Universe"
+                placeholder="Halcyon Guard"
                 onChange={(event) => setName(event.target.value)}
                 required
               />
