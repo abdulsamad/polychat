@@ -1,10 +1,11 @@
 import {
   describeOpenRouterRefusal,
   OPENROUTER_APP_HEADERS,
+  parseImageEndpoints,
   readOpenRouterError,
   VideoApiError,
   type ImageAttachment,
-  type MovieImagePrice,
+  type MovieImageEndpoints,
 } from 'utils';
 
 const OPENROUTER_API = 'https://openrouter.ai/api/v1';
@@ -41,40 +42,7 @@ const request = async (path: string, apiKey: string, init: RequestInit = {}) => 
   return response;
 };
 
-export interface MovieImageEndpoints {
-  /** Price lines per provider endpoint. */
-  prices: MovieImagePrice[][];
-  /** Lowest reference-image maximum across endpoints, when reported. */
-  maxReferences?: number;
-}
-
 const endpointCache = new Map<string, Promise<MovieImageEndpoints>>();
-
-const parseEndpoints = (body: unknown): MovieImageEndpoints => {
-  const endpoints = (body as { endpoints?: unknown })?.endpoints;
-  if (!Array.isArray(endpoints)) return { prices: [] };
-  const prices: MovieImagePrice[][] = [];
-  const limits: number[] = [];
-  for (const endpoint of endpoints) {
-    const pricing = (endpoint as { pricing?: unknown })?.pricing;
-    if (Array.isArray(pricing))
-      prices.push(
-        pricing.flatMap((line) => {
-          const { billable, unit, cost_usd, variant } = (line ?? {}) as Record<string, unknown>;
-          return typeof billable === 'string' &&
-            typeof unit === 'string' &&
-            typeof cost_usd === 'number' &&
-            Number.isFinite(cost_usd)
-            ? [{ billable, unit, cost_usd, ...(typeof variant === 'string' ? { variant } : {}) }]
-            : [];
-        })
-      );
-    const references = (endpoint as { supported_parameters?: Record<string, unknown> })
-      ?.supported_parameters?.input_references as { max?: unknown } | undefined;
-    if (typeof references?.max === 'number' && references.max >= 0) limits.push(references.max);
-  }
-  return { prices, ...(limits.length ? { maxReferences: Math.min(...limits) } : {}) };
-};
 
 /** Published prices of an OpenRouter image model, loaded once per session. */
 export const loadImageEndpoints = (model: string, apiKey: string) => {
@@ -87,7 +55,7 @@ export const loadImageEndpoints = (model: string, apiKey: string) => {
       `/images/models/${encodeURIComponent(vendor)}/${rest.map(encodeURIComponent).join('/')}/endpoints`,
       apiKey
     )
-      .then(async (response) => parseEndpoints(await response.json()))
+      .then(async (response) => parseImageEndpoints(await response.json()))
       .catch((error) => {
         endpointCache.delete(model);
         throw error;

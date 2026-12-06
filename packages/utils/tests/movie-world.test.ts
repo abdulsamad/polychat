@@ -9,6 +9,7 @@ import {
   createHalcyonGuardSample,
   MOVIE_SAMPLES,
   movieSampleMediaSchema,
+  type MovieSampleKeyframe,
   type MovieSampleMedia,
 } from '../src/movie/sample';
 import { assertIntegrity, idFactory, sourceBundle } from './movie-fixtures';
@@ -100,6 +101,18 @@ const fakeImage = (file: string) => ({
   width: 100,
   height: 150,
 });
+const fakeSettings = { durationSec: 8, resolution: '720p', aspectRatio: '16:9', seed: 7 };
+const fakeKeyframe = (
+  name: string,
+  references: MovieSampleKeyframe['references']
+): MovieSampleKeyframe => ({
+  ...fakeImage(`${name}-keyframe.jpg`),
+  model: 'stub/image',
+  prompt: `keyframe ${name}`,
+  settings: { ...fakeSettings, generateAudio: false },
+  references,
+  droppedReferences: [],
+});
 const fakeTake = (
   name: string,
   references: MovieSampleMedia['takes'][string]['references']
@@ -109,13 +122,7 @@ const fakeTake = (
   bytes: 100,
   model: 'stub/video',
   prompt: `prompt ${name}`,
-  settings: {
-    durationSec: 8,
-    resolution: '720p',
-    aspectRatio: '16:9',
-    generateAudio: true,
-    seed: 7,
-  },
+  settings: { ...fakeSettings, generateAudio: true },
   references,
   droppedReferences: [],
   firstFrame: fakeImage(`${name}-first.jpg`),
@@ -124,7 +131,7 @@ const fakeTake = (
   checks: {},
 });
 
-test('sample media wires images into looks, places and props, and takes into approved scenes', () => {
+test('sample media wires images into the world, keyframes into start frames, and takes into approved scenes', () => {
   const ids = () => ({ newId: idFactory('media'), now: 1 });
   const { imageSlots, takeSlots } = createHalcyonGuardSample(ids());
   assert.deepEqual(
@@ -155,17 +162,27 @@ test('sample media wires images into looks, places and props, and takes into app
   const media = movieSampleMediaSchema.parse({
     version: 1,
     images: Object.fromEntries(imageSlots.map(({ key }) => [key, fakeImage(`${key}.jpg`)])),
-    takes: {
-      'first-spark/bridge-ride': fakeTake('bridge', [
+    keyframes: {
+      'first-spark/bridge-ride': fakeKeyframe('bridge', [
         { key: 'riya-street', role: 'character', character: 'riya' },
         { key: 'harbor-bridge', role: 'location' },
       ]),
+      // A reference the sample cannot resolve: the keyframe is left out rather than misreported.
+      'first-spark/the-crack': fakeKeyframe('crack', [{ key: 'missing', role: 'location' }]),
+    },
+    takes: {
+      'first-spark/bridge-ride': fakeTake('bridge', [
+        { key: 'first-spark/bridge-ride#start', role: 'first-frame' },
+      ]),
+      // Its keyframe was left out, so the take that started on it goes too.
       'first-spark/the-crack': fakeTake('crack', [
+        { key: 'first-spark/the-crack#start', role: 'first-frame' },
+      ]),
+      // Frames of other takes still resolve.
+      'first-spark/the-catch': fakeTake('catch', [
         { key: 'first-spark/bridge-ride#last', role: 'previous-frame' },
         { key: 'riya-street', role: 'character', character: 'riya' },
       ]),
-      // A reference the sample cannot resolve: the take is left out rather than misreported.
-      'first-spark/bulwark-arrives': fakeTake('bulwark', [{ key: 'missing', role: 'character' }]),
     },
   });
   const build = createHalcyonGuardSample(ids(), media);
@@ -183,44 +200,83 @@ test('sample media wires images into looks, places and props, and takes into app
   const insert = bundle.scenes.find(({ type }) => type === 'insert');
   assert.equal(insert?.insert?.assetId, byName('Bridge news alert').id);
 
-  assert.equal(bundle.takes.length, 2);
-  const [bridgeTake, crackTake] = bundle.takes;
-  assert.equal(crackTake.references[0].role, 'previous-frame');
-  assert.equal(crackTake.references[0].assetId, bridgeTake.lastFrameAssetId);
   const scene = (title: string) => bundle.scenes.find((entry) => entry.title === title)!;
-  assert.equal(scene('Bridge at dusk').approvedTakeId, bridgeTake.id);
-  assert.equal(scene('The crack').seed, 7);
-  assert.equal(scene('Bulwark arrives').approvedTakeId, undefined);
+  const [keyframe, bridgeTake, catchTake] = bundle.takes;
+  assert.equal(bundle.takes.length, 3);
+  assert.deepEqual([keyframe.tier, keyframe.status], ['preview', 'ready']);
+  assert.equal(keyframe.references.length, 2);
+
+  // The keyframe is the scene's start frame, as "Use as start frame" leaves it.
+  const bridge = scene('Bridge at dusk');
+  const startFrame = bundle.world.assets.find(({ id }) => id === bridge.startFrameAssetId)!;
+  assert.deepEqual(startFrame.tags, ['frame', 'start']);
+  assert.equal(startFrame.origin, 'frame');
+  assert.equal(startFrame.blobKey, keyframe.mediaBlobKey, 'shares the preview image');
+  assert.equal(bridge.approvedTakeId, bridgeTake.id);
+  assert.equal(bridge.seed, 7);
+  assert.deepEqual(
+    bridgeTake.references.map(({ assetId, role }) => [assetId, role]),
+    [[startFrame.id, 'first-frame']]
+  );
+
+  assert.equal(scene('The crack').startFrameAssetId, undefined);
+  assert.equal(scene('The crack').approvedTakeId, undefined);
+  assert.equal(catchTake.references[0].assetId, bridgeTake.lastFrameAssetId);
+  assert.equal(scene('The catch').approvedTakeId, catchTake.id);
 
   const blobKeys = files.map(({ blobKey }) => blobKey);
   assert.equal(new Set(blobKeys).size, blobKeys.length, 'one blob key per file');
-  assert.equal(files.length, imageSlots.length + 2 * 4, 'images, then video, sheet and 2 frames');
+  assert.equal(
+    files.length,
+    imageSlots.length + 1 + 2 * 4,
+    'images, the keyframe, then video, sheet and 2 frames per take'
+  );
   assert.deepEqual(
     new Set(blobKeys),
     collectMovieBlobKeys([bundle.world], bundle.takes),
     'every stored file is used'
   );
 
-  // With takes imported, the next scene is ready apart from the model.
+  // A scene with a keyframe renders from it alone; one without sends its references.
   const story = bundle.stories[0];
   const storyScenes = story.sceneIds.map((id) => bundle.scenes.find((entry) => entry.id === id)!);
-  const { issues } = planSceneRender(
-    {
-      universe: {
-        ...bundle.universe,
-        defaults: { ...bundle.universe.defaults, draftModel: 'stub/draft' },
+  const plan = (title: string) =>
+    planSceneRender(
+      {
+        universe: {
+          ...bundle.universe,
+          defaults: { ...bundle.universe.defaults, draftModel: 'stub/draft' },
+        },
+        story,
+        scene: scene(title),
+        scenes: storyScenes,
+        world: bundle.world,
+        takes: bundle.takes,
       },
-      story,
-      scene: scene('The crack'),
-      scenes: storyScenes,
-      world: bundle.world,
-      takes: bundle.takes,
-    },
-    { tier: 'draft', hasApiKey: true, capabilities: { pricingSkus: { duration_seconds: '0.1' } } }
+      {
+        tier: 'draft',
+        hasApiKey: true,
+        capabilities: {
+          pricingSkus: { duration_seconds: '0.1' },
+          frameImages: ['first_frame', 'last_frame'],
+        },
+      }
+    );
+  for (const title of ['Bridge at dusk', 'The crack'])
+    assert.deepEqual(
+      plan(title)
+        .issues.filter(({ level }) => level !== 'warning')
+        .map(({ code }) => code),
+      [],
+      title
+    );
+  assert.deepEqual(
+    plan('Bridge at dusk').references.map(({ role }) => role),
+    ['first-frame']
   );
   assert.deepEqual(
-    issues.filter(({ level }) => level !== 'warning').map(({ code }) => code),
-    []
+    plan('The crack').references.map(({ role }) => role),
+    ['character', 'location']
   );
 });
 

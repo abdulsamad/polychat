@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import {
   estimateImageCost,
   estimateVideoCost,
+  parseImageEndpoints,
   summarizeStorySpend,
   takeSpend,
   videoPricePerSecond,
@@ -88,6 +89,35 @@ test('image estimates use per-image prices across providers', () => {
     undefined
   );
   assert.equal(estimateImageCost([], { referenceCount: 0 }).usd, undefined);
+});
+
+test('image endpoints keep well-formed price lines and the lowest reference limit', () => {
+  assert.deepEqual(
+    parseImageEndpoints({
+      endpoints: [
+        {
+          pricing: [
+            { billable: 'output_image', unit: 'image', cost_usd: 0.035, variant: 'standard' },
+            { billable: 'output_image', unit: 'image', cost_usd: '0.1' },
+            { billable: 'input_image', unit: 'image', cost_usd: Number.NaN },
+            null,
+          ],
+          supported_parameters: { input_references: { max: 10 } },
+        },
+        { pricing: [], supported_parameters: { input_references: { max: 4 } } },
+        { supported_parameters: {} },
+      ],
+    }),
+    {
+      prices: [
+        [{ billable: 'output_image', unit: 'image', cost_usd: 0.035, variant: 'standard' }],
+        [],
+      ],
+      maxReferences: 4,
+    }
+  );
+  assert.deepEqual(parseImageEndpoints({ endpoints: [{ pricing: [] }] }), { prices: [[]] });
+  assert.deepEqual(parseImageEndpoints(null), { prices: [] });
 });
 
 const take = (fields: Partial<MovieTake> & Pick<MovieTake, 'id' | 'sceneId'>): MovieTake => ({

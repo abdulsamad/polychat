@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { useUser } from '@clerk/react-router';
 import { useSetAtom } from 'jotai';
+import type { MovieImageEndpoints } from 'utils';
 
 import {
   byokProviderRequestAtom,
@@ -9,7 +10,7 @@ import {
 } from '@/store';
 import { getProviderKey, subscribeVault } from '@/utils/byok-vault';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
-import { loadImageEndpoints, type MovieImageEndpoints } from '@/utils/movie-openrouter';
+import { loadImageEndpoints } from '@/utils/movie-openrouter';
 
 /** The unlocked OpenRouter key for this account, or an empty string. */
 export const useOpenRouterKey = () => {

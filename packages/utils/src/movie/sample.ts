@@ -50,18 +50,25 @@ const sampleReference = z.object({
   role: z.enum(roles),
   character: z.string().optional(),
 });
-const takeMedia = mediaFile.extend({
+const takeSettings = z.object({
+  durationSec: z.number().positive(),
+  resolution: z.string(),
+  aspectRatio: z.string(),
+  generateAudio: z.boolean(),
+  seed: z.number().int().optional(),
+});
+/** What a render was sent, so the sample's takes show it like the app's own. */
+const renderRecord = {
   model: z.string(),
   prompt: z.string(),
-  settings: z.object({
-    durationSec: z.number().positive(),
-    resolution: z.string(),
-    aspectRatio: z.string(),
-    generateAudio: z.boolean(),
-    seed: z.number().int().optional(),
-  }),
+  settings: takeSettings,
   references: z.array(sampleReference),
   droppedReferences: z.array(sampleReference),
+};
+/** A scene's keyframe: a preview still the scene's videos start on. */
+const keyframeMedia = imageFile.extend(renderRecord);
+const takeMedia = mediaFile.extend({
+  ...renderRecord,
   firstFrame: imageFile,
   lastFrame: imageFile,
   contactSheet: mediaFile,
@@ -94,10 +101,13 @@ const takeMedia = mediaFile.extend({
 export const movieSampleMediaSchema = z.object({
   version: z.literal(1),
   images: z.record(z.string(), imageFile),
+  /** Keyed by scene, like takes. Manifests from before keyframes have none. */
+  keyframes: z.record(z.string(), keyframeMedia).default({}),
   takes: z.record(z.string(), takeMedia),
 });
 export type MovieSampleMedia = z.infer<typeof movieSampleMediaSchema>;
 export type MovieSampleTakeMedia = MovieSampleMedia['takes'][string];
+export type MovieSampleKeyframe = MovieSampleMedia['keyframes'][string];
 export type MovieSampleImage = MovieSampleMedia['images'][string];
 
 /** An image a sample can carry, with the prompt the media script generates it from. */
@@ -206,14 +216,69 @@ const sampleKit = (
     return { assetId, version: 1, role: reference.role, ...(characterId ? { characterId } : {}) };
   };
 
+  /** A render's references as the take records them, or undefined when one cannot be found. */
+  const resolveReferences = ({
+    references,
+    droppedReferences,
+  }: Pick<MovieSampleTakeMedia, 'references' | 'droppedReferences'>) => {
+    const sent = references.map(resolveReference);
+    const dropped = droppedReferences.map(resolveReference);
+    // A take must record exactly what was sent, so an unresolved reference drops the take.
+    if ([...sent, ...dropped].some((reference) => !reference)) return undefined;
+    return { sent: sent as MovieTakeReference[], dropped: dropped as MovieTakeReference[] };
+  };
+
+  /**
+   * The keyframe of a keyed scene as a ready preview take, chosen as the scene's start frame the
+   * way "Use as start frame" does it: a frame asset that shares the preview's image.
+   */
+  const sampleKeyframe = (scene: MovieScene, key: string) => {
+    const keyframe = media?.keyframes[key];
+    const references = keyframe && resolveReferences(keyframe);
+    if (!keyframe || !references) return undefined;
+    const blobKey = storeFile(keyframe);
+    const frameId = newId();
+    mediaAssets.push({
+      id: frameId,
+      universeId,
+      lineageId: frameId,
+      version: 1,
+      kind: 'image',
+      origin: 'frame',
+      name: `Start frame of ${scene.title}`,
+      description: '',
+      tags: ['frame', 'start'],
+      blobKey,
+      mediaType: keyframe.mediaType,
+      size: keyframe.bytes,
+      width: keyframe.width,
+      height: keyframe.height,
+      createdAt: now,
+    });
+    register(`${key}#start`, frameId);
+    const take: MovieTake = {
+      id: newId(),
+      sceneId: scene.id,
+      tier: 'preview',
+      model: keyframe.model,
+      settings: keyframe.settings,
+      assembledPrompt: keyframe.prompt,
+      references: references.sent,
+      droppedReferences: references.dropped,
+      status: 'ready',
+      mediaBlobKey: blobKey,
+      aiDecisions: [],
+      createdAt: now,
+      completedAt: now,
+    };
+    return { take, startFrameAssetId: frameId };
+  };
+
   /** The approved draft take of a keyed scene, or undefined when its media does not fit. */
   const sampleTake = (scene: MovieScene, key: string): MovieTake | undefined => {
     const take = media?.takes[key];
-    if (!take) return undefined;
-    const references = take.references.map(resolveReference);
-    const dropped = take.droppedReferences.map(resolveReference);
-    // A take must record exactly what was sent, so an unresolved reference drops the take.
-    if ([...references, ...dropped].some((reference) => !reference)) return undefined;
+    const references = take && resolveReferences(take);
+    if (!take || !references) return undefined;
     const frame = (position: 'first' | 'last', image: MovieSampleImage) =>
       imageAsset(`${key}#${position}`, image, {
         name: `${position === 'first' ? 'First' : 'Last'} frame of a draft take`,
@@ -229,8 +294,8 @@ const sampleKit = (
       model: take.model,
       settings: take.settings,
       assembledPrompt: take.prompt,
-      references: references as MovieTakeReference[],
-      droppedReferences: dropped as MovieTakeReference[],
+      references: references.sent,
+      droppedReferences: references.dropped,
       status: 'ready',
       mediaBlobKey: storeFile(take),
       firstFrameAssetId: firstFrame.id,
@@ -371,7 +436,10 @@ const sampleKit = (
       line,
       delivery,
     }),
-    /** Adds a story with its scenes in order; keyed scenes get their sample take approved. */
+    /**
+     * Adds a story with its scenes in order. A keyed scene starts on its keyframe when the media
+     * has one, and gets its sample take approved.
+     */
     story: (fields: StoryDraft, drafts: SceneDraft[], storyKey?: string) => {
       const storyId = newId();
       const storyScenes = drafts.map(({ key, ...draft }): MovieScene => {
@@ -393,11 +461,16 @@ const sampleKit = (
         if (!key || !storyKey || scene.type !== 'generated') return scene;
         const sceneKey = `${storyKey}/${key}`;
         takeSlots.push({ key: sceneKey, storyId, sceneId: scene.id });
-        const take = sampleTake(scene, sceneKey);
-        if (!take) return scene;
+        const keyframe = sampleKeyframe(scene, sceneKey);
+        const framed = keyframe
+          ? { ...scene, startFrameAssetId: keyframe.startFrameAssetId }
+          : scene;
+        if (keyframe) takes.push(keyframe.take);
+        const take = sampleTake(framed, sceneKey);
+        if (!take) return framed;
         takes.push(take);
         return {
-          ...scene,
+          ...framed,
           approvedTakeId: take.id,
           ...(take.settings.seed !== undefined ? { seed: take.settings.seed } : {}),
         };
@@ -475,9 +548,12 @@ export const createHalcyonGuardSample = (
     name: 'Riya Sen',
     aliases: ['Tidewire'],
     bible:
-      'Indian woman, 19, slim athletic build, warm brown skin, sharp dark eyes, shoulder-length black hair with one electric-blue streak on the left side, small silver hoop in the right ear. When her power is active, glowing cyan lightning lines trace along her forearms and hands.',
+      'Indian woman, 19, slim athletic build, warm brown skin, sharp dark eyes, shoulder-length black hair with one electric-blue streak on the left side, small silver hoop in the right ear.',
     voice: 'Quick, bright, slightly sarcastic young female voice.',
-    traits: 'Brave, impulsive, jokes when scared.',
+    // Powers stay out of the bible, which every prompt and reference image gets, so they only
+    // show in the scenes whose action uses them.
+    traits:
+      'Brave, impulsive, jokes when scared. Power: glowing cyan lightning that traces along her forearms and hands when she uses it.',
     relationships: 'Mentored by Marcus Vale. Best friends with Juno Park.',
     looks: [riyaStreet, riyaSuit],
   });
@@ -497,9 +573,10 @@ export const createHalcyonGuardSample = (
     name: 'Marcus Vale',
     aliases: ['Bulwark'],
     bible:
-      'Black man, mid-40s, 6 ft 4, broad shoulders, close-cropped grey-flecked hair and short beard, calm brown eyes, faded burn scar on the right side of the neck. Projects a translucent amber hexagonal hard-light shield from the bracer on his left forearm.',
+      'Black man, mid-40s, 6 ft 4, broad shoulders, close-cropped grey-flecked hair and short beard, calm brown eyes, faded burn scar on the right side of the neck.',
     voice: 'Low, steady, warm baritone.',
-    traits: 'Patient, protective, a former firefighter.',
+    traits:
+      'Patient, protective, a former firefighter. Power: a translucent amber hexagonal hard-light shield projected from the bronze bracer on his left forearm.',
     relationships: 'Leader of the Halcyon Guard. Mentor to Riya Sen.',
     looks: [marcusArmor, marcusCivilian],
   });
@@ -616,9 +693,11 @@ export const createHalcyonGuardSample = (
         key: 'bridge-ride',
         title: 'Bridge at dusk',
         action:
-          'Riya rides her e-bike along the bike lane of the harbor bridge at dusk, earbuds in, courier bag across her chest, slow traffic beside her and container ships on the orange water behind.',
+          'Riya rides her e-bike in the bike lane on the deck of the harbor bridge at dusk, a steel bridge tower and its cables rising right behind her and slow traffic in the lanes beside her. Earbuds in, courier bag across her chest.',
+        // Image models read framing words, not camera jargon: "tracking shot" alone gave cropped
+        // wheels and a rider beside the bridge rather than on it.
         camera:
-          'Side-on tracking shot at her speed, her full body and the whole bike in frame from the tires to the top of her head.',
+          'Wide side-on shot from road level, moving alongside her at her speed. Her whole body and the entire bike, both wheels on the road, sit in the middle of the frame with space below the tires.',
         audioNotes: 'Bike tires humming on steel, passing traffic, wind off the water.',
         cast: [kit.cast(riya, riyaStreet)],
         locationId: bridge.id,
@@ -652,7 +731,7 @@ export const createHalcyonGuardSample = (
         key: 'bulwark-arrives',
         title: 'Bulwark arrives',
         action:
-          'Marcus strides between the stopped cars to Riya and raises his amber hexagonal shield as small chunks of steel rain down from the crack. He glances at the lightning fading from her arms.',
+          'Marcus strides between the stopped cars to Riya and raises a translucent amber hexagonal hard-light shield from the bracer on his left forearm as small chunks of steel rain down from the crack. He glances at the cyan lightning fading from her arms.',
         camera:
           'Medium two-shot from the waist up, Marcus on the left and Riya on the right, slow push in as the debris bounces off the shield.',
         dialogue: [
@@ -761,7 +840,7 @@ export const createHalcyonGuardSample = (
         key: 'the-cartographer',
         title: 'The Cartographer',
         action:
-          'Silas stands on a floating slab of road beside a huge glowing map hanging in the air. He flicks three violet bolts from his quill at Marcus, who blocks each one with his amber shield. On the third hit the shield cracks.',
+          'Silas stands on a floating slab of road beside a huge glowing map hanging in the air. He flicks three violet bolts from his quill at Marcus, who blocks each one with a translucent amber hexagonal hard-light shield from the bracer on his left forearm. On the third hit the shield cracks.',
         camera:
           'Static wide shot in profile, Marcus full body on the left, Silas and the map on the right.',
         dialogue: [
@@ -776,7 +855,7 @@ export const createHalcyonGuardSample = (
         key: 'overload',
         title: 'Overload',
         action:
-          'Riya runs to the huge map hanging in the air, presses both hands flat against it and pours cyan lightning into its violet lines. The map burns bright cyan outward from her hands.',
+          'Riya runs to the huge map hanging in the air, presses both hands flat against it and pours glowing cyan lightning from her forearms and hands into its violet lines. The map burns bright cyan outward from her hands.',
         camera:
           'Medium shot from the side, Riya and the whole map in frame, slow push in on her face lit cyan.',
         dialogue: [kit.line(riya, 'Your map. My rules.', 'Fierce')],

@@ -1,18 +1,28 @@
 /**
  * Generates the media of the Halcyon Guard sample universe: a reference image for every look,
- * place and prop, and an approved draft take for each keyed scene of "First Spark". Prompts and
- * references come from the same code the app uses, so the sample shows exactly what Movie Maker
- * sends. Output goes to apps/client/public/movie-samples/halcyon-guard with a manifest.json.
+ * place and prop, a keyframe for each keyed scene of "First Spark", and an approved draft take
+ * that starts on it. Prompts and references come from the same code the app uses, so the sample
+ * shows exactly what Movie Maker sends. Output goes to apps/client/public/movie-samples/
+ * halcyon-guard with a manifest.json.
  *
- *   scripts/movie-sample.sh --dry-run               Plan and price only. No key, no spend.
- *   OPENROUTER_API_KEY=... scripts/movie-sample.sh  Generates what is missing, after confirming.
+ *   scripts/movie-sample.sh --dry-run                Plan and price only. No key, no spend.
+ *   OPENROUTER_API_KEY=... scripts/movie-sample.sh   Generates what is missing, after confirming.
+ *   ... --keyframes                                  Images and keyframes only, no videos.
+ *   scripts/movie-sample.sh --flow DIR               A folder per shot (keyframe and video prompt)
+ *                                                    to render by hand in Google Flow. Free.
+ *   scripts/movie-sample.sh --import DIR             Adds the clips saved in that folder as the
+ *                                                    scenes' takes. Free.
  *
  * Options:
+ *   --max-usd N            Spend cap for one run (default 2). A run over it does not start.
+ *   --only KEY             Limit the run to these items (repeatable)
  *   --image-model ID       OpenRouter image model (default bytedance-seed/seedream-5-0-lite)
- *   --video-model ID       OpenRouter video model (default google/veo-3.1-fast)
+ *   --video-model ID       Video model of the takes (default google/veo-3.1-fast). Imported clips
+ *                          are recorded with it (default google/omni-1.2-flash, the Flow model).
  *   --max-references N     Reference images per video request (default: the model's documented
  *                          limit, 3 for Veo 3.1, otherwise the app's cap of 4)
- *   --redo KEY             Regenerate one item; a take also redoes the later takes of its story
+ *   --redo KEY             Regenerate one item. For a scene key it redoes the take and the takes
+ *                          chained after it; with --keyframes it redoes the keyframe and its take.
  *   --yes                  Skip the spend confirmation
  *
  * Finished items are kept in the manifest, so a failed run resumes without paying twice. The key
@@ -20,14 +30,15 @@
  */
 import { execFile } from 'node:child_process';
 import {
-  readdir,
+  copyFile,
+  mkdir,
   mkdtemp,
+  readdir,
   readFile,
   rename,
   rm,
   stat,
   writeFile,
-  copyFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -37,15 +48,19 @@ import { parseArgs, promisify } from 'node:util';
 import type { VideoModelCapabilities } from '../packages/utils/src/models';
 import { OPENROUTER_APP_HEADERS } from '../packages/utils/src/openrouter';
 import { analyzeAudioSamples, evaluateTechnicalChecks } from '../packages/utils/src/movie/checks';
-import { estimateImageCost, type MovieImagePrice } from '../packages/utils/src/movie/cost';
-import { planSceneRender } from '../packages/utils/src/movie/render';
+import {
+  estimateImageCost,
+  parseImageEndpoints,
+  type MovieImageEndpoints,
+} from '../packages/utils/src/movie/cost';
+import { planSceneRender, type MovieRenderSettings } from '../packages/utils/src/movie/render';
 import {
   createHalcyonGuardSample,
   movieSampleMediaSchema,
   type MovieSampleImage,
   type MovieSampleMedia,
 } from '../packages/utils/src/movie/sample';
-import type { MovieTakeReference } from '../packages/utils/src/movie/types';
+import type { MovieTakeReference, MovieTakeTier } from '../packages/utils/src/movie/types';
 import { fetchVideoApi, parseVideoJob } from '../packages/utils/src/video';
 
 const run = promisify(execFile);
@@ -57,18 +72,33 @@ const { values: args } = parseArgs({
   options: {
     'dry-run': { type: 'boolean', default: false },
     yes: { type: 'boolean', default: false },
+    keyframes: { type: 'boolean', default: false },
+    flow: { type: 'string' },
+    import: { type: 'string' },
+    'max-usd': { type: 'string', default: '2' },
+    only: { type: 'string', multiple: true, default: [] },
     'image-model': { type: 'string', default: 'bytedance-seed/seedream-5-0-lite' },
-    'video-model': { type: 'string', default: 'google/veo-3.1-fast' },
+    'video-model': { type: 'string' },
     'max-references': { type: 'string' },
     redo: { type: 'string', multiple: true, default: [] },
   },
 });
+/** The Flow model First Spark is rendered with by hand, and the id its imported clips get. */
+const FLOW_MODEL = { name: 'Omni 1.2 Flash', id: 'google/omni-1.2-flash' };
 const imageModel = args['image-model'];
-const videoModel = args['video-model'];
+const videoModel =
+  args['video-model'] ?? (args.import === undefined ? 'google/veo-3.1-fast' : FLOW_MODEL.id);
 const maxReferences =
   args['max-references'] === undefined ? undefined : Number(args['max-references']);
+const maxUsd = Number(args['max-usd']);
+const only = new Set(args.only);
+const picked = (key: string) => !only.size || only.has(key);
+/** A folder given on the command line, from where the command was run. */
+const fromCaller = (dir: string) =>
+  path.resolve(process.env.MOVIE_SAMPLE_CALLER_DIR ?? process.cwd(), dir);
 
 const usd = (value: number) => `$${value.toFixed(2)}`;
+const counted = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`;
 const fail = (message: string): never => {
   throw new Error(message);
 };
@@ -84,16 +114,19 @@ const loadManifest = async (): Promise<MovieSampleMedia> => {
     return movieSampleMediaSchema.parse(JSON.parse(await readFile(MANIFEST, 'utf8')));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT')
-      return { version: 1, images: {}, takes: {} };
+      return { version: 1, images: {}, keyframes: {}, takes: {} };
     throw error;
   }
 };
 
 const saveManifest = async (media: MovieSampleMedia) => {
+  const sortedByKey = <T>(record: Record<string, T>) =>
+    Object.fromEntries(Object.entries(record).sort(([a], [b]) => a.localeCompare(b)));
   const sorted = {
     version: media.version,
-    images: Object.fromEntries(Object.entries(media.images).sort(([a], [b]) => a.localeCompare(b))),
-    takes: Object.fromEntries(Object.entries(media.takes).sort(([a], [b]) => a.localeCompare(b))),
+    images: sortedByKey(media.images),
+    keyframes: sortedByKey(media.keyframes),
+    takes: sortedByKey(media.takes),
   };
   await writeFile(`${MANIFEST}.tmp`, `${JSON.stringify(sorted, null, 2)}\n`);
   await rename(`${MANIFEST}.tmp`, MANIFEST);
@@ -179,18 +212,10 @@ const openrouter = async (pathname: string, apiKey: string | null, init: Request
   return response;
 };
 
-const loadImagePrices = async () => {
+const loadImageEndpoints = async (): Promise<MovieImageEndpoints> => {
   const [vendor, ...rest] = imageModel.split('/');
-  const body = (await (
-    await openrouter(`/images/models/${vendor}/${rest.join('/')}/endpoints`, null)
-  ).json()) as { endpoints?: Array<{ pricing?: unknown }> };
-  return (body.endpoints ?? []).map((endpoint) =>
-    (Array.isArray(endpoint.pricing) ? endpoint.pricing : []).filter(
-      (line): line is MovieImagePrice =>
-        typeof line?.billable === 'string' &&
-        typeof line?.unit === 'string' &&
-        typeof line?.cost_usd === 'number'
-    )
+  return parseImageEndpoints(
+    await (await openrouter(`/images/models/${vendor}/${rest.join('/')}/endpoints`, null)).json()
   );
 };
 
@@ -219,10 +244,20 @@ const loadVideoCapabilities = async (): Promise<VideoModelCapabilities> => {
   };
 };
 
-/** Everything needed to render one keyed scene, from the sample as it stands now. */
-const planTake = (media: MovieSampleMedia, key: string, capabilities: VideoModelCapabilities) => {
+/** Everything needed to render one keyed scene at a tier, from the sample as it stands now. */
+const planScene = (
+  media: MovieSampleMedia,
+  key: string,
+  tier: MovieTakeTier,
+  {
+    capabilities,
+    imageEndpoints,
+  }: { capabilities?: VideoModelCapabilities; imageEndpoints?: MovieImageEndpoints } = {}
+) => {
   const sample = build(media);
-  const slot = sample.takeSlots.find((entry) => entry.key === key)!;
+  const slot =
+    sample.takeSlots.find((entry) => entry.key === key) ??
+    fail(`The sample has no scene "${key}".`);
   const { bundle } = sample;
   const story = bundle.stories.find(({ id }) => id === slot.storyId)!;
   const scenes = story.sceneIds.map((id) => bundle.scenes.find((scene) => scene.id === id)!);
@@ -231,7 +266,7 @@ const planTake = (media: MovieSampleMedia, key: string, capabilities: VideoModel
     {
       universe: {
         ...bundle.universe,
-        defaults: { ...bundle.universe.defaults, draftModel: videoModel },
+        defaults: { ...bundle.universe.defaults, draftModel: videoModel, imageModel },
       },
       story,
       scene,
@@ -239,11 +274,20 @@ const planTake = (media: MovieSampleMedia, key: string, capabilities: VideoModel
       world: bundle.world,
       takes: bundle.takes,
     },
-    { tier: 'draft', capabilities, hasApiKey: true }
+    {
+      tier,
+      capabilities,
+      imagePricing: imageEndpoints?.prices,
+      imageReferenceLimit: imageEndpoints?.maxReferences,
+      hasApiKey: true,
+    }
   );
   const fileOf = (assetId: string) => {
     const blobKey = bundle.world.assets.find(({ id }) => id === assetId)?.blobKey;
-    return sample.files.find((file) => file.blobKey === blobKey)?.file;
+    return (
+      sample.files.find((file) => file.blobKey === blobKey)?.file ??
+      fail(`A reference of "${scene.title}" has no file.`)
+    );
   };
   const toSample = (reference: MovieTakeReference) => {
     const key = sample.keyOf.get(reference.assetId);
@@ -252,30 +296,58 @@ const planTake = (media: MovieSampleMedia, key: string, capabilities: VideoModel
       fail(`Scene "${scene.title}" uses a reference the sample cannot name.`);
     return { key: key!, role: reference.role, ...(character ? { character } : {}) };
   };
-  return { plan, scene, fileOf, toSample };
+  // Shots are numbered by their place in the story, like the app's scene list.
+  const shot = `${String(story.sceneIds.indexOf(scene.id) + 1).padStart(2, '0')}-${key.split('/').pop()}`;
+  return { plan, scene, fileOf, toSample, shot };
+};
+type ScenePlan = ReturnType<typeof planScene>;
+
+const assertReady = ({ plan, scene }: ScenePlan) => {
+  const blocking = plan.issues.filter(({ level }) => level !== 'warning');
+  if (blocking.length)
+    fail(`"${scene.title}" is not ready: ${blocking.map(({ message }) => message).join(' ')}`);
 };
 
-const generateImage = async (
+/** What a take records about its settings, with the seed when one was sent. */
+const recordedSettings = (
+  { durationSec, resolution, aspectRatio, generateAudio }: MovieRenderSettings,
+  seed?: number
+) => ({
+  durationSec,
+  resolution,
+  aspectRatio,
+  generateAudio,
+  ...(seed !== undefined ? { seed } : {}),
+});
+
+/** One image from OpenRouter's image API, requested the way the app does, saved as a JPEG. */
+const requestImage = async (
   apiKey: string,
-  slot: ReturnType<typeof build>['imageSlots'][number],
-  media: MovieSampleMedia,
+  {
+    prompt,
+    aspectRatio,
+    referenceFiles,
+    seed,
+  }: { prompt: string; aspectRatio: string; referenceFiles: string[]; seed?: number },
+  file: string,
   scratch: string
 ): Promise<{ image: MovieSampleImage; cost?: number }> => {
   const references = await Promise.all(
-    slot.referenceKeys.map(async (key) => {
-      const reference = media.images[key] ?? fail(`Generate "${key}" before "${slot.key}".`);
-      return { type: 'image_url', image_url: { url: await dataUrl(reference.file, scratch) } };
-    })
+    referenceFiles.map(async (reference) => ({
+      type: 'image_url',
+      image_url: { url: await dataUrl(reference, scratch) },
+    }))
   );
   const response = await openrouter('/images', apiKey, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       model: imageModel,
-      prompt: slot.prompt,
+      prompt,
       n: 1,
       response_format: 'b64_json',
-      aspect_ratio: slot.aspectRatio,
+      aspect_ratio: aspectRatio,
+      ...(seed !== undefined ? { seed } : {}),
       ...(references.length ? { input_references: references } : {}),
     }),
   });
@@ -283,101 +355,86 @@ const generateImage = async (
     data?: Array<{ b64_json?: string }>;
     usage?: { cost?: number };
   };
-  const b64 = body.data?.[0]?.b64_json ?? fail(`No image came back for "${slot.key}".`);
-  const raw = path.join(scratch, `${slot.key}.raw`);
+  const b64 = body.data?.[0]?.b64_json ?? fail(`No image came back for ${file}.`);
+  const raw = path.join(scratch, `${file}.raw`);
   await writeFile(raw, Buffer.from(b64, 'base64'));
-  const image = await writeJpeg(raw, `${slot.key}.jpg`, 1280);
   return {
-    image: { ...image, generation: { model: imageModel, prompt: slot.prompt } },
+    image: await writeJpeg(raw, file, 1280),
     ...(typeof body.usage?.cost === 'number' ? { cost: body.usage.cost } : {}),
   };
 };
 
-const wait = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+/** A reference image of a look, place or prop. Returns the reported cost. */
+const generateImage = async (
+  apiKey: string,
+  slot: ReturnType<typeof build>['imageSlots'][number],
+  media: MovieSampleMedia,
+  scratch: string
+) => {
+  const referenceFiles = slot.referenceKeys.map(
+    (key) => (media.images[key] ?? fail(`Generate "${key}" before "${slot.key}".`)).file
+  );
+  const { image, cost } = await requestImage(
+    apiKey,
+    { prompt: slot.prompt, aspectRatio: slot.aspectRatio, referenceFiles },
+    `${slot.key}.jpg`,
+    scratch
+  );
+  media.images[slot.key] = { ...image, generation: { model: imageModel, prompt: slot.prompt } };
+  return cost;
+};
 
-/** Renders, downloads and measures one take, then adds it to the manifest. */
-const renderTake = async (
+/**
+ * A scene's keyframe: the app's preview of the scene, with the same prompt and references. The
+ * scene's video then starts on it. Returns the reported cost.
+ */
+const generateKeyframe = async (
   apiKey: string,
   key: string,
   media: MovieSampleMedia,
-  capabilities: VideoModelCapabilities,
+  imageEndpoints: MovieImageEndpoints,
   scratch: string
 ) => {
-  const { plan, scene, fileOf, toSample } = planTake(media, key, capabilities);
-  const blocking = plan.issues.filter(({ level }) => level !== 'warning');
-  if (blocking.length)
-    fail(`"${scene.title}" is not ready: ${blocking.map(({ message }) => message).join(' ')}`);
+  const planned = planScene(media, key, 'preview', { imageEndpoints });
+  assertReady(planned);
+  const { plan, fileOf, toSample } = planned;
   const seed = Math.floor(Math.random() * 2 ** 31);
-  const attach = async (reference: MovieTakeReference) =>
-    dataUrl(
-      fileOf(reference.assetId) ?? fail(`A reference of "${scene.title}" has no file.`),
-      scratch
-    );
-  const inputs = plan.references.filter(({ role }) => role !== 'first-frame');
-  const frames = plan.references.filter(({ role }) => role === 'first-frame');
-
-  console.log(`  Rendering "${scene.title}" with ${inputs.length} reference images...`);
-  const response = await fetchVideoApi('/api/v1/videos', apiKey, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: videoModel,
+  const { image, cost } = await requestImage(
+    apiKey,
+    {
       prompt: plan.prompt,
-      ...(inputs.length
-        ? {
-            input_references: await Promise.all(
-              inputs.map(async (reference) => ({
-                type: 'image_url',
-                image_url: { url: await attach(reference) },
-              }))
-            ),
-          }
-        : {}),
-      ...(frames.length
-        ? {
-            frame_images: await Promise.all(
-              frames.map(async (reference) => ({
-                type: 'image_url',
-                image_url: { url: await attach(reference) },
-                frame_type: 'first_frame',
-              }))
-            ),
-          }
-        : {}),
-      duration: plan.settings.durationSec,
-      resolution: plan.settings.resolution,
-      aspect_ratio: plan.settings.aspectRatio,
-      generate_audio: plan.settings.generateAudio,
+      aspectRatio: plan.settings.aspectRatio,
+      referenceFiles: plan.references.map(({ assetId }) => fileOf(assetId)),
       seed,
-    }),
-  });
-  let job = parseVideoJob(await response.json());
-  const deadline = Date.now() + 15 * 60 * 1000;
-  let interval = 3000;
-  while (job.status !== 'completed') {
-    if (['failed', 'cancelled', 'expired'].includes(job.status))
-      fail(
-        `"${scene.title}" ${job.status}: ${typeof job.error === 'string' ? job.error : (job.error?.message ?? '')}`
-      );
-    if (Date.now() > deadline) fail(`"${scene.title}" is still rendering after 15 minutes.`);
-    await wait(interval);
-    interval = Math.min(30000, interval * 1.5);
-    job = parseVideoJob(
-      await (
-        await fetchVideoApi(
-          job.polling_url || `/api/v1/videos/${encodeURIComponent(job.id)}`,
-          apiKey
-        )
-      ).json()
-    );
-  }
-  const video = await fetchVideoApi(
-    `/api/v1/videos/${encodeURIComponent(job.id)}/content?index=0`,
-    apiKey
+    },
+    `${key.replace(/\//g, '--')}-keyframe.jpg`,
+    scratch
   );
-  const raw = path.join(scratch, 'take-raw.mp4');
-  await writeFile(raw, Buffer.from(await video.arrayBuffer()));
+  media.keyframes[key] = {
+    ...image,
+    model: imageModel,
+    prompt: plan.prompt,
+    settings: recordedSettings(plan.settings, seed),
+    references: plan.references.map(toSample),
+    droppedReferences: plan.dropped.map(toSample),
+  };
+  return cost;
+};
 
+const wait = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+
+/**
+ * Encodes a finished clip into the sample folder, measures it, and records it as the scene's
+ * take with what its render was sent.
+ */
+const storeClip = async (
+  media: MovieSampleMedia,
+  key: string,
+  source: string,
+  { plan, toSample }: ScenePlan,
+  scratch: string,
+  seed?: number
+) => {
   // H.264 and AAC keep the clips playable everywhere and joinable without re-encoding.
   const base = key.replace(/\//g, '--');
   const file = `${base}.mp4`;
@@ -385,7 +442,7 @@ const renderTake = async (
   const encoded = path.join(scratch, 'take-encoded.mp4');
   await ffmpeg(
     '-i',
-    raw,
+    source,
     '-c:v',
     'libx264',
     '-crf',
@@ -458,13 +515,7 @@ const renderTake = async (
     bytes: (await stat(target)).size,
     model: videoModel,
     prompt: plan.prompt,
-    settings: {
-      durationSec: plan.settings.durationSec,
-      resolution: plan.settings.resolution,
-      aspectRatio: plan.settings.aspectRatio,
-      generateAudio: plan.settings.generateAudio,
-      seed,
-    },
+    settings: recordedSettings(plan.settings, seed),
     references: plan.references.map(toSample),
     droppedReferences: plan.dropped.map(toSample),
     firstFrame,
@@ -479,27 +530,220 @@ const renderTake = async (
       ...(audio ? { audio } : {}),
     },
   };
+};
+
+/** Renders a take on OpenRouter, then stores it. Returns the reported cost. */
+const renderTake = async (
+  apiKey: string,
+  key: string,
+  media: MovieSampleMedia,
+  capabilities: VideoModelCapabilities,
+  scratch: string
+) => {
+  const planned = planScene(media, key, 'draft', { capabilities });
+  assertReady(planned);
+  const { plan, scene, fileOf } = planned;
+  const seed = Math.floor(Math.random() * 2 ** 31);
+  const attach = async (reference: MovieTakeReference) =>
+    dataUrl(fileOf(reference.assetId), scratch);
+  const inputs = plan.references.filter(({ role }) => role !== 'first-frame');
+  const frames = plan.references.filter(({ role }) => role === 'first-frame');
+
+  console.log(
+    frames.length
+      ? `  Rendering "${scene.title}" from its keyframe...`
+      : `  Rendering "${scene.title}" with ${inputs.length} reference images...`
+  );
+  const response = await fetchVideoApi('/api/v1/videos', apiKey, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: videoModel,
+      prompt: plan.prompt,
+      ...(inputs.length
+        ? {
+            input_references: await Promise.all(
+              inputs.map(async (reference) => ({
+                type: 'image_url',
+                image_url: { url: await attach(reference) },
+              }))
+            ),
+          }
+        : {}),
+      ...(frames.length
+        ? {
+            frame_images: await Promise.all(
+              frames.map(async (reference) => ({
+                type: 'image_url',
+                image_url: { url: await attach(reference) },
+                frame_type: 'first_frame',
+              }))
+            ),
+          }
+        : {}),
+      duration: plan.settings.durationSec,
+      resolution: plan.settings.resolution,
+      aspect_ratio: plan.settings.aspectRatio,
+      generate_audio: plan.settings.generateAudio,
+      seed,
+    }),
+  });
+  let job = parseVideoJob(await response.json());
+  const deadline = Date.now() + 15 * 60 * 1000;
+  let interval = 3000;
+  while (job.status !== 'completed') {
+    if (['failed', 'cancelled', 'expired'].includes(job.status))
+      fail(
+        `"${scene.title}" ${job.status}: ${typeof job.error === 'string' ? job.error : (job.error?.message ?? '')}`
+      );
+    if (Date.now() > deadline) fail(`"${scene.title}" is still rendering after 15 minutes.`);
+    await wait(interval);
+    interval = Math.min(30000, interval * 1.5);
+    job = parseVideoJob(
+      await (
+        await fetchVideoApi(
+          job.polling_url || `/api/v1/videos/${encodeURIComponent(job.id)}`,
+          apiKey
+        )
+      ).json()
+    );
+  }
+  const video = await fetchVideoApi(
+    `/api/v1/videos/${encodeURIComponent(job.id)}/content?index=0`,
+    apiKey
+  );
+  const raw = path.join(scratch, 'take-raw.mp4');
+  await writeFile(raw, Buffer.from(await video.arrayBuffer()));
+  await storeClip(media, key, raw, planned, scratch, seed);
   return typeof job.usage?.cost === 'number' ? job.usage.cost : undefined;
+};
+
+/** The draft plan of a scene that starts on its keyframe, as Flow renders it. */
+const planFlowShot = (media: MovieSampleMedia, key: string) => {
+  const planned = planScene(media, key, 'draft');
+  const [reference, ...rest] = planned.plan.references;
+  if (reference?.role !== 'first-frame' || rest.length)
+    fail(`"${planned.scene.title}" does not start on its keyframe.`);
+  return planned;
+};
+
+const flowReadme = (dir: string) => `First Spark - shots to render in Google Flow
+
+One folder per shot, numbered by its place in the story. A missing number is an
+insert the app builds itself, like the phone news alert.
+
+Settings (the chip at the bottom right of the prompt box): Video, Frames, 16:9,
+${FLOW_MODEL.name}, 720p, 8 sec, x1. Keep the Flow agent off. Render every shot
+with the same model so the clips match.
+
+For each shot:
+1. Upload keyframe.jpg with Add media, then click Start in the prompt box and
+   pick it. Leave End empty.
+2. Paste everything in prompt.txt as the prompt and generate.
+3. In the clip's menu, choose Download > 720p Original size and move the MP4
+   into the same folder. When a folder holds more than one video, the newest
+   one is imported.
+
+Then add the clips to the sample, from the repo:
+  scripts/movie-sample.sh --import "${dir}"
+They are recorded as ${FLOW_MODEL.id}. Clips made with another model: add
+--video-model with its id.
+`;
+
+/** A folder per shot with its keyframe and its exact video prompt, for rendering in Flow. */
+const writeFlowFolder = async (media: MovieSampleMedia, dir: string) => {
+  const shots = build(media).takeSlots.filter(({ key }) => picked(key));
+  const ready = shots.filter(({ key }) => media.keyframes[key]);
+  const waiting = shots.filter(({ key }) => !media.keyframes[key]);
+  for (const { key } of ready) {
+    const { plan, shot } = planFlowShot(media, key);
+    console.log(`  ${shot}`);
+    if (args['dry-run']) continue;
+    const folder = path.join(dir, shot);
+    await mkdir(folder, { recursive: true });
+    await copyFile(
+      path.join(OUT_DIR, media.keyframes[key].file),
+      path.join(folder, 'keyframe.jpg')
+    );
+    await writeFile(path.join(folder, 'prompt.txt'), `${plan.prompt}\n`);
+  }
+  if (waiting.length)
+    console.log(`\nNo keyframe yet, so left out: ${waiting.map(({ key }) => key).join(', ')}`);
+  if (args['dry-run'] || !ready.length) return;
+  await writeFile(path.join(dir, 'README.txt'), flowReadme(dir));
+  console.log(`\n${counted(ready.length, 'shot')} written to ${dir}. Start with README.txt.`);
+};
+
+/** Clips rendered in Flow: the newest video in each shot folder, for scenes without a take. */
+const importClips = async (media: MovieSampleMedia, dir: string) => {
+  const found: Array<{ key: string; source: string }> = [];
+  for (const { key } of build(media).takeSlots) {
+    if (!picked(key) || media.takes[key]) continue;
+    const { shot } = planScene(media, key, 'draft');
+    const folder = path.join(dir, shot);
+    const names = await readdir(folder).catch(() => [] as string[]);
+    const videos = await Promise.all(
+      names
+        .filter((name) => /\.(mp4|mov)$/i.test(name))
+        .map(async (name) => ({ name, modified: (await stat(path.join(folder, name))).mtimeMs }))
+    );
+    const newest = videos.sort((a, b) => b.modified - a.modified)[0];
+    if (!newest) continue;
+    if (!media.keyframes[key]) fail(`${shot} has a clip but the scene has no keyframe.`);
+    planFlowShot(media, key);
+    console.log(`  ${shot}: ${newest.name}`);
+    found.push({ key, source: path.join(folder, newest.name) });
+  }
+  if (!found.length) return console.log('No new clips to import.');
+  if (args['dry-run']) return;
+  const scratch = await mkdtemp(path.join(tmpdir(), 'polychat-sample-'));
+  try {
+    for (const { key, source } of found) {
+      await storeClip(media, key, source, planFlowShot(media, key), scratch);
+      await saveManifest(media);
+    }
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+  console.log(`\nImported ${counted(found.length, 'clip')}, recorded as ${videoModel}.`);
+};
+
+/**
+ * Drops the items named by --redo so they are made again. A scene's take goes with the takes
+ * chained after it, which start on its last frame; with --keyframes its keyframe goes too.
+ */
+const forgetRedone = (media: MovieSampleMedia) => {
+  const { bundle, takeSlots } = build(media);
+  const keyOfScene = new Map(takeSlots.map(({ sceneId, key }) => [sceneId, key]));
+  for (const key of args.redo ?? []) {
+    delete media.images[key];
+    const slot = takeSlots.find((entry) => entry.key === key);
+    if (!slot) continue;
+    if (args.keyframes) delete media.keyframes[key];
+    delete media.takes[key];
+    const { sceneIds } = bundle.stories.find(({ id }) => id === slot.storyId)!;
+    for (const id of sceneIds.slice(sceneIds.indexOf(slot.sceneId) + 1)) {
+      if (!bundle.scenes.find((scene) => scene.id === id)?.chainFromPrevious) break;
+      const next = keyOfScene.get(id);
+      if (next) delete media.takes[next];
+    }
+  }
 };
 
 const main = async () => {
   if (maxReferences !== undefined && !(Number.isInteger(maxReferences) && maxReferences > 0)) {
     fail('--max-references must be a whole number above 0.');
   }
+  if (!(Number.isFinite(maxUsd) && maxUsd >= 0)) fail('--max-usd must be a number of dollars.');
+  if (args.flow && args.import) fail('Use --flow or --import, not both.');
   const media = await loadManifest();
-  const slots = build(media);
+  forgetRedone(media);
 
-  for (const key of args.redo ?? []) {
-    delete media.images[key];
-    const index = slots.takeSlots.findIndex((slot) => slot.key === key);
-    if (index >= 0) {
-      const { storyId } = slots.takeSlots[index];
-      for (const slot of slots.takeSlots.slice(index))
-        if (slot.storyId === storyId) delete media.takes[slot.key];
-    }
-  }
+  if (args.flow) return writeFlowFolder(media, fromCaller(args.flow));
+  if (args.import) return importClips(media, fromCaller(args.import));
 
   // Handmade images are committed next to the manifest and only measured here.
+  const slots = build(media);
   const present = new Set(await readdir(OUT_DIR));
   for (const slot of slots.imageSlots.filter(({ handmade }) => handmade)) {
     if (media.images[slot.key]) continue;
@@ -515,37 +759,61 @@ const main = async () => {
     };
   }
 
-  const [imagePrices, capabilities] = await Promise.all([
-    loadImagePrices(),
+  const [imageEndpoints, capabilities] = await Promise.all([
+    loadImageEndpoints(),
     loadVideoCapabilities(),
   ]);
-  const images = slots.imageSlots.filter(({ key, handmade }) => !handmade && !media.images[key]);
-  const takes = slots.takeSlots.filter(({ key }) => !media.takes[key]);
-  let total = 0;
+  const priced = (estimate: { usd?: number; reason?: string }, model: string) =>
+    estimate.usd ?? fail(`${model}: ${estimate.reason}`);
+  const images = slots.imageSlots
+    .filter(({ key, handmade }) => !handmade && !media.images[key] && picked(key))
+    .map((slot) => ({
+      slot,
+      usd: priced(
+        estimateImageCost(imageEndpoints.prices, { referenceCount: slot.referenceKeys.length }),
+        imageModel
+      ),
+    }));
+  const keyframes = slots.takeSlots
+    .filter(({ key }) => !media.keyframes[key] && picked(key))
+    .map(({ key }) => ({
+      key,
+      usd: priced(planScene(media, key, 'preview', { imageEndpoints }).plan.estimate, imageModel),
+    }));
+  const takes = args.keyframes
+    ? []
+    : slots.takeSlots
+        .filter(({ key }) => !media.takes[key] && picked(key))
+        .map(({ key }) => ({
+          key,
+          usd: priced(planScene(media, key, 'draft', { capabilities }).plan.estimate, videoModel),
+        }));
+
   console.log(`Image model: ${imageModel}\nVideo model: ${videoModel}\n`);
-  for (const slot of images) {
-    const estimate = estimateImageCost(imagePrices, { referenceCount: slot.referenceKeys.length });
-    if (estimate.usd === undefined) fail(`${imageModel}: ${estimate.reason}`);
-    total += estimate.usd!;
-    console.log(`  image  ${slot.key.padEnd(34)} up to ${usd(estimate.usd!)}`);
-  }
-  for (const slot of takes) {
-    const { plan } = planTake(media, slot.key, capabilities);
-    if (plan.estimate.usd === undefined) fail(`${videoModel}: ${plan.estimate.reason}`);
-    total += plan.estimate.usd!;
-    console.log(`  take   ${slot.key.padEnd(34)} up to ${usd(plan.estimate.usd!)}`);
-  }
+  for (const { slot, usd: cost } of images)
+    console.log(`  image     ${slot.key.padEnd(34)} up to ${usd(cost)}`);
+  for (const { key, usd: cost } of keyframes)
+    console.log(`  keyframe  ${key.padEnd(34)} up to ${usd(cost)}`);
+  for (const { key, usd: cost } of takes)
+    console.log(`  take      ${key.padEnd(34)} up to ${usd(cost)}`);
+  const total = [...images, ...keyframes, ...takes].reduce((sum, item) => sum + item.usd, 0);
+  const count = images.length + keyframes.length + takes.length;
   console.log(
-    images.length + takes.length
-      ? `\n${images.length} images and ${takes.length} takes, up to ${usd(total)} in total.`
+    count
+      ? `\n${counted(images.length, 'image')}, ${counted(keyframes.length, 'keyframe')} and ${counted(takes.length, 'take')}, up to ${usd(total)} in total.`
       : '\nEverything is generated already.'
   );
+  const overCap = `Up to ${usd(total)} is over the ${usd(maxUsd)} cap. Raise it with --max-usd, or pick items with --only.`;
   // A dry run only plans: it never writes, so previewing a --redo cannot drop the current take.
-  if (args['dry-run']) return;
-  if (!(images.length + takes.length)) {
+  if (args['dry-run']) {
+    if (total > maxUsd) console.log(overCap);
+    return;
+  }
+  if (!count) {
     await saveManifest(media);
     return;
   }
+  if (total > maxUsd) fail(overCap);
 
   const apiKey =
     process.env.OPENROUTER_API_KEY?.trim() || fail('Set OPENROUTER_API_KEY to generate.');
@@ -558,19 +826,33 @@ const main = async () => {
 
   const scratch = await mkdtemp(path.join(tmpdir(), 'polychat-sample-'));
   let spent = 0;
+  // Reported costs count when they come back, estimates otherwise, so the cap holds even when
+  // a provider charges more than its published price.
+  let committed = 0;
+  const step = async (
+    label: string,
+    estimate: number,
+    generate: () => Promise<number | undefined>
+  ) => {
+    if (committed + estimate > maxUsd + 1e-9)
+      fail(`Stopped before ${label}: it could take this run past the ${usd(maxUsd)} cap.`);
+    console.log(`Generating ${label}...`);
+    const cost = await generate();
+    spent += cost ?? 0;
+    committed += cost ?? estimate;
+    await saveManifest(media);
+  };
   try {
-    for (const slot of images) {
-      console.log(`Generating image ${slot.key}...`);
-      const { image, cost } = await generateImage(apiKey, slot, media, scratch);
-      media.images[slot.key] = image;
-      spent += cost ?? 0;
-      await saveManifest(media);
-    }
-    for (const slot of takes) {
-      console.log(`Generating take ${slot.key}...`);
-      spent += (await renderTake(apiKey, slot.key, media, capabilities, scratch)) ?? 0;
-      await saveManifest(media);
-    }
+    for (const { slot, usd: estimate } of images)
+      await step(`image ${slot.key}`, estimate, () => generateImage(apiKey, slot, media, scratch));
+    for (const { key, usd: estimate } of keyframes)
+      await step(`keyframe ${key}`, estimate, () =>
+        generateKeyframe(apiKey, key, media, imageEndpoints, scratch)
+      );
+    for (const { key, usd: estimate } of takes)
+      await step(`take ${key}`, estimate, () =>
+        renderTake(apiKey, key, media, capabilities, scratch)
+      );
   } finally {
     await rm(scratch, { recursive: true, force: true });
     console.log(`\nOpenRouter reported ${usd(spent)} spent in this run.`);
