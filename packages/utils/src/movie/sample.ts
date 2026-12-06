@@ -567,7 +567,7 @@ export const createHalcyonGuardSample = (
   );
   const newsAlert = kit.asset(
     'Bridge news alert',
-    'Phone screenshot of a breaking news alert: "Mystery hero stops falling bus on Harbor Bridge".',
+    'Phone screenshot of a breaking news alert: "Mystery hero catches falling steel on Harbor Bridge".',
     ['insert'],
     'news-alert',
     { aspectRatio: '9:19.5', handmade: true }
@@ -583,18 +583,22 @@ export const createHalcyonGuardSample = (
     'Riya saves the bridge on her own',
     'Marcus offers her a place on the team',
     'Riya fights beside the Guard in her own suit',
+    'Riya takes the name Tidewire',
   ]);
-  const mapArc = kit.arc("The Cartographer's map", 'Every fold in the city comes from one map.', [
-    'The first fold opens over the harbor',
-    'Juno traces the folds back to the map',
-    'The map is destroyed',
+  const mapArc = kit.arc("The Cartographer's map", 'Every fold in the city comes from his map.', [
+    'The first fold opens over the harbor bridge',
+    'The Guard burns the map inside the fold',
+    'Silas starts a second map',
+    'The Guard brings the night bus home',
   ]);
 
+  // Every shot names its framing, keeps to one camera move and asks for sound effects only:
+  // models drop what a prompt leaves open, and Veo withheld takes that asked for music.
   kit.story(
     {
       title: 'First Spark',
       logline:
-        'A fold rips open over the harbor bridge, and a courier with a secret has seconds to choose between running and saving a bus full of strangers.',
+        'A fold rips open over the harbor bridge, and a bike courier with a secret must choose between staying hidden and joining the Halcyon Guard before the Cartographer folds the whole city.',
       kind: 'standalone',
       cast: [
         kit.cast(riya, riyaStreet),
@@ -602,49 +606,62 @@ export const createHalcyonGuardSample = (
         kit.cast(juno, junoWorkshop),
         kit.cast(silas, silasCoat),
       ],
-      locationIds: [bridge.id, rooftop.id, lab.id],
-      assetIds: [newsAlert.id, emblem.id],
+      locationIds: [bridge.id, lab.id, rooftop.id, fold.id],
+      assetIds: [newsAlert.id, emblem.id, map.id],
       arcIds: [joinsArc.id, mapArc.id],
-      budget: 10,
+      budget: 20,
     },
     [
       {
-        key: 'bridge-at-dusk',
+        key: 'bridge-ride',
         title: 'Bridge at dusk',
         action:
-          'Riya rides her e-bike across the harbor bridge through slow traffic, earbuds in. A jagged violet crack tears open in the sky above the bridge and she brakes hard.',
-        camera: 'Wide tracking shot alongside the bike, then tilt up to the crack.',
-        dialogue: [kit.line(riya, "Okay. That's new.", 'Under her breath')],
-        audioNotes: 'Traffic, wind off the water, then a low rising hum.',
+          'Riya rides her e-bike along the bike lane of the harbor bridge at dusk, earbuds in, courier bag across her chest, slow traffic beside her and container ships on the orange water behind.',
+        camera:
+          'Side-on tracking shot at her speed, her full body and the whole bike in frame from the tires to the top of her head.',
+        audioNotes: 'Bike tires humming on steel, passing traffic, wind off the water.',
         cast: [kit.cast(riya, riyaStreet)],
         locationId: bridge.id,
       },
       {
-        key: 'the-bus',
-        title: 'The bus',
+        key: 'the-crack',
+        title: 'The crack',
         action:
-          'The crack drags a city bus sideways toward the bridge railing. Riya drops her bike, cyan lightning races down her arms, and she grabs the rear bumper and hauls the bus back onto the road.',
-        camera: 'Low angle close on her glowing hands, then pull back to reveal the whole bus.',
-        dialogue: [kit.line(riya, 'Not today.', 'Through gritted teeth')],
-        audioNotes: 'Screeching metal, electric crackle, passengers shouting.',
+          'A jagged violet crack tears open in the sky above the bridge. Riya brakes hard, plants one foot on the road and stares up at it, still astride her bike.',
+        camera:
+          'Static medium-wide shot from the front at road level, Riya and the whole bike in frame, the crack glowing in the sky above her.',
+        dialogue: [kit.line(riya, "Okay. That's new.", 'Under her breath')],
+        audioNotes: 'Brakes squealing, then a low rising hum from the sky.',
         cast: [kit.cast(riya, riyaStreet)],
         locationId: bridge.id,
-        chainFromPrevious: true,
+      },
+      {
+        key: 'the-catch',
+        title: 'The catch',
+        action:
+          'A steel girder breaks loose from the overhead frame of the bridge and drops toward a stalled delivery van. Riya throws up one hand, cyan lightning races down her arm, and the girder stops in mid-air. She swings it down onto an empty lane.',
+        camera:
+          'Low-angle wide shot, Riya full body on the left and the girder above the van on the right, slow push in as the girder stops.',
+        dialogue: [kit.line(riya, 'Not today.', 'Through gritted teeth')],
+        audioNotes:
+          'Snapping steel, an electric crackle, the girder groaning in the air, a heavy clang as it lands.',
+        cast: [kit.cast(riya, riyaStreet)],
+        locationId: bridge.id,
       },
       {
         key: 'bulwark-arrives',
         title: 'Bulwark arrives',
         action:
-          'Marcus lands beside Riya and raises his amber hexagonal shield as chunks of steel fall from the crack. He glances at the lightning fading from her arms.',
-        camera: 'Medium two-shot, slow push in as the debris bounces off the shield.',
+          'Marcus strides between the stopped cars to Riya and raises his amber hexagonal shield as small chunks of steel rain down from the crack. He glances at the lightning fading from her arms.',
+        camera:
+          'Medium two-shot from the waist up, Marcus on the left and Riya on the right, slow push in as the debris bounces off the shield.',
         dialogue: [
-          kit.line(marcus, 'Nice grip. Got a name?', 'Calm, half smiling'),
-          kit.line(riya, "Not one I'm telling you.", 'Out of breath'),
+          kit.line(marcus, "You've done that before.", 'Calm, half smiling'),
+          kit.line(riya, 'Never in public.', 'Out of breath'),
         ],
-        audioNotes: 'Heavy impacts on the shield, the hum fading.',
-        cast: [kit.cast(riya, riyaStreet), kit.cast(marcus, marcusArmor)],
+        audioNotes: 'Debris pinging off the shield, the hum fading, sirens in the distance.',
+        cast: [kit.cast(marcus, marcusArmor), kit.cast(riya, riyaStreet)],
         locationId: bridge.id,
-        chainFromPrevious: true,
       },
       {
         title: 'News alert',
@@ -656,61 +673,158 @@ export const createHalcyonGuardSample = (
         },
       },
       {
-        key: 'rooftop-offer',
-        title: 'Rooftop offer',
-        action:
-          'On the open helipad of the tower rooftop at night, Marcus holds out a small glowing cyan and amber Halcyon Guard emblem to Riya, the lit skyline behind them.',
-        camera: 'Slow orbit around the two of them with the city skyline behind.',
-        dialogue: [
-          kit.line(marcus, 'This city needs people who run toward the cracks.', 'Quiet, sincere'),
-          kit.line(riya, "Then I'm already late.", 'Taking the emblem'),
-        ],
-        audioNotes: 'Wind, distant sirens, a helicopter far away.',
-        // Two characters and the rooftop fill Veo's three reference images, so the place holds.
-        cast: [kit.cast(riya, riyaStreet), kit.cast(marcus, marcusArmor)],
-        locationId: rooftop.id,
-      },
-      {
         key: 'the-watcher',
         title: 'The watcher',
         action:
-          'High on top of a bridge tower in the dark, a tall thin figure in a long coat draws a glowing violet line in the air with a brass quill, and the crack in the sky seals shut behind him.',
+          'High on top of a bridge tower as night falls, Silas draws a glowing violet line in the air with his brass quill, and the crack in the sky seals shut behind him.',
         camera:
-          'Start close on the quill tip, then pull back to his silhouette against the harbor lights.',
-        dialogue: [kit.line(silas, 'A first draft. Not bad.', 'Soft, amused')],
+          'Starts close on the quill tip, then one slow pull back to his full silhouette against the harbor lights.',
+        dialogue: [kit.line(silas, 'A first draft. Next, the whole city.', 'Soft, amused')],
         audioNotes: 'Wind howling around the tower, the scratch of a quill, a deep hum fading out.',
         cast: [kit.cast(silas, silasCoat)],
         locationId: bridge.id,
       },
       {
+        key: 'juno-knows',
+        title: 'Juno knows',
+        action:
+          "In Juno's garage lab, the bridge footage is frozen on the big monitor on Riya's glowing hands. Juno spins her stool around to face Riya, who stands in the doorway with her courier bag.",
+        camera:
+          'Over-the-shoulder shot past Riya toward Juno and the monitor, slow push in on Juno.',
+        dialogue: [
+          kit.line(juno, 'Were you going to tell me?', 'Fast, hurt'),
+          kit.line(riya, 'I was working up to it.', 'Sheepish'),
+        ],
+        audioNotes: 'Computer fans, drone propellers humming, the click of a paused video.',
+        cast: [kit.cast(juno, junoWorkshop), kit.cast(riya, riyaStreet)],
+        locationId: lab.id,
+      },
+      {
+        key: 'rooftop-offer',
+        title: 'Rooftop offer',
+        action:
+          'On the open helipad of the tower rooftop at night, Marcus, out of his armor, holds out a small glowing cyan and amber Halcyon Guard emblem. Riya looks at it, then shakes her head and steps back, hands in her jacket pockets.',
+        camera:
+          'Medium-wide two-shot in profile, both of them full body, the lit skyline behind, slow push in.',
+        dialogue: [
+          kit.line(marcus, 'This city needs people who run toward the cracks.', 'Quiet, sincere'),
+          kit.line(riya, "I'm a courier, not a hero.", 'Not meeting his eyes'),
+        ],
+        audioNotes: 'Wind, distant sirens, a helicopter far away.',
+        // Two characters and the rooftop fill Veo's three reference images, so the place holds.
+        cast: [kit.cast(marcus, marcusCivilian), kit.cast(riya, riyaStreet)],
+        locationId: rooftop.id,
+      },
+      {
         key: 'suit-up',
         title: 'Suit up',
         action:
-          "In Juno's garage lab, Riya steps out from behind a workbench in her new navy suit and the wave emblem on her chest lights up cyan. Juno spins around on her stool, grinning, three drones circling her head.",
-        camera: 'Low angle on Riya as she steps into the light, then cut wide to include Juno.',
+          "In Juno's garage lab, Riya steps out from behind a workbench in a new navy suit and the wave emblem on her chest lights up cyan. Juno spins around on her stool, grinning, three drones circling her head.",
+        camera:
+          'Wide shot, both of them full body, Riya on the left and Juno on the right, slow push in.',
         dialogue: [
           kit.line(juno, 'Shock-proof, waterproof, and it matches your hair.', 'Fast, proud'),
-          kit.line(riya, 'You are a genius.', 'Laughing'),
+          kit.line(riya, "Okay. I'm in.", 'Grinning'),
         ],
         audioNotes: 'Electric hum as the emblem lights, drone propellers, a radio playing softly.',
         cast: [kit.cast(riya, riyaSuit), kit.cast(juno, junoWorkshop)],
         locationId: lab.id,
       },
       {
-        key: 'first-patrol',
-        title: 'First patrol',
+        key: 'the-city-folds',
+        title: 'The city folds',
         action:
-          'On the tower rooftop at night, Riya in her navy suit and Marcus in his armor stand side by side as a new violet crack splits the sky over the skyline. Cyan lightning runs down her arms, his amber shield flares, and they charge across the helipad toward it.',
+          'On the tower rooftop at night, Riya in her navy suit and Marcus in his armor run out onto the helipad and stop as a huge violet crack splits the sky over the whole skyline, the towers below bending toward it.',
         camera:
-          'Behind the two of them, slow push in as the crack widens, then follow as they break into a run.',
+          'Wide shot from behind the two of them, both full body, the crack filling the sky, slow push in.',
         dialogue: [
-          kit.line(marcus, 'Ready, Tidewire?', 'Calm'),
-          kit.line(riya, 'Born ready.', 'Grinning'),
+          kit.line(marcus, "He's folding the whole city.", 'Grim'),
+          kit.line(riya, 'Not on my route.', 'Fierce, half smiling'),
         ],
-        // Sound effects only: Veo withheld a take whose notes asked for an orchestral swell.
-        audioNotes: 'Wind across the roof, crackling lightning, a deep rumble from the crack.',
+        audioNotes: 'A deep rumble from the crack, wind, car alarms far below.',
         cast: [kit.cast(riya, riyaSuit), kit.cast(marcus, marcusArmor)],
         locationId: rooftop.id,
+      },
+      {
+        key: 'into-the-fold',
+        title: 'Into the fold',
+        action:
+          'Riya and Marcus run through a glowing violet portal and skid to a stop on a street that curves up into a violet sky, upside-down buildings hanging above them.',
+        camera:
+          'Wide shot from behind the two of them, both full body, one slow crane up to show the street curling overhead.',
+        dialogue: [kit.line(riya, "Okay. That's newer.", 'Under her breath')],
+        audioNotes: 'A deep whoosh, then eerie quiet and creaking stone.',
+        cast: [kit.cast(riya, riyaSuit), kit.cast(marcus, marcusArmor)],
+        locationId: fold.id,
+      },
+      {
+        key: 'the-cartographer',
+        title: 'The Cartographer',
+        action:
+          'Silas stands on a floating slab of road beside a huge glowing map hanging in the air. He flicks three violet bolts from his quill at Marcus, who blocks each one with his amber shield. On the third hit the shield cracks.',
+        camera:
+          'Static wide shot in profile, Marcus full body on the left, Silas and the map on the right.',
+        dialogue: [
+          kit.line(silas, 'You walked into my drawing.', 'Amused'),
+          kit.line(marcus, 'Riya, the map!', 'Straining'),
+        ],
+        audioNotes: 'Three sharp zaps, heavy impacts on the shield, a glassy crack.',
+        cast: [kit.cast(marcus, marcusArmor), kit.cast(silas, silasCoat)],
+        locationId: fold.id,
+      },
+      {
+        key: 'overload',
+        title: 'Overload',
+        action:
+          'Riya runs to the huge map hanging in the air, presses both hands flat against it and pours cyan lightning into its violet lines. The map burns bright cyan outward from her hands.',
+        camera:
+          'Medium shot from the side, Riya and the whole map in frame, slow push in on her face lit cyan.',
+        dialogue: [kit.line(riya, 'Your map. My rules.', 'Fierce')],
+        audioNotes: 'An electric roar, paper burning, a rising whine.',
+        cast: [kit.cast(riya, riyaSuit)],
+        locationId: fold.id,
+        assetIds: [map.id],
+      },
+      {
+        key: 'home',
+        title: 'Home',
+        action:
+          "Riya steps out of a fading cyan flash onto the tower rooftop at night and Juno runs to meet her. The crack in the sky seals shut above them, and a small burnt corner of the map drifts down into Riya's open hand.",
+        camera:
+          'Medium two-shot from the knees up, the sealing crack above them, slow push in as the corner lands in her hand.',
+        dialogue: [
+          kit.line(juno, 'Tell me that was the map.', 'Breathless'),
+          kit.line(riya, "What's left of it.", 'Holding up the corner'),
+        ],
+        audioNotes: 'A soft boom as the crack seals, then quiet wind and distant sirens.',
+        cast: [kit.cast(riya, riyaSuit), kit.cast(juno, junoWorkshop)],
+        locationId: rooftop.id,
+      },
+      {
+        key: 'tidewire',
+        title: 'Tidewire',
+        action:
+          "At sunrise on the tower rooftop, Marcus pins the glowing Halcyon Guard emblem to Riya's suit while Juno's three silver drones circle overhead. The sun comes up over the harbor behind them.",
+        camera: 'Wide two-shot, both of them full body, the sunrise behind them, slow push in.',
+        dialogue: [
+          kit.line(marcus, 'Welcome to the Guard.', 'Warm'),
+          kit.line(riya, 'Call me Tidewire.', 'Grinning'),
+        ],
+        audioNotes: 'Morning wind, gulls, drone propellers, a soft hum as the emblem lights.',
+        cast: [kit.cast(marcus, marcusArmor), kit.cast(riya, riyaSuit)],
+        locationId: rooftop.id,
+      },
+      {
+        key: 'next-time',
+        title: 'Next time',
+        action:
+          'Late at night on top of a bridge tower, Silas draws a violet line across a fresh sheet of paper. Far below, the road opens into violet light under a lone lit night bus, and the bus sinks through and is gone.',
+        camera:
+          'Static wide shot from behind Silas on the tower top, the bridge deck and the lit bus far below.',
+        dialogue: [kit.line(silas, 'Second draft.', 'Soft, pleased')],
+        audioNotes: 'Wind around the tower, a bus engine far below, a deep hum, then silence.',
+        cast: [kit.cast(silas, silasCoat)],
+        locationId: bridge.id,
       },
     ],
     'first-spark'
@@ -718,9 +832,9 @@ export const createHalcyonGuardSample = (
 
   kit.story(
     {
-      title: "The Cartographer's Map",
+      title: 'The Night Bus',
       logline:
-        'Juno traces every fold to one hand-drawn map, and the Guard must steal it from a city that rearranges itself around them.',
+        "A night bus vanishes into a fold on the harbor bridge, and the Guard follow the Cartographer's second map to bring it home.",
       kind: 'sequel',
       cast: [
         kit.cast(riya, riyaSuit),
@@ -735,13 +849,13 @@ export const createHalcyonGuardSample = (
     },
     [
       {
-        title: 'The pattern',
+        title: 'The second map',
         action:
-          'Juno spins a hologram of the harbor covered in violet dots while Riya, now in her suit, and Marcus lean over the workbench to study it.',
+          'Juno spins a hologram of the harbor bridge with one fresh violet line across it while Riya, in her suit, and Marcus lean over the workbench to study it.',
         camera: 'Over-the-shoulder shot through the hologram, rack focus to their faces.',
         dialogue: [
-          kit.line(juno, 'Every fold opened where someone drew a line. His map.', 'Fast, excited'),
-          kit.line(marcus, 'Then we take the map.', 'Decided'),
+          kit.line(juno, "He's drawing again. The bus is inside the fold.", 'Fast, worried'),
+          kit.line(marcus, 'Then we go and get it.', 'Decided'),
         ],
         audioNotes: 'Computer fans, the hologram buzzing, drones beeping.',
         cast: [
@@ -752,11 +866,12 @@ export const createHalcyonGuardSample = (
         locationId: lab.id,
       },
       {
-        title: 'Into the fold',
+        title: 'Through the road',
         action:
-          'Riya, Marcus and Juno step through a violet portal onto a street that bends upward into the sky, upside-down buildings hanging above them.',
+          'Riya, Marcus and Juno step through a violet portal onto a street that bends up into the sky. High above them, the night bus rests on a curled street, its lights still on.',
         camera:
-          'Behind the three of them as they step through, then crane up to show the street curling overhead.',
+          'Behind the three of them as they step through, then crane up to show the bus overhead.',
+        dialogue: [kit.line(riya, 'Found our bus.', 'Relieved')],
         audioNotes: 'A deep whoosh, then eerie silence and creaking stone.',
         cast: [
           kit.cast(riya, riyaSuit),
@@ -766,11 +881,11 @@ export const createHalcyonGuardSample = (
         locationId: fold.id,
       },
       {
-        title: 'The Cartographer',
+        title: 'On the roof',
         action:
-          'Silas Grey stands on a floating slab of road with the map pinned in the air beside him, sketching glowing violet lines with his quill as the street behind the heroes folds shut.',
+          'Silas steps onto the roof of the night bus with a new map in one hand, sketching glowing violet lines with his quill as the street behind the heroes folds shut.',
         camera: 'Slow dolly toward Silas, the heroes small in the foreground.',
-        dialogue: [kit.line(silas, 'You walked into my drawing. Mind the edges.', 'Amused')],
+        dialogue: [kit.line(silas, 'Every city needs a second draft.', 'Amused')],
         audioNotes: 'Scratching quill, stone grinding as the street folds.',
         cast: [kit.cast(silas, silasCoat), kit.cast(riya, riyaSuit), kit.cast(marcus, marcusArmor)],
         locationId: fold.id,
@@ -778,11 +893,11 @@ export const createHalcyonGuardSample = (
         chainFromPrevious: true,
       },
       {
-        title: 'Tearing the map',
+        title: 'Last stop',
         action:
-          "Marcus's shield blocks a violet line while Riya leaps past him and drives cyan lightning into the map, which burns bright cyan as the whole fold collapses into light.",
+          "Marcus's shield blocks a violet line while Riya drives cyan lightning into the new map, and Juno's drones tow the night bus back out through the portal as the fold collapses into light.",
         camera: 'Fast push in on Riya, then a wide shot as the fold dissolves.',
-        dialogue: [kit.line(riya, 'Your map. My rules.', 'Fierce')],
+        dialogue: [kit.line(riya, 'Next stop, home.', 'Fierce')],
         audioNotes: 'Electric roar, paper burning, a final bright boom.',
         cast: [kit.cast(riya, riyaSuit), kit.cast(marcus, marcusArmor), kit.cast(silas, silasCoat)],
         locationId: fold.id,
