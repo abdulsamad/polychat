@@ -37,8 +37,8 @@ test('the Halcyon Guard sample has scripted stories that pass the render checks'
   assert.deepEqual(
     sample.stories.map(({ title, sceneIds }) => [title, sceneIds.length]),
     [
-      ['First Spark', 8],
-      ["The Cartographer's Map", 4],
+      ['First Spark', 16],
+      ['The Night Bus', 4],
     ]
   );
 
@@ -130,13 +130,21 @@ test('sample media wires images into looks, places and props, and takes into app
   assert.deepEqual(
     takeSlots.map(({ key }) => key),
     [
-      'first-spark/bridge-at-dusk',
-      'first-spark/the-bus',
+      'first-spark/bridge-ride',
+      'first-spark/the-crack',
+      'first-spark/the-catch',
       'first-spark/bulwark-arrives',
-      'first-spark/rooftop-offer',
       'first-spark/the-watcher',
+      'first-spark/juno-knows',
+      'first-spark/rooftop-offer',
       'first-spark/suit-up',
-      'first-spark/first-patrol',
+      'first-spark/the-city-folds',
+      'first-spark/into-the-fold',
+      'first-spark/the-cartographer',
+      'first-spark/overload',
+      'first-spark/home',
+      'first-spark/tidewire',
+      'first-spark/next-time',
     ]
   );
   assert.deepEqual(imageSlots.find(({ key }) => key === 'riya-suit')?.referenceKeys, [
@@ -148,12 +156,12 @@ test('sample media wires images into looks, places and props, and takes into app
     version: 1,
     images: Object.fromEntries(imageSlots.map(({ key }) => [key, fakeImage(`${key}.jpg`)])),
     takes: {
-      'first-spark/bridge-at-dusk': fakeTake('bridge', [
+      'first-spark/bridge-ride': fakeTake('bridge', [
         { key: 'riya-street', role: 'character', character: 'riya' },
         { key: 'harbor-bridge', role: 'location' },
       ]),
-      'first-spark/the-bus': fakeTake('bus', [
-        { key: 'first-spark/bridge-at-dusk#last', role: 'previous-frame' },
+      'first-spark/the-crack': fakeTake('crack', [
+        { key: 'first-spark/bridge-ride#last', role: 'previous-frame' },
         { key: 'riya-street', role: 'character', character: 'riya' },
       ]),
       // A reference the sample cannot resolve: the take is left out rather than misreported.
@@ -176,12 +184,12 @@ test('sample media wires images into looks, places and props, and takes into app
   assert.equal(insert?.insert?.assetId, byName('Bridge news alert').id);
 
   assert.equal(bundle.takes.length, 2);
-  const [bridgeTake, busTake] = bundle.takes;
-  assert.equal(busTake.references[0].role, 'previous-frame');
-  assert.equal(busTake.references[0].assetId, bridgeTake.lastFrameAssetId);
+  const [bridgeTake, crackTake] = bundle.takes;
+  assert.equal(crackTake.references[0].role, 'previous-frame');
+  assert.equal(crackTake.references[0].assetId, bridgeTake.lastFrameAssetId);
   const scene = (title: string) => bundle.scenes.find((entry) => entry.title === title)!;
   assert.equal(scene('Bridge at dusk').approvedTakeId, bridgeTake.id);
-  assert.equal(scene('The bus').seed, 7);
+  assert.equal(scene('The crack').seed, 7);
   assert.equal(scene('Bulwark arrives').approvedTakeId, undefined);
 
   const blobKeys = files.map(({ blobKey }) => blobKey);
@@ -193,7 +201,7 @@ test('sample media wires images into looks, places and props, and takes into app
     'every stored file is used'
   );
 
-  // With the first take approved, the chained second scene is ready apart from the model.
+  // With takes imported, the next scene is ready apart from the model.
   const story = bundle.stories[0];
   const storyScenes = story.sceneIds.map((id) => bundle.scenes.find((entry) => entry.id === id)!);
   const { issues } = planSceneRender(
@@ -203,7 +211,7 @@ test('sample media wires images into looks, places and props, and takes into app
         defaults: { ...bundle.universe.defaults, draftModel: 'stub/draft' },
       },
       story,
-      scene: scene('The bus'),
+      scene: scene('The crack'),
       scenes: storyScenes,
       world: bundle.world,
       takes: bundle.takes,
