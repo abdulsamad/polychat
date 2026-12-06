@@ -50,7 +50,13 @@ export const findMovieUsages = (
   for (const scene of scenes) {
     if (
       castHit(scene.cast) ||
-      hit(scene.locationId, ...scene.assetIds, scene.insert?.assetId, scene.insert?.soundAssetId) ||
+      hit(
+        scene.locationId,
+        ...scene.assetIds,
+        scene.startFrameAssetId,
+        scene.insert?.assetId,
+        scene.insert?.soundAssetId
+      ) ||
       scene.dialogue.some(({ speaker }) => speaker.type === 'character' && hit(speaker.characterId))
     )
       usages.push({ kind: 'scene', id: scene.id, label: scene.title || 'Untitled scene' });
@@ -84,6 +90,21 @@ export const collectMovieBlobKeys = (
     if (take.contactSheetBlobKey) keys.add(take.contactSheetBlobKey);
   }
   return keys;
+};
+
+/**
+ * Removes a frame asset once nothing points at it, such as a replaced start frame. Its blob is
+ * swept afterwards unless a take still holds the same media.
+ */
+export const removeUnusedFrame = (
+  world: MovieWorld,
+  assetId: string,
+  { scenes, takes }: { scenes: readonly MovieScene[]; takes: readonly MovieTake[] }
+): MovieWorld => {
+  const asset = world.assets.find(({ id }) => id === assetId);
+  if (asset?.origin !== 'frame') return world;
+  if (findMovieUsages(new Set([assetId]), { world, scenes, takes }).length) return world;
+  return { ...world, assets: world.assets.filter(({ id }) => id !== assetId) };
 };
 
 /**

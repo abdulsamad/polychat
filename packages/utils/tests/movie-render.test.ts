@@ -240,7 +240,10 @@ test('a preview frame leaves out dialogue and audio, and an override is sent exa
     imagePricing: [[{ billable: 'output_image', unit: 'image', cost_usd: 0.02 }]],
     hasApiKey: true,
   });
-  assert.match(preview.prompt, /^Format: a single still frame, 9:16 aspect ratio\./);
+  assert.match(
+    preview.prompt,
+    /^Format: a single still frame showing the opening moment of the shot, 9:16 aspect ratio\./
+  );
   assert.equal(preview.prompt.includes('Dialogue'), false);
   assert.equal(preview.prompt.includes('Audio'), false);
   assert.equal(preview.settings.generateAudio, false);

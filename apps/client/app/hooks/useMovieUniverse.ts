@@ -6,6 +6,7 @@ import {
   fillSpeakerSlots,
   findMovieUsages,
   removeTakeFrames,
+  removeUnusedFrame,
   importIntoUniverse,
   type MovieArc,
   type MovieAsset,
@@ -621,6 +622,59 @@ const useMovieUniverse = (universeId: string | undefined, isWorkspaceReady: bool
     [mutate]
   );
 
+  /**
+   * Sets the image a scene's draft and final renders start on, or clears it. The frame shares the
+   * preview's stored media, so nothing is copied. A replaced frame goes once nothing uses it.
+   */
+  const setSceneStartFrame = useCallback(
+    (
+      sceneId: string,
+      frame?: { blobKey: string; name: string; mediaType?: string; width?: number; height?: number }
+    ) =>
+      mutate(
+        async (current) => {
+          const scene = current.scenes.find(({ id }) => id === sceneId);
+          if (!scene) return current;
+          const id = newId();
+          const asset: MovieAsset | undefined = frame && {
+            id,
+            universeId: current.universe.id,
+            lineageId: id,
+            version: 1,
+            kind: 'image',
+            origin: 'frame',
+            name: frame.name,
+            description: '',
+            tags: ['frame', 'start'],
+            blobKey: frame.blobKey,
+            ...(frame.mediaType ? { mediaType: frame.mediaType } : {}),
+            ...(frame.width && frame.height ? { width: frame.width, height: frame.height } : {}),
+            createdAt: Date.now(),
+          };
+          const scenes = current.scenes.map((entry) => {
+            if (entry.id !== sceneId) return entry;
+            const { startFrameAssetId: _replaced, ...rest } = entry;
+            return asset ? { ...rest, startFrameAssetId: asset.id } : rest;
+          });
+          const world = asset
+            ? { ...current.world, assets: [...current.world.assets, asset] }
+            : current.world;
+          return {
+            ...current,
+            scenes,
+            world: scene.startFrameAssetId
+              ? removeUnusedFrame(world, scene.startFrameAssetId, {
+                  scenes,
+                  takes: await getMovieTakes(scene.storyId),
+                })
+              : world,
+          };
+        },
+        { sweep: true }
+      ),
+    [mutate]
+  );
+
   const moveScene = useCallback(
     (storyId: string, sceneId: string, toIndex: number) =>
       mutate((current) => ({
@@ -649,10 +703,14 @@ const useMovieUniverse = (universeId: string | undefined, isWorkspaceReady: bool
           );
           await saveMovieTakes(scene.storyId, next);
           const removed = takes.filter((take) => take.sceneId === sceneId && !take.deletedAt);
+          const scenes = current.scenes.filter(({ id }) => id !== sceneId);
+          const world = removeTakeFrames(current.world, removed, next);
           return {
             ...current,
-            world: removeTakeFrames(current.world, removed, next),
-            scenes: current.scenes.filter(({ id }) => id !== sceneId),
+            world: scene.startFrameAssetId
+              ? removeUnusedFrame(world, scene.startFrameAssetId, { scenes, takes: next })
+              : world,
+            scenes,
             stories: current.stories.map((story) =>
               story.sceneIds.includes(sceneId)
                 ? {
@@ -734,6 +792,7 @@ const useMovieUniverse = (universeId: string | undefined, isWorkspaceReady: bool
     removeStory,
     saveScene,
     updateScene,
+    setSceneStartFrame,
     moveScene,
     removeScene,
     fillSlots,

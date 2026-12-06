@@ -10,6 +10,7 @@ import {
   ChevronRightIcon,
   CircleAlertIcon,
   CloudIcon,
+  FrameIcon,
   LoaderCircleIcon,
   MoreHorizontalIcon,
   PlayIcon,
@@ -30,6 +31,7 @@ import {
   type MovieTake,
   type MovieTakeTier,
 } from 'utils';
+import { toast } from 'sonner';
 import { cn } from '@/utils';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import type { MovieUniverseData, MovieUniverseState } from '@/hooks/useMovieUniverse';
@@ -364,9 +366,31 @@ const SceneEditorBody = ({
       ],
     });
 
+  /** Draft and final renders start on this preview's image, so the opening framing is locked. */
+  const chooseStartFrame = (take: MovieTake) => {
+    if (!take.mediaBlobKey) return;
+    movie
+      .setSceneStartFrame(scene.id, {
+        blobKey: take.mediaBlobKey,
+        name: `Start frame of ${scene.title.trim() || 'an untitled scene'}`,
+      })
+      .then(() =>
+        toast.success('Start frame set', {
+          description: 'Draft and final renders now start on this image.',
+        })
+      )
+      .catch((error) => reportMovieError(error, 'Could not set the start frame'));
+  };
+  const clearStartFrame = () =>
+    void movie
+      .setSceneStartFrame(scene.id)
+      .catch((error) => reportMovieError(error, 'Could not clear the start frame'));
+
   /** The fix for an issue, offered where the issue is shown. */
   const actionFor = ({ code }: MovieReadinessIssue): IssueAction | undefined => {
     switch (code) {
+      case 'start-frame-missing':
+        return { label: 'Clear start frame', run: clearStartFrame };
       case 'no-key':
         return {
           label: keyStatus === 'locked' ? 'Unlock key' : 'Add key',
@@ -462,6 +486,8 @@ const SceneEditorBody = ({
   const insertSound = world.assets.find(({ id }) => id === draft.insert?.soundAssetId);
   const promptPlan = plans[promptTier];
   const assets = new Map(world.assets.map((asset) => [asset.id, asset]));
+  const startFrame = assets.get(scene.startFrameAssetId ?? '');
+  const sceneTakeActions: TakeCardActions = { ...takeActions, onUseAsStartFrame: chooseStartFrame };
 
   const toggleCast = (characterId: string, on: boolean) => {
     const character = world.characters.find(({ id }) => id === characterId);
@@ -1102,6 +1128,32 @@ const SceneEditorBody = ({
                   )}
                 </Field>
 
+                {startFrame ? (
+                  <div className="flex items-center gap-3 rounded-lg border border-border p-2">
+                    <AssetThumb asset={startFrame} className="aspect-video w-28" />
+                    <div className="min-w-0 flex-1 text-sm">
+                      <p className="font-medium">Start frame</p>
+                      <p className="text-muted-foreground">
+                        Draft and final renders start on this image.
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="pointer-coarse:h-10"
+                      onClick={clearStartFrame}>
+                      Clear
+                    </Button>
+                  </div>
+                ) : (
+                  <p className="flex items-start gap-2 text-sm text-muted-foreground">
+                    <FrameIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                    To lock the opening shot, render a preview frame, then choose Use as start
+                    frame.
+                  </p>
+                )}
+
                 <label className="flex items-start gap-3 text-sm">
                   <Checkbox
                     className="mt-0.5"
@@ -1111,7 +1163,9 @@ const SceneEditorBody = ({
                   <span>
                     <span className="font-medium">Continue from the previous scene</span>
                     <span className="block text-muted-foreground">
-                      Uses the last frame of the previous scene's approved take.
+                      {startFrame
+                        ? 'Previews only: the start frame decides how the video begins.'
+                        : "Uses the last frame of the previous scene's approved take."}
                     </span>
                   </span>
                 </label>
@@ -1430,6 +1484,11 @@ const SceneEditorBody = ({
                     <TakeCard
                       take={take}
                       isApproved={take.id === scene.approvedTakeId}
+                      isStartFrame={
+                        take.tier === 'preview' &&
+                        Boolean(take.mediaBlobKey) &&
+                        take.mediaBlobKey === startFrame?.blobKey
+                      }
                       runState={getRenderState(take.id)}
                       assets={assets}
                       isCompareSelected={compare.includes(take.id)}
@@ -1440,7 +1499,7 @@ const SceneEditorBody = ({
                             : current.filter((id) => id !== take.id)
                         )
                       }
-                      actions={takeActions}
+                      actions={sceneTakeActions}
                       characters={data.world.characters}
                     />
                   </li>

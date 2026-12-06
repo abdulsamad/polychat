@@ -224,6 +224,7 @@ export const sourceBundle = (): MovieUniverseBundle => ({
       locationId: 'src-location',
       assetIds: ['src-asset-car'],
       chainFromPrevious: true,
+      startFrameAssetId: 'src-asset-frame',
       seed: 42,
       approvedTakeId: 'src-take-ready',
       aiDecisions: [
@@ -353,6 +354,7 @@ export const assertIntegrity = (bundle: MovieUniverseBundle) => {
     if (scene.locationId) assert.ok(locationIds.has(scene.locationId));
     for (const id of scene.assetIds) assert.ok(assetIds.has(id));
     if (scene.approvedTakeId) assert.ok(takeIds.has(scene.approvedTakeId));
+    if (scene.startFrameAssetId) assert.ok(assetIds.has(scene.startFrameAssetId), 'start frame');
     if (scene.insert?.assetId) assert.ok(assetIds.has(scene.insert.assetId));
     const story = stories.find(({ id }) => id === scene.storyId);
     for (const { speaker } of scene.dialogue) {

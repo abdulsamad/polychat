@@ -234,6 +234,7 @@ export const duplicateUniverse = (
         cast: copyCast(ids, scene.cast),
         locationId: ids.find(scene.locationId),
         assetIds: ids.list(scene.assetIds),
+        startFrameAssetId: ids.find(scene.startFrameAssetId),
         approvedTakeId: ids.find(scene.approvedTakeId),
         dialogue: scene.dialogue.flatMap((line) => {
           const speaker = copySpeaker(ids, line.speaker);

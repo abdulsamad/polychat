@@ -3,6 +3,7 @@ import {
   CheckIcon,
   ChevronDownIcon,
   CircleStopIcon,
+  FrameIcon,
   ImageIcon,
   LoaderCircleIcon,
   PlayIcon,
@@ -284,11 +285,14 @@ export interface TakeCardActions {
   onCheckConsistency?: (take: MovieTake) => void;
   /** Takes whose consistency check is running. */
   consistencyChecking?: ReadonlySet<string>;
+  /** Makes a preview the image draft and final renders start on. */
+  onUseAsStartFrame?: (take: MovieTake) => void;
 }
 
 const TakeCard = ({
   take,
   isApproved,
+  isStartFrame = false,
   runState,
   assets,
   isCompareSelected,
@@ -298,6 +302,8 @@ const TakeCard = ({
 }: {
   take: MovieTake;
   isApproved: boolean;
+  /** A preview whose image the scene's videos start on. */
+  isStartFrame?: boolean;
   runState?: 'queued' | 'running';
   assets: ReadonlyMap<string, MovieAsset>;
   /** Names the characters in consistency results. */
@@ -321,7 +327,7 @@ const TakeCard = ({
     <article
       className={cn(
         'flex flex-col gap-3 rounded-xl border bg-card p-3 shadow-sm transition-[border-color,box-shadow] duration-200 ease-[var(--ease-out)] motion-reduce:transition-none',
-        isApproved ? 'border-primary/60 ring-1 ring-primary/30' : 'border-border'
+        isApproved || isStartFrame ? 'border-primary/60 ring-1 ring-primary/30' : 'border-border'
       )}
       aria-label={`${tierLabels[take.tier]} take`}>
       <header className="flex flex-wrap items-center gap-1.5">
@@ -334,6 +340,14 @@ const TakeCard = ({
             className="gap-1 border-primary/50 text-primary duration-200 ease-[var(--ease-out)] animate-in fade-in-0 zoom-in-90 motion-reduce:animate-none">
             <CheckIcon className="size-3" aria-hidden="true" />
             Approved
+          </Badge>
+        )}
+        {isStartFrame && (
+          <Badge
+            variant="outline"
+            className="gap-1 border-primary/50 text-primary duration-200 ease-[var(--ease-out)] animate-in fade-in-0 zoom-in-90 motion-reduce:animate-none">
+            <FrameIcon className="size-3" aria-hidden="true" />
+            Start frame
           </Badge>
         )}
         <span className="truncate text-xs text-muted-foreground">{modelShortName(take.model)}</span>
@@ -441,6 +455,20 @@ const TakeCard = ({
             Approve
           </Button>
         )}
+        {take.status === 'ready' &&
+          !isVideo &&
+          !isStartFrame &&
+          take.mediaBlobKey &&
+          actions.onUseAsStartFrame && (
+            <Button
+              type="button"
+              size="sm"
+              className="pointer-coarse:h-10"
+              onClick={() => actions.onUseAsStartFrame?.(take)}>
+              <FrameIcon />
+              Use as start frame
+            </Button>
+          )}
         {!isActive && (
           <Button
             type="button"
