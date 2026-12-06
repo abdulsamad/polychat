@@ -31,6 +31,7 @@ import {
 } from '@/store';
 import type { modelProviderType } from 'utils';
 import { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
+import { useVaultUnlock } from '@/hooks/useVaultUnlock';
 import {
   getConfig,
   getActiveWorkspaceAccount,
@@ -46,7 +47,7 @@ import {
   hasSeenStartedToast,
 } from '@/utils/lforage';
 import { createDemoWorkspace } from '@/utils/demo-threads';
-import { getProviderKey, subscribeVault } from '@/utils/byok-vault';
+import { getProviderKey, hasLockedKeys, subscribeVault } from '@/utils/byok-vault';
 import { providerForModel } from '@/utils/byok-providers';
 import { abortAllStreams } from '@/utils/chat-stream-registry';
 import Input from '@/components/Input';
@@ -87,6 +88,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
   const { user } = useUser();
   const clerk = useClerk();
   const workspaceAccountId = user?.id ?? getAnonymousWorkspaceAccount();
+  const { requestUnlock } = useVaultUnlock();
   const hasByokKey = Boolean(
     thread &&
       getProviderKey(
@@ -372,21 +374,36 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
                     </div>
                     {/* The quieter route: no account, nothing through our servers. */}
                     <p className="mt-3 border-t border-primary/10 pt-3 text-xs leading-5 text-muted-foreground">
-                      Prefer to keep it private?{' '}
-                      <button
-                        type="button"
-                        className="rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        onClick={() => openKeySettings()}>
-                        Use your own API key
-                      </button>
-                      . It stays in this browser, and your chats go straight to the provider. Or{' '}
-                      <button
-                        type="button"
-                        className="rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        onClick={() => openKeySettings('ollama')}>
-                        run models fully offline with Ollama
-                      </button>
-                      .
+                      {hasLockedKeys(workspaceAccountId) ? (
+                        <>
+                          Your saved keys are locked.{' '}
+                          <button
+                            type="button"
+                            className="rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            onClick={() => void requestUnlock()}>
+                            Unlock them
+                          </button>{' '}
+                          to chat privately.
+                        </>
+                      ) : (
+                        <>
+                          Prefer to keep it private?{' '}
+                          <button
+                            type="button"
+                            className="rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            onClick={() => openKeySettings()}>
+                            Use your own API key
+                          </button>
+                          . It stays in this browser, and your chats go straight to the provider. Or{' '}
+                          <button
+                            type="button"
+                            className="rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            onClick={() => openKeySettings('ollama')}>
+                            run models fully offline with Ollama
+                          </button>
+                          .
+                        </>
+                      )}
                     </p>
                   </div>
                 ) : (

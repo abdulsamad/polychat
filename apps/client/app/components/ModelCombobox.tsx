@@ -32,6 +32,7 @@ import { cn } from '@/utils';
 import { useIsMobile } from '@/hooks/use-mobile';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import { useProviderKeyStatus } from '@/hooks/useProviderKeyStatus';
+import { useVaultUnlock } from '@/hooks/useVaultUnlock';
 import type { ByokProvider, ProviderKeyStatus } from '@/utils/byok-vault';
 import { BrandLogo, findBrandByName } from '@/components/BrandLogo';
 import { Badge } from '@/components/ui/badge';
@@ -699,6 +700,26 @@ interface PickerShellProps {
   children: (isSheet: boolean) => ReactNode;
 }
 
+/**
+ * A key row's action: a saved key that is locked unlocks in place, and a missing one goes to
+ * `onAddProviderKey`. Closes the picker first either way.
+ */
+const useKeyOfferSelect = (
+  onAddProviderKey: ((provider: ByokProvider) => void) | undefined,
+  close: () => void
+) => {
+  const getKeyStatus = useProviderKeyStatus();
+  const { requestUnlock } = useVaultUnlock();
+  return (
+    onAddProviderKey &&
+    ((provider: ByokProvider) => {
+      close();
+      if (getKeyStatus(provider) === 'locked') void requestUnlock();
+      else onAddProviderKey(provider);
+    })
+  );
+};
+
 /** Where a model picker opens: a bottom sheet on phones, a popover on its trigger elsewhere. */
 const PickerShell = ({
   open,
@@ -837,12 +858,7 @@ export const ModelCombobox = ({
     onValueChange(nextValue);
     setOpen(false);
   };
-  const addProviderKey =
-    onAddProviderKey &&
-    ((provider: ByokProvider) => {
-      setOpen(false);
-      onAddProviderKey(provider);
-    });
+  const addProviderKey = useKeyOfferSelect(onAddProviderKey, () => setOpen(false));
   const trigger = customTrigger ?? (
     <Button
       variant="outline"
@@ -954,12 +970,7 @@ export const ModelMultiPicker = ({
     if (disabled && open) close();
   }, [disabled, open]);
   const showTabs = new Set(models.map(({ type }) => type)).size > 1;
-  const addProviderKey =
-    onAddProviderKey &&
-    ((provider: ByokProvider) => {
-      changeOpen(false);
-      onAddProviderKey(provider);
-    });
+  const addProviderKey = useKeyOfferSelect(onAddProviderKey, () => changeOpen(false));
 
   return (
     <PickerShell

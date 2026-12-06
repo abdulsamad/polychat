@@ -6,13 +6,15 @@ import { motion, useReducedMotion } from 'motion/react';
 
 import useCustomTiptapEditor from '@/hooks/useCustomEditor';
 import { ATTACHMENT_TYPES, IS_SPEECH_RECOGNITION_SUPPORTED } from '@/utils';
-import { speechPlaybackAtom } from '@/store';
+import { speechPlaybackAtom, threadAtom } from '@/store';
+import { providerForModel } from '@/utils/byok-providers';
 import useSpeechSynthesis from '@/hooks/useSpeechSynthesis';
 import Voice from '@/components/Input/Voice';
 import { Button } from '@/components/ui/button';
 import ImageAttachment from '@/components/Message/ImageAttachment';
 import ModelPicker from '@/components/Input/ModelPicker';
 import FileDropOverlay from '@/components/Input/FileDropOverlay';
+import VaultLockedChip from '@/components/Vault/VaultLockedChip';
 
 const Text = () => {
   const {
@@ -35,6 +37,7 @@ const Text = () => {
   } = useCustomTiptapEditor();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const isSpeaking = useAtomValue(speechPlaybackAtom);
+  const thread = useAtomValue(threadAtom);
   const { cancel } = useSpeechSynthesis();
   const hasText = useEditorState({
     editor,
@@ -104,6 +107,11 @@ const Text = () => {
           </>
         )}
         <ModelPicker models={models} selectedModel={selectedModel} />
+        {thread && (
+          <VaultLockedChip
+            providers={[providerForModel(thread.settings.model, thread.settings.modelProvider)]}
+          />
+        )}
         <div className="ml-auto flex shrink-0 items-center">
           {isSpeaking && (
             <Button

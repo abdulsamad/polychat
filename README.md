@@ -172,34 +172,51 @@ The provider you choose still receives your prompts and bills your key as usual.
 The vault uses envelope encryption:
 
 1. Provider keys are encrypted with a randomly generated AES-GCM vault key.
-2. The vault key is wrapped with a passphrase-derived AES-GCM key using PBKDF2-SHA-256
-   with 600,000 iterations.
-3. When the browser and authenticator support WebAuthn PRF, the vault key is also wrapped
-   with a device-derived key. Device unlock requires HTTPS, user verification, and a
-   discoverable passkey on the current relying-party hostname.
+2. The vault key is wrapped once for each way to unlock:
+   - each passkey, with a key derived (HKDF-SHA-256) from that passkey's WebAuthn PRF
+     output, and
+   - the optional backup passphrase, with a key derived using PBKDF2-SHA-256 with 600,000
+     iterations.
 
-Unlock first attempts the device-wrapped key and falls back to the passphrase-wrapped key.
-The passphrase is therefore a recovery mechanism, not something required on every unlock
-when device PRF is available. After a successful unlock, the vault stays available for
-the lifetime of the browser tab, including file-picker transitions and reloads. PolyChat
-stores a tab-scoped copy of the vault key in `sessionStorage` so it can reopen the
-encrypted IndexedDB vault after a reload; provider keys remain encrypted at rest. The
-session record is cleared when the tab session ends, when the active account changes, or
-when the vault is reset. Anyone with access to the still-open browser tab can use the
-unlocked BYOK session.
+A vault always keeps at least one of these, and you can add or remove passkeys and the
+backup passphrase in Settings. Saving with a passkey needs HTTPS, user verification, and a
+discoverable passkey on the current hostname. Each passkey gets its own random user
+handle, so setting one up on another device or browser never replaces an existing one.
+
+Passkey and passphrase unlock are separate paths: unlocking with a passphrase never starts
+a passkey prompt. Nothing is unlocked on page load and the app stays usable while keys are
+locked. The first action that needs a saved key, such as sending a message, opens the
+passkey prompt, and the unlock dialog appears only if that does not work.
+
+After a successful unlock, the vault stays available for the browser tab, including
+file-picker transitions and reloads. PolyChat stores a tab-scoped copy of the vault key in
+`sessionStorage` so it can reopen the encrypted IndexedDB vault after a reload; provider
+keys remain encrypted at rest. The session record is cleared by **Lock**, when the active
+account changes, or when the saved keys are removed. Browsers that restore sessions after a
+restart can also restore `sessionStorage`, so lock the vault on a shared computer. Anyone
+with access to the still-open browser tab can use the unlocked keys.
 
 In an installed PWA, the app window acts like a browser tab for this purpose. Reloading
 the PWA keeps the session unlock, while closing the PWA window clears it. Mobile operating
 systems may terminate or restore PWA processes in the background, so a later relaunch may
 require unlocking again if the browser ends the underlying page session.
 
-WebAuthn passkeys used for ordinary website login are not equivalent to PolyChat device
-unlock. Standard passkey login returns a server-verifiable assertion, while PolyChat needs
-the WebAuthn PRF extension to derive local encryption-key material. Password managers such
-as Bitwarden or Apple Passwords may store and present a passkey for standard login without
-supporting PRF for vault unlock. When PRF is unavailable, PolyChat keeps passphrase recovery
-available. Losing both the device credential and the vault passphrase makes the encrypted
-provider keys unrecoverable by design.
+#### Which passkeys can lock keys
+
+A passkey can lock keys only if its passkey manager supports the WebAuthn PRF extension,
+which turns the passkey into a local encryption secret. Browsers report PRF support for
+themselves, not for the passkey manager, so PolyChat checks the actual result when a
+passkey is set up:
+
+- iCloud Keychain, Google Password Manager, Windows Hello on current Windows 11, 1Password,
+  Proton Pass, and recent YubiKeys return PRF and work.
+- Some managers, such as Samsung Pass, return PRF only when signing in. Setup then asks for
+  one more tap to finish.
+- Bitwarden, Dashlane, NordPass, and KeePassXC do not return PRF. Setup says so, hides the
+  unused passkey in the manager, and offers a passphrase instead.
+
+Losing every passkey and the backup passphrase makes the saved provider keys unrecoverable
+by design. They can be removed and added again from the provider.
 
 ## Browser support
 

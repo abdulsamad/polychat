@@ -1,9 +1,7 @@
 import { MetaFunction, Outlet } from 'react-router';
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { Provider } from 'jotai';
 import { ClerkProvider, useUser } from '@clerk/react-router';
-import { KeyRound, RotateCcw } from 'lucide-react';
-import { toast } from 'sonner';
 
 import { POLYCHAT_APP_DESCRIPTION, POLYCHAT_APP_NAME } from 'utils';
 
@@ -14,18 +12,8 @@ import Loading from './loading';
 
 import './fonts.css';
 import './app.css';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Spinner } from '@/components/ui/spinner';
-import {
-  hasVault,
-  isVaultUnlocked,
-  resetVault,
-  setActiveAccount,
-  subscribeVault,
-  unlockVault,
-  hasDeviceUnlock,
-} from '@/utils/byok-vault';
+import { setActiveAccount } from '@/utils/byok-vault';
+import VaultUnlockDialog from '@/components/Vault/VaultUnlockDialog';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
 import { appStructuredData, pageMeta } from '@/utils/seo';
 
@@ -63,141 +51,9 @@ const App = ({}: Route.ComponentProps) => {
       <Provider>
         <VaultLifecycle />
         <Outlet />
-        <VaultLockOverlay />
+        <VaultUnlockDialog />
       </Provider>
     </ClerkProvider>
-  );
-};
-
-const VaultLockOverlay = () => {
-  const { user } = useUser();
-  const accountId = user?.id ?? getAnonymousWorkspaceAccount();
-  const [vaultExists, setVaultExists] = useState(false);
-  const [vaultUnlocked, setVaultUnlocked] = useState(false);
-  const [resolvedVaultAccountId, setResolvedVaultAccountId] = useState<string | null>(null);
-  const [passphrase, setPassphrase] = useState('');
-  const [isChecking, setIsChecking] = useState(false);
-  const [isUnlocking, setIsUnlocking] = useState(false);
-  const [deviceUnlock, setDeviceUnlock] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    const refresh = async () => {
-      setIsChecking(true);
-      const exists = await hasVault(accountId);
-      const canUnlockWithDevice = exists && (await hasDeviceUnlock(accountId));
-      if (cancelled) return;
-      setVaultExists(exists);
-      setDeviceUnlock(canUnlockWithDevice);
-      setVaultUnlocked(isVaultUnlocked(accountId));
-      setResolvedVaultAccountId(accountId);
-      setIsChecking(false);
-    };
-
-    void refresh();
-    return subscribeVault(() => void refresh());
-  }, [accountId]);
-
-  const handleUnlock = async () => {
-    setIsUnlocking(true);
-    try {
-      await unlockVault(accountId, passphrase);
-      setPassphrase('');
-      setVaultUnlocked(true);
-      toast.success('BYOK vault unlocked');
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not unlock the BYOK vault.');
-    } finally {
-      setIsUnlocking(false);
-    }
-  };
-
-  const handleReset = async () => {
-    if (
-      !window.confirm('Reset the BYOK vault? Saved provider keys cannot be recovered.')
-    ) {
-      return;
-    }
-
-    await resetVault(accountId);
-    setVaultExists(false);
-    setVaultUnlocked(false);
-    toast.success('BYOK vault reset');
-  };
-
-  if (
-    resolvedVaultAccountId !== accountId ||
-    !vaultExists ||
-    vaultUnlocked
-  ) {
-    return null;
-  }
-
-  return (
-    <div
-      className="fixed inset-0 z-[100] flex min-h-dvh items-center justify-center overflow-y-auto bg-background/55 p-4 backdrop-blur-2xl supports-[backdrop-filter]:bg-background/35 sm:p-6"
-      role="alertdialog"
-      aria-modal="true"
-      aria-labelledby="vault-lock-title"
-      aria-describedby={deviceUnlock ? 'vault-lock-description' : undefined}>
-      <div className="relative w-full max-w-md overflow-hidden rounded-[2rem] border border-border/70 bg-card/75 p-6 text-card-foreground shadow-[0_24px_100px_hsl(var(--foreground)/0.25)] backdrop-blur-3xl sm:p-8">
-        <div className="pointer-events-none absolute -top-24 -right-16 size-48 rounded-full bg-primary/20 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-28 -left-16 size-56 rounded-full bg-accent/30 blur-3xl" />
-        <div className="relative">
-          <div className="mb-6 flex size-12 items-center justify-center rounded-2xl border border-border/70 bg-background/55 shadow-inner backdrop-blur-xl">
-            {isChecking ? (
-              <Spinner className="size-5 text-primary" />
-            ) : (
-              <KeyRound className="size-5 text-primary" />
-            )}
-          </div>
-          <h2 id="vault-lock-title" className="text-xl font-semibold tracking-tight">
-            BYOK vault locked
-          </h2>
-          {deviceUnlock ? (
-            <p id="vault-lock-description" className="mt-2 text-sm leading-6 text-muted-foreground">
-              Unlock with your device. Your passphrase is available as a backup.
-            </p>
-          ) : null}
-          {isChecking ? (
-            <p className="mt-6 text-sm text-muted-foreground">Checking your saved keys...</p>
-          ) : (
-            <form
-              className="mt-6 grid gap-3"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void handleUnlock();
-              }}>
-              <Input
-                type="password"
-                autoFocus
-                value={passphrase}
-                onChange={(event) => setPassphrase(event.target.value)}
-                placeholder="Vault passphrase"
-                autoComplete="current-password"
-                disabled={isUnlocking}
-              />
-              <Button
-                type="submit"
-                className="h-11 rounded-xl"
-                disabled={isUnlocking || (!deviceUnlock && !passphrase)}>
-                {isUnlocking ? <Spinner aria-hidden="true" /> : null}
-                {passphrase || !deviceUnlock ? 'Unlock with passphrase' : 'Unlock with device'}
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                className="h-11 rounded-xl text-muted-foreground hover:text-destructive"
-                onClick={() => void handleReset()}
-                disabled={isUnlocking}>
-                <RotateCcw className="size-4" />
-                Reset vault
-              </Button>
-            </form>
-          )}
-        </div>
-      </div>
-    </div>
   );
 };
 
