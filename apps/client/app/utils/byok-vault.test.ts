@@ -236,6 +236,16 @@ test('a known no-PRF manager is refused at registration and hidden', async () =>
   assert.equal(authenticator.gets.length, 0);
 });
 
+test('a known no-PRF manager that starts reporting PRF gets the confirming prompt', async () => {
+  const accountId = freshAccount();
+  authenticator.mode = 'prf-on-get';
+  authenticator.aaguid = BITWARDEN;
+  const draft = await draftPasskey(accountId);
+  assert.equal(draft.prfOutput, null);
+  assert.equal(authenticator.forgotten.length, 0);
+  assert.ok((await confirmPasskeyDraft(draft)).prfOutput);
+});
+
 test('an unknown manager without PRF fails the confirming prompt and is hidden', async () => {
   const accountId = freshAccount();
   authenticator.mode = 'no-prf';

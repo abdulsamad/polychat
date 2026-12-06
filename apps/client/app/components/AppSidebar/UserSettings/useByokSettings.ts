@@ -52,14 +52,19 @@ export type PasskeyStep =
   | { status: 'pending'; forVault: 'new' | 'existing' }
   | { status: 'confirm'; forVault: 'new' | 'existing'; draft: PasskeyDraft };
 
+/** A setup message, or a passkey whose manager can't lock keys, shown with the way forward. */
+export type SetupProblem = string | { kind: 'unsupported-passkey'; managerName?: string };
+
 /** What a failed passkey setup says. */
-const describeSetupError = (error: unknown) => {
+const describeSetupError = (error: unknown): SetupProblem => {
   if (!(error instanceof VaultError)) return 'The passkey could not be set up.';
   switch (error.code) {
     case 'cancelled':
       return "Setup didn't finish. Nothing was saved.";
     case 'unsupported':
       return "Passkeys aren't available on this page.";
+    case 'no-prf':
+      return { kind: 'unsupported-passkey', managerName: error.managerName };
     default:
       return error.message;
   }
@@ -79,7 +84,7 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
   const [apiKey, setApiKey] = useState('');
   const [passkeyOffered, setPasskeyOffered] = useState(false);
   const [passkeyStep, setPasskeyStep] = useState<PasskeyStep>({ status: 'idle' });
-  const [setupError, setSetupError] = useState<string | null>(null);
+  const [setupError, setSetupError] = useState<SetupProblem | null>(null);
   const [configuredProviderIds, setConfiguredProviderIds] = useState<ByokProvider[]>([]);
   const apiKeyInputRef = useRef<HTMLInputElement>(null);
   const [requestedProvider, setRequestedProvider] = useAtom(byokProviderRequestAtom);

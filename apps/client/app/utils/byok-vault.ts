@@ -14,7 +14,9 @@ import {
 export {
   cancelPasskeyPrompt,
   canOfferPasskey,
+  getPasskeyFallback,
   isPasskeySupported,
+  unsupportedPasskeyTitle,
   VaultError,
   type VaultErrorCode,
 } from './byok-passkey';
