@@ -706,10 +706,11 @@ export const createHalcyonGuardSample = (
       {
         key: 'the-crack',
         title: 'The crack',
+        // "Her bike" alone drew motorcycles, so the shot names the bicycle from the ride.
         action:
-          'A jagged violet crack tears open in the sky above the bridge. Riya brakes hard, plants one foot on the road and stares up at it, still astride her bike.',
+          'A jagged violet crack tears open in the sky above the bridge. Riya brakes her black electric bicycle hard, plants one foot on the road and stares up at it, still astride the bicycle.',
         camera:
-          'Static medium-wide shot from the front at road level, Riya and the whole bike in frame, the crack glowing in the sky above her.',
+          'Static medium-wide shot from the front at road level, Riya and the whole bicycle in frame, the crack glowing in the sky above her.',
         dialogue: [kit.line(riya, "Okay. That's new.", 'Under her breath')],
         audioNotes: 'Brakes squealing, then a low rising hum from the sky.',
         cast: [kit.cast(riya, riyaStreet)],
@@ -718,10 +719,12 @@ export const createHalcyonGuardSample = (
       {
         key: 'the-catch',
         title: 'The catch',
+        // Without "road level" and a nearby van the image model drew aerial views with a giant
+        // Riya and a toy van, or put her on a ledge above the bridge.
         action:
-          'A steel girder breaks loose from the overhead frame of the bridge and drops toward a stalled delivery van. Riya throws up one hand, cyan lightning races down her arm, and the girder stops in mid-air. She swings it down onto an empty lane.',
+          'On the bridge deck among stopped cars, a long steel girder breaks loose from the bridge tower above and drops toward a stalled plain white delivery van with no badges, a few steps from Riya. She throws up one hand, cyan lightning races down her arm, and the girder stops in mid-air just above the van roof. She swings it down onto an empty lane.',
         camera:
-          'Low-angle wide shot, Riya full body on the left and the girder above the van on the right, slow push in as the girder stops.',
+          'Low-angle wide shot from road level on the bridge deck, Riya full body on the left beside her black electric bicycle, the van a few steps away on the right with the girder above it, the bridge tower and cables behind, slow push in as the girder stops.',
         dialogue: [kit.line(riya, 'Not today.', 'Through gritted teeth')],
         audioNotes:
           'Snapping steel, an electric crackle, the girder groaning in the air, a heavy clang as it lands.',
@@ -732,7 +735,7 @@ export const createHalcyonGuardSample = (
         key: 'bulwark-arrives',
         title: 'Bulwark arrives',
         action:
-          'Marcus strides between the stopped cars to Riya and raises a translucent amber hexagonal hard-light shield from the bracer on his left forearm as small chunks of steel rain down from the crack. He glances at the cyan lightning fading from her arms.',
+          'Marcus, standing beside Riya among the stopped cars, raises a translucent amber hexagonal hard-light shield from the bracer on his left forearm as small chunks of steel rain down from the crack. He glances at the cyan lightning fading from her arms.',
         camera:
           'Medium two-shot from the waist up, Marcus on the left and Riya on the right, slow push in as the debris bounces off the shield.',
         dialogue: [
@@ -757,8 +760,12 @@ export const createHalcyonGuardSample = (
         title: 'The watcher',
         action:
           'High on top of a bridge tower as night falls, Silas draws a glowing violet line in the air with his brass quill, and the crack in the sky seals shut behind him.',
+        // A shot that opens on the quill gives a keyframe without his face, and the video
+        // model only sees that frame, so every shot opens with its whole cast in view.
+        // Without the red warning light and the tiny cars far below, the image model drew
+        // him as a giant on a post beside the road.
         camera:
-          'Starts close on the quill tip, then one slow pull back to his full silhouette against the harbor lights.',
+          'Wide shot from the side, Silas full body standing on the flat top of the bridge tower beside its small red warning light, his face in profile, the bridge deck and its tiny cars far below him, the sealing crack in the sky behind him, slow push in.',
         dialogue: [kit.line(silas, 'A first draft. Next, the whole city.', 'Soft, amused')],
         audioNotes: 'Wind howling around the tower, the scratch of a quill, a deep hum fading out.',
         cast: [kit.cast(silas, silasCoat)],
@@ -770,7 +777,7 @@ export const createHalcyonGuardSample = (
         action:
           "In Juno's garage lab, the bridge footage is frozen on the big monitor on Riya's glowing hands. Juno spins her stool around to face Riya, who stands in the doorway with her courier bag.",
         camera:
-          'Over-the-shoulder shot past Riya toward Juno and the monitor, slow push in on Juno.',
+          'Medium-wide two-shot from the side, Juno on her stool by the monitor on the left and Riya in the doorway on the right, both full body with their faces visible, slow push in.',
         dialogue: [
           kit.line(juno, 'Were you going to tell me?', 'Fast, hurt'),
           kit.line(riya, 'I was working up to it.', 'Sheepish'),
@@ -813,10 +820,12 @@ export const createHalcyonGuardSample = (
       {
         key: 'the-city-folds',
         title: 'The city folds',
+        // The image model drew "a crack" as lightning, and any view back across the roof
+        // showed the tower's big name sign, so the shot looks out over the skyline.
         action:
-          'On the tower rooftop at night, Riya in her navy suit and Marcus in his armor run out onto the helipad and stop as a huge violet crack splits the sky over the whole skyline, the towers below bending toward it.',
+          'On the tower rooftop at night, Riya in her navy suit and Marcus in his armor run to the edge of the helipad and stop as a huge jagged tear of glowing violet light splits the sky like cracked glass over the whole skyline, the towers below bending toward it.',
         camera:
-          'Wide shot from behind the two of them, both full body, the crack filling the sky, slow push in.',
+          'Wide shot from behind and to one side at the rooftop edge, looking out over the skyline with the rooftop building behind the camera, both full body in three-quarter profile so their faces show, the tear filling the sky ahead of them, slow push in.',
         dialogue: [
           kit.line(marcus, "He's folding the whole city.", 'Grim'),
           kit.line(riya, 'Not on my route.', 'Fierce, half smiling'),
@@ -831,7 +840,7 @@ export const createHalcyonGuardSample = (
         action:
           'Riya and Marcus run through a glowing violet portal and skid to a stop on a street that curves up into a violet sky, upside-down buildings hanging above them.',
         camera:
-          'Wide shot from behind the two of them, both full body, one slow crane up to show the street curling overhead.',
+          'Wide shot facing the two of them, both full body, the glowing portal behind them and the street curling up into the violet sky above, one slow tilt up as they look up.',
         dialogue: [kit.line(riya, "Okay. That's newer.", 'Under her breath')],
         audioNotes: 'A deep whoosh, then eerie quiet and creaking stone.',
         cast: [kit.cast(riya, riyaSuit), kit.cast(marcus, marcusArmor)],
@@ -840,8 +849,10 @@ export const createHalcyonGuardSample = (
       {
         key: 'the-cartographer',
         title: 'The Cartographer',
+        // Two characters and the fold already fill Veo's three references, so the map is
+        // described the way its reference image shows it.
         action:
-          'Silas stands on a floating slab of road beside a huge glowing map hanging in the air. He flicks three violet bolts from his quill at Marcus, who blocks each one with a translucent amber hexagonal hard-light shield from the bracer on his left forearm. On the third hit the shield cracks.',
+          'Silas stands on a floating slab of road beside a huge hand-drawn map of the city on old yellowed paper, covered in glowing violet ink lines, hanging in the air. He flicks three violet bolts from his quill at Marcus, who blocks each one with a translucent amber hexagonal hard-light shield from the bracer on his left forearm. On the third hit the shield cracks.',
         camera:
           'Static wide shot in profile, Marcus full body on the left, Silas and the map on the right.',
         dialogue: [
@@ -885,7 +896,10 @@ export const createHalcyonGuardSample = (
         title: 'Tidewire',
         action:
           "At sunrise on the tower rooftop, Marcus pins the glowing Halcyon Guard emblem to Riya's suit while Juno's three silver drones circle overhead. The sun comes up over the harbor behind them.",
-        camera: 'Wide two-shot, both of them full body, the sunrise behind them, slow push in.',
+        // Facing out over the harbor keeps the tower's name sign out of the frame, and a
+        // closer two-shot keeps both faces large enough for the lines.
+        camera:
+          'Medium two-shot at the rooftop edge looking out over the harbor, both of them from the thighs up, the sunrise behind them, slow push in.',
         dialogue: [
           kit.line(marcus, 'Welcome to the Guard.', 'Warm'),
           kit.line(riya, 'Call me Tidewire.', 'Grinning'),
@@ -899,8 +913,11 @@ export const createHalcyonGuardSample = (
         title: 'Next time',
         action:
           'Late at night on top of a bridge tower, Silas draws a violet line across a fresh sheet of paper. Far below, the road opens into violet light under a lone lit night bus, and the bus sinks through and is gone.',
+        // As in the watcher: his face has to show in the keyframe, and the warning light and
+        // the tiny bus keep him from being drawn as a giant. A view from behind put him on a
+        // low block beside the road.
         camera:
-          'Static wide shot from behind Silas on the tower top, the bridge deck and the lit bus far below.',
+          'Static wide shot from the side, Silas full body standing high up on the flat top of the bridge tower beside its small red warning light under the night sky, his face in profile as he looks down, the sheet of paper in one hand and his quill in the other, the bridge deck far below him with one tiny lit bus driving on it, the road under the bus just starting to glow violet.',
         dialogue: [kit.line(silas, 'Second draft.', 'Soft, pleased')],
         audioNotes: 'Wind around the tower, a bus engine far below, a deep hum, then silence.',
         cast: [kit.cast(silas, silasCoat)],
