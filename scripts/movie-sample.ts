@@ -8,21 +8,28 @@
  *   scripts/movie-sample.sh --dry-run                Plan and price only. No key, no spend.
  *   OPENROUTER_API_KEY=... scripts/movie-sample.sh   Generates what is missing, after confirming.
  *   ... --keyframes                                  Images and keyframes only, no videos.
- *   scripts/movie-sample.sh --flow DIR               A folder per shot (keyframe and video prompt)
- *                                                    to render by hand in Google Flow. Free.
- *   scripts/movie-sample.sh --import DIR             Adds the clips saved in that folder as the
- *                                                    scenes' takes. Free.
+ *   scripts/movie-sample.sh --flow DIR               A folder per shot to make by hand in Google
+ *                                                    Flow: first the keyframe prompt and its
+ *                                                    reference images, then the keyframe and the
+ *                                                    video prompt. Free.
+ *   scripts/movie-sample.sh --import DIR             Adds the keyframes and clips saved in those
+ *                                                    folders to the sample. Free.
  *
  * Options:
  *   --max-usd N            Spend cap for one run (default 2). A run over it does not start.
  *   --only KEY             Limit the run to these items (repeatable)
- *   --image-model ID       OpenRouter image model (default bytedance-seed/seedream-5-0-lite)
+ *   --image-model ID       Image model of the keyframes (default bytedance-seed/seedream-5-0-lite).
+ *                          Imported keyframes are recorded with it (default
+ *                          google/gemini-3-pro-image, Nano Banana Pro in Flow).
  *   --video-model ID       Video model of the takes (default google/veo-3.1-fast). Imported clips
- *                          are recorded with it (default google/omni-1.2-flash, the Flow model).
+ *                          are recorded with it (default google/gemini-omni-1.2-flash, the model
+ *                          they are rendered with in Flow).
  *   --max-references N     Reference images per video request (default: the model's documented
  *                          limit, 3 for Veo 3.1, otherwise the app's cap of 4)
  *   --redo KEY             Regenerate one item. For a scene key it redoes the take and the takes
  *                          chained after it; with --keyframes it redoes the keyframe and its take.
+ *                          With --flow the shot is set up again and its old files move to an
+ *                          old-<time> folder.
  *   --yes                  Skip the spend confirmation
  *
  * Finished items are kept in the manifest, so a failed run resumes without paying twice. The key
@@ -77,17 +84,20 @@ const { values: args } = parseArgs({
     import: { type: 'string' },
     'max-usd': { type: 'string', default: '2' },
     only: { type: 'string', multiple: true, default: [] },
-    'image-model': { type: 'string', default: 'bytedance-seed/seedream-5-0-lite' },
+    'image-model': { type: 'string' },
     'video-model': { type: 'string' },
     'max-references': { type: 'string' },
     redo: { type: 'string', multiple: true, default: [] },
   },
 });
-/** The Flow model First Spark is rendered with by hand, and the id its imported clips get. */
-const FLOW_MODEL = { name: 'Omni 1.2 Flash', id: 'google/omni-1.2-flash' };
-const imageModel = args['image-model'];
-const videoModel =
-  args['video-model'] ?? (args.import === undefined ? 'google/veo-3.1-fast' : FLOW_MODEL.id);
+// The Flow models First Spark is made with by hand, free on the user's plan, as their OpenRouter
+// ids so imported keyframes and clips are recorded like rendered ones.
+const FLOW_IMAGE_MODEL = { name: 'Nano Banana Pro', id: 'google/gemini-3-pro-image' };
+const FLOW_MODEL = { name: 'Omni 1.2 Flash', id: 'google/gemini-omni-1.2-flash' };
+const fromFlow = args.flow !== undefined || args.import !== undefined;
+const imageModel =
+  args['image-model'] ?? (fromFlow ? FLOW_IMAGE_MODEL.id : 'bytedance-seed/seedream-5-0-lite');
+const videoModel = args['video-model'] ?? (fromFlow ? FLOW_MODEL.id : 'google/veo-3.1-fast');
 const maxReferences =
   args['max-references'] === undefined ? undefined : Number(args['max-references']);
 const maxUsd = Number(args['max-usd']);
@@ -160,17 +170,26 @@ const probe = async (file: string) => {
 /**
  * A JPEG in the sample folder, no larger than `maxEdge` on its long side. From a video it is the
  * first frame, or with `last` the very last one: the final second is decoded and each frame
- * overwrites the previous.
+ * overwrites the previous. With `aspect` ("16:9") the middle of the image is cropped to it.
  */
-const writeJpeg = async (source: string, file: string, maxEdge: number, last = false) => {
+const writeJpeg = async (
+  source: string,
+  file: string,
+  maxEdge: number,
+  { last = false, aspect }: { last?: boolean; aspect?: string } = {}
+) => {
   const target = path.join(OUT_DIR, file);
+  const [across, down] = aspect?.split(':') ?? [];
   await ffmpeg(
     ...(last ? ['-sseof', '-1'] : []),
     '-i',
     source,
     ...(last ? ['-update', '1'] : ['-frames:v', '1']),
     '-vf',
-    `scale='min(${maxEdge},iw)':'min(${maxEdge},ih)':force_original_aspect_ratio=decrease`,
+    [
+      ...(aspect ? [`crop='min(iw,ih*${across}/${down})':'min(ih,iw*${down}/${across})'`] : []),
+      `scale='min(${maxEdge},iw)':'min(${maxEdge},ih)':force_original_aspect_ratio=decrease`,
+    ].join(','),
     '-q:v',
     '3',
     target
@@ -302,8 +321,12 @@ const planScene = (
 };
 type ScenePlan = ReturnType<typeof planScene>;
 
-const assertReady = ({ plan, scene }: ScenePlan) => {
-  const blocking = plan.issues.filter(({ level }) => level !== 'warning');
+const assertReady = ({ plan, scene }: ScenePlan, { free = false } = {}) => {
+  // Flow renders on the user's plan, so its shots skip the price and budget checks.
+  const blocking = plan.issues.filter(
+    ({ level, code }) =>
+      level !== 'warning' && !(free && (code === 'no-price' || code === 'over-budget'))
+  );
   if (blocking.length)
     fail(`"${scene.title}" is not ready: ${blocking.map(({ message }) => message).join(' ')}`);
 };
@@ -384,6 +407,8 @@ const generateImage = async (
   return cost;
 };
 
+const keyframeFile = (key: string) => `${key.replace(/\//g, '--')}-keyframe.jpg`;
+
 /**
  * A scene's keyframe: the app's preview of the scene, with the same prompt and references. The
  * scene's video then starts on it. Returns the reported cost.
@@ -407,7 +432,7 @@ const generateKeyframe = async (
       referenceFiles: plan.references.map(({ assetId }) => fileOf(assetId)),
       seed,
     },
-    `${key.replace(/\//g, '--')}-keyframe.jpg`,
+    keyframeFile(key),
     scratch
   );
   media.keyframes[key] = {
@@ -462,7 +487,7 @@ const storeClip = async (
   await copyFile(encoded, target);
   const facts = await probe(target);
   const firstFrame = await writeJpeg(target, `${base}-first.jpg`, 1280);
-  const lastFrame = await writeJpeg(target, `${base}-last.jpg`, 1280, true);
+  const lastFrame = await writeJpeg(target, `${base}-last.jpg`, 1280, { last: true });
   const sheetFile = `${base}-sheet.jpg`;
   await ffmpeg(
     '-i',
@@ -627,85 +652,181 @@ const planFlowShot = (media: MovieSampleMedia, key: string) => {
   return planned;
 };
 
-const flowReadme = (dir: string) => `First Spark - shots to render in Google Flow
+const IMAGE_FILE = /\.(png|jpe?g|webp)$/i;
+const VIDEO_FILE = /\.(mp4|mov)$/i;
+/** What the script writes into a shot folder. Every other file there was saved from Flow. */
+const isWritten = (name: string) =>
+  name === 'keyframe.jpg' || name.startsWith('ref-') || name.endsWith('.txt');
 
-One folder per shot, numbered by its place in the story. A missing number is an
-insert the app builds itself, like the phone news alert.
-
-Settings (the chip at the bottom right of the prompt box): Video, Frames, 16:9,
-${FLOW_MODEL.name}, 720p, 8 sec, x1. Keep the Flow agent off. Render every shot
-with the same model so the clips match.
-
-For each shot:
-1. Upload keyframe.jpg with Add media, then click Start in the prompt box and
-   pick it. Leave End empty.
-2. Paste everything in prompt.txt as the prompt and generate.
-3. In the clip's menu, choose Download > 720p Original size and move the MP4
-   into the same folder. When a folder holds more than one video, the newest
-   one is imported.
-
-Then add the clips to the sample, from the repo:
-  scripts/movie-sample.sh --import "${dir}"
-They are recorded as ${FLOW_MODEL.id}. Clips made with another model: add
---video-model with its id.
-`;
-
-/** A folder per shot with its keyframe and its exact video prompt, for rendering in Flow. */
-const writeFlowFolder = async (media: MovieSampleMedia, dir: string) => {
-  const shots = build(media).takeSlots.filter(({ key }) => picked(key));
-  const ready = shots.filter(({ key }) => media.keyframes[key]);
-  const waiting = shots.filter(({ key }) => !media.keyframes[key]);
-  for (const { key } of ready) {
-    const { plan, shot } = planFlowShot(media, key);
-    console.log(`  ${shot}`);
-    if (args['dry-run']) continue;
-    const folder = path.join(dir, shot);
-    await mkdir(folder, { recursive: true });
-    await copyFile(
-      path.join(OUT_DIR, media.keyframes[key].file),
-      path.join(folder, 'keyframe.jpg')
-    );
-    await writeFile(path.join(folder, 'prompt.txt'), `${plan.prompt}\n`);
-  }
-  if (waiting.length)
-    console.log(`\nNo keyframe yet, so left out: ${waiting.map(({ key }) => key).join(', ')}`);
-  if (args['dry-run'] || !ready.length) return;
-  await writeFile(path.join(dir, 'README.txt'), flowReadme(dir));
-  console.log(`\n${counted(ready.length, 'shot')} written to ${dir}. Start with README.txt.`);
+/** The newest file saved from Flow into a shot folder, of the kind `pattern` matches. */
+const newestSaved = async (folder: string, pattern: RegExp) => {
+  const entries = await readdir(folder, { withFileTypes: true }).catch(() => []);
+  const files = await Promise.all(
+    entries
+      .filter((entry) => entry.isFile() && pattern.test(entry.name) && !isWritten(entry.name))
+      .map(async ({ name }) => ({ name, modified: (await stat(path.join(folder, name))).mtimeMs }))
+  );
+  const newest = files.sort((a, b) => b.modified - a.modified)[0];
+  return newest && path.join(folder, newest.name);
 };
 
-/** Clips rendered in Flow: the newest video in each shot folder, for scenes without a take. */
-const importClips = async (media: MovieSampleMedia, dir: string) => {
-  const found: Array<{ key: string; source: string }> = [];
+/** Moves a shot folder's files, or only its videos, into an old-<time> folder. */
+const archiveShot = async (folder: string, videosOnly: boolean) => {
+  const entries = await readdir(folder, { withFileTypes: true }).catch(() => []);
+  const names = entries
+    .filter((entry) => entry.isFile() && (!videosOnly || VIDEO_FILE.test(entry.name)))
+    .map(({ name }) => name);
+  if (!names.length) return;
+  const old = path.join(folder, `old-${new Date().toISOString().replace(/[:.]/g, '-')}`);
+  await mkdir(old);
+  for (const name of names) await rename(path.join(folder, name), path.join(old, name));
+  console.log(`  ${path.basename(folder)}: old files moved to ${path.basename(old)}`);
+};
+
+const flowReadme = (dir: string) => `First Spark - shots to make by hand in Google Flow
+
+One folder per shot, numbered by its place in the story. A missing number is an
+insert the app builds itself, like the phone news alert. Keep the Flow agent
+off, and use the same models for every shot so they match.
+
+Step 1, the keyframe (folders with keyframe-prompt.txt). Images use 0 credits.
+1. In the settings chip at the bottom right of the prompt box: Image, 16:9,
+   ${FLOW_IMAGE_MODEL.name}. x2 or more gives you a choice.
+2. Add every ref-*.jpg of the folder as an ingredient with the + button.
+3. Paste everything in keyframe-prompt.txt as the prompt and generate.
+4. Download the best image into the same folder.
+
+Step 2, the video (folders with prompt.txt). Each clip uses 24 credits.
+1. Settings: Video, Frames, 16:9, ${FLOW_MODEL.name}, 720p, 8 sec, x1.
+2. Upload keyframe.jpg with Add media, then click Start in the prompt box and
+   pick it. Leave End empty.
+3. Paste everything in prompt.txt as the prompt and generate.
+4. In the clip's menu, choose Download > 720p Original size and move the MP4
+   into the same folder.
+
+After each step, from the repo:
+  scripts/movie-sample.sh --import "${dir}"
+It adds the newest image or video saved in each folder, and writes step 2 for
+the keyframes it adds. Keyframes are recorded as ${FLOW_IMAGE_MODEL.id} and
+clips as ${FLOW_MODEL.id}; made with other models, add --image-model or
+--video-model with their ids.
+
+To make a shot again:
+  scripts/movie-sample.sh --flow "${dir}" --only KEY --redo KEY
+This drops its clip; add --keyframes to start again from a new keyframe. The
+shot's old files move into an old-<time> folder.
+`;
+
+/**
+ * Sets up one shot for Flow. Without a keyframe: the keyframe prompt and its reference images.
+ * With one: the keyframe and the video prompt that starts on it.
+ */
+const writeFlowShot = async (media: MovieSampleMedia, dir: string, key: string) => {
+  const keyframe = media.keyframes[key];
+  const planned = keyframe ? planFlowShot(media, key) : planScene(media, key, 'preview');
+  assertReady(planned, { free: true });
+  const { plan, fileOf, shot } = planned;
+  if (args['dry-run']) return shot;
+  const folder = path.join(dir, shot);
+  await mkdir(folder, { recursive: true });
+  if (keyframe) {
+    await copyFile(path.join(OUT_DIR, keyframe.file), path.join(folder, 'keyframe.jpg'));
+    await writeFile(path.join(folder, 'prompt.txt'), `${plan.prompt}\n`);
+  } else {
+    await writeFile(path.join(folder, 'keyframe-prompt.txt'), `${plan.prompt}\n`);
+    for (const [index, { assetId }] of plan.references.entries()) {
+      const file = fileOf(assetId);
+      await copyFile(path.join(OUT_DIR, file), path.join(folder, `ref-${index + 1}-${file}`));
+    }
+  }
+  return shot;
+};
+
+/** A folder per shot to make in Flow, each at the step it has reached. */
+const writeFlowFolder = async (media: MovieSampleMedia, dir: string) => {
+  const shots = build(media).takeSlots.filter(({ key }) => picked(key));
+  if (args.redo.length && !args['dry-run']) {
+    // A redone shot starts clean, so nothing it replaces can be imported again.
+    for (const key of args.redo.filter((key) => shots.some((slot) => slot.key === key)))
+      await archiveShot(path.join(dir, planScene(media, key, 'draft').shot), !args.keyframes);
+    await saveManifest(media);
+  }
+  const steps = { keyframe: 0, video: 0 };
+  for (const { key } of shots) {
+    if (media.takes[key]) {
+      console.log(`  ${planScene(media, key, 'draft').shot.padEnd(24)} done`);
+      continue;
+    }
+    const step = media.keyframes[key] ? 'video' : 'keyframe';
+    steps[step]++;
+    console.log(`  ${(await writeFlowShot(media, dir, key)).padEnd(24)} ${step} step`);
+  }
+  if (args['dry-run']) return;
+  await mkdir(dir, { recursive: true });
+  await writeFile(path.join(dir, 'README.txt'), flowReadme(dir));
+  console.log(
+    `\n${counted(steps.keyframe, 'keyframe')} and ${counted(steps.video, 'video')} to make in ${dir}. Start with README.txt.`
+  );
+};
+
+/** A keyframe saved from Flow, recorded with the prompt and references of the scene's preview. */
+const storeKeyframe = async (media: MovieSampleMedia, key: string, source: string) => {
+  const planned = planScene(media, key, 'preview');
+  assertReady(planned, { free: true });
+  const { plan, scene, toSample } = planned;
+  // Flow's 16:9 images are a little wider (1376x768), so the middle is cropped to the scene's
+  // shape; an image of another shape is the wrong one.
+  const { aspectRatio } = plan.settings;
+  const { width, height } = await probe(source);
+  const [across, down] = aspectRatio.split(':').map(Number);
+  if (!width || !height || Math.abs(width / height / (across / down) - 1) > 0.02)
+    fail(`${path.basename(source)} is ${width}x${height}, but "${scene.title}" is ${aspectRatio}.`);
+  media.keyframes[key] = {
+    ...(await writeJpeg(source, keyframeFile(key), 1280, { aspect: aspectRatio })),
+    model: imageModel,
+    prompt: plan.prompt,
+    settings: recordedSettings(plan.settings),
+    references: plan.references.map(toSample),
+    droppedReferences: plan.dropped.map(toSample),
+  };
+};
+
+/**
+ * Adds what was saved from Flow: the newest image in a shot folder as the scene's keyframe, or,
+ * once it has one, the newest video as its take. Shots that get a keyframe get their video step.
+ */
+const importFromFlow = async (media: MovieSampleMedia, dir: string) => {
+  const keyframes: Array<{ key: string; source: string }> = [];
+  const clips: Array<{ key: string; source: string }> = [];
   for (const { key } of build(media).takeSlots) {
     if (!picked(key) || media.takes[key]) continue;
     const { shot } = planScene(media, key, 'draft');
-    const folder = path.join(dir, shot);
-    const names = await readdir(folder).catch(() => [] as string[]);
-    const videos = await Promise.all(
-      names
-        .filter((name) => /\.(mp4|mov)$/i.test(name))
-        .map(async (name) => ({ name, modified: (await stat(path.join(folder, name))).mtimeMs }))
-    );
-    const newest = videos.sort((a, b) => b.modified - a.modified)[0];
-    if (!newest) continue;
-    if (!media.keyframes[key]) fail(`${shot} has a clip but the scene has no keyframe.`);
-    planFlowShot(media, key);
-    console.log(`  ${shot}: ${newest.name}`);
-    found.push({ key, source: path.join(folder, newest.name) });
+    const keyed = Boolean(media.keyframes[key]);
+    const source = await newestSaved(path.join(dir, shot), keyed ? VIDEO_FILE : IMAGE_FILE);
+    if (!source) continue;
+    console.log(`  ${shot.padEnd(24)} ${keyed ? 'clip    ' : 'keyframe'} ${path.basename(source)}`);
+    (keyed ? clips : keyframes).push({ key, source });
   }
-  if (!found.length) return console.log('No new clips to import.');
+  if (!keyframes.length && !clips.length) return console.log('Nothing new to import.');
   if (args['dry-run']) return;
+  for (const { key, source } of keyframes) {
+    await storeKeyframe(media, key, source);
+    await saveManifest(media);
+    await writeFlowShot(media, dir, key);
+  }
   const scratch = await mkdtemp(path.join(tmpdir(), 'polychat-sample-'));
   try {
-    for (const { key, source } of found) {
+    for (const { key, source } of clips) {
       await storeClip(media, key, source, planFlowShot(media, key), scratch);
       await saveManifest(media);
     }
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }
-  console.log(`\nImported ${counted(found.length, 'clip')}, recorded as ${videoModel}.`);
+  console.log(
+    `\nImported ${counted(keyframes.length, 'keyframe')} as ${imageModel} and ${counted(clips.length, 'clip')} as ${videoModel}.`
+  );
+  if (keyframes.length) console.log('Their folders now hold step 2: keyframe.jpg and prompt.txt.');
 };
 
 /**
@@ -736,11 +857,13 @@ const main = async () => {
   }
   if (!(Number.isFinite(maxUsd) && maxUsd >= 0)) fail('--max-usd must be a number of dollars.');
   if (args.flow && args.import) fail('Use --flow or --import, not both.');
+  if (args.import && args.redo.length)
+    fail('Use --redo with --flow, which sets the shot up again before you import it.');
   const media = await loadManifest();
   forgetRedone(media);
 
   if (args.flow) return writeFlowFolder(media, fromCaller(args.flow));
-  if (args.import) return importClips(media, fromCaller(args.import));
+  if (args.import) return importFromFlow(media, fromCaller(args.import));
 
   // Handmade images are committed next to the manifest and only measured here.
   const slots = build(media);

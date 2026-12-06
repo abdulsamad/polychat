@@ -693,11 +693,12 @@ export const createHalcyonGuardSample = (
         key: 'bridge-ride',
         title: 'Bridge at dusk',
         action:
-          'Riya rides her e-bike in the bike lane on the deck of the harbor bridge at dusk, a steel bridge tower and its cables rising right behind her and slow traffic in the lanes beside her. Earbuds in, courier bag across her chest.',
+          'Riya rides her e-bike toward the camera along the bike lane on the deck of the harbor bridge at dusk, pedaling steadily, a steel bridge tower and its cables rising behind her and slow traffic in the lanes beside her. Earbuds in, courier bag across her chest.',
         // Image models read framing words, not camera jargon: "tracking shot" alone gave cropped
-        // wheels and a rider beside the bridge rather than on it.
+        // wheels and a rider beside the bridge rather than on it. A side-on shot moving with her
+        // came out as riding in place, so the camera stays still and she rides toward it.
         camera:
-          'Wide side-on shot from road level, moving alongside her at her speed. Her whole body and the entire bike, both wheels on the road, sit in the middle of the frame with space below the tires.',
+          'Static wide shot from road level in the bike lane ahead of her, at a three-quarter front angle. She starts in the middle distance and comes closer, her whole body and the entire bike, both wheels on the road, in frame the whole time.',
         audioNotes: 'Bike tires humming on steel, passing traffic, wind off the water.',
         cast: [kit.cast(riya, riyaStreet)],
         locationId: bridge.id,
