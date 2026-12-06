@@ -115,8 +115,11 @@ export const exportStory = async (
       const video = await input.getPrimaryVideoTrack();
       if (!video) throw new Error(`The video of scene ${segment.number} has no picture.`);
       const audio = await input.getPrimaryAudioTrack();
-      const start = await input.getFirstTimestamp();
-      const end = await input.computeDuration();
+      // The picture decides where a clip starts and ends. Generated clips often carry audio
+      // around it (Omni clips start with a 21 ms AAC priming frame and run 43 ms past the last
+      // frame), and counting that would hold each shot's last frame on screen at every cut.
+      const start = await video.getFirstTimestamp();
+      const end = await video.computeDuration();
       clips.set(segment.take.id, {
         input,
         blob,
@@ -208,6 +211,10 @@ export const exportStory = async (
             const audioConfig = (await clip.audio.getDecoderConfig()) ?? undefined;
             for await (const packet of new mb.EncodedPacketSink(clip.audio).packets()) {
               abortIfNeeded(options.signal);
+              // Only the audio under the picture: the rest would overlap the clips around it.
+              const at = packet.timestamp - clip.start;
+              if (at < 0) continue;
+              if (at >= clip.duration) break;
               await audioSource.add(
                 packet.clone({ timestamp: offset + packet.timestamp - clip.start }),
                 isFirstAudio && audioConfig ? { decoderConfig: audioConfig } : undefined
