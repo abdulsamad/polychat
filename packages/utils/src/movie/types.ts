@@ -273,6 +273,12 @@ export interface MovieScene {
    * through `frame_images`; providers then ignore the other references, so none are sent.
    */
   chainStart?: 'reference' | 'exact';
+  /**
+   * An image draft and final renders start on exactly, usually an approved preview of this scene.
+   * It locks the opening framing and takes the place of chaining. Providers ignore the other
+   * references when a first frame is given, so none are sent.
+   */
+  startFrameAssetId?: string;
   /** A full manual prompt, sent exactly instead of the assembled one. */
   promptOverride?: string;
   approvedTakeId?: string;

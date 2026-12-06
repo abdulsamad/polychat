@@ -99,16 +99,21 @@ export const previousApprovedTake = (
 };
 
 /**
+ * Whether a video render starts on an exact frame: the scene's own start frame, or the previous
+ * scene's last frame when chained exactly. Previews never do; they are how start frames are made.
+ */
+export const startsFromExactFrame = (
+  scene: Pick<MovieScene, 'chainFromPrevious' | 'chainStart' | 'startFrameAssetId'>,
+  tier: MovieTakeTier
+) =>
+  tier !== 'preview' &&
+  (Boolean(scene.startFrameAssetId) || (scene.chainFromPrevious && scene.chainStart === 'exact'));
+
+/**
  * Reference images in a fixed order: each cast member's primary look image, the location image,
  * the scene's extra images, then the previous scene's last frame when chained. Duplicates are
  * skipped, and anything past the model's limit is dropped from the end.
  */
-/** Whether a video render starts exactly on the previous scene's last frame. */
-export const startsFromExactFrame = (
-  scene: Pick<MovieScene, 'chainFromPrevious' | 'chainStart'>,
-  tier: MovieTakeTier
-) => scene.chainFromPrevious && scene.chainStart === 'exact' && tier !== 'preview';
-
 export const selectSceneReferences = (
   ctx: Pick<MovieSceneContext, 'scene' | 'scenes' | 'takes' | 'world'>,
   limit: number,
@@ -118,7 +123,9 @@ export const selectSceneReferences = (
   const assets = new Map(world.assets.map((asset) => [asset.id, asset]));
   if (startsFromExactFrame(scene, tier)) {
     // Providers ignore other references when a first frame is given, so only the frame is sent.
-    const frame = assets.get(previousApprovedTake(ctx)?.lastFrameAssetId ?? '');
+    const frame = assets.get(
+      scene.startFrameAssetId ?? previousApprovedTake(ctx)?.lastFrameAssetId ?? ''
+    );
     return {
       sent: usableImage(frame)
         ? [{ assetId: frame.id, version: frame.version, role: 'first-frame' }]
@@ -194,7 +201,7 @@ export const assembleScenePrompt = ({
 
   sections.push(
     (tier === 'preview'
-      ? `Format: a single still frame, ${settings.aspectRatio} aspect ratio.`
+      ? `Format: a single still frame showing the opening moment of the shot, ${settings.aspectRatio} aspect ratio.`
       : `Format: ${settings.durationSec}-second video, ${settings.aspectRatio} aspect ratio.`) +
       (style ? ` ${style}` : '')
   );
@@ -237,7 +244,9 @@ export const assembleScenePrompt = ({
     );
   else if (references.some(({ role }) => role === 'first-frame'))
     sections.push(
-      'Continuity: the video starts exactly on the provided first frame, the last frame of the previous scene.'
+      scene.startFrameAssetId
+        ? 'Continuity: the video starts exactly on the provided first frame and continues the action from it.'
+        : 'Continuity: the video starts exactly on the provided first frame, the last frame of the previous scene.'
     );
 
   const action = scene.action.trim();
@@ -419,7 +428,23 @@ export const getSceneReadiness = (
       );
   }
 
-  if (scene.chainFromPrevious) {
+  // A start frame decides how draft and final renders begin, so chaining applies only to previews.
+  // Frame support is judged once the model's details load; until then the missing price blocks.
+  const startFrame = isVideo && scene.startFrameAssetId !== undefined;
+  if (startFrame) {
+    if (!usableImage(world.assets.find(({ id }) => id === scene.startFrameAssetId)))
+      error('start-frame-missing', 'The start frame is no longer available. Choose a new one.');
+    if (capabilities && !capabilities.frameImages?.includes('first_frame'))
+      hard(
+        'unsupported-first-frame',
+        'This model cannot start from a start frame. Pick a model that supports first frames, or clear the start frame.'
+      );
+    if (scene.chainFromPrevious)
+      warning(
+        'start-frame-replaces-chain',
+        "This scene starts on its start frame, not on the previous scene's last frame."
+      );
+  } else if (scene.chainFromPrevious) {
     const index = ctx.scenes.findIndex(({ id }) => id === scene.id);
     const previous = previousApprovedTake(ctx);
     if (index <= 0) error('chain-first-scene', 'The first scene has nothing to continue from.');
@@ -431,7 +456,7 @@ export const getSceneReadiness = (
         "The previous take's last frame is not available, so this scene starts without it."
       );
     if (startsFromExactFrame(scene, tier)) {
-      if (!capabilities?.frameImages?.includes('first_frame'))
+      if (capabilities && !capabilities.frameImages?.includes('first_frame'))
         hard(
           'unsupported-first-frame',
           'This model cannot start from an exact frame. Use the frame as a reference instead, or pick a model that supports first frames.'

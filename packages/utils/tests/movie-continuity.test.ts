@@ -186,6 +186,111 @@ test('exact-frame chaining sends only the frame and says so', () => {
   assert.ok(issues.some(({ code, level }) => code === 'chain-no-frame' && level === 'error'));
 });
 
+test('a start frame locks how draft and final renders begin, and previews still make one', () => {
+  const base = chainedContext(undefined);
+  const keyed = (fields: Partial<MovieScene>, assets = base.world.assets) => {
+    const second = { ...base.scene, ...fields };
+    return {
+      ...base,
+      scene: second,
+      scenes: [base.scenes[0], second],
+      world: { ...base.world, assets: [...assets, asset('frame-start')] },
+    };
+  };
+  const plan = planSceneRender(keyed({ startFrameAssetId: 'frame-start' }), {
+    tier: 'draft',
+    capabilities,
+    hasApiKey: true,
+  });
+  assert.deepEqual(
+    plan.references.map(({ role, assetId }) => `${role}:${assetId}`),
+    ['first-frame:frame-start'],
+    'the start frame replaces the chained previous frame'
+  );
+  assert.match(plan.prompt, /starts exactly on the provided first frame and continues the action/);
+  assert.equal(plan.prompt.includes('previous scene'), false);
+  assert.deepEqual(
+    plan.issues.map(({ code }) => code),
+    ['start-frame-replaces-chain']
+  );
+
+  const unchained = planSceneRender(
+    keyed({ startFrameAssetId: 'frame-start', chainFromPrevious: false }),
+    { tier: 'draft', capabilities, hasApiKey: true }
+  );
+  assert.deepEqual(unchained.issues, [], 'no chain checks once a start frame is set');
+
+  const preview = planSceneRender(keyed({ startFrameAssetId: 'frame-start' }), {
+    tier: 'preview',
+    imagePricing: [[{ billable: 'output_image', unit: 'image', cost_usd: 0.02 }]],
+    hasApiKey: true,
+  });
+  assert.deepEqual(
+    preview.references.map(({ role }) => role),
+    ['character', 'location', 'previous-frame'],
+    'a preview uses the references, so a new start frame can be made'
+  );
+  assert.match(preview.prompt, /single still frame showing the opening moment of the shot/);
+
+  const unsupported = planSceneRender(keyed({ startFrameAssetId: 'frame-start' }), {
+    tier: 'draft',
+    capabilities: { ...capabilities, frameImages: ['last_frame'] },
+    hasApiKey: true,
+  });
+  assert.ok(
+    unsupported.issues.some(
+      ({ code, level }) => code === 'unsupported-first-frame' && level === 'hard'
+    )
+  );
+
+  const missing = planSceneRender(keyed({ startFrameAssetId: 'frame-gone' }), {
+    tier: 'draft',
+    capabilities,
+    hasApiKey: true,
+  });
+  assert.deepEqual(missing.references, []);
+  assert.ok(
+    missing.issues.some(({ code, level }) => code === 'start-frame-missing' && level === 'error')
+  );
+});
+
+test('a start frame counts as used, and a replaced one goes once nothing points at it', async () => {
+  const { findMovieUsages, removeUnusedFrame } = await import('../src/movie/references');
+  const ctx = chainedContext(undefined);
+  const keyed = { ...ctx.scene, startFrameAssetId: 'frame-start' };
+  const world = { ...ctx.world, assets: [...ctx.world.assets, asset('frame-start')] };
+  assert.deepEqual(
+    findMovieUsages(new Set(['frame-start']), { world, scenes: [keyed] }).map(({ id }) => id),
+    ['two']
+  );
+  assert.equal(
+    removeUnusedFrame(world, 'frame-start', { scenes: [keyed], takes: [] }),
+    world,
+    'kept while the scene starts on it'
+  );
+  const rendered = take({
+    id: 'rendered',
+    sceneId: 'two',
+    references: [{ assetId: 'frame-start', version: 1, role: 'first-frame' }],
+  });
+  assert.equal(
+    removeUnusedFrame(world, 'frame-start', { scenes: [ctx.scene], takes: [rendered] }),
+    world,
+    'kept while a take records it as sent'
+  );
+  assert.equal(
+    removeUnusedFrame(world, 'frame-start', { scenes: [ctx.scene], takes: [] }).assets.some(
+      ({ id }) => id === 'frame-start'
+    ),
+    false
+  );
+  assert.equal(
+    removeUnusedFrame(world, 'cafe-img', { scenes: [], takes: [] }),
+    world,
+    'only frames are ever removed'
+  );
+});
+
 test('technical checks compare the clip with what was requested, with tolerance', () => {
   const requested = { durationSec: 8, resolution: '720p', aspectRatio: '9:16' };
   assert.deepEqual(
