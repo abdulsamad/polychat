@@ -93,6 +93,7 @@ const UserSettingsDialog = ({ open, onOpenChange }: UserSettingsDialogProps) => 
 
   const handleConfirmAction = () => {
     if (providerToRemove) void byok.handleConfirmRemoveKey();
+    else if (dangerAction === 'remove-keys') void byok.handleConfirmRemoveSavedKeys();
     else void danger.handleDangerAction();
   };
 

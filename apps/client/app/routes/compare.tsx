@@ -79,6 +79,8 @@ import CompareColumn from '@/components/Compare/CompareColumn';
 import CompareComposer, { COMPARE_IMAGE_TYPES } from '@/components/Compare/CompareComposer';
 import CompareHistory from '@/components/Compare/CompareHistory';
 import CompareModelsPicker from '@/components/Compare/CompareModelsPicker';
+import VaultLockedChip from '@/components/Vault/VaultLockedChip';
+import { providerForModel } from '@/utils/byok-providers';
 import ComparePane, { PaneSetupCard } from '@/components/Compare/ComparePane';
 import CompareTrack, {
   type CompareTrackHandle,
@@ -181,6 +183,7 @@ const Compare = () => {
     canFollowUp,
     start,
     followUp,
+    unlockKeysFor,
     stop,
     stopColumn,
     retryColumn,
@@ -398,7 +401,7 @@ const Compare = () => {
     if (!suiteToRunAgain || runAgainBlocker || !shownExecution) return;
     const blind = Boolean(shownExecution.runs[0]?.blind);
     setSlots(slotsFromColumns(runAgainColumns, { fixedOrder: blind }));
-    runSuite(suiteToRunAgain, runAgainEntries, blind);
+    void runSuite(suiteToRunAgain, runAgainEntries, blind);
   };
   // Rerun a saved prompt with the same configurations (and conversation, for follow-ups); the
   // panes take its models. If it cannot run, the saved run is shown instead, so its unavailable
@@ -447,8 +450,10 @@ const Compare = () => {
     setIsFollowUpMode(false);
     setSuiteView(suiteRunId);
   };
-  const submit = () => {
+  const submit = async () => {
     if (!canSubmit) return;
+    // A locked key: Send opens the unlock prompt, then the run starts as set up.
+    if (!(await unlockKeysFor(isFollowingUp ? undefined : entries))) return;
     stopSuite();
     const started = isFollowingUp
       ? followUp(trimmedPrompt, images)
@@ -463,7 +468,9 @@ const Compare = () => {
     stopSuite();
     stop();
   };
-  const runSuite = (suite: ICompareSuite, suiteEntries = entries, blind = isBlind) => {
+  const runSuite = async (suite: ICompareSuite, suiteEntries = entries, blind = isBlind) => {
+    // Like Send: a locked key opens the unlock prompt from this press, before any run starts.
+    if (!(await unlockKeysFor(suiteEntries))) return;
     setSuiteView(null);
     setIsFollowUpMode(false);
     setImages([]);
@@ -1214,7 +1221,7 @@ const Compare = () => {
               <CompareComposer
                 value={prompt}
                 onChange={setPrompt}
-                onSubmit={submit}
+                onSubmit={() => void submit()}
                 onStop={stopAll}
                 isRunning={isRunning}
                 canSubmit={canSubmit}
@@ -1268,6 +1275,18 @@ const Compare = () => {
                       onAddProviderKey={openByokSettings}
                     />
                   </div>
+                  <VaultLockedChip
+                    providers={
+                      isFollowingUp
+                        ? (run?.columns ?? []).map(({ provider }) => provider)
+                        : // The picked models, not entries: signed out, a locked key's models
+                          // are left out of entries until it is unlocked.
+                          slots.flatMap(({ model }) => {
+                            const option = findModel(model);
+                            return option ? [providerForModel(option.name, option.provider)] : [];
+                          })
+                    }
+                  />
                   <CompareSuites
                     suites={suites.suites}
                     isLoading={suites.isLoading}
@@ -1278,7 +1297,7 @@ const Compare = () => {
                     disabled={isRunning}
                     onSave={suites.save}
                     onDelete={suites.remove}
-                    onRun={runSuite}
+                    onRun={(suite) => void runSuite(suite)}
                   />
                   <Button
                     type="button"
