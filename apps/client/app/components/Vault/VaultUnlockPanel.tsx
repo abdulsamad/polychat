@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { KeyRoundIcon } from 'lucide-react';
 import { useAnimate, useReducedMotion } from 'motion/react';
 import { toast } from 'sonner';
@@ -85,6 +85,7 @@ const VaultUnlockPanel = ({
   const [passphrase, setPassphrase] = useState('');
   const [choosePassphrase, setChoosePassphrase] = useState(false);
   const passphraseRef = useRef<HTMLInputElement>(null);
+  const messageId = useId();
   const [fieldScope, animateField] = useAnimate<HTMLDivElement>();
   const reduceMotion = useReducedMotion();
   const showSpinner = useDelayedFlag(pending !== null);
@@ -161,8 +162,10 @@ const VaultUnlockPanel = ({
 
   return (
     <div className={cn('grid gap-3', className)}>
+      {/* Live from the start, so a new error is announced when its text arrives. */}
       <p
-        role={error ? 'alert' : undefined}
+        id={messageId}
+        aria-live="polite"
         className={cn('text-sm', error ? 'text-destructive' : 'text-muted-foreground')}>
         {methods ? message : ' '}
       </p>
@@ -201,8 +204,10 @@ const VaultUnlockPanel = ({
               placeholder="Passphrase"
               aria-label="Passphrase"
               aria-invalid={error?.code === 'wrong-passphrase' || undefined}
+              aria-describedby={messageId}
               autoComplete="current-password"
-              disabled={pending !== null}
+              // Read-only, not disabled, so focus stays here and a wrong entry can be retyped.
+              readOnly={pending !== null}
               className="h-11 rounded-xl"
             />
           </div>

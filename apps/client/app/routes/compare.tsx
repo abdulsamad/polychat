@@ -401,7 +401,7 @@ const Compare = () => {
     if (!suiteToRunAgain || runAgainBlocker || !shownExecution) return;
     const blind = Boolean(shownExecution.runs[0]?.blind);
     setSlots(slotsFromColumns(runAgainColumns, { fixedOrder: blind }));
-    runSuite(suiteToRunAgain, runAgainEntries, blind);
+    void runSuite(suiteToRunAgain, runAgainEntries, blind);
   };
   // Rerun a saved prompt with the same configurations (and conversation, for follow-ups); the
   // panes take its models. If it cannot run, the saved run is shown instead, so its unavailable
@@ -468,7 +468,9 @@ const Compare = () => {
     stopSuite();
     stop();
   };
-  const runSuite = (suite: ICompareSuite, suiteEntries = entries, blind = isBlind) => {
+  const runSuite = async (suite: ICompareSuite, suiteEntries = entries, blind = isBlind) => {
+    // Like Send: a locked key opens the unlock prompt from this press, before any run starts.
+    if (!(await unlockKeysFor(suiteEntries))) return;
     setSuiteView(null);
     setIsFollowUpMode(false);
     setImages([]);
@@ -1277,7 +1279,12 @@ const Compare = () => {
                     providers={
                       isFollowingUp
                         ? (run?.columns ?? []).map(({ provider }) => provider)
-                        : entries.map(({ model }) => providerForModel(model.name, model.provider))
+                        : // The picked models, not entries: signed out, a locked key's models
+                          // are left out of entries until it is unlocked.
+                          slots.flatMap(({ model }) => {
+                            const option = findModel(model);
+                            return option ? [providerForModel(option.name, option.provider)] : [];
+                          })
                     }
                   />
                   <CompareSuites
@@ -1290,7 +1297,7 @@ const Compare = () => {
                     disabled={isRunning}
                     onSave={suites.save}
                     onDelete={suites.remove}
-                    onRun={runSuite}
+                    onRun={(suite) => void runSuite(suite)}
                   />
                   <Button
                     type="button"

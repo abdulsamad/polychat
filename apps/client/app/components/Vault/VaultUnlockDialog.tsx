@@ -38,11 +38,16 @@ const VaultUnlockDialog = () => {
   const lastRequest = useRef<VaultUnlockRequest | null>(null);
   if (request) lastRequest.current = request;
   const shown = request ?? lastRequest.current;
+  // The open request, read when finishing: a toast action can outlive the request it came from.
+  const openRequest = useRef(request);
+  openRequest.current = request;
 
   const finish = (unlocked: boolean) => {
-    if (!request) return;
+    const current = openRequest.current;
+    if (!current) return;
     if (!unlocked) cancelPasskeyPrompt();
-    request.resolve(unlocked);
+    current.resolve(unlocked);
+    openRequest.current = null;
     setRequest(null);
   };
   const openSettings = () => {

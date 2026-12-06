@@ -157,13 +157,13 @@ const UnlockMethods = ({ byok }: { byok: ByokSettings }) => {
     handleRemovePassphrase,
   } = byok;
   if (!unlockMethods) return null;
-  const { passkeys, hasPassphrase } = unlockMethods;
+  const { passkeys, hasPassphrase, canRemovePassphrase } = unlockMethods;
   const isAddingPasskey = passkeyStep.status === 'pending' && passkeyStep.forVault === 'existing';
 
   return (
     <div className="mb-4 grid gap-2 rounded-lg border border-border/60 bg-background/60 p-3">
       <p className="text-xs font-medium text-foreground">Unlock with</p>
-      {passkeys.map(({ id, label, createdAt }) => (
+      {passkeys.map(({ id, label, createdAt, canRemove }) => (
         <div
           key={id}
           className="flex items-center gap-2 rounded-md border border-border/50 bg-muted/30 px-2.5 py-2">
@@ -178,12 +178,8 @@ const UnlockMethods = ({ byok }: { byok: ByokSettings }) => {
             size="icon"
             className="size-7 shrink-0 text-muted-foreground hover:text-destructive"
             aria-label={`Remove ${label} passkey`}
-            title={
-              passkeys.length === 1 && !hasPassphrase
-                ? 'Add another way to unlock first'
-                : 'Remove passkey'
-            }
-            disabled={passkeys.length === 1 && !hasPassphrase}
+            title={canRemove ? 'Remove passkey' : 'Add another way to unlock first'}
+            disabled={!canRemove}
             onClick={() => void handleRemovePasskey(id)}>
             <XIcon className="size-4" />
           </Button>
@@ -212,8 +208,14 @@ const UnlockMethods = ({ byok }: { byok: ByokSettings }) => {
             size="icon"
             className="size-7 shrink-0 text-muted-foreground hover:text-destructive"
             aria-label="Remove backup passphrase"
-            title={passkeys.length ? 'Remove backup passphrase' : 'Add a passkey first'}
-            disabled={!passkeys.length}
+            title={
+              canRemovePassphrase
+                ? 'Remove backup passphrase'
+                : passkeys.length
+                  ? 'Add a new passkey first'
+                  : 'Add a passkey first'
+            }
+            disabled={!canRemovePassphrase}
             onClick={() => void handleRemovePassphrase()}>
             <XIcon className="size-4" />
           </Button>

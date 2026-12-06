@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { useSetAtom } from 'jotai';
 import { useUser } from '@clerk/react-router';
+import { toast } from 'sonner';
 
 import { vaultUnlockRequestAtom } from '@/store';
 import {
@@ -30,7 +31,11 @@ export const useVaultUnlock = () => {
     if (isVaultUnlocked(accountId)) return Promise.resolve(true);
     pendingUnlock ??= (async () => {
       const methods = await getVaultUnlockMethods(accountId);
-      if (!methods) return false;
+      if (!methods) {
+        // Removed elsewhere, such as another tab. Reading it updated the key status.
+        toast.error('Your saved keys were removed. Add your key again in Settings.');
+        return false;
+      }
       let error: VaultError | undefined;
       if (methods.passkeys.length) {
         try {
