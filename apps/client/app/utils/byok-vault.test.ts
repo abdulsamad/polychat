@@ -15,12 +15,14 @@ import {
   draftPasskey,
   getProviderKey,
   getVaultUnlockMethods,
+  isVaultUnlocked,
   lockVault,
   removePassphrase,
   removePasskey,
   resetVault,
   saveProviderKey,
   setActiveAccount,
+  setPassphrase,
   unlockWithPasskey,
   unlockWithPassphrase,
   VaultError,
@@ -410,10 +412,97 @@ test('a v4 vault unlocks with its passkey and becomes v5 when it next changes', 
 test('a v3 vault unlocks with its passphrase alone and can save again', async () => {
   const accountId = freshAccount();
   await legacyVault(accountId, 3);
-  assert.deepEqual(await getVaultUnlockMethods(accountId), { passkeys: [], hasPassphrase: true });
+  assert.deepEqual(await getVaultUnlockMethods(accountId), {
+    passkeys: [],
+    hasPassphrase: true,
+    canRemovePassphrase: false,
+  });
   await unlockWithPassphrase(accountId, 'old passphrase');
   assert.equal(authenticator.gets.length, 0);
   assert.equal(getProviderKey(accountId, 'openai'), 'sk-old');
   await saveProviderKey(accountId, 'mistral', 'm-new');
   assert.equal(storedEnvelope(accountId)?.version, 5);
+});
+
+test('a vault from before passkeys could hold secrets can add one', async () => {
+  const accountId = freshAccount();
+  await legacyVault(accountId, 3);
+  await unlockWithPassphrase(accountId, 'old passphrase');
+  // Nothing was written since the upgrade, so its salt is new on every read.
+  await addPasskey(accountId, await confirmPasskeyDraft(await draftPasskey(accountId)));
+  lockVault();
+  await unlockWithPasskey(accountId);
+  assert.equal(getProviderKey(accountId, 'openai'), 'sk-old');
+});
+
+test('a migrated passkey is not a sure way back in, so the passphrase stays', async () => {
+  const accountId = freshAccount();
+  await legacyVault(accountId, 4);
+  await unlockWithPassphrase(accountId, 'old passphrase');
+  const methods = await getVaultUnlockMethods(accountId);
+  assert.equal(methods?.canRemovePassphrase, false);
+  await rejectsWith(removePassphrase(accountId), 'last-method');
+
+  await addPasskey(accountId, await confirmPasskeyDraft(await draftPasskey(accountId)));
+  assert.equal((await getVaultUnlockMethods(accountId))?.canRemovePassphrase, true);
+  await removePassphrase(accountId);
+  const [migrated, added] = (await getVaultUnlockMethods(accountId))!.passkeys;
+  assert.equal(migrated.canRemove, true);
+  assert.equal(added.canRemove, false, 'only the migrated passkey would be left');
+});
+
+// Locks the vault in the middle of a change: the next time the store reads or writes its keys.
+const lockDuring = (step: 'get' | 'set', accountId: string) => {
+  const store = stubStores.get('polychat-secrets/byok_vault')! as unknown as Record<
+    string,
+    unknown
+  >;
+  const original = store[step] as (...args: unknown[]) => unknown;
+  store[step] = (...args: unknown[]) => {
+    if (args[0] === `byok-vault:${accountId}`) {
+      delete store[step];
+      lockVault();
+    }
+    return original.apply(store, args);
+  };
+};
+
+test('locking in the middle of a change keeps the vault intact', async () => {
+  const accountId = freshAccount();
+  await createVault(accountId, 'openai', 'sk-fake', { passphrase: 'first' });
+  // After the change has taken the vault key, before it wraps it with the new passphrase.
+  lockDuring('get', accountId);
+  await setPassphrase(accountId, 'second');
+  await unlockWithPassphrase(accountId, 'second');
+  assert.equal(getProviderKey(accountId, 'openai'), 'sk-fake');
+
+  lockDuring('set', accountId);
+  await saveProviderKey(accountId, 'google', 'g-fake');
+  assert.equal(isVaultUnlocked(accountId), false);
+  assert.equal(getProviderKey(accountId, 'google'), undefined, 'locked keys stay out of memory');
+  await unlockWithPassphrase(accountId, 'second');
+  assert.equal(getProviderKey(accountId, 'google'), 'g-fake');
+});
+
+test('changes made together are all kept', async () => {
+  const accountId = freshAccount();
+  await createVault(accountId, 'openai', 'sk-fake', { passphrase: 'first' });
+  await Promise.all([
+    setPassphrase(accountId, 'second'),
+    saveProviderKey(accountId, 'google', 'g-fake'),
+  ]);
+  lockVault();
+  await unlockWithPassphrase(accountId, 'second');
+  assert.equal(getProviderKey(accountId, 'google'), 'g-fake');
+});
+
+test('an unlock that finishes after the account changed stays locked', async () => {
+  const accountId = freshAccount();
+  await createVault(accountId, 'openai', 'sk-fake', { passphrase: 'pass' });
+  lockVault();
+  const unlocking = unlockWithPassphrase(accountId, 'pass');
+  const other = freshAccount();
+  await rejectsWith(unlocking, 'locked');
+  assert.equal(isVaultUnlocked(accountId), false);
+  assert.equal(isVaultUnlocked(other), false);
 });

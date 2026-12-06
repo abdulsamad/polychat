@@ -732,10 +732,11 @@ const useCompareRun = ({
         })
       );
 
-      // A saved key that is still locked: this press opens the unlock prompt instead. Send in
-      // the composer unlocks first (unlockKeysFor), so this covers reruns and suites.
+      // A saved key that is still locked: this press opens the unlock prompt instead. Send and
+      // suites unlock first (unlockKeysFor), so this covers reruns. A suite's later prompts start
+      // without a press, so they stop rather than open a prompt.
       if (columns.some(({ provider }) => getProviderKeyStatus(accountId, provider) === 'locked')) {
-        void requestUnlock();
+        if (!suite) void requestUnlock();
         return false;
       }
       const sharedColumns = columns.filter(({ provider }) => !getProviderKey(accountId, provider));

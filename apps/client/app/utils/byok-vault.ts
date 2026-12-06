@@ -71,10 +71,13 @@ export interface VaultPasskey {
   id: string;
   label: string;
   createdAt: number;
+  /** False when removing it would leave no sure way to unlock. */
+  canRemove: boolean;
 }
 export interface VaultUnlockMethods {
   passkeys: VaultPasskey[];
   hasPassphrase: boolean;
+  canRemovePassphrase: boolean;
 }
 
 /** A newly registered passkey, ready to be added to a vault once it has a PRF secret. */
@@ -247,18 +250,36 @@ const requireEnvelope = async (accountId: string) => {
 };
 const writeEnvelope = (accountId: string, envelope: VaultEnvelope) =>
   vaultStore.setItem(storageKey(accountId), envelope);
+// Changes read the envelope, await crypto, then write it back. Running them one at a time keeps
+// one change from writing over another's.
+let lastChange: Promise<unknown> = Promise.resolve();
+const inOrder = <T>(change: () => Promise<T>): Promise<T> => {
+  const next = lastChange.then(change, change);
+  lastChange = next.catch(() => undefined);
+  return next;
+};
 const requireUnlocked = (accountId: string) => {
   if (activeAccount !== accountId || !activeKey || !activeKeyRaw) {
     throw new VaultError('locked', 'Unlock your keys first.');
   }
-  return { key: activeKey, raw: activeKeyRaw };
+  // A copy: locking zeroes the shared buffer, which must not reach a change still in progress.
+  return { key: activeKey, raw: activeKeyRaw.slice() };
 };
+// Passkeys from before v5 were registered with the account id as their user handle, so a later
+// setup for the same account in the same manager may have replaced them. Only the passphrase or
+// a passkey added since is a sure way back in.
+const keepsSureMethod = (passkeys: PasskeyEntry[], recovery?: PassphraseRecovery) =>
+  Boolean(recovery) || passkeys.some(({ kdf }) => kdf === 'hkdf');
 
 const activate = async (accountId: string, envelope: VaultEnvelope, vaultKeyRaw: Uint8Array) => {
   const vaultKey = await importAesKey(vaultKeyRaw);
   const plaintext = await decrypt(vaultKey, envelope.cipher, accountId, 'payload');
   const keys: unknown = JSON.parse(new TextDecoder().decode(plaintext));
   if (!keys || typeof keys !== 'object') throw new VaultError('failed', 'Saved keys are damaged.');
+  // The account changed while this was decrypting; the new account starts locked.
+  if (activeAccount !== accountId) {
+    throw new VaultError('locked', 'The account changed. Unlock again.');
+  }
   activeAccount = accountId;
   activeKey = vaultKey;
   activeKeyRaw = vaultKeyRaw;
@@ -311,7 +332,8 @@ const saveKeys = async (accountId: string, envelope: VaultEnvelope, keys: Provid
   await writeEnvelope(accountId, { ...envelope, cipher: { name: 'AES-GCM', ...cipher } });
   configuredProviders.set(accountId, new Set(Object.keys(keys) as ByokProvider[]));
   await vaultStore.setItem(metadataKey(accountId), Object.keys(keys));
-  activeKeys = keys;
+  // Locked while saving: the keys are saved, but stay out of memory.
+  if (activeKey === key) activeKeys = keys;
   notify();
 };
 
@@ -333,7 +355,6 @@ const restoreSessionVault = async (accountId: string) => {
 
   try {
     const envelope = await requireEnvelope(accountId);
-    if (activeAccount !== accountId) return;
     await activate(accountId, envelope, decode(storedKey));
   } catch {
     clearSessionVaultKey(accountId);
@@ -384,16 +405,29 @@ export const getVaultUnlockMethods = async (
     envelope = await readEnvelope(accountId);
   } catch {
     // An unsupported old vault can only be removed.
-    return { passkeys: [], hasPassphrase: false };
+    return { passkeys: [], hasPassphrase: false, canRemovePassphrase: false };
   }
-  if (!envelope) return null;
+  if (!envelope) {
+    // Removed elsewhere, such as another tab: nothing is saved for this account any more.
+    if (configuredProviders.get(accountId)?.size) {
+      configuredProviders.set(accountId, new Set());
+      notify();
+    }
+    return null;
+  }
+  const { passkeys, recovery } = envelope;
   return {
-    passkeys: envelope.passkeys.map((entry) => ({
+    passkeys: passkeys.map((entry) => ({
       id: entry.credentialId,
       label: getPasskeyManagerName(entry.aaguid) ?? 'Passkey',
       createdAt: entry.createdAt,
+      canRemove: keepsSureMethod(
+        passkeys.filter((other) => other !== entry),
+        recovery
+      ),
     })),
-    hasPassphrase: Boolean(envelope.recovery),
+    hasPassphrase: Boolean(recovery),
+    canRemovePassphrase: Boolean(recovery) && keepsSureMethod(passkeys),
   };
 };
 
@@ -432,40 +466,42 @@ export const createVault = async (
   if ('passphrase' in unlock && !unlock.passphrase) {
     throw new VaultError('failed', 'Enter a passphrase.');
   }
-  const vaultKeyRaw = randomBytes(32);
-  const vaultKey = await importAesKey(vaultKeyRaw);
-  const keys = { [provider]: value.trim() } satisfies ProviderKeys;
-  const cipher = await encrypt(
-    vaultKey,
-    new TextEncoder().encode(JSON.stringify(keys)),
-    accountId,
-    'payload'
-  );
-  const envelope: VaultEnvelope =
-    'passkey' in unlock
-      ? {
-          version: 5,
-          cipher: { name: 'AES-GCM', ...cipher },
-          prfSalt: encode(unlock.passkey.prfSalt),
-          passkeys: [await sealPasskey(accountId, vaultKeyRaw, unlock.passkey)],
-        }
-      : {
-          version: 5,
-          cipher: { name: 'AES-GCM', ...cipher },
-          prfSalt: encode(randomBytes(32)),
-          passkeys: [],
-          recovery: await sealPassphrase(accountId, vaultKeyRaw, unlock.passphrase),
-        };
-  await writeEnvelope(accountId, envelope);
-  configuredProviders.set(accountId, new Set(Object.keys(keys) as ByokProvider[]));
-  await vaultStore.setItem(metadataKey(accountId), Object.keys(keys));
-  activeAccount = accountId;
-  activeKey = vaultKey;
-  activeKeyRaw = vaultKeyRaw;
-  activeKeys = keys;
-  sessionKeys = {};
-  saveSessionVaultKey(accountId, vaultKeyRaw);
-  notify();
+  await inOrder(async () => {
+    const vaultKeyRaw = randomBytes(32);
+    const vaultKey = await importAesKey(vaultKeyRaw);
+    const keys = { [provider]: value.trim() } satisfies ProviderKeys;
+    const cipher = await encrypt(
+      vaultKey,
+      new TextEncoder().encode(JSON.stringify(keys)),
+      accountId,
+      'payload'
+    );
+    const envelope: VaultEnvelope =
+      'passkey' in unlock
+        ? {
+            version: 5,
+            cipher: { name: 'AES-GCM', ...cipher },
+            prfSalt: encode(unlock.passkey.prfSalt),
+            passkeys: [await sealPasskey(accountId, vaultKeyRaw, unlock.passkey)],
+          }
+        : {
+            version: 5,
+            cipher: { name: 'AES-GCM', ...cipher },
+            prfSalt: encode(randomBytes(32)),
+            passkeys: [],
+            recovery: await sealPassphrase(accountId, vaultKeyRaw, unlock.passphrase),
+          };
+    await writeEnvelope(accountId, envelope);
+    configuredProviders.set(accountId, new Set(Object.keys(keys) as ByokProvider[]));
+    await vaultStore.setItem(metadataKey(accountId), Object.keys(keys));
+    activeAccount = accountId;
+    activeKey = vaultKey;
+    activeKeyRaw = vaultKeyRaw;
+    activeKeys = keys;
+    sessionKeys = {};
+    saveSessionVaultKey(accountId, vaultKeyRaw);
+    notify();
+  });
 };
 
 /** One passkey prompt, accepting any passkey saved for this vault. Never asks for a passphrase. */
@@ -515,65 +551,80 @@ export const unlockWithPassphrase = async (accountId: string, passphrase: string
 };
 
 /** Adds another passkey to the unlocked vault. */
-export const addPasskey = async (accountId: string, draft: ReadyPasskeyDraft) => {
-  const { raw } = requireUnlocked(accountId);
-  const envelope = await requireEnvelope(accountId);
-  // The draft was registered against this vault's salt; anything else could never unlock it.
-  if (encode(draft.prfSalt) !== envelope.prfSalt) {
-    throw new VaultError('failed', 'Set up the passkey again.');
-  }
-  const entry = await sealPasskey(accountId, raw, draft);
-  await writeEnvelope(accountId, { ...envelope, passkeys: [...envelope.passkeys, entry] });
-  notify();
-};
-export const removePasskey = async (accountId: string, credentialId: string) => {
-  requireUnlocked(accountId);
-  const envelope = await requireEnvelope(accountId);
-  const passkeys = envelope.passkeys.filter((entry) => entry.credentialId !== credentialId);
-  if (!passkeys.length && !envelope.recovery) {
-    throw new VaultError('last-method', 'Add another way to unlock first.');
-  }
-  await writeEnvelope(accountId, { ...envelope, passkeys });
-  forgetPasskey(decode(credentialId));
-  notify();
-};
+export const addPasskey = (accountId: string, draft: ReadyPasskeyDraft) =>
+  inOrder(async () => {
+    const { raw } = requireUnlocked(accountId);
+    const envelope = await requireEnvelope(accountId);
+    const prfSalt = encode(draft.prfSalt);
+    // Passkeys share the vault's salt, so a draft registered against another could never
+    // unlock it. With no passkeys yet the salt is unused (an older vault gets a new one on
+    // every read), and the vault takes the draft's.
+    if (envelope.passkeys.length && prfSalt !== envelope.prfSalt) {
+      throw new VaultError('failed', 'Set up the passkey again.');
+    }
+    const entry = await sealPasskey(accountId, raw, draft);
+    await writeEnvelope(accountId, {
+      ...envelope,
+      prfSalt,
+      passkeys: [...envelope.passkeys, entry],
+    });
+    notify();
+  });
+export const removePasskey = (accountId: string, credentialId: string) =>
+  inOrder(async () => {
+    requireUnlocked(accountId);
+    const envelope = await requireEnvelope(accountId);
+    const passkeys = envelope.passkeys.filter((entry) => entry.credentialId !== credentialId);
+    if (!keepsSureMethod(passkeys, envelope.recovery)) {
+      throw new VaultError('last-method', 'Add another way to unlock first.');
+    }
+    await writeEnvelope(accountId, { ...envelope, passkeys });
+    forgetPasskey(decode(credentialId));
+    notify();
+  });
 /** Adds or changes the backup passphrase. */
 export const setPassphrase = async (accountId: string, passphrase: string) => {
   if (!passphrase) throw new VaultError('failed', 'Enter a passphrase.');
-  const { raw } = requireUnlocked(accountId);
-  const envelope = await requireEnvelope(accountId);
-  await writeEnvelope(accountId, {
-    ...envelope,
-    recovery: await sealPassphrase(accountId, raw, passphrase),
+  await inOrder(async () => {
+    const { raw } = requireUnlocked(accountId);
+    const envelope = await requireEnvelope(accountId);
+    await writeEnvelope(accountId, {
+      ...envelope,
+      recovery: await sealPassphrase(accountId, raw, passphrase),
+    });
+    notify();
   });
-  notify();
 };
-export const removePassphrase = async (accountId: string) => {
-  requireUnlocked(accountId);
-  const envelope = await requireEnvelope(accountId);
-  if (!envelope.passkeys.length) {
-    throw new VaultError('last-method', 'Add a passkey before removing the passphrase.');
-  }
-  const next = { ...envelope };
-  delete next.recovery;
-  await writeEnvelope(accountId, next);
-  notify();
-};
+export const removePassphrase = (accountId: string) =>
+  inOrder(async () => {
+    requireUnlocked(accountId);
+    const envelope = await requireEnvelope(accountId);
+    if (!keepsSureMethod(envelope.passkeys)) {
+      throw new VaultError('last-method', 'Add a passkey before removing the passphrase.');
+    }
+    const next = { ...envelope };
+    delete next.recovery;
+    await writeEnvelope(accountId, next);
+    notify();
+  });
 
 export const saveProviderKey = async (accountId: string, provider: ByokProvider, value: string) => {
-  requireUnlocked(accountId);
   if (!value.trim()) throw new VaultError('failed', 'API key is required');
-  const envelope = await requireEnvelope(accountId);
-  await saveKeys(accountId, envelope, { ...activeKeys, [provider]: value.trim() });
+  await inOrder(async () => {
+    requireUnlocked(accountId);
+    const envelope = await requireEnvelope(accountId);
+    await saveKeys(accountId, envelope, { ...activeKeys, [provider]: value.trim() });
+  });
 };
-export const removeProviderKey = async (accountId: string, provider: ByokProvider) => {
-  requireUnlocked(accountId);
-  const envelope = await requireEnvelope(accountId);
-  const nextKeys = { ...activeKeys };
-  delete nextKeys[provider];
-  delete sessionKeys[provider];
-  await saveKeys(accountId, envelope, nextKeys);
-};
+export const removeProviderKey = (accountId: string, provider: ByokProvider) =>
+  inOrder(async () => {
+    requireUnlocked(accountId);
+    const envelope = await requireEnvelope(accountId);
+    const nextKeys = { ...activeKeys };
+    delete nextKeys[provider];
+    delete sessionKeys[provider];
+    await saveKeys(accountId, envelope, nextKeys);
+  });
 export const setSessionProviderKey = (accountId: string, provider: ByokProvider, value: string) => {
   if (activeAccount !== accountId) {
     lockVault();
@@ -601,7 +652,7 @@ export const getProviderKeyStatus = (
 ): ProviderKeyStatus =>
   getProviderKey(accountId, provider)
     ? 'ready'
-    : isProviderConfiguredSync(accountId, provider)
+    : isProviderConfiguredSync(accountId, provider) && !isVaultUnlocked(accountId)
       ? 'locked'
       : 'missing';
 export const getVaultSnapshot = (accountId: string) => ({
@@ -610,11 +661,12 @@ export const getVaultSnapshot = (accountId: string) => ({
   providers: activeAccount === accountId ? Object.keys({ ...activeKeys, ...sessionKeys }) : [],
 });
 /** Deletes the saved keys and hides their passkeys, which can no longer unlock anything. */
-export const resetVault = async (accountId: string) => {
-  const envelope = await readEnvelope(accountId).catch(() => null);
-  await vaultStore.removeItem(storageKey(accountId));
-  await vaultStore.removeItem(metadataKey(accountId));
-  configuredProviders.delete(accountId);
-  envelope?.passkeys.forEach((entry) => forgetPasskey(decode(entry.credentialId)));
-  if (activeAccount === accountId) lockVault();
-};
+export const resetVault = (accountId: string) =>
+  inOrder(async () => {
+    const envelope = await readEnvelope(accountId).catch(() => null);
+    await vaultStore.removeItem(storageKey(accountId));
+    await vaultStore.removeItem(metadataKey(accountId));
+    configuredProviders.delete(accountId);
+    envelope?.passkeys.forEach((entry) => forgetPasskey(decode(entry.credentialId)));
+    if (activeAccount === accountId) lockVault();
+  });
