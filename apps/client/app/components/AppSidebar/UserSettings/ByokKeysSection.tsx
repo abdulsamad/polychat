@@ -4,12 +4,13 @@ import {
   ClipboardPasteIcon,
   EyeIcon,
   EyeOffIcon,
+  InfoIcon,
   KeyRoundIcon,
   LockKeyholeIcon,
   XIcon,
 } from 'lucide-react';
 
-import type { ByokProvider } from '@/utils/byok-vault';
+import { getPasskeyFallback, unsupportedPasskeyTitle, type ByokProvider } from '@/utils/byok-vault';
 import { DEFAULT_OLLAMA_URL, getOllamaOriginsCommand } from '@/utils/ollama';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -24,7 +25,10 @@ import {
 } from '@/components/ui/select';
 import VaultUnlockPanel from '@/components/Vault/VaultUnlockPanel';
 import { byokProviders } from '@/components/AppSidebar/UserSettings/shared';
-import type { ByokSettings } from '@/components/AppSidebar/UserSettings/useByokSettings';
+import type {
+  ByokSettings,
+  SetupProblem,
+} from '@/components/AppSidebar/UserSettings/useByokSettings';
 
 interface ByokKeysSectionProps {
   sectionRef: RefObject<HTMLElement | null>;
@@ -136,12 +140,35 @@ const PasskeyConfirm = ({ byok }: { byok: ByokSettings }) => (
   </div>
 );
 
-const SetupError = ({ message }: { message: string | null }) =>
-  message ? (
-    <p role="alert" className="text-sm text-destructive">
-      {message}
-    </p>
-  ) : null;
+const SetupError = ({ problem }: { problem: SetupProblem | null }) => {
+  if (!problem) return null;
+  if (typeof problem === 'string') {
+    return (
+      <p role="alert" className="text-sm text-destructive">
+        {problem}
+      </p>
+    );
+  }
+  // Not an error on the person's side: their manager can't do this yet, so say which way works.
+  const fallback = getPasskeyFallback(problem.managerName);
+  return (
+    <div
+      role="alert"
+      className="flex gap-2.5 rounded-lg border border-border/60 bg-muted/40 p-3 text-sm">
+      <InfoIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+      <div className="grid gap-1">
+        <p className="font-medium text-foreground">
+          {unsupportedPasskeyTitle(problem.managerName)}
+        </p>
+        <p className="text-muted-foreground">
+          {fallback
+            ? `Save it with your device's fingerprint, face or screen lock instead. ${fallback}`
+            : "Save it with your device's fingerprint, face or screen lock instead, or use a passphrase."}
+        </p>
+      </div>
+    </div>
+  );
+};
 
 /** How unlocked saved keys can be unlocked next time, and the controls to change that. */
 const UnlockMethods = ({ byok }: { byok: ByokSettings }) => {
@@ -238,7 +265,7 @@ const UnlockMethods = ({ byok }: { byok: ByokSettings }) => {
           {isAddingPasskey ? 'Waiting for passkey...' : 'Add a passkey'}
         </Button>
       ) : null}
-      <SetupError message={setupError} />
+      <SetupError problem={setupError} />
     </div>
   );
 };
@@ -414,7 +441,7 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
           {passkeyStep.status === 'confirm' && passkeyStep.forVault === 'new' ? (
             <PasskeyConfirm byok={byok} />
           ) : null}
-          <SetupError message={setupError} />
+          <SetupError problem={setupError} />
         </div>
       ) : null}
 

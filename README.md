@@ -212,8 +212,12 @@ passkey is set up:
   Proton Pass, and recent YubiKeys return PRF and work.
 - Some managers, such as Samsung Pass, return PRF only when signing in. Setup then asks for
   one more tap to finish.
-- Bitwarden, Dashlane, NordPass, and KeePassXC do not return PRF. Setup says so, hides the
-  unused passkey in the manager, and offers a passphrase instead.
+- Bitwarden, Dashlane, NordPass, and KeePassXC do not return PRF. Setup says the provider
+  isn't supported yet, suggests the device's own passkey or a passphrase, and asks the
+  manager to hide the unused passkey (Bitwarden ignores this, so it stays until deleted). In
+  Bitwarden's prompt, "Use your device or hardware key" > "Always for this site" hands
+  PolyChat passkeys to the device. A manager on this list that starts reporting PRF is
+  accepted.
 
 Losing every passkey and the backup passphrase makes the saved provider keys unrecoverable
 by design. They can be removed and added again from the provider.

@@ -51,7 +51,7 @@ export const isKnownNoPrfManager = (aaguid: string | null | undefined) =>
 // From the community list at github.com/passkeydeveloper/passkey-authenticator-aaguids, kept
 // local because that list stops being served in 2027. Labels are only a convenience: some
 // browsers zero the AAGUID, which then reads as a plain "Passkey".
-const MANAGERS: Record<string, { name: string; noPrf?: true }> = {
+const MANAGERS: Record<string, { name: string; noPrf?: true; fallback?: string }> = {
   'ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4': { name: 'Google Password Manager' },
   'adce0002-35bc-c60a-648b-0b25f1f05503': { name: 'Chrome on Mac' },
   'fbfc3007-154e-4ecc-8c0b-6e020557d7bd': { name: 'iCloud Keychain' },
@@ -67,7 +67,12 @@ const MANAGERS: Record<string, { name: string; noPrf?: true }> = {
   '53414d53-554e-4700-0000-000000000000': { name: 'Samsung Pass' },
   'b78a0a55-6ef8-d246-a042-ba0f6d55050c': { name: 'LastPass' },
   // These never return a PRF result (Bitwarden forwards only credProps; checked 2026-12).
-  'd548826e-79b4-db40-a3d8-11116f7e8349': { name: 'Bitwarden', noPrf: true },
+  // `fallback` is how its prompt hands over to the device's own passkey (checked 2026-12).
+  'd548826e-79b4-db40-a3d8-11116f7e8349': {
+    name: 'Bitwarden',
+    noPrf: true,
+    fallback: 'In Bitwarden, choose "Use your device or hardware key" > "Always for this site".',
+  },
   '531126d6-e717-415c-9320-3d9aa6981239': { name: 'Dashlane', noPrf: true },
   'b84e4048-15dc-4dd0-8640-f4f60813c8af': { name: 'NordPass', noPrf: true },
   'fdb141b2-5d84-443e-8a35-4698c205a502': { name: 'KeePassXC', noPrf: true },
@@ -75,6 +80,15 @@ const MANAGERS: Record<string, { name: string; noPrf?: true }> = {
 
 export const getPasskeyManagerName = (aaguid: string | null | undefined) =>
   (aaguid && MANAGERS[aaguid]?.name) || undefined;
+
+/** Names the passkey manager that can't lock keys, or says so without a name. */
+export const unsupportedPasskeyTitle = (managerName?: string) =>
+  managerName
+    ? `${managerName} passkeys aren't supported yet`
+    : "This passkey provider isn't supported yet";
+/** How to reach the device's own passkey from a manager that takes over passkey prompts. */
+export const getPasskeyFallback = (managerName?: string) =>
+  Object.values(MANAGERS).find(({ name }) => name === managerName)?.fallback;
 
 type PrfResults = { enabled?: boolean; results?: { first?: BufferSource } };
 type WithExtensions = PublicKeyCredential & {
@@ -186,11 +200,7 @@ const endCeremony = (controller: AbortController) => {
 export const cancelPasskeyPrompt = () => pending?.abort();
 
 export const noPrfError = (managerName?: string) =>
-  new VaultError(
-    'no-prf',
-    managerName ? `${managerName} can't lock keys yet.` : "This passkey can't lock keys.",
-    managerName
-  );
+  new VaultError('no-prf', `${unsupportedPasskeyTitle(managerName)}.`, managerName);
 
 export const createPasskey = async (prfSalt: Uint8Array): Promise<CreatedPasskey> => {
   const controller = beginCeremony();
@@ -241,9 +251,10 @@ export const createPasskey = async (prfSalt: Uint8Array): Promise<CreatedPasskey
   if (prf?.results?.first) {
     return { credentialId, transports, aaguid, prfOutput: toBytes(prf.results.first) };
   }
-  // Some managers report PRF only after a sign-in, so anything short of a known refusal gets
-  // one confirming prompt, on its own press.
-  if (prf?.enabled === false || manager?.noPrf) {
+  // Some managers report PRF only after a sign-in, so anything short of a refusal gets one
+  // confirming prompt, on its own press. A known manager is refused only while it doesn't say
+  // PRF is on, so one that adds support later just works.
+  if (prf?.enabled === false || (prf?.enabled !== true && manager?.noPrf)) {
     forgetPasskey(credentialId);
     throw noPrfError(manager?.name);
   }

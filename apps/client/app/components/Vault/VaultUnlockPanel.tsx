@@ -12,6 +12,7 @@ import {
   subscribeVault,
   unlockWithPasskey,
   unlockWithPassphrase,
+  unsupportedPasskeyTitle,
   VaultError,
   type VaultUnlockMethods,
 } from '@/utils/byok-vault';
@@ -52,12 +53,15 @@ const isPasskeyDead = (error: VaultError | undefined, cancelCount: number) =>
   error?.code === 'unsupported' ||
   (error?.code === 'cancelled' && cancelCount >= 2);
 
-const describeError = (error: VaultError, cancelCount: number) => {
+const describeError = (error: VaultError, cancelCount: number, hasPassphrase: boolean) => {
   switch (error.code) {
     case 'cancelled':
       return cancelCount >= 2 ? "Can't find your passkey?" : "Unlock didn't finish.";
     case 'no-prf':
-      return `${error.managerName ?? 'This passkey'} can't unlock keys here.`;
+      // The passphrase field shows below when there is one; otherwise the way out does.
+      return `${unsupportedPasskeyTitle(error.managerName)}.${
+        hasPassphrase ? ' Unlock with your passphrase.' : ''
+      }`;
     case 'wrong-secret':
       return "Your passkey couldn't unlock your keys.";
     case 'unsupported':
@@ -155,7 +159,7 @@ const VaultUnlockPanel = ({
   };
 
   const message = error
-    ? describeError(error, cancelCount)
+    ? describeError(error, cancelCount, hasPassphrase)
     : hasPasskey
       ? 'Use your passkey to unlock your saved keys.'
       : 'Enter your passphrase to unlock your saved keys.';
