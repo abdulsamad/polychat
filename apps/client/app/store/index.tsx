@@ -24,6 +24,7 @@ import {
   setThreads,
 } from '@/utils/lforage';
 import type { ContextMessageLimit } from '@/utils/chat-context';
+import type { VaultError } from '@/utils/byok-vault';
 
 // Editor
 
@@ -38,6 +39,14 @@ export type UserSettingsScrollTarget = 'custom-instructions' | 'byok';
 export const userSettingsScrollTargetAtom = atom<UserSettingsScrollTarget | null>(null);
 // The provider whose key to add next, picked in Settings when it opens at the keys.
 export const byokProviderRequestAtom = atom<modelProviderType | null>(null);
+// The open unlock dialog. `error` says why the passkey prompt that ran first did not unlock.
+export interface VaultUnlockRequest {
+  id: string;
+  accountId: string;
+  error?: VaultError;
+  resolve: (unlocked: boolean) => void;
+}
+export const vaultUnlockRequestAtom = atom<VaultUnlockRequest | null>(null);
 export const workspaceReadyAtom = atom(false);
 
 export interface IMessageCommons {

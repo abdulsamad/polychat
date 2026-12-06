@@ -20,10 +20,11 @@ import {
 import type { IMessage } from '@/store';
 import type { ImageAttachment } from 'utils';
 import { abortThreadStream } from '@/utils/chat-stream-registry';
-import { getProviderKey, isProviderConfiguredSync } from '@/utils/byok-vault';
+import { getProviderKey, getProviderKeyStatus } from '@/utils/byok-vault';
 import { providerForModel } from '@/utils/byok-providers';
 import { getAnonymousWorkspaceAccount, removeDemoThreads } from '@/utils/lforage';
 import { useByokModelAvailability } from './useByokModelAvailability';
+import { useVaultUnlock } from './useVaultUnlock';
 
 const useSubmitMessage = () => {
   const thread = useAtomValue(threadAtom);
@@ -39,6 +40,7 @@ const useSubmitMessage = () => {
   const { user } = useUser();
   const accountId = user?.id ?? getAnonymousWorkspaceAccount();
   const { findModel } = useByokModelAvailability();
+  const { requestUnlock, unlockProviders } = useVaultUnlock();
 
   /** Validates and queues a prompt; `history` is the conversation the request continues. */
   const enqueuePrompt = useCallback(
@@ -51,6 +53,14 @@ const useSubmitMessage = () => {
       }
 
       if (!prompt && imageAttachments.length === 0) return false;
+
+      // A saved key that is still locked: this press opens the unlock prompt instead. The
+      // composer unlocks before it gets here, so this covers resend, regenerate and retry.
+      const provider = providerForModel(thread.settings.model, thread.settings.modelProvider);
+      if (getProviderKeyStatus(accountId, provider) === 'locked') {
+        void requestUnlock();
+        return false;
+      }
 
       const model = findModel(thread.settings.model);
       if (model?.type === 'video' && !getProviderKey(accountId, 'openrouter')) {
@@ -94,12 +104,6 @@ const useSubmitMessage = () => {
 
       clearThreadChatError(thread.id);
 
-      const provider = providerForModel(thread.settings.model, thread.settings.modelProvider);
-      if (isProviderConfiguredSync(accountId, provider) && !getProviderKey(accountId, provider)) {
-        toast.error(`Unlock your ${provider} BYOK vault key before chatting.`);
-        return false;
-      }
-
       const id = crypto.randomUUID();
       const assistantMessageId = crypto.randomUUID();
       const createdAt = getTime(new Date());
@@ -124,13 +128,31 @@ const useSubmitMessage = () => {
       }
       return accepted;
     },
-    [accountId, clearThreadChatError, config, enqueueChatJob, findModel, refreshThreads, thread]
+    [
+      accountId,
+      clearThreadChatError,
+      config,
+      enqueueChatJob,
+      findModel,
+      refreshThreads,
+      requestUnlock,
+      thread,
+    ]
   );
 
   const submitMessage = useCallback(
     (rawPrompt: string, imageAttachments: ImageAttachment[] = []) =>
       enqueuePrompt(rawPrompt, imageAttachments, messages),
     [enqueuePrompt, messages]
+  );
+
+  /** Unlocks the thread model's saved key when it is locked; false if it stays locked. */
+  const unlockThreadKey = useCallback(
+    () =>
+      thread
+        ? unlockProviders([providerForModel(thread.settings.model, thread.settings.modelProvider)])
+        : Promise.resolve(true),
+    [thread, unlockProviders]
   );
 
   /** The latest user message, when its request failed or was interrupted by a reload. */
@@ -202,6 +224,7 @@ const useSubmitMessage = () => {
     isChatLoading,
     isQueued: Boolean(queuedJob),
     submitMessage,
+    unlockThreadKey,
     canRetry: Boolean(retryableMessage) && !isChatLoading && !queuedJob,
     retryableMessageId: retryableMessage?.id,
     retryMessage,

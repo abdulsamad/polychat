@@ -19,7 +19,7 @@ import {
   type ChatStreamPart,
 } from '@/utils/api-calls';
 import { providerForModel } from '@/utils/byok-providers';
-import { getProviderKey, isProviderConfiguredSync } from '@/utils/byok-vault';
+import { getProviderKey, getProviderKeyStatus } from '@/utils/byok-vault';
 import {
   getAnonymousWorkspaceAccount,
   saveCompareRun,
@@ -36,6 +36,7 @@ import {
   type ICompareVote,
 } from '@/utils/lforage';
 import type { ModelOption } from './useByokModelAvailability';
+import { useVaultUnlock } from './useVaultUnlock';
 
 /** Matches the chat stream throttle so parallel streams do not re-render per chunk. */
 const STREAM_UPDATE_INTERVAL_MS = 60;
@@ -293,6 +294,7 @@ const useCompareRun = ({
   const { getToken, isSignedIn } = useAuth();
   const { user } = useUser();
   const accountId = user?.id ?? getAnonymousWorkspaceAccount();
+  const { requestUnlock, unlockProviders } = useVaultUnlock();
   const [run, setRun] = useState<CompareRunState | null>(null);
   const runRef = useRef(run);
   runRef.current = run;
@@ -683,6 +685,20 @@ const useCompareRun = ({
     [accountId, config.language, flush, getToken, scheduleFlush]
   );
 
+  /**
+   * Unlocks the saved keys a new run of these entries needs, or without entries, a follow-up on
+   * the shown run. False if they stay locked.
+   */
+  const unlockKeysFor = useCallback(
+    (entries?: readonly CompareEntry[]) =>
+      unlockProviders(
+        entries
+          ? entries.map(({ model }) => providerForModel(model.name, model.provider))
+          : (runRef.current?.columns ?? []).map(({ provider }) => provider)
+      ),
+    [unlockProviders]
+  );
+
   /** Returns false when the run could not start, so the caller can keep the prompt. */
   const start = useCallback(
     (rawPrompt: string, entries: readonly CompareEntry[], options: CompareStartOptions = {}) => {
@@ -716,20 +732,10 @@ const useCompareRun = ({
         })
       );
 
-      // Mirror the chat composer: a configured but locked vault key must be unlocked first.
-      const lockedProviders = [
-        ...new Set(
-          columns
-            .map(({ provider }) => provider)
-            .filter(
-              (provider) =>
-                isProviderConfiguredSync(accountId, provider) &&
-                !getProviderKey(accountId, provider)
-            )
-        ),
-      ];
-      if (lockedProviders.length) {
-        toast.error(`Unlock your ${lockedProviders.join(', ')} BYOK vault key before comparing.`);
+      // A saved key that is still locked: this press opens the unlock prompt instead. Send in
+      // the composer unlocks first (unlockKeysFor), so this covers reruns and suites.
+      if (columns.some(({ provider }) => getProviderKeyStatus(accountId, provider) === 'locked')) {
+        void requestUnlock();
         return false;
       }
       const sharedColumns = columns.filter(({ provider }) => !getProviderKey(accountId, provider));
@@ -789,7 +795,7 @@ const useCompareRun = ({
       });
       return true;
     },
-    [abortAll, accountId, isSignedIn, runColumn]
+    [abortAll, accountId, isSignedIn, requestUnlock, runColumn]
   );
 
   /**
@@ -1047,6 +1053,7 @@ const useCompareRun = ({
     canFollowUp,
     start,
     followUp,
+    unlockKeysFor,
     stop: abortAll,
     stopColumn,
     retryColumn,

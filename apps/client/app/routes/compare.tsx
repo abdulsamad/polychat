@@ -79,6 +79,8 @@ import CompareColumn from '@/components/Compare/CompareColumn';
 import CompareComposer, { COMPARE_IMAGE_TYPES } from '@/components/Compare/CompareComposer';
 import CompareHistory from '@/components/Compare/CompareHistory';
 import CompareModelsPicker from '@/components/Compare/CompareModelsPicker';
+import VaultLockedChip from '@/components/Vault/VaultLockedChip';
+import { providerForModel } from '@/utils/byok-providers';
 import ComparePane, { PaneSetupCard } from '@/components/Compare/ComparePane';
 import CompareTrack, {
   type CompareTrackHandle,
@@ -181,6 +183,7 @@ const Compare = () => {
     canFollowUp,
     start,
     followUp,
+    unlockKeysFor,
     stop,
     stopColumn,
     retryColumn,
@@ -447,8 +450,10 @@ const Compare = () => {
     setIsFollowUpMode(false);
     setSuiteView(suiteRunId);
   };
-  const submit = () => {
+  const submit = async () => {
     if (!canSubmit) return;
+    // A locked key: Send opens the unlock prompt, then the run starts as set up.
+    if (!(await unlockKeysFor(isFollowingUp ? undefined : entries))) return;
     stopSuite();
     const started = isFollowingUp
       ? followUp(trimmedPrompt, images)
@@ -1214,7 +1219,7 @@ const Compare = () => {
               <CompareComposer
                 value={prompt}
                 onChange={setPrompt}
-                onSubmit={submit}
+                onSubmit={() => void submit()}
                 onStop={stopAll}
                 isRunning={isRunning}
                 canSubmit={canSubmit}
@@ -1268,6 +1273,13 @@ const Compare = () => {
                       onAddProviderKey={openByokSettings}
                     />
                   </div>
+                  <VaultLockedChip
+                    providers={
+                      isFollowingUp
+                        ? (run?.columns ?? []).map(({ provider }) => provider)
+                        : entries.map(({ model }) => providerForModel(model.name, model.provider))
+                    }
+                  />
                   <CompareSuites
                     suites={suites.suites}
                     isLoading={suites.isLoading}

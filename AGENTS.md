@@ -88,6 +88,7 @@ There is no reliable test suite configured in the individual packages currently.
 - When adding a model, update the catalog and provider/model routing together. Confirm the name is accepted by the corresponding AI SDK provider type.
 - Keep AI SDK core and provider package major versions aligned across `apps/serverless` and `packages/utils`. `@ai-sdk/openai-compatible` (Ollama) is pinned exactly in the catalog so it shares `@ai-sdk/provider-utils` with the other providers; move it together with them.
 - BYOK credentials live in the browser vault (`byok-vault.ts`), one string per provider. For Ollama that string is the server URL (`utils/ollama.ts` normalizes it), not a secret. Anthropic browser calls need the `anthropic-dangerous-direct-browser-access` header, in both chat and model discovery.
+- Saved keys unlock with a passkey (WebAuthn PRF, `utils/byok-passkey.ts`) or an optional backup passphrase. Never prompt on page load and never chain two passkey prompts without a press between them. Code that needs a locked key calls `useVaultUnlock` (`requestUnlock` / `unlockProviders`), which opens the passkey prompt and falls back to `components/Vault/VaultUnlockDialog`. Only call `forgetPasskey` (`signalUnknownCredential`) for a passkey that answered without PRF or was removed; managers delete passkeys on that signal. Run `utils/byok-vault.test.ts` (see its header) after vault changes.
 
 ## Serverless API rules
 
