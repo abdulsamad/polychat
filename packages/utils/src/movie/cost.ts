@@ -169,6 +169,41 @@ export interface MovieImagePrice {
   variant?: string;
 }
 
+/** What an OpenRouter image model publishes about its provider endpoints. */
+export interface MovieImageEndpoints {
+  /** Price lines per provider endpoint. */
+  prices: MovieImagePrice[][];
+  /** Lowest reference-image maximum across endpoints, when reported. */
+  maxReferences?: number;
+}
+
+/** Reads the body of OpenRouter's /images/models/{id}/endpoints, skipping malformed lines. */
+export const parseImageEndpoints = (body: unknown): MovieImageEndpoints => {
+  const endpoints = (body as { endpoints?: unknown })?.endpoints;
+  if (!Array.isArray(endpoints)) return { prices: [] };
+  const prices: MovieImagePrice[][] = [];
+  const limits: number[] = [];
+  for (const endpoint of endpoints) {
+    const pricing = (endpoint as { pricing?: unknown })?.pricing;
+    if (Array.isArray(pricing))
+      prices.push(
+        pricing.flatMap((line) => {
+          const { billable, unit, cost_usd, variant } = (line ?? {}) as Record<string, unknown>;
+          return typeof billable === 'string' &&
+            typeof unit === 'string' &&
+            typeof cost_usd === 'number' &&
+            Number.isFinite(cost_usd)
+            ? [{ billable, unit, cost_usd, ...(typeof variant === 'string' ? { variant } : {}) }]
+            : [];
+        })
+      );
+    const references = (endpoint as { supported_parameters?: Record<string, unknown> })
+      ?.supported_parameters?.input_references as { max?: unknown } | undefined;
+    if (typeof references?.max === 'number' && references.max >= 0) limits.push(references.max);
+  }
+  return { prices, ...(limits.length ? { maxReferences: Math.min(...limits) } : {}) };
+};
+
 /**
  * A conservative estimate for one generated image across every provider endpoint: the highest
  * per-image output price plus the highest per-image reference price. Token and megapixel prices

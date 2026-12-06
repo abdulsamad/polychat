@@ -40,7 +40,10 @@ export const loadSampleManifest = (sample: MovieSample) => {
 
 /** Download size of a sample's media in bytes. */
 export const sampleMediaBytes = (media: MovieSampleMedia) =>
-  Object.values(media.images).reduce((total, { bytes }) => total + bytes, 0) +
+  [...Object.values(media.images), ...Object.values(media.keyframes)].reduce(
+    (total, { bytes }) => total + bytes,
+    0
+  ) +
   Object.values(media.takes).reduce(
     (total, take) =>
       total + take.bytes + take.firstFrame.bytes + take.lastFrame.bytes + take.contactSheet.bytes,
@@ -77,13 +80,18 @@ export const prepareSample = async (
   await Promise.all(Array.from({ length: Math.min(4, files.length) }, worker));
 
   // Rendered takes get their thumbnail when the render finishes. A sample's takes arrive
-  // finished, so theirs are made here from each take's first frame, at the same size.
+  // finished, so theirs are made here, at the same size: from a video's first frame, or from a
+  // preview's own image.
   const blobByKey = new Map(blobs);
   const assets = new Map(bundle.world.assets.map((asset) => [asset.id, asset]));
   const takes = await Promise.all(
     bundle.takes.map(async (take) => {
-      if (take.thumbnail || !take.firstFrameAssetId) return take;
-      const frame = blobByKey.get(assets.get(take.firstFrameAssetId)?.blobKey ?? '');
+      const source =
+        take.tier === 'preview'
+          ? take.mediaBlobKey
+          : assets.get(take.firstFrameAssetId ?? '')?.blobKey;
+      if (take.thumbnail || !source) return take;
+      const frame = blobByKey.get(source);
       const thumbnail = frame
         ? await downscaleImage(frame, 480, 0.78).catch(() => undefined)
         : undefined;
