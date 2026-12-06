@@ -1,0 +1,419 @@
+// Bundle with esbuild, swapping localforage for an in-memory store, then run node's test runner:
+//   esbuild apps/client/app/utils/byok-vault.test.ts --bundle --platform=node --format=esm \
+//     --tsconfig=apps/client/tsconfig.json '--external:node:*' \
+//     --alias:localforage=./apps/client/app/utils/localforage.test-stub.ts \
+//     --outfile=/tmp/byok-vault.test.mjs
+//   node --test /tmp/byok-vault.test.mjs
+// WebAuthn is a fake authenticator below: PRF is an HMAC of the salt under a per-passkey secret.
+import assert from 'node:assert/strict';
+import { beforeEach, test } from 'node:test';
+
+import {
+  addPasskey,
+  confirmPasskeyDraft,
+  createVault,
+  draftPasskey,
+  getProviderKey,
+  getVaultUnlockMethods,
+  lockVault,
+  removePassphrase,
+  removePasskey,
+  resetVault,
+  saveProviderKey,
+  setActiveAccount,
+  unlockWithPasskey,
+  unlockWithPassphrase,
+  VaultError,
+} from './byok-vault';
+import { stubStores } from './localforage.test-stub';
+
+const BITWARDEN = 'd548826e-79b4-db40-a3d8-11116f7e8349';
+const GPM = 'ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4';
+
+type Mode = 'prf-at-create' | 'prf-on-get' | 'no-prf';
+const authenticator = {
+  mode: 'prf-at-create' as Mode,
+  aaguid: GPM,
+  passkeys: new Map<string, { secret: Uint8Array; userId: Uint8Array }>(),
+  creates: [] as CredentialCreationOptions[],
+  gets: [] as CredentialRequestOptions[],
+  forgotten: [] as string[],
+  nextError: null as string | null,
+};
+
+const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
+const b64url = (bytes: Uint8Array) =>
+  b64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const bytesOf = (value: BufferSource) =>
+  value instanceof ArrayBuffer
+    ? new Uint8Array(value)
+    : new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+const prf = async (secret: Uint8Array, salt: BufferSource) => {
+  const key = await crypto.subtle.importKey(
+    'raw',
+    secret as BufferSource,
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  return new Uint8Array(await crypto.subtle.sign('HMAC', key, salt));
+};
+const authenticatorData = (aaguid: string) => {
+  const data = new Uint8Array(53);
+  data.set(
+    aaguid
+      .replace(/-/g, '')
+      .match(/../g)!
+      .map((hex) => parseInt(hex, 16)),
+    37
+  );
+  return data.buffer;
+};
+const takeError = () => {
+  const name = authenticator.nextError;
+  authenticator.nextError = null;
+  if (name) throw new DOMException('Fake authenticator failure', name);
+};
+const prfSaltOf = (extensions: unknown) =>
+  (extensions as { prf: { eval: { first: BufferSource } } }).prf.eval.first;
+
+Object.assign(globalThis, {
+  window: { isSecureContext: true, location: { hostname: 'polychat.test' } },
+  sessionStorage: (() => {
+    const items = new Map<string, string>();
+    return {
+      getItem: (key: string) => items.get(key) ?? null,
+      setItem: (key: string, value: string) => void items.set(key, value),
+      removeItem: (key: string) => void items.delete(key),
+      clear: () => items.clear(),
+    };
+  })(),
+  PublicKeyCredential: {
+    getClientCapabilities: async () => ({ 'extension:prf': true }),
+    signalUnknownCredential: async ({ credentialId }: { credentialId: string }) => {
+      authenticator.forgotten.push(credentialId);
+    },
+  },
+});
+Object.defineProperty(globalThis, 'navigator', {
+  configurable: true,
+  value: {
+    credentials: {
+      create: async (options: CredentialCreationOptions) => {
+        authenticator.creates.push(options);
+        takeError();
+        const publicKey = options.publicKey!;
+        const id = crypto.getRandomValues(new Uint8Array(16));
+        const secret = crypto.getRandomValues(new Uint8Array(32));
+        authenticator.passkeys.set(b64(id), { secret, userId: bytesOf(publicKey.user.id) });
+        const output =
+          authenticator.mode === 'prf-at-create'
+            ? await prf(secret, prfSaltOf(publicKey.extensions))
+            : null;
+        const prfResult =
+          authenticator.mode === 'prf-at-create'
+            ? { enabled: true, results: { first: output!.buffer } }
+            : authenticator.mode === 'prf-on-get'
+              ? { enabled: true }
+              : undefined;
+        return {
+          rawId: id.buffer,
+          response: {
+            getAuthenticatorData: () => authenticatorData(authenticator.aaguid),
+            getTransports: () => ['internal'],
+          },
+          getClientExtensionResults: () => (prfResult ? { prf: prfResult } : {}),
+        };
+      },
+      get: async (options: CredentialRequestOptions) => {
+        authenticator.gets.push(options);
+        takeError();
+        const publicKey = options.publicKey!;
+        const match = publicKey.allowCredentials
+          ?.map(({ id }) => b64(bytesOf(id)))
+          .find((id) => authenticator.passkeys.has(id));
+        if (!match) throw new DOMException('No passkey', 'NotAllowedError');
+        const { secret } = authenticator.passkeys.get(match)!;
+        const output =
+          authenticator.mode === 'no-prf'
+            ? null
+            : await prf(secret, prfSaltOf(publicKey.extensions));
+        return {
+          rawId: Uint8Array.from(atob(match), (char) => char.charCodeAt(0)).buffer,
+          getClientExtensionResults: () =>
+            output ? { prf: { results: { first: output.buffer } } } : {},
+        };
+      },
+    },
+  },
+});
+
+const rejectsWith = async (promise: Promise<unknown>, code: string) => {
+  await assert.rejects(promise, (error: unknown) => {
+    assert.ok(error instanceof VaultError, `expected a VaultError, got ${String(error)}`);
+    assert.equal(error.code, code);
+    return true;
+  });
+};
+const freshAccount = (() => {
+  let count = 0;
+  return () => {
+    count += 1;
+    const accountId = `account-${count}`;
+    setActiveAccount(accountId);
+    return accountId;
+  };
+})();
+const storedEnvelope = (accountId: string) =>
+  stubStores.get('polychat-secrets/byok_vault')?.get(`byok-vault:${accountId}`) as
+    { version: number; passkeys?: { kdf: string }[]; recovery?: unknown } | undefined;
+
+beforeEach(() => {
+  authenticator.mode = 'prf-at-create';
+  authenticator.aaguid = GPM;
+  authenticator.creates.length = 0;
+  authenticator.gets.length = 0;
+  authenticator.forgotten.length = 0;
+  authenticator.nextError = null;
+});
+
+test('a passkey that returns PRF at registration saves keys with one prompt', async () => {
+  const accountId = freshAccount();
+  const draft = await draftPasskey(accountId);
+  assert.ok(draft.prfOutput);
+  await createVault(accountId, 'openai', 'sk-fake', { passkey: await confirmPasskeyDraft(draft) });
+  assert.equal(authenticator.creates.length, 1);
+  assert.equal(authenticator.gets.length, 0);
+  assert.equal(getProviderKey(accountId, 'openai'), 'sk-fake');
+
+  lockVault();
+  assert.equal(getProviderKey(accountId, 'openai'), undefined);
+  await unlockWithPasskey(accountId);
+  assert.equal(authenticator.gets.length, 1);
+  assert.equal(getProviderKey(accountId, 'openai'), 'sk-fake');
+  assert.equal(storedEnvelope(accountId)?.version, 5);
+});
+
+test('every registration gets its own user handle, so passkeys never overwrite each other', async () => {
+  const accountId = freshAccount();
+  await draftPasskey(accountId);
+  await draftPasskey(accountId);
+  const [first, second] = authenticator.creates.map(({ publicKey }) =>
+    b64(bytesOf(publicKey!.user.id))
+  );
+  assert.notEqual(first, second);
+  assert.ok(!authenticator.creates[0].publicKey!.user.name.includes(accountId));
+});
+
+test('a manager that answers PRF only on sign-in waits for a second press', async () => {
+  const accountId = freshAccount();
+  authenticator.mode = 'prf-on-get';
+  const draft = await draftPasskey(accountId);
+  assert.equal(draft.prfOutput, null);
+  assert.equal(authenticator.gets.length, 0, 'no automatic second prompt');
+
+  const ready = await confirmPasskeyDraft(draft);
+  assert.equal(authenticator.gets.length, 1);
+  await createVault(accountId, 'google', 'g-fake', { passkey: ready });
+  lockVault();
+  await unlockWithPasskey(accountId);
+  assert.equal(getProviderKey(accountId, 'google'), 'g-fake');
+});
+
+test('a known no-PRF manager is refused at registration and hidden', async () => {
+  const accountId = freshAccount();
+  authenticator.mode = 'no-prf';
+  authenticator.aaguid = BITWARDEN;
+  await assert.rejects(draftPasskey(accountId), (error: unknown) => {
+    assert.ok(error instanceof VaultError);
+    assert.equal(error.code, 'no-prf');
+    assert.equal(error.managerName, 'Bitwarden');
+    return true;
+  });
+  assert.equal(authenticator.forgotten.length, 1);
+  assert.equal(authenticator.gets.length, 0);
+});
+
+test('an unknown manager without PRF fails the confirming prompt and is hidden', async () => {
+  const accountId = freshAccount();
+  authenticator.mode = 'no-prf';
+  authenticator.aaguid = '00000000-0000-0000-0000-000000000000';
+  const draft = await draftPasskey(accountId);
+  await rejectsWith(confirmPasskeyDraft(draft), 'no-prf');
+  assert.equal(authenticator.forgotten.length, 1);
+});
+
+test('cancelling never asks the manager to forget a passkey', async () => {
+  const accountId = freshAccount();
+  authenticator.nextError = 'NotAllowedError';
+  await rejectsWith(draftPasskey(accountId), 'cancelled');
+
+  authenticator.mode = 'prf-on-get';
+  const draft = await draftPasskey(accountId);
+  authenticator.nextError = 'NotAllowedError';
+  await rejectsWith(confirmPasskeyDraft(draft), 'cancelled');
+  assert.equal(authenticator.forgotten.length, 0);
+});
+
+test('the passphrase path never starts a passkey prompt', async () => {
+  const accountId = freshAccount();
+  await createVault(accountId, 'anthropic', 'a-fake', { passphrase: 'correct horse' });
+  lockVault();
+  await rejectsWith(unlockWithPassphrase(accountId, 'wrong horse'), 'wrong-passphrase');
+  await unlockWithPassphrase(accountId, 'correct horse');
+  assert.equal(getProviderKey(accountId, 'anthropic'), 'a-fake');
+  assert.equal(authenticator.creates.length + authenticator.gets.length, 0);
+});
+
+test('a passkey whose secret changed reports wrong-secret, not a generic failure', async () => {
+  const accountId = freshAccount();
+  const draft = await confirmPasskeyDraft(await draftPasskey(accountId));
+  await createVault(accountId, 'openai', 'sk-fake', { passkey: draft });
+  lockVault();
+  const entry = authenticator.passkeys.get(b64(draft.credentialId))!;
+  entry.secret = crypto.getRandomValues(new Uint8Array(32));
+  await rejectsWith(unlockWithPasskey(accountId), 'wrong-secret');
+});
+
+test('a vault always keeps one way to unlock', async () => {
+  const accountId = freshAccount();
+  const draft = await confirmPasskeyDraft(await draftPasskey(accountId));
+  await createVault(accountId, 'openai', 'sk-fake', { passkey: draft });
+  const methods = await getVaultUnlockMethods(accountId);
+  assert.equal(methods?.passkeys.length, 1);
+  assert.equal(methods?.passkeys[0].label, 'Google Password Manager');
+  assert.equal(methods?.hasPassphrase, false);
+
+  await rejectsWith(removePasskey(accountId, methods!.passkeys[0].id), 'last-method');
+
+  const second = await confirmPasskeyDraft(await draftPasskey(accountId));
+  await addPasskey(accountId, second);
+  await removePasskey(accountId, methods!.passkeys[0].id);
+  assert.equal((await getVaultUnlockMethods(accountId))?.passkeys.length, 1);
+  assert.equal(authenticator.forgotten.length, 1, 'a removed passkey is hidden in the manager');
+
+  const passphraseOnly = freshAccount();
+  await createVault(passphraseOnly, 'openai', 'sk-fake', { passphrase: 'pass' });
+  await rejectsWith(removePassphrase(passphraseOnly), 'last-method');
+});
+
+test('locking clears the tab session, so a reload stays locked', async () => {
+  const accountId = freshAccount();
+  await createVault(accountId, 'openai', 'sk-fake', {
+    passkey: await confirmPasskeyDraft(await draftPasskey(accountId)),
+  });
+  assert.ok(sessionStorage.getItem(`byok-session:${accountId}`));
+  lockVault();
+  assert.equal(sessionStorage.getItem(`byok-session:${accountId}`), null);
+});
+
+test('removing saved keys hides their passkeys', async () => {
+  const accountId = freshAccount();
+  const draft = await confirmPasskeyDraft(await draftPasskey(accountId));
+  await createVault(accountId, 'openai', 'sk-fake', { passkey: draft });
+  await resetVault(accountId);
+  assert.deepEqual(authenticator.forgotten, [b64url(draft.credentialId)]);
+  assert.equal(await getVaultUnlockMethods(accountId), null);
+});
+
+// Older vaults, written the way the previous code wrote them.
+const AAD = (accountId: string, purpose: string) =>
+  new TextEncoder().encode(`polychat:byok:v3:${purpose}:${accountId}`);
+const seal = async (rawKey: CryptoKey, value: Uint8Array, aad: Uint8Array) => {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ciphertext = new Uint8Array(
+    await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv, additionalData: aad as BufferSource },
+      rawKey,
+      value as BufferSource
+    )
+  );
+  return { iv: b64(iv), ciphertext: b64(ciphertext) };
+};
+const aesKey = (raw: Uint8Array) =>
+  crypto.subtle.importKey('raw', raw as BufferSource, 'AES-GCM', false, ['encrypt', 'decrypt']);
+const legacyVault = async (accountId: string, version: 3 | 4) => {
+  const vaultKeyRaw = crypto.getRandomValues(new Uint8Array(32));
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const material = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode('old passphrase'),
+    'PBKDF2',
+    false,
+    ['deriveKey']
+  );
+  const passphraseKey = await crypto.subtle.deriveKey(
+    { name: 'PBKDF2', hash: 'SHA-256', iterations: 600_000, salt },
+    material,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt']
+  );
+  const envelope: Record<string, unknown> = {
+    version,
+    cipher: {
+      name: 'AES-GCM',
+      ...(await seal(
+        await aesKey(vaultKeyRaw),
+        new TextEncoder().encode(JSON.stringify({ openai: 'sk-old' })),
+        AAD(accountId, 'payload')
+      )),
+    },
+    recovery: {
+      kdf: { name: 'PBKDF2', hash: 'SHA-256', iterations: 600_000, salt: b64(salt) },
+      wrappedVaultKey: await seal(passphraseKey, vaultKeyRaw, AAD(accountId, 'vault-key')),
+    },
+  };
+  if (version === 4) {
+    // The old code registered with user.id = accountId and used the PRF output as the key.
+    const id = crypto.getRandomValues(new Uint8Array(16));
+    const secret = crypto.getRandomValues(new Uint8Array(32));
+    authenticator.passkeys.set(b64(id), { secret, userId: new TextEncoder().encode(accountId) });
+    const prfSalt = crypto.getRandomValues(new Uint8Array(32));
+    envelope.device = {
+      credentialId: b64(id),
+      prfSalt: b64(prfSalt),
+      wrappedVaultKey: await seal(
+        await aesKey(await prf(secret, prfSalt)),
+        vaultKeyRaw,
+        AAD(accountId, 'vault-key')
+      ),
+    };
+  } else {
+    envelope.device = { credentialId: b64(crypto.getRandomValues(new Uint8Array(16))) };
+  }
+  const vault = stubStores.get('polychat-secrets/byok_vault')!;
+  vault.set(`byok-vault:${accountId}`, envelope);
+  vault.set(`byok-meta:${accountId}`, ['openai']);
+};
+
+test('a v4 vault unlocks with its passkey and becomes v5 when it next changes', async () => {
+  const accountId = freshAccount();
+  await legacyVault(accountId, 4);
+  await unlockWithPasskey(accountId);
+  assert.equal(getProviderKey(accountId, 'openai'), 'sk-old');
+  assert.equal(storedEnvelope(accountId)?.version, 4, 'unlocking alone writes nothing');
+
+  await saveProviderKey(accountId, 'google', 'g-new');
+  const upgraded = storedEnvelope(accountId);
+  assert.equal(upgraded?.version, 5);
+  assert.equal(upgraded?.passkeys?.[0].kdf, 'raw');
+
+  lockVault();
+  await unlockWithPassphrase(accountId, 'old passphrase');
+  assert.equal(getProviderKey(accountId, 'google'), 'g-new');
+  lockVault();
+  await unlockWithPasskey(accountId);
+  assert.equal(getProviderKey(accountId, 'openai'), 'sk-old');
+});
+
+test('a v3 vault unlocks with its passphrase alone and can save again', async () => {
+  const accountId = freshAccount();
+  await legacyVault(accountId, 3);
+  assert.deepEqual(await getVaultUnlockMethods(accountId), { passkeys: [], hasPassphrase: true });
+  await unlockWithPassphrase(accountId, 'old passphrase');
+  assert.equal(authenticator.gets.length, 0);
+  assert.equal(getProviderKey(accountId, 'openai'), 'sk-old');
+  await saveProviderKey(accountId, 'mistral', 'm-new');
+  assert.equal(storedEnvelope(accountId)?.version, 5);
+});

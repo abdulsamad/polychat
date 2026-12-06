@@ -35,16 +35,20 @@ const ConfirmActionDialog = ({ confirm, onConfirm }: ConfirmActionDialogProps) =
           <AlertDialogTitle>
             {providerToRemove
               ? 'Remove this provider key?'
-              : dangerAction === 'delete-chats'
-                ? 'Delete all chats?'
-                : 'Reset all local data?'}
+              : dangerAction === 'remove-keys'
+                ? 'Remove your saved keys?'
+                : dangerAction === 'delete-chats'
+                  ? 'Delete all chats?'
+                  : 'Reset all local data?'}
           </AlertDialogTitle>
           <AlertDialogDescription>
             {providerToRemove
               ? 'This provider key will be permanently deleted from this browser.'
-              : dangerAction === 'delete-chats'
-                ? 'Every chat and message will be permanently deleted from this browser.'
-                : 'Every chat, saved setting, theme preference, and BYOK provider key will be permanently deleted from this browser.'}
+              : dangerAction === 'remove-keys'
+                ? 'Every saved provider key is deleted from this browser. You can add them again from the provider.'
+                : dangerAction === 'delete-chats'
+                  ? 'Every chat and message will be permanently deleted from this browser.'
+                  : 'Every chat, saved setting, theme preference, and BYOK provider key will be permanently deleted from this browser.'}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

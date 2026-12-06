@@ -10,7 +10,7 @@ export const byokProviders: Array<{ id: ByokProvider; label: string }> = [
   { id: 'ollama', label: 'Ollama' },
 ];
 
-export type DangerAction = 'delete-chats' | 'reset-data';
+export type DangerAction = 'delete-chats' | 'reset-data' | 'remove-keys';
 
 // Provider-key removal and the danger-zone actions both drive one confirmation dialog.
 // The dialog shell owns that state and hands it to the hooks that need it.

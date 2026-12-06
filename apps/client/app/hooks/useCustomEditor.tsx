@@ -57,7 +57,7 @@ const useCustomEditor = () => {
   const accountId = user?.id ?? getAnonymousWorkspaceAccount();
   const { models, findModel } = useByokModelAvailability();
   const [imageAttachments, setImageAttachments] = useState<ImageAttachment[]>([]);
-  const { isChatLoading, isQueued, submitMessage, stopChat, cancelQueuedMessage } =
+  const { isChatLoading, isQueued, submitMessage, unlockThreadKey, stopChat, cancelQueuedMessage } =
     useSubmitMessage();
 
   const selectedModel = thread ? findModel(thread.settings.model) : undefined;
@@ -259,6 +259,8 @@ const useCustomEditor = () => {
 
     const prompt = editor.getText({ blockSeparator: '\n' }).trim();
     if (!prompt && imageAttachments.length === 0) return false;
+    // A locked key: Send opens the unlock prompt, then the message goes as written.
+    if (!(await unlockThreadKey())) return false;
 
     const didSubmit = submitMessage(prompt, imageAttachments);
     if (!didSubmit) return false;
@@ -269,7 +271,7 @@ const useCustomEditor = () => {
     editor.commands.focus('end');
 
     return true;
-  }, [editor, imageAttachments, setEditorState, submitMessage]);
+  }, [editor, imageAttachments, setEditorState, submitMessage, unlockThreadKey]);
 
   const cancelQueued = useCallback(() => {
     const prompt = cancelQueuedMessage();

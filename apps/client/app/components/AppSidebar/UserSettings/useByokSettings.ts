@@ -3,22 +3,29 @@ import { useAtom } from 'jotai';
 import { toast } from 'sonner';
 
 import {
+  addPasskey,
+  canOfferPasskey,
+  confirmPasskeyDraft,
   createVault,
-  enableDeviceUnlock,
-  hasDeviceUnlock,
+  draftPasskey,
+  getVaultUnlockMethods,
   hasVault,
+  isProviderConfigured,
+  isProviderConfiguredSync,
   isVaultUnlocked,
   lockVault,
+  removePassphrase,
+  removePasskey,
   removeProviderKey,
   resetVault,
   saveProviderKey,
+  setPassphrase as savePassphrase,
   setSessionProviderKey,
   subscribeVault,
-  unlockVault,
-  isPrfSupported,
-  isProviderConfigured,
-  isProviderConfiguredSync,
+  VaultError,
   type ByokProvider,
+  type PasskeyDraft,
+  type VaultUnlockMethods,
 } from '@/utils/byok-vault';
 import { byokProviderRequestAtom } from '@/store';
 import {
@@ -35,26 +42,52 @@ interface UseByokSettingsOptions {
   confirm: ConfirmState;
 }
 
+/**
+ * Where saving with, or adding, a passkey stands. `confirm` holds a passkey whose manager
+ * returns its secret only on sign-in, waiting for a second press. `forVault` says what it is
+ * for: the first saved key, or another way to unlock existing saved keys.
+ */
+export type PasskeyStep =
+  | { status: 'idle' }
+  | { status: 'pending'; forVault: 'new' | 'existing' }
+  | { status: 'confirm'; forVault: 'new' | 'existing'; draft: PasskeyDraft };
+
+/** What a failed passkey setup says. */
+const describeSetupError = (error: unknown) => {
+  if (!(error instanceof VaultError)) return 'The passkey could not be set up.';
+  switch (error.code) {
+    case 'cancelled':
+      return "Setup didn't finish. Nothing was saved.";
+    case 'unsupported':
+      return "Passkeys aren't available on this page.";
+    default:
+      return error.message;
+  }
+};
+
 export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOptions) => {
   const [vaultExists, setVaultExists] = useState(false);
   const [vaultUnlocked, setVaultUnlocked] = useState(false);
-  const [deviceUnlock, setDeviceUnlock] = useState(false);
+  const [unlockMethods, setUnlockMethods] = useState<VaultUnlockMethods | null>(null);
   const [passphrase, setPassphrase] = useState('');
   const [confirmPassphrase, setConfirmPassphrase] = useState('');
+  const [showConfirmPassphrase, setShowConfirmPassphrase] = useState(false);
+  // The passphrase fields: for the first saved key, or to add or change the backup.
+  const [passphraseFormFor, setPassphraseFormFor] = useState<'new' | 'existing' | null>(null);
+  const [isSavingPassphrase, setIsSavingPassphrase] = useState(false);
   const [provider, setProvider] = useState<ByokProvider>('google');
   const [apiKey, setApiKey] = useState('');
-  const [prfSupported, setPrfSupported] = useState(false);
-  const [isPrfSupportResolved, setIsPrfSupportResolved] = useState(false);
-  const [showConfirmPassphrase, setShowConfirmPassphrase] = useState(false);
+  const [passkeyOffered, setPasskeyOffered] = useState(false);
+  const [passkeyStep, setPasskeyStep] = useState<PasskeyStep>({ status: 'idle' });
+  const [setupError, setSetupError] = useState<string | null>(null);
   const [configuredProviderIds, setConfiguredProviderIds] = useState<ByokProvider[]>([]);
-  const unlockPassphraseRef = useRef<HTMLInputElement>(null);
   const apiKeyInputRef = useRef<HTMLInputElement>(null);
   const [requestedProvider, setRequestedProvider] = useAtom(byokProviderRequestAtom);
 
   const refreshVault = async () => {
     setVaultExists(await hasVault(accountId));
     setVaultUnlocked(isVaultUnlocked(accountId));
-    setDeviceUnlock(await hasDeviceUnlock(accountId));
+    setUnlockMethods(await getVaultUnlockMethods(accountId));
     const configured = await Promise.all(
       byokProviders.map(async ({ id }) => ((await isProviderConfigured(accountId, id)) ? id : null))
     );
@@ -64,24 +97,23 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
   useEffect(() => {
     if (!open) return;
     void refreshVault();
-    return subscribeVault(() => {
-      setVaultUnlocked(isVaultUnlocked(accountId));
-      void hasVault(accountId).then(setVaultExists);
-      void hasDeviceUnlock(accountId).then(setDeviceUnlock);
-    });
+    return subscribeVault(() => void refreshVault());
   }, [accountId, open]);
 
   useEffect(() => {
     if (!open) return;
-    setIsPrfSupportResolved(false);
-    void isPrfSupported().then((supported) => {
-      setPrfSupported(supported);
-      setIsPrfSupportResolved(true);
-    });
+    void canOfferPasskey().then(setPasskeyOffered);
+  }, [open]);
+
+  // Closing Settings drops a half-finished setup, so it never resumes out of context.
+  useEffect(() => {
+    if (open) return;
+    setPasskeyStep({ status: 'idle' });
+    setPassphraseFormFor(null);
+    setSetupError(null);
   }, [open]);
 
   // Arriving from a model picker's provider row: pick that provider and ready its key field.
-  // A key already saved in a locked vault needs the unlock field instead, which focuses itself.
   useEffect(() => {
     if (!open || !requestedProvider) return;
     setRequestedProvider(null);
@@ -93,115 +125,164 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     requestAnimationFrame(() => apiKeyInputRef.current?.focus({ preventScroll: true }));
   }, [accountId, open, requestedProvider, setRequestedProvider]);
 
-  useEffect(() => {
-    if (!open || !vaultExists || vaultUnlocked || !isPrfSupportResolved || deviceUnlock) return;
-
-    const frame = requestAnimationFrame(() => unlockPassphraseRef.current?.focus());
-    return () => cancelAnimationFrame(frame);
-  }, [open, vaultExists, vaultUnlocked, isPrfSupportResolved, deviceUnlock]);
-
-  const handleUnlock = async () => {
-    if (!accountId) return;
-    try {
-      await unlockVault(accountId, passphrase);
-      setPassphrase('');
-      toast.success('BYOK vault unlocked');
-    } catch (error) {
-      console.error('[BYOK vault] Device unlock failed', {
-        name: error instanceof Error ? error.name : 'UnknownError',
-        message: error instanceof Error ? error.message : String(error),
-      });
-      toast.error(error instanceof Error ? error.message : 'Could not unlock the BYOK vault.');
-    }
-  };
-
-  const handleEnableDeviceUnlock = async () => {
-    if (!accountId || !passphrase) return;
-    try {
-      await enableDeviceUnlock(accountId, passphrase);
-      setPassphrase('');
-      setDeviceUnlock(true);
-      toast.success('Device unlock enabled');
-    } catch (error) {
-      console.error('[BYOK vault] Enable device unlock failed', {
-        name: error instanceof Error ? error.name : 'UnknownError',
-        message: error instanceof Error ? error.message : String(error),
-      });
-      toast.error(error instanceof Error ? error.message : 'Could not enable device unlock.');
-    }
-  };
-
-  const handleSaveKey = async (persistent: boolean) => {
+  /** The key field's value for this provider, or null when there is nothing to save. */
+  const readKeyValue = () => {
     const isOllama = provider === 'ollama';
     // Ollama stores its server URL; blank means the default local server.
     const value = isOllama ? normalizeOllamaUrl(apiKey) : apiKey.trim();
-    if (!value) {
-      if (isOllama) toast.error(`Enter a server URL such as ${DEFAULT_OLLAMA_URL}.`);
-      return;
-    }
-    try {
-      if (persistent) {
-        if (!vaultExists) {
-          if (!passphrase || passphrase !== confirmPassphrase) {
-            toast.error('Enter and confirm a vault passphrase.');
-            return;
-          }
-          const { deviceUnlock: createdWithDevice } = await createVault(
-            accountId,
-            passphrase,
-            provider,
-            value,
-            prfSupported
-          );
-          if (prfSupported && !createdWithDevice) {
-            toast.info('Device unlock is unavailable with this passkey. Using your passphrase.');
-          }
-          setPassphrase('');
-          setConfirmPassphrase('');
-        } else {
-          if (!vaultUnlocked) {
-            toast.error('Unlock the vault before saving a provider key.');
-            return;
-          }
-          await saveProviderKey(accountId, provider, value);
-        }
-      } else {
-        setSessionProviderKey(accountId, provider, value);
-      }
-      setApiKey('');
-      await refreshVault();
-      if (isOllama) {
-        const version = await pingOllama(value);
-        if (version) {
-          toast.success(`Connected to Ollama ${version}`, {
-            description: persistent ? 'Saved to your vault.' : 'Active for this session.',
-          });
-        } else {
-          const command = getOllamaOriginsCommand();
-          toast.warning(`Saved, but Ollama did not answer at ${value}`, {
-            description: command
-              ? `Check that it is running and started with ${command}`
-              : 'Check that Ollama is running.',
-          });
-        }
-        return;
-      }
+    if (!value && isOllama) toast.error(`Enter a server URL such as ${DEFAULT_OLLAMA_URL}.`);
+    return value || null;
+  };
+
+  const afterKeySaved = async (value: string, persistent: boolean) => {
+    setApiKey('');
+    await refreshVault();
+    if (provider !== 'ollama') {
       toast.success(
         persistent ? 'Provider key saved securely' : 'Provider key active for this session'
       );
-    } catch (error) {
-      console.error('[BYOK vault] Provider key save failed', {
-        persistent,
-        vaultExists,
-        vaultUnlocked,
-        name: error instanceof Error ? error.name : 'UnknownError',
-        message: error instanceof Error ? error.message : String(error),
+      return;
+    }
+    const version = await pingOllama(value);
+    if (version) {
+      toast.success(`Connected to Ollama ${version}`, {
+        description: persistent ? 'Saved on this device.' : 'Active for this session.',
       });
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : 'Could not save this provider key with device lock.'
+    } else {
+      const command = getOllamaOriginsCommand();
+      toast.warning(`Saved, but Ollama did not answer at ${value}`, {
+        description: command
+          ? `Check that it is running and started with ${command}`
+          : 'Check that Ollama is running.',
+      });
+    }
+  };
+
+  const handleUseForSession = async () => {
+    const value = readKeyValue();
+    if (!value) return;
+    setSessionProviderKey(accountId, provider, value);
+    await afterKeySaved(value, false);
+  };
+
+  const handleSaveToVault = async () => {
+    const value = readKeyValue();
+    if (!value) return;
+    try {
+      await saveProviderKey(accountId, provider, value);
+      await afterKeySaved(value, true);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not save this provider key.');
+    }
+  };
+
+  // Passkeys. Every prompt runs on its own press: the confirming prompt, for managers that
+  // return their secret only on sign-in, never follows the first one automatically.
+  const finishPasskey = async (draft: PasskeyDraft, forVault: 'new' | 'existing') => {
+    const ready = await confirmPasskeyDraft(draft);
+    if (forVault === 'existing') {
+      await addPasskey(accountId, ready);
+      toast.success('Passkey added');
+      return;
+    }
+    const value = readKeyValue();
+    if (!value) return;
+    await createVault(accountId, provider, value, { passkey: ready });
+    await afterKeySaved(value, true);
+  };
+
+  const runPasskeyStep = async (forVault: 'new' | 'existing', confirming?: PasskeyDraft) => {
+    if (passkeyStep.status === 'pending') return;
+    if (forVault === 'new' && !readKeyValue()) return;
+    setSetupError(null);
+    setPasskeyStep({ status: 'pending', forVault });
+    let draft = confirming;
+    try {
+      draft ??= await draftPasskey(accountId);
+      if (!draft.prfOutput && !confirming) {
+        setPasskeyStep({ status: 'confirm', forVault, draft });
+        return;
+      }
+      await finishPasskey(draft, forVault);
+      setPasskeyStep({ status: 'idle' });
+    } catch (error) {
+      if (error instanceof VaultError && error.code === 'busy') return;
+      // A cancelled confirming prompt can be tried again with the same passkey.
+      const keepConfirming =
+        draft && !draft.prfOutput && error instanceof VaultError && error.code === 'cancelled';
+      setPasskeyStep(
+        keepConfirming && draft ? { status: 'confirm', forVault, draft } : { status: 'idle' }
       );
+      setSetupError(describeSetupError(error));
+    }
+  };
+
+  const handleSaveWithPasskey = () => runPasskeyStep('new');
+  const handleAddPasskey = () => runPasskeyStep('existing');
+  const handleConfirmPasskey = () =>
+    passkeyStep.status === 'confirm'
+      ? runPasskeyStep(passkeyStep.forVault, passkeyStep.draft)
+      : Promise.resolve();
+  const handleCancelPasskey = () => {
+    setPasskeyStep({ status: 'idle' });
+    setSetupError(null);
+  };
+
+  const handleRemovePasskey = async (id: string) => {
+    try {
+      await removePasskey(accountId, id);
+      toast.success('Passkey removed');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not remove this passkey.');
+    }
+  };
+
+  const openPassphraseForm = (forVault: 'new' | 'existing') => {
+    setSetupError(null);
+    setPassphrase('');
+    setConfirmPassphrase('');
+    setPassphraseFormFor(forVault);
+  };
+  const closePassphraseForm = () => {
+    setPassphraseFormFor(null);
+    setPassphrase('');
+    setConfirmPassphrase('');
+    setSetupError(null);
+  };
+
+  const handleSubmitPassphrase = async () => {
+    if (!passphraseFormFor || isSavingPassphrase) return;
+    if (!passphrase || passphrase !== confirmPassphrase) {
+      setSetupError(passphrase ? "The passphrases don't match." : 'Enter a passphrase.');
+      return;
+    }
+    const value = passphraseFormFor === 'new' ? readKeyValue() : null;
+    if (passphraseFormFor === 'new' && !value) return;
+    setSetupError(null);
+    setIsSavingPassphrase(true);
+    try {
+      if (value) {
+        await createVault(accountId, provider, value, { passphrase });
+        closePassphraseForm();
+        await afterKeySaved(value, true);
+      } else {
+        await savePassphrase(accountId, passphrase);
+        closePassphraseForm();
+        toast.success('Backup passphrase saved');
+      }
+    } catch (error) {
+      setSetupError(error instanceof Error ? error.message : 'Could not save the passphrase.');
+    } finally {
+      setIsSavingPassphrase(false);
+    }
+  };
+
+  const handleRemovePassphrase = async () => {
+    try {
+      await removePassphrase(accountId);
+      toast.success('Backup passphrase removed');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not remove the passphrase.');
     }
   };
 
@@ -243,13 +324,24 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
   const clearVaultState = () => {
     setVaultExists(false);
     setVaultUnlocked(false);
+    setUnlockMethods(null);
   };
 
-  const handleResetVault = async () => {
-    if (!window.confirm('Reset the BYOK vault? Saved provider keys cannot be recovered.')) return;
-    await resetVault(accountId);
-    clearVaultState();
-    toast.success('BYOK vault reset');
+  const handleRemoveSavedKeys = () => confirm.setDangerAction('remove-keys');
+
+  const handleConfirmRemoveSavedKeys = async () => {
+    confirm.setIsPending(true);
+    try {
+      await resetVault(accountId);
+      clearVaultState();
+      await refreshVault();
+      toast.success('Saved keys removed');
+    } catch {
+      toast.error('Could not remove the saved keys.');
+    } finally {
+      confirm.setIsPending(false);
+      confirm.setDangerAction(null);
+    }
   };
 
   const handleLock = () => {
@@ -258,30 +350,43 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
   };
 
   return {
+    accountId,
     vaultExists,
     vaultUnlocked,
-    deviceUnlock,
-    prfSupported,
+    unlockMethods,
+    passkeyOffered,
+    passkeyStep,
+    setupError,
     passphrase,
     setPassphrase,
     confirmPassphrase,
     setConfirmPassphrase,
+    showConfirmPassphrase,
+    setShowConfirmPassphrase,
+    passphraseFormFor,
+    isSavingPassphrase,
     provider,
     setProvider,
     apiKey,
     setApiKey,
-    showConfirmPassphrase,
-    setShowConfirmPassphrase,
     configuredProviderIds,
-    unlockPassphraseRef,
     apiKeyInputRef,
-    handleUnlock,
-    handleEnableDeviceUnlock,
-    handleSaveKey,
+    handleUseForSession,
+    handleSaveToVault,
+    handleSaveWithPasskey,
+    handleAddPasskey,
+    handleConfirmPasskey,
+    handleCancelPasskey,
+    handleRemovePasskey,
+    openPassphraseForm,
+    closePassphraseForm,
+    handleSubmitPassphrase,
+    handleRemovePassphrase,
     handleRemoveKey,
     handleConfirmRemoveKey,
     handlePasteApiKey,
-    handleResetVault,
+    handleRemoveSavedKeys,
+    handleConfirmRemoveSavedKeys,
     handleLock,
     clearVaultState,
   };

@@ -5,7 +5,7 @@ import {
   EyeIcon,
   EyeOffIcon,
   KeyRoundIcon,
-  ShieldCheckIcon,
+  LockKeyholeIcon,
   XIcon,
 } from 'lucide-react';
 
@@ -13,6 +13,7 @@ import type { ByokProvider } from '@/utils/byok-vault';
 import { DEFAULT_OLLAMA_URL, getOllamaOriginsCommand } from '@/utils/ollama';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Spinner } from '@/components/ui/spinner';
 import CopyButton from '@/components/Message/CopyButton';
 import {
   Select,
@@ -21,6 +22,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import VaultUnlockPanel from '@/components/Vault/VaultUnlockPanel';
 import { byokProviders } from '@/components/AppSidebar/UserSettings/shared';
 import type { ByokSettings } from '@/components/AppSidebar/UserSettings/useByokSettings';
 
@@ -29,37 +31,246 @@ interface ByokKeysSectionProps {
   byok: ByokSettings;
 }
 
-const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
+const addedOn = (createdAt: number) =>
+  createdAt
+    ? `Added ${new Intl.DateTimeFormat(undefined, {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      }).format(createdAt)}`
+    : 'Added earlier';
+
+/** New passphrase and its confirmation, for the first saved key or the backup. */
+const PassphraseForm = ({ byok, submitLabel }: { byok: ByokSettings; submitLabel: string }) => {
   const {
-    vaultExists,
-    vaultUnlocked,
-    deviceUnlock,
-    prfSupported,
     passphrase,
     setPassphrase,
     confirmPassphrase,
     setConfirmPassphrase,
+    showConfirmPassphrase,
+    setShowConfirmPassphrase,
+    isSavingPassphrase,
+    handleSubmitPassphrase,
+    closePassphraseForm,
+  } = byok;
+
+  return (
+    <form
+      className="grid gap-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void handleSubmitPassphrase();
+      }}>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Input
+          type="password"
+          autoFocus
+          value={passphrase}
+          onChange={(event) => setPassphrase(event.target.value)}
+          placeholder="Passphrase"
+          aria-label="Passphrase"
+          autoComplete="new-password"
+          disabled={isSavingPassphrase}
+        />
+        <div className="relative">
+          <Input
+            type={showConfirmPassphrase ? 'text' : 'password'}
+            value={confirmPassphrase}
+            onChange={(event) => setConfirmPassphrase(event.target.value)}
+            placeholder="Confirm passphrase"
+            aria-label="Confirm passphrase"
+            autoComplete="new-password"
+            disabled={isSavingPassphrase}
+            className="pr-10"
+          />
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={
+              showConfirmPassphrase
+                ? 'Hide confirmation passphrase'
+                : 'Show confirmation passphrase'
+            }
+            className="absolute right-1 top-1/2 size-7 -translate-y-1/2 text-muted-foreground"
+            onClick={() => setShowConfirmPassphrase((visible) => !visible)}>
+            {showConfirmPassphrase ? (
+              <EyeOffIcon className="size-4" />
+            ) : (
+              <EyeIcon className="size-4" />
+            )}
+          </Button>
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" disabled={isSavingPassphrase} className="active:scale-[0.97]">
+          {isSavingPassphrase ? <Spinner aria-hidden="true" /> : null}
+          {isSavingPassphrase ? 'Saving...' : submitLabel}
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          disabled={isSavingPassphrase}
+          onClick={closePassphraseForm}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+};
+
+/** The second press for passkeys whose manager returns their secret only on sign-in. */
+const PasskeyConfirm = ({ byok }: { byok: ByokSettings }) => (
+  <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border/60 bg-background/60 p-3">
+    <p className="mr-auto text-sm">One more tap to finish.</p>
+    <Button
+      type="button"
+      className="active:scale-[0.97]"
+      onClick={() => void byok.handleConfirmPasskey()}>
+      <KeyRoundIcon aria-hidden="true" />
+      Finish with passkey
+    </Button>
+    <Button type="button" variant="ghost" onClick={byok.handleCancelPasskey}>
+      Cancel
+    </Button>
+  </div>
+);
+
+const SetupError = ({ message }: { message: string | null }) =>
+  message ? (
+    <p role="alert" className="text-sm text-destructive">
+      {message}
+    </p>
+  ) : null;
+
+/** How unlocked saved keys can be unlocked next time, and the controls to change that. */
+const UnlockMethods = ({ byok }: { byok: ByokSettings }) => {
+  const {
+    unlockMethods,
+    passkeyOffered,
+    passkeyStep,
+    passphraseFormFor,
+    setupError,
+    handleAddPasskey,
+    handleRemovePasskey,
+    openPassphraseForm,
+    handleRemovePassphrase,
+  } = byok;
+  if (!unlockMethods) return null;
+  const { passkeys, hasPassphrase } = unlockMethods;
+  const isAddingPasskey = passkeyStep.status === 'pending' && passkeyStep.forVault === 'existing';
+
+  return (
+    <div className="mb-4 grid gap-2 rounded-lg border border-border/60 bg-background/60 p-3">
+      <p className="text-xs font-medium text-foreground">Unlock with</p>
+      {passkeys.map(({ id, label, createdAt }) => (
+        <div
+          key={id}
+          className="flex items-center gap-2 rounded-md border border-border/50 bg-muted/30 px-2.5 py-2">
+          <KeyRoundIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+          <span className="min-w-0 flex-1 truncate text-sm">
+            {label}
+            <span className="ml-2 text-xs text-muted-foreground">{addedOn(createdAt)}</span>
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="size-7 shrink-0 text-muted-foreground hover:text-destructive"
+            aria-label={`Remove ${label} passkey`}
+            title={
+              passkeys.length === 1 && !hasPassphrase
+                ? 'Add another way to unlock first'
+                : 'Remove passkey'
+            }
+            disabled={passkeys.length === 1 && !hasPassphrase}
+            onClick={() => void handleRemovePasskey(id)}>
+            <XIcon className="size-4" />
+          </Button>
+        </div>
+      ))}
+      <div className="flex items-center gap-2 rounded-md border border-border/50 bg-muted/30 px-2.5 py-2">
+        <LockKeyholeIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+        <span className="min-w-0 flex-1 truncate text-sm">
+          Backup passphrase
+          <span className="ml-2 text-xs text-muted-foreground">{hasPassphrase ? 'On' : 'Off'}</span>
+        </span>
+        {passphraseFormFor !== 'existing' ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-7 px-2"
+            onClick={() => openPassphraseForm('existing')}>
+            {hasPassphrase ? 'Change' : 'Add'}
+          </Button>
+        ) : null}
+        {hasPassphrase ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="size-7 shrink-0 text-muted-foreground hover:text-destructive"
+            aria-label="Remove backup passphrase"
+            title={passkeys.length ? 'Remove backup passphrase' : 'Add a passkey first'}
+            disabled={!passkeys.length}
+            onClick={() => void handleRemovePassphrase()}>
+            <XIcon className="size-4" />
+          </Button>
+        ) : null}
+      </div>
+      {passphraseFormFor === 'existing' ? (
+        <PassphraseForm byok={byok} submitLabel="Save passphrase" />
+      ) : null}
+      {passkeyStep.status === 'confirm' && passkeyStep.forVault === 'existing' ? (
+        <PasskeyConfirm byok={byok} />
+      ) : passkeyOffered ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="justify-self-start active:scale-[0.97]"
+          disabled={passkeyStep.status === 'pending'}
+          onClick={() => void handleAddPasskey()}>
+          {isAddingPasskey ? <Spinner aria-hidden="true" /> : <KeyRoundIcon aria-hidden="true" />}
+          {isAddingPasskey ? 'Waiting for passkey...' : 'Add a passkey'}
+        </Button>
+      ) : null}
+      <SetupError message={setupError} />
+    </div>
+  );
+};
+
+const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
+  const {
+    accountId,
+    vaultExists,
+    vaultUnlocked,
+    passkeyOffered,
+    passkeyStep,
+    passphraseFormFor,
+    setupError,
     provider,
     setProvider,
     apiKey,
     setApiKey,
-    showConfirmPassphrase,
-    setShowConfirmPassphrase,
     configuredProviderIds,
-    unlockPassphraseRef,
     apiKeyInputRef,
-    handleUnlock,
-    handleEnableDeviceUnlock,
-    handleSaveKey,
+    handleUseForSession,
+    handleSaveToVault,
+    handleSaveWithPasskey,
+    openPassphraseForm,
     handleRemoveKey,
     handlePasteApiKey,
-    handleResetVault,
+    handleRemoveSavedKeys,
     handleLock,
   } = byok;
   const isOllama = provider === 'ollama';
   const ollamaOriginsCommand = isOllama ? getOllamaOriginsCommand() : undefined;
   // An HTTPS page may call http://localhost, but browsers block plain HTTP to other machines.
   const isSecurePage = typeof window !== 'undefined' && window.location.protocol === 'https:';
+  const isSavingWithPasskey = passkeyStep.status === 'pending' && passkeyStep.forVault === 'new';
+  const isBusy = passkeyStep.status === 'pending';
 
   return (
     <section
@@ -72,7 +283,10 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
         <div>
           <h2 className="text-sm font-semibold">Bring your own keys</h2>
           <p className="text-xs text-muted-foreground">
-            Use every model a provider offers, with your own key.
+            Your keys stay on this device and go straight to the provider.
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Add a provider key to use every model it offers, alongside the free ones we host.
           </p>
         </div>
       </div>
@@ -104,7 +318,7 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
                     size="icon"
                     className="size-7 shrink-0 text-muted-foreground hover:text-destructive"
                     aria-label={`Remove ${providerDetails.label} API key`}
-                    title={vaultUnlocked ? 'Remove provider key' : 'Unlock vault to remove'}
+                    title={vaultUnlocked ? 'Remove provider key' : 'Unlock to remove'}
                     disabled={!vaultUnlocked}
                     onClick={() => void handleRemoveKey(providerId)}>
                     <XIcon className="size-4" />
@@ -117,44 +331,16 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
       ) : null}
 
       {vaultExists && !vaultUnlocked ? (
-        <div className="mb-4 flex gap-2">
-          <Input
-            ref={unlockPassphraseRef}
-            type="password"
-            value={passphrase}
-            onChange={(event) => setPassphrase(event.target.value)}
-            placeholder="Vault passphrase"
-            autoComplete="current-password"
-          />
-          <Button
-            type="button"
-            onClick={() => void handleUnlock()}
-            disabled={!deviceUnlock && !passphrase}>
-            <KeyRoundIcon className="mr-2 size-4" />
-            {passphrase || !deviceUnlock ? 'Use passphrase backup' : 'Unlock with device'}
-          </Button>
+        <div className="mb-4 rounded-lg border border-border/60 bg-background/60 p-3">
+          <p className="mb-2 flex items-center gap-2 text-xs font-medium text-foreground">
+            <LockKeyholeIcon aria-hidden="true" className="size-3.5" />
+            Your saved keys are locked
+          </p>
+          <VaultUnlockPanel accountId={accountId} />
         </div>
       ) : null}
 
-      {vaultUnlocked && !deviceUnlock && prfSupported ? (
-        <div className="mb-4 flex gap-2">
-          <Input
-            type="password"
-            value={passphrase}
-            onChange={(event) => setPassphrase(event.target.value)}
-            placeholder="Vault passphrase"
-            autoComplete="current-password"
-          />
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => void handleEnableDeviceUnlock()}
-            disabled={!passphrase}>
-            <KeyRoundIcon className="mr-2 size-4" />
-            Enable device unlock
-          </Button>
-        </div>
-      ) : null}
+      {vaultExists && vaultUnlocked ? <UnlockMethods byok={byok} /> : null}
 
       <div className="grid gap-3 sm:grid-cols-[11rem_1fr]">
         <Select value={provider} onValueChange={(value) => setProvider(value as ByokProvider)}>
@@ -183,8 +369,7 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
             aria-label={isOllama ? 'Ollama server URL' : 'Provider API key'}
             autoComplete="off"
             spellCheck={false}
-            // Keys and URLs show as typed: no ligatures joining characters such as `--`.
-            className="pr-11 font-mono [font-variant-ligatures:none]"
+            className="pr-11"
           />
           <Button
             type="button"
@@ -220,67 +405,56 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
       ) : null}
 
       {!vaultExists ? (
-        <div className="mt-3 grid gap-3 sm:grid-cols-2">
-          <Input
-            type="password"
-            value={passphrase}
-            onChange={(event) => setPassphrase(event.target.value)}
-            placeholder="Create vault passphrase"
-            autoComplete="new-password"
-          />
-          <div className="relative">
-            <Input
-              type={showConfirmPassphrase ? 'text' : 'password'}
-              value={confirmPassphrase}
-              onChange={(event) => setConfirmPassphrase(event.target.value)}
-              placeholder="Confirm vault passphrase"
-              autoComplete="new-password"
-              className="pr-10"
-            />
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label={
-                showConfirmPassphrase
-                  ? 'Hide confirmation passphrase'
-                  : 'Show confirmation passphrase'
-              }
-              className="absolute right-1 top-1/2 size-7 -translate-y-1/2 text-muted-foreground"
-              onClick={() => setShowConfirmPassphrase((visible) => !visible)}>
-              {showConfirmPassphrase ? (
-                <EyeOffIcon className="size-4" />
-              ) : (
-                <EyeIcon className="size-4" />
-              )}
-            </Button>
-          </div>
+        <div className="mt-3 grid gap-3">
+          {passphraseFormFor === 'new' ? (
+            <PassphraseForm byok={byok} submitLabel="Save with passphrase" />
+          ) : null}
+          {passkeyStep.status === 'confirm' && passkeyStep.forVault === 'new' ? (
+            <PasskeyConfirm byok={byok} />
+          ) : null}
+          <SetupError message={setupError} />
         </div>
       ) : null}
 
-      {/* Keys are only ever read in the browser: requests go straight to the provider. */}
-      <p className="mt-3 flex items-start gap-2 rounded-lg border border-emerald-500/20 bg-emerald-500/[0.06] px-3 py-2 text-xs leading-5 text-foreground/80">
-        <ShieldCheckIcon
-          className="mt-0.5 size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400"
-          aria-hidden="true"
-        />
-        <span>
-          Your {isOllama ? 'server address' : 'key'} is kept only in this browser and sent straight
-          to the provider. It never reaches our servers, signed in or not.
-        </span>
-      </p>
-
       <div className="mt-3 flex flex-wrap gap-2">
-        <Button type="button" variant="secondary" onClick={() => void handleSaveKey(false)}>
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={isBusy}
+          onClick={() => void handleUseForSession()}>
           Use this session
         </Button>
-        <Button type="button" onClick={() => void handleSaveKey(true)}>
-          {vaultExists
-            ? 'Save to vault'
-            : prfSupported
-              ? 'Save with device (passphrase backup)'
-              : 'Save with passphrase'}
-        </Button>
+        {vaultExists ? (
+          vaultUnlocked ? (
+            <Button type="button" disabled={isBusy} onClick={() => void handleSaveToVault()}>
+              Save to this device
+            </Button>
+          ) : null
+        ) : passphraseFormFor !== 'new' && passkeyStep.status !== 'confirm' ? (
+          <>
+            <Button
+              type="button"
+              variant={passkeyOffered ? 'outline' : 'default'}
+              disabled={isBusy}
+              onClick={() => openPassphraseForm('new')}>
+              Save with passphrase
+            </Button>
+            {passkeyOffered ? (
+              <Button
+                type="button"
+                className="active:scale-[0.97]"
+                disabled={isBusy}
+                onClick={() => void handleSaveWithPasskey()}>
+                {isSavingWithPasskey ? (
+                  <Spinner aria-hidden="true" />
+                ) : (
+                  <KeyRoundIcon aria-hidden="true" />
+                )}
+                {isSavingWithPasskey ? 'Waiting for passkey...' : 'Save with passkey'}
+              </Button>
+            ) : null}
+          </>
+        ) : null}
         {vaultUnlocked ? (
           <Button type="button" variant="ghost" onClick={handleLock}>
             Lock
@@ -291,8 +465,8 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
             type="button"
             variant="ghost"
             className="text-destructive"
-            onClick={() => void handleResetVault()}>
-            Reset vault
+            onClick={handleRemoveSavedKeys}>
+            Remove saved keys
           </Button>
         ) : null}
       </div>
