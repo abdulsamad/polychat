@@ -49,7 +49,7 @@ export const createDemoWorkspace = (): { threads: IThreads; messages: Record<str
   const now = Date.now();
   const reasoning = createDemo(
     'reasoning',
-    'Demo - Reasoning',
+    'Reasoning',
     [
       message('demo-reasoning-user', 'user', 'What makes a good morning routine?', now - 10_000),
       message(
@@ -117,7 +117,7 @@ That gives you a quick view of the main rich message formats available in the ch
   );
   const image = createDemo(
     'image',
-    'Demo - Image generation',
+    'Image generation',
     [
       message('demo-image-user', 'user', 'Create a playful image of a hidden message.', now - 20_000),
       {
@@ -130,7 +130,7 @@ That gives you a quick view of the main rich message formats available in the ch
   );
   const vision = createDemo(
     'vision',
-    'Demo - Vision analysis',
+    'Vision analysis',
     [
       message('demo-vision-user', 'user', 'What do you see in this image?', now - 30_000, {
         imageAttachments: [attachment('demo-vision-image', 'sample.jpg', 'image/jpeg', 4_000_000, demoImage)],
@@ -146,7 +146,7 @@ That gives you a quick view of the main rich message formats available in the ch
   );
   const files = createDemo(
     'files',
-    'Demo - File analysis',
+    'File analysis',
     [
       message('demo-files-user', 'user', 'Give me a quick summary of this document.', now - 40_000, {
         imageAttachments: [attachment('demo-files-pdf', 'sample.pdf', 'application/pdf', 18_000, demoPdf)],

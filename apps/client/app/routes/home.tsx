@@ -116,7 +116,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
     }
   }, [byokFallbackModel, selectThreadModel]);
 
-  const openKeySettings = (provider: modelProviderType | null = null) => {
+  const openKeySettings = (provider: modelProviderType | 'any' = 'any') => {
     setByokProviderRequest(provider);
     setUserSettingsScrollTarget('byok');
     setUserSettingsOpen(true);
@@ -187,7 +187,9 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
         abortAllStreams();
         resetChatQueue();
         setThreadSettingsOpen(false);
-        setUserSettingsOpen(false);
+        // Settings opened for the previous account close. On the first load there was none, and
+        // Settings may have been opened on purpose, such as after connecting OpenRouter.
+        if (previousAccountId !== null) setUserSettingsOpen(false);
         clearThreadMessages();
         setConfig(defaultConfig);
 
@@ -373,7 +375,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
                       </Button>
                     </div>
                     {/* The quieter route: no account, nothing through our servers. */}
-                    <p className="mt-3 border-t border-primary/10 pt-3 text-xs leading-5 text-muted-foreground">
+                    <p className="mt-3 border-t border-primary/10 pt-3 text-xs leading-5 text-muted-foreground max-sm:leading-6">
                       {hasLockedKeys(workspaceAccountId) ? (
                         <>
                           Your saved keys are locked.{' '}
@@ -392,16 +394,23 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
                             type="button"
                             className="rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             onClick={() => openKeySettings()}>
-                            Use your own API key
+                            Use your own key
                           </button>
-                          . It stays in this browser, and your chats go straight to the provider. Or{' '}
+                          ,{' '}
+                          <button
+                            type="button"
+                            className="rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            onClick={() => openKeySettings('openrouter')}>
+                            connect OpenRouter
+                          </button>{' '}
+                          or{' '}
                           <button
                             type="button"
                             className="rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             onClick={() => openKeySettings('ollama')}>
-                            run models fully offline with Ollama
+                            run Ollama offline
                           </button>
-                          .
+                          . Your chats go straight from your browser to the provider.
                         </>
                       )}
                     </p>

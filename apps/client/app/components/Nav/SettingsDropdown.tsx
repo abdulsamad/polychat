@@ -33,12 +33,7 @@ import { ModelCombobox } from '@/components/ModelCombobox';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
-import {
-  DropdownMenu,
-  DropdownMenuArrow,
-  DropdownMenuContent,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
+import { Popover, PopoverArrow, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
   Drawer,
   DrawerContent,
@@ -50,6 +45,9 @@ import {
 import { Separator } from '@/components/ui/separator';
 import ContextLength from '@/components/ContextLength';
 import { getContextMessageLimit } from '@/utils/chat-context';
+
+/** An empty field means "use the default"; 0 is a real value for temperature, top P and seed. */
+const optionalNumber = (value: string) => (value === '' ? undefined : Number(value));
 
 const SettingsDropdown = () => {
   const [config, setConfig] = useAtom(configAtom);
@@ -158,7 +156,7 @@ const SettingsDropdown = () => {
   const trigger = (
     <Button variant="ghost" size="icon">
       <SlidersHorizontal className="size-[18px]" />
-      <span className="sr-only">Open thread settings</span>
+      <span className="sr-only">Open chat settings</span>
     </Button>
   );
   const settingsHeader = (
@@ -167,10 +165,8 @@ const SettingsDropdown = () => {
         <SlidersHorizontal className="size-[18px]" />
       </span>
       <div className="min-w-0">
-        <p className="text-sm font-semibold">Thread settings</p>
-        <p className="truncate text-xs text-muted-foreground">
-          Tune how this conversation responds
-        </p>
+        <p className="text-sm font-semibold">Chat settings</p>
+        <p className="truncate text-xs text-muted-foreground">Tune how this chat responds</p>
       </div>
     </div>
   );
@@ -422,7 +418,7 @@ const SettingsDropdown = () => {
                 step={1}
                 value={modelConfig.seed ?? ''}
                 onChange={(event) =>
-                  updateModelConfig({ seed: Number(event.target.value) || undefined })
+                  updateModelConfig({ seed: optionalNumber(event.target.value) })
                 }
               />
             </label>
@@ -435,9 +431,7 @@ const SettingsDropdown = () => {
           <div className="grid gap-3 rounded-xl border border-border/60 bg-muted/30 px-3 py-3">
             <div className="grid gap-1">
               <p className="text-sm font-medium">Generation</p>
-              <p className="text-xs text-muted-foreground">
-                Control the response within this thread
-              </p>
+              <p className="text-xs text-muted-foreground">Control the response in this chat</p>
             </div>
             <div className={isByokModelAvailable ? 'grid grid-cols-2 gap-3' : 'grid gap-3'}>
               {isByokModelAvailable && (
@@ -465,9 +459,7 @@ const SettingsDropdown = () => {
                   step={0.1}
                   value={modelConfig.temperature ?? ''}
                   onChange={(event) =>
-                    updateModelConfig({
-                      temperature: Number(event.target.value) || undefined,
-                    })
+                    updateModelConfig({ temperature: optionalNumber(event.target.value) })
                   }
                 />
               </label>
@@ -481,7 +473,7 @@ const SettingsDropdown = () => {
                 step={0.05}
                 value={modelConfig.topP ?? ''}
                 onChange={(event) =>
-                  updateModelConfig({ topP: Number(event.target.value) || undefined })
+                  updateModelConfig({ topP: optionalNumber(event.target.value) })
                 }
               />
             </label>
@@ -520,7 +512,7 @@ const SettingsDropdown = () => {
                   Detailed usage
                 </label>
                 <span className="text-xs text-muted-foreground">
-                  Show detailed token counts in messages and the thread
+                  Show detailed token counts in messages and the chat
                 </span>
               </div>
               <Checkbox
@@ -548,8 +540,8 @@ const SettingsDropdown = () => {
         <DrawerTrigger asChild>{trigger}</DrawerTrigger>
         <DrawerContent className="max-h-[88dvh] rounded-t-2xl border-t border-border/70 bg-background p-0 [&>div:first-child]:mt-3 [&>div:first-child]:mb-1 [&>div:first-child]:h-1.5 [&>div:first-child]:w-10">
           <DrawerHeader className="sr-only">
-            <DrawerTitle>Thread settings</DrawerTitle>
-            <DrawerDescription>Tune how this conversation responds</DrawerDescription>
+            <DrawerTitle>Chat settings</DrawerTitle>
+            <DrawerDescription>Tune how this chat responds</DrawerDescription>
           </DrawerHeader>
           {settingsHeader}
           <div className="min-h-0 overflow-y-auto overscroll-contain pb-[env(safe-area-inset-bottom)]">
@@ -560,22 +552,24 @@ const SettingsDropdown = () => {
     );
   }
 
+  // A popover, not a menu: it holds form fields, so Tab must move between them.
   return (
-    <DropdownMenu open={isThreadSettingsOpen} onOpenChange={setThreadSettingsOpen} modal={false}>
-      <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
-      <DropdownMenuContent
-        className="w-[calc(100vw-1rem)] max-w-sm rounded-2xl border-border/70 bg-popover/95 p-0 shadow-xl backdrop-blur"
+    <Popover open={isThreadSettingsOpen} onOpenChange={setThreadSettingsOpen}>
+      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+      <PopoverContent
+        aria-label="Chat settings"
+        className="max-h-[var(--radix-popover-content-available-height)] w-[calc(100vw-1rem)] max-w-sm overflow-x-hidden overflow-y-auto rounded-2xl border-border/70 bg-popover/95 p-0 shadow-xl backdrop-blur"
         align="end"
         onPointerDownOutside={(event) => {
           if ((event.target as HTMLElement).closest('[data-model-combobox-popover]')) {
             event.preventDefault();
           }
         }}>
-        <DropdownMenuArrow className="fill-popover stroke-border" />
+        <PopoverArrow className="fill-popover stroke-border" />
         {settingsHeader}
         {settingsList}
-      </DropdownMenuContent>
-    </DropdownMenu>
+      </PopoverContent>
+    </Popover>
   );
 };
 

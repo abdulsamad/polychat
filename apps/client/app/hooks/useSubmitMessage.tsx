@@ -64,7 +64,7 @@ const useSubmitMessage = () => {
 
       const model = findModel(thread.settings.model);
       if (model?.type === 'video' && !getProviderKey(accountId, 'openrouter')) {
-        toast.error('Video generation requires an OpenRouter BYOK key.');
+        toast.error('Video generation needs your own OpenRouter key.');
         return false;
       }
       if (model?.type === 'video' && model.videoCapabilities) {
@@ -83,7 +83,7 @@ const useSubmitMessage = () => {
           (settings.generateAudio && capabilities.generateAudio === false);
         if (unsupported) {
           toast.error(
-            'This video model does not support the selected settings. Update duration, resolution, aspect ratio, or audio in thread settings.'
+            'This video model does not support the selected settings. Update duration, resolution, aspect ratio, or audio in chat settings.'
           );
           return false;
         }

@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useAtomValue, useSetAtom } from 'jotai';
+import clsx from 'clsx';
 
 import { profiles } from 'utils';
 
 import useSubmitMessage from '@/hooks/useSubmitMessage';
 import {
+  byokProviderRequestAtom,
   threadAtom,
   threadSettingsOpenAtom,
   userSettingsOpenAtom,
@@ -20,19 +22,19 @@ interface IEmpty {
 const emptyTips = [
   {
     before: 'Open ',
-    link: 'thread settings',
+    link: 'chat settings',
     after: ' to change the assistant profile.',
     target: 'thread',
   },
   {
     before: 'Enable context in ',
-    link: 'thread settings',
+    link: 'chat settings',
     after: ' to keep earlier messages in view.',
     target: 'thread',
   },
   {
     before: 'Turn on text-to-speech from ',
-    link: 'thread settings',
+    link: 'chat settings',
     after: '.',
     target: 'thread',
   },
@@ -44,12 +46,23 @@ const emptyTips = [
   },
 ] as const;
 
+// The wave greets once per tab; new chats after that start still instead of waving every time.
+const WAVED_KEY = 'polychat-greeting-waved';
+const hasWaved = () => {
+  try {
+    return sessionStorage.getItem(WAVED_KEY) === '1';
+  } catch {
+    return false;
+  }
+};
+
 const Empty = ({ name, showHints }: IEmpty) => {
   const thread = useAtomValue(threadAtom);
   const profile = thread?.settings.profile;
   const setThreadSettingsOpen = useSetAtom(threadSettingsOpenAtom);
   const setUserSettingsOpen = useSetAtom(userSettingsOpenAtom);
   const setUserSettingsScrollTarget = useSetAtom(userSettingsScrollTargetAtom);
+  const setByokProviderRequest = useSetAtom(byokProviderRequestAtom);
 
   const { isChatLoading, isQueued, submitMessage } = useSubmitMessage();
 
@@ -62,6 +75,15 @@ const Empty = ({ name, showHints }: IEmpty) => {
     [profile]
   );
   const [tip, setTip] = useState<(typeof emptyTips)[number]>(emptyTips[0]);
+  const [shouldWave] = useState(() => !hasWaved());
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(WAVED_KEY, '1');
+    } catch {
+      // Without sessionStorage the wave simply plays each time.
+    }
+  }, []);
 
   useEffect(() => {
     const nextTip = emptyTips[Math.floor(Math.random() * emptyTips.length)];
@@ -74,20 +96,25 @@ const Empty = ({ name, showHints }: IEmpty) => {
   return (
     <div className="flex flex-1 flex-col items-center px-1 py-6 sm:justify-center sm:px-4 sm:py-8">
       <div className="flex w-full max-w-3xl flex-1 flex-col items-center justify-center text-center sm:flex-none">
-        <h1 className="text-2xl font-semibold capitalize tracking-tight text-balance sm:text-3xl lg:text-4xl">
+        <h1 className="text-2xl font-semibold tracking-tight text-balance sm:text-3xl lg:text-4xl">
           <span
             role="img"
-            className="animate-wave mr-2 inline-block origin-[70%_70%]"
+            className={clsx('mr-2 inline-block origin-[70%_70%]', shouldWave && 'animate-wave')}
             aria-hidden={true}>
             👋
           </span>
-          Hi <span className="capitalize">{name || 'there'}, </span>
+          Hi <span className={clsx(name && 'capitalize')}>{name || 'there'}</span>,
         </h1>
-        {showPrompts && (
+        {/* Before the composer opens, say what PolyChat is; the profile only matters once chatting. */}
+        {!showHints ? (
+          <p className="mx-auto mt-4 max-w-2xl text-muted-foreground sm:mt-6">
+            Chat with many AI models in one place.
+          </p>
+        ) : showPrompts ? (
           <blockquote className="mx-auto mt-4 max-w-2xl text-muted-foreground italic sm:mt-6">
             {description}
           </blockquote>
-        )}
+        ) : null}
       </div>
       {showPrompts && showHints && (
         <section className="mt-6 w-full max-w-3xl" aria-labelledby="empty-prompts-heading">
@@ -126,6 +153,8 @@ const Empty = ({ name, showHints }: IEmpty) => {
                 return;
               }
 
+              // The tip is about pasting a key, so Settings opens at the key field.
+              setByokProviderRequest('any');
               setUserSettingsScrollTarget('byok');
               setUserSettingsOpen(true);
             }}>
