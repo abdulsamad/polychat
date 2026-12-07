@@ -17,6 +17,7 @@ import {
   getProviderKey,
   getVaultUnlockMethods,
   isVaultUnlocked,
+  lockSavedKeys,
   lockVault,
   removePassphrase,
   removePasskey,
@@ -531,4 +532,24 @@ test('a key used for this session stays after unlocking, until it is forgotten',
   forgetSessionProviderKey(accountId, 'openrouter');
   assert.equal(getProviderKey(accountId, 'openrouter'), undefined);
   assert.equal(getProviderKey(accountId, 'openai'), 'sk-saved');
+});
+
+test('keys used without saving stay through saving the first key, locking and removing saved keys', async () => {
+  const accountId = freshAccount();
+  lockVault();
+  setSessionProviderKey(accountId, 'openrouter', 'sk-or-session');
+  await createVault(accountId, 'openai', 'sk-saved', { passphrase: 'correct horse' });
+  assert.equal(getProviderKey(accountId, 'openrouter'), 'sk-or-session');
+
+  lockSavedKeys();
+  assert.equal(getProviderKey(accountId, 'openai'), undefined);
+  assert.equal(getProviderKey(accountId, 'openrouter'), 'sk-or-session');
+
+  await unlockWithPassphrase(accountId, 'correct horse');
+  await resetVault(accountId);
+  assert.equal(getProviderKey(accountId, 'openrouter'), 'sk-or-session');
+
+  // A full lock, as for another account or Delete everything, forgets them.
+  lockVault();
+  assert.equal(getProviderKey(accountId, 'openrouter'), undefined);
 });

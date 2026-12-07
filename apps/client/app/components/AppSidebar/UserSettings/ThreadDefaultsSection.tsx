@@ -7,7 +7,6 @@ import { getDefaultModelConfig, imageSizes, profileGroups } from 'utils';
 import type { IThreadSettings } from '@/store';
 import type { ByokProvider } from '@/utils/byok-vault';
 import { setUserSettings } from '@/utils/lforage';
-import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   Select,
@@ -101,17 +100,8 @@ const ThreadDefaultsSection = ({
           <SlidersHorizontalIcon className="size-4" />
         </span>
         <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-sm font-semibold">New thread defaults</h2>
-            <Badge
-              variant="outline"
-              className="rounded-full border-border bg-muted px-1.5 py-0 text-[10px] text-foreground">
-              New chats
-            </Badge>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            These settings apply to future conversations.
-          </p>
+          <h2 className="text-sm font-semibold">New chat defaults</h2>
+          <p className="text-xs text-muted-foreground">These settings apply to new chats.</p>
         </div>
       </div>
 

@@ -231,10 +231,6 @@ function Sidebar({
   if (isMobile) {
     return (
       <Sheet open={openMobile} onOpenChange={setOpenMobile} {...props}>
-        <SheetHeader className="sr-only">
-          <SheetTitle>Sidebar</SheetTitle>
-          <SheetDescription>Displays the mobile sidebar.</SheetDescription>
-        </SheetHeader>
         <SheetContent
           data-sidebar="sidebar"
           data-slot="sidebar"
@@ -248,6 +244,11 @@ function Sidebar({
           onTouchStart={handleMobileTouchStart}
           onTouchEnd={handleMobileTouchEnd}
           side={side}>
+          {/* Inside the sheet, so these names only exist while it is open. */}
+          <SheetHeader className="sr-only">
+            <SheetTitle>Chats and settings</SheetTitle>
+            <SheetDescription>Switch chats, compare models or open Settings.</SheetDescription>
+          </SheetHeader>
           <div className="flex h-full w-full touch-pan-y flex-col">{children}</div>
         </SheetContent>
       </Sheet>

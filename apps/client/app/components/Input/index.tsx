@@ -90,6 +90,7 @@ const Text = () => {
               multiple
               className="sr-only"
               tabIndex={-1}
+              aria-hidden="true"
               onChange={(event) => {
                 if (event.target.files) void addImageFiles(event.target.files);
                 event.target.value = '';

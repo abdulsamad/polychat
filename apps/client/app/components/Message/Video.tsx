@@ -5,7 +5,11 @@ import { useSetAtom } from 'jotai';
 import { fetchVideoApi, VideoApiError } from 'utils';
 
 import type { IVideoMessage } from '@/store';
-import { userSettingsOpenAtom, userSettingsScrollTargetAtom } from '@/store';
+import {
+  byokProviderRequestAtom,
+  userSettingsOpenAtom,
+  userSettingsScrollTargetAtom,
+} from '@/store';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
 import { getProviderKey, subscribeVault } from '@/utils/byok-vault';
 import { finishVideoJob, isVideoJobActive } from '@/utils/video-jobs';
@@ -36,6 +40,7 @@ const Video = ({ id, video, onChange: save, onPlaybackUrlChange, isPaused }: Vid
   );
   const setSettingsOpen = useSetAtom(userSettingsOpenAtom);
   const setSettingsTarget = useSetAtom(userSettingsScrollTargetAtom);
+  const setProviderRequest = useSetAtom(byokProviderRequestAtom);
   const [playbackUrl, setPlaybackUrl] = useState<string | null>(null);
   const [error, setError] = useState<string>();
   const [checking, setChecking] = useState(false);
@@ -44,6 +49,7 @@ const Video = ({ id, video, onChange: save, onPlaybackUrlChange, isPaused }: Vid
   const playerRef = useRef<HTMLVideoElement>(null);
 
   const openSettings = () => {
+    setProviderRequest('openrouter');
     setSettingsTarget('byok');
     setSettingsOpen(true);
   };
@@ -187,7 +193,7 @@ const Video = ({ id, video, onChange: save, onPlaybackUrlChange, isPaused }: Vid
           </p>
           {needsKey ? (
             <Button variant="outline" size="sm" onClick={openSettings}>
-              Open BYOK settings
+              Open key settings
             </Button>
           ) : canResume ? (
             <Button variant="outline" size="sm" onClick={() => void resume()}>

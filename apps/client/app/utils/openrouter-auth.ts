@@ -17,6 +17,8 @@ interface PendingSignIn {
   verifier: string;
   state: string;
   returnTo: string;
+  // The key goes only to the account that asked for it.
+  accountId: string;
 }
 
 export type OpenRouterSignInResult = { returnTo: string } & ({ key: string } | { error: string });
@@ -39,20 +41,24 @@ const takePending = (): PendingSignIn | null => {
     sessionStorage.removeItem(PENDING_KEY);
     const pending: unknown = stored ? JSON.parse(stored) : null;
     if (!pending || typeof pending !== 'object') return null;
-    const { verifier, state, returnTo } = pending as Partial<PendingSignIn>;
+    const { verifier, state, returnTo, accountId } = pending as Partial<PendingSignIn>;
     if (typeof verifier !== 'string' || typeof state !== 'string') return null;
-    return { verifier, state, returnTo: toLocalPath(returnTo) };
+    if (typeof accountId !== 'string') return null;
+    return { verifier, state, returnTo: toLocalPath(returnTo), accountId };
   } catch {
     return null;
   }
 };
 
-/** Leaves for OpenRouter's sign-in. `returnTo` is the page to come back to afterwards. */
-export const startOpenRouterSignIn = async (returnTo: string) => {
+/**
+ * Leaves for OpenRouter's sign-in for this account. `returnTo` is the page to come back to
+ * afterwards.
+ */
+export const startOpenRouterSignIn = async (returnTo: string, accountId: string) => {
   const verifier = randomToken();
   const state = randomToken();
   const challenge = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
-  const pending: PendingSignIn = { verifier, state, returnTo: toLocalPath(returnTo) };
+  const pending: PendingSignIn = { verifier, state, returnTo: toLocalPath(returnTo), accountId };
   sessionStorage.setItem(PENDING_KEY, JSON.stringify(pending));
 
   const url = new URL(AUTH_URL);
@@ -67,18 +73,26 @@ export const startOpenRouterSignIn = async (returnTo: string) => {
   window.location.assign(url);
 };
 
-/** Trades the callback's code for the person's key. Each sign-in finishes once. */
-export const finishOpenRouterSignIn = async (search: string): Promise<OpenRouterSignInResult> => {
+/**
+ * Trades the callback's code for the person's key. Each sign-in finishes once, and only for the
+ * account that started it.
+ */
+export const finishOpenRouterSignIn = async (
+  search: string,
+  accountId: string
+): Promise<OpenRouterSignInResult> => {
+  // Pressing Back, reloading, or finishing in a tab OpenRouter opened (its sign-up email does).
+  const reused = 'This link was already used or opened in another tab.';
   const pending = takePending();
-  if (!pending) {
-    return { returnTo: '/', error: 'This sign-in started in another tab or has already finished.' };
-  }
+  if (!pending) return { returnTo: '/', error: reused };
   const { verifier, state, returnTo } = pending;
   const params = new URLSearchParams(search);
   const code = params.get('code');
-  if (!code) return { returnTo, error: "OpenRouter didn't finish the sign-in." };
-  if (params.get('state') !== state) {
-    return { returnTo, error: "This sign-in didn't start in this tab." };
+  if (!code) return { returnTo, error: "The sign-in was cancelled or didn't finish." };
+  if (params.get('state') !== state) return { returnTo, error: reused };
+  // Another account signed in meanwhile, in another tab: no key is made for it.
+  if (pending.accountId !== accountId) {
+    return { returnTo, error: 'This sign-in started under a different account.' };
   }
 
   let response: Response;

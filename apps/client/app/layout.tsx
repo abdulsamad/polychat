@@ -27,7 +27,7 @@ const Layout = ({ children }: { children: React.ReactNode }) => {
       </head>
       <body className={cn('font-sans antialiased')}>
         <ThemeProvider attribute="class" defaultTheme="dark">
-          <main>{children}</main>
+          {children}
           <Toaster richColors />
           <ScrollRestoration />
           <Scripts />

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { useAtom } from 'jotai';
 import { toast } from 'sonner';
 
@@ -10,12 +10,13 @@ import {
   draftPasskey,
   forgetSessionProviderKey,
   getProviderKey,
+  getVaultSnapshot,
   getVaultUnlockMethods,
   hasVault,
   isProviderConfigured,
   isProviderConfiguredSync,
   isVaultUnlocked,
-  lockVault,
+  lockSavedKeys,
   removePassphrase,
   removePasskey,
   removeProviderKey,
@@ -30,6 +31,7 @@ import {
   type VaultUnlockMethods,
 } from '@/utils/byok-vault';
 import { byokProviderRequestAtom } from '@/store';
+import { hasOllamaModels, isProviderKeyRejected } from '@/hooks/useByokModelAvailability';
 import {
   DEFAULT_OLLAMA_URL,
   getOllamaOriginsCommand,
@@ -55,13 +57,52 @@ export type PasskeyStep =
   | { status: 'pending'; forVault: 'new' | 'existing' }
   | { status: 'confirm'; forVault: 'new' | 'existing'; draft: PasskeyDraft };
 
-/** Which key a save is for: the one typed in the field, or OpenRouter's from signing in. */
+/**
+ * Which key a save is for: the one typed in the field, or one already in use without being saved
+ * (OpenRouter's from signing in, or a key used without saving).
+ */
 export type KeySource = 'field' | 'connected';
 
 interface KeyToSave {
   provider: ByokProvider;
   value: string;
 }
+
+/** Where focus goes once a change has rendered. */
+type FocusTarget = 'card' | 'undo' | ByokProvider;
+
+const untilReload = 'Works until you reload or close this tab.';
+const providerLabel = (id: ByokProvider) =>
+  byokProviders.find((item) => item.id === id)?.label ?? 'Provider';
+
+/** Warns when the provider turns a pasted key down. Runs after saving, so nothing waits on it. */
+const warnIfRejected = async ({ provider, value }: KeyToSave) => {
+  if (!(await isProviderKeyRejected(provider, value))) return;
+  toast.warning(`${providerLabel(provider)} didn't accept this key`, {
+    description: 'Check that it was copied in full, then add it again.',
+  });
+};
+
+/** Says whether Ollama answers at this URL and has a model to chat with. */
+const reportOllama = async (url: string, persistent: boolean) => {
+  const version = await pingOllama(url);
+  if (!version) {
+    const command = getOllamaOriginsCommand();
+    toast.warning(`Ollama didn't answer at ${url}`, {
+      description: command
+        ? `Check that it is running and started with ${command}`
+        : 'Check that Ollama is running.',
+    });
+  } else if ((await hasOllamaModels(url)) === false) {
+    toast.warning(`Connected to Ollama ${version}, but it has no models yet`, {
+      description: 'Pull one first, for example: ollama pull llama3.2',
+    });
+  } else {
+    toast.success(`Connected to Ollama ${version}`, {
+      description: persistent ? 'Saved on this device.' : untilReload,
+    });
+  }
+};
 
 /** A setup message, or a passkey whose manager can't lock keys, shown with the way forward. */
 export type SetupProblem = string | { kind: 'unsupported-passkey'; managerName?: string };
@@ -106,9 +147,28 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     () => getProviderKey(accountId, 'openrouter') ?? '',
     () => ''
   );
+  // Providers with a key usable now, saved or not; joined so the snapshot stays stable.
+  const usableProviders = useSyncExternalStore(
+    subscribeVault,
+    () => getVaultSnapshot(accountId).providers.sort().join(','),
+    () => ''
+  );
+  // Keys used without saving, listed with the saved ones. OpenRouter's has its own card.
+  const sessionProviderIds = (
+    usableProviders ? (usableProviders.split(',') as ByokProvider[]) : []
+  ).filter((id) => id !== 'openrouter' && !configuredProviderIds.includes(id));
   const apiKeyInputRef = useRef<HTMLInputElement>(null);
   // The connected OpenRouter card, which takes focus on the way back from signing in.
   const connectedCardRef = useRef<HTMLDivElement>(null);
+  const connectOpenRouterRef = useRef<HTMLButtonElement>(null);
+  // The list of added keys; each row is found by its data-provider.
+  const keyListRef = useRef<HTMLDivElement>(null);
+  // Saving or removing a key removes the pressed button, so focus moves to what replaced it.
+  const pendingFocus = useRef<FocusTarget | null>(null);
+  // A key used without saving that was just removed. Settings offers Undo in its place: a toast
+  // can't, since the open dialog makes everything outside it inert.
+  const [removedKey, setRemovedKey] = useState<KeyToSave | null>(null);
+  const undoRef = useRef<HTMLButtonElement>(null);
   const [requestedProvider, setRequestedProvider] = useAtom(byokProviderRequestAtom);
 
   const refreshVault = async () => {
@@ -138,22 +198,53 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     setPasskeyStep({ status: 'idle' });
     setPassphraseFormFor(null);
     setSetupError(null);
+    setRemovedKey(null);
+    pendingFocus.current = null;
   }, [open]);
+
+  // A removed key belongs to the account it was removed from.
+  useEffect(() => setRemovedKey(null), [accountId]);
+
+  // Runs after the change that removed the pressed button has rendered its replacement.
+  useEffect(() => {
+    const target = pendingFocus.current;
+    if (!target) return;
+    const element =
+      target === 'undo'
+        ? undoRef.current
+        : target === 'card'
+          ? connectedCardRef.current
+          : keyListRef.current?.querySelector<HTMLElement>(`[data-provider="${target}"]`);
+    if (!element) return;
+    pendingFocus.current = null;
+    element.focus();
+  }, [configuredProviderIds, usableProviders, openRouterKey, removedKey]);
 
   // Arriving from a model picker's provider row: pick that provider and ready its key field.
   useEffect(() => {
     if (!open || !requestedProvider) return;
     setRequestedProvider(null);
-    if (isProviderConfiguredSync(accountId, requestedProvider)) return;
-    // Back from connecting OpenRouter: its card takes focus, so its status is read out first.
-    const isConnected = Boolean(getProviderKey(accountId, requestedProvider));
-
-    if (!isConnected) setProvider(requestedProvider);
     // Not cancelled on cleanup: clearing the request above re-runs this effect, and the frame
     // must outlive that. After the dialog's own first focus, so this target keeps it.
-    requestAnimationFrame(() =>
-      (isConnected ? connectedCardRef : apiKeyInputRef).current?.focus({ preventScroll: true })
-    );
+    const focusLater = (target: RefObject<HTMLElement | null>) =>
+      requestAnimationFrame(() => target.current?.focus({ preventScroll: true }));
+    if (requestedProvider === 'any') {
+      focusLater(apiKeyInputRef);
+      return;
+    }
+    if (isProviderConfiguredSync(accountId, requestedProvider)) return;
+    // Back from connecting OpenRouter: its card takes focus, so its status is read out first.
+    // Not connected yet, OpenRouter's one-step Connect comes before its key field.
+    const isConnected = Boolean(getProviderKey(accountId, requestedProvider));
+    const target = isConnected
+      ? connectedCardRef
+      : requestedProvider === 'openrouter'
+        ? connectOpenRouterRef
+        : apiKeyInputRef;
+
+    // OpenRouter's Connect needs no key, so the field keeps its provider.
+    if (!isConnected && requestedProvider !== 'openrouter') setProvider(requestedProvider);
+    focusLater(target);
   }, [accountId, open, requestedProvider, setRequestedProvider]);
 
   // Going back from OpenRouter can restore this page from the back/forward cache, mid-press.
@@ -169,23 +260,38 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     if (isConnectingOpenRouter) return;
     setIsConnectingOpenRouter(true);
     try {
-      await startOpenRouterSignIn(window.location.pathname + window.location.search);
+      await startOpenRouterSignIn(window.location.pathname + window.location.search, accountId);
     } catch {
       setIsConnectingOpenRouter(false);
-      toast.error("Couldn't open OpenRouter.");
+      toast.error("Couldn't open OpenRouter. Try again.");
     }
   };
 
+  /** Stops using a key that was never saved, leaving Undo in its place. */
+  const forgetSessionKey = (forgotten: ByokProvider) => {
+    const value = getProviderKey(accountId, forgotten);
+    forgetSessionProviderKey(accountId, forgotten);
+    if (!value) return;
+    pendingFocus.current = 'undo';
+    setRemovedKey({ provider: forgotten, value });
+  };
+
   const handleDisconnectOpenRouter = () => {
-    forgetSessionProviderKey(accountId, 'openrouter');
     if (saveSource === 'connected') {
       setPassphraseFormFor(null);
       setPasskeyStep({ status: 'idle' });
       setSetupError(null);
     }
-    toast('OpenRouter disconnected', {
-      description: 'Its key stays in your OpenRouter account until you revoke it there.',
-    });
+    forgetSessionKey('openrouter');
+  };
+
+  const handleForgetSessionKey = (forgotten: ByokProvider) => forgetSessionKey(forgotten);
+
+  const handleUndoRemove = () => {
+    if (!removedKey) return;
+    setRemovedKey(null);
+    pendingFocus.current = removedKey.provider === 'openrouter' ? 'card' : removedKey.provider;
+    setSessionProviderKey(accountId, removedKey.provider, removedKey.value);
   };
 
   /** The key to save, or null when there is nothing to save. */
@@ -196,7 +302,13 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     const isOllama = provider === 'ollama';
     // Ollama stores its server URL; blank means the default local server.
     const value = isOllama ? normalizeOllamaUrl(apiKey) : apiKey.trim();
-    if (!value && isOllama) toast.error(`Enter a server URL such as ${DEFAULT_OLLAMA_URL}.`);
+    if (!value) {
+      toast.error(
+        isOllama
+          ? `Enter a server URL such as ${DEFAULT_OLLAMA_URL}.`
+          : 'Paste a provider key first.'
+      );
+    }
     return value ? { provider, value } : null;
   };
 
@@ -206,30 +318,23 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     source: KeySource
   ) => {
     if (source === 'field') setApiKey('');
+    // A newer key for the same provider must not be replaced by an Undo.
+    setRemovedKey(null);
+    // The key now shows in the list, or as OpenRouter's card when it isn't saved.
+    pendingFocus.current = !persistent && savedProvider === 'openrouter' ? 'card' : savedProvider;
     await refreshVault();
-    if (source === 'connected') {
-      toast.success('OpenRouter saved on this device');
+    // The checks below ask the provider over the network, so they never hold the buttons busy.
+    if (savedProvider === 'ollama') {
+      void reportOllama(value, persistent);
       return;
     }
-    if (savedProvider !== 'ollama') {
-      toast.success(
-        persistent ? 'Provider key saved securely' : 'Provider key active for this session'
-      );
-      return;
-    }
-    const version = await pingOllama(value);
-    if (version) {
-      toast.success(`Connected to Ollama ${version}`, {
-        description: persistent ? 'Saved on this device.' : 'Active for this session.',
-      });
-    } else {
-      const command = getOllamaOriginsCommand();
-      toast.warning(`Saved, but Ollama did not answer at ${value}`, {
-        description: command
-          ? `Check that it is running and started with ${command}`
-          : 'Check that Ollama is running.',
-      });
-    }
+    const label = providerLabel(savedProvider);
+    toast.success(
+      persistent ? `${label} saved on this device` : `${label} key ready`,
+      persistent ? undefined : { description: untilReload }
+    );
+    // Only a pasted key can be mistyped; the others came from the provider or were checked.
+    if (source === 'field') void warnIfRejected({ provider: savedProvider, value });
   };
 
   const handleUseForSession = async () => {
@@ -245,6 +350,18 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     try {
       await saveProviderKey(accountId, key.provider, key.value);
       await afterKeySaved(key, true, source);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not save this provider key.');
+    }
+  };
+
+  /** Saves a key that was used without saving, once saved keys are unlocked. */
+  const handleSaveSessionKey = async (sessionProvider: ByokProvider) => {
+    const value = getProviderKey(accountId, sessionProvider);
+    if (!value) return;
+    try {
+      await saveProviderKey(accountId, sessionProvider, value);
+      await afterKeySaved({ provider: sessionProvider, value }, true, 'connected');
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not save this provider key.');
     }
@@ -431,7 +548,7 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
   };
 
   const handleLock = () => {
-    lockVault();
+    lockSavedKeys();
     setVaultUnlocked(false);
   };
 
@@ -456,15 +573,23 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     apiKey,
     setApiKey,
     configuredProviderIds,
+    sessionProviderIds,
     openRouterKey,
     isConnectingOpenRouter,
     saveSource,
     apiKeyInputRef,
     connectedCardRef,
+    connectOpenRouterRef,
+    keyListRef,
+    removedKey,
+    undoRef,
     handleConnectOpenRouter,
     handleDisconnectOpenRouter,
+    handleForgetSessionKey,
+    handleUndoRemove,
     handleUseForSession,
     handleSaveToVault,
+    handleSaveSessionKey,
     handleSaveWithPasskey,
     handleAddPasskey,
     handleConfirmPasskey,

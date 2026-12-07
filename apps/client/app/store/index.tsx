@@ -37,8 +37,9 @@ export const userSettingsOpenAtom = atom(false);
 export const threadSettingsOpenAtom = atom(false);
 export type UserSettingsScrollTarget = 'custom-instructions' | 'byok';
 export const userSettingsScrollTargetAtom = atom<UserSettingsScrollTarget | null>(null);
-// The provider whose key to add next, picked in Settings when it opens at the keys.
-export const byokProviderRequestAtom = atom<modelProviderType | null>(null);
+// The provider whose key to add next, picked in Settings when it opens at the keys. 'any' readies
+// the key field for whichever provider the person picks.
+export const byokProviderRequestAtom = atom<modelProviderType | 'any' | null>(null);
 // The open unlock dialog. `error` says why the passkey prompt that ran first did not unlock.
 export interface VaultUnlockRequest {
   id: string;

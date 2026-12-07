@@ -19,7 +19,8 @@ import { Button } from '@/components/ui/button';
 import useSubmitMessage from '@/hooks/useSubmitMessage';
 import { getName } from '@/utils';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
-import { getVaultSnapshot } from '@/utils/byok-vault';
+import { getProviderKey } from '@/utils/byok-vault';
+import { providerForModel } from '@/utils/byok-providers';
 import { profiles } from 'utils';
 import { supportedImageModels } from 'utils';
 
@@ -59,8 +60,14 @@ const Thread = ({ className }: ThreadProps) => {
   );
   const regenerate = useCallback((id: string) => resendActions.current.regenerateReply(id), []);
   const { user } = useUser();
+  // Hints send a prompt, so they follow the composer: signed in, or a key for this chat's model.
   const showHints = Boolean(
-    user?.id || getVaultSnapshot(user?.id ?? getAnonymousWorkspaceAccount()).providers.length > 0
+    user?.id ||
+    (thread &&
+      getProviderKey(
+        getAnonymousWorkspaceAccount(),
+        providerForModel(thread.settings.model, thread.settings.modelProvider)
+      ))
   );
   const hasMessages = messages.length > 0;
   const shouldStickToBottom = useRef(true);
@@ -391,7 +398,7 @@ const Thread = ({ className }: ThreadProps) => {
               <div ref={bottomSentinelRef} aria-hidden="true" className="h-1" />
             </>
           ) : (
-            <Empty name={getName(user)} showHints={showHints} />
+            <Empty name={user ? getName(user) : ''} showHints={showHints} />
           )}
         </div>
       </ScrollArea>

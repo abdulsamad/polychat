@@ -60,8 +60,7 @@ export const finishVideoJob = async (
   signal?: AbortSignal,
   onProgress?: (job: VideoJob, downloading: boolean) => void
 ) => {
-  if (!apiKey.trim())
-    throw new VideoApiError('Unlock or add your OpenRouter BYOK key in Settings.');
+  if (!apiKey.trim()) throw new VideoApiError('Unlock or add your OpenRouter key in Settings.');
   if (activeJobs.has(initialJob.id))
     throw new VideoApiError('This video is already being checked.');
   activeJobs.add(initialJob.id);

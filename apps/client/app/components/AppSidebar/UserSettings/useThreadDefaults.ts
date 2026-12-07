@@ -42,7 +42,7 @@ export const useThreadDefaults = ({
         }
       })
       .catch(() => {
-        if (isActive) toast.error('Could not load thread defaults');
+        if (isActive) toast.error('Could not load new chat defaults');
       })
       .finally(() => {
         if (isActive) setIsLoading(false);
