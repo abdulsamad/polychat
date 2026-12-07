@@ -187,7 +187,9 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
         abortAllStreams();
         resetChatQueue();
         setThreadSettingsOpen(false);
-        setUserSettingsOpen(false);
+        // Settings opened for the previous account close. On the first load there was none, and
+        // Settings may have been opened on purpose, such as after connecting OpenRouter.
+        if (previousAccountId !== null) setUserSettingsOpen(false);
         clearThreadMessages();
         setConfig(defaultConfig);
 
