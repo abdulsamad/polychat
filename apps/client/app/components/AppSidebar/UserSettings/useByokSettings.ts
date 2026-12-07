@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useAtom } from 'jotai';
 import { toast } from 'sonner';
 
@@ -8,6 +8,7 @@ import {
   confirmPasskeyDraft,
   createVault,
   draftPasskey,
+  getProviderKey,
   getVaultUnlockMethods,
   hasVault,
   isProviderConfigured,
@@ -34,6 +35,7 @@ import {
   normalizeOllamaUrl,
   pingOllama,
 } from '@/utils/ollama';
+import { startOpenRouterSignIn } from '@/utils/openrouter-auth';
 import { byokProviders, type ConfirmState } from '@/components/AppSidebar/UserSettings/shared';
 
 interface UseByokSettingsOptions {
@@ -86,6 +88,13 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
   const [passkeyStep, setPasskeyStep] = useState<PasskeyStep>({ status: 'idle' });
   const [setupError, setSetupError] = useState<SetupProblem | null>(null);
   const [configuredProviderIds, setConfiguredProviderIds] = useState<ByokProvider[]>([]);
+  const [isConnectingOpenRouter, setIsConnectingOpenRouter] = useState(false);
+  // The OpenRouter key usable now: saved and unlocked, or connected for this session.
+  const openRouterKey = useSyncExternalStore(
+    subscribeVault,
+    () => getProviderKey(accountId, 'openrouter') ?? '',
+    () => ''
+  );
   const apiKeyInputRef = useRef<HTMLInputElement>(null);
   const [requestedProvider, setRequestedProvider] = useAtom(byokProviderRequestAtom);
 
@@ -125,10 +134,32 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     if (isProviderConfiguredSync(accountId, requestedProvider)) return;
 
     setProvider(requestedProvider);
+    // A key connected for this session waits in the field, ready to save.
+    const sessionKey = getProviderKey(accountId, requestedProvider);
+    if (sessionKey) setApiKey(sessionKey);
     // Not cancelled on cleanup: clearing the request above re-runs this effect, and the frame
     // must outlive that. After the dialog's own first focus, so the key field keeps it.
     requestAnimationFrame(() => apiKeyInputRef.current?.focus({ preventScroll: true }));
   }, [accountId, open, requestedProvider, setRequestedProvider]);
+
+  // Going back from OpenRouter can restore this page from the back/forward cache, mid-press.
+  useEffect(() => {
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) setIsConnectingOpenRouter(false);
+    };
+    window.addEventListener('pageshow', handlePageShow);
+    return () => window.removeEventListener('pageshow', handlePageShow);
+  }, []);
+
+  const handleConnectOpenRouter = async () => {
+    setIsConnectingOpenRouter(true);
+    try {
+      await startOpenRouterSignIn(window.location.pathname + window.location.search);
+    } catch {
+      setIsConnectingOpenRouter(false);
+      toast.error("Couldn't open OpenRouter.");
+    }
+  };
 
   /** The key field's value for this provider, or null when there is nothing to save. */
   const readKeyValue = () => {
@@ -375,7 +406,10 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     apiKey,
     setApiKey,
     configuredProviderIds,
+    openRouterKey,
+    isConnectingOpenRouter,
     apiKeyInputRef,
+    handleConnectOpenRouter,
     handleUseForSession,
     handleSaveToVault,
     handleSaveWithPasskey,
