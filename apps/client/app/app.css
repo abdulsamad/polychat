@@ -537,9 +537,15 @@
 }
 
 @media (pointer: coarse) {
-  .composer-shell button {
+  .composer-shell button,
+  .app-nav button {
     min-block-size: 2.75rem;
     min-inline-size: 2.75rem;
+  }
+
+  /* The phone sidebar is how people reach chats, Compare and Settings: full-size rows. */
+  [data-mobile='true'] [data-sidebar='menu-button'] {
+    min-block-size: 2.75rem;
   }
 }
 
@@ -619,5 +625,19 @@
     --tw-enter-translate-y: 0;
     --tw-exit-translate-x: 0;
     --tw-exit-translate-y: 0;
+  }
+
+  /* Dialogs, menus and popovers keep a short fade instead of snapping; only slide and zoom go. */
+  [class*='animate-in'],
+  [class*='animate-out'] {
+    animation-duration: 160ms !important;
+    --tw-enter-scale: 1;
+    --tw-exit-scale: 1;
+    --tw-enter-translate-x: 0;
+    --tw-enter-translate-y: 0;
+    --tw-exit-translate-x: 0;
+    --tw-exit-translate-y: 0;
+    --tw-enter-rotate: 0;
+    --tw-exit-rotate: 0;
   }
 }

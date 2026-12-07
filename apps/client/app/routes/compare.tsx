@@ -25,7 +25,8 @@ import {
   userSettingsOpenAtom,
   userSettingsScrollTargetAtom,
 } from '@/store';
-import type { ByokProvider } from '@/utils/byok-vault';
+import { getProviderKeyStatus, type ByokProvider } from '@/utils/byok-vault';
+import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
 import { cn, MAX_HOSTED_FILE_BYTES, MAX_IMAGE_ATTACHMENTS, readFileAsDataUrl } from '@/utils';
 import { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
 import useCompareRun, {
@@ -80,6 +81,7 @@ import CompareComposer, { COMPARE_IMAGE_TYPES } from '@/components/Compare/Compa
 import CompareHistory from '@/components/Compare/CompareHistory';
 import CompareModelsPicker from '@/components/Compare/CompareModelsPicker';
 import VaultLockedChip from '@/components/Vault/VaultLockedChip';
+import { BrandLogo } from '@/components/BrandLogo';
 import { providerForModel } from '@/utils/byok-providers';
 import ComparePane, { PaneSetupCard } from '@/components/Compare/ComparePane';
 import CompareTrack, {
@@ -160,7 +162,7 @@ const getRunStatus = (run: CompareRunState, getModelLabel: (model: string) => st
 
 const Compare = () => {
   const { isReady, error: workspaceError, retry: retryWorkspace } = useCompareWorkspace();
-  const { isSignedIn } = useAuth();
+  const { isSignedIn, userId } = useAuth();
   const clerk = useClerk();
   const setSettingsOpen = useSetAtom(userSettingsOpenAtom);
   const setSettingsScrollTarget = useSetAtom(userSettingsScrollTargetAtom);
@@ -349,7 +351,7 @@ const Compare = () => {
     [vote]
   );
   const openByokSettings = useCallback(
-    (provider?: ByokProvider) => {
+    (provider?: ByokProvider | 'any') => {
       setByokProviderRequest(provider ?? null);
       setSettingsScrollTarget('byok');
       setSettingsOpen(true);
@@ -1122,8 +1124,8 @@ const Compare = () => {
                 </h2>
                 <p className="text-sm text-pretty text-muted-foreground">
                   {!isSignedIn
-                    ? 'The free models need an account. You can also add your own provider key (BYOK) in Settings to compare the models it unlocks.'
-                    : 'Add or unlock a provider key (BYOK) in Settings to unlock more models.'}
+                    ? 'Your key stays in this browser, and requests go straight to the provider.'
+                    : 'Add your own key, or unlock saved ones, for more models.'}
                 </p>
                 <div className="mt-1 flex flex-wrap justify-center gap-2">
                   {!isSignedIn && (
@@ -1132,9 +1134,21 @@ const Compare = () => {
                       <ArrowRightIcon />
                     </Button>
                   )}
-                  <Button type="button" variant="outline" onClick={() => openByokSettings()}>
+                  {/* The same two ways in as the home page and Settings. */}
+                  {/* Not when it's saved but locked: Settings has no Connect then, only Unlock. */}
+                  {getProviderKeyStatus(userId ?? getAnonymousWorkspaceAccount(), 'openrouter') ===
+                    'missing' && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => openByokSettings('openrouter')}>
+                      <BrandLogo brand="openrouter" />
+                      Connect OpenRouter
+                    </Button>
+                  )}
+                  <Button type="button" variant="outline" onClick={() => openByokSettings('any')}>
                     <KeyRoundIcon />
-                    Open BYOK settings
+                    Use your own key
                   </Button>
                 </div>
               </div>

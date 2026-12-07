@@ -36,7 +36,7 @@ const DeleteAlert = ({ children, onDelete, onCancel, open, onOpenChange, isDemo 
       <AlertDialogHeader>
         <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
         <AlertDialogDescription>
-          This action cannot be undone. This will permanently delete your thread.
+          This action cannot be undone. This will permanently delete this chat.
         </AlertDialogDescription>
       </AlertDialogHeader>
       {isDemo && (
@@ -45,7 +45,7 @@ const DeleteAlert = ({ children, onDelete, onCancel, open, onOpenChange, isDemo 
             checked={deleteAllDemo}
             onCheckedChange={(checked) => setDeleteAllDemo(checked === true)}
           />
-          Delete all demo threads
+          Delete all demo chats
         </label>
       )}
       <AlertDialogFooter>

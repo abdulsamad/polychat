@@ -113,6 +113,9 @@ let activeKey: CryptoKey | null = null;
 let activeKeyRaw: Uint8Array | null = null;
 let activeKeys: ProviderKeys = {};
 let sessionKeys: ProviderKeys = {};
+// Restoring this tab's unlock after a reload. Unlocking clears session keys, so code that adds one
+// on page load waits for this first.
+let sessionRestore: Promise<void> = Promise.resolve();
 const configuredProviders = new Map<string, Set<ByokProvider>>();
 const listeners = new Set<() => void>();
 
@@ -286,7 +289,7 @@ const activate = async (accountId: string, envelope: VaultEnvelope, vaultKeyRaw:
   activeKey = vaultKey;
   activeKeyRaw = vaultKeyRaw;
   activeKeys = keys as ProviderKeys;
-  sessionKeys = {};
+  // Keys added for this session stay: they belong to this same account, checked above.
   saveSessionVaultKey(accountId, vaultKeyRaw);
   notify();
 };
@@ -371,19 +374,25 @@ export const setActiveAccount = (accountId: string | null) => {
       configuredProviders.set(accountId, new Set(providers || []));
       notify();
     });
-    void restoreSessionVault(accountId);
+    sessionRestore = restoreSessionVault(accountId);
   }
   notify();
 };
-/** Locks the vault in this tab, including across a reload. */
-export const lockVault = () => {
+/** Settles once this tab has restored the unlock it had before a reload, or found none. */
+export const whenSessionRestored = () => sessionRestore;
+/** Locks the saved keys in this tab, including across a reload. Keys used without saving stay. */
+export const lockSavedKeys = () => {
   clearSessionVaultKey(activeAccount);
   activeKeyRaw?.fill(0);
   activeKey = null;
   activeKeyRaw = null;
   activeKeys = {};
-  sessionKeys = {};
   notify();
+};
+/** Locks the saved keys and forgets the ones used without saving: for another account or a reset. */
+export const lockVault = () => {
+  sessionKeys = {};
+  lockSavedKeys();
 };
 export const hasVault = async (accountId: string) => {
   const exists = Boolean(await vaultStore.getItem<StoredEnvelope>(storageKey(accountId)));
@@ -496,11 +505,12 @@ export const createVault = async (
     await writeEnvelope(accountId, envelope);
     configuredProviders.set(accountId, new Set(Object.keys(keys) as ByokProvider[]));
     await vaultStore.setItem(metadataKey(accountId), Object.keys(keys));
+    // Keys used without saving stay when they belong to this account, as on unlock.
+    if (activeAccount !== accountId) sessionKeys = {};
     activeAccount = accountId;
     activeKey = vaultKey;
     activeKeyRaw = vaultKeyRaw;
     activeKeys = keys;
-    sessionKeys = {};
     saveSessionVaultKey(accountId, vaultKeyRaw);
     notify();
   });
@@ -635,6 +645,13 @@ export const setSessionProviderKey = (accountId: string, provider: ByokProvider,
   sessionKeys = { ...sessionKeys, [provider]: value.trim() };
   notify();
 };
+/** Stops using a key added for this session. Saved keys are untouched. */
+export const forgetSessionProviderKey = (accountId: string, provider: ByokProvider) => {
+  if (activeAccount !== accountId || !sessionKeys[provider]) return;
+  const { [provider]: _forgotten, ...rest } = sessionKeys;
+  sessionKeys = rest;
+  notify();
+};
 export const getProviderKey = (accountId: string, provider: ByokProvider) =>
   activeAccount === accountId ? sessionKeys[provider] || activeKeys[provider] : undefined;
 export const isProviderConfigured = async (accountId: string, provider: ByokProvider) => {
@@ -670,5 +687,5 @@ export const resetVault = (accountId: string) =>
     await vaultStore.removeItem(metadataKey(accountId));
     configuredProviders.delete(accountId);
     envelope?.passkeys.forEach((entry) => forgetPasskey(decode(entry.credentialId)));
-    if (activeAccount === accountId) lockVault();
+    if (activeAccount === accountId) lockSavedKeys();
   });

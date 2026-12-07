@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import { NavLink, useMatch, useNavigate } from 'react-router';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import {
+  LogInIcon,
   LogOutIcon,
   PlusIcon,
   UserRoundPenIcon,
@@ -56,7 +57,7 @@ const AppSidebar = () => {
   const navigate = useNavigate();
   const clerk = useClerk();
   const { user } = useUser();
-  const { isSignedIn, signOut } = useAuth();
+  const { isLoaded, isSignedIn, signOut } = useAuth();
   const { setOpenMobile, isMobile } = useSidebar();
   const isCompareRoute = Boolean(useMatch('/compare'));
 
@@ -73,6 +74,12 @@ const AppSidebar = () => {
 
     navigate('/');
   }, [hasMessages, isCompareRoute, navigate, setOpenMobile]);
+
+  // On phones the sidebar sheet closes first, so Settings never opens on top of it.
+  const openSettings = useCallback(() => {
+    setOpenMobile(false);
+    setIsUserSettingsOpen(true);
+  }, [setIsUserSettingsOpen, setOpenMobile]);
 
   return (
     <aside>
@@ -121,34 +128,17 @@ const AppSidebar = () => {
         </SidebarContent>
         <SidebarFooter className="px-2 py-4">
           <SidebarMenu>
-            <SidebarMenuItem>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <SidebarMenuButton
-                    size="lg"
-                    className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground group/sidebar-footer">
-                    <Avatar className="h-8 w-8 rounded-lg">
-                      <AvatarImage src={user?.imageUrl || '/user.svg'} alt={getName(user)} />
-                      <AvatarFallback className="rounded-lg">U</AvatarFallback>
-                    </Avatar>
-                    <div className="grid flex-1 text-left text-sm leading-tight">
-                      <span className="truncate font-semibold">{getName(user)}</span>
-                      <span className="truncate text-xs">
-                        {user?.emailAddresses[0].emailAddress}
-                      </span>
-                    </div>
-                    <ChevronDown className="ml-auto size-4 transition-transform duration-300 ease-in-out group-data-[state=open]/sidebar-footer:rotate-180" />
-                  </SidebarMenuButton>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent
-                  className="w-[--radix-dropdown-menu-trigger-width] min-w-56 rounded-lg"
-                  side={isMobile ? 'bottom' : 'right'}
-                  align="end"
-                  sideOffset={4}>
-                  <DropdownMenuLabel className="p-0 font-normal">
-                    <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
+            {/* Signed out there is no account to show, so its two actions sit in plain view.
+                Nothing until Clerk knows which, so a signed-in visitor never sees "Sign in". */}
+            {!isLoaded ? null : isSignedIn ? (
+              <SidebarMenuItem>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <SidebarMenuButton
+                      size="lg"
+                      className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground group/sidebar-footer">
                       <Avatar className="h-8 w-8 rounded-lg">
-                        <AvatarImage src={user?.imageUrl || '/user.svg'} alt={user?.fullName || 'User'} />
+                        <AvatarImage src={user?.imageUrl || '/user.svg'} alt={getName(user)} />
                         <AvatarFallback className="rounded-lg">U</AvatarFallback>
                       </Avatar>
                       <div className="grid flex-1 text-left text-sm leading-tight">
@@ -157,25 +147,37 @@ const AppSidebar = () => {
                           {user?.emailAddresses[0].emailAddress}
                         </span>
                       </div>
-                    </div>
-                  </DropdownMenuLabel>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuGroup>
-                    {!isSignedIn && (
-                      <DropdownMenuItem
-                        className="cursor-pointer"
-                        onClick={() => void clerk.redirectToSignIn()}>
-                        <ArrowUpRightIcon className="mr-2 size-4" />
-                        Sign in
+                      <ChevronDown className="ml-auto size-4 transition-transform duration-300 ease-in-out group-data-[state=open]/sidebar-footer:rotate-180" />
+                    </SidebarMenuButton>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent
+                    className="w-[--radix-dropdown-menu-trigger-width] min-w-56 rounded-lg"
+                    side={isMobile ? 'bottom' : 'right'}
+                    align="end"
+                    sideOffset={4}>
+                    <DropdownMenuLabel className="p-0 font-normal">
+                      <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
+                        <Avatar className="h-8 w-8 rounded-lg">
+                          <AvatarImage
+                            src={user?.imageUrl || '/user.svg'}
+                            alt={user?.fullName || 'User'}
+                          />
+                          <AvatarFallback className="rounded-lg">U</AvatarFallback>
+                        </Avatar>
+                        <div className="grid flex-1 text-left text-sm leading-tight">
+                          <span className="truncate font-semibold">{getName(user)}</span>
+                          <span className="truncate text-xs">
+                            {user?.emailAddresses[0].emailAddress}
+                          </span>
+                        </div>
+                      </div>
+                    </DropdownMenuLabel>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuGroup>
+                      <DropdownMenuItem className="cursor-pointer" onClick={openSettings}>
+                        <SettingsIcon className="mr-2 size-4" />
+                        Settings
                       </DropdownMenuItem>
-                    )}
-                    <DropdownMenuItem
-                      className="cursor-pointer"
-                      onClick={() => setIsUserSettingsOpen(true)}>
-                      <SettingsIcon className="mr-2 size-4" />
-                      Settings
-                    </DropdownMenuItem>
-                    {isSignedIn && (
                       <DropdownMenuItem
                         className="cursor-pointer"
                         onClick={clerk.redirectToUserProfile}>
@@ -183,31 +185,42 @@ const AppSidebar = () => {
                         My Profile
                         <ArrowUpRightIcon className="size-4 ml-auto mr-1" />
                       </DropdownMenuItem>
-                    )}
-                  </DropdownMenuGroup>
-                  {isSignedIn && (
-                    <>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        onClick={async () => {
-                          abortAllStreams();
-                          resetChatQueue();
-                          try {
-                            await waitForPersistence();
-                          } catch (error) {
-                            console.error('Failed to finish saving before logout', error);
-                          }
-                          setActiveAccount(null);
-                          await signOut({ redirectUrl: window.location.origin });
-                        }}>
-                        <LogOutIcon />
-                        Log out
-                      </DropdownMenuItem>
-                    </>
-                  )}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </SidebarMenuItem>
+                    </DropdownMenuGroup>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      onClick={async () => {
+                        abortAllStreams();
+                        resetChatQueue();
+                        try {
+                          await waitForPersistence();
+                        } catch (error) {
+                          console.error('Failed to finish saving before logout', error);
+                        }
+                        setActiveAccount(null);
+                        await signOut({ redirectUrl: window.location.origin });
+                      }}>
+                      <LogOutIcon />
+                      Log out
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </SidebarMenuItem>
+            ) : (
+              <>
+                <SidebarMenuItem>
+                  <SidebarMenuButton onClick={openSettings}>
+                    <SettingsIcon />
+                    <span>Settings</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton onClick={() => void clerk.redirectToSignIn()}>
+                    <LogInIcon />
+                    <span>Sign in</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              </>
+            )}
           </SidebarMenu>
         </SidebarFooter>
       </Sidebar>

@@ -77,6 +77,8 @@ const ThreadsList = () => {
   const [thread, setThread] = useAtom(threadAtom);
   const replaceMessages = useSetAtom(replaceMessagesAtom);
   const [threads, setThreads] = useState<IThreads>([]);
+  // Until the first load finishes, an empty list means "not known yet", not "no chats".
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [threadToDelete, setThreadToDelete] = useState<string | null>(null);
   const [threadToRename, setThreadToRename] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
@@ -108,6 +110,7 @@ const ThreadsList = () => {
       const newThreads = await getThreads();
       if (getActiveWorkspaceAccount() === accountId) {
         setThreads(newThreads || []);
+        setHasLoaded(true);
       }
     });
   }, []);
@@ -115,6 +118,7 @@ const ThreadsList = () => {
   useEffect(() => {
     if (!workspaceReady) {
       setThreads([]);
+      setHasLoaded(false);
       return;
     }
 
@@ -239,9 +243,10 @@ const ThreadsList = () => {
   }, [fetchThreads, renameValue, setThread, thread, threadToRename]);
 
   if (!isPending && !threads.length) {
+    if (!hasLoaded) return null;
     return (
       <div className="h-full flex items-center justify-center">
-        <p className="text-center py-2 text-muted-foreground">No threads</p>
+        <p className="text-center py-2 text-muted-foreground">No chats yet</p>
       </div>
     );
   }
@@ -294,7 +299,7 @@ const ThreadsList = () => {
         </div>
       )}
       <SidebarGroup>
-        <SidebarGroupLabel>{searchResults ? 'Results' : 'Threads'}</SidebarGroupLabel>
+        <SidebarGroupLabel>{searchResults ? 'Results' : 'Chats'}</SidebarGroupLabel>
         <SidebarGroupContent>
           <SidebarMenu>
             {isPending
@@ -326,7 +331,7 @@ const ThreadsList = () => {
                               autoFocus
                               value={renameValue}
                               maxLength={80}
-                              aria-label="Thread name"
+                              aria-label="Chat name"
                               onChange={(event) => setRenameValue(event.target.value)}
                               onKeyDown={(event) => {
                                 if (event.key === 'Enter') {
@@ -344,7 +349,7 @@ const ThreadsList = () => {
                               size="icon"
                               variant="ghost"
                               className="size-7"
-                              aria-label="Save thread name"
+                              aria-label="Save chat name"
                               onClick={() => void renameThread()}>
                               <CheckIcon className="size-4" />
                             </Button>

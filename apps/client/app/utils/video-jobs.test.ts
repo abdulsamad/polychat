@@ -70,6 +70,9 @@ test('completed saved jobs download existing content without a paid submission',
 });
 
 test('checking a saved job requires BYOK before taking a lock or making requests', async () => {
-  await assert.rejects(finishVideoJob({ id: 'locked-job', status: 'pending' }, ''), /BYOK/);
+  await assert.rejects(
+    finishVideoJob({ id: 'locked-job', status: 'pending' }, ''),
+    /OpenRouter key/
+  );
   assert.equal(isVideoJobActive('locked-job'), false);
 });

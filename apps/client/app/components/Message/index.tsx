@@ -671,7 +671,7 @@ const messageFallbackRender = ({}: FallbackProps) => (
   <Alert role="alert" className="my-5">
     <AlertTitle>Unable to render this message</AlertTitle>
     <AlertDescription>
-      This message contains unsupported content. The rest of the conversation is still available.
+      This message contains unsupported content. The rest of the chat is still available.
     </AlertDescription>
   </Alert>
 );

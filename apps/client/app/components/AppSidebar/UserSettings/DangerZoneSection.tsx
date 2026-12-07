@@ -1,4 +1,4 @@
-import { RotateCcwIcon, Trash2Icon } from 'lucide-react';
+import { Trash2Icon } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import type { DangerAction } from '@/components/AppSidebar/UserSettings/shared';
@@ -22,9 +22,10 @@ const DangerZoneSection = ({ isPending, onRequestAction }: DangerZoneSectionProp
       </div>
     </div>
     <div className="flex flex-wrap gap-2">
+      {/* The wider action carries the stronger style. */}
       <Button
         type="button"
-        variant="destructive"
+        variant="outline"
         disabled={isPending}
         onClick={() => onRequestAction('delete-chats')}>
         <Trash2Icon className="mr-2 size-4" />
@@ -32,11 +33,11 @@ const DangerZoneSection = ({ isPending, onRequestAction }: DangerZoneSectionProp
       </Button>
       <Button
         type="button"
-        variant="outline"
+        variant="destructive"
         disabled={isPending}
         onClick={() => onRequestAction('reset-data')}>
-        <RotateCcwIcon className="mr-2 size-4" />
-        Purge Everything
+        <Trash2Icon className="mr-2 size-4" />
+        Delete everything
       </Button>
     </div>
   </section>

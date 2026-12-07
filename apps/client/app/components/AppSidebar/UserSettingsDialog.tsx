@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useAtom, useSetAtom } from 'jotai';
-import { SlidersHorizontalIcon } from 'lucide-react';
+import { SlidersHorizontalIcon, XIcon } from 'lucide-react';
 import { useUser } from '@clerk/react-router';
 
 import { byokProviderRequestAtom, userSettingsScrollTargetAtom } from '@/store';
@@ -13,13 +13,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import {
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerHeader,
-  DrawerTitle,
-} from '@/components/ui/drawer';
+import { Drawer, DrawerClose, DrawerContent } from '@/components/ui/drawer';
+import { Button } from '@/components/ui/button';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
 import AppearanceSection from '@/components/AppSidebar/UserSettings/AppearanceSection';
@@ -97,9 +92,12 @@ const UserSettingsDialog = ({ open, onOpenChange }: UserSettingsDialogProps) => 
     else void danger.handleDangerAction();
   };
 
-  const settingsBody = (
-    <>
-      <DialogHeader className="border-b border-border/60 bg-background px-6 py-5">
+  const keysSection = <ByokKeysSection sectionRef={byokRef} byok={byok} />;
+
+  // The header stays put while the sections scroll, so closing is always within reach.
+  const settingsHeader = (close?: ReactNode) => (
+    <div className="flex shrink-0 items-start gap-3 border-b border-border/60 bg-background px-6 py-5">
+      <DialogHeader className="min-w-0 flex-1 text-left">
         <DialogTitle className="flex items-center gap-3">
           <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
             <SlidersHorizontalIcon className="size-4" />
@@ -108,46 +106,68 @@ const UserSettingsDialog = ({ open, onOpenChange }: UserSettingsDialogProps) => 
         </DialogTitle>
         <DialogDescription>Personalize PolyChat and choose how new chats begin.</DialogDescription>
       </DialogHeader>
+      {close}
+    </div>
+  );
 
-      <div className="grid gap-5 p-6">
-        <AppearanceSection />
-        <CustomInstructionsSection
-          sectionRef={customInstructionsRef}
-          customInstructions={customInstructionsDraft}
-          setCustomInstructionsDraft={setCustomInstructionsDraft}
-        />
-        <ByokKeysSection sectionRef={byokRef} byok={byok} />
-        <LanguageSection />
-        <ThreadDefaultsSection
-          threadSettings={threadSettings}
-          setThreadSettings={setThreadSettings}
-          isLoading={isLoading}
-          models={availability.models}
-          findModel={availability.findModel}
-          customInstructions={customInstructionsDraft}
-          onAddProviderKey={(provider) => {
-            setByokProviderRequest(provider);
-            setScrollTarget('byok');
-          }}
-        />
-        <DangerZoneSection isPending={isDangerActionPending} onRequestAction={setDangerAction} />
-        <ConfirmActionDialog confirm={confirm} onConfirm={handleConfirmAction} />
-      </div>
-    </>
+  const settingsSections = (
+    <div className="grid gap-5 p-6">
+      {/* Signed out, keys are the way to start chatting, so they come first. */}
+      {user ? null : keysSection}
+      <AppearanceSection />
+      <CustomInstructionsSection
+        sectionRef={customInstructionsRef}
+        customInstructions={customInstructionsDraft}
+        setCustomInstructionsDraft={setCustomInstructionsDraft}
+      />
+      {user ? keysSection : null}
+      <LanguageSection />
+      <ThreadDefaultsSection
+        threadSettings={threadSettings}
+        setThreadSettings={setThreadSettings}
+        isLoading={isLoading}
+        models={availability.models}
+        findModel={availability.findModel}
+        customInstructions={customInstructionsDraft}
+        onAddProviderKey={(provider) => {
+          setByokProviderRequest(provider);
+          setScrollTarget('byok');
+        }}
+      />
+      <DangerZoneSection isPending={isDangerActionPending} onRequestAction={setDangerAction} />
+      <ConfirmActionDialog confirm={confirm} onConfirm={handleConfirmAction} />
+    </div>
   );
 
   if (isMobile) {
+    // The drawer is built on the same dialog primitives, so the header's title labels it.
+    // autoFocus lands on the close button, not a field, so no keyboard pops up on open.
     return (
-      <Drawer open={open} onOpenChange={onOpenChange} shouldScaleBackground>
-        <DrawerContent className="max-h-[92dvh] rounded-t-2xl border-t border-border/70 bg-background p-0 shadow-[0_-12px_32px_hsl(var(--foreground)/0.08)] [&>div:first-child]:mb-3">
-          <DrawerHeader className="sr-only">
-            <DrawerTitle>Settings</DrawerTitle>
-            <DrawerDescription>
-              Personalize PolyChat and choose how new chats begin.
-            </DrawerDescription>
-          </DrawerHeader>
+      <Drawer open={open} onOpenChange={onOpenChange} shouldScaleBackground autoFocus>
+        <DrawerContent
+          className="max-h-[92dvh] rounded-t-2xl border-t border-border/70 bg-background p-0 shadow-[0_-12px_32px_hsl(var(--foreground)/0.08)] [&>div:first-child]:mb-3"
+          onCloseAutoFocus={() => {
+            // Opened from the sidebar sheet, which closed first: focus has nowhere to return, so
+            // the sidebar toggle that opens the sheet again takes it.
+            requestAnimationFrame(() => {
+              if (document.activeElement !== document.body) return;
+              document.querySelector<HTMLElement>('[data-sidebar="trigger"]')?.focus();
+            });
+          }}>
+          {settingsHeader(
+            <DrawerClose asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="-mr-2 -mt-1 size-11 shrink-0 text-muted-foreground">
+                <XIcon className="size-5" />
+                <span className="sr-only">Close settings</span>
+              </Button>
+            </DrawerClose>
+          )}
           <div className="min-h-0 overflow-y-auto pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
-            {settingsBody}
+            {settingsSections}
           </div>
         </DrawerContent>
       </Drawer>
@@ -156,8 +176,10 @@ const UserSettingsDialog = ({ open, onOpenChange }: UserSettingsDialogProps) => 
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[min(46rem,calc(100dvh-2rem))] max-w-2xl overflow-y-auto rounded-2xl border-border/70 p-0">
-        {settingsBody}
+      <DialogContent className="flex max-h-[min(46rem,calc(100dvh-2rem))] max-w-2xl flex-col gap-0 overflow-hidden rounded-2xl border-border/70 p-0">
+        {/* Room for the dialog's own close button, top right. */}
+        {settingsHeader(<span className="size-6 shrink-0" aria-hidden="true" />)}
+        <div className="min-h-0 flex-1 overflow-y-auto">{settingsSections}</div>
       </DialogContent>
     </Dialog>
   );
