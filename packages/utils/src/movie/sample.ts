@@ -879,23 +879,30 @@ export const createHalcyonGuardSample = (
       {
         key: 'home',
         title: 'Home',
+        // Marcus comes back with her, or he is last seen losing in the fold. With three
+        // characters the rooftop image is the one Veo leaves out, which only matters without
+        // the keyframe; the shot faces out over the skyline, away from the tower's name sign.
         action:
-          "Riya steps out of a fading cyan flash onto the tower rooftop at night and Juno runs to meet her. The crack in the sky seals shut above them, and a small burnt corner of the map drifts down into Riya's open hand.",
+          "Riya and Marcus step out of a fading cyan flash onto the tower rooftop at night and Juno runs to meet them. The jagged violet tear in the sky above them shrinks shut like cracked glass mending, and a small burnt corner of the map drifts down into Riya's open hand.",
         camera:
-          'Medium two-shot from the knees up, the sealing crack above them, slow push in as the corner lands in her hand.',
+          'Medium-wide shot of all three from the knees up, looking out over the lit skyline, the shrinking tear in the sky above them, slow push in as the corner lands in her hand.',
         dialogue: [
           kit.line(juno, 'Tell me that was the map.', 'Breathless'),
           kit.line(riya, "What's left of it.", 'Holding up the corner'),
         ],
-        audioNotes: 'A soft boom as the crack seals, then quiet wind and distant sirens.',
-        cast: [kit.cast(riya, riyaSuit), kit.cast(juno, junoWorkshop)],
+        audioNotes: 'A soft boom as the tear seals, then quiet wind and distant sirens.',
+        cast: [
+          kit.cast(riya, riyaSuit),
+          kit.cast(juno, junoWorkshop),
+          kit.cast(marcus, marcusArmor),
+        ],
         locationId: rooftop.id,
       },
       {
         key: 'tidewire',
         title: 'Tidewire',
         action:
-          "At sunrise on the tower rooftop, Marcus pins the glowing Halcyon Guard emblem to Riya's suit while Juno's three silver drones circle overhead. The sun comes up over the harbor behind them.",
+          "At sunrise on the tower rooftop, Marcus pins the small glowing Halcyon Guard badge to the right shoulder of Riya's suit, the cyan wave emblem still glowing on her chest, while Juno's three silver drones circle overhead. The sun comes up over the harbor behind them.",
         // Facing out over the harbor keeps the tower's name sign out of the frame, and a
         // closer two-shot keeps both faces large enough for the lines.
         camera:
