@@ -331,15 +331,11 @@ const fetchOllamaModels = async (baseUrl: string, signal: AbortSignal) => {
   return options.filter((option): option is ModelOption => option !== null);
 };
 
-const fetchProviderModels = async (provider: ByokProvider, apiKey: string, signal: AbortSignal) => {
-  if (provider === 'ollama') return fetchOllamaModels(apiKey, signal);
-
+/** The headers that carry a provider's key, the way that provider expects it. */
+const providerHeaders = (provider: Exclude<ByokProvider, 'ollama'>, apiKey: string) => {
   const headers: Record<string, string> = { Accept: 'application/json' };
-  let endpoint = providerEndpoints[provider];
-
   if (provider === 'google') {
     headers['x-goog-api-key'] = apiKey;
-    endpoint += '?pageSize=1000';
   } else if (provider === 'anthropic') {
     headers['x-api-key'] = apiKey;
     headers['anthropic-version'] = '2023-06-01';
@@ -349,6 +345,45 @@ const fetchProviderModels = async (provider: ByokProvider, apiKey: string, signa
   }
   // Only OpenRouter reads app attribution; other providers would reject the extra headers.
   if (provider === 'openrouter') Object.assign(headers, OPENROUTER_APP_HEADERS);
+  return headers;
+};
+
+/**
+ * True when the provider turns a key down. Anything else, such as no connection, is not proof
+ * the key is wrong, so it counts as accepted. OpenRouter lists models without a key, so its own
+ * key endpoint is asked instead.
+ */
+export const isProviderKeyRejected = async (provider: ByokProvider, apiKey: string) => {
+  if (provider === 'ollama') return false;
+  const endpoint =
+    provider === 'openrouter' ? 'https://openrouter.ai/api/v1/key' : providerEndpoints[provider];
+  try {
+    const response = await fetch(endpoint, {
+      headers: providerHeaders(provider, apiKey),
+      signal: AbortSignal.timeout(10_000),
+    });
+    // Google answers a bad key with 400; the others with 401 or 403.
+    return [400, 401, 403].includes(response.status);
+  } catch {
+    return false;
+  }
+};
+
+/** Whether an Ollama server has any chat model pulled, or undefined when it can't be asked. */
+export const hasOllamaModels = (baseUrl: string) =>
+  fetchOllamaModels(baseUrl, AbortSignal.timeout(5_000)).then(
+    (models) => models.length > 0,
+    () => undefined
+  );
+
+const fetchProviderModels = async (provider: ByokProvider, apiKey: string, signal: AbortSignal) => {
+  if (provider === 'ollama') return fetchOllamaModels(apiKey, signal);
+
+  const headers = providerHeaders(provider, apiKey);
+  const endpoint =
+    provider === 'google'
+      ? `${providerEndpoints.google}?pageSize=1000`
+      : providerEndpoints[provider];
 
   const models: ModelOption[] = [];
   let pageToken: string | undefined;

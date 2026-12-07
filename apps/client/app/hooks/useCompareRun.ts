@@ -741,7 +741,7 @@ const useCompareRun = ({
       }
       const sharedColumns = columns.filter(({ provider }) => !getProviderKey(accountId, provider));
       if (sharedColumns.length && !isSignedIn) {
-        toast.error('Sign in or add a BYOK key to use the shared models.');
+        toast.error('Sign in or add your own key to compare models.');
         return false;
       }
       // The pickers flag this too; the API has no per-run limit of its own.

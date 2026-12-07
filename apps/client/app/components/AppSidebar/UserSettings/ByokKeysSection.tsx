@@ -1,7 +1,8 @@
-import { useId, type RefObject } from 'react';
+import { useId, type ReactNode, type RefObject } from 'react';
 import {
   ArrowUpRightIcon,
   CheckCircle2Icon,
+  CircleDashedIcon,
   ClipboardPasteIcon,
   EyeIcon,
   EyeOffIcon,
@@ -289,6 +290,7 @@ const OpenRouterConnect = ({ byok }: { byok: ByokSettings }) => {
     isConnectingOpenRouter,
     saveSource,
     connectedCardRef,
+    connectOpenRouterRef,
     handleConnectOpenRouter,
     handleDisconnectOpenRouter,
     handleSaveToVault,
@@ -304,15 +306,20 @@ const OpenRouterConnect = ({ byok }: { byok: ByokSettings }) => {
         <BrandLogo brand="openrouter" className="size-5" />
         <div className="min-w-0 flex-1 basis-40">
           <p className="text-sm font-medium">Connect OpenRouter</p>
-          <p className="text-xs text-muted-foreground">
-            Sign in on openrouter.ai and approve. No key to copy.
+          <p id={`${id}-about`} className="text-xs text-muted-foreground">
+            Approve on OpenRouter, no key to copy. Paid models use your OpenRouter credits.
           </p>
         </div>
+        <span role="status" className="sr-only">
+          {isConnectingOpenRouter ? 'Opening OpenRouter...' : ''}
+        </span>
         {/* The icon slot shows the spinner while leaving, so the button never changes size. */}
         <Button
+          ref={connectOpenRouterRef}
           type="button"
           className="active:scale-[0.97] max-sm:w-full"
           aria-busy={isConnectingOpenRouter}
+          aria-describedby={`${id}-about`}
           onClick={() => void handleConnectOpenRouter()}>
           Connect
           {isConnectingOpenRouter ? (
@@ -354,8 +361,8 @@ const OpenRouterConnect = ({ byok }: { byok: ByokSettings }) => {
           </p>
           <p id={`${id}-status`} className="text-xs text-muted-foreground">
             {isLocked
-              ? 'Not saved yet. Unlock your saved keys to save it.'
-              : 'Not saved yet. Save it to stay connected next time.'}
+              ? 'Works until you reload or close this tab. Unlock above to save it.'
+              : 'Works until you reload or close this tab. Save it to keep it.'}
           </p>
         </div>
       </div>
@@ -365,7 +372,7 @@ const OpenRouterConnect = ({ byok }: { byok: ByokSettings }) => {
       {showPasskeyConfirm ? <PasskeyConfirm byok={byok} /> : null}
       {isSettingUp && !vaultExists ? <SetupError problem={setupError} /> : null}
       {!showPassphraseForm && !showPasskeyConfirm ? (
-        <div className="flex flex-wrap gap-2">
+        <div className="grid gap-2 sm:flex sm:flex-wrap">
           {vaultExists ? (
             vaultUnlocked ? (
               <Button
@@ -413,6 +420,41 @@ const OpenRouterConnect = ({ byok }: { byok: ByokSettings }) => {
   );
 };
 
+/** One added key: saved on this device, or used without saving until the tab reloads. */
+const KeyRow = ({
+  providerId,
+  label,
+  saved,
+  children,
+}: {
+  providerId: ByokProvider;
+  label: string;
+  saved: boolean;
+  children: ReactNode;
+}) => (
+  // Takes focus after the key is added, since the button that added it may be gone.
+  <div
+    data-provider={providerId}
+    tabIndex={-1}
+    role="group"
+    aria-label={saved ? `${label}, saved` : `${label}, not saved`}
+    className="flex items-center justify-between gap-2 rounded-md border border-border/50 bg-muted/30 px-2.5 py-2 outline-none focus-visible:ring-2 focus-visible:ring-ring">
+    <span className="flex min-w-0 items-center gap-2 text-sm">
+      {saved ? (
+        <CheckCircle2Icon
+          aria-hidden="true"
+          className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400"
+        />
+      ) : (
+        <CircleDashedIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+      )}
+      <span className="truncate">{label}</span>
+      {saved ? null : <span className="shrink-0 text-xs text-muted-foreground">Not saved</span>}
+    </span>
+    <span className="flex shrink-0 items-center gap-1">{children}</span>
+  </div>
+);
+
 const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
   const {
     accountId,
@@ -427,11 +469,18 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
     apiKey,
     setApiKey,
     configuredProviderIds,
+    sessionProviderIds,
     openRouterKey,
     saveSource,
     apiKeyInputRef,
+    keyListRef,
+    removedKey,
+    undoRef,
+    handleForgetSessionKey,
+    handleUndoRemove,
     handleUseForSession,
     handleSaveToVault,
+    handleSaveSessionKey,
     handleSaveWithPasskey,
     openPassphraseForm,
     handleRemoveKey,
@@ -449,6 +498,11 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
     isFieldSetup && passkeyStep.status === 'pending' && passkeyStep.forVault === 'new';
   const isBusy = passkeyStep.status === 'pending';
   const isOpenRouterSaved = configuredProviderIds.includes('openrouter');
+  const addedCount = configuredProviderIds.length + sessionProviderIds.length;
+  // Nothing to use or save until there is a key, or Ollama, whose blank URL means the default.
+  const hasFieldValue = isOllama || apiKey.trim() !== '';
+  const labelOf = (id: ByokProvider) => byokProviders.find((item) => item.id === id)?.label ?? id;
+  const removedNoticeId = useId();
 
   return (
     <section
@@ -463,47 +517,60 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
           <p className="text-xs text-muted-foreground">
             Your keys stay on this device and go straight to the provider.
           </p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Add a provider key to use every model it offers, alongside the free ones we host.
-          </p>
         </div>
       </div>
 
-      {configuredProviderIds.length ? (
+      {addedCount ? (
         <div className="mb-4 rounded-lg border border-border/60 bg-background/60 p-3">
           <div className="mb-2 flex items-center justify-between gap-3">
             <p className="text-xs font-medium text-foreground">Added provider keys</p>
-            <span className="text-[11px] text-muted-foreground">
-              {configuredProviderIds.length} configured
-            </span>
+            <span className="text-[11px] text-muted-foreground">{addedCount} configured</span>
           </div>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {configuredProviderIds.map((providerId) => {
-              const providerDetails = byokProviders.find(({ id }) => id === providerId);
-              if (!providerDetails) return null;
-
-              return (
-                <div
-                  key={providerId}
-                  className="flex items-center justify-between gap-2 rounded-md border border-border/50 bg-muted/30 px-2.5 py-2">
-                  <span className="flex min-w-0 items-center gap-2 text-sm">
-                    <CheckCircle2Icon className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                    <span className="truncate">{providerDetails.label}</span>
-                  </span>
+          <div ref={keyListRef} className="grid gap-2 sm:grid-cols-2">
+            {configuredProviderIds.map((providerId) => (
+              <KeyRow key={providerId} providerId={providerId} label={labelOf(providerId)} saved>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-7 shrink-0 text-muted-foreground hover:text-destructive"
+                  aria-label={`Remove ${labelOf(providerId)} API key`}
+                  title={vaultUnlocked ? 'Remove provider key' : 'Unlock to remove'}
+                  disabled={!vaultUnlocked}
+                  onClick={() => void handleRemoveKey(providerId)}>
+                  <XIcon className="size-4" />
+                </Button>
+              </KeyRow>
+            ))}
+            {sessionProviderIds.map((providerId) => (
+              <KeyRow
+                key={providerId}
+                providerId={providerId}
+                label={labelOf(providerId)}
+                saved={false}>
+                {vaultUnlocked ? (
                   <Button
                     type="button"
                     variant="ghost"
-                    size="icon"
-                    className="size-7 shrink-0 text-muted-foreground hover:text-destructive"
-                    aria-label={`Remove ${providerDetails.label} API key`}
-                    title={vaultUnlocked ? 'Remove provider key' : 'Unlock to remove'}
-                    disabled={!vaultUnlocked}
-                    onClick={() => void handleRemoveKey(providerId)}>
-                    <XIcon className="size-4" />
+                    size="sm"
+                    className="h-7 px-2"
+                    aria-label={`Save ${labelOf(providerId)} key`}
+                    onClick={() => void handleSaveSessionKey(providerId)}>
+                    Save
                   </Button>
-                </div>
-              );
-            })}
+                ) : null}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-7 shrink-0 text-muted-foreground hover:text-destructive"
+                  aria-label={`Remove ${labelOf(providerId)} key`}
+                  title="Stop using this key"
+                  onClick={() => handleForgetSessionKey(providerId)}>
+                  <XIcon className="size-4" />
+                </Button>
+              </KeyRow>
+            ))}
           </div>
         </div>
       ) : null}
@@ -520,10 +587,33 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
 
       {vaultExists && vaultUnlocked ? <UnlockMethods byok={byok} /> : null}
 
+      {/* Where the removed key was, until Settings closes. Focus moves to Undo. */}
+      {removedKey ? (
+        <div className="mb-4 flex items-center gap-3 rounded-lg border border-border/60 bg-background/60 py-2 pl-3 pr-2">
+          <p id={removedNoticeId} className="min-w-0 flex-1 text-sm text-muted-foreground">
+            {removedKey.provider === 'openrouter'
+              ? 'OpenRouter disconnected. Its key stays in your OpenRouter account.'
+              : `${labelOf(removedKey.provider)} key removed.`}
+          </p>
+          <Button
+            ref={undoRef}
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="shrink-0"
+            aria-describedby={removedNoticeId}
+            onClick={handleUndoRemove}>
+            Undo
+          </Button>
+        </div>
+      ) : null}
+
       <OpenRouterConnect byok={byok} />
       {isOpenRouterSaved ? null : (
         <p className="mb-2 text-xs text-muted-foreground">
-          {openRouterKey ? 'Add a key for another provider.' : 'Or add a key for any provider.'}
+          {openRouterKey
+            ? 'Or paste a key from another provider.'
+            : 'Or paste a key from any provider.'}
         </p>
       )}
 
@@ -601,60 +691,70 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
         </div>
       ) : null}
 
-      <div className="mt-3 flex flex-wrap gap-2">
-        <Button
-          type="button"
-          variant="secondary"
-          disabled={isBusy}
-          onClick={() => void handleUseForSession()}>
-          Use this session
-        </Button>
-        {vaultExists ? (
-          vaultUnlocked ? (
-            <Button type="button" disabled={isBusy} onClick={() => void handleSaveToVault()}>
-              Save to this device
-            </Button>
-          ) : null
-        ) : !(isFieldSetup && (passphraseFormFor === 'new' || passkeyStep.status === 'confirm')) ? (
-          <>
-            <Button
-              type="button"
-              variant={passkeyOffered ? 'outline' : 'default'}
-              disabled={isBusy}
-              onClick={() => openPassphraseForm('new')}>
-              Save with passphrase
-            </Button>
-            {passkeyOffered ? (
+      {hasFieldValue || vaultExists ? (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {/* Shown once there is a key to use, so they never sit beside OpenRouter's own. */}
+          {hasFieldValue ? (
+            <>
               <Button
                 type="button"
-                className="active:scale-[0.97]"
+                variant="secondary"
                 disabled={isBusy}
-                onClick={() => void handleSaveWithPasskey()}>
-                {isSavingWithPasskey ? (
-                  <Spinner aria-hidden="true" />
-                ) : (
-                  <KeyRoundIcon aria-hidden="true" />
-                )}
-                {isSavingWithPasskey ? 'Waiting for passkey...' : 'Save with passkey'}
+                onClick={() => void handleUseForSession()}>
+                Use without saving
               </Button>
-            ) : null}
-          </>
-        ) : null}
-        {vaultUnlocked ? (
-          <Button type="button" variant="ghost" onClick={handleLock}>
-            Lock
-          </Button>
-        ) : null}
-        {vaultExists ? (
-          <Button
-            type="button"
-            variant="ghost"
-            className="text-destructive"
-            onClick={handleRemoveSavedKeys}>
-            Remove saved keys
-          </Button>
-        ) : null}
-      </div>
+              {vaultExists ? (
+                vaultUnlocked ? (
+                  <Button type="button" disabled={isBusy} onClick={() => void handleSaveToVault()}>
+                    Save to this device
+                  </Button>
+                ) : null
+              ) : !(
+                  isFieldSetup &&
+                  (passphraseFormFor === 'new' || passkeyStep.status === 'confirm')
+                ) ? (
+                <>
+                  <Button
+                    type="button"
+                    variant={passkeyOffered ? 'outline' : 'default'}
+                    disabled={isBusy}
+                    onClick={() => openPassphraseForm('new')}>
+                    Save with passphrase
+                  </Button>
+                  {passkeyOffered ? (
+                    <Button
+                      type="button"
+                      className="active:scale-[0.97]"
+                      disabled={isBusy}
+                      onClick={() => void handleSaveWithPasskey()}>
+                      {isSavingWithPasskey ? (
+                        <Spinner aria-hidden="true" />
+                      ) : (
+                        <KeyRoundIcon aria-hidden="true" />
+                      )}
+                      {isSavingWithPasskey ? 'Waiting for passkey...' : 'Save with passkey'}
+                    </Button>
+                  ) : null}
+                </>
+              ) : null}
+            </>
+          ) : null}
+          {vaultUnlocked ? (
+            <Button type="button" variant="ghost" onClick={handleLock}>
+              Lock
+            </Button>
+          ) : null}
+          {vaultExists ? (
+            <Button
+              type="button"
+              variant="ghost"
+              className="text-destructive"
+              onClick={handleRemoveSavedKeys}>
+              Remove saved keys
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
     </section>
   );
 };

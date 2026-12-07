@@ -38,6 +38,7 @@ const ConnectOpenRouter = () => {
   const [failure, setFailure] = useState<{ error: string; returnTo: string } | null>(null);
   const [isRetrying, setIsRetrying] = useState(false);
   const hasStarted = useRef(false);
+  const accountId = user?.id ?? getAnonymousWorkspaceAccount();
 
   /** Back to the page the person left, with Settings open at the keys. */
   const returnToSettings = (returnTo: string) => {
@@ -48,13 +49,12 @@ const ConnectOpenRouter = () => {
   };
 
   useEffect(() => {
-    // The key belongs to whoever is signed in here, so wait until that is known.
+    // The key goes only to the account that started the sign-in, so wait until it is known.
     if (!isLoaded || hasStarted.current) return;
     hasStarted.current = true;
-    const accountId = user?.id ?? getAnonymousWorkspaceAccount();
 
     void (async () => {
-      const result = await finishOpenRouterSignIn(window.location.search);
+      const result = await finishOpenRouterSignIn(window.location.search, accountId);
       if ('error' in result) {
         setFailure(result);
         return;
@@ -76,21 +76,35 @@ const ConnectOpenRouter = () => {
       returnToSettings(result.returnTo);
     })();
     // Runs once, when the account is known (hasStarted); returnToSettings only sets atoms.
-  }, [isLoaded, user?.id]);
+  }, [isLoaded, accountId]);
+
+  // Going back from OpenRouter can restore this page from the back/forward cache, mid-press.
+  useEffect(() => {
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) setIsRetrying(false);
+    };
+    window.addEventListener('pageshow', handlePageShow);
+    return () => window.removeEventListener('pageshow', handlePageShow);
+  }, []);
+
+  // The route's title still says it is connecting.
+  useEffect(() => {
+    if (failure) document.title = `Couldn't connect OpenRouter | ${POLYCHAT_APP_NAME}`;
+  }, [failure]);
 
   const handleRetry = async () => {
     if (!failure || isRetrying) return;
     setIsRetrying(true);
     try {
-      await startOpenRouterSignIn(failure.returnTo);
+      await startOpenRouterSignIn(failure.returnTo, accountId);
     } catch {
       setIsRetrying(false);
-      toast.error("Couldn't open OpenRouter.");
+      toast.error("Couldn't open OpenRouter. Try again.");
     }
   };
 
   return (
-    <div className="flex min-h-dvh items-center justify-center p-6">
+    <main className="flex min-h-dvh items-center justify-center p-6">
       <div className="grid w-full max-w-sm justify-items-center gap-4 text-center">
         {/* Both marks, side by side, so it is clear this is PolyChat finishing the connection. */}
         <div className="flex items-center gap-5" aria-hidden="true">
@@ -127,7 +141,7 @@ const ConnectOpenRouter = () => {
           </p>
         )}
       </div>
-    </div>
+    </main>
   );
 };
 

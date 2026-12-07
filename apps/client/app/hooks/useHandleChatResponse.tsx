@@ -52,8 +52,7 @@ const showResponseErrorToast = (
   toast.error('The shared server is for testing only', {
     description: (
       <>
-        [Testing only] {message} This server is not intended for general use. Use Bring Your Own Key
-        (BYOK) in{' '}
+        {message} Add your own key in{' '}
         <Button
           type="button"
           variant="link"
@@ -61,7 +60,7 @@ const showResponseErrorToast = (
           onClick={openSettings}>
           Settings
         </Button>{' '}
-        to connect your own provider and continue with your own key.
+        to keep going.
       </>
     ),
     action: { label: 'Open settings', onClick: openSettings },
@@ -151,11 +150,11 @@ const useHandleChatResponse = () => {
       const apiKey = getProviderKey(accountId, provider);
       isSharedApiRequest = !apiKey && !isVideoModel;
       if (isVideoModel && !apiKey) {
-        throw new Error('Unlock or add your OpenRouter BYOK key in Settings.');
+        throw new Error('Unlock or add your OpenRouter key in Settings.');
       }
       if (isImageModel && !apiKey) {
         isSharedApiRequest = false;
-        throw new Error(`Add your ${provider} BYOK key before using this image model.`);
+        throw new Error(`Add your ${provider} key before using this image model.`);
       }
       if (isVideoModel && provider !== 'openrouter') {
         isSharedApiRequest = false;
@@ -164,7 +163,7 @@ const useHandleChatResponse = () => {
       const hasConfiguredProvider = await isProviderConfigured(accountId, provider);
       if (hasConfiguredProvider && !apiKey && !isVideoModel) {
         isSharedApiRequest = false;
-        throw new Error(`Unlock your ${provider} BYOK vault key before chatting.`);
+        throw new Error(`Unlock your saved ${provider} key before chatting.`);
       }
       if (signal?.aborted) return { status: 'cancelled' as const };
 

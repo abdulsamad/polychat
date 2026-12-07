@@ -18,7 +18,7 @@ import {
 } from '@/store';
 import { clearLocalData, deleteAllChats, getUserSettings } from '@/utils/lforage';
 import { abortAllStreams } from '@/utils/chat-stream-registry';
-import { resetVault } from '@/utils/byok-vault';
+import { lockVault, resetVault } from '@/utils/byok-vault';
 import type { ConfirmState } from '@/components/AppSidebar/UserSettings/shared';
 
 interface UseDangerActionsOptions {
@@ -66,6 +66,8 @@ export const useDangerActions = ({
     clearThreadMessages();
     await clearLocalData();
     await resetVault(accountId);
+    // Everything goes, including keys used without saving.
+    lockVault();
     setConfig(defaultConfig);
     setThread(getDefaultThread());
     replaceMessages([]);
@@ -77,7 +79,7 @@ export const useDangerActions = ({
     await deleteAllChats();
     refreshThreads();
     onOpenChange(false);
-    toast.success('All local data reset');
+    toast.success('Everything deleted from this browser');
   };
 
   const handleDangerAction = async () => {
@@ -91,7 +93,7 @@ export const useDangerActions = ({
       toast.error(
         dangerAction === 'delete-chats'
           ? 'Could not delete all chats'
-          : 'Could not reset all local data'
+          : 'Could not delete everything'
       );
     } finally {
       confirm.setIsPending(false);

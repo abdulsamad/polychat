@@ -372,7 +372,7 @@ const ModelRow = ({
       )}
       {model.isDiscovered && (
         <Badge variant="outline" className={metaBadgeClassName}>
-          BYOK
+          Your key
         </Badge>
       )}
       {/* Where the model runs, like BYOK. The limits are explained when one is reached. */}

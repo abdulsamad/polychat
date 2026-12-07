@@ -354,10 +354,10 @@ export const getGeneratedVideo = async ({
   if (!requestBody.success) return { success: false, err: 'Invalid video request.' };
 
   if (provider !== 'openrouter') {
-    return { success: false, err: 'Video generation requires an OpenRouter BYOK key.' };
+    return { success: false, err: 'Video generation needs your own OpenRouter key.' };
   }
   if (!apiKey?.trim()) {
-    return { success: false, err: 'Unlock or add your OpenRouter BYOK key in Settings.' };
+    return { success: false, err: 'Unlock or add your OpenRouter key in Settings.' };
   }
   return generateByokVideo({ model, apiKey, prompt, modelConfig, inputReferences, signal, onJob });
 };
