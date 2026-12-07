@@ -12,6 +12,7 @@ import {
 
 import { getPasskeyFallback, unsupportedPasskeyTitle, type ByokProvider } from '@/utils/byok-vault';
 import { DEFAULT_OLLAMA_URL, getOllamaOriginsCommand } from '@/utils/ollama';
+import { BrandLogo } from '@/components/BrandLogo';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
@@ -284,7 +285,10 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
     apiKey,
     setApiKey,
     configuredProviderIds,
+    openRouterKey,
+    isConnectingOpenRouter,
     apiKeyInputRef,
+    handleConnectOpenRouter,
     handleUseForSession,
     handleSaveToVault,
     handleSaveWithPasskey,
@@ -300,6 +304,11 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
   const isSecurePage = typeof window !== 'undefined' && window.location.protocol === 'https:';
   const isSavingWithPasskey = passkeyStep.status === 'pending' && passkeyStep.forVault === 'new';
   const isBusy = passkeyStep.status === 'pending';
+  const isOpenRouterSaved = configuredProviderIds.includes('openrouter');
+  const canConnectOpenRouter = !isOpenRouterSaved && !openRouterKey;
+  // Back from OpenRouter's sign-in: its key is active and waits in the field to be saved.
+  const isOpenRouterKeyUnsaved =
+    !isOpenRouterSaved && provider === 'openrouter' && Boolean(apiKey) && apiKey === openRouterKey;
 
   return (
     <section
@@ -319,6 +328,24 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
           </p>
         </div>
       </div>
+
+      {canConnectOpenRouter ? (
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-border/60 bg-background/60 p-3">
+          <BrandLogo brand="openrouter" className="size-5" />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium">Connect OpenRouter</p>
+            <p className="text-xs text-muted-foreground">Sign in and approve. No key to copy.</p>
+          </div>
+          <Button
+            type="button"
+            className="active:scale-[0.97]"
+            disabled={isConnectingOpenRouter}
+            onClick={() => void handleConnectOpenRouter()}>
+            {isConnectingOpenRouter ? <Spinner aria-hidden="true" /> : null}
+            {isConnectingOpenRouter ? 'Opening OpenRouter...' : 'Connect'}
+          </Button>
+        </div>
+      ) : null}
 
       {configuredProviderIds.length ? (
         <div className="mb-4 rounded-lg border border-border/60 bg-background/60 p-3">
@@ -370,6 +397,19 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
       ) : null}
 
       {vaultExists && vaultUnlocked ? <UnlockMethods byok={byok} /> : null}
+
+      {canConnectOpenRouter ? (
+        <p className="mb-2 text-xs text-muted-foreground">Or add a key for any provider.</p>
+      ) : null}
+      {isOpenRouterKeyUnsaved ? (
+        <p className="mb-3 flex items-center gap-2 text-xs text-muted-foreground">
+          <CheckCircle2Icon
+            aria-hidden="true"
+            className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400"
+          />
+          OpenRouter is connected for this session. Save it to keep it on this device.
+        </p>
+      ) : null}
 
       <div className="grid gap-3 sm:grid-cols-[11rem_1fr]">
         <Select value={provider} onValueChange={(value) => setProvider(value as ByokProvider)}>

@@ -113,6 +113,9 @@ let activeKey: CryptoKey | null = null;
 let activeKeyRaw: Uint8Array | null = null;
 let activeKeys: ProviderKeys = {};
 let sessionKeys: ProviderKeys = {};
+// Restoring this tab's unlock after a reload. Unlocking clears session keys, so code that adds one
+// on page load waits for this first.
+let sessionRestore: Promise<void> = Promise.resolve();
 const configuredProviders = new Map<string, Set<ByokProvider>>();
 const listeners = new Set<() => void>();
 
@@ -371,10 +374,12 @@ export const setActiveAccount = (accountId: string | null) => {
       configuredProviders.set(accountId, new Set(providers || []));
       notify();
     });
-    void restoreSessionVault(accountId);
+    sessionRestore = restoreSessionVault(accountId);
   }
   notify();
 };
+/** Settles once this tab has restored the unlock it had before a reload, or found none. */
+export const whenSessionRestored = () => sessionRestore;
 /** Locks the vault in this tab, including across a reload. */
 export const lockVault = () => {
   clearSessionVaultKey(activeAccount);
