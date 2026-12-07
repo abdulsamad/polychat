@@ -87,6 +87,8 @@ export const finishOpenRouterSignIn = async (search: string): Promise<OpenRouter
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ code, code_verifier: verifier, code_challenge_method: 'S256' }),
+      // A stalled request ends in an error to retry, not an endless spinner.
+      signal: AbortSignal.timeout(20_000),
     });
   } catch {
     return { returnTo, error: "Couldn't reach OpenRouter. Check your connection." };

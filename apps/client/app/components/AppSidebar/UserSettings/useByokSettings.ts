@@ -8,6 +8,7 @@ import {
   confirmPasskeyDraft,
   createVault,
   draftPasskey,
+  forgetSessionProviderKey,
   getProviderKey,
   getVaultUnlockMethods,
   hasVault,
@@ -54,6 +55,14 @@ export type PasskeyStep =
   | { status: 'pending'; forVault: 'new' | 'existing' }
   | { status: 'confirm'; forVault: 'new' | 'existing'; draft: PasskeyDraft };
 
+/** Which key a save is for: the one typed in the field, or OpenRouter's from signing in. */
+export type KeySource = 'field' | 'connected';
+
+interface KeyToSave {
+  provider: ByokProvider;
+  value: string;
+}
+
 /** A setup message, or a passkey whose manager can't lock keys, shown with the way forward. */
 export type SetupProblem = string | { kind: 'unsupported-passkey'; managerName?: string };
 
@@ -89,6 +98,8 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
   const [setupError, setSetupError] = useState<SetupProblem | null>(null);
   const [configuredProviderIds, setConfiguredProviderIds] = useState<ByokProvider[]>([]);
   const [isConnectingOpenRouter, setIsConnectingOpenRouter] = useState(false);
+  // The key that the passphrase form or the passkey prompt in progress saves.
+  const [saveSource, setSaveSource] = useState<KeySource>('field');
   // The OpenRouter key usable now: saved and unlocked, or connected for this session.
   const openRouterKey = useSyncExternalStore(
     subscribeVault,
@@ -96,6 +107,8 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     () => ''
   );
   const apiKeyInputRef = useRef<HTMLInputElement>(null);
+  // The connected OpenRouter card, which takes focus on the way back from signing in.
+  const connectedCardRef = useRef<HTMLDivElement>(null);
   const [requestedProvider, setRequestedProvider] = useAtom(byokProviderRequestAtom);
 
   const refreshVault = async () => {
@@ -132,14 +145,15 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     if (!open || !requestedProvider) return;
     setRequestedProvider(null);
     if (isProviderConfiguredSync(accountId, requestedProvider)) return;
+    // Back from connecting OpenRouter: its card takes focus, so its status is read out first.
+    const isConnected = Boolean(getProviderKey(accountId, requestedProvider));
 
-    setProvider(requestedProvider);
-    // A key connected for this session waits in the field, ready to save.
-    const sessionKey = getProviderKey(accountId, requestedProvider);
-    if (sessionKey) setApiKey(sessionKey);
+    if (!isConnected) setProvider(requestedProvider);
     // Not cancelled on cleanup: clearing the request above re-runs this effect, and the frame
-    // must outlive that. After the dialog's own first focus, so the key field keeps it.
-    requestAnimationFrame(() => apiKeyInputRef.current?.focus({ preventScroll: true }));
+    // must outlive that. After the dialog's own first focus, so this target keeps it.
+    requestAnimationFrame(() =>
+      (isConnected ? connectedCardRef : apiKeyInputRef).current?.focus({ preventScroll: true })
+    );
   }, [accountId, open, requestedProvider, setRequestedProvider]);
 
   // Going back from OpenRouter can restore this page from the back/forward cache, mid-press.
@@ -152,6 +166,7 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
   }, []);
 
   const handleConnectOpenRouter = async () => {
+    if (isConnectingOpenRouter) return;
     setIsConnectingOpenRouter(true);
     try {
       await startOpenRouterSignIn(window.location.pathname + window.location.search);
@@ -161,19 +176,42 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     }
   };
 
-  /** The key field's value for this provider, or null when there is nothing to save. */
-  const readKeyValue = () => {
+  const handleDisconnectOpenRouter = () => {
+    forgetSessionProviderKey(accountId, 'openrouter');
+    if (saveSource === 'connected') {
+      setPassphraseFormFor(null);
+      setPasskeyStep({ status: 'idle' });
+      setSetupError(null);
+    }
+    toast('OpenRouter disconnected', {
+      description: 'Its key stays in your OpenRouter account until you revoke it there.',
+    });
+  };
+
+  /** The key to save, or null when there is nothing to save. */
+  const readKey = (source: KeySource): KeyToSave | null => {
+    if (source === 'connected') {
+      return openRouterKey ? { provider: 'openrouter', value: openRouterKey } : null;
+    }
     const isOllama = provider === 'ollama';
     // Ollama stores its server URL; blank means the default local server.
     const value = isOllama ? normalizeOllamaUrl(apiKey) : apiKey.trim();
     if (!value && isOllama) toast.error(`Enter a server URL such as ${DEFAULT_OLLAMA_URL}.`);
-    return value || null;
+    return value ? { provider, value } : null;
   };
 
-  const afterKeySaved = async (value: string, persistent: boolean) => {
-    setApiKey('');
+  const afterKeySaved = async (
+    { provider: savedProvider, value }: KeyToSave,
+    persistent: boolean,
+    source: KeySource
+  ) => {
+    if (source === 'field') setApiKey('');
     await refreshVault();
-    if (provider !== 'ollama') {
+    if (source === 'connected') {
+      toast.success('OpenRouter saved on this device');
+      return;
+    }
+    if (savedProvider !== 'ollama') {
       toast.success(
         persistent ? 'Provider key saved securely' : 'Provider key active for this session'
       );
@@ -195,18 +233,18 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
   };
 
   const handleUseForSession = async () => {
-    const value = readKeyValue();
-    if (!value) return;
-    setSessionProviderKey(accountId, provider, value);
-    await afterKeySaved(value, false);
+    const key = readKey('field');
+    if (!key) return;
+    setSessionProviderKey(accountId, key.provider, key.value);
+    await afterKeySaved(key, false, 'field');
   };
 
-  const handleSaveToVault = async () => {
-    const value = readKeyValue();
-    if (!value) return;
+  const handleSaveToVault = async (source: KeySource = 'field') => {
+    const key = readKey(source);
+    if (!key) return;
     try {
-      await saveProviderKey(accountId, provider, value);
-      await afterKeySaved(value, true);
+      await saveProviderKey(accountId, key.provider, key.value);
+      await afterKeySaved(key, true, source);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not save this provider key.');
     }
@@ -214,22 +252,30 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
 
   // Passkeys. Every prompt runs on its own press: the confirming prompt, for managers that
   // return their secret only on sign-in, never follows the first one automatically.
-  const finishPasskey = async (draft: PasskeyDraft, forVault: 'new' | 'existing') => {
+  const finishPasskey = async (
+    draft: PasskeyDraft,
+    forVault: 'new' | 'existing',
+    source: KeySource
+  ) => {
     const ready = await confirmPasskeyDraft(draft);
     if (forVault === 'existing') {
       await addPasskey(accountId, ready);
       toast.success('Passkey added');
       return;
     }
-    const value = readKeyValue();
-    if (!value) return;
-    await createVault(accountId, provider, value, { passkey: ready });
-    await afterKeySaved(value, true);
+    const key = readKey(source);
+    if (!key) return;
+    await createVault(accountId, key.provider, key.value, { passkey: ready });
+    await afterKeySaved(key, true, source);
   };
 
-  const runPasskeyStep = async (forVault: 'new' | 'existing', confirming?: PasskeyDraft) => {
+  const runPasskeyStep = async (
+    forVault: 'new' | 'existing',
+    confirming?: PasskeyDraft,
+    source: KeySource = saveSource
+  ) => {
     if (passkeyStep.status === 'pending') return;
-    if (forVault === 'new' && !readKeyValue()) return;
+    if (forVault === 'new' && !readKey(source)) return;
     setSetupError(null);
     setPasskeyStep({ status: 'pending', forVault });
     let draft = confirming;
@@ -239,7 +285,7 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
         setPasskeyStep({ status: 'confirm', forVault, draft });
         return;
       }
-      await finishPasskey(draft, forVault);
+      await finishPasskey(draft, forVault, source);
       setPasskeyStep({ status: 'idle' });
     } catch (error) {
       if (error instanceof VaultError && error.code === 'busy') return;
@@ -253,7 +299,10 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     }
   };
 
-  const handleSaveWithPasskey = () => runPasskeyStep('new');
+  const handleSaveWithPasskey = (source: KeySource = 'field') => {
+    setSaveSource(source);
+    return runPasskeyStep('new', undefined, source);
+  };
   const handleAddPasskey = () => runPasskeyStep('existing');
   const handleConfirmPasskey = () =>
     passkeyStep.status === 'confirm'
@@ -273,7 +322,8 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     }
   };
 
-  const openPassphraseForm = (forVault: 'new' | 'existing') => {
+  const openPassphraseForm = (forVault: 'new' | 'existing', source: KeySource = 'field') => {
+    setSaveSource(source);
     setSetupError(null);
     setPassphrase('');
     setConfirmPassphrase('');
@@ -292,15 +342,15 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
       setSetupError(passphrase ? "The passphrases don't match." : 'Enter a passphrase.');
       return;
     }
-    const value = passphraseFormFor === 'new' ? readKeyValue() : null;
-    if (passphraseFormFor === 'new' && !value) return;
+    const key = passphraseFormFor === 'new' ? readKey(saveSource) : null;
+    if (passphraseFormFor === 'new' && !key) return;
     setSetupError(null);
     setIsSavingPassphrase(true);
     try {
-      if (value) {
-        await createVault(accountId, provider, value, { passphrase });
+      if (key) {
+        await createVault(accountId, key.provider, key.value, { passphrase });
         closePassphraseForm();
-        await afterKeySaved(value, true);
+        await afterKeySaved(key, true, saveSource);
       } else {
         await savePassphrase(accountId, passphrase);
         closePassphraseForm();
@@ -408,8 +458,11 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     configuredProviderIds,
     openRouterKey,
     isConnectingOpenRouter,
+    saveSource,
     apiKeyInputRef,
+    connectedCardRef,
     handleConnectOpenRouter,
+    handleDisconnectOpenRouter,
     handleUseForSession,
     handleSaveToVault,
     handleSaveWithPasskey,

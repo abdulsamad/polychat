@@ -1,5 +1,6 @@
-import type { RefObject } from 'react';
+import { useId, type RefObject } from 'react';
 import {
+  ArrowUpRightIcon,
   CheckCircle2Icon,
   ClipboardPasteIcon,
   EyeIcon,
@@ -271,6 +272,147 @@ const UnlockMethods = ({ byok }: { byok: ByokSettings }) => {
   );
 };
 
+/**
+ * OpenRouter by signing in instead of pasting a key: the Connect row, then, once connected for
+ * this session, a card to save the key or disconnect it. Hidden once its key is saved.
+ */
+const OpenRouterConnect = ({ byok }: { byok: ByokSettings }) => {
+  const {
+    vaultExists,
+    vaultUnlocked,
+    passkeyOffered,
+    passkeyStep,
+    passphraseFormFor,
+    setupError,
+    configuredProviderIds,
+    openRouterKey,
+    isConnectingOpenRouter,
+    saveSource,
+    connectedCardRef,
+    handleConnectOpenRouter,
+    handleDisconnectOpenRouter,
+    handleSaveToVault,
+    handleSaveWithPasskey,
+    openPassphraseForm,
+  } = byok;
+  const id = useId();
+  if (configuredProviderIds.includes('openrouter')) return null;
+
+  if (!openRouterKey) {
+    return (
+      <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-border/60 bg-background/60 p-3">
+        <BrandLogo brand="openrouter" className="size-5" />
+        <div className="min-w-0 flex-1 basis-40">
+          <p className="text-sm font-medium">Connect OpenRouter</p>
+          <p className="text-xs text-muted-foreground">
+            Sign in on openrouter.ai and approve. No key to copy.
+          </p>
+        </div>
+        {/* The icon slot shows the spinner while leaving, so the button never changes size. */}
+        <Button
+          type="button"
+          className="active:scale-[0.97] max-sm:w-full"
+          aria-busy={isConnectingOpenRouter}
+          onClick={() => void handleConnectOpenRouter()}>
+          Connect
+          {isConnectingOpenRouter ? (
+            <Spinner aria-hidden="true" />
+          ) : (
+            <ArrowUpRightIcon aria-hidden="true" />
+          )}
+        </Button>
+      </div>
+    );
+  }
+
+  const isSettingUp = saveSource === 'connected';
+  const isBusy = passkeyStep.status === 'pending';
+  const isSavingWithPasskey =
+    isSettingUp && passkeyStep.status === 'pending' && passkeyStep.forVault === 'new';
+  const showPassphraseForm = isSettingUp && passphraseFormFor === 'new';
+  const showPasskeyConfirm =
+    isSettingUp && passkeyStep.status === 'confirm' && passkeyStep.forVault === 'new';
+  const isLocked = vaultExists && !vaultUnlocked;
+
+  return (
+    <div
+      ref={connectedCardRef}
+      tabIndex={-1}
+      role="group"
+      aria-labelledby={`${id}-title`}
+      aria-describedby={`${id}-status`}
+      className="mb-4 grid gap-3 rounded-lg border border-border/60 bg-background/60 p-3 outline-none">
+      <div className="flex items-center gap-3">
+        <BrandLogo brand="openrouter" className="size-5" />
+        <div className="min-w-0 flex-1">
+          <p id={`${id}-title`} className="flex items-center gap-1.5 text-sm font-medium">
+            OpenRouter connected
+            <CheckCircle2Icon
+              aria-hidden="true"
+              className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400"
+            />
+          </p>
+          <p id={`${id}-status`} className="text-xs text-muted-foreground">
+            {isLocked
+              ? 'Not saved yet. Unlock your saved keys to save it.'
+              : 'Not saved yet. Save it to stay connected next time.'}
+          </p>
+        </div>
+      </div>
+      {showPassphraseForm ? (
+        <PassphraseForm byok={byok} submitLabel="Save with passphrase" />
+      ) : null}
+      {showPasskeyConfirm ? <PasskeyConfirm byok={byok} /> : null}
+      {isSettingUp && !vaultExists ? <SetupError problem={setupError} /> : null}
+      {!showPassphraseForm && !showPasskeyConfirm ? (
+        <div className="flex flex-wrap gap-2">
+          {vaultExists ? (
+            vaultUnlocked ? (
+              <Button
+                type="button"
+                className="active:scale-[0.97]"
+                onClick={() => void handleSaveToVault('connected')}>
+                Save to this device
+              </Button>
+            ) : null
+          ) : (
+            <>
+              <Button
+                type="button"
+                variant={passkeyOffered ? 'outline' : 'default'}
+                disabled={isBusy}
+                onClick={() => openPassphraseForm('new', 'connected')}>
+                Save with passphrase
+              </Button>
+              {passkeyOffered ? (
+                <Button
+                  type="button"
+                  className="active:scale-[0.97]"
+                  disabled={isBusy}
+                  onClick={() => void handleSaveWithPasskey('connected')}>
+                  {isSavingWithPasskey ? (
+                    <Spinner aria-hidden="true" />
+                  ) : (
+                    <KeyRoundIcon aria-hidden="true" />
+                  )}
+                  {isSavingWithPasskey ? 'Waiting for passkey...' : 'Save with passkey'}
+                </Button>
+              ) : null}
+            </>
+          )}
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={isBusy}
+            onClick={handleDisconnectOpenRouter}>
+            Disconnect
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
 const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
   const {
     accountId,
@@ -286,9 +428,8 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
     setApiKey,
     configuredProviderIds,
     openRouterKey,
-    isConnectingOpenRouter,
+    saveSource,
     apiKeyInputRef,
-    handleConnectOpenRouter,
     handleUseForSession,
     handleSaveToVault,
     handleSaveWithPasskey,
@@ -302,13 +443,12 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
   const ollamaOriginsCommand = isOllama ? getOllamaOriginsCommand() : undefined;
   // An HTTPS page may call http://localhost, but browsers block plain HTTP to other machines.
   const isSecurePage = typeof window !== 'undefined' && window.location.protocol === 'https:';
-  const isSavingWithPasskey = passkeyStep.status === 'pending' && passkeyStep.forVault === 'new';
+  // A passphrase form or passkey prompt for the key in the field, not the connected OpenRouter one.
+  const isFieldSetup = saveSource === 'field';
+  const isSavingWithPasskey =
+    isFieldSetup && passkeyStep.status === 'pending' && passkeyStep.forVault === 'new';
   const isBusy = passkeyStep.status === 'pending';
   const isOpenRouterSaved = configuredProviderIds.includes('openrouter');
-  const canConnectOpenRouter = !isOpenRouterSaved && !openRouterKey;
-  // Back from OpenRouter's sign-in: its key is active and waits in the field to be saved.
-  const isOpenRouterKeyUnsaved =
-    !isOpenRouterSaved && provider === 'openrouter' && Boolean(apiKey) && apiKey === openRouterKey;
 
   return (
     <section
@@ -328,24 +468,6 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
           </p>
         </div>
       </div>
-
-      {canConnectOpenRouter ? (
-        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-border/60 bg-background/60 p-3">
-          <BrandLogo brand="openrouter" className="size-5" />
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium">Connect OpenRouter</p>
-            <p className="text-xs text-muted-foreground">Sign in and approve. No key to copy.</p>
-          </div>
-          <Button
-            type="button"
-            className="active:scale-[0.97]"
-            disabled={isConnectingOpenRouter}
-            onClick={() => void handleConnectOpenRouter()}>
-            {isConnectingOpenRouter ? <Spinner aria-hidden="true" /> : null}
-            {isConnectingOpenRouter ? 'Opening OpenRouter...' : 'Connect'}
-          </Button>
-        </div>
-      ) : null}
 
       {configuredProviderIds.length ? (
         <div className="mb-4 rounded-lg border border-border/60 bg-background/60 p-3">
@@ -398,18 +520,12 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
 
       {vaultExists && vaultUnlocked ? <UnlockMethods byok={byok} /> : null}
 
-      {canConnectOpenRouter ? (
-        <p className="mb-2 text-xs text-muted-foreground">Or add a key for any provider.</p>
-      ) : null}
-      {isOpenRouterKeyUnsaved ? (
-        <p className="mb-3 flex items-center gap-2 text-xs text-muted-foreground">
-          <CheckCircle2Icon
-            aria-hidden="true"
-            className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400"
-          />
-          OpenRouter is connected for this session. Save it to keep it on this device.
+      <OpenRouterConnect byok={byok} />
+      {isOpenRouterSaved ? null : (
+        <p className="mb-2 text-xs text-muted-foreground">
+          {openRouterKey ? 'Add a key for another provider.' : 'Or add a key for any provider.'}
         </p>
-      ) : null}
+      )}
 
       <div className="grid gap-3 sm:grid-cols-[11rem_1fr]">
         <Select value={provider} onValueChange={(value) => setProvider(value as ByokProvider)}>
@@ -473,7 +589,7 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
         </div>
       ) : null}
 
-      {!vaultExists ? (
+      {!vaultExists && isFieldSetup ? (
         <div className="mt-3 grid gap-3">
           {passphraseFormFor === 'new' ? (
             <PassphraseForm byok={byok} submitLabel="Save with passphrase" />
@@ -499,7 +615,7 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
               Save to this device
             </Button>
           ) : null
-        ) : passphraseFormFor !== 'new' && passkeyStep.status !== 'confirm' ? (
+        ) : !(isFieldSetup && (passphraseFormFor === 'new' || passkeyStep.status === 'confirm')) ? (
           <>
             <Button
               type="button"

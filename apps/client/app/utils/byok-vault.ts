@@ -289,7 +289,7 @@ const activate = async (accountId: string, envelope: VaultEnvelope, vaultKeyRaw:
   activeKey = vaultKey;
   activeKeyRaw = vaultKeyRaw;
   activeKeys = keys as ProviderKeys;
-  sessionKeys = {};
+  // Keys added for this session stay: they belong to this same account, checked above.
   saveSessionVaultKey(accountId, vaultKeyRaw);
   notify();
 };
@@ -638,6 +638,13 @@ export const setSessionProviderKey = (accountId: string, provider: ByokProvider,
     activeAccount = accountId;
   }
   sessionKeys = { ...sessionKeys, [provider]: value.trim() };
+  notify();
+};
+/** Stops using a key added for this session. Saved keys are untouched. */
+export const forgetSessionProviderKey = (accountId: string, provider: ByokProvider) => {
+  if (activeAccount !== accountId || !sessionKeys[provider]) return;
+  const { [provider]: _forgotten, ...rest } = sessionKeys;
+  sessionKeys = rest;
   notify();
 };
 export const getProviderKey = (accountId: string, provider: ByokProvider) =>
