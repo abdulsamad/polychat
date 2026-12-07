@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { useNavigate } from 'react-router';
 import { useUser } from '@clerk/react-router';
 import { useSetAtom } from 'jotai';
 import { toast } from 'sonner';
@@ -39,6 +39,14 @@ const ConnectOpenRouter = () => {
   const [isRetrying, setIsRetrying] = useState(false);
   const hasStarted = useRef(false);
 
+  /** Back to the page the person left, with Settings open at the keys. */
+  const returnToSettings = (returnTo: string) => {
+    setProviderRequest('openrouter');
+    setScrollTarget('byok');
+    setSettingsOpen(true);
+    void navigate(returnTo, { replace: true });
+  };
+
   useEffect(() => {
     // The key belongs to whoever is signed in here, so wait until that is known.
     if (!isLoaded || hasStarted.current) return;
@@ -63,20 +71,15 @@ const ConnectOpenRouter = () => {
       }
       if (!saved) setSessionProviderKey(accountId, 'openrouter', result.key);
 
-      toast.success('OpenRouter connected', {
-        description: saved
-          ? 'Saved on this device.'
-          : 'Active for this session. Save it to keep it.',
-      });
-      setProviderRequest('openrouter');
-      setScrollTarget('byok');
-      setSettingsOpen(true);
-      void navigate(result.returnTo, { replace: true });
+      // Settings shows what to do next when it is not saved, so the toast only confirms.
+      toast.success('OpenRouter connected', saved ? { description: 'Saved on this device.' } : {});
+      returnToSettings(result.returnTo);
     })();
-  }, [isLoaded, navigate, setProviderRequest, setScrollTarget, setSettingsOpen, user?.id]);
+    // Runs once, when the account is known (hasStarted); returnToSettings only sets atoms.
+  }, [isLoaded, user?.id]);
 
   const handleRetry = async () => {
-    if (!failure) return;
+    if (!failure || isRetrying) return;
     setIsRetrying(true);
     try {
       await startOpenRouterSignIn(failure.returnTo);
@@ -89,7 +92,11 @@ const ConnectOpenRouter = () => {
   return (
     <div className="flex min-h-dvh items-center justify-center p-6">
       <div className="grid w-full max-w-sm justify-items-center gap-4 text-center">
-        <BrandLogo brand="openrouter" className="size-10" />
+        {/* Both marks, side by side, so it is clear this is PolyChat finishing the connection. */}
+        <div className="flex items-center gap-5" aria-hidden="true">
+          <img src="/144x144.png" alt="" width={40} height={40} className="size-10" />
+          <BrandLogo brand="openrouter" className="size-10" />
+        </div>
         {failure ? (
           <>
             <div className="grid gap-1.5" role="alert">
@@ -100,22 +107,23 @@ const ConnectOpenRouter = () => {
               <Button
                 type="button"
                 className="active:scale-[0.97]"
-                disabled={isRetrying}
+                aria-busy={isRetrying}
                 onClick={() => void handleRetry()}>
                 {isRetrying ? <Spinner aria-hidden="true" /> : null}
                 Try again
               </Button>
-              <Button asChild variant="ghost">
-                <Link to={failure.returnTo} replace>
-                  Back to {POLYCHAT_APP_NAME}
-                </Link>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => returnToSettings(failure.returnTo)}>
+                Back to {POLYCHAT_APP_NAME}
               </Button>
             </div>
           </>
         ) : (
           <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
             <Spinner aria-hidden="true" />
-            Connecting OpenRouter...
+            Connecting OpenRouter to {POLYCHAT_APP_NAME}...
           </p>
         )}
       </div>
