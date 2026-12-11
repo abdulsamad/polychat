@@ -779,10 +779,12 @@ export const createHalcyonGuardSample = (
       {
         key: 'juno-knows',
         title: 'Juno knows',
+        // A frontal wide framing had both of them talking to the camera, so the shot is a closer
+        // profile two-shot and they keep their eyes on each other.
         action:
-          "In Juno's garage lab, the bridge footage is frozen on the big monitor on Riya's glowing hands. Juno spins her stool around to face Riya, who stands in the doorway with her courier bag.",
+          "In Juno's garage lab, the bridge footage is frozen on the big monitor on Riya's glowing hands. Juno spins her stool around to face Riya, who stands a few steps away with her courier bag. They look at each other the whole time, never at the camera.",
         camera:
-          'Medium-wide two-shot from the side, Juno on her stool by the monitor on the left and Riya in the doorway on the right, both full body with their faces visible, slow push in.',
+          'Medium two-shot from the knees up in profile, Juno on her stool on the left facing right and Riya on the right facing left, the frozen footage on the big monitor behind Juno, slow push in.',
         dialogue: [
           kit.line(juno, 'Were you going to tell me?', 'Fast, hurt'),
           kit.line(riya, 'I was working up to it.', 'Sheepish'),
@@ -810,10 +812,12 @@ export const createHalcyonGuardSample = (
       {
         key: 'suit-up',
         title: 'Suit up',
+        // A frontal wide framing had both of them talking to the camera, so the shot is a closer
+        // profile two-shot and they keep their eyes on each other.
         action:
-          "In Juno's garage lab, Riya steps out from behind a workbench in a new navy suit and the wave emblem on her chest lights up cyan. Juno spins around on her stool, grinning, three drones circling her head.",
+          "In Juno's garage lab, Riya steps out from behind a workbench in a new navy suit and the wave emblem on her chest lights up cyan. Juno spins around on her stool to face her, grinning, three drones circling her head. They look at each other the whole time, never at the camera.",
         camera:
-          'Wide shot, both of them full body, Riya on the left and Juno on the right, slow push in.',
+          'Medium two-shot from the knees up in profile, Riya standing on the left facing right and Juno on her stool on the right facing left, workbenches and neon strip lights behind them, slow push in.',
         dialogue: [
           kit.line(juno, 'Shock-proof, waterproof, and it matches your hair.', 'Fast, proud'),
           kit.line(riya, "Okay. I'm in.", 'Grinning'),
