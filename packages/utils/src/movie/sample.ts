@@ -878,13 +878,14 @@ export const createHalcyonGuardSample = (
       {
         key: 'overload',
         title: 'Overload',
-        // Its keyframe is the last frame of "The Cartographer" as she lands at the map, with
-        // Silas still beside her on the slab. With Silas and the map the fold image is the one
-        // Veo leaves out, which only matters without the keyframe.
+        // Its keyframe is the exact last frame of "The Cartographer", her mid-leap past Silas, so
+        // the landing happens on screen; a re-staged keyframe had her already at the map. With
+        // Silas and the map the fold image is the one Veo leaves out, which only matters
+        // without the keyframe.
         action:
-          'Riya lands on the floating slab of road beside the huge map hanging in the air, presses both hands flat against it and pours glowing cyan lightning from her forearms and hands into its violet lines. The map burns bright cyan outward from her hands as Silas, behind her, staggers back shielding his face.',
+          'Riya lands on the floating slab of road past Silas, runs the last steps to the huge map hanging in the air, presses both hands flat against it and pours glowing cyan lightning from her forearms and hands into its violet lines. The map burns bright cyan outward from her hands as Silas staggers back shielding his face.',
         camera:
-          'Medium shot from the side on the floating slab, Riya and the whole map in frame, Silas behind her, slow push in on her face lit cyan.',
+          'Continues from the last shot with the same view, then a slow push in on Riya and the map as it burns, Silas beside them on the floating slab.',
         dialogue: [kit.line(riya, 'Your map. My rules.', 'Fierce')],
         audioNotes: 'An electric roar, paper burning, a rising whine.',
         cast: [kit.cast(riya, riyaSuit), kit.cast(silas, silasCoat)],
