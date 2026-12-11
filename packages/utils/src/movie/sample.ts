@@ -706,11 +706,12 @@ export const createHalcyonGuardSample = (
       {
         key: 'the-crack',
         title: 'The crack',
-        // "Her bike" alone drew motorcycles, so the shot names the bicycle from the ride.
+        // "Her bike" alone drew motorcycles, so the shot names the bicycle from the ride. Its
+        // keyframe is the ride's last frame, so the ride flows straight into it with no cut.
         action:
-          'A jagged violet crack tears open in the sky above the bridge. Riya brakes her black electric bicycle hard, plants one foot on the road and stares up at it, still astride the bicycle.',
+          'Riya rides on toward the camera until a jagged violet crack tears open across the sky above the bridge tower behind her. She brakes her black electric bicycle hard, plants one foot on the road and twists round to stare up at it, still astride the bicycle.',
         camera:
-          'Static medium-wide shot from the front at road level, Riya and the whole bicycle in frame, the crack glowing in the sky above her.',
+          'Continues from the last shot with the same view: from road level in the bike lane ahead of her at a three-quarter front angle, her whole body and the entire bicycle in frame, the camera easing to a stop as she brakes.',
         dialogue: [kit.line(riya, "Okay. That's new.", 'Under her breath')],
         audioNotes: 'Brakes squealing, then a low rising hum from the sky.',
         cast: [kit.cast(riya, riyaStreet)],
@@ -720,11 +721,13 @@ export const createHalcyonGuardSample = (
         key: 'the-catch',
         title: 'The catch',
         // Without "road level" and a nearby van the image model drew aerial views with a giant
-        // Riya and a toy van, or put her on a ledge above the bridge.
+        // Riya and a toy van, or put her on a ledge above the bridge. Its keyframe is the last
+        // frame of the crack seen from beside her, so she is still on the bicycle she stopped.
         action:
-          'On the bridge deck among stopped cars, a long steel girder breaks loose from the bridge tower above and drops toward a stalled plain white delivery van with no badges, a few steps from Riya. She throws up one hand, cyan lightning races down her arm, and the girder stops in mid-air just above the van roof. She swings it down onto an empty lane.',
+          'Still astride her black electric bicycle in the bike lane, Riya sees a long steel girder tumble out of the crack toward a stalled plain white delivery van with no badges, a few steps from her among stopped cars. She throws up one hand, cyan lightning races down her arm, and the girder stops in mid-air just above the van roof. She swings it down onto an empty lane. The crack stays wide open and crackling in the sky the whole time.',
+        // Left to itself the clip closed the crack, which Silas seals later in "The watcher".
         camera:
-          'Low-angle wide shot from road level on the bridge deck, Riya full body on the left beside her black electric bicycle, the van a few steps away on the right with the girder above it, the bridge tower and cables behind, slow push in as the girder stops.',
+          'Low-angle wide shot from road level beside the bike lane, Riya full body on her black electric bicycle on the left, the van a few steps away on the right, the crack glowing above the bridge tower behind them, slow push in as the girder stops.',
         dialogue: [kit.line(riya, 'Not today.', 'Through gritted teeth')],
         audioNotes:
           'Snapping steel, an electric crackle, the girder groaning in the air, a heavy clang as it lands.',
@@ -734,10 +737,12 @@ export const createHalcyonGuardSample = (
       {
         key: 'bulwark-arrives',
         title: 'Bulwark arrives',
+        // Its keyframe is the last frame of the catch with Marcus running in, so he arrives on
+        // screen rather than appearing beside her.
         action:
-          'Marcus, standing beside Riya among the stopped cars, raises a translucent amber hexagonal hard-light shield from the bracer on his left forearm as small chunks of steel rain down from the crack. He glances at the cyan lightning fading from her arms.',
+          'Marcus runs in from between the stopped cars, plants himself beside Riya as she steps off her bicycle, and raises a translucent amber hexagonal hard-light shield from the bracer on his left forearm over them both as small chunks of steel rain down from the crack. He glances at the last cyan sparks fading on her hand. The crack stays wide open and crackling in the sky the whole time.',
         camera:
-          'Medium two-shot from the waist up, Marcus on the left and Riya on the right, slow push in as the debris bounces off the shield.',
+          'Continues from the last shot with the same view from road level in the bike lane, then a slow push in to a medium two-shot from the waist up, Riya on the left and Marcus on the right, as the debris bounces off the shield.',
         dialogue: [
           kit.line(marcus, "You've done that before.", 'Calm, half smiling'),
           kit.line(riya, 'Never in public.', 'Out of breath'),
@@ -849,30 +854,36 @@ export const createHalcyonGuardSample = (
       {
         key: 'the-cartographer',
         title: 'The Cartographer',
-        // Two characters and the fold already fill Veo's three references, so the map is
-        // described the way its reference image shows it.
+        // Riya stays in the shot and runs for the map at the end, so she neither vanishes after
+        // "Into the fold" nor appears from nowhere in "Overload". Its keyframe is the last frame
+        // of "Into the fold" turned to face Silas. With three characters the fold image is the
+        // one Veo leaves out, which only matters without the keyframe, and the map is described
+        // the way its reference image shows it.
         action:
-          'Silas stands on a floating slab of road beside a huge hand-drawn map of the city on old yellowed paper, covered in glowing violet ink lines, hanging in the air. He flicks three violet bolts from his quill at Marcus, who blocks each one with a translucent amber hexagonal hard-light shield from the bracer on his left forearm. On the third hit the shield cracks.',
+          'Silas stands on a floating slab of road beside a huge hand-drawn map of the city on old yellowed paper, covered in glowing violet ink lines, hanging in the air. He flicks three violet bolts from his quill at Riya and Marcus. Marcus steps in front of her and blocks each one with a translucent amber hexagonal hard-light shield from the bracer on his left forearm. On the third hit the shield cracks, and Riya sprints out from behind him toward the map.',
         camera:
-          'Static wide shot in profile, Marcus full body on the left, Silas and the map on the right.',
+          'Wide shot from the curving street, Riya and Marcus full body on the left, Silas and the map on the floating slab on the right, upside-down buildings in the violet sky above, slow push in as the shield cracks.',
         dialogue: [
           kit.line(silas, 'You walked into my drawing.', 'Amused'),
           kit.line(marcus, 'Riya, the map!', 'Straining'),
         ],
         audioNotes: 'Three sharp zaps, heavy impacts on the shield, a glassy crack.',
-        cast: [kit.cast(marcus, marcusArmor), kit.cast(silas, silasCoat)],
+        cast: [kit.cast(riya, riyaSuit), kit.cast(marcus, marcusArmor), kit.cast(silas, silasCoat)],
         locationId: fold.id,
       },
       {
         key: 'overload',
         title: 'Overload',
+        // Its keyframe is the last frame of "The Cartographer" as she lands at the map, with
+        // Silas still beside her on the slab. With Silas and the map the fold image is the one
+        // Veo leaves out, which only matters without the keyframe.
         action:
-          'Riya runs to the huge map hanging in the air, presses both hands flat against it and pours glowing cyan lightning from her forearms and hands into its violet lines. The map burns bright cyan outward from her hands.',
+          'Riya lands on the floating slab of road beside the huge map hanging in the air, presses both hands flat against it and pours glowing cyan lightning from her forearms and hands into its violet lines. The map burns bright cyan outward from her hands as Silas, behind her, staggers back shielding his face.',
         camera:
-          'Medium shot from the side, Riya and the whole map in frame, slow push in on her face lit cyan.',
+          'Medium shot from the side on the floating slab, Riya and the whole map in frame, Silas behind her, slow push in on her face lit cyan.',
         dialogue: [kit.line(riya, 'Your map. My rules.', 'Fierce')],
         audioNotes: 'An electric roar, paper burning, a rising whine.',
-        cast: [kit.cast(riya, riyaSuit)],
+        cast: [kit.cast(riya, riyaSuit), kit.cast(silas, silasCoat)],
         locationId: fold.id,
         assetIds: [map.id],
       },
