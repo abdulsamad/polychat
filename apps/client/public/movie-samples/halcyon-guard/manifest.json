@@ -1,0 +1,1442 @@
+{
+  "version": 1,
+  "images": {
+    "emblem": {
+      "file": "emblem.jpg",
+      "mediaType": "image/jpeg",
+      "bytes": 55190,
+      "width": 1280,
+      "height": 1280,
+      "generation": {
+        "model": "bytedance-seed/seedream-5-0-lite",
+        "prompt": "Reference image of Halcyon Guard emblem, centered on a plain neutral background, even studio lighting. A cyan and amber shield emblem: a wave inside a hexagon. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting."
+      }
+    },
+    "garage-lab": {
+      "file": "garage-lab.jpg",
+      "mediaType": "image/jpeg",
+      "bytes": 193436,
+      "width": 1280,
+      "height": 720,
+      "generation": {
+        "model": "bytedance-seed/seedream-5-0-lite",
+        "prompt": "Establishing shot of Juno's garage lab, no people. A cluttered converted garage with drones hanging from the ceiling, three curved monitors, workbenches, neon strip lights and a holographic projector. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting."
+      }
+    },
+    "harbor-bridge": {
+      "file": "harbor-bridge.jpg",
+      "mediaType": "image/jpeg",
+      "bytes": 188148,
+      "width": 1280,
+      "height": 720,
+      "generation": {
+        "model": "bytedance-seed/seedream-5-0-lite",
+        "prompt": "Establishing shot of Harbor bridge, no people. A long steel suspension bridge over Port Meridian harbor at dusk, six lanes of traffic, orange sky, container ships below. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting."
+      }
+    },
+    "juno-workshop": {
+      "file": "juno-workshop.jpg",
+      "mediaType": "image/jpeg",
+      "bytes": 76044,
+      "width": 853,
+      "height": 1280,
+      "generation": {
+        "model": "bytedance-seed/seedream-5-0-lite",
+        "prompt": "Character reference image of Juno Park: full body, facing the camera, plain neutral background, even studio lighting. Korean-American teen, 16, small and wiry, round glasses, messy black bob haircut, ink smudges on the fingers. Always followed by three palm-sized silver drones with blue lights. Oversized yellow hoodie with rolled sleeves, utility apron full of tools, purple sneakers, magnifying goggles pushed up on the forehead. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting."
+      }
+    },
+    "map": {
+      "file": "map.jpg",
+      "mediaType": "image/jpeg",
+      "bytes": 191855,
+      "width": 1280,
+      "height": 1280,
+      "generation": {
+        "model": "bytedance-seed/seedream-5-0-lite",
+        "prompt": "Reference image of The Cartographer's map, centered on a plain neutral background, even studio lighting. A large hand-drawn map of Port Meridian on old yellowed paper, covered in glowing violet ink lines. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting."
+      }
+    },
+    "marcus-armor": {
+      "file": "marcus-armor.jpg",
+      "mediaType": "image/jpeg",
+      "bytes": 79756,
+      "width": 853,
+      "height": 1280,
+      "generation": {
+        "model": "bytedance-seed/seedream-5-0-lite",
+        "prompt": "Character reference image of Marcus Vale: full body, facing the camera, plain neutral background, even studio lighting. Black man, mid-40s, 6 ft 4, broad shoulders, close-cropped grey-flecked hair and short beard, calm brown eyes, faded burn scar on the right side of the neck. Matte charcoal tactical armor with amber shoulder plates, thick bronze bracer on the left forearm, heavy black boots. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting."
+      }
+    },
+    "marcus-civilian": {
+      "file": "marcus-civilian.jpg",
+      "mediaType": "image/jpeg",
+      "bytes": 69771,
+      "width": 853,
+      "height": 1280,
+      "generation": {
+        "model": "bytedance-seed/seedream-5-0-lite",
+        "prompt": "Character reference image of Marcus Vale: full body, facing the camera, plain neutral background, even studio lighting. Black man, mid-40s, 6 ft 4, broad shoulders, close-cropped grey-flecked hair and short beard, calm brown eyes, faded burn scar on the right side of the neck. Dark green henley, worn denim jacket, grey trousers, brown work boots, the bronze bracer still on the left forearm. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting. Keep the face, hair and build exactly as in the reference image."
+      }
+    },
+    "news-alert": {
+      "file": "news-alert.jpg",
+      "mediaType": "image/jpeg",
+      "bytes": 207191,
+      "width": 1170,
+      "height": 2532
+    },
+    "riya-street": {
+      "file": "riya-street.jpg",
+      "mediaType": "image/jpeg",
+      "bytes": 57232,
+      "width": 853,
+      "height": 1280,
+      "generation": {
+        "model": "bytedance-seed/seedream-5-0-lite",
+        "prompt": "Character reference image of Riya Sen: full body, facing the camera, plain neutral background, even studio lighting. Indian woman, 19, slim athletic build, warm brown skin, sharp dark eyes, shoulder-length black hair with one electric-blue streak on the left side, small silver hoop in the right ear. Faded olive bomber jacket over a white t-shirt, black cargo joggers, scuffed white high-top sneakers, black wireless earbuds, courier bag across the chest. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting."
+      }
+    },
+    "riya-suit": {
+      "file": "riya-suit.jpg",
+      "mediaType": "image/jpeg",
+      "bytes": 75520,
+      "width": 853,
+      "height": 1280,
+      "generation": {
+        "model": "bytedance-seed/seedream-5-0-lite",
+        "prompt": "Character reference image of Riya Sen: full body, facing the camera, plain neutral background, even studio lighting. Indian woman, 19, slim athletic build, warm brown skin, sharp dark eyes, shoulder-length black hair with one electric-blue streak on the left side, small silver hoop in the right ear. Fitted navy armored suit with cyan seams, a glowing cyan wave emblem on the chest, fingerless navy gloves, no mask, hair tied back. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting. Keep the face, hair and build exactly as in the reference image."
+      }
+    },
+    "silas-coat": {
+      "file": "silas-coat.jpg",
+      "mediaType": "image/jpeg",
+      "bytes": 68571,
+      "width": 853,
+      "height": 1280,
+      "generation": {
+        "model": "bytedance-seed/seedream-5-0-lite",
+        "prompt": "Character reference image of Silas Grey: full body, facing the camera, plain neutral background, even studio lighting. Pale man, 50s, very tall and thin, gaunt face, slicked-back silver hair, a thin scar across the right cheek, pale grey eyes. Draws glowing violet lines in the air with his brass quill, and what he draws becomes real. Long midnight-blue coat with brass buttons and a map-print lining, high collar, black leather gloves, a long brass quill in the right hand. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting."
+      }
+    },
+    "the-fold": {
+      "file": "the-fold.jpg",
+      "mediaType": "image/jpeg",
+      "bytes": 245992,
+      "width": 1280,
+      "height": 720,
+      "generation": {
+        "model": "bytedance-seed/seedream-5-0-lite",
+        "prompt": "Establishing shot of The Fold, no people. A pocket dimension of torn city streets that curve up into a violet sky, buildings hanging upside down, glowing violet map lines on every surface. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting."
+      }
+    },
+    "tower-rooftop": {
+      "file": "tower-rooftop.jpg",
+      "mediaType": "image/jpeg",
+      "bytes": 148686,
+      "width": 1280,
+      "height": 720,
+      "generation": {
+        "model": "bytedance-seed/seedream-5-0-lite",
+        "prompt": "Establishing shot of Halcyon Tower rooftop, no people. Night rooftop of a glass tower with a helipad and a round holographic briefing table glowing amber, the lit Port Meridian skyline behind. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting."
+      }
+    }
+  },
+  "keyframes": {
+    "first-spark/bridge-ride": {
+      "file": "first-spark--bridge-ride-keyframe.jpg",
+      "mediaType": "image/jpeg",
+      "bytes": 162080,
+      "width": 1280,
+      "height": 720,
+      "model": "google/gemini-3-pro-image",
+      "prompt": "Format: a single still frame showing the opening moment of the shot, 16:9 aspect ratio. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting.\n\nLocation: Harbor bridge (matches reference image 2). A long steel suspension bridge over Port Meridian harbor at dusk, six lanes of traffic, orange sky, container ships below.\n\nCharacter 1: Riya Sen (matches reference image 1).\nIndian woman, 19, slim athletic build, warm brown skin, sharp dark eyes, shoulder-length black hair with one electric-blue streak on the left side, small silver hoop in the right ear.\nLook \"Street\": Faded olive bomber jacket over a white t-shirt, black cargo joggers, scuffed white high-top sneakers, black wireless earbuds, courier bag across the chest.\nVoice: Quick, bright, slightly sarcastic young female voice.\n\nAction: Riya rides her e-bike toward the camera along the bike lane on the deck of the harbor bridge at dusk, pedaling steadily, a steel bridge tower and its cables rising behind her and slow traffic in the lanes beside her. Earbuds in, courier bag across her chest.\nCamera: Static wide shot from road level in the bike lane ahead of her, at a three-quarter front angle. She starts in the middle distance and comes closer, her whole body and the entire bike, both wheels on the road, in frame the whole time.\n\nNo subtitles, captions, on-screen text, logos or watermarks.",
+      "settings": {
+        "durationSec": 8,
+        "resolution": "720p",
+        "aspectRatio": "16:9",
+        "generateAudio": false
+      },
+      "references": [
+        {
+          "key": "riya-street",
+          "role": "character",
+          "character": "riya"
+        },
+        {
+          "key": "harbor-bridge",
+          "role": "location"
+        }
+      ],
+      "droppedReferences": []
+    },
+    "first-spark/bulwark-arrives": {
+      "file": "first-spark--bulwark-arrives-keyframe.jpg",
+      "mediaType": "image/jpeg",
+      "bytes": 144945,
+      "width": 1280,
+      "height": 720,
+      "model": "google/gemini-3-pro-image",
+      "prompt": "Format: a single still frame showing the opening moment of the shot, 16:9 aspect ratio. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting.\n\nLocation: Harbor bridge (matches reference image 3). A long steel suspension bridge over Port Meridian harbor at dusk, six lanes of traffic, orange sky, container ships below.\n\nCharacter 1: Marcus Vale (matches reference image 1).\nBlack man, mid-40s, 6 ft 4, broad shoulders, close-cropped grey-flecked hair and short beard, calm brown eyes, faded burn scar on the right side of the neck.\nLook \"Field armor\": Matte charcoal tactical armor with amber shoulder plates, thick bronze bracer on the left forearm, heavy black boots.\nVoice: Low, steady, warm baritone.\n\nCharacter 2: Riya Sen (matches reference image 2).\nIndian woman, 19, slim athletic build, warm brown skin, sharp dark eyes, shoulder-length black hair with one electric-blue streak on the left side, small silver hoop in the right ear.\nLook \"Street\": Faded olive bomber jacket over a white t-shirt, black cargo joggers, scuffed white high-top sneakers, black wireless earbuds, courier bag across the chest.\nVoice: Quick, bright, slightly sarcastic young female voice.\n\nAction: Marcus runs in from between the stopped cars, plants himself beside Riya as she steps off her bicycle, and raises a translucent amber hexagonal hard-light shield from the bracer on his left forearm over them both as small chunks of steel rain down from the crack. He glances at the last cyan sparks fading on her hand.\nCamera: Continues from the last shot with the same view from road level in the bike lane, then a slow push in to a medium two-shot from the waist up, Riya on the left and Marcus on the right, as the debris bounces off the shield.\n\nNo subtitles, captions, on-screen text, logos or watermarks.",
+      "settings": {
+        "durationSec": 8,
+        "resolution": "720p",
+        "aspectRatio": "16:9",
+        "generateAudio": false
+      },
+      "references": [
+        {
+          "key": "marcus-armor",
+          "role": "character",
+          "character": "marcus"
+        },
+        {
+          "key": "riya-street",
+          "role": "character",
+          "character": "riya"
+        },
+        {
+          "key": "harbor-bridge",
+          "role": "location"
+        }
+      ],
+      "droppedReferences": []
+    },
+    "first-spark/home": {
+      "file": "first-spark--home-keyframe.jpg",
+      "mediaType": "image/jpeg",
+      "bytes": 168433,
+      "width": 1280,
+      "height": 720,
+      "model": "google/gemini-3-pro-image",
+      "prompt": "Format: a single still frame showing the opening moment of the shot, 16:9 aspect ratio. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting.\n\nLocation: Halcyon Tower rooftop (matches reference image 4). Night rooftop of a glass tower with a helipad and a round holographic briefing table glowing amber, the lit Port Meridian skyline behind.\n\nCharacter 1: Riya Sen (matches reference image 1).\nIndian woman, 19, slim athletic build, warm brown skin, sharp dark eyes, shoulder-length black hair with one electric-blue streak on the left side, small silver hoop in the right ear.\nLook \"Suit\": Fitted navy armored suit with cyan seams, a glowing cyan wave emblem on the chest, fingerless navy gloves, no mask, hair tied back.\nVoice: Quick, bright, slightly sarcastic young female voice.\n\nCharacter 2: Juno Park (matches reference image 2).\nKorean-American teen, 16, small and wiry, round glasses, messy black bob haircut, ink smudges on the fingers. Always followed by three palm-sized silver drones with blue lights.\nLook \"Workshop\": Oversized yellow hoodie with rolled sleeves, utility apron full of tools, purple sneakers, magnifying goggles pushed up on the forehead.\nVoice: Fast, nerdy, excited teen voice.\n\nCharacter 3: Marcus Vale (matches reference image 3).\nBlack man, mid-40s, 6 ft 4, broad shoulders, close-cropped grey-flecked hair and short beard, calm brown eyes, faded burn scar on the right side of the neck.\nLook \"Field armor\": Matte charcoal tactical armor with amber shoulder plates, thick bronze bracer on the left forearm, heavy black boots.\nVoice: Low, steady, warm baritone.\n\nAction: Riya and Marcus step out of a fading cyan flash onto the tower rooftop at night and Juno runs to meet them. The jagged violet tear in the sky above them shrinks shut like cracked glass mending, and a small burnt corner of the map drifts down into Riya's open hand.\nCamera: Medium-wide shot of all three from the knees up, looking out over the lit skyline, the shrinking tear in the sky above them, slow push in as the corner lands in her hand.\n\nNo subtitles, captions, on-screen text, logos or watermarks.",
+      "settings": {
+        "durationSec": 8,
+        "resolution": "720p",
+        "aspectRatio": "16:9",
+        "generateAudio": false
+      },
+      "references": [
+        {
+          "key": "riya-suit",
+          "role": "character",
+          "character": "riya"
+        },
+        {
+          "key": "juno-workshop",
+          "role": "character",
+          "character": "juno"
+        },
+        {
+          "key": "marcus-armor",
+          "role": "character",
+          "character": "marcus"
+        },
+        {
+          "key": "tower-rooftop",
+          "role": "location"
+        }
+      ],
+      "droppedReferences": []
+    },
+    "first-spark/into-the-fold": {
+      "file": "first-spark--into-the-fold-keyframe.jpg",
+      "mediaType": "image/jpeg",
+      "bytes": 256019,
+      "width": 1280,
+      "height": 720,
+      "model": "google/gemini-3-pro-image",
+      "prompt": "Format: a single still frame showing the opening moment of the shot, 16:9 aspect ratio. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting.\n\nLocation: The Fold (matches reference image 3). A pocket dimension of torn city streets that curve up into a violet sky, buildings hanging upside down, glowing violet map lines on every surface.\n\nCharacter 1: Riya Sen (matches reference image 1).\nIndian woman, 19, slim athletic build, warm brown skin, sharp dark eyes, shoulder-length black hair with one electric-blue streak on the left side, small silver hoop in the right ear.\nLook \"Suit\": Fitted navy armored suit with cyan seams, a glowing cyan wave emblem on the chest, fingerless navy gloves, no mask, hair tied back.\nVoice: Quick, bright, slightly sarcastic young female voice.\n\nCharacter 2: Marcus Vale (matches reference image 2).\nBlack man, mid-40s, 6 ft 4, broad shoulders, close-cropped grey-flecked hair and short beard, calm brown eyes, faded burn scar on the right side of the neck.\nLook \"Field armor\": Matte charcoal tactical armor with amber shoulder plates, thick bronze bracer on the left forearm, heavy black boots.\nVoice: Low, steady, warm baritone.\n\nAction: Riya and Marcus run through a glowing violet portal and skid to a stop on a street that curves up into a violet sky, upside-down buildings hanging above them.\nCamera: Wide shot facing the two of them, both full body, the glowing portal behind them and the street curling up into the violet sky above, one slow tilt up as they look up.\n\nNo subtitles, captions, on-screen text, logos or watermarks.",
+      "settings": {
+        "durationSec": 8,
+        "resolution": "720p",
+        "aspectRatio": "16:9",
+        "generateAudio": false
+      },
+      "references": [
+        {
+          "key": "riya-suit",
+          "role": "character",
+          "character": "riya"
+        },
+        {
+          "key": "marcus-armor",
+          "role": "character",
+          "character": "marcus"
+        },
+        {
+          "key": "the-fold",
+          "role": "location"
+        }
+      ],
+      "droppedReferences": []
+    },
+    "first-spark/juno-knows": {
+      "file": "first-spark--juno-knows-keyframe.jpg",
+      "mediaType": "image/jpeg",
+      "bytes": 256293,
+      "width": 1280,
+      "height": 720,
+      "model": "google/gemini-3-pro-image",
+      "prompt": "Format: a single still frame showing the opening moment of the shot, 16:9 aspect ratio. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting.\n\nLocation: Juno's garage lab (matches reference image 3). A cluttered converted garage with drones hanging from the ceiling, three curved monitors, workbenches, neon strip lights and a holographic projector.\n\nCharacter 1: Juno Park (matches reference image 1).\nKorean-American teen, 16, small and wiry, round glasses, messy black bob haircut, ink smudges on the fingers. Always followed by three palm-sized silver drones with blue lights.\nLook \"Workshop\": Oversized yellow hoodie with rolled sleeves, utility apron full of tools, purple sneakers, magnifying goggles pushed up on the forehead.\nVoice: Fast, nerdy, excited teen voice.\n\nCharacter 2: Riya Sen (matches reference image 2).\nIndian woman, 19, slim athletic build, warm brown skin, sharp dark eyes, shoulder-length black hair with one electric-blue streak on the left side, small silver hoop in the right ear.\nLook \"Street\": Faded olive bomber jacket over a white t-shirt, black cargo joggers, scuffed white high-top sneakers, black wireless earbuds, courier bag across the chest.\nVoice: Quick, bright, slightly sarcastic young female voice.\n\nAction: In Juno's garage lab, the bridge footage is frozen on the big monitor on Riya's glowing hands. Juno spins her stool around to face Riya, who stands a few steps away with her courier bag. They look at each other the whole time, never at the camera.\nCamera: Medium two-shot from the knees up in profile, Juno on her stool on the left facing right and Riya on the right facing left, the frozen footage on the big monitor behind Juno, slow push in.\n\nNo subtitles, captions, on-screen text, logos or watermarks.",
+      "settings": {
+        "durationSec": 8,
+        "resolution": "720p",
+        "aspectRatio": "16:9",
+        "generateAudio": false
+      },
+      "references": [
+        {
+          "key": "juno-workshop",
+          "role": "character",
+          "character": "juno"
+        },
+        {
+          "key": "riya-street",
+          "role": "character",
+          "character": "riya"
+        },
+        {
+          "key": "garage-lab",
+          "role": "location"
+        }
+      ],
+      "droppedReferences": []
+    },
+    "first-spark/next-time": {
+      "file": "first-spark--next-time-keyframe.jpg",
+      "mediaType": "image/jpeg",
+      "bytes": 91885,
+      "width": 1280,
+      "height": 720,
+      "model": "google/gemini-3-pro-image",
+      "prompt": "Format: a single still frame showing the opening moment of the shot, 16:9 aspect ratio. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting.\n\nLocation: Harbor bridge (matches reference image 2). A long steel suspension bridge over Port Meridian harbor at dusk, six lanes of traffic, orange sky, container ships below.\n\nCharacter 1: Silas Grey (matches reference image 1).\nPale man, 50s, very tall and thin, gaunt face, slicked-back silver hair, a thin scar across the right cheek, pale grey eyes. Draws glowing violet lines in the air with his brass quill, and what he draws becomes real.\nLook \"Map coat\": Long midnight-blue coat with brass buttons and a map-print lining, high collar, black leather gloves, a long brass quill in the right hand.\nVoice: Soft, precise, amused older male voice with a slight rasp.\n\nAction: Late at night on top of a bridge tower, Silas draws a violet line across a fresh sheet of paper. Far below, the road opens into violet light under a lone lit night bus, and the bus sinks through and is gone.\nCamera: Static wide shot from the side, Silas full body standing high up on the flat top of the bridge tower beside its small red warning light under the night sky, his face in profile as he looks down, the sheet of paper in one hand and his quill in the other, the bridge deck far below him with one tiny lit bus driving on it, the road under the bus just starting to glow violet.\n\nNo subtitles, captions, on-screen text, logos or watermarks.",
+      "settings": {
+        "durationSec": 8,
+        "resolution": "720p",
+        "aspectRatio": "16:9",
+        "generateAudio": false
+      },
+      "references": [
+        {
+          "key": "silas-coat",
+          "role": "character",
+          "character": "silas"
+        },
+        {
+          "key": "harbor-bridge",
+          "role": "location"
+        }
+      ],
+      "droppedReferences": []
+    },
+    "first-spark/overload": {
+      "file": "first-spark--overload-keyframe.jpg",
+      "mediaType": "image/jpeg",
+      "bytes": 197380,
+      "width": 1280,
+      "height": 720,
+      "model": "google/gemini-3-pro-image",
+      "prompt": "Format: a single still frame showing the opening moment of the shot, 16:9 aspect ratio. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting.\n\nLocation: The Fold (matches reference image 3). A pocket dimension of torn city streets that curve up into a violet sky, buildings hanging upside down, glowing violet map lines on every surface.\n\nCharacter 1: Riya Sen (matches reference image 1).\nIndian woman, 19, slim athletic build, warm brown skin, sharp dark eyes, shoulder-length black hair with one electric-blue streak on the left side, small silver hoop in the right ear.\nLook \"Suit\": Fitted navy armored suit with cyan seams, a glowing cyan wave emblem on the chest, fingerless navy gloves, no mask, hair tied back.\nVoice: Quick, bright, slightly sarcastic young female voice.\n\nCharacter 2: Silas Grey (matches reference image 2).\nPale man, 50s, very tall and thin, gaunt face, slicked-back silver hair, a thin scar across the right cheek, pale grey eyes. Draws glowing violet lines in the air with his brass quill, and what he draws becomes real.\nLook \"Map coat\": Long midnight-blue coat with brass buttons and a map-print lining, high collar, black leather gloves, a long brass quill in the right hand.\nVoice: Soft, precise, amused older male voice with a slight rasp.\n\nProps:\n- The Cartographer's map (matches reference image 4): A large hand-drawn map of Port Meridian on old yellowed paper, covered in glowing violet ink lines.\n\nAction: Riya lands on the floating slab of road past Silas, runs the last steps to the huge map hanging in the air, presses both hands flat against it and pours glowing cyan lightning from her forearms and hands into its violet lines. The map burns bright cyan outward from her hands as Silas staggers back shielding his face.\nCamera: Continues from the last shot with the same view, then a slow push in on Riya and the map as it burns, Silas beside them on the floating slab.\n\nNo subtitles, captions, on-screen text, logos or watermarks.",
+      "settings": {
+        "durationSec": 8,
+        "resolution": "720p",
+        "aspectRatio": "16:9",
+        "generateAudio": false
+      },
+      "references": [
+        {
+          "key": "riya-suit",
+          "role": "character",
+          "character": "riya"
+        },
+        {
+          "key": "silas-coat",
+          "role": "character",
+          "character": "silas"
+        },
+        {
+          "key": "the-fold",
+          "role": "location"
+        },
+        {
+          "key": "map",
+          "role": "scene-asset"
+        }
+      ],
+      "droppedReferences": []
+    },
+    "first-spark/rooftop-offer": {
+      "file": "first-spark--rooftop-offer-keyframe.jpg",
+      "mediaType": "image/jpeg",
+      "bytes": 167171,
+      "width": 1280,
+      "height": 720,
+      "model": "google/gemini-3-pro-image",
+      "prompt": "Format: a single still frame showing the opening moment of the shot, 16:9 aspect ratio. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting.\n\nLocation: Halcyon Tower rooftop (matches reference image 3). Night rooftop of a glass tower with a helipad and a round holographic briefing table glowing amber, the lit Port Meridian skyline behind.\n\nCharacter 1: Marcus Vale (matches reference image 1).\nBlack man, mid-40s, 6 ft 4, broad shoulders, close-cropped grey-flecked hair and short beard, calm brown eyes, faded burn scar on the right side of the neck.\nLook \"Civilian\": Dark green henley, worn denim jacket, grey trousers, brown work boots, the bronze bracer still on the left forearm.\nVoice: Low, steady, warm baritone.\n\nCharacter 2: Riya Sen (matches reference image 2).\nIndian woman, 19, slim athletic build, warm brown skin, sharp dark eyes, shoulder-length black hair with one electric-blue streak on the left side, small silver hoop in the right ear.\nLook \"Street\": Faded olive bomber jacket over a white t-shirt, black cargo joggers, scuffed white high-top sneakers, black wireless earbuds, courier bag across the chest.\nVoice: Quick, bright, slightly sarcastic young female voice.\n\nAction: On the open helipad of the tower rooftop at night, Marcus, out of his armor, holds out a small glowing cyan and amber Halcyon Guard emblem. Riya looks at it, then shakes her head and steps back, hands in her jacket pockets.\nCamera: Medium-wide two-shot in profile, both of them full body, the lit skyline behind, slow push in.\n\nNo subtitles, captions, on-screen text, logos or watermarks.",
+      "settings": {
+        "durationSec": 8,
+        "resolution": "720p",
+        "aspectRatio": "16:9",
+        "generateAudio": false
+      },
+      "references": [
+        {
+          "key": "marcus-civilian",
+          "role": "character",
+          "character": "marcus"
+        },
+        {
+          "key": "riya-street",
+          "role": "character",
+          "character": "riya"
+        },
+        {
+          "key": "tower-rooftop",
+          "role": "location"
+        }
+      ],
+      "droppedReferences": []
+    },
+    "first-spark/suit-up": {
+      "file": "first-spark--suit-up-keyframe.jpg",
+      "mediaType": "image/jpeg",
+      "bytes": 280750,
+      "width": 1280,
+      "height": 720,
+      "model": "google/gemini-3-pro-image",
+      "prompt": "Format: a single still frame showing the opening moment of the shot, 16:9 aspect ratio. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting.\n\nLocation: Juno's garage lab (matches reference image 3). A cluttered converted garage with drones hanging from the ceiling, three curved monitors, workbenches, neon strip lights and a holographic projector.\n\nCharacter 1: Riya Sen (matches reference image 1).\nIndian woman, 19, slim athletic build, warm brown skin, sharp dark eyes, shoulder-length black hair with one electric-blue streak on the left side, small silver hoop in the right ear.\nLook \"Suit\": Fitted navy armored suit with cyan seams, a glowing cyan wave emblem on the chest, fingerless navy gloves, no mask, hair tied back.\nVoice: Quick, bright, slightly sarcastic young female voice.\n\nCharacter 2: Juno Park (matches reference image 2).\nKorean-American teen, 16, small and wiry, round glasses, messy black bob haircut, ink smudges on the fingers. Always followed by three palm-sized silver drones with blue lights.\nLook \"Workshop\": Oversized yellow hoodie with rolled sleeves, utility apron full of tools, purple sneakers, magnifying goggles pushed up on the forehead.\nVoice: Fast, nerdy, excited teen voice.\n\nAction: In Juno's garage lab, Riya steps out from behind a workbench in a new navy suit and the wave emblem on her chest lights up cyan. Juno spins around on her stool to face her, grinning, three drones circling her head. They look at each other the whole time, never at the camera.\nCamera: Medium two-shot from the knees up in profile, Riya standing on the left facing right and Juno on her stool on the right facing left, workbenches and neon strip lights behind them, slow push in.\n\nNo subtitles, captions, on-screen text, logos or watermarks.",
+      "settings": {
+        "durationSec": 8,
+        "resolution": "720p",
+        "aspectRatio": "16:9",
+        "generateAudio": false
+      },
+      "references": [
+        {
+          "key": "riya-suit",
+          "role": "character",
+          "character": "riya"
+        },
+        {
+          "key": "juno-workshop",
+          "role": "character",
+          "character": "juno"
+        },
+        {
+          "key": "garage-lab",
+          "role": "location"
+        }
+      ],
+      "droppedReferences": []
+    },
+    "first-spark/the-cartographer": {
+      "file": "first-spark--the-cartographer-keyframe.jpg",
+      "mediaType": "image/jpeg",
+      "bytes": 301903,
+      "width": 1280,
+      "height": 720,
+      "model": "google/gemini-3-pro-image",
+      "prompt": "Format: a single still frame showing the opening moment of the shot, 16:9 aspect ratio. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting.\n\nLocation: The Fold (matches reference image 4). A pocket dimension of torn city streets that curve up into a violet sky, buildings hanging upside down, glowing violet map lines on every surface.\n\nCharacter 1: Riya Sen (matches reference image 1).\nIndian woman, 19, slim athletic build, warm brown skin, sharp dark eyes, shoulder-length black hair with one electric-blue streak on the left side, small silver hoop in the right ear.\nLook \"Suit\": Fitted navy armored suit with cyan seams, a glowing cyan wave emblem on the chest, fingerless navy gloves, no mask, hair tied back.\nVoice: Quick, bright, slightly sarcastic young female voice.\n\nCharacter 2: Marcus Vale (matches reference image 2).\nBlack man, mid-40s, 6 ft 4, broad shoulders, close-cropped grey-flecked hair and short beard, calm brown eyes, faded burn scar on the right side of the neck.\nLook \"Field armor\": Matte charcoal tactical armor with amber shoulder plates, thick bronze bracer on the left forearm, heavy black boots.\nVoice: Low, steady, warm baritone.\n\nCharacter 3: Silas Grey (matches reference image 3).\nPale man, 50s, very tall and thin, gaunt face, slicked-back silver hair, a thin scar across the right cheek, pale grey eyes. Draws glowing violet lines in the air with his brass quill, and what he draws becomes real.\nLook \"Map coat\": Long midnight-blue coat with brass buttons and a map-print lining, high collar, black leather gloves, a long brass quill in the right hand.\nVoice: Soft, precise, amused older male voice with a slight rasp.\n\nAction: Silas stands on a floating slab of road beside a huge hand-drawn map of the city on old yellowed paper, covered in glowing violet ink lines, hanging in the air. He flicks three violet bolts from his quill at Riya and Marcus. Marcus steps in front of her and blocks each one with a translucent amber hexagonal hard-light shield from the bracer on his left forearm. On the third hit the shield cracks, and Riya sprints out from behind him toward the map.\nCamera: Wide shot from the curving street, Riya and Marcus full body on the left, Silas and the map on the floating slab on the right, upside-down buildings in the violet sky above, slow push in as the shield cracks.\n\nNo subtitles, captions, on-screen text, logos or watermarks.",
+      "settings": {
+        "durationSec": 8,
+        "resolution": "720p",
+        "aspectRatio": "16:9",
+        "generateAudio": false
+      },
+      "references": [
+        {
+          "key": "riya-suit",
+          "role": "character",
+          "character": "riya"
+        },
+        {
+          "key": "marcus-armor",
+          "role": "character",
+          "character": "marcus"
+        },
+        {
+          "key": "silas-coat",
+          "role": "character",
+          "character": "silas"
+        },
+        {
+          "key": "the-fold",
+          "role": "location"
+        }
+      ],
+      "droppedReferences": []
+    },
+    "first-spark/the-catch": {
+      "file": "first-spark--the-catch-keyframe.jpg",
+      "mediaType": "image/jpeg",
+      "bytes": 193616,
+      "width": 1280,
+      "height": 720,
+      "model": "google/gemini-3-pro-image",
+      "prompt": "Format: a single still frame showing the opening moment of the shot, 16:9 aspect ratio. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting.\n\nLocation: Harbor bridge (matches reference image 2). A long steel suspension bridge over Port Meridian harbor at dusk, six lanes of traffic, orange sky, container ships below.\n\nCharacter 1: Riya Sen (matches reference image 1).\nIndian woman, 19, slim athletic build, warm brown skin, sharp dark eyes, shoulder-length black hair with one electric-blue streak on the left side, small silver hoop in the right ear.\nLook \"Street\": Faded olive bomber jacket over a white t-shirt, black cargo joggers, scuffed white high-top sneakers, black wireless earbuds, courier bag across the chest.\nVoice: Quick, bright, slightly sarcastic young female voice.\n\nAction: Still astride her black electric bicycle in the bike lane, Riya sees a long steel girder tumble out of the crack toward a stalled plain white delivery van with no badges, a few steps from her among stopped cars. She throws up one hand, cyan lightning races down her arm, and the girder stops in mid-air just above the van roof. She swings it down onto an empty lane.\nCamera: Low-angle wide shot from road level beside the bike lane, Riya full body on her black electric bicycle on the left, the van a few steps away on the right, the crack glowing above the bridge tower behind them, slow push in as the girder stops.\n\nNo subtitles, captions, on-screen text, logos or watermarks.",
+      "settings": {
+        "durationSec": 8,
+        "resolution": "720p",
+        "aspectRatio": "16:9",
+        "generateAudio": false
+      },
+      "references": [
+        {
+          "key": "riya-street",
+          "role": "character",
+          "character": "riya"
+        },
+        {
+          "key": "harbor-bridge",
+          "role": "location"
+        }
+      ],
+      "droppedReferences": []
+    },
+    "first-spark/the-city-folds": {
+      "file": "first-spark--the-city-folds-keyframe.jpg",
+      "mediaType": "image/jpeg",
+      "bytes": 111140,
+      "width": 1280,
+      "height": 720,
+      "model": "google/gemini-3-pro-image",
+      "prompt": "Format: a single still frame showing the opening moment of the shot, 16:9 aspect ratio. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting.\n\nLocation: Halcyon Tower rooftop (matches reference image 3). Night rooftop of a glass tower with a helipad and a round holographic briefing table glowing amber, the lit Port Meridian skyline behind.\n\nCharacter 1: Riya Sen (matches reference image 1).\nIndian woman, 19, slim athletic build, warm brown skin, sharp dark eyes, shoulder-length black hair with one electric-blue streak on the left side, small silver hoop in the right ear.\nLook \"Suit\": Fitted navy armored suit with cyan seams, a glowing cyan wave emblem on the chest, fingerless navy gloves, no mask, hair tied back.\nVoice: Quick, bright, slightly sarcastic young female voice.\n\nCharacter 2: Marcus Vale (matches reference image 2).\nBlack man, mid-40s, 6 ft 4, broad shoulders, close-cropped grey-flecked hair and short beard, calm brown eyes, faded burn scar on the right side of the neck.\nLook \"Field armor\": Matte charcoal tactical armor with amber shoulder plates, thick bronze bracer on the left forearm, heavy black boots.\nVoice: Low, steady, warm baritone.\n\nAction: On the tower rooftop at night, Riya in her navy suit and Marcus in his armor run to the edge of the helipad and stop as a huge jagged tear of glowing violet light splits the sky like cracked glass over the whole skyline, the towers below bending toward it.\nCamera: Wide shot from behind and to one side at the rooftop edge, looking out over the skyline with the rooftop building behind the camera, both full body in three-quarter profile so their faces show, the tear filling the sky ahead of them, slow push in.\n\nNo subtitles, captions, on-screen text, logos or watermarks.",
+      "settings": {
+        "durationSec": 8,
+        "resolution": "720p",
+        "aspectRatio": "16:9",
+        "generateAudio": false
+      },
+      "references": [
+        {
+          "key": "riya-suit",
+          "role": "character",
+          "character": "riya"
+        },
+        {
+          "key": "marcus-armor",
+          "role": "character",
+          "character": "marcus"
+        },
+        {
+          "key": "tower-rooftop",
+          "role": "location"
+        }
+      ],
+      "droppedReferences": []
+    },
+    "first-spark/the-crack": {
+      "file": "first-spark--the-crack-keyframe.jpg",
+      "mediaType": "image/jpeg",
+      "bytes": 116015,
+      "width": 1280,
+      "height": 720,
+      "model": "google/gemini-3-pro-image",
+      "prompt": "Format: a single still frame showing the opening moment of the shot, 16:9 aspect ratio. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting.\n\nLocation: Harbor bridge (matches reference image 2). A long steel suspension bridge over Port Meridian harbor at dusk, six lanes of traffic, orange sky, container ships below.\n\nCharacter 1: Riya Sen (matches reference image 1).\nIndian woman, 19, slim athletic build, warm brown skin, sharp dark eyes, shoulder-length black hair with one electric-blue streak on the left side, small silver hoop in the right ear.\nLook \"Street\": Faded olive bomber jacket over a white t-shirt, black cargo joggers, scuffed white high-top sneakers, black wireless earbuds, courier bag across the chest.\nVoice: Quick, bright, slightly sarcastic young female voice.\n\nAction: Riya rides on toward the camera until a jagged violet crack tears open across the sky above the bridge tower behind her. She brakes her black electric bicycle hard, plants one foot on the road and twists round to stare up at it, still astride the bicycle.\nCamera: Continues from the last shot with the same view: from road level in the bike lane ahead of her at a three-quarter front angle, her whole body and the entire bicycle in frame, the camera easing to a stop as she brakes.\n\nNo subtitles, captions, on-screen text, logos or watermarks.",
+      "settings": {
+        "durationSec": 8,
+        "resolution": "720p",
+        "aspectRatio": "16:9",
+        "generateAudio": false
+      },
+      "references": [
+        {
+          "key": "riya-street",
+          "role": "character",
+          "character": "riya"
+        },
+        {
+          "key": "harbor-bridge",
+          "role": "location"
+        }
+      ],
+      "droppedReferences": []
+    },
+    "first-spark/the-watcher": {
+      "file": "first-spark--the-watcher-keyframe.jpg",
+      "mediaType": "image/jpeg",
+      "bytes": 141936,
+      "width": 1280,
+      "height": 720,
+      "model": "google/gemini-3-pro-image",
+      "prompt": "Format: a single still frame showing the opening moment of the shot, 16:9 aspect ratio. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting.\n\nLocation: Harbor bridge (matches reference image 2). A long steel suspension bridge over Port Meridian harbor at dusk, six lanes of traffic, orange sky, container ships below.\n\nCharacter 1: Silas Grey (matches reference image 1).\nPale man, 50s, very tall and thin, gaunt face, slicked-back silver hair, a thin scar across the right cheek, pale grey eyes. Draws glowing violet lines in the air with his brass quill, and what he draws becomes real.\nLook \"Map coat\": Long midnight-blue coat with brass buttons and a map-print lining, high collar, black leather gloves, a long brass quill in the right hand.\nVoice: Soft, precise, amused older male voice with a slight rasp.\n\nAction: High on top of a bridge tower as night falls, Silas draws a glowing violet line in the air with his brass quill, and the crack in the sky seals shut behind him.\nCamera: Wide shot from the side, Silas full body standing on the flat top of the bridge tower beside its small red warning light, his face in profile, the bridge deck and its tiny cars far below him, the sealing crack in the sky behind him, slow push in.\n\nNo subtitles, captions, on-screen text, logos or watermarks.",
+      "settings": {
+        "durationSec": 8,
+        "resolution": "720p",
+        "aspectRatio": "16:9",
+        "generateAudio": false
+      },
+      "references": [
+        {
+          "key": "silas-coat",
+          "role": "character",
+          "character": "silas"
+        },
+        {
+          "key": "harbor-bridge",
+          "role": "location"
+        }
+      ],
+      "droppedReferences": []
+    },
+    "first-spark/tidewire": {
+      "file": "first-spark--tidewire-keyframe.jpg",
+      "mediaType": "image/jpeg",
+      "bytes": 130781,
+      "width": 1280,
+      "height": 720,
+      "model": "google/gemini-3-pro-image",
+      "prompt": "Format: a single still frame showing the opening moment of the shot, 16:9 aspect ratio. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting.\n\nLocation: Halcyon Tower rooftop (matches reference image 3). Night rooftop of a glass tower with a helipad and a round holographic briefing table glowing amber, the lit Port Meridian skyline behind.\n\nCharacter 1: Marcus Vale (matches reference image 1).\nBlack man, mid-40s, 6 ft 4, broad shoulders, close-cropped grey-flecked hair and short beard, calm brown eyes, faded burn scar on the right side of the neck.\nLook \"Field armor\": Matte charcoal tactical armor with amber shoulder plates, thick bronze bracer on the left forearm, heavy black boots.\nVoice: Low, steady, warm baritone.\n\nCharacter 2: Riya Sen (matches reference image 2).\nIndian woman, 19, slim athletic build, warm brown skin, sharp dark eyes, shoulder-length black hair with one electric-blue streak on the left side, small silver hoop in the right ear.\nLook \"Suit\": Fitted navy armored suit with cyan seams, a glowing cyan wave emblem on the chest, fingerless navy gloves, no mask, hair tied back.\nVoice: Quick, bright, slightly sarcastic young female voice.\n\nAction: At sunrise on the tower rooftop, Marcus pins the small glowing Halcyon Guard badge to the right shoulder of Riya's suit, the cyan wave emblem still glowing on her chest, while Juno's three silver drones circle overhead. The sun comes up over the harbor behind them.\nCamera: Medium two-shot at the rooftop edge looking out over the harbor, both of them from the thighs up, the sunrise behind them, slow push in.\n\nNo subtitles, captions, on-screen text, logos or watermarks.",
+      "settings": {
+        "durationSec": 8,
+        "resolution": "720p",
+        "aspectRatio": "16:9",
+        "generateAudio": false
+      },
+      "references": [
+        {
+          "key": "marcus-armor",
+          "role": "character",
+          "character": "marcus"
+        },
+        {
+          "key": "riya-suit",
+          "role": "character",
+          "character": "riya"
+        },
+        {
+          "key": "tower-rooftop",
+          "role": "location"
+        }
+      ],
+      "droppedReferences": []
+    }
+  },
+  "takes": {
+    "first-spark/bridge-ride": {
+      "file": "first-spark--bridge-ride.mp4",
+      "mediaType": "video/mp4",
+      "bytes": 2323391,
+      "model": "google/gemini-omni-1.2-flash",
+      "prompt": "Format: 8-second video, 16:9 aspect ratio. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting.\n\nLocation: Harbor bridge. A long steel suspension bridge over Port Meridian harbor at dusk, six lanes of traffic, orange sky, container ships below.\n\nCharacter 1: Riya Sen.\nIndian woman, 19, slim athletic build, warm brown skin, sharp dark eyes, shoulder-length black hair with one electric-blue streak on the left side, small silver hoop in the right ear.\nLook \"Street\": Faded olive bomber jacket over a white t-shirt, black cargo joggers, scuffed white high-top sneakers, black wireless earbuds, courier bag across the chest.\nVoice: Quick, bright, slightly sarcastic young female voice.\n\nContinuity: the video starts exactly on the provided first frame and continues the action from it.\n\nAction: Riya rides her e-bike toward the camera along the bike lane on the deck of the harbor bridge at dusk, pedaling steadily, a steel bridge tower and its cables rising behind her and slow traffic in the lanes beside her. Earbuds in, courier bag across her chest.\nCamera: Static wide shot from road level in the bike lane ahead of her, at a three-quarter front angle. She starts in the middle distance and comes closer, her whole body and the entire bike, both wheels on the road, in frame the whole time.\n\nAudio: Bike tires humming on steel, passing traffic, wind off the water.\n\nNo subtitles, captions, on-screen text, logos or watermarks.",
+      "settings": {
+        "durationSec": 8,
+        "resolution": "720p",
+        "aspectRatio": "16:9",
+        "generateAudio": true
+      },
+      "references": [
+        {
+          "key": "first-spark/bridge-ride#start",
+          "role": "first-frame"
+        }
+      ],
+      "droppedReferences": [],
+      "firstFrame": {
+        "file": "first-spark--bridge-ride-first.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 115370,
+        "width": 1280,
+        "height": 720
+      },
+      "lastFrame": {
+        "file": "first-spark--bridge-ride-last.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 91768,
+        "width": 1280,
+        "height": 720
+      },
+      "contactSheet": {
+        "file": "first-spark--bridge-ride-sheet.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 44073
+      },
+      "checks": {
+        "technical": {
+          "durationSec": 8.04,
+          "width": 1280,
+          "height": 720,
+          "hasAudio": true,
+          "durationMatches": true,
+          "resolutionMatches": true,
+          "aspectRatioMatches": true
+        },
+        "audio": {
+          "peakDb": -3.5,
+          "rmsDb": -21.4,
+          "silentGaps": []
+        }
+      }
+    },
+    "first-spark/bulwark-arrives": {
+      "file": "first-spark--bulwark-arrives.mp4",
+      "mediaType": "video/mp4",
+      "bytes": 2368974,
+      "model": "google/gemini-omni-1.2-flash",
+      "prompt": "Format: 8-second video, 16:9 aspect ratio. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting.\n\nLocation: Harbor bridge. A long steel suspension bridge over Port Meridian harbor at dusk, six lanes of traffic, orange sky, container ships below.\n\nCharacter 1: Marcus Vale.\nBlack man, mid-40s, 6 ft 4, broad shoulders, close-cropped grey-flecked hair and short beard, calm brown eyes, faded burn scar on the right side of the neck.\nLook \"Field armor\": Matte charcoal tactical armor with amber shoulder plates, thick bronze bracer on the left forearm, heavy black boots.\nVoice: Low, steady, warm baritone.\n\nCharacter 2: Riya Sen.\nIndian woman, 19, slim athletic build, warm brown skin, sharp dark eyes, shoulder-length black hair with one electric-blue streak on the left side, small silver hoop in the right ear.\nLook \"Street\": Faded olive bomber jacket over a white t-shirt, black cargo joggers, scuffed white high-top sneakers, black wireless earbuds, courier bag across the chest.\nVoice: Quick, bright, slightly sarcastic young female voice.\n\nContinuity: the video starts exactly on the provided first frame and continues the action from it.\n\nAction: Marcus runs in from between the stopped cars, plants himself beside Riya as she steps off her bicycle, and raises a translucent amber hexagonal hard-light shield from the bracer on his left forearm over them both as small chunks of steel rain down from the crack. He glances at the last cyan sparks fading on her hand. The crack stays wide open and crackling in the sky the whole time.\nCamera: Continues from the last shot with the same view from road level in the bike lane, then a slow push in to a medium two-shot from the waist up, Riya on the left and Marcus on the right, as the debris bounces off the shield.\n\nDialogue in English (United States), spoken in this order. Only the character who is speaking moves their mouth; everyone else keeps their mouth closed and stays silent.\nMarcus Vale (Calm, half smiling): \"You've done that before.\"\nRiya Sen (Out of breath): \"Never in public.\"\n\nAudio: Debris pinging off the shield, the hum fading, sirens in the distance.\n\nNo subtitles, captions, on-screen text, logos or watermarks.",
+      "settings": {
+        "durationSec": 8,
+        "resolution": "720p",
+        "aspectRatio": "16:9",
+        "generateAudio": true
+      },
+      "references": [
+        {
+          "key": "first-spark/bulwark-arrives#start",
+          "role": "first-frame"
+        }
+      ],
+      "droppedReferences": [],
+      "firstFrame": {
+        "file": "first-spark--bulwark-arrives-first.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 108536,
+        "width": 1280,
+        "height": 720
+      },
+      "lastFrame": {
+        "file": "first-spark--bulwark-arrives-last.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 93891,
+        "width": 1280,
+        "height": 720
+      },
+      "contactSheet": {
+        "file": "first-spark--bulwark-arrives-sheet.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 56423
+      },
+      "checks": {
+        "technical": {
+          "durationSec": 8.04,
+          "width": 1280,
+          "height": 720,
+          "hasAudio": true,
+          "durationMatches": true,
+          "resolutionMatches": true,
+          "aspectRatioMatches": true
+        },
+        "audio": {
+          "peakDb": -5.1,
+          "rmsDb": -20,
+          "silentGaps": []
+        }
+      }
+    },
+    "first-spark/home": {
+      "file": "first-spark--home.mp4",
+      "mediaType": "video/mp4",
+      "bytes": 2265206,
+      "model": "google/gemini-omni-1.2-flash",
+      "prompt": "Format: 8-second video, 16:9 aspect ratio. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting.\n\nLocation: Halcyon Tower rooftop. Night rooftop of a glass tower with a helipad and a round holographic briefing table glowing amber, the lit Port Meridian skyline behind.\n\nCharacter 1: Riya Sen.\nIndian woman, 19, slim athletic build, warm brown skin, sharp dark eyes, shoulder-length black hair with one electric-blue streak on the left side, small silver hoop in the right ear.\nLook \"Suit\": Fitted navy armored suit with cyan seams, a glowing cyan wave emblem on the chest, fingerless navy gloves, no mask, hair tied back.\nVoice: Quick, bright, slightly sarcastic young female voice.\n\nCharacter 2: Juno Park.\nKorean-American teen, 16, small and wiry, round glasses, messy black bob haircut, ink smudges on the fingers. Always followed by three palm-sized silver drones with blue lights.\nLook \"Workshop\": Oversized yellow hoodie with rolled sleeves, utility apron full of tools, purple sneakers, magnifying goggles pushed up on the forehead.\nVoice: Fast, nerdy, excited teen voice.\n\nCharacter 3: Marcus Vale.\nBlack man, mid-40s, 6 ft 4, broad shoulders, close-cropped grey-flecked hair and short beard, calm brown eyes, faded burn scar on the right side of the neck.\nLook \"Field armor\": Matte charcoal tactical armor with amber shoulder plates, thick bronze bracer on the left forearm, heavy black boots.\nVoice: Low, steady, warm baritone.\n\nContinuity: the video starts exactly on the provided first frame and continues the action from it.\n\nAction: Riya and Marcus step out of a fading cyan flash onto the tower rooftop at night and Juno runs to meet them. The jagged violet tear in the sky above them shrinks shut like cracked glass mending, and a small burnt corner of the map drifts down into Riya's open hand.\nCamera: Medium-wide shot of all three from the knees up, looking out over the lit skyline, the shrinking tear in the sky above them, slow push in as the corner lands in her hand.\n\nDialogue in English (United States), spoken in this order. Only the character who is speaking moves their mouth; everyone else keeps their mouth closed and stays silent.\nJuno Park (Breathless): \"Tell me that was the map.\"\nRiya Sen (Holding up the corner): \"What's left of it.\"\n\nAudio: A soft boom as the tear seals, then quiet wind and distant sirens.\n\nNo subtitles, captions, on-screen text, logos or watermarks.",
+      "settings": {
+        "durationSec": 8,
+        "resolution": "720p",
+        "aspectRatio": "16:9",
+        "generateAudio": true
+      },
+      "references": [
+        {
+          "key": "first-spark/home#start",
+          "role": "first-frame"
+        }
+      ],
+      "droppedReferences": [],
+      "firstFrame": {
+        "file": "first-spark--home-first.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 124237,
+        "width": 1280,
+        "height": 720
+      },
+      "lastFrame": {
+        "file": "first-spark--home-last.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 101953,
+        "width": 1280,
+        "height": 720
+      },
+      "contactSheet": {
+        "file": "first-spark--home-sheet.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 52540
+      },
+      "checks": {
+        "technical": {
+          "durationSec": 8.04,
+          "width": 1280,
+          "height": 720,
+          "hasAudio": true,
+          "durationMatches": true,
+          "resolutionMatches": true,
+          "aspectRatioMatches": true
+        },
+        "audio": {
+          "peakDb": -6.3,
+          "rmsDb": -23.8,
+          "silentGaps": []
+        }
+      }
+    },
+    "first-spark/into-the-fold": {
+      "file": "first-spark--into-the-fold.mp4",
+      "mediaType": "video/mp4",
+      "bytes": 2686874,
+      "model": "google/gemini-omni-1.2-flash",
+      "prompt": "Format: 8-second video, 16:9 aspect ratio. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting.\n\nLocation: The Fold. A pocket dimension of torn city streets that curve up into a violet sky, buildings hanging upside down, glowing violet map lines on every surface.\n\nCharacter 1: Riya Sen.\nIndian woman, 19, slim athletic build, warm brown skin, sharp dark eyes, shoulder-length black hair with one electric-blue streak on the left side, small silver hoop in the right ear.\nLook \"Suit\": Fitted navy armored suit with cyan seams, a glowing cyan wave emblem on the chest, fingerless navy gloves, no mask, hair tied back.\nVoice: Quick, bright, slightly sarcastic young female voice.\n\nCharacter 2: Marcus Vale.\nBlack man, mid-40s, 6 ft 4, broad shoulders, close-cropped grey-flecked hair and short beard, calm brown eyes, faded burn scar on the right side of the neck.\nLook \"Field armor\": Matte charcoal tactical armor with amber shoulder plates, thick bronze bracer on the left forearm, heavy black boots.\nVoice: Low, steady, warm baritone.\n\nContinuity: the video starts exactly on the provided first frame and continues the action from it.\n\nAction: Riya and Marcus run through a glowing violet portal and skid to a stop on a street that curves up into a violet sky, upside-down buildings hanging above them.\nCamera: Wide shot facing the two of them, both full body, the glowing portal behind them and the street curling up into the violet sky above, one slow tilt up as they look up.\n\nDialogue in English (United States), spoken in this order. Only the character who is speaking moves their mouth; everyone else keeps their mouth closed and stays silent.\nRiya Sen (Under her breath): \"Okay. That's newer.\"\n\nAudio: A deep whoosh, then eerie quiet and creaking stone.\n\nNo subtitles, captions, on-screen text, logos or watermarks.",
+      "settings": {
+        "durationSec": 8,
+        "resolution": "720p",
+        "aspectRatio": "16:9",
+        "generateAudio": true
+      },
+      "references": [
+        {
+          "key": "first-spark/into-the-fold#start",
+          "role": "first-frame"
+        }
+      ],
+      "droppedReferences": [],
+      "firstFrame": {
+        "file": "first-spark--into-the-fold-first.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 174888,
+        "width": 1280,
+        "height": 720
+      },
+      "lastFrame": {
+        "file": "first-spark--into-the-fold-last.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 154327,
+        "width": 1280,
+        "height": 720
+      },
+      "contactSheet": {
+        "file": "first-spark--into-the-fold-sheet.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 68284
+      },
+      "checks": {
+        "technical": {
+          "durationSec": 8.04,
+          "width": 1280,
+          "height": 720,
+          "hasAudio": true,
+          "durationMatches": true,
+          "resolutionMatches": true,
+          "aspectRatioMatches": true
+        },
+        "audio": {
+          "peakDb": -9.9,
+          "rmsDb": -28.5,
+          "silentGaps": []
+        }
+      }
+    },
+    "first-spark/juno-knows": {
+      "file": "first-spark--juno-knows.mp4",
+      "mediaType": "video/mp4",
+      "bytes": 2345926,
+      "model": "google/gemini-omni-1.2-flash",
+      "prompt": "Format: 8-second video, 16:9 aspect ratio. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting.\n\nLocation: Juno's garage lab. A cluttered converted garage with drones hanging from the ceiling, three curved monitors, workbenches, neon strip lights and a holographic projector.\n\nCharacter 1: Juno Park.\nKorean-American teen, 16, small and wiry, round glasses, messy black bob haircut, ink smudges on the fingers. Always followed by three palm-sized silver drones with blue lights.\nLook \"Workshop\": Oversized yellow hoodie with rolled sleeves, utility apron full of tools, purple sneakers, magnifying goggles pushed up on the forehead.\nVoice: Fast, nerdy, excited teen voice.\n\nCharacter 2: Riya Sen.\nIndian woman, 19, slim athletic build, warm brown skin, sharp dark eyes, shoulder-length black hair with one electric-blue streak on the left side, small silver hoop in the right ear.\nLook \"Street\": Faded olive bomber jacket over a white t-shirt, black cargo joggers, scuffed white high-top sneakers, black wireless earbuds, courier bag across the chest.\nVoice: Quick, bright, slightly sarcastic young female voice.\n\nContinuity: the video starts exactly on the provided first frame and continues the action from it.\n\nAction: In Juno's garage lab, the bridge footage is frozen on the big monitor on Riya's glowing hands. Juno spins her stool around to face Riya, who stands a few steps away with her courier bag. They look at each other the whole time, never at the camera.\nCamera: Medium two-shot from the knees up in profile, Juno on her stool on the left facing right and Riya on the right facing left, the frozen footage on the big monitor behind Juno, slow push in.\n\nDialogue in English (United States), spoken in this order. Only the character who is speaking moves their mouth; everyone else keeps their mouth closed and stays silent.\nJuno Park (Fast, hurt): \"Were you going to tell me?\"\nRiya Sen (Sheepish): \"I was working up to it.\"\n\nAudio: Computer fans, drone propellers humming, the click of a paused video.\n\nNo subtitles, captions, on-screen text, logos or watermarks.",
+      "settings": {
+        "durationSec": 8,
+        "resolution": "720p",
+        "aspectRatio": "16:9",
+        "generateAudio": true
+      },
+      "references": [
+        {
+          "key": "first-spark/juno-knows#start",
+          "role": "first-frame"
+        }
+      ],
+      "droppedReferences": [],
+      "firstFrame": {
+        "file": "first-spark--juno-knows-first.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 178590,
+        "width": 1280,
+        "height": 720
+      },
+      "lastFrame": {
+        "file": "first-spark--juno-knows-last.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 141420,
+        "width": 1280,
+        "height": 720
+      },
+      "contactSheet": {
+        "file": "first-spark--juno-knows-sheet.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 70959
+      },
+      "checks": {
+        "technical": {
+          "durationSec": 8.04,
+          "width": 1280,
+          "height": 720,
+          "hasAudio": true,
+          "durationMatches": true,
+          "resolutionMatches": true,
+          "aspectRatioMatches": true
+        },
+        "audio": {
+          "peakDb": -8.7,
+          "rmsDb": -29.8,
+          "silentGaps": []
+        }
+      }
+    },
+    "first-spark/next-time": {
+      "file": "first-spark--next-time.mp4",
+      "mediaType": "video/mp4",
+      "bytes": 1362810,
+      "model": "google/gemini-omni-1.2-flash",
+      "prompt": "Format: 8-second video, 16:9 aspect ratio. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting.\n\nLocation: Harbor bridge. A long steel suspension bridge over Port Meridian harbor at dusk, six lanes of traffic, orange sky, container ships below.\n\nCharacter 1: Silas Grey.\nPale man, 50s, very tall and thin, gaunt face, slicked-back silver hair, a thin scar across the right cheek, pale grey eyes. Draws glowing violet lines in the air with his brass quill, and what he draws becomes real.\nLook \"Map coat\": Long midnight-blue coat with brass buttons and a map-print lining, high collar, black leather gloves, a long brass quill in the right hand.\nVoice: Soft, precise, amused older male voice with a slight rasp.\n\nContinuity: the video starts exactly on the provided first frame and continues the action from it.\n\nAction: Late at night on top of a bridge tower, Silas draws a violet line across a fresh sheet of paper. Far below, the road opens into violet light under a lone lit night bus, and the bus sinks through and is gone.\nCamera: Static wide shot from the side, Silas full body standing high up on the flat top of the bridge tower beside its small red warning light under the night sky, his face in profile as he looks down, the sheet of paper in one hand and his quill in the other, the bridge deck far below him with one tiny lit bus driving on it, the road under the bus just starting to glow violet.\n\nDialogue in English (United States), spoken in this order. Only the character who is speaking moves their mouth; everyone else keeps their mouth closed and stays silent.\nSilas Grey (Soft, pleased): \"Second draft.\"\n\nAudio: Wind around the tower, a bus engine far below, a deep hum, then silence.\n\nNo subtitles, captions, on-screen text, logos or watermarks.",
+      "settings": {
+        "durationSec": 8,
+        "resolution": "720p",
+        "aspectRatio": "16:9",
+        "generateAudio": true
+      },
+      "references": [
+        {
+          "key": "first-spark/next-time#start",
+          "role": "first-frame"
+        }
+      ],
+      "droppedReferences": [],
+      "firstFrame": {
+        "file": "first-spark--next-time-first.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 66449,
+        "width": 1280,
+        "height": 720
+      },
+      "lastFrame": {
+        "file": "first-spark--next-time-last.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 43827,
+        "width": 1280,
+        "height": 720
+      },
+      "contactSheet": {
+        "file": "first-spark--next-time-sheet.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 27336
+      },
+      "checks": {
+        "technical": {
+          "durationSec": 8.04,
+          "width": 1280,
+          "height": 720,
+          "hasAudio": true,
+          "durationMatches": true,
+          "resolutionMatches": true,
+          "aspectRatioMatches": true
+        },
+        "audio": {
+          "peakDb": -4.7,
+          "rmsDb": -23.7,
+          "silentGaps": []
+        }
+      }
+    },
+    "first-spark/overload": {
+      "file": "first-spark--overload.mp4",
+      "mediaType": "video/mp4",
+      "bytes": 3659433,
+      "model": "google/gemini-omni-1.2-flash",
+      "prompt": "Format: 8-second video, 16:9 aspect ratio. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting.\n\nLocation: The Fold. A pocket dimension of torn city streets that curve up into a violet sky, buildings hanging upside down, glowing violet map lines on every surface.\n\nCharacter 1: Riya Sen.\nIndian woman, 19, slim athletic build, warm brown skin, sharp dark eyes, shoulder-length black hair with one electric-blue streak on the left side, small silver hoop in the right ear.\nLook \"Suit\": Fitted navy armored suit with cyan seams, a glowing cyan wave emblem on the chest, fingerless navy gloves, no mask, hair tied back.\nVoice: Quick, bright, slightly sarcastic young female voice.\n\nCharacter 2: Silas Grey.\nPale man, 50s, very tall and thin, gaunt face, slicked-back silver hair, a thin scar across the right cheek, pale grey eyes. Draws glowing violet lines in the air with his brass quill, and what he draws becomes real.\nLook \"Map coat\": Long midnight-blue coat with brass buttons and a map-print lining, high collar, black leather gloves, a long brass quill in the right hand.\nVoice: Soft, precise, amused older male voice with a slight rasp.\n\nProps:\n- The Cartographer's map: A large hand-drawn map of Port Meridian on old yellowed paper, covered in glowing violet ink lines.\n\nContinuity: the video starts exactly on the provided first frame and continues the action from it.\n\nAction: Riya lands on the floating slab of road past Silas, runs the last steps to the huge map hanging in the air, presses both hands flat against it and pours glowing cyan lightning from her forearms and hands into its violet lines. The map burns bright cyan outward from her hands as Silas staggers back shielding his face.\nCamera: Continues from the last shot with the same view, then a slow push in on Riya and the map as it burns, Silas beside them on the floating slab.\n\nDialogue in English (United States), spoken in this order. Only the character who is speaking moves their mouth; everyone else keeps their mouth closed and stays silent.\nRiya Sen (Fierce): \"Your map. My rules.\"\n\nAudio: An electric roar, paper burning, a rising whine.\n\nNo subtitles, captions, on-screen text, logos or watermarks.",
+      "settings": {
+        "durationSec": 8,
+        "resolution": "720p",
+        "aspectRatio": "16:9",
+        "generateAudio": true
+      },
+      "references": [
+        {
+          "key": "first-spark/overload#start",
+          "role": "first-frame"
+        }
+      ],
+      "droppedReferences": [],
+      "firstFrame": {
+        "file": "first-spark--overload-first.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 154439,
+        "width": 1280,
+        "height": 720
+      },
+      "lastFrame": {
+        "file": "first-spark--overload-last.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 112773,
+        "width": 1280,
+        "height": 720
+      },
+      "contactSheet": {
+        "file": "first-spark--overload-sheet.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 70209
+      },
+      "checks": {
+        "technical": {
+          "durationSec": 8.04,
+          "width": 1280,
+          "height": 720,
+          "hasAudio": true,
+          "durationMatches": true,
+          "resolutionMatches": true,
+          "aspectRatioMatches": true
+        },
+        "audio": {
+          "peakDb": -2.6,
+          "rmsDb": -17.1,
+          "silentGaps": []
+        }
+      }
+    },
+    "first-spark/rooftop-offer": {
+      "file": "first-spark--rooftop-offer.mp4",
+      "mediaType": "video/mp4",
+      "bytes": 1736628,
+      "model": "google/gemini-omni-1.2-flash",
+      "prompt": "Format: 8-second video, 16:9 aspect ratio. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting.\n\nLocation: Halcyon Tower rooftop. Night rooftop of a glass tower with a helipad and a round holographic briefing table glowing amber, the lit Port Meridian skyline behind.\n\nCharacter 1: Marcus Vale.\nBlack man, mid-40s, 6 ft 4, broad shoulders, close-cropped grey-flecked hair and short beard, calm brown eyes, faded burn scar on the right side of the neck.\nLook \"Civilian\": Dark green henley, worn denim jacket, grey trousers, brown work boots, the bronze bracer still on the left forearm.\nVoice: Low, steady, warm baritone.\n\nCharacter 2: Riya Sen.\nIndian woman, 19, slim athletic build, warm brown skin, sharp dark eyes, shoulder-length black hair with one electric-blue streak on the left side, small silver hoop in the right ear.\nLook \"Street\": Faded olive bomber jacket over a white t-shirt, black cargo joggers, scuffed white high-top sneakers, black wireless earbuds, courier bag across the chest.\nVoice: Quick, bright, slightly sarcastic young female voice.\n\nContinuity: the video starts exactly on the provided first frame and continues the action from it.\n\nAction: On the open helipad of the tower rooftop at night, Marcus, out of his armor, holds out a small glowing cyan and amber Halcyon Guard emblem. Riya looks at it, then shakes her head and steps back, hands in her jacket pockets.\nCamera: Medium-wide two-shot in profile, both of them full body, the lit skyline behind, slow push in.\n\nDialogue in English (United States), spoken in this order. Only the character who is speaking moves their mouth; everyone else keeps their mouth closed and stays silent.\nMarcus Vale (Quiet, sincere): \"This city needs people who run toward the cracks.\"\nRiya Sen (Not meeting his eyes): \"I'm a courier, not a hero.\"\n\nAudio: Wind, distant sirens, a helicopter far away.\n\nNo subtitles, captions, on-screen text, logos or watermarks.",
+      "settings": {
+        "durationSec": 8,
+        "resolution": "720p",
+        "aspectRatio": "16:9",
+        "generateAudio": true
+      },
+      "references": [
+        {
+          "key": "first-spark/rooftop-offer#start",
+          "role": "first-frame"
+        }
+      ],
+      "droppedReferences": [],
+      "firstFrame": {
+        "file": "first-spark--rooftop-offer-first.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 121412,
+        "width": 1280,
+        "height": 720
+      },
+      "lastFrame": {
+        "file": "first-spark--rooftop-offer-last.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 102493,
+        "width": 1280,
+        "height": 720
+      },
+      "contactSheet": {
+        "file": "first-spark--rooftop-offer-sheet.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 58115
+      },
+      "checks": {
+        "technical": {
+          "durationSec": 8.04,
+          "width": 1280,
+          "height": 720,
+          "hasAudio": true,
+          "durationMatches": true,
+          "resolutionMatches": true,
+          "aspectRatioMatches": true
+        },
+        "audio": {
+          "peakDb": -8.5,
+          "rmsDb": -26.7,
+          "silentGaps": []
+        }
+      }
+    },
+    "first-spark/suit-up": {
+      "file": "first-spark--suit-up.mp4",
+      "mediaType": "video/mp4",
+      "bytes": 2624704,
+      "model": "google/gemini-omni-1.2-flash",
+      "prompt": "Format: 8-second video, 16:9 aspect ratio. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting.\n\nLocation: Juno's garage lab. A cluttered converted garage with drones hanging from the ceiling, three curved monitors, workbenches, neon strip lights and a holographic projector.\n\nCharacter 1: Riya Sen.\nIndian woman, 19, slim athletic build, warm brown skin, sharp dark eyes, shoulder-length black hair with one electric-blue streak on the left side, small silver hoop in the right ear.\nLook \"Suit\": Fitted navy armored suit with cyan seams, a glowing cyan wave emblem on the chest, fingerless navy gloves, no mask, hair tied back.\nVoice: Quick, bright, slightly sarcastic young female voice.\n\nCharacter 2: Juno Park.\nKorean-American teen, 16, small and wiry, round glasses, messy black bob haircut, ink smudges on the fingers. Always followed by three palm-sized silver drones with blue lights.\nLook \"Workshop\": Oversized yellow hoodie with rolled sleeves, utility apron full of tools, purple sneakers, magnifying goggles pushed up on the forehead.\nVoice: Fast, nerdy, excited teen voice.\n\nContinuity: the video starts exactly on the provided first frame and continues the action from it.\n\nAction: In Juno's garage lab, Riya steps out from behind a workbench in a new navy suit and the wave emblem on her chest lights up cyan. Juno spins around on her stool to face her, grinning, three drones circling her head. They look at each other the whole time, never at the camera.\nCamera: Medium two-shot from the knees up in profile, Riya standing on the left facing right and Juno on her stool on the right facing left, workbenches and neon strip lights behind them, slow push in.\n\nDialogue in English (United States), spoken in this order. Only the character who is speaking moves their mouth; everyone else keeps their mouth closed and stays silent.\nJuno Park (Fast, proud): \"Shock-proof, waterproof, and it matches your hair.\"\nRiya Sen (Grinning): \"Okay. I'm in.\"\n\nAudio: Electric hum as the emblem lights, drone propellers, a radio playing softly.\n\nNo subtitles, captions, on-screen text, logos or watermarks.",
+      "settings": {
+        "durationSec": 8,
+        "resolution": "720p",
+        "aspectRatio": "16:9",
+        "generateAudio": true
+      },
+      "references": [
+        {
+          "key": "first-spark/suit-up#start",
+          "role": "first-frame"
+        }
+      ],
+      "droppedReferences": [],
+      "firstFrame": {
+        "file": "first-spark--suit-up-first.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 192998,
+        "width": 1280,
+        "height": 720
+      },
+      "lastFrame": {
+        "file": "first-spark--suit-up-last.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 127734,
+        "width": 1280,
+        "height": 720
+      },
+      "contactSheet": {
+        "file": "first-spark--suit-up-sheet.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 73031
+      },
+      "checks": {
+        "technical": {
+          "durationSec": 8.04,
+          "width": 1280,
+          "height": 720,
+          "hasAudio": true,
+          "durationMatches": true,
+          "resolutionMatches": true,
+          "aspectRatioMatches": true
+        },
+        "audio": {
+          "peakDb": -4.3,
+          "rmsDb": -24,
+          "silentGaps": []
+        }
+      }
+    },
+    "first-spark/the-cartographer": {
+      "file": "first-spark--the-cartographer.mp4",
+      "mediaType": "video/mp4",
+      "bytes": 3633609,
+      "model": "google/gemini-omni-1.2-flash",
+      "prompt": "Format: 8-second video, 16:9 aspect ratio. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting.\n\nLocation: The Fold. A pocket dimension of torn city streets that curve up into a violet sky, buildings hanging upside down, glowing violet map lines on every surface.\n\nCharacter 1: Riya Sen.\nIndian woman, 19, slim athletic build, warm brown skin, sharp dark eyes, shoulder-length black hair with one electric-blue streak on the left side, small silver hoop in the right ear.\nLook \"Suit\": Fitted navy armored suit with cyan seams, a glowing cyan wave emblem on the chest, fingerless navy gloves, no mask, hair tied back.\nVoice: Quick, bright, slightly sarcastic young female voice.\n\nCharacter 2: Marcus Vale.\nBlack man, mid-40s, 6 ft 4, broad shoulders, close-cropped grey-flecked hair and short beard, calm brown eyes, faded burn scar on the right side of the neck.\nLook \"Field armor\": Matte charcoal tactical armor with amber shoulder plates, thick bronze bracer on the left forearm, heavy black boots.\nVoice: Low, steady, warm baritone.\n\nCharacter 3: Silas Grey.\nPale man, 50s, very tall and thin, gaunt face, slicked-back silver hair, a thin scar across the right cheek, pale grey eyes. Draws glowing violet lines in the air with his brass quill, and what he draws becomes real.\nLook \"Map coat\": Long midnight-blue coat with brass buttons and a map-print lining, high collar, black leather gloves, a long brass quill in the right hand.\nVoice: Soft, precise, amused older male voice with a slight rasp.\n\nContinuity: the video starts exactly on the provided first frame and continues the action from it.\n\nAction: Silas stands on a floating slab of road beside a huge hand-drawn map of the city on old yellowed paper, covered in glowing violet ink lines, hanging in the air. He flicks three violet bolts from his quill at Riya and Marcus. Marcus steps in front of her and blocks each one with a translucent amber hexagonal hard-light shield from the bracer on his left forearm. On the third hit the shield cracks, and Riya sprints out from behind him toward the map.\nCamera: Wide shot from the curving street, Riya and Marcus full body on the left, Silas and the map on the floating slab on the right, upside-down buildings in the violet sky above, slow push in as the shield cracks.\n\nDialogue in English (United States), spoken in this order. Only the character who is speaking moves their mouth; everyone else keeps their mouth closed and stays silent.\nSilas Grey (Amused): \"You walked into my drawing.\"\nMarcus Vale (Straining): \"Riya, the map!\"\n\nAudio: Three sharp zaps, heavy impacts on the shield, a glassy crack.\n\nNo subtitles, captions, on-screen text, logos or watermarks.",
+      "settings": {
+        "durationSec": 8,
+        "resolution": "720p",
+        "aspectRatio": "16:9",
+        "generateAudio": true
+      },
+      "references": [
+        {
+          "key": "first-spark/the-cartographer#start",
+          "role": "first-frame"
+        }
+      ],
+      "droppedReferences": [],
+      "firstFrame": {
+        "file": "first-spark--the-cartographer-first.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 218458,
+        "width": 1280,
+        "height": 720
+      },
+      "lastFrame": {
+        "file": "first-spark--the-cartographer-last.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 162230,
+        "width": 1280,
+        "height": 720
+      },
+      "contactSheet": {
+        "file": "first-spark--the-cartographer-sheet.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 73998
+      },
+      "checks": {
+        "technical": {
+          "durationSec": 8.04,
+          "width": 1280,
+          "height": 720,
+          "hasAudio": true,
+          "durationMatches": true,
+          "resolutionMatches": true,
+          "aspectRatioMatches": true
+        },
+        "audio": {
+          "peakDb": -4.1,
+          "rmsDb": -20.7,
+          "silentGaps": []
+        }
+      }
+    },
+    "first-spark/the-catch": {
+      "file": "first-spark--the-catch.mp4",
+      "mediaType": "video/mp4",
+      "bytes": 2271150,
+      "model": "google/gemini-omni-1.2-flash",
+      "prompt": "Format: 8-second video, 16:9 aspect ratio. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting.\n\nLocation: Harbor bridge. A long steel suspension bridge over Port Meridian harbor at dusk, six lanes of traffic, orange sky, container ships below.\n\nCharacter 1: Riya Sen.\nIndian woman, 19, slim athletic build, warm brown skin, sharp dark eyes, shoulder-length black hair with one electric-blue streak on the left side, small silver hoop in the right ear.\nLook \"Street\": Faded olive bomber jacket over a white t-shirt, black cargo joggers, scuffed white high-top sneakers, black wireless earbuds, courier bag across the chest.\nVoice: Quick, bright, slightly sarcastic young female voice.\n\nContinuity: the video starts exactly on the provided first frame and continues the action from it.\n\nAction: Still astride her black electric bicycle in the bike lane, Riya sees a long steel girder tumble out of the crack toward a stalled plain white delivery van with no badges, a few steps from her among stopped cars. She throws up one hand, cyan lightning races down her arm, and the girder stops in mid-air just above the van roof. She swings it down onto an empty lane. The crack stays wide open and crackling in the sky the whole time.\nCamera: Low-angle wide shot from road level beside the bike lane, Riya full body on her black electric bicycle on the left, the van a few steps away on the right, the crack glowing above the bridge tower behind them, slow push in as the girder stops.\n\nDialogue in English (United States), spoken in this order. Only the character who is speaking moves their mouth; everyone else keeps their mouth closed and stays silent.\nRiya Sen (Through gritted teeth): \"Not today.\"\n\nAudio: Snapping steel, an electric crackle, the girder groaning in the air, a heavy clang as it lands.\n\nNo subtitles, captions, on-screen text, logos or watermarks.",
+      "settings": {
+        "durationSec": 8,
+        "resolution": "720p",
+        "aspectRatio": "16:9",
+        "generateAudio": true
+      },
+      "references": [
+        {
+          "key": "first-spark/the-catch#start",
+          "role": "first-frame"
+        }
+      ],
+      "droppedReferences": [],
+      "firstFrame": {
+        "file": "first-spark--the-catch-first.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 134883,
+        "width": 1280,
+        "height": 720
+      },
+      "lastFrame": {
+        "file": "first-spark--the-catch-last.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 110759,
+        "width": 1280,
+        "height": 720
+      },
+      "contactSheet": {
+        "file": "first-spark--the-catch-sheet.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 56860
+      },
+      "checks": {
+        "technical": {
+          "durationSec": 8.04,
+          "width": 1280,
+          "height": 720,
+          "hasAudio": true,
+          "durationMatches": true,
+          "resolutionMatches": true,
+          "aspectRatioMatches": true
+        },
+        "audio": {
+          "peakDb": -0.3,
+          "rmsDb": -17.4,
+          "silentGaps": []
+        }
+      }
+    },
+    "first-spark/the-city-folds": {
+      "file": "first-spark--the-city-folds.mp4",
+      "mediaType": "video/mp4",
+      "bytes": 1919262,
+      "model": "google/gemini-omni-1.2-flash",
+      "prompt": "Format: 8-second video, 16:9 aspect ratio. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting.\n\nLocation: Halcyon Tower rooftop. Night rooftop of a glass tower with a helipad and a round holographic briefing table glowing amber, the lit Port Meridian skyline behind.\n\nCharacter 1: Riya Sen.\nIndian woman, 19, slim athletic build, warm brown skin, sharp dark eyes, shoulder-length black hair with one electric-blue streak on the left side, small silver hoop in the right ear.\nLook \"Suit\": Fitted navy armored suit with cyan seams, a glowing cyan wave emblem on the chest, fingerless navy gloves, no mask, hair tied back.\nVoice: Quick, bright, slightly sarcastic young female voice.\n\nCharacter 2: Marcus Vale.\nBlack man, mid-40s, 6 ft 4, broad shoulders, close-cropped grey-flecked hair and short beard, calm brown eyes, faded burn scar on the right side of the neck.\nLook \"Field armor\": Matte charcoal tactical armor with amber shoulder plates, thick bronze bracer on the left forearm, heavy black boots.\nVoice: Low, steady, warm baritone.\n\nContinuity: the video starts exactly on the provided first frame and continues the action from it.\n\nAction: On the tower rooftop at night, Riya in her navy suit and Marcus in his armor run to the edge of the helipad and stop as a huge jagged tear of glowing violet light splits the sky like cracked glass over the whole skyline, the towers below bending toward it.\nCamera: Wide shot from behind and to one side at the rooftop edge, looking out over the skyline with the rooftop building behind the camera, both full body in three-quarter profile so their faces show, the tear filling the sky ahead of them, slow push in.\n\nDialogue in English (United States), spoken in this order. Only the character who is speaking moves their mouth; everyone else keeps their mouth closed and stays silent.\nMarcus Vale (Grim): \"He's folding the whole city.\"\nRiya Sen (Fierce, half smiling): \"Not on my route.\"\n\nAudio: A deep rumble from the crack, wind, car alarms far below.\n\nNo subtitles, captions, on-screen text, logos or watermarks.",
+      "settings": {
+        "durationSec": 8,
+        "resolution": "720p",
+        "aspectRatio": "16:9",
+        "generateAudio": true
+      },
+      "references": [
+        {
+          "key": "first-spark/the-city-folds#start",
+          "role": "first-frame"
+        }
+      ],
+      "droppedReferences": [],
+      "firstFrame": {
+        "file": "first-spark--the-city-folds-first.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 81059,
+        "width": 1280,
+        "height": 720
+      },
+      "lastFrame": {
+        "file": "first-spark--the-city-folds-last.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 62570,
+        "width": 1280,
+        "height": 720
+      },
+      "contactSheet": {
+        "file": "first-spark--the-city-folds-sheet.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 45920
+      },
+      "checks": {
+        "technical": {
+          "durationSec": 8.04,
+          "width": 1280,
+          "height": 720,
+          "hasAudio": true,
+          "durationMatches": true,
+          "resolutionMatches": true,
+          "aspectRatioMatches": true
+        },
+        "audio": {
+          "peakDb": -4,
+          "rmsDb": -19.3,
+          "silentGaps": []
+        }
+      }
+    },
+    "first-spark/the-crack": {
+      "file": "first-spark--the-crack.mp4",
+      "mediaType": "video/mp4",
+      "bytes": 1985558,
+      "model": "google/gemini-omni-1.2-flash",
+      "prompt": "Format: 8-second video, 16:9 aspect ratio. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting.\n\nLocation: Harbor bridge. A long steel suspension bridge over Port Meridian harbor at dusk, six lanes of traffic, orange sky, container ships below.\n\nCharacter 1: Riya Sen.\nIndian woman, 19, slim athletic build, warm brown skin, sharp dark eyes, shoulder-length black hair with one electric-blue streak on the left side, small silver hoop in the right ear.\nLook \"Street\": Faded olive bomber jacket over a white t-shirt, black cargo joggers, scuffed white high-top sneakers, black wireless earbuds, courier bag across the chest.\nVoice: Quick, bright, slightly sarcastic young female voice.\n\nContinuity: the video starts exactly on the provided first frame and continues the action from it.\n\nAction: Riya rides on toward the camera until a jagged violet crack tears open across the sky above the bridge tower behind her. She brakes her black electric bicycle hard, plants one foot on the road and twists round to stare up at it, still astride the bicycle.\nCamera: Continues from the last shot with the same view: from road level in the bike lane ahead of her at a three-quarter front angle, her whole body and the entire bicycle in frame, the camera easing to a stop as she brakes.\n\nDialogue in English (United States), spoken in this order. Only the character who is speaking moves their mouth; everyone else keeps their mouth closed and stays silent.\nRiya Sen (Under her breath): \"Okay. That's new.\"\n\nAudio: Brakes squealing, then a low rising hum from the sky.\n\nNo subtitles, captions, on-screen text, logos or watermarks.",
+      "settings": {
+        "durationSec": 8,
+        "resolution": "720p",
+        "aspectRatio": "16:9",
+        "generateAudio": true
+      },
+      "references": [
+        {
+          "key": "first-spark/the-crack#start",
+          "role": "first-frame"
+        }
+      ],
+      "droppedReferences": [],
+      "firstFrame": {
+        "file": "first-spark--the-crack-first.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 84792,
+        "width": 1280,
+        "height": 720
+      },
+      "lastFrame": {
+        "file": "first-spark--the-crack-last.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 90047,
+        "width": 1280,
+        "height": 720
+      },
+      "contactSheet": {
+        "file": "first-spark--the-crack-sheet.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 46415
+      },
+      "checks": {
+        "technical": {
+          "durationSec": 8.04,
+          "width": 1280,
+          "height": 720,
+          "hasAudio": true,
+          "durationMatches": true,
+          "resolutionMatches": true,
+          "aspectRatioMatches": true
+        },
+        "audio": {
+          "peakDb": -1.8,
+          "rmsDb": -16.8,
+          "silentGaps": []
+        }
+      }
+    },
+    "first-spark/the-watcher": {
+      "file": "first-spark--the-watcher.mp4",
+      "mediaType": "video/mp4",
+      "bytes": 1804753,
+      "model": "google/gemini-omni-1.2-flash",
+      "prompt": "Format: 8-second video, 16:9 aspect ratio. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting.\n\nLocation: Harbor bridge. A long steel suspension bridge over Port Meridian harbor at dusk, six lanes of traffic, orange sky, container ships below.\n\nCharacter 1: Silas Grey.\nPale man, 50s, very tall and thin, gaunt face, slicked-back silver hair, a thin scar across the right cheek, pale grey eyes. Draws glowing violet lines in the air with his brass quill, and what he draws becomes real.\nLook \"Map coat\": Long midnight-blue coat with brass buttons and a map-print lining, high collar, black leather gloves, a long brass quill in the right hand.\nVoice: Soft, precise, amused older male voice with a slight rasp.\n\nContinuity: the video starts exactly on the provided first frame and continues the action from it.\n\nAction: High on top of a bridge tower as night falls, Silas draws a glowing violet line in the air with his brass quill, and the crack in the sky seals shut behind him.\nCamera: Wide shot from the side, Silas full body standing on the flat top of the bridge tower beside its small red warning light, his face in profile, the bridge deck and its tiny cars far below him, the sealing crack in the sky behind him, slow push in.\n\nDialogue in English (United States), spoken in this order. Only the character who is speaking moves their mouth; everyone else keeps their mouth closed and stays silent.\nSilas Grey (Soft, amused): \"A first draft. Next, the whole city.\"\n\nAudio: Wind howling around the tower, the scratch of a quill, a deep hum fading out.\n\nNo subtitles, captions, on-screen text, logos or watermarks.",
+      "settings": {
+        "durationSec": 8,
+        "resolution": "720p",
+        "aspectRatio": "16:9",
+        "generateAudio": true
+      },
+      "references": [
+        {
+          "key": "first-spark/the-watcher#start",
+          "role": "first-frame"
+        }
+      ],
+      "droppedReferences": [],
+      "firstFrame": {
+        "file": "first-spark--the-watcher-first.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 102707,
+        "width": 1280,
+        "height": 720
+      },
+      "lastFrame": {
+        "file": "first-spark--the-watcher-last.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 47486,
+        "width": 1280,
+        "height": 720
+      },
+      "contactSheet": {
+        "file": "first-spark--the-watcher-sheet.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 39258
+      },
+      "checks": {
+        "technical": {
+          "durationSec": 8.04,
+          "width": 1280,
+          "height": 720,
+          "hasAudio": true,
+          "durationMatches": true,
+          "resolutionMatches": true,
+          "aspectRatioMatches": true
+        },
+        "audio": {
+          "peakDb": -7.2,
+          "rmsDb": -25.1,
+          "silentGaps": []
+        }
+      }
+    },
+    "first-spark/tidewire": {
+      "file": "first-spark--tidewire.mp4",
+      "mediaType": "video/mp4",
+      "bytes": 1547810,
+      "model": "google/gemini-omni-1.2-flash",
+      "prompt": "Format: 8-second video, 16:9 aspect ratio. Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting.\n\nLocation: Halcyon Tower rooftop. Night rooftop of a glass tower with a helipad and a round holographic briefing table glowing amber, the lit Port Meridian skyline behind.\n\nCharacter 1: Marcus Vale.\nBlack man, mid-40s, 6 ft 4, broad shoulders, close-cropped grey-flecked hair and short beard, calm brown eyes, faded burn scar on the right side of the neck.\nLook \"Field armor\": Matte charcoal tactical armor with amber shoulder plates, thick bronze bracer on the left forearm, heavy black boots.\nVoice: Low, steady, warm baritone.\n\nCharacter 2: Riya Sen.\nIndian woman, 19, slim athletic build, warm brown skin, sharp dark eyes, shoulder-length black hair with one electric-blue streak on the left side, small silver hoop in the right ear.\nLook \"Suit\": Fitted navy armored suit with cyan seams, a glowing cyan wave emblem on the chest, fingerless navy gloves, no mask, hair tied back.\nVoice: Quick, bright, slightly sarcastic young female voice.\n\nContinuity: the video starts exactly on the provided first frame and continues the action from it.\n\nAction: At sunrise on the tower rooftop, Marcus pins the small glowing Halcyon Guard badge to the right shoulder of Riya's suit, the cyan wave emblem still glowing on her chest, while Juno's three silver drones circle overhead. The sun comes up over the harbor behind them.\nCamera: Medium two-shot at the rooftop edge looking out over the harbor, both of them from the thighs up, the sunrise behind them, slow push in.\n\nDialogue in English (United States), spoken in this order. Only the character who is speaking moves their mouth; everyone else keeps their mouth closed and stays silent.\nMarcus Vale (Warm): \"Welcome to the Guard.\"\nRiya Sen (Grinning): \"Call me Tidewire.\"\n\nAudio: Morning wind, gulls, drone propellers, a soft hum as the emblem lights.\n\nNo subtitles, captions, on-screen text, logos or watermarks.",
+      "settings": {
+        "durationSec": 8,
+        "resolution": "720p",
+        "aspectRatio": "16:9",
+        "generateAudio": true
+      },
+      "references": [
+        {
+          "key": "first-spark/tidewire#start",
+          "role": "first-frame"
+        }
+      ],
+      "droppedReferences": [],
+      "firstFrame": {
+        "file": "first-spark--tidewire-first.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 91869,
+        "width": 1280,
+        "height": 720
+      },
+      "lastFrame": {
+        "file": "first-spark--tidewire-last.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 86706,
+        "width": 1280,
+        "height": 720
+      },
+      "contactSheet": {
+        "file": "first-spark--tidewire-sheet.jpg",
+        "mediaType": "image/jpeg",
+        "bytes": 55703
+      },
+      "checks": {
+        "technical": {
+          "durationSec": 8.04,
+          "width": 1280,
+          "height": 720,
+          "hasAudio": true,
+          "durationMatches": true,
+          "resolutionMatches": true,
+          "aspectRatioMatches": true
+        },
+        "audio": {
+          "peakDb": -6.9,
+          "rmsDb": -26.9,
+          "silentGaps": []
+        }
+      }
+    }
+  }
+}
