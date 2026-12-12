@@ -17,6 +17,7 @@ import {
   CircleStopIcon,
   CoinsIcon,
   ImageOffIcon,
+  KeyRoundIcon,
   Maximize2Icon,
   RotateCcwIcon,
   TriangleAlertIcon,
@@ -186,6 +187,8 @@ interface CompareColumnProps {
   blindLetter?: string;
   /** True until a blind run's vote reveals the model. */
   isIdentityHidden: boolean;
+  /** The read-only example run: no rating or voting, and Free columns show no cost. */
+  isExample?: boolean;
   /** Rubric scores can be given once the run has settled. */
   canRate: boolean;
   /** Passes the column id too, so a model shown in several columns can win in just one. */
@@ -245,6 +248,7 @@ const CompareColumn = ({
   isCostEstimate,
   blindLetter,
   isIdentityHidden,
+  isExample = false,
   canRate,
   onVote,
   onStop,
@@ -380,21 +384,27 @@ const CompareColumn = ({
       ? `Includes ${formatTokens(usage.reasoningTokens)} reasoning tokens`
       : undefined,
   };
+  // The example's free columns ran on PolyChat's keys, so the visitor would pay nothing.
+  const isFreeExample = isExample && column.isFree === true;
   const costMetric: Metric = {
     label: 'Cost',
     value: isIdentityHidden
       ? 'Hidden'
-      : formatCost(
-          costUsd === undefined ? undefined : { usd: costUsd, isEstimate: isCostEstimate }
-        ),
+      : isFreeExample
+        ? 'Free for you'
+        : formatCost(
+            costUsd === undefined ? undefined : { usd: costUsd, isEstimate: isCostEstimate }
+          ),
     title: isIdentityHidden
       ? 'Cost can reveal the model, so it stays hidden until you vote'
-      : costUsd === undefined
-        ? 'No price is published for this model'
-        : isCostEstimate
-          ? 'Estimated from OpenRouter list prices'
-          : 'Reported by the provider',
-    best: isCheapest && !isIdentityHidden ? 'Cheapest in this run' : undefined,
+      : isFreeExample
+        ? 'Free models run on PolyChat, with daily limits'
+        : costUsd === undefined
+          ? 'No price is published for this model'
+          : isCostEstimate
+            ? 'Estimated from OpenRouter list prices'
+            : 'Reported by the provider',
+    best: isCheapest && !isIdentityHidden && !isFreeExample ? 'Cheapest in this run' : undefined,
     bestIcon: CoinsIcon,
   };
   // Image and video columns have no first token, streaming speed or reasoning to measure.
@@ -420,11 +430,18 @@ const CompareColumn = ({
           best: isBestSpeed ? 'Fastest generation in this run' : undefined,
         },
         tokensMetric,
-        {
-          label: 'Thinking',
-          value: formatDuration(thinking),
-          title: 'Time spent streaming reasoning before the answer started',
-        },
+        // Some models reason without streaming it, which leaves a long first token unexplained.
+        thinking === undefined && usage?.reasoningTokens && !isActive
+          ? {
+              label: 'Thinking',
+              value: 'Hidden',
+              title: 'The model thought before answering without showing it',
+            }
+          : {
+              label: 'Thinking',
+              value: formatDuration(thinking),
+              title: 'Time spent streaming reasoning before the answer started',
+            },
         costMetric,
       ];
 
@@ -526,6 +543,19 @@ const CompareColumn = ({
                     {modelProviderLabels[provider]}
                     {column.servedModelId && <> - served by {column.servedModelId}</>}
                   </span>
+                  {/* Like the setup card's badge, but the visitor has no key, so it says what one adds. */}
+                  {column.isFree !== undefined && (
+                    <span
+                      className={cn(
+                        'inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-px text-[0.6875rem] font-medium',
+                        column.isFree
+                          ? 'bg-muted text-muted-foreground'
+                          : 'bg-accent text-accent-foreground'
+                      )}>
+                      {!column.isFree && <KeyRoundIcon className="size-3" aria-hidden="true" />}
+                      {column.isFree ? 'Free' : 'Needs a key'}
+                    </span>
+                  )}
                 </>
               )}
             </p>
@@ -710,7 +740,7 @@ const CompareColumn = ({
               className="size-9 duration-200 ease-[var(--ease-out)] animate-in fade-in-0 motion-safe:slide-in-from-bottom-1"
             />
           )}
-          {hasContent && !isActive && (
+          {hasContent && !isActive && !isExample && (
             <RubricPopover
               label={displayLabel}
               rubric={column.rubric}
@@ -718,12 +748,14 @@ const CompareColumn = ({
               onRate={(criterion, score) => onRate(id, criterion, score)}
             />
           )}
-          <CompareVoteButton
-            label={displayLabel}
-            isWinner={isWinner}
-            disabled={!canVote || !hasAnswer || isActive}
-            onVote={() => onVote(column.model, id)}
-          />
+          {!isExample && (
+            <CompareVoteButton
+              label={displayLabel}
+              isWinner={isWinner}
+              disabled={!canVote || !hasAnswer || isActive}
+              onVote={() => onVote(column.model, id)}
+            />
+          )}
         </div>
       </footer>
     </Card>
