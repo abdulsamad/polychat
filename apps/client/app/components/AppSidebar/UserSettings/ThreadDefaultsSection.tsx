@@ -64,7 +64,7 @@ const ThreadDefaultsSection = ({
       toast.success('Settings updated');
     } catch (error) {
       console.error('Failed to save user settings', error);
-      toast.error('Could not save settings');
+      toast.error("Couldn't save your defaults. Check that this browser allows site storage.");
     }
   };
 

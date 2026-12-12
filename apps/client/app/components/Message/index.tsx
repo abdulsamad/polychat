@@ -182,7 +182,7 @@ const MessageContent = ({
       toast.success('Message copied');
     } catch (error) {
       console.error('Failed to copy message:', error);
-      toast.error('Message could not be copied');
+      toast.error("Couldn't copy the message");
     }
   };
 
@@ -203,7 +203,7 @@ const MessageContent = ({
       } catch (error) {
         if (error instanceof DOMException && error.name === 'AbortError') return;
         console.error('Failed to share message:', error);
-        toast.error('Message could not be shared');
+        toast.error("Couldn't share the message");
       }
       return;
     }
@@ -229,7 +229,7 @@ const MessageContent = ({
       toast.success('Image copied');
     } catch (error) {
       console.error('Failed to copy image:', error);
-      toast.error('Image could not be copied');
+      toast.error("Couldn't copy the image");
     }
   };
 

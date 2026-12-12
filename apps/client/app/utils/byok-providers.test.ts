@@ -601,3 +601,29 @@ test('a linked page Claude could not open is reported, not listed as a source', 
     { type: 'unread-link', url: 'https://example.com/post' },
   ]);
 });
+
+test('a rate limit is still named after the retries run out', async () => {
+  const calls = stubFetch(() =>
+    Response.json(
+      { error: { message: 'rate limited' } },
+      { status: 429, headers: { 'retry-after-ms': '0' } }
+    )
+  );
+
+  const parts = await readAll(
+    await streamByokText({
+      model: 'gpt-test',
+      provider: 'openai',
+      apiKey: 'sk-test-not-a-real-key',
+      profile: 'default' as Parameters<typeof streamByokText>[0]['profile'],
+      language: 'en-US' as Parameters<typeof streamByokText>[0]['language'],
+      prompt: 'Hi',
+      maxRetries: 1,
+    })
+  );
+
+  assert.equal(calls.length, 2);
+  assert.deepEqual(parts, [
+    { type: 'error', error: 'OpenAI is limiting requests. Wait a moment, then retry.' },
+  ]);
+});
