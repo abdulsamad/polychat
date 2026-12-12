@@ -1,4 +1,4 @@
-import { APICallError, generateImage, isStepCount, streamText, tool } from 'ai';
+import { APICallError, RetryError, generateImage, isStepCount, streamText, tool } from 'ai';
 import { z } from 'zod';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createDeepSeek } from '@ai-sdk/deepseek';
@@ -150,29 +150,35 @@ const webSearchToolNames = new Set(['web_search', 'google_search']);
 const pageReadToolNames = new Set(['web_fetch', 'url_context']);
 
 /** Turns a provider failure into a message that says what to fix. */
-const describeProviderError = (provider: ByokProvider, credential: string, error: unknown) => {
+const describeProviderError = (provider: ByokProvider, credential: string, thrown: unknown) => {
   const label = modelProviderLabels[provider];
+  // After its retries run out (as on a 429), the SDK wraps the provider's last answer.
+  const error = RetryError.isInstance(thrown) ? thrown.lastError : thrown;
   const status = APICallError.isInstance(error) ? error.statusCode : undefined;
 
   if (status === undefined) {
     // Some providers (OpenAI) leave CORS headers off error responses, so the browser reports
     // a rejected key as a network failure.
     if (provider !== 'ollama') {
-      return `Could not reach ${label}. Check your API key and connection.`;
+      return `Couldn't reach ${label}. Check your API key and connection.`;
     }
     const origin = typeof window === 'undefined' ? 'this site' : window.location.origin;
-    return `Could not reach Ollama at ${credential}. Check that it is running and that OLLAMA_ORIGINS allows ${origin}.`;
+    return `Couldn't reach Ollama at ${credential}. Check that it is running and that OLLAMA_ORIGINS allows ${origin}.`;
   }
   if (status === 401 || status === 403) {
     return `${label} rejected the API key. Check it in Settings.`;
   }
-  if (status === 402 || status === 429) {
-    return `${label} refused the request: rate limit reached or no credit left.`;
+  if (status === 402) {
+    return `${label} says this account has no credit left. Add credit with the provider, then retry.`;
   }
-  if (status === 404) return `${label} could not find this model, or your key cannot use it.`;
+  if (status === 429) return `${label} is limiting requests. Wait a moment, then retry.`;
+  if (status === 404) return `${label} couldn't find this model, or your key can't use it.`;
   // Bad requests carry the provider's own explanation, such as a model that cannot read images.
   const detail = status === 400 && error instanceof Error ? error.message.slice(0, 200) : '';
-  return detail ? `${label}: ${detail}` : `${label} request failed (${status}).`;
+  if (detail) return `${label}: ${detail}`;
+  return status >= 500
+    ? `${label} is having trouble (${status}). Try again in a minute.`
+    : `${label} couldn't complete the request (${status}).`;
 };
 
 /** An image model from the chat model's own provider, offered to it as a generate_image tool. */

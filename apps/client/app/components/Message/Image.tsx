@@ -56,7 +56,7 @@ const Image = ({ image, model, onOpen }: ImageProps) => {
       saveImageBlob(await renderImageBlob(image));
     } catch (error) {
       console.error('Failed to download image:', error);
-      toast.error('Image could not be downloaded');
+      toast.error("Couldn't download the image");
     } finally {
       setIsDownloading(false);
     }

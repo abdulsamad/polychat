@@ -168,12 +168,12 @@ export const getGeneratedText = async ({
   if (!res.ok || !res.body) {
     const fallback =
       res.status === 429
-        ? 'API rate limit exceeded. Please try again later.'
+        ? 'Free models are busy right now. Try again in a few minutes.'
         : res.status === 401
-          ? 'Unauthorized. Please check your authentication.'
+          ? 'Your session ended. Sign in again to keep chatting.'
           : res.status === 400
-            ? 'Invalid request parameters.'
-            : 'Something went wrong.';
+            ? "This request couldn't be sent. Try rephrasing or removing attachments."
+            : 'Something went wrong. Try again.';
     const serverError = await getResponseErrorMessage(res, fallback);
 
     switch (res.status) {
@@ -288,12 +288,12 @@ export const getGeneratedImage = async ({
   if (res.status < 200 || res.status >= 300 || !res.data) {
     const fallback =
       res.status === 429
-        ? 'API rate limit exceeded. Please try again later.'
+        ? 'Free models are busy right now. Try again in a few minutes.'
         : res.status === 401
-          ? 'Unauthorized. Please check your authentication.'
+          ? 'Your session ended. Sign in again to keep chatting.'
           : res.status === 400
-            ? 'Invalid request parameters.'
-            : 'Something went wrong.';
+            ? "This request couldn't be sent. Try rephrasing or removing attachments."
+            : 'Something went wrong. Try again.';
     const serverError = getErrorMessage(res.data, fallback);
 
     switch (res.status) {

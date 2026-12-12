@@ -95,7 +95,7 @@ const CompareSuites = ({
       setDraft(null);
     } catch (error) {
       console.error('Failed to save compare suite', error);
-      toast.error('Could not save the suite.');
+      toast.error("Couldn't save the suite.");
     } finally {
       setIsSaving(false);
     }
@@ -107,7 +107,7 @@ const CompareSuites = ({
       await onDelete(suiteId);
     } catch (error) {
       console.error('Failed to delete compare suite', error);
-      toast.error('Could not delete the suite.');
+      toast.error("Couldn't delete the suite.");
     }
   };
 

@@ -39,8 +39,7 @@ import {
 } from '@/components/ui/alert-dialog';
 
 type CopyableItem =
-  | { type: 'text'; label: string; value: string }
-  | { type: 'image'; label: string; value: string };
+  { type: 'text'; label: string; value: string } | { type: 'image'; label: string; value: string };
 
 const stripQuoteMarkdown = (value: string) =>
   value
@@ -136,7 +135,7 @@ const MessageSelectionBar = () => {
       toast.success('Messages copied');
     } catch (error) {
       console.error('Failed to copy messages:', error);
-      toast.error('Messages could not be copied');
+      toast.error("Couldn't copy the messages");
     }
   };
 
@@ -151,7 +150,7 @@ const MessageSelectionBar = () => {
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') return;
       console.error('Failed to share messages:', error);
-      toast.error('Messages could not be shared');
+      toast.error("Couldn't share the messages");
     }
   };
 
@@ -175,7 +174,7 @@ const MessageSelectionBar = () => {
       toast.success(`${item.label.replace(/^Copy /, '')} copied`);
     } catch (error) {
       console.error(`Failed to copy ${item.label.toLowerCase()}:`, error);
-      toast.error(`${item.label} could not be copied`);
+      toast.error(`${item.label} couldn't be copied`);
     }
   };
 
@@ -283,7 +282,7 @@ const MessageSelectionBar = () => {
         </div>
       </div>
       <AlertDialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
-      <AlertDialogContent className="origin-center">
+        <AlertDialogContent className="origin-center">
           <AlertDialogHeader>
             <AlertDialogTitle>Delete selected messages?</AlertDialogTitle>
             <AlertDialogDescription>

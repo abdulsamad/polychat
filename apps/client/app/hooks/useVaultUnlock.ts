@@ -13,6 +13,7 @@ import {
   type ByokProvider,
 } from '@/utils/byok-vault';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
+import useOpenByokSettings from '@/hooks/useOpenByokSettings';
 
 // Shared by every caller, so a double press or two blocked sends open one prompt.
 let pendingUnlock: Promise<boolean> | null = null;
@@ -26,6 +27,7 @@ export const useVaultUnlock = () => {
   const { user } = useUser();
   const accountId = user?.id ?? getAnonymousWorkspaceAccount();
   const setRequest = useSetAtom(vaultUnlockRequestAtom);
+  const openByokSettings = useOpenByokSettings();
 
   const requestUnlock = useCallback(() => {
     if (isVaultUnlocked(accountId)) return Promise.resolve(true);
@@ -33,7 +35,9 @@ export const useVaultUnlock = () => {
       const methods = await getVaultUnlockMethods(accountId);
       if (!methods) {
         // Removed elsewhere, such as another tab. Reading it updated the key status.
-        toast.error('Your saved keys were removed. Add your key again in Settings.');
+        toast.error('Your saved keys were cleared. Add your key again to keep using it.', {
+          action: { label: 'Open settings', onClick: openByokSettings },
+        });
         return false;
       }
       let error: VaultError | undefined;
@@ -56,7 +60,7 @@ export const useVaultUnlock = () => {
       pendingUnlock = null;
     });
     return pendingUnlock;
-  }, [accountId, setRequest]);
+  }, [accountId, openByokSettings, setRequest]);
 
   /** True when none of these providers has a locked key, or once the keys are unlocked. */
   const unlockProviders = useCallback(

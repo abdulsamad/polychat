@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
-import { useAtom } from 'jotai';
+import { useAtom, useSetAtom } from 'jotai';
 import { toast } from 'sonner';
 
 import {
@@ -30,7 +30,7 @@ import {
   type PasskeyDraft,
   type VaultUnlockMethods,
 } from '@/utils/byok-vault';
-import { byokProviderRequestAtom } from '@/store';
+import { byokHintAtom, byokProviderRequestAtom } from '@/store';
 import { hasOllamaModels, isProviderKeyRejected } from '@/hooks/useByokModelAvailability';
 import {
   DEFAULT_OLLAMA_URL,
@@ -38,6 +38,7 @@ import {
   normalizeOllamaUrl,
   pingOllama,
 } from '@/utils/ollama';
+import { markStartedToastAsSeen } from '@/utils/lforage';
 import { startOpenRouterSignIn } from '@/utils/openrouter-auth';
 import { byokProviders, type ConfirmState } from '@/components/AppSidebar/UserSettings/shared';
 
@@ -170,6 +171,7 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
   const [removedKey, setRemovedKey] = useState<KeyToSave | null>(null);
   const undoRef = useRef<HTMLButtonElement>(null);
   const [requestedProvider, setRequestedProvider] = useAtom(byokProviderRequestAtom);
+  const setByokHint = useSetAtom(byokHintAtom);
 
   const refreshVault = async () => {
     setVaultExists(await hasVault(accountId));
@@ -318,6 +320,9 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     source: KeySource
   ) => {
     if (source === 'field') setApiKey('');
+    // They have a provider now, so the "add a provider key" nudge no longer applies.
+    void markStartedToastAsSeen(accountId).catch(() => {});
+    setByokHint(null);
     // A newer key for the same provider must not be replaced by an Undo.
     setRemovedKey(null);
     // The key now shows in the list, or as OpenRouter's card when it isn't saved.
@@ -351,7 +356,7 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
       await saveProviderKey(accountId, key.provider, key.value);
       await afterKeySaved(key, true, source);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not save this provider key.');
+      toast.error(error instanceof Error ? error.message : "Couldn't save this provider key.");
     }
   };
 
@@ -363,7 +368,7 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
       await saveProviderKey(accountId, sessionProvider, value);
       await afterKeySaved({ provider: sessionProvider, value }, true, 'connected');
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not save this provider key.');
+      toast.error(error instanceof Error ? error.message : "Couldn't save this provider key.");
     }
   };
 
@@ -435,7 +440,7 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
       await removePasskey(accountId, id);
       toast.success('Passkey removed');
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not remove this passkey.');
+      toast.error(error instanceof Error ? error.message : "Couldn't remove this passkey.");
     }
   };
 
@@ -474,7 +479,7 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
         toast.success('Backup passphrase saved');
       }
     } catch (error) {
-      setSetupError(error instanceof Error ? error.message : 'Could not save the passphrase.');
+      setSetupError(error instanceof Error ? error.message : "Couldn't save the passphrase.");
     } finally {
       setIsSavingPassphrase(false);
     }
@@ -485,7 +490,7 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
       await removePassphrase(accountId);
       toast.success('Backup passphrase removed');
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not remove the passphrase.');
+      toast.error(error instanceof Error ? error.message : "Couldn't remove the passphrase.");
     }
   };
 
@@ -503,7 +508,7 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
       await refreshVault();
       toast.success('Provider key removed');
     } catch {
-      toast.error('Could not remove this provider key.');
+      toast.error("Couldn't remove this provider key.");
     } finally {
       confirm.setIsPending(false);
       confirm.setProviderToRemove(null);
@@ -514,13 +519,13 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     try {
       const clipboardValue = await navigator.clipboard.readText();
       if (!clipboardValue.trim()) {
-        toast.error('Clipboard is empty');
+        toast.error('Nothing to paste. Copy your key first.');
         return;
       }
       setApiKey(clipboardValue.trim());
       toast.success('Provider key pasted');
     } catch {
-      toast.error('Could not read from the clipboard');
+      toast.error("Couldn't read the clipboard. Paste the key into the field instead.");
     }
   };
 
@@ -540,7 +545,7 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
       await refreshVault();
       toast.success('Saved keys removed');
     } catch {
-      toast.error('Could not remove the saved keys.');
+      toast.error("Couldn't remove the saved keys.");
     } finally {
       confirm.setIsPending(false);
       confirm.setDangerAction(null);

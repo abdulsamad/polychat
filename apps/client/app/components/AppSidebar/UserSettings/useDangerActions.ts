@@ -91,9 +91,7 @@ export const useDangerActions = ({
       else await handleResetAllData();
     } catch {
       toast.error(
-        dangerAction === 'delete-chats'
-          ? 'Could not delete all chats'
-          : 'Could not delete everything'
+        dangerAction === 'delete-chats' ? "Couldn't delete all chats" : "Couldn't delete everything"
       );
     } finally {
       confirm.setIsPending(false);

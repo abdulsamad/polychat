@@ -16,7 +16,7 @@ import {
   setSessionProviderKey,
   whenSessionRestored,
 } from '@/utils/byok-vault';
-import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
+import { getAnonymousWorkspaceAccount, markStartedToastAsSeen } from '@/utils/lforage';
 import { finishOpenRouterSignIn, startOpenRouterSignIn } from '@/utils/openrouter-auth';
 import { noindexMeta } from '@/utils/seo';
 import { BrandLogo } from '@/components/BrandLogo';
@@ -70,6 +70,9 @@ const ConnectOpenRouter = () => {
         }
       }
       if (!saved) setSessionProviderKey(accountId, 'openrouter', result.key);
+
+      // They have a provider now, so the "add a provider key" nudge no longer applies.
+      void markStartedToastAsSeen(accountId).catch(() => {});
 
       // Settings shows what to do next when it is not saved, so the toast only confirms.
       toast.success('OpenRouter connected', saved ? { description: 'Saved on this device.' } : {});

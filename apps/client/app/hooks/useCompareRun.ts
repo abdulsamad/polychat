@@ -414,7 +414,7 @@ const useCompareRun = ({
         })
         .catch((error) => {
           console.error('Failed to update compare vote', error);
-          toast.error('Could not update your vote with the final answers.');
+          toast.error("Couldn't update your vote with the final answers.");
         });
     }
 
@@ -426,7 +426,7 @@ const useCompareRun = ({
       .catch((error) => {
         console.error('Failed to save compare run', error);
         persisted.delete(record.id);
-        toast.error('Could not save this comparison to history.');
+        toast.error("Couldn't save this comparison to history.");
       });
   }, [run]);
 
@@ -919,7 +919,7 @@ const useCompareRun = ({
       onVoteSavedRef.current?.();
     } catch (error) {
       console.error('Failed to save compare vote', error);
-      toast.error('Could not save your vote locally.');
+      toast.error("Couldn't save your vote locally.");
       if (mountedRef.current) {
         const saved = savedVoteRef.current?.runId === run.id ? savedVoteRef.current : null;
         setRun((current) =>
@@ -973,7 +973,7 @@ const useCompareRun = ({
         })
         .catch((error) => {
           console.error('Failed to save compare rubric', error);
-          toast.error('Could not save your rating locally.');
+          toast.error("Couldn't save your rating locally.");
         });
     },
     []

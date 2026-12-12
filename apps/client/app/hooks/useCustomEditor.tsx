@@ -102,10 +102,13 @@ const useCustomEditor = () => {
       }
 
       const supportedFiles = selectedFiles.filter((file) => getAttachmentKind(file.type));
-      if (supportedFiles.length !== selectedFiles.length) toast.error('Unsupported file type.');
+      if (supportedFiles.length !== selectedFiles.length)
+        toast.error("That file type isn't supported.");
       const filesToUse = supportedFiles.filter((file) => canAttachType(file.type));
       if (filesToUse.length < supportedFiles.length) {
-        toast.error('This model does not support one or more selected file types.');
+        toast.error(
+          "This model can't read some of these files. Remove them or pick a model that can."
+        );
       }
 
       const filesToAdd = isByok ? filesToUse : filesToUse.slice(0, remainingSlots);
@@ -126,7 +129,9 @@ const useCustomEditor = () => {
       });
 
       if (!isByok && acceptedFiles.length < filesToAdd.length) {
-        toast.error('Hosted file uploads are limited to 2 MB per request.');
+        toast.error(
+          'Free models take up to 2 MB of files per message. Remove some, or use your own key.'
+        );
       }
 
       const attachments = await Promise.all(

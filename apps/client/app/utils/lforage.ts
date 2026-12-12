@@ -173,8 +173,8 @@ export const setMessages = async (messages: Record<string, IMessage[]>) => {
   if (key) await lforage.setItem(key, messages);
 };
 
-export const markStartedToastAsSeen = async () => {
-  const key = scopedKey(startedToastKey);
+export const markStartedToastAsSeen = async (accountId: string | null = activeWorkspaceAccount) => {
+  const key = accountId ? `${startedToastKey}:${accountId}` : null;
   if (!key) return false;
 
   const hasSeen = await lforage.getItem<boolean>(key);

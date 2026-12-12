@@ -511,7 +511,7 @@ const Compare = () => {
       setImages((current) => [...current, ...attachments]);
     } catch (error) {
       console.error('Failed to read compare images', error);
-      toast.error('Could not read one of the images.');
+      toast.error("Couldn't read one of the images.");
     }
   };
   const closeRun = () => {
@@ -531,7 +531,7 @@ const Compare = () => {
       toast.success('History cleared');
     } catch (error) {
       console.error('Failed to clear compare history', error);
-      toast.error('Could not clear history.');
+      toast.error("Couldn't clear history.");
     }
   };
   const toggleBlind = () => {
@@ -551,7 +551,7 @@ const Compare = () => {
       toast.success('Compare results cleared');
     } catch (error) {
       console.error('Failed to clear compare votes', error);
-      toast.error('Could not clear compare results.');
+      toast.error("Couldn't clear compare results.");
     }
   };
 
