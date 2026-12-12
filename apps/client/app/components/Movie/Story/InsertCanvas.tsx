@@ -13,6 +13,8 @@ import { drawInsertFrame, outputSize } from '@/utils/movie-insert';
 const InsertCanvas = ({
   imageBlobKey,
   soundBlobKey,
+  imageUrl: servedImageUrl,
+  soundUrl: servedSoundUrl,
   layout,
   durationSec,
   aspectRatio,
@@ -22,6 +24,9 @@ const InsertCanvas = ({
 }: {
   imageBlobKey?: string;
   soundBlobKey?: string;
+  /** Served media used instead of the stored blobs, for a story that is not stored. */
+  imageUrl?: string;
+  soundUrl?: string;
   layout: MovieInsertLayout;
   durationSec: number;
   aspectRatio: string;
@@ -30,8 +35,10 @@ const InsertCanvas = ({
   className?: string;
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const imageUrl = useMovieBlobUrl(imageBlobKey);
-  const soundUrl = useMovieBlobUrl(playing ? soundBlobKey : undefined);
+  const storedImageUrl = useMovieBlobUrl(servedImageUrl ? undefined : imageBlobKey);
+  const storedSoundUrl = useMovieBlobUrl(playing && !servedSoundUrl ? soundBlobKey : undefined);
+  const imageUrl = servedImageUrl ?? storedImageUrl;
+  const soundUrl = playing ? (servedSoundUrl ?? storedSoundUrl) : undefined;
   const [image, setImage] = useState<HTMLImageElement | null>(null);
   const reduceMotion = useReducedMotion();
   const endedRef = useRef(onEnded);

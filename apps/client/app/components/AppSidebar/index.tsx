@@ -9,7 +9,6 @@ import {
   UserRoundPenIcon,
   ArrowUpRightIcon,
   ChevronDown,
-  ClapperboardIcon,
   Columns3Icon,
   SettingsIcon,
 } from 'lucide-react';
@@ -118,23 +117,6 @@ const AppSidebar = () => {
                   }}>
                   <Columns3Icon />
                   <span>Compare models</span>
-                </NavLink>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-            <SidebarMenuItem>
-              <SidebarMenuButton asChild isActive={isMovieRoute} className="h-9">
-                <NavLink
-                  to="/movie"
-                  onClick={() => {
-                    // Same as Compare: close the mobile sheet before the page changes underneath it.
-                    if (isMobile) {
-                      flushSync(() => setOpenMobile(false));
-                    } else {
-                      setOpenMobile(false);
-                    }
-                  }}>
-                  <ClapperboardIcon />
-                  <span>Movie Maker</span>
                 </NavLink>
               </SidebarMenuButton>
             </SidebarMenuItem>
