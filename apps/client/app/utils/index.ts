@@ -81,7 +81,8 @@ export const IS_SPEECH_RECOGNITION_SUPPORTED = () =>
 export const IS_SPEECH_SYNTHESIS_SUPPORTED = () => isClient && 'speechSynthesis' in window;
 
 export const getName = (user: ReturnType<typeof useUser>['user']) => {
-  if (!user) return 'User';
+  // Signed-out visitors see their own messages labelled as theirs, not as a generic account.
+  if (!user) return 'You';
 
   return user?.fullName || user.firstName || user.emailAddresses[0].emailAddress.split('@')[0];
 };
