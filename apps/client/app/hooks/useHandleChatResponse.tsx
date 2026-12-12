@@ -25,6 +25,7 @@ import {
   getGeneratedVideo,
 } from '@/utils/api-calls';
 import { buildContextMessages, getContextMessageLimit } from '@/utils/chat-context';
+import { getWebAccess } from '@/utils/model-capabilities';
 import { isDiscardedStream } from '@/utils/chat-stream-registry';
 import { markStartedToastAsSeen } from '@/utils/lforage';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
@@ -332,6 +333,13 @@ const useHandleChatResponse = () => {
           customInstructions: thread.settings.profile === 'custom' ? customInstructions : undefined,
           modelConfig,
           maxOutputTokens: findModel(thread.settings.model)?.maxOutputTokens,
+          webAccess: apiKey
+            ? getWebAccess(
+                provider,
+                thread.settings.model,
+                findModel(thread.settings.model)?.supportsTools
+              )
+            : undefined,
           imageTool: imageToolModel && {
             model: imageToolModel.name,
             referenceImages:
@@ -357,6 +365,9 @@ const useHandleChatResponse = () => {
         let reasoning = '';
         let fileAttachments: NonNullable<IMessage['fileAttachments']> = [];
         let pendingImages = 0;
+        let sources: NonNullable<IMessage['sources']> = [];
+        let unreadLinks: string[] = [];
+        let webActivity: IMessage['webActivity'];
         let wroteStreamingMessage = false;
         let reasoningComplete = false;
         let responseMetadata: Extract<ChatStreamPart, { type: 'metadata' }> | undefined;
@@ -381,6 +392,8 @@ const useHandleChatResponse = () => {
               content,
               ...(reasoning ? { reasoning } : {}),
               ...(fileAttachments.length ? { fileAttachments } : {}),
+              ...(sources.length ? { sources } : {}),
+              ...(unreadLinks.length ? { unreadLinks } : {}),
               metadata: {
                 model: thread.settings.model,
                 profile: thread.settings.profile,
@@ -425,6 +438,9 @@ const useHandleChatResponse = () => {
                 ...(reasoning ? { reasoning } : {}),
                 ...(fileAttachments.length ? { fileAttachments } : {}),
                 ...(pendingImages ? { pendingImages } : {}),
+                ...(sources.length ? { sources } : {}),
+                ...(unreadLinks.length ? { unreadLinks } : {}),
+                ...(webActivity ? { webActivity } : {}),
                 metadata: {
                   model: thread.settings.model,
                   timestamp,
@@ -499,6 +515,7 @@ const useHandleChatResponse = () => {
               scheduleMessageUpdate();
             } else if (part.type === 'text') {
               if (reasoning) reasoningComplete = true;
+              webActivity = undefined;
               ttftMs ??= Math.round(performance.now() - requestStartedAt);
               content += part.text;
               scheduleMessageUpdate();
@@ -523,6 +540,15 @@ const useHandleChatResponse = () => {
               scheduleMessageUpdate();
             } else if (part.type === 'image-progress') {
               pendingImages = part.pending;
+              scheduleMessageUpdate();
+            } else if (part.type === 'source') {
+              sources = [...sources, part.source];
+              scheduleMessageUpdate();
+            } else if (part.type === 'web-activity') {
+              webActivity = part.activity && { activity: part.activity, detail: part.detail };
+              scheduleMessageUpdate();
+            } else if (part.type === 'unread-link') {
+              if (!unreadLinks.includes(part.url)) unreadLinks = [...unreadLinks, part.url];
               scheduleMessageUpdate();
             } else if (part.type === 'metadata') {
               responseMetadata = part;
