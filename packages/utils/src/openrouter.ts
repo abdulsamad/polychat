@@ -1,3 +1,4 @@
+import type { ReasoningLevel } from './models';
 import { POLYCHAT_APP_NAME, POLYCHAT_APP_URL } from './site';
 
 /**
@@ -9,3 +10,10 @@ export const OPENROUTER_APP_HEADERS = {
   'HTTP-Referer': POLYCHAT_APP_URL,
   'X-OpenRouter-Title': POLYCHAT_APP_NAME,
 } as const;
+
+/**
+ * A thinking level as OpenRouter provider options. OpenRouter's AI SDK provider ignores the SDK's
+ * own reasoning setting and reads the level from here instead.
+ */
+export const openRouterReasoning = (reasoning: ReasoningLevel | undefined) =>
+  reasoning ? { openrouter: { reasoning: { effort: reasoning } } } : undefined;

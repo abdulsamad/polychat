@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { languages } from './languages';
-import { supportedModels, profiles } from './models';
+import { supportedModels, profiles, reasoningLevels } from './models';
 
 const enumFrom = <T extends string>(values: readonly T[]) => z.enum(values as [T, ...T[]]);
 
@@ -85,6 +85,7 @@ export const chatRequestSchema = z
         seed: z.number().int().optional(),
         frequencyPenalty: z.number().min(-2).max(2).optional(),
         presencePenalty: z.number().min(-2).max(2).optional(),
+        reasoning: enumFrom(reasoningLevels).optional(),
       })
       .optional(),
     model: modelSchema,

@@ -47,6 +47,7 @@ import ContextLength from '@/components/ContextLength';
 import { getContextMessageLimit } from '@/utils/chat-context';
 import { getIgnoredSampling, getTemperatureMax } from '@/utils/model-capabilities';
 import SamplingSlider from '@/components/SamplingSlider';
+import ThinkingLevel from '@/components/ThinkingLevel';
 
 /** An empty field means "use the default"; 0 is a real value for temperature, top P and seed. */
 const optionalNumber = (value: string) => (value === '' ? undefined : Number(value));
@@ -149,7 +150,9 @@ const SettingsDropdown = () => {
   const profileSampling = getProfileSampling(profile);
   const profileSource = `${profiles.find(({ code }) => code === profile)?.text ?? 'Normal'} profile`;
   const modelProvider = selectedModel?.provider ?? thread.settings.modelProvider;
-  const ignoredSampling = modelProvider ? getIgnoredSampling(modelProvider, model) : {};
+  const ignoredSampling = modelProvider
+    ? getIgnoredSampling(modelProvider, model, modelConfig.reasoning)
+    : {};
   const samplingNote = ignoredSampling.temperature ?? ignoredSampling.topP;
   const {
     durations: durationOptions,
@@ -442,6 +445,12 @@ const SettingsDropdown = () => {
               <p className="text-sm font-medium">Generation</p>
               <p className="text-xs text-muted-foreground">Control the response in this chat</p>
             </div>
+            {selectedModel?.supportsReasoning && (
+              <ThinkingLevel
+                value={modelConfig.reasoning}
+                onChange={(reasoning) => updateModelConfig({ reasoning })}
+              />
+            )}
             <SamplingSlider
               label="Temperature"
               value={modelConfig.temperature}

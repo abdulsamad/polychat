@@ -10,6 +10,7 @@ import type {
   ImageSizeType,
   modelProviderType,
   ImageAttachment,
+  ReasoningLevel,
 } from 'utils';
 
 import { defaultModel, getDefaultModelConfig } from 'utils';
@@ -291,6 +292,7 @@ export interface IBaseModelConfig {
   seed?: number;
   frequencyPenalty?: number;
   presencePenalty?: number;
+  reasoning?: ReasoningLevel;
   duration?: number;
   resolution?: string;
   aspectRatio?: string;

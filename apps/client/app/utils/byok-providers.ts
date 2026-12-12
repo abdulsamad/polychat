@@ -18,6 +18,7 @@ import {
   type ChatResponseMetadata,
   type ChatStreamPart,
   getReportedCostUsd,
+  openRouterReasoning,
 } from 'utils';
 import { fetchVideoApi, OPENROUTER_APP_HEADERS, parseVideoJob, type VideoJob } from 'utils';
 import { finishVideoJob } from './video-jobs';
@@ -194,6 +195,7 @@ export const streamByokText = async ({
       abortSignal: signal,
       stopSequences: config.stopSequences,
       maxRetries,
+      reasoning: providerName === 'openrouter' ? undefined : config.reasoning,
       providerOptions:
         providerName === 'google'
           ? {
@@ -203,7 +205,9 @@ export const streamByokText = async ({
                 ],
               },
             }
-          : undefined,
+          : providerName === 'openrouter'
+            ? openRouterReasoning(config.reasoning)
+            : undefined,
     } as any);
 
   return new ReadableStream<ChatStreamPart>({

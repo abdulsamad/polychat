@@ -1,7 +1,7 @@
 // Run like compare-slots.test.ts: bundle with esbuild, then `node --test` the output.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { getAssistantConfig } from 'utils';
+import { getAssistantConfig, openRouterReasoning } from 'utils';
 import {
   getIgnoredSampling,
   hasOpenAIVisionModelId,
@@ -60,6 +60,18 @@ test('Sampling the SDK strips is flagged: OpenAI reasoning models and top P on C
   assert.equal(claude.temperature, undefined);
   assert.ok(claude.topP);
   assert.deepEqual(getIgnoredSampling('google', 'gemini-3-pro'), {});
+  // Thinking Claude drops both; thinking switched off keeps temperature.
+  const thinking = getIgnoredSampling('anthropic', 'claude-sonnet-4-5', 'low');
+  assert.ok(thinking.temperature && thinking.topP);
+  assert.equal(getIgnoredSampling('anthropic', 'claude-sonnet-4-5', 'none').temperature, undefined);
+  assert.deepEqual(getIgnoredSampling('google', 'gemini-3-pro', 'high'), {});
+});
+
+test('A chat thinking level passes through, and unset leaves it to the provider', () => {
+  assert.equal(getAssistantConfig('normal', 'en-US', '', { reasoning: 'low' }).reasoning, 'low');
+  assert.equal(getAssistantConfig('normal', 'en-US', '', {}).reasoning, undefined);
+  assert.deepEqual(openRouterReasoning('high'), { openrouter: { reasoning: { effort: 'high' } } });
+  assert.equal(openRouterReasoning(undefined), undefined);
 });
 
 test("A chat's settings replace the profile's only where the chat sets them", () => {
