@@ -365,6 +365,9 @@ const ModelRow = ({
           <span className="sr-only">{capabilityLabel}</span>
         </>
       )}
+      {model.note && (
+        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{model.note}</span>
+      )}
       {typeLabel && (
         <Badge variant="outline" className={metaBadgeClassName}>
           {typeLabel}

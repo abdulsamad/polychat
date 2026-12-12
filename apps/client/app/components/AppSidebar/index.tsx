@@ -60,11 +60,12 @@ const AppSidebar = () => {
   const { isLoaded, isSignedIn, signOut } = useAuth();
   const { setOpenMobile, isMobile } = useSidebar();
   const isCompareRoute = Boolean(useMatch('/compare'));
+  const isMovieRoute = Boolean(useMatch('/movie/*'));
 
   const addNewChat = useCallback(() => {
     setOpenMobile(false);
 
-    if (!hasMessages && !isCompareRoute) {
+    if (!hasMessages && !isCompareRoute && !isMovieRoute) {
       toast.info('You are already in a new chat. Start typing your message!', {
         dismissible: true,
         closeButton: true,
@@ -73,7 +74,7 @@ const AppSidebar = () => {
     }
 
     navigate('/');
-  }, [hasMessages, isCompareRoute, navigate, setOpenMobile]);
+  }, [hasMessages, isCompareRoute, isMovieRoute, navigate, setOpenMobile]);
 
   // On phones the sidebar sheet closes first, so Settings never opens on top of it.
   const openSettings = useCallback(() => {
