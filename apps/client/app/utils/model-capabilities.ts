@@ -224,14 +224,36 @@ export interface WebAccess {
    * so the chat cannot make pictures in a reply that uses the web.
    */
   replacesImageTool?: boolean;
+  /** Search can open a page the user linked, so links are read only with search on (OpenAI). */
+  searchOpensLinks?: boolean;
+  /** Search results come back without page links, so replies may not list sources (DeepSeek). */
+  mayLackSources?: boolean;
+  /** The provider searches only through its Responses API, used just for replies that search. */
+  searchUsesResponsesApi?: boolean;
 }
 
 const noWebAccess: WebAccess = { search: false, links: false };
 
 /**
+ * OpenAI's web search tool takes GPT-4o, GPT-4.1 (not nano), o3, o4-mini and GPT-5 onward, but not
+ * the audio, realtime, search-preview, image or chat-latest variants.
+ */
+const supportsOpenAiWebSearch = (modelId: string) => {
+  const id = modelId.toLowerCase();
+  if (/audio|realtime|transcribe|tts|image|search|chat-latest|^chatgpt|^gpt-4\.1-nano/.test(id)) {
+    return false;
+  }
+  return gpt5OrLater.test(id) || /^gpt-4o|^gpt-4\.1/.test(id) || /^o3(?!-mini)|^o4/.test(id);
+};
+
+/** DeepSeek's Responses API, and so its web search, serves only its Flash and Pro lines. */
+const supportsDeepSeekWebSearch = (modelId: string) =>
+  /^deepseek-(?:flash|v\d+(?:\.\d+)?-pro)$/i.test(modelId);
+
+/**
  * What a model can do on the web with the user's own key, through the provider's own tools: the
  * provider searches or reads the page and bills the key. Free models have none, since they run
- * on the server's key. OpenAI, DeepSeek and Mistral offer web search only through other APIs.
+ * on the server's key. Mistral offers web search only through its agents API.
  */
 export const getWebAccess = (
   provider: modelProviderType,
@@ -251,6 +273,13 @@ export const getWebAccess = (
   }
   // OpenRouter's web search is a tool the model calls, so the model must take tools.
   if (provider === 'openrouter') return { search: supportsTools !== false, links: false };
+  // OpenAI has no page-reading tool, and each search is billed, so a link waits for search on.
+  if (provider === 'openai' && supportsOpenAiWebSearch(modelId)) {
+    return { search: true, links: false, searchOpensLinks: true, searchUsesResponsesApi: true };
+  }
+  if (provider === 'deepseek' && supportsDeepSeekWebSearch(modelId)) {
+    return { search: true, links: false, mayLackSources: true, searchUsesResponsesApi: true };
+  }
   return noWebAccess;
 };
 
