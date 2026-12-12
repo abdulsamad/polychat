@@ -73,7 +73,14 @@ const createProvider = (provider: ByokProvider, credential: string) => {
   }
 };
 
-const languageModel = (provider: ByokProvider, model: availableModelsType, client: any) => {
+const languageModel = (
+  provider: ByokProvider,
+  model: availableModelsType,
+  client: any,
+  responses = false
+) => {
+  // OpenAI and DeepSeek search only through their Responses API; other replies keep the Chat API.
+  if (responses) return client.responses(model);
   if (provider === 'openrouter') return client(model);
   if (provider === 'ollama') return client.chatModel(model);
   return client.chat(model);
@@ -119,6 +126,10 @@ const getWebTools = (
   if (provider === 'openrouter' && search) {
     return { web_search: client.tools.webSearch({ maxResults: MAX_WEB_SEARCHES }) };
   }
+  // A link the user pasted is opened by the same search tool, so it needs no tool of its own.
+  if ((provider === 'openai' || provider === 'deepseek') && search) {
+    return { web_search: client.tools.webSearch({}) };
+  }
   return undefined;
 };
 
@@ -128,6 +139,18 @@ interface PageReadOutput {
   url?: string;
   content?: { title?: string };
 }
+
+/** Page links a search result carries, when the provider puts them there (DeepSeek, OpenAI). */
+const searchResultSources = (output: unknown) => {
+  const action = (output as { action?: { sources?: unknown } } | undefined)?.action;
+  if (!Array.isArray(action?.sources)) return [];
+  return action.sources.flatMap((source: unknown) => {
+    const { url, title } = (source ?? {}) as { url?: unknown; title?: unknown };
+    return typeof url === 'string'
+      ? [{ url, title: typeof title === 'string' ? title : undefined }]
+      : [];
+  });
+};
 
 /** A provider tool call's input, which may arrive as JSON text. */
 const toolInput = (input: unknown): { query?: string; url?: string } => {
@@ -254,6 +277,7 @@ export const streamByokText = async ({
     search: Boolean(webAccess?.search && modelConfig?.webSearch),
     links: Boolean(webAccess?.links && hasWebLink(latestUserText)),
   });
+  const useResponsesApi = Boolean(webTools && webAccess?.searchUsesResponsesApi);
   const imageTools = imageTool && {
     generate_image: tool({
       description:
@@ -283,7 +307,7 @@ export const streamByokText = async ({
   };
   const startStream = (withImageTool: boolean) =>
     streamText({
-      model: languageModel(providerName, model, client),
+      model: languageModel(providerName, model, client, useResponsesApi),
       instructions: config.prompt,
       messages: messages?.map(toModelMessage) || [
         { role: 'user', content: toModelContent(prompt || '', imageAttachments) },
@@ -313,7 +337,18 @@ export const streamByokText = async ({
             }
           : providerName === 'openrouter'
             ? openRouterReasoning(config.reasoning)
-            : undefined,
+            : providerName === 'openai' && useResponsesApi
+              ? // Keep the conversation off OpenAI's servers, as the Chat API does, and cap searches.
+                // Sources come from the reply's citations, which carry page titles, not from every
+                // page the search looked at.
+                {
+                  openai: {
+                    store: false,
+                    maxToolCalls: MAX_WEB_SEARCHES,
+                    includeWebSearchSources: false,
+                  },
+                }
+              : undefined,
     } as any);
 
   return new ReadableStream<ChatStreamPart>({
@@ -420,6 +455,8 @@ export const streamByokText = async ({
             const page = part.type === 'tool-result' ? (part.output as PageReadOutput) : undefined;
             if (page?.type === 'web_fetch_result' && page.url) {
               sendSource(page.url, page.content?.title);
+            } else if (part.type === 'tool-result' && webSearchToolNames.has(part.toolName)) {
+              for (const { url, title } of searchResultSources(part.output)) sendSource(url, title);
             } else {
               // A page that could not be opened: say so, or the reply may read as if it had been.
               const url = pageReads.get(part.toolCallId);

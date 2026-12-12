@@ -333,13 +333,17 @@ test('ignored sampling is left out and the reply limit stays within the model', 
 });
 
 const webChat = (
-  provider: 'anthropic' | 'google' | 'openrouter',
+  provider: 'anthropic' | 'google' | 'openrouter' | 'openai' | 'deepseek',
   model: string,
   {
     prompt = 'What changed this week?',
     webSearch = false,
     webAccess = { search: true, links: true },
-  }: { prompt?: string; webSearch?: boolean; webAccess?: { search: boolean; links: boolean } }
+  }: {
+    prompt?: string;
+    webSearch?: boolean;
+    webAccess?: Parameters<typeof streamByokText>[0]['webAccess'];
+  }
 ) =>
   streamByokText({
     model,
@@ -626,4 +630,155 @@ test('a rate limit is still named after the retries run out', async () => {
   assert.deepEqual(parts, [
     { type: 'error', error: 'OpenAI is limiting requests. Wait a moment, then retry.' },
   ]);
+});
+
+test('OpenAI and DeepSeek search through their Responses API, and only while search is on', async () => {
+  const send = async (...args: Parameters<typeof webChat>) => {
+    const calls = stubFetch(() => textReply('Hi'));
+    await readAll(await webChat(...args)).catch(() => []);
+    return calls[0];
+  };
+  const link = 'Summarise https://example.com/post please';
+  const openai = {
+    search: true,
+    links: false,
+    searchOpensLinks: true,
+    searchUsesResponsesApi: true,
+  };
+
+  // Search off: the Chat API as before, even with a link, since a link alone would bill a search.
+  const plain = await send('openai', 'gpt-5', { prompt: link, webAccess: openai });
+  assert.match(plain.url, /\/chat\/completions$/);
+  assert.deepEqual(toolTypes(plain.body), []);
+
+  // Search on: the Responses API with the web search tool, capped, and not stored by OpenAI.
+  const search = await send('openai', 'gpt-5', { webSearch: true, webAccess: openai });
+  assert.match(search.url, /\/responses$/);
+  assert.deepEqual(toolTypes(search.body), ['web_search']);
+  assert.equal(search.body.store, false);
+  assert.equal(search.body.max_tool_calls, 5);
+  assert.equal(search.body.include?.includes('web_search_call.action.sources') ?? false, false);
+
+  const deepseek = await send('deepseek', 'deepseek-v4-pro', {
+    webSearch: true,
+    webAccess: { search: true, links: false, mayLackSources: true, searchUsesResponsesApi: true },
+  });
+  assert.match(deepseek.url, /\/responses$/);
+  assert.deepEqual(toolTypes(deepseek.body), ['web_search']);
+});
+
+const responsesSse = (events: object[]) =>
+  new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(''), {
+    headers: { 'Content-Type': 'text/event-stream' },
+  });
+
+test('an OpenAI search shows while it runs, then the reply lists the pages it cited', async () => {
+  const citation = {
+    type: 'url_citation',
+    url: 'https://react.dev/blog',
+    title: 'React Blog',
+    start_index: 0,
+    end_index: 8,
+  };
+  stubFetch(() =>
+    responsesSse([
+      {
+        type: 'response.created',
+        response: { id: 'resp_1', created_at: 1, model: 'gpt-5', service_tier: null },
+      },
+      {
+        type: 'response.output_item.added',
+        output_index: 0,
+        item: { type: 'web_search_call', id: 'ws_1', status: 'in_progress' },
+      },
+      {
+        type: 'response.output_item.done',
+        output_index: 0,
+        item: {
+          type: 'web_search_call',
+          id: 'ws_1',
+          status: 'completed',
+          action: { type: 'search', query: 'react 20' },
+        },
+      },
+      {
+        type: 'response.output_item.added',
+        output_index: 1,
+        item: {
+          type: 'message',
+          id: 'msg_1',
+          role: 'assistant',
+          status: 'in_progress',
+          content: [],
+        },
+      },
+      {
+        type: 'response.output_text.delta',
+        item_id: 'msg_1',
+        output_index: 1,
+        content_index: 0,
+        delta: 'React 20 shipped.',
+        logprobs: [],
+      },
+      {
+        type: 'response.output_text.annotation.added',
+        item_id: 'msg_1',
+        output_index: 1,
+        content_index: 0,
+        annotation_index: 0,
+        annotation: citation,
+      },
+      {
+        type: 'response.output_item.done',
+        output_index: 1,
+        item: {
+          type: 'message',
+          id: 'msg_1',
+          role: 'assistant',
+          status: 'completed',
+          content: [
+            {
+              type: 'output_text',
+              text: 'React 20 shipped.',
+              annotations: [citation],
+              logprobs: [],
+            },
+          ],
+        },
+      },
+      {
+        type: 'response.completed',
+        response: {
+          id: 'resp_1',
+          created_at: 1,
+          model: 'gpt-5',
+          incomplete_details: null,
+          service_tier: null,
+          usage: {
+            input_tokens: 10,
+            input_tokens_details: { cached_tokens: 0 },
+            output_tokens: 5,
+            output_tokens_details: { reasoning_tokens: 0 },
+          },
+        },
+      },
+    ])
+  );
+
+  const parts = await readAll(
+    await webChat('openai', 'gpt-5', {
+      webSearch: true,
+      webAccess: { search: true, links: false, searchUsesResponsesApi: true },
+    })
+  );
+  const web = parts.filter((part) => part.type === 'web-activity' || part.type === 'source');
+  assert.deepEqual(web, [
+    { type: 'web-activity', activity: 'search' },
+    { type: 'web-activity' },
+    { type: 'source', source: { url: 'https://react.dev/blog', title: 'React Blog' } },
+  ]);
+  assert.equal(
+    parts.find((part) => part.type === 'error'),
+    undefined
+  );
 });
