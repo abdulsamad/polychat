@@ -4,5 +4,6 @@ export * from './src/types';
 export * from './src/schemas';
 export * from './src/chat-stream';
 export * from './src/video';
+export * from './src/movie';
 export * from './src/openrouter';
 export * from './src/site';
