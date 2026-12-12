@@ -4,9 +4,22 @@ import type {
   ChatResponseMetadata,
   enabledModelsType,
   modelProviderType,
+  MovieScene,
+  MovieStory,
+  MovieTake,
+  MovieUniverse,
+  MovieUniverseBundle,
+  MovieWorld,
   profilesType,
 } from 'utils';
-import { getDefaultModelConfig, profiles } from 'utils';
+import {
+  collectMovieBlobKeys,
+  createMovieUniverse,
+  emptyMovieWorld,
+  getDefaultModelConfig,
+  MOVIE_SCHEMA_VERSION,
+  profiles,
+} from 'utils';
 import type {
   IConfig,
   IImageMessage,
@@ -60,6 +73,13 @@ export const modelPricingKey = 'openrouter-model-pricing';
 export const compareSuitesKey = 'compare-suites';
 export const MAX_COMPARE_SUITES = 50;
 export const MAX_SUITE_PROMPTS = 20;
+/** Movie Maker: one list of universes, one document per universe or story, one key per blob. */
+export const movieUniversesKey = 'movie-universes';
+export const movieWorldKey = 'movie-world';
+export const movieStoriesKey = 'movie-stories';
+export const movieTakesKey = 'movie-takes';
+export const movieBlobKey = 'movie-blob';
+const movieKeys = [movieUniversesKey, movieWorldKey, movieStoriesKey, movieTakesKey, movieBlobKey];
 const anonymousWorkspaceKey = 'anonymous-workspace-account';
 
 export const lforage = localforage.createInstance({
@@ -482,5 +502,214 @@ export const clearLocalData = async () => {
   ]
     .map(scopedKey)
     .filter((key): key is string => Boolean(key));
-  await Promise.all(keys.map((key) => lforage.removeItem(key)));
+  const accountId = activeWorkspaceAccount;
+  const movieRecordKeys = accountId
+    ? (await lforage.keys()).filter((key) => isMovieKeyOf(key, accountId))
+    : [];
+  await Promise.all([...keys, ...movieRecordKeys].map((key) => lforage.removeItem(key)));
+};
+
+/*
+ * Movie Maker persistence. Callers run every read-modify-write through `enqueuePersistence`,
+ * so writes never interleave. Saves write blobs and documents before the universe list entry,
+ * and deletes remove the list entry first: a crash can only leave unreachable records behind,
+ * which `sweepMovieStorage` removes, never a visible record that points at missing data.
+ */
+
+interface MovieUniversesDocument {
+  v: number;
+  universes: MovieUniverse[];
+}
+
+interface MovieWorldDocument extends MovieWorld {
+  v: number;
+}
+
+export interface MovieStoriesData {
+  stories: MovieStory[];
+  scenes: MovieScene[];
+}
+
+interface MovieTakesDocument {
+  v: number;
+  takes: MovieTake[];
+}
+
+const recordPrefix = (key: string) => {
+  const scoped = scopedKey(key);
+  return scoped ? `${scoped}:` : null;
+};
+
+/** A record's storage key. A missing id is a bug, so it fails instead of writing "...:undefined". */
+const recordKey = (key: string, id: string) => {
+  if (typeof id !== 'string' || !id || id === 'undefined' || id === 'null')
+    throw new Error(`Missing ${key} id.`);
+  const prefix = recordPrefix(key);
+  return prefix ? `${prefix}${id}` : null;
+};
+
+/** Matches only this account's keys, so "user_1" never matches "user_12". */
+const isMovieKeyOf = (key: string, accountId: string) =>
+  movieKeys.some(
+    (movieKey) => key === `${movieKey}:${accountId}` || key.startsWith(`${movieKey}:${accountId}:`)
+  );
+
+const recordIdsFor = (keys: readonly string[], key: string) => {
+  const prefix = recordPrefix(key);
+  return prefix
+    ? keys.filter((stored) => stored.startsWith(prefix)).map((stored) => stored.slice(prefix.length))
+    : [];
+};
+
+const arrayOrEmpty = <T>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);
+
+export const getMovieUniverses = async (): Promise<MovieUniverse[]> => {
+  const key = scopedKey(movieUniversesKey);
+  if (!key) return [];
+  const stored = await lforage.getItem<MovieUniversesDocument>(key);
+  // Records saved before a field existed get its default.
+  return arrayOrEmpty<MovieUniverse>(stored?.universes).map((universe) =>
+    createMovieUniverse({ ...universe, now: universe.createdAt })
+  );
+};
+
+const setMovieUniverses = async (universes: MovieUniverse[]) => {
+  const key = scopedKey(movieUniversesKey);
+  if (!key) throw new Error('No workspace is active.');
+  await lforage.setItem<MovieUniversesDocument>(key, { v: MOVIE_SCHEMA_VERSION, universes });
+};
+
+/** Inserts or replaces a universe in the list. Write its documents first. */
+export const saveMovieUniverse = async (universe: MovieUniverse) => {
+  const universes = await getMovieUniverses();
+  const index = universes.findIndex(({ id }) => id === universe.id);
+  await setMovieUniverses(
+    index === -1
+      ? [...universes, universe]
+      : universes.map((entry, position) => (position === index ? universe : entry))
+  );
+};
+
+export const getMovieWorld = async (universeId: string): Promise<MovieWorld> => {
+  const key = recordKey(movieWorldKey, universeId);
+  const stored = key ? await lforage.getItem<MovieWorldDocument>(key) : null;
+  if (!stored) return emptyMovieWorld();
+  return {
+    characters: arrayOrEmpty(stored.characters),
+    locations: arrayOrEmpty(stored.locations),
+    assets: arrayOrEmpty(stored.assets),
+    canon: arrayOrEmpty(stored.canon),
+    arcs: arrayOrEmpty(stored.arcs),
+  };
+};
+
+export const saveMovieWorld = async (universeId: string, world: MovieWorld) => {
+  const key = recordKey(movieWorldKey, universeId);
+  if (!key) throw new Error('No workspace is active.');
+  await lforage.setItem<MovieWorldDocument>(key, { v: MOVIE_SCHEMA_VERSION, ...world });
+};
+
+export const getMovieStories = async (universeId: string): Promise<MovieStoriesData> => {
+  const key = recordKey(movieStoriesKey, universeId);
+  const stored = key ? await lforage.getItem<MovieStoriesData & { v: number }>(key) : null;
+  return { stories: arrayOrEmpty(stored?.stories), scenes: arrayOrEmpty(stored?.scenes) };
+};
+
+export const saveMovieStories = async (universeId: string, { stories, scenes }: MovieStoriesData) => {
+  const key = recordKey(movieStoriesKey, universeId);
+  if (!key) throw new Error('No workspace is active.');
+  await lforage.setItem(key, { v: MOVIE_SCHEMA_VERSION, stories, scenes });
+};
+
+export const getMovieTakes = async (storyId: string): Promise<MovieTake[]> => {
+  const key = recordKey(movieTakesKey, storyId);
+  const stored = key ? await lforage.getItem<MovieTakesDocument>(key) : null;
+  return arrayOrEmpty(stored?.takes);
+};
+
+export const saveMovieTakes = async (storyId: string, takes: MovieTake[]) => {
+  const key = recordKey(movieTakesKey, storyId);
+  if (!key) throw new Error('No workspace is active.');
+  await lforage.setItem<MovieTakesDocument>(key, { v: MOVIE_SCHEMA_VERSION, takes });
+};
+
+export const getMovieBlob = async (blobKey: string) => {
+  const key = recordKey(movieBlobKey, blobKey);
+  return key ? await lforage.getItem<Blob>(key) : null;
+};
+
+/** Blobs are immutable: a key is written once and never overwritten. */
+export const saveMovieBlob = async (blobKey: string, blob: Blob) => {
+  const key = recordKey(movieBlobKey, blobKey);
+  if (!key) throw new Error('No workspace is active.');
+  await lforage.setItem(key, blob);
+};
+
+/** Loads a whole universe for copying, or null when it is not in the list. */
+export const loadMovieBundle = async (universeId: string): Promise<MovieUniverseBundle | null> => {
+  const universe = (await getMovieUniverses()).find(({ id }) => id === universeId);
+  if (!universe) return null;
+  const [world, { stories, scenes }] = await Promise.all([
+    getMovieWorld(universeId),
+    getMovieStories(universeId),
+  ]);
+  const takes = (await Promise.all(stories.map(({ id }) => getMovieTakes(id)))).flat();
+  return { universe, world, stories, scenes, takes };
+};
+
+/** Writes a whole universe. The list entry goes last, so a partial write stays invisible. */
+export const saveMovieBundle = async (bundle: MovieUniverseBundle) => {
+  const universeId = bundle.universe.id;
+  await saveMovieWorld(universeId, bundle.world);
+  await saveMovieStories(universeId, { stories: bundle.stories, scenes: bundle.scenes });
+  const storyBySceneId = new Map(bundle.scenes.map(({ id, storyId }) => [id, storyId]));
+  for (const story of bundle.stories) {
+    await saveMovieTakes(
+      story.id,
+      bundle.takes.filter(({ sceneId }) => storyBySceneId.get(sceneId) === story.id)
+    );
+  }
+  await saveMovieUniverse(bundle.universe);
+};
+
+/** Hides the universe at once, then removes its records and any media nothing else uses. */
+export const deleteMovieUniverse = async (universeId: string) => {
+  await setMovieUniverses((await getMovieUniverses()).filter(({ id }) => id !== universeId));
+  await sweepMovieStorage();
+};
+
+/**
+ * Removes this account's Movie Maker records that no listed universe reaches, and blobs that no
+ * remaining record uses. Run it inside the persistence queue so no save is half written.
+ */
+export const sweepMovieStorage = async () => {
+  if (!activeWorkspaceAccount) return;
+  const keys = await lforage.keys();
+  const universeIds = new Set((await getMovieUniverses()).map(({ id }) => id));
+  const removals: Array<string | null> = [];
+
+  for (const id of recordIdsFor(keys, movieWorldKey))
+    if (!universeIds.has(id)) removals.push(recordKey(movieWorldKey, id));
+  for (const id of recordIdsFor(keys, movieStoriesKey))
+    if (!universeIds.has(id)) removals.push(recordKey(movieStoriesKey, id));
+
+  const liveUniverseIds = [...universeIds];
+  const [worlds, storyData] = await Promise.all([
+    Promise.all(liveUniverseIds.map(getMovieWorld)),
+    Promise.all(liveUniverseIds.map(getMovieStories)),
+  ]);
+  const storyIds = new Set(storyData.flatMap(({ stories }) => stories.map(({ id }) => id)));
+  for (const id of recordIdsFor(keys, movieTakesKey))
+    if (!storyIds.has(id)) removals.push(recordKey(movieTakesKey, id));
+
+  const takes = (await Promise.all([...storyIds].map(getMovieTakes))).flat();
+  const usedBlobs = collectMovieBlobKeys(worlds, takes);
+  for (const blobKey of recordIdsFor(keys, movieBlobKey))
+    if (!usedBlobs.has(blobKey)) removals.push(recordKey(movieBlobKey, blobKey));
+
+  await Promise.all(
+    removals
+      .filter((key): key is string => Boolean(key))
+      .map((key) => lforage.removeItem(key))
+  );
 };

@@ -1,6 +1,7 @@
 {
   "name": "utils",
   "main": "index.ts",
+  "sideEffects": false,
   "peerDependencies": {
     "@ai-sdk/anthropic": "catalog:",
     "@ai-sdk/deepseek": "catalog:",

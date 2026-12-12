@@ -25,6 +25,12 @@ export interface VideoModelCapabilities {
   resolutions?: readonly string[];
   aspectRatios?: readonly string[];
   generateAudio?: boolean;
+  /** Provider price list as published by OpenRouter (`pricing_skus`), keyed by SKU name. */
+  pricingSkus?: Readonly<Record<string, string>>;
+  /** Frame types the model accepts in `frame_images`, such as first_frame and last_frame. */
+  frameImages?: readonly string[];
+  /** Maximum input references, when the provider reports one. */
+  maxReferences?: number;
 }
 
 export const modelProviders = [
