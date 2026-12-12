@@ -331,6 +331,7 @@ const useHandleChatResponse = () => {
           language,
           customInstructions: thread.settings.profile === 'custom' ? customInstructions : undefined,
           modelConfig,
+          maxOutputTokens: findModel(thread.settings.model)?.maxOutputTokens,
           imageTool: imageToolModel && {
             model: imageToolModel.name,
             referenceImages:

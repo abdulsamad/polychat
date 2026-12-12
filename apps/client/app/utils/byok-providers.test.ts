@@ -307,3 +307,27 @@ test('a thinking level reaches each provider in its own request field', async ()
   assert.equal((await send('openai', 'gpt-5')).reasoning_effort, undefined);
   assert.equal((await send('openrouter', 'openai/gpt-5')).reasoning, undefined);
 });
+
+test('ignored sampling is left out and the reply limit stays within the model', async () => {
+  const send = async (model: string, modelConfig: Record<string, unknown>) => {
+    const calls = stubFetch(() => textReply('Hi'));
+    await readAll(
+      await streamByokText({
+        model,
+        provider: 'anthropic',
+        apiKey: 'test-not-a-real-key',
+        profile: 'normal',
+        language: 'en-US',
+        prompt: 'Hi',
+        modelConfig,
+        maxRetries: 0,
+      })
+    ).catch(() => []);
+    return calls[0].body;
+  };
+  // The Normal profile sets a temperature; a model that always thinks would not use it.
+  assert.equal((await send('claude-opus-5-5', {})).temperature, undefined);
+  assert.equal((await send('claude-sonnet-4-5', {})).temperature, 0.5);
+  // 16K on a model that writes at most 8,192 tokens is sent as 8,192.
+  assert.equal((await send('claude-3-5-sonnet-latest', { maxTokens: 16_000 })).max_tokens, 8192);
+});

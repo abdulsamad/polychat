@@ -1,9 +1,12 @@
 // Run like compare-slots.test.ts: bundle with esbuild, then `node --test` the output.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { getAssistantConfig, openRouterReasoning } from 'utils';
+import { getAssistantConfig, getHostedReasoning, openRouterReasoning } from 'utils';
 import {
   getIgnoredSampling,
+  getMaxOutputTokens,
+  getThinkingLevels,
+  getThinkingUnavailable,
   hasOpenAIVisionModelId,
   hasReasoningModelId,
 } from './model-capabilities';
@@ -87,4 +90,97 @@ test("A chat's settings replace the profile's only where the chat sets them", ()
   assert.equal(chef.maxTokens, 800);
   // 0 is a real choice, not "unset".
   assert.equal(getAssistantConfig('chef', 'en-US', '', { temperature: 0 }).temperature, 0);
+});
+
+test('An unset reply limit is Auto: 3K, or 16K while the chat asks the model to think', () => {
+  assert.equal(getAssistantConfig('normal', 'en-US', '', {}).maxTokens, 3000);
+  assert.equal(getAssistantConfig('normal', 'en-US', '', { reasoning: 'low' }).maxTokens, 16_000);
+  assert.equal(getAssistantConfig('normal', 'en-US', '', { reasoning: 'none' }).maxTokens, 3000);
+  // A picked limit wins over Auto, thinking or not.
+  const picked = getAssistantConfig('normal', 'en-US', '', { maxTokens: 1000, reasoning: 'high' });
+  assert.equal(picked.maxTokens, 1000);
+  // null is no limit: nothing is sent, so the model's own maximum applies.
+  assert.equal(getAssistantConfig('normal', 'en-US', '', { maxTokens: null }).maxTokens, undefined);
+});
+
+test('Free models think at Low at most, and Off stays off', () => {
+  assert.equal(getHostedReasoning(undefined), 'low');
+  assert.equal(getHostedReasoning('high'), 'low');
+  assert.equal(getHostedReasoning('medium'), 'low');
+  assert.equal(getHostedReasoning('low'), 'low');
+  assert.equal(getHostedReasoning('none'), 'none');
+});
+
+test('Thinking offers only the levels each model tells apart, and Off only where it switches off', () => {
+  const levels = (provider: Parameters<typeof getThinkingLevels>[0], id: string) =>
+    getThinkingLevels(provider, id, true).join(',');
+  const lmh = 'low,medium,high';
+  const all = 'none,low,medium,high';
+  // OpenAI: GPT-5.0's lowest is "minimal", o-series and GPT-6 have no "none".
+  assert.equal(levels('openai', 'gpt-5'), lmh);
+  assert.equal(levels('openai', 'gpt-5.1'), all);
+  assert.equal(levels('openai', 'o3'), lmh);
+  assert.equal(levels('openai', 'gpt-6.2-sol'), lmh);
+  // Claude: the newest models cannot switch thinking off.
+  assert.equal(levels('anthropic', 'claude-opus-5-5'), lmh);
+  assert.equal(levels('anthropic', 'claude-fable-5-2'), lmh);
+  assert.equal(levels('anthropic', 'claude-sonnet-4-5'), all);
+  // Gemini 3 on thinks by level; 2.5 Pro has a minimum budget; 2.5 Flash switches off.
+  assert.equal(levels('google', 'gemini-3.8-flash'), lmh);
+  assert.equal(levels('google', 'gemini-2.5-pro'), lmh);
+  assert.equal(levels('google', 'gemini-2.5-flash'), all);
+  // DeepSeek has two efforts; Mistral and Ollama mostly switch on or off.
+  assert.equal(levels('deepseek', 'deepseek-reasoner'), 'none,low,high');
+  assert.equal(levels('mistral', 'mistral-medium-latest'), 'none,high');
+  assert.equal(levels('mistral', 'mistral-large-4'), lmh);
+  assert.equal(levels('mistral', 'open-mistral-7b'), '');
+  assert.equal(levels('ollama', 'qwen3:8b'), 'none,high');
+  assert.equal(levels('ollama', 'gpt-oss:20b'), lmh);
+  assert.deepEqual(getThinkingLevels('openai', 'gpt-4.1', false), []);
+  // GPT-5.6 drops reasoning next to the image tool, so chat says so instead of offering levels.
+  assert.ok(getThinkingUnavailable('openai', 'gpt-5.6-luna'));
+  assert.equal(getThinkingUnavailable('openai', 'gpt-5.5'), undefined);
+});
+
+test('Mistral thinking models are recognised from the SDK list only', () => {
+  assert.equal(hasReasoningModelId('mistral', 'magistral-medium-latest'), true);
+  assert.equal(hasReasoningModelId('mistral', 'mistral-small-latest'), true);
+  assert.equal(hasReasoningModelId('mistral', 'mistral-large-latest'), false);
+});
+
+test('Sampling controls grey out exactly where the model ignores them', () => {
+  // GPT-5.1 on: sampling only with reasoning off; GPT-5.6 is off in chat already; GPT-6 never.
+  assert.ok(getIgnoredSampling('openai', 'gpt-5.1').temperature);
+  assert.deepEqual(getIgnoredSampling('openai', 'gpt-5.1', 'none'), {});
+  assert.deepEqual(getIgnoredSampling('openai', 'gpt-5.6-luna'), {});
+  assert.ok(getIgnoredSampling('openai', 'gpt-6.2-sol', 'none').temperature);
+  // Newest Claude: always thinks, or takes sampling only with thinking off.
+  assert.ok(getIgnoredSampling('anthropic', 'claude-opus-5-5', 'none').temperature);
+  assert.ok(getIgnoredSampling('anthropic', 'claude-opus-4-7').temperature);
+  assert.deepEqual(Object.keys(getIgnoredSampling('anthropic', 'claude-opus-4-7', 'none')), [
+    'topP',
+  ]);
+  // DeepSeek thinking models ignore both until thinking is off.
+  assert.ok(getIgnoredSampling('deepseek', 'deepseek-reasoner').topP);
+  assert.deepEqual(getIgnoredSampling('deepseek', 'deepseek-reasoner', 'none'), {});
+  assert.deepEqual(getIgnoredSampling('deepseek', 'deepseek-chat'), {});
+  // OpenRouter says per model what it accepts.
+  const routed = getIgnoredSampling('openrouter', 'openai/gpt-5', undefined, {
+    supportedParameters: ['max_tokens', 'reasoning'],
+  });
+  assert.ok(routed.temperature && routed.topP);
+  assert.deepEqual(
+    getIgnoredSampling('openrouter', 'x/y', undefined, {
+      supportedParameters: ['temperature', 'top_p'],
+    }),
+    {}
+  );
+});
+
+test('A model reply limit comes from its list, or from known older limits', () => {
+  assert.equal(getMaxOutputTokens('openrouter', 'x/y', 4000), 4000);
+  assert.equal(getMaxOutputTokens('anthropic', 'claude-3-5-sonnet-latest'), 8192);
+  assert.equal(getMaxOutputTokens('openai', 'gpt-4o-mini'), 16_384);
+  assert.equal(getMaxOutputTokens('deepseek', 'deepseek-chat'), 8192);
+  assert.equal(getMaxOutputTokens('anthropic', 'claude-sonnet-4-5'), undefined);
 });

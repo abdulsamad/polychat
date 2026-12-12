@@ -17,32 +17,185 @@ export const hasReasoningModelId = (provider: modelProviderType, modelId: string
   if (provider === 'deepseek') {
     return /reasoner|reasoning|deepseek-v(?:[4-9]|[1-9]\d)/i.test(modelId);
   }
+  if (provider === 'mistral') return mistralThinkingLevels(modelId).length > 0;
   return /reasoner|reasoning/i.test(modelId);
 };
 
+/*
+ * The rules below mirror the model tables in the installed @ai-sdk provider packages, which map
+ * the SDK's reasoning setting and drop sampling settings per model. A control the UI shows must
+ * change the request, so these decide what is shown, what is greyed out with a reason, and what
+ * the own-key path leaves out. Check them against the packages when upgrading the AI SDK.
+ */
+
+const allLevels: ReasoningLevel[] = ['none', 'low', 'medium', 'high'];
+const thinkingOnlyLevels: ReasoningLevel[] = ['low', 'medium', 'high'];
+
+const gptVersion = (modelId: string) => {
+  const match = /^gpt-(\d+)(?:\.(\d+))?(?:-(.+))?$/i.exec(modelId);
+  if (!match) return undefined;
+  return { major: Number(match[1]), minor: Number(match[2] ?? 0), variant: match[3] };
+};
+
+/** GPT-5.6 to 5.9 cannot reason alongside function tools on Chat Completions. */
+const isGptWithoutToolReasoning = (modelId: string) => {
+  const version = gptVersion(modelId);
+  return version?.major === 5 && version.minor >= 6;
+};
+
+// Claude models that take temperature and top P only with thinking off, and those of them that
+// cannot switch thinking off at all.
+const claudeSamplingWithoutThinking = /claude-(?:sonnet-5|opus-5|haiku-5|fable-5|opus-4-[78])/i;
+const claudeAlwaysThinks = /claude-(?:sonnet-5-5|opus-5-5|fable-5)/i;
+
+// Mistral takes a thinking level only on these models: Large 4 has three levels, the rest switch
+// thinking on or off.
+const mistralLevelModels = /^mistral-large-4(?:-0)?$/i;
+const mistralSwitchModels =
+  /^(?:magistral-(?:medium|small)-latest|mistral-medium(?:-2604|-3|-3-5|-3\.5|-latest)?|mistral-small-(?:2603|latest)|labs-leanstral-1-5(?:-1)?|mistral-vibe-cli-(?:fast|latest|with-tools))$/i;
+const mistralThinkingLevels = (modelId: string): ReasoningLevel[] =>
+  mistralLevelModels.test(modelId)
+    ? thinkingOnlyLevels
+    : mistralSwitchModels.test(modelId)
+      ? ['none', 'high']
+      : [];
+
 /**
- * Sampling settings the AI SDK strips before calling this model, each with the reason to show by
- * its control. OpenAI's reasoning models take neither temperature nor top P, and neither does
- * Claude while it thinks. Otherwise Claude drops top P whenever temperature is set, and every
- * profile sets one.
+ * The thinking levels a model tells apart, in order; empty when it has no thinking setting. A
+ * level the provider would quietly turn into another one is left out, so Off appears only where
+ * thinking really switches off.
+ */
+export const getThinkingLevels = (
+  provider: modelProviderType,
+  modelId: string,
+  supportsReasoning: boolean | undefined
+): ReasoningLevel[] => {
+  if (!supportsReasoning) return [];
+  const id = modelId.toLowerCase();
+  switch (provider) {
+    case 'openai': {
+      // o-series, GPT-5.0 (its lowest is "minimal") and GPT-6 on cannot switch reasoning off.
+      const version = gptVersion(id);
+      if (/^o\d/.test(id) || !version) return thinkingOnlyLevels;
+      return version.major >= 6 || (version.major === 5 && version.minor === 0)
+        ? thinkingOnlyLevels
+        : allLevels;
+    }
+    case 'anthropic':
+      return claudeAlwaysThinks.test(id) ? thinkingOnlyLevels : allLevels;
+    case 'google':
+      // Gemini 3 on thinks by level with no "off"; 2.5 Pro has a minimum budget.
+      return /gemini-2\.5-(?!pro)/.test(id) ? allLevels : thinkingOnlyLevels;
+    case 'deepseek':
+      // DeepSeek has two effort levels, so Medium would send the same as one of them.
+      return ['none', 'low', 'high'];
+    case 'mistral':
+      return mistralThinkingLevels(id);
+    case 'ollama':
+      // gpt-oss always reasons, at a level; other thinking models switch it on or off.
+      return /gpt-oss/.test(id) ? thinkingOnlyLevels : ['none', 'high'];
+    default:
+      return allLevels;
+  }
+};
+
+/**
+ * Why a model cannot take a thinking setting in chat, when it has thinking but cannot use it
+ * here. GPT-5.6 to 5.9 drop reasoning whenever the request carries a function tool, and an
+ * OpenAI key always brings the generate_image tool.
+ */
+export const getThinkingUnavailable = (provider: modelProviderType, modelId: string) =>
+  provider === 'openai' && isGptWithoutToolReasoning(modelId)
+    ? 'In chat this model answers without thinking, so it can also make images.'
+    : undefined;
+
+/** What the provider's model list says about a model, where it says anything. */
+export interface ListedModelLimits {
+  /** OpenRouter's supported_parameters: what the model actually accepts. */
+  supportedParameters?: readonly string[];
+}
+
+const offOnly = 'This model uses temperature only with Thinking set to Off.';
+
+/**
+ * Sampling settings this model ignores, each with the reason to show by its control. The
+ * own-key path leaves them out of the request, since some providers reject them.
  */
 export const getIgnoredSampling = (
   provider: modelProviderType,
   modelId: string,
-  reasoning?: ReasoningLevel
+  reasoning?: ReasoningLevel,
+  listed?: ListedModelLimits
 ): { temperature?: string; topP?: string } => {
-  if (provider === 'openai' && hasReasoningModelId('openai', modelId)) {
-    const reason = 'This model sets its own temperature and top P while it reasons.';
+  const id = modelId.toLowerCase();
+  const thinkingOff = reasoning === 'none';
+
+  if (provider === 'openai' && hasReasoningModelId('openai', id)) {
+    const version = gptVersion(id);
+    // GPT-5.1 to 5.x take sampling only with reasoning off; GPT-5.6 on are off in chat already.
+    const samplingWhenOff =
+      version !== undefined && version.major === 5 && version.minor >= 1 && !/^o\d/.test(id);
+    if (samplingWhenOff && (thinkingOff || isGptWithoutToolReasoning(id))) return {};
+    const reason = samplingWhenOff
+      ? 'This model uses temperature and top P only with Thinking set to Off.'
+      : 'This model sets its own temperature and top P.';
     return { temperature: reason, topP: reason };
   }
-  if (provider === 'anthropic' && reasoning && reasoning !== 'none') {
-    const reason = 'Claude sets its own temperature and top P while it thinks.';
-    return { temperature: reason, topP: reason };
-  }
+
   if (provider === 'anthropic') {
+    if (claudeAlwaysThinks.test(id)) {
+      const reason = 'This model always thinks, so it sets its own temperature and top P.';
+      return { temperature: reason, topP: reason };
+    }
+    if (claudeSamplingWithoutThinking.test(id) && !thinkingOff) {
+      return { temperature: offOnly, topP: offOnly };
+    }
+    if (reasoning && !thinkingOff) {
+      const reason = 'Claude sets its own temperature and top P while it thinks.';
+      return { temperature: reason, topP: reason };
+    }
     return { topP: 'Claude uses temperature, so top P has no effect.' };
   }
+
+  if (provider === 'deepseek' && hasReasoningModelId('deepseek', id) && !thinkingOff) {
+    const reason = 'DeepSeek ignores temperature and top P while it thinks. Set Thinking to Off.';
+    return { temperature: reason, topP: reason };
+  }
+
+  const accepted = listed?.supportedParameters;
+  if (accepted) {
+    return {
+      ...(!accepted.includes('temperature') && {
+        temperature: 'This model does not take a temperature.',
+      }),
+      ...(!accepted.includes('top_p') && { topP: 'This model does not take top P.' }),
+    };
+  }
   return {};
+};
+
+/**
+ * The most tokens a reply can have, when known: from the provider's model list, or for older
+ * models whose limit sits below the reply-limit options. Unknown means the provider decides.
+ */
+export const getMaxOutputTokens = (
+  provider: modelProviderType,
+  modelId: string,
+  listed?: number
+): number | undefined => {
+  if (listed) return listed;
+  const id = modelId.toLowerCase();
+  if (provider === 'anthropic') {
+    if (/claude-3-5/.test(id)) return 8192;
+    if (/claude-3-(?:haiku|opus|sonnet)/.test(id)) return 4096;
+  }
+  if (provider === 'openai') {
+    if (/^gpt-4o/.test(id)) return 16_384;
+    if (/^gpt-4-turbo|^gpt-3\.5/.test(id)) return 4096;
+    if (/^gpt-4(?:-\d{4})?$/.test(id)) return 8192;
+  }
+  if (provider === 'deepseek' && id === 'deepseek-chat') return 8192;
+  return undefined;
 };
 
 /** The highest temperature the provider accepts: Anthropic's API takes 0-1, the others 0-2. */

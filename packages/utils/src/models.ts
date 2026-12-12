@@ -126,6 +126,14 @@ export const modelsForProvider = (
 export const reasoningLevels = ['none', 'low', 'medium', 'high'] as const;
 export type ReasoningLevel = (typeof reasoningLevels)[number];
 
+/**
+ * Free models run on the server's keys, so they think at Low at most. Auto would leave it to the
+ * provider, and Gemini thinks at length by default, so Auto and every higher level become Low.
+ * Off stays off, which costs even less.
+ */
+export const getHostedReasoning = (reasoning: ReasoningLevel | undefined): ReasoningLevel =>
+  reasoning === 'none' ? 'none' : 'low';
+
 export interface SystemPromptConfig {
   prompt: string;
   temperature?: number;
@@ -141,32 +149,40 @@ export interface SystemPromptConfig {
   reasoning?: ReasoningLevel;
 }
 
-/** The generation settings a chat can set over its profile's. */
-export type GenerationOverrides = Pick<
+/** The reply limit a text chat answers with until it picks one. */
+export const DEFAULT_MAX_TOKENS = 3000;
+/**
+ * The Auto reply limit while a chat asks the model to think. OpenAI and Gemini count thinking
+ * toward the limit, so the default one can run out before the reply starts.
+ */
+export const THINKING_MAX_TOKENS = 16_000;
+/** The reply limits a chat or Compare slot can pick from. */
+export const replyLimitOptions = [1000, 3000, 8000, 16_000] as const;
+
+/**
+ * The generation settings a chat can set over its profile's. A reply limit of null means no limit:
+ * the model's own maximum.
+ */
+type SamplingOverrides = Pick<
   SystemPromptConfig,
-  | 'temperature'
-  | 'topP'
-  | 'maxTokens'
-  | 'seed'
-  | 'frequencyPenalty'
-  | 'presencePenalty'
-  | 'reasoning'
+  'temperature' | 'topP' | 'seed' | 'frequencyPenalty' | 'presencePenalty' | 'reasoning'
 >;
+export type GenerationOverrides = SamplingOverrides & { maxTokens?: number | null };
 
 const generationOverrideKeys = [
   'temperature',
   'topP',
-  'maxTokens',
   'seed',
   'frequencyPenalty',
   'presencePenalty',
   'reasoning',
-] as const satisfies readonly (keyof GenerationOverrides)[];
+] as const satisfies readonly (keyof SamplingOverrides)[];
 
 /**
  * The profile's prompt and generation settings, with the chat's own settings on top. Only values
  * the chat sets replace the profile's: an unset one keeps the profile's, so a profile's
- * temperature or top P applies until the chat chooses its own.
+ * temperature or top P applies until the chat chooses its own. An unset reply limit is Auto: the
+ * profile's, raised while the chat asks the model to think.
  */
 export const getAssistantConfig = (
   profile: profilesType,
@@ -175,11 +191,19 @@ export const getAssistantConfig = (
   overrides?: GenerationOverrides
 ): SystemPromptConfig => {
   const config = getProfileConfig(profile, language, customInstructions);
-  const set = <K extends keyof GenerationOverrides>(key: K) => {
-    const value = overrides?.[key];
+  const sampling: SamplingOverrides | undefined = overrides;
+  const set = <K extends keyof SamplingOverrides>(key: K) => {
+    const value = sampling?.[key];
     if (value !== undefined) config[key] = value;
   };
   generationOverrideKeys.forEach(set);
+
+  const maxTokens = overrides?.maxTokens;
+  if (maxTokens === null) config.maxTokens = undefined;
+  else if (maxTokens !== undefined) config.maxTokens = maxTokens;
+  else if (config.reasoning && config.reasoning !== 'none') {
+    config.maxTokens = Math.max(config.maxTokens ?? 0, THINKING_MAX_TOKENS);
+  }
   return config;
 };
 
@@ -202,7 +226,7 @@ const getProfileConfig = (
     tools: undefined,
     toolChoice: undefined,
     toolCallStreaming: false,
-    maxTokens: 3000,
+    maxTokens: DEFAULT_MAX_TOKENS,
     topP: undefined,
     frequencyPenalty: undefined,
     presencePenalty: undefined,
@@ -289,7 +313,7 @@ const getProfileConfig = (
         ...defaultConfig,
         prompt: `You are a helpful general-purpose assistant. Answer directly, organize complex responses clearly, and ask a focused clarifying question only when it is necessary. ${basePromptString}`,
         temperature: 0.5,
-        maxTokens: 3000,
+        maxTokens: DEFAULT_MAX_TOKENS,
       };
   }
 };
@@ -534,6 +558,6 @@ export const getDefaultModelConfig = (
     };
   }
 
-  // No temperature or top P: the profile supplies them until the chat sets its own.
-  return { maxTokens: 3000 };
+  // Nothing saved: the profile supplies temperature and top P, and the reply limit is Auto.
+  return {};
 };

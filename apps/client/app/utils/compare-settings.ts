@@ -1,8 +1,10 @@
 import {
+  DEFAULT_MAX_TOKENS,
   getDefaultModelConfig,
   getProfileSampling,
   imageSizes,
   profiles,
+  replyLimitOptions,
   type profilesType,
 } from 'utils';
 import type { IBaseModelConfig } from '@/store';
@@ -10,16 +12,14 @@ import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import type { CompareSlotSettings } from './lforage';
 import { getVideoSettingOptions } from './video-settings';
 
-/** Text models share one default config; overrides are compared against it. */
-const textDefaults = getDefaultModelConfig('') as IBaseModelConfig;
-export const DEFAULT_MAX_TOKENS = textDefaults.maxTokens ?? 3000;
 export const DEFAULT_PROFILE: profilesType = 'normal';
 
 /** The temperature a slot answers with when it sets none: its profile's. */
 export const getDefaultTemperature = (profile: profilesType = DEFAULT_PROFILE) =>
   getProfileSampling(profile).temperature ?? 0.5;
 
-export const maxTokenOptions = [1000, 3000, 8000, 16000] as const;
+export { DEFAULT_MAX_TOKENS };
+export const maxTokenOptions = replyLimitOptions;
 /** The custom profile needs per-user instructions, so compare offers only the preset profiles. */
 export const compareProfiles = profiles.filter(({ code }) => code !== 'custom');
 

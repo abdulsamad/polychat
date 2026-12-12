@@ -24,6 +24,7 @@ import { fetchVideoApi, OPENROUTER_APP_HEADERS, parseVideoJob, type VideoJob } f
 import { finishVideoJob } from './video-jobs';
 import type { ByokProvider } from './byok-vault';
 import type { IBaseModelConfig } from '@/store';
+import { getIgnoredSampling, getMaxOutputTokens } from './model-capabilities';
 
 export const providerForModel = (
   model: availableModelsType,
@@ -123,6 +124,7 @@ export const streamByokText = async ({
   imageTool,
   customInstructions,
   modelConfig,
+  maxOutputTokens,
   maxRetries,
   signal,
 }: {
@@ -142,12 +144,21 @@ export const streamByokText = async ({
   imageTool?: ImageToolOptions;
   customInstructions?: string;
   modelConfig?: IBaseModelConfig;
+  /** The model's reply limit from the provider's model list, when it gives one. */
+  maxOutputTokens?: number;
   /** Provider retries on transient errors; omitted keeps the AI SDK default. */
   maxRetries?: number;
   signal?: AbortSignal;
 }): Promise<ReadableStream<ChatStreamPart>> => {
   const config = getAssistantConfig(profile, language, customInstructions, modelConfig);
   const providerName = providerForModel(model, provider);
+  // Leave out what the model ignores (some providers reject it) and stay within its reply limit.
+  const ignoredSampling = getIgnoredSampling(providerName, model, config.reasoning);
+  const modelMaxTokens = getMaxOutputTokens(providerName, model, maxOutputTokens);
+  const replyLimit =
+    config.maxTokens !== undefined && modelMaxTokens !== undefined
+      ? Math.min(config.maxTokens, modelMaxTokens)
+      : config.maxTokens;
   const imageTools = imageTool && {
     generate_image: tool({
       description:
@@ -182,14 +193,14 @@ export const streamByokText = async ({
       messages: messages?.map(toModelMessage) || [
         { role: 'user', content: toModelContent(prompt || '', imageAttachments) },
       ],
-      temperature: config.temperature,
+      temperature: ignoredSampling.temperature ? undefined : config.temperature,
       seed: config.seed,
       tools: withImageTool ? { ...config.tools, ...imageTools } : config.tools,
       // One round of image generation, then the model writes its reply.
       stopWhen: withImageTool ? isStepCount(2) : undefined,
       toolChoice: config.toolChoice,
-      maxOutputTokens: config.maxTokens,
-      topP: config.topP,
+      maxOutputTokens: replyLimit,
+      topP: ignoredSampling.topP ? undefined : config.topP,
       frequencyPenalty: config.frequencyPenalty,
       presencePenalty: config.presencePenalty,
       abortSignal: signal,

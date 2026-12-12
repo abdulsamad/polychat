@@ -286,7 +286,8 @@ export const removeThreadMessagesByIdAtom = atom(
 
 // Base Configuration for all models
 export interface IBaseModelConfig {
-  maxTokens?: number;
+  /** Unset is Auto; null is no limit, the model's own maximum. */
+  maxTokens?: number | null;
   temperature?: number;
   topP?: number;
   seed?: number;

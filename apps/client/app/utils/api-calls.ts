@@ -65,6 +65,8 @@ interface IGetGeneratedTextBase {
   imageAttachments?: ImageAttachment[];
   /** Only used with the user's own key; the hosted server has no image models. */
   imageTool?: ImageToolOptions;
+  /** The model's reply limit from the provider's model list, for own-key requests. */
+  maxOutputTokens?: number;
   language?: string;
   getToken: (options?: GetTokenOptions) => Promise<string | null>;
   apiKey?: string;
@@ -103,6 +105,7 @@ export const getGeneratedText = async ({
   modelConfig,
   imageAttachments,
   imageTool,
+  maxOutputTokens,
   maxRetries,
   signal,
 }: IGetGeneratedText): Promise<ReadableStream<ChatStreamPart> | ErrorType> => {
@@ -137,6 +140,7 @@ export const getGeneratedText = async ({
         imageAttachments,
         imageTool,
         apiKey,
+        maxOutputTokens,
         maxRetries,
         signal,
       });
