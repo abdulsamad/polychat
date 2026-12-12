@@ -100,7 +100,11 @@ import {
 import RenderConfirm, { type PendingRender } from '@/components/Movie/Story/RenderConfirm';
 import { ScriptSheet } from '@/components/Movie/Story/ScriptSheet';
 import SceneEditor, { type SceneEditorTab } from '@/components/Movie/Story/SceneEditor';
-import { StoryPlayer, TakeComparison } from '@/components/Movie/Story/StoryPlayer';
+import {
+  StoryPlayer,
+  storyPlayerItems,
+  TakeComparison,
+} from '@/components/Movie/Story/StoryPlayer';
 import {
   BatchRenderSheet,
   FillSlotsSheet,
@@ -687,18 +691,7 @@ const MovieStoryPage = () => {
     consistencyChecking: checking,
   };
 
-  const playerItems = scenes.map((scene, index) => {
-    const image = assets.get(scene.insert?.assetId ?? '');
-    const sound = assets.get(scene.insert?.soundAssetId ?? '');
-    return {
-      scene,
-      number: index + 1,
-      take: approvedTakeOf(scene),
-      ...(scene.type === 'insert' && image?.blobKey
-        ? { insert: { imageBlobKey: image.blobKey, soundBlobKey: sound?.blobKey } }
-        : {}),
-    };
-  });
+  const playerItems = storyPlayerItems(scenes, takes, assets);
   const approvedCount = playerItems.filter(
     ({ take, insert }) => insert || (take?.status === 'ready' && take.tier !== 'preview')
   ).length;

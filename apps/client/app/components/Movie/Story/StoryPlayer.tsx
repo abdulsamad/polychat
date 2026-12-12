@@ -9,7 +9,7 @@ import {
   XIcon,
 } from 'lucide-react';
 
-import type { MovieScene, MovieTake } from 'utils';
+import type { MovieAsset, MovieScene, MovieTake } from 'utils';
 import { cn } from '@/utils';
 import { useMovieBlobUrls } from '@/hooks/useMovieBlobUrl';
 import { Button } from '@/components/ui/button';
@@ -24,6 +24,26 @@ export interface StoryPlayerItem {
   insert?: { imageBlobKey: string; soundBlobKey?: string };
 }
 
+/** A story's scenes in order, each with its approved take, or its picture when it is an insert. */
+export const storyPlayerItems = (
+  scenes: readonly MovieScene[],
+  takes: readonly MovieTake[],
+  assets: ReadonlyMap<string, MovieAsset>
+): StoryPlayerItem[] =>
+  scenes.map((scene, index) => {
+    const take = takes.find(({ id }) => id === scene.approvedTakeId);
+    const image = assets.get(scene.insert?.assetId ?? '');
+    const sound = assets.get(scene.insert?.soundAssetId ?? '');
+    return {
+      scene,
+      number: index + 1,
+      take: take && !take.deletedAt ? take : undefined,
+      ...(scene.type === 'insert' && image?.blobKey
+        ? { insert: { imageBlobKey: image.blobKey, soundBlobKey: sound?.blobKey } }
+        : {}),
+    };
+  });
+
 /**
  * Plays the approved takes in story order without exporting anything. Scenes without an approved
  * video are listed so the gaps are obvious.
@@ -37,6 +57,7 @@ export const StoryPlayer = ({
   items,
   aspectRatio,
   onExport,
+  mediaUrls,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -44,6 +65,8 @@ export const StoryPlayer = ({
   aspectRatio: string;
   /** Offered when the story has played to the end and is ready to export. */
   onExport?: () => void;
+  /** URLs of served media by blob key, for a story that is not stored, like the showcase. */
+  mediaUrls?: ReadonlyMap<string, string>;
 }) => {
   const playable = useMemo(
     () =>
@@ -57,14 +80,15 @@ export const StoryPlayer = ({
   const [index, setIndex] = useState(0);
   const [ended, setEnded] = useState(false);
   const current = playable[index];
-  // Every clip is loaded once the player opens, so the next scene starts without a wait.
-  const urls = useMovieBlobUrls(
-    open
+  // Every stored clip is loaded once the player opens, so the next scene starts without a wait.
+  const storedUrls = useMovieBlobUrls(
+    open && !mediaUrls
       ? playable.flatMap(({ take, insert }) =>
           !insert && take?.mediaBlobKey ? [take.mediaBlobKey] : []
         )
       : []
   );
+  const urls = mediaUrls ?? storedUrls;
   const url = current?.take?.mediaBlobKey ? urls.get(current.take.mediaBlobKey) : undefined;
   const videoRef = useRef<HTMLVideoElement>(null);
   const fillRef = useRef<HTMLSpanElement>(null);
@@ -190,6 +214,12 @@ export const StoryPlayer = ({
                 key={`${current.scene.id}-${index}`}
                 imageBlobKey={current.insert.imageBlobKey}
                 soundBlobKey={current.insert.soundBlobKey}
+                imageUrl={mediaUrls?.get(current.insert.imageBlobKey)}
+                soundUrl={
+                  current.insert.soundBlobKey
+                    ? mediaUrls?.get(current.insert.soundBlobKey)
+                    : undefined
+                }
                 layout={current.scene.insert?.layout ?? 'phone-screen'}
                 durationSec={current.scene.durationSec}
                 aspectRatio={aspectRatio}

@@ -17,6 +17,7 @@ import { languages, MOVIE_SAMPLES, type MovieSample, type MovieUniverse } from '
 import useCompareWorkspace from '@/hooks/useCompareWorkspace';
 import useMovieLibrary from '@/hooks/useMovieLibrary';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { badgeVariants } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import {
@@ -27,6 +28,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { EmptyState, reportMovieError, ResponsiveSheet } from '@/components/Movie/shared';
+import SampleShowcase from '@/components/Movie/SampleShowcase';
 import UniverseDialogs, { type UniverseAction } from '@/components/Movie/UniverseDialogs';
 import { loadSampleManifest, sampleMediaBytes } from '@/utils/movie-samples';
 import Loading from '@/loading';
@@ -202,12 +204,18 @@ const MovieLibraryPage = () => {
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-4 pt-6 pb-[calc(4rem+env(safe-area-inset-bottom,0px))] sm:px-6 sm:pt-8">
         <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div className="min-w-0">
-            <h1 className="text-2xl leading-tight font-semibold tracking-tight text-foreground sm:text-3xl">
+            <h1 className="flex items-center gap-2 text-2xl leading-tight font-semibold tracking-tight text-foreground sm:text-3xl">
               Movie Maker
+              <span className={badgeVariants({ variant: 'outline' })}>Labs</span>
             </h1>
             <p className="mt-1.5 max-w-prose text-sm text-muted-foreground sm:text-base">
               Build a world once, with its characters, places and canon. Then tell as many stories
               in it as you like, and every character looks the same in each one.
+            </p>
+            <p className="mt-2 max-w-prose text-xs text-muted-foreground">
+              An experiment, so it may change. Rendering video uses your own key and costs real
+              money: a two-minute short is roughly $8-50 per pass at today's prices, depending on
+              the model, plus any re-takes. Every render shows its price before anything is sent.
             </p>
           </div>
           {library.universes.length > 0 && (
@@ -217,6 +225,8 @@ const MovieLibraryPage = () => {
             </div>
           )}
         </header>
+
+        <SampleShowcase />
 
         {library.error && (
           <Alert variant="destructive">
