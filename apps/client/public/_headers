@@ -1,8 +1,6 @@
-# Keep the pages.dev copies of the site (production and previews) out of search results, so only
-# the custom domain is indexed. Cloudflare Pages reads this file; it is not served.
-https://:project.pages.dev/*
-	X-Robots-Tag: noindex
-
+# Keep preview deployments (<hash>.polychat-3vc.pages.dev) out of search results. The production
+# pages.dev address is 301-redirected to the custom domain by an account-level Cloudflare Bulk Redirect.
+# Cloudflare Pages reads this file; it is not served.
 https://:version.:project.pages.dev/*
 	X-Robots-Tag: noindex
 
