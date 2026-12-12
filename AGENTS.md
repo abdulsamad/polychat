@@ -7,6 +7,8 @@ PolyChat is a pnpm/Turborepo monorepo for a local-first AI chat app.
 - `apps/client` is a React 19 + React Router 8 SPA. It uses Jotai for state, TipTap for input, shadcn/Radix UI components, Clerk for auth, and localForage/IndexedDB for thread persistence.
 - `apps/serverless` is a Hono API bundled for AWS Lambda with esbuild. It authenticates Clerk JWTs and exposes `/chat`, `/image`, and `/video` endpoints.
 - `packages/utils` is the shared package for model metadata, AI SDK-derived model types, languages, variations, and assistant configuration.
+- `packages/utils` is marked `"sideEffects": false` so bundlers drop the modules a page does not use (chat would otherwise load all of Movie Maker's code). Keep its modules free of work that must run on import.
+- Movie Maker (`/movie`, routes `movie*.tsx`, `components/Movie`, `packages/utils/src/movie`) is a Labs page with no sidebar link. Renders run in the browser on the person's own OpenRouter key; the sample media in `apps/client/public/movie-samples` is made with `scripts/movie-sample.sh`, and `scripts/test-movie.sh` runs its tests.
 - `pnpm-lock.yaml` is the workspace lockfile. Use the globally installed pnpm 11 store and Node.js 22.12+; do not create or configure a workspace-local pnpm store.
 
 ## Before changing code
