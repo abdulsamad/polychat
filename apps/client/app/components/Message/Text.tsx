@@ -22,6 +22,7 @@ import CopyButton from '@/components/Message/CopyButton';
 import MathFormula from '@/components/Message/MathFormula';
 import { normalizeMath } from '@/utils/markdown-math';
 import { hasClosingFence } from '@/utils/code-preview';
+import { splitWebLinks } from '@/utils/web-links';
 
 interface IText {
   isUser: boolean;
@@ -199,15 +200,7 @@ const markdownComponents: Components = {
       </blockquote>
     );
   },
-  a: ({ children, href }) => (
-    <a
-      href={href}
-      target="_blank"
-      rel="noreferrer noopener"
-      className="font-medium text-primary underline decoration-primary/40 underline-offset-4 [overflow-wrap:anywhere] hover:decoration-primary">
-      {children}
-    </a>
-  ),
+  a: ({ children, href }) => <MessageLink href={href}>{children}</MessageLink>,
   img: ({ src, alt, title }) => {
     if (!src) return null;
 
@@ -265,8 +258,21 @@ const remarkPlugins: Options['remarkPlugins'] = [
   remarkCodeBlocks,
 ];
 
+/** A link in a message, opened in a new tab: the reply's markdown links and the user's own. */
+const MessageLink = ({ href, children }: { href?: string; children: ReactNode }) => (
+  <a
+    href={href}
+    target="_blank"
+    rel="noreferrer noopener"
+    className="font-medium text-primary underline decoration-primary/40 underline-offset-4 [overflow-wrap:anywhere] hover:decoration-primary">
+    {children}
+  </a>
+);
+
 const Text = ({ isUser, messageClassNames, message }: IText) => {
   const markdown = useMemo(() => (isUser ? '' : normalizeMath(message || '')), [isUser, message]);
+  // The user's text is shown as typed, never as markdown; only its web links become links.
+  const userParts = useMemo(() => (isUser ? splitWebLinks(message || '') : []), [isUser, message]);
 
   return (
     <Card
@@ -277,7 +283,15 @@ const Text = ({ isUser, messageClassNames, message }: IText) => {
       )}>
       {isUser ? (
         <p className="whitespace-pre-wrap text-[0.9375rem] leading-6 [overflow-wrap:anywhere]">
-          {message}
+          {userParts.map(({ text, href }, index) =>
+            href ? (
+              <MessageLink key={index} href={href}>
+                {text}
+              </MessageLink>
+            ) : (
+              text
+            )
+          )}
         </p>
       ) : (
         <ErrorBoundary fallbackRender={fallbackRender}>
