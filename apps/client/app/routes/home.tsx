@@ -46,7 +46,7 @@ import {
   setThreads,
   hasSeenStartedToast,
 } from '@/utils/lforage';
-import { createDemoWorkspace } from '@/utils/demo-threads';
+import { createDemoWorkspace, hasOutdatedDemoThreads } from '@/utils/demo-threads';
 import { getProviderKey, hasLockedKeys, subscribeVault } from '@/utils/byok-vault';
 import { providerForModel } from '@/utils/byok-providers';
 import { abortAllStreams } from '@/utils/chat-stream-registry';
@@ -223,6 +223,23 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
           storedThreads = demoWorkspace.threads;
           storedMessages = demoWorkspace.messages;
           await Promise.all([setThreads(storedThreads), setMessages(storedMessages)]);
+        } else if (hasOutdatedDemoThreads(storedThreads)) {
+          // Swap an older demo set for the current one; the visitor's own chats stay as they are.
+          const demoWorkspace = createDemoWorkspace();
+          const oldDemoIds = new Set<string>(
+            storedThreads.filter(({ metadata }) => metadata.isDemo).map(({ id }) => id)
+          );
+          const withoutOldDemos = <T,>(entries: Record<string, T>) =>
+            Object.fromEntries(Object.entries(entries).filter(([id]) => !oldDemoIds.has(id)));
+          storedThreads = [
+            ...storedThreads.filter(({ id }) => !oldDemoIds.has(id)),
+            ...demoWorkspace.threads,
+          ];
+          storedMessages = { ...withoutOldDemos(storedMessages), ...demoWorkspace.messages };
+          await Promise.all([
+            setThreads(storedThreads),
+            setMessages({ ...withoutOldDemos(messages || {}), ...demoWorkspace.messages }),
+          ]);
         }
         const threadData = threadId
           ? storedThreads.find((thread) => thread.id === threadId) || null
@@ -318,11 +335,13 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
 
   if (!isWorkspaceLoaded) return <Loading />;
 
+  const canChat = Boolean(user?.id) || hasByokKey;
+  // Signed out, a demo offers sign-in or a key right away instead of a new chat that asks again.
   const composerState = selectedMessageIds.length
     ? 'selection'
-    : thread?.metadata.isDemo
+    : thread?.metadata.isDemo && canChat
       ? 'demo'
-      : !user?.id && !hasByokKey
+      : !canChat
         ? 'sign-in'
         : 'composer';
   const composerOffset = shouldReduceMotion ? 'translateY(0)' : 'translateY(4px)';
@@ -346,12 +365,12 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
                 transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }}>
                 {selectedMessageIds.length > 0 ? (
                   <MessageSelectionBar />
-                ) : thread?.metadata.isDemo ? (
+                ) : composerState === 'demo' ? (
                   <div className="flex items-center justify-between gap-4 rounded-2xl border border-primary/20 bg-primary/[0.04] px-4 py-3">
                     <div className="flex min-w-0 items-center gap-3">
                       <SparklesIcon className="size-4 shrink-0 text-primary" />
                       <p className="text-sm text-muted-foreground">
-                        This is a read-only demo. Start a new chat to try it yourself.
+                        This is an example chat. Start a new chat to try it yourself.
                       </p>
                     </div>
                     <Button
@@ -362,10 +381,14 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
                       <ArrowRightIcon className="ml-2 size-4" />
                     </Button>
                   </div>
-                ) : !user?.id && !hasByokKey ? (
+                ) : composerState === 'sign-in' ? (
                   <div className="rounded-2xl border border-primary/20 bg-primary/[0.04] px-4 py-3">
                     <div className="flex items-center justify-between gap-4">
-                      <p className="text-sm text-foreground">Sign in to start chatting.</p>
+                      <p className="text-sm text-foreground">
+                        {thread?.metadata.isDemo
+                          ? 'This is an example. Ask your own question.'
+                          : 'Sign in to start chatting.'}
+                      </p>
                       <Button
                         type="button"
                         className="shrink-0"

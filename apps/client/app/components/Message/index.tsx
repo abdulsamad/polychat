@@ -128,7 +128,8 @@ const MessageContent = ({
   const isImage = type === 'image_url';
   const isVideo = type === 'video_url';
   const isUser = role === 'user';
-  const displayModel = thread?.metadata.isDemo ? 'Model' : model;
+  // Demo replies are written examples, not a run of a specific model.
+  const displayModel = thread?.metadata.isDemo ? 'Example' : model;
   const modelLabel = displayModel && (
     <span className="min-w-0 max-w-full break-words font-mono text-[11px] text-muted-foreground [font-variant-ligatures:none] [overflow-wrap:anywhere]">
       {displayModel}
