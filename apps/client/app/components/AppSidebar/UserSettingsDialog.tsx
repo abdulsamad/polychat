@@ -72,7 +72,7 @@ const UserSettingsDialog = ({ open, onOpenChange }: UserSettingsDialogProps) => 
   // dialog content on close, and the original single-component dialog kept these
   // values across close, reopen and mobile/desktop switches.
   const byok = useByokSettings({ open, accountId, confirm });
-  const { threadSettings, setThreadSettings, isLoading } = useThreadDefaults({
+  const { threadSettings, setThreadSettings, isLoading, unavailableModel } = useThreadDefaults({
     open,
     availability,
     setCustomInstructionsDraft,
@@ -126,9 +126,10 @@ const UserSettingsDialog = ({ open, onOpenChange }: UserSettingsDialogProps) => 
         threadSettings={threadSettings}
         setThreadSettings={setThreadSettings}
         isLoading={isLoading}
-        models={availability.models}
-        findModel={availability.findModel}
+        unavailableModel={unavailableModel}
+        availability={availability}
         customInstructions={customInstructionsDraft}
+        onOpenSettings={setScrollTarget}
         onAddProviderKey={(provider) => {
           setByokProviderRequest(provider);
           setScrollTarget('byok');

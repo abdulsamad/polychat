@@ -87,7 +87,7 @@ const SegmentedControl = <T extends string | number>({
           tabIndex={optionIndex === index ? 0 : -1}
           disabled={disabled}
           onClick={() => onChange(option.value)}
-          className="h-7 min-w-10 rounded-md px-2 text-xs font-medium text-muted-foreground tabular-nums outline-none transition-transform duration-150 ease-[var(--ease-out)] active:scale-[0.97] disabled:cursor-not-allowed disabled:active:scale-100 motion-reduce:transition-none motion-reduce:active:scale-100">
+          className="h-7 min-w-10 rounded-md pointer-coarse:h-9 px-2 text-xs font-medium text-muted-foreground tabular-nums outline-none transition-transform duration-150 ease-[var(--ease-out)] active:scale-[0.97] disabled:cursor-not-allowed disabled:active:scale-100 motion-reduce:transition-none motion-reduce:active:scale-100">
           {option.label}
         </button>
       ))}

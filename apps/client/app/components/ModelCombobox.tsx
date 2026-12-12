@@ -71,6 +71,8 @@ interface ModelComboboxProps {
   onValueChange: (value: string) => void;
   placeholder?: string;
   disabled?: boolean;
+  /** The trigger's id, so a field label can name it. */
+  id?: string;
   className?: string;
   // Opens the picker on mount, for a slot the user just added.
   defaultOpen?: boolean;
@@ -808,6 +810,7 @@ export const ModelCombobox = ({
   onValueChange,
   placeholder = 'Model',
   disabled,
+  id,
   className,
   defaultOpen = false,
   open: controlledOpen,
@@ -839,7 +842,7 @@ export const ModelCombobox = ({
         onValueChange={onValueChange}
         disabled={disabled}
         defaultOpen={defaultOpen}>
-        <SelectTrigger className={cn('min-w-0', className)}>
+        <SelectTrigger id={id} className={cn('min-w-0', className)}>
           {/* The trigger shows the model name only; the options keep the capability hints. */}
           <SelectValue placeholder={placeholder}>
             {selectedModel && (
@@ -864,6 +867,7 @@ export const ModelCombobox = ({
   const addProviderKey = useKeyOfferSelect(onAddProviderKey, () => setOpen(false));
   const trigger = customTrigger ?? (
     <Button
+      id={id}
       variant="outline"
       role="combobox"
       disabled={disabled}

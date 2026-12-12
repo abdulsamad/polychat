@@ -1,0 +1,591 @@
+import { useId, type ReactNode } from 'react';
+
+import type { enabledModelsType } from 'utils';
+import { getHostedReasoning, getProfileSampling, imageSizes, profileGroups, profiles } from 'utils';
+
+import type { IThreadSettings, UserSettingsScrollTarget } from '@/store';
+import { cn, IS_SPEECH_SYNTHESIS_SUPPORTED } from '@/utils';
+import type { ByokProvider } from '@/utils/byok-vault';
+import { getContextMessageLimit } from '@/utils/chat-context';
+import {
+  getIgnoredSampling,
+  getMaxOutputTokens,
+  getTemperatureMax,
+  getThinkingLevels,
+  getThinkingUnavailable,
+  getWebAccess,
+} from '@/utils/model-capabilities';
+import { getVideoSettingOptions } from '@/utils/video-settings';
+import type { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import ContextLength from '@/components/ContextLength';
+import { ModelCombobox } from '@/components/ModelCombobox';
+import ReplyLimit from '@/components/ReplyLimit';
+import SamplingSlider from '@/components/SamplingSlider';
+import ThinkingLevel from '@/components/ThinkingLevel';
+
+type ModelAvailability = ReturnType<typeof useByokModelAvailability>;
+type ThreadSettings = IThreadSettings<enabledModelsType>;
+
+/** An empty field means "use the default"; 0 is a real value for temperature, top P and seed. */
+const optionalNumber = (value: string) => (value === '' ? undefined : Number(value));
+
+const fieldLabel =
+  'ml-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground';
+
+interface ThreadSettingsFieldsProps {
+  settings: ThreadSettings;
+  /** One chat's settings, or the defaults that new chats start from. */
+  scope: 'chat' | 'defaults';
+  /** Locks the model and profile while saved defaults load. */
+  disabled?: boolean;
+  /** A line under the model, e.g. why a saved default isn't shown. */
+  modelNotice?: ReactNode;
+  availability: Pick<ModelAvailability, 'models' | 'findModel' | 'isProviderAvailable'>;
+  customInstructions: string;
+  onModelChange: (model: string) => void;
+  onChange: (update: Partial<ThreadSettings>) => void;
+  onOpenSettings: (target: UserSettingsScrollTarget) => void;
+  onAddProviderKey: (provider: ByokProvider) => void;
+}
+
+/**
+ * The settings a chat runs with, shared by the chat settings menu and New chat defaults so both
+ * follow the same model rules: every control either changes the request for the selected model
+ * or says why it cannot.
+ */
+const ThreadSettingsFields = ({
+  settings,
+  scope,
+  disabled = false,
+  modelNotice,
+  availability: { models, findModel, isProviderAvailable },
+  customInstructions,
+  onModelChange,
+  onChange,
+  onOpenSettings,
+  onAddProviderKey,
+}: ThreadSettingsFieldsProps) => {
+  const idPrefix = useId();
+  const id = (name: string) => `${idPrefix}-${name}`;
+  const {
+    model,
+    profile,
+    conversationContextMode,
+    contextMessageLimit,
+    isTextToSpeechEnabled,
+    showDetailedUsage,
+    modelConfig,
+  } = settings;
+  const isDefaults = scope === 'defaults';
+  const selectedModel = findModel(model);
+  const modelType = selectedModel?.type || settings.modelType || 'text';
+  const isImageModelSelected = modelType === 'image';
+  const isVideoModelSelected = modelType === 'video';
+  const isTextModelSelected = modelType === 'text';
+  const isDallE3Selected = model === 'dall-e-3';
+  const isByokModelAvailable = Boolean(
+    selectedModel && isProviderAvailable(selectedModel.provider)
+  );
+  const hasCustomInstructions = Boolean(customInstructions.trim());
+  const imageSize =
+    'size' in modelConfig && typeof modelConfig.size === 'string' ? modelConfig.size : undefined;
+  const imageSizeConfig = imageSizes(model, selectedModel?.imageCapabilities);
+  const selectedImageSize = imageSizeConfig.options.includes(imageSize || '')
+    ? imageSize
+    : imageSizeConfig.default;
+  const videoCapabilities = selectedModel?.videoCapabilities;
+  // An empty field answers with the profile's value, so the field shows it as its placeholder.
+  const profileSampling = getProfileSampling(profile);
+  const profileSource = `${profiles.find(({ code }) => code === profile)?.text ?? 'Normal'} profile`;
+  const modelProvider = selectedModel?.provider ?? settings.modelProvider;
+  const thinkingLevels = modelProvider
+    ? getThinkingLevels(modelProvider, model, selectedModel?.supportsReasoning)
+    : [];
+  const thinkingUnavailable = modelProvider
+    ? getThinkingUnavailable(modelProvider, model)
+    : undefined;
+  // What the request carries: free models think at Low at most.
+  const sentReasoning =
+    !thinkingLevels.length || thinkingUnavailable
+      ? undefined
+      : isByokModelAvailable
+        ? modelConfig.reasoning
+        : getHostedReasoning(modelConfig.reasoning);
+  const ignoredSampling = modelProvider
+    ? getIgnoredSampling(modelProvider, model, sentReasoning, {
+        supportedParameters: selectedModel?.supportedParameters,
+      })
+    : {};
+  // Web search and link reading run on the provider's own tools, billed to the user's key.
+  const webAccess = modelProvider
+    ? getWebAccess(modelProvider, model, selectedModel?.supportsTools)
+    : { search: false, links: false };
+  const canSearch = isByokModelAvailable && webAccess.search;
+  const maxOutputTokens = modelProvider
+    ? getMaxOutputTokens(modelProvider, model, selectedModel?.maxOutputTokens)
+    : undefined;
+  // Each reason sits under the control it explains; one reason for both goes under Top P.
+  const temperatureNote =
+    ignoredSampling.temperature !== ignoredSampling.topP ? ignoredSampling.temperature : undefined;
+  const topPNote = ignoredSampling.topP;
+  const {
+    durations: durationOptions,
+    resolutions: resolutionOptions,
+    aspectRatios: aspectRatioOptions,
+  } = getVideoSettingOptions(videoCapabilities);
+  const updateModelConfig = (update: Record<string, unknown>) =>
+    onChange({ modelConfig: { ...modelConfig, ...update } } as Partial<ThreadSettings>);
+  // Model settings reset when the model changes, so defaults name the model they are for.
+  const modelName = selectedModel?.text ?? 'this model';
+  const generationDescription = isDefaults
+    ? `Applies to ${modelName}. Changing the model resets these.`
+    : 'Control the response in this chat';
+  // Inside the tinted defaults card, fields keep a solid fill so they read as fields.
+  const fieldClassName = isDefaults ? 'bg-background/70' : undefined;
+  const card = 'rounded-xl border border-border/60 bg-muted/30';
+  // The whole row toggles the switch; the title names it and the line below describes it.
+  const toggleRow = (
+    name: string,
+    title: string,
+    description: string,
+    checked: boolean,
+    onCheckedChange: (checked: boolean) => void,
+    checkboxDisabled = false
+  ) => (
+    <label
+      htmlFor={id(name)}
+      className={cn(
+        'flex items-center justify-between gap-3',
+        checkboxDisabled ? 'cursor-not-allowed' : 'cursor-pointer'
+      )}>
+      <span className="grid gap-1">
+        <span id={id(`${name}-title`)} className="text-sm font-medium leading-none">
+          {title}
+        </span>
+        <span id={id(`${name}-description`)} className="text-xs text-muted-foreground">
+          {description}
+        </span>
+      </span>
+      <Checkbox
+        id={id(name)}
+        aria-labelledby={id(`${name}-title`)}
+        aria-describedby={id(`${name}-description`)}
+        checked={checked}
+        disabled={checkboxDisabled}
+        onCheckedChange={(value) => onCheckedChange(value === true)}
+      />
+    </label>
+  );
+
+  return (
+    // Two columns when the container is wide enough (the Settings dialog), one in the chat menu.
+    <div className="@container">
+      <ul className="grid gap-5 @md:grid-cols-2 @md:gap-x-4">
+        <li className="grid content-start gap-2">
+          <label htmlFor={id('model')} className={fieldLabel}>
+            Model
+          </label>
+          <ModelCombobox
+            id={id('model')}
+            models={models}
+            value={model}
+            disabled={disabled}
+            className={fieldClassName}
+            onValueChange={onModelChange}
+            onAddProviderKey={onAddProviderKey}
+            placeholder="Model"
+          />
+          {modelNotice && <p className="px-1 text-xs text-muted-foreground">{modelNotice}</p>}
+        </li>
+        {isTextModelSelected && (
+          <li className="grid content-start gap-2">
+            <label htmlFor={id('profile')} className={fieldLabel}>
+              Assistant profile
+            </label>
+            <Select
+              disabled={disabled}
+              value={profile}
+              onValueChange={(value) => onChange({ profile: value as ThreadSettings['profile'] })}>
+              <SelectTrigger id={id('profile')} className={fieldClassName}>
+                <SelectValue placeholder="Assistant profile" />
+              </SelectTrigger>
+              <SelectContent>
+                {profileGroups.map(([category, items]) => (
+                  <SelectGroup key={category}>
+                    <SelectLabel className="text-muted-foreground capitalize">
+                      {category}
+                    </SelectLabel>
+                    {items.map(({ code, text }) => (
+                      <SelectItem
+                        key={code}
+                        value={code}
+                        disabled={code === 'custom' && !hasCustomInstructions}>
+                        {text}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                ))}
+              </SelectContent>
+            </Select>
+            {!hasCustomInstructions ? (
+              <p className="px-1 text-xs text-muted-foreground">
+                {isDefaults ? (
+                  <>
+                    <Button
+                      type="button"
+                      variant="link"
+                      className="h-auto p-0 text-xs font-medium"
+                      onClick={() => onOpenSettings('custom-instructions')}>
+                      Add custom instructions
+                    </Button>{' '}
+                    to use the Custom profile.
+                  </>
+                ) : (
+                  <>
+                    Add custom instructions in{' '}
+                    <Button
+                      type="button"
+                      variant="link"
+                      className="h-auto p-0 text-xs font-medium"
+                      onClick={() => onOpenSettings('custom-instructions')}>
+                      Settings
+                    </Button>{' '}
+                    to use the Custom profile.
+                  </>
+                )}
+              </p>
+            ) : profile === 'custom' && !isDefaults ? (
+              <p className="px-1 text-xs text-muted-foreground">
+                Custom instructions are managed in{' '}
+                <Button
+                  type="button"
+                  variant="link"
+                  className="h-auto p-0 text-xs font-medium"
+                  onClick={() => onOpenSettings('custom-instructions')}>
+                  Settings
+                </Button>
+                .
+              </p>
+            ) : null}
+          </li>
+        )}
+        {isImageModelSelected && (
+          <li className="grid content-start gap-2">
+            <label htmlFor={id('image-size')} className={fieldLabel}>
+              Image size
+            </label>
+            <Select
+              value={selectedImageSize}
+              onValueChange={(value) => updateModelConfig({ size: value })}>
+              <SelectTrigger id={id('image-size')} className={fieldClassName}>
+                <SelectValue placeholder="Image Size" />
+              </SelectTrigger>
+              <SelectContent>
+                {imageSizeConfig.options.map((size) => (
+                  <SelectItem key={size} value={size}>
+                    {size}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </li>
+        )}
+        {isDallE3Selected && (
+          <>
+            <li className="grid content-start gap-2">
+              <label htmlFor={id('quality')} className={fieldLabel}>
+                Quality
+              </label>
+              <Select
+                value={
+                  'quality' in modelConfig && typeof modelConfig.quality === 'string'
+                    ? modelConfig.quality
+                    : 'standard'
+                }
+                onValueChange={(value) => updateModelConfig({ quality: value })}>
+                <SelectTrigger id={id('quality')} className={fieldClassName}>
+                  <SelectValue placeholder="Quality" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="standard">Standard</SelectItem>
+                  <SelectItem value="hd">HD</SelectItem>
+                </SelectContent>
+              </Select>
+            </li>
+            <li className="grid content-start gap-2">
+              <label htmlFor={id('style')} className={fieldLabel}>
+                Style
+              </label>
+              <Select
+                value={
+                  'style' in modelConfig && typeof modelConfig.style === 'string'
+                    ? modelConfig.style
+                    : 'vivid'
+                }
+                onValueChange={(value) => updateModelConfig({ style: value })}>
+                <SelectTrigger id={id('style')} className={fieldClassName}>
+                  <SelectValue placeholder="Style" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="vivid">Vivid</SelectItem>
+                  <SelectItem value="natural">Natural</SelectItem>
+                </SelectContent>
+              </Select>
+            </li>
+          </>
+        )}
+
+        {isVideoModelSelected && (
+          <li className="@md:col-span-2">
+            <div className={cn('grid gap-3 px-3 py-3', card)}>
+              <div className="grid gap-1">
+                <p className="text-sm font-medium">Video output</p>
+                <p className="text-xs text-muted-foreground">
+                  Choose the clip settings supported by this model.
+                </p>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="grid gap-1 text-xs text-muted-foreground">
+                  Duration
+                  <Select
+                    value={String(modelConfig.duration ?? durationOptions[0])}
+                    onValueChange={(value) => updateModelConfig({ duration: Number(value) })}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {durationOptions.map((value) => (
+                        <SelectItem key={value} value={String(value)}>
+                          {value}s
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </label>
+                <label className="grid gap-1 text-xs text-muted-foreground">
+                  Resolution
+                  <Select
+                    value={modelConfig.resolution ?? resolutionOptions[0]}
+                    onValueChange={(value) => updateModelConfig({ resolution: value })}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {resolutionOptions.map((value) => (
+                        <SelectItem key={value} value={value}>
+                          {value}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </label>
+              </div>
+              <label className="grid gap-1 text-xs text-muted-foreground">
+                Aspect ratio
+                <Select
+                  value={modelConfig.aspectRatio ?? aspectRatioOptions[0]}
+                  onValueChange={(value) => updateModelConfig({ aspectRatio: value })}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {aspectRatioOptions.map((value) => (
+                      <SelectItem key={value} value={value}>
+                        {value}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </label>
+              <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-border/60 bg-background/50 px-3 py-2 text-xs text-muted-foreground">
+                Generate audio
+                <Checkbox
+                  checked={modelConfig.generateAudio ?? videoCapabilities?.generateAudio ?? false}
+                  disabled={videoCapabilities?.generateAudio === false}
+                  onCheckedChange={(value) => updateModelConfig({ generateAudio: value === true })}
+                />
+              </label>
+              <label className="grid gap-1 text-xs text-muted-foreground">
+                Seed (optional)
+                <Input
+                  type="number"
+                  min={0}
+                  step={1}
+                  value={modelConfig.seed ?? ''}
+                  onWheel={(event) => event.currentTarget.blur()}
+                  onChange={(event) =>
+                    updateModelConfig({ seed: optionalNumber(event.target.value) })
+                  }
+                />
+              </label>
+            </div>
+          </li>
+        )}
+
+        {/* Settings tied to the model sit together, right after it. */}
+        {isTextModelSelected && (
+          <li className="@md:col-span-2">
+            <div className={cn('grid gap-3 px-3 py-3', card)}>
+              <div className="grid gap-1">
+                <p className="text-sm font-medium">Generation</p>
+                <p className="text-xs text-muted-foreground">{generationDescription}</p>
+              </div>
+              {thinkingLevels.length > 0 && (
+                <ThinkingLevel
+                  levels={thinkingLevels}
+                  value={modelConfig.reasoning}
+                  freeModel={!isByokModelAvailable}
+                  unavailable={thinkingUnavailable}
+                  offMayBeLowest={modelProvider === 'openrouter'}
+                  onChange={(reasoning) => updateModelConfig({ reasoning })}
+                />
+              )}
+              <SamplingSlider
+                label="Temperature"
+                value={modelConfig.temperature}
+                autoValue={profileSampling.temperature}
+                autoSource={profileSource}
+                min={0}
+                max={getTemperatureMax(modelProvider)}
+                step={0.1}
+                decimals={1}
+                ends={['Focused', 'Creative']}
+                ignored={Boolean(ignoredSampling.temperature)}
+                onChange={(temperature) => updateModelConfig({ temperature })}
+              />
+              {temperatureNote && (
+                <p className="text-xs text-muted-foreground">{temperatureNote}</p>
+              )}
+              <SamplingSlider
+                label="Top P"
+                value={modelConfig.topP}
+                autoValue={profileSampling.topP}
+                autoSource={profileSource}
+                min={0}
+                max={1}
+                step={0.05}
+                decimals={2}
+                ignored={Boolean(ignoredSampling.topP)}
+                onChange={(topP) => updateModelConfig({ topP })}
+              />
+              {topPNote && <p className="text-xs text-muted-foreground">{topPNote}</p>}
+              {isByokModelAvailable && (
+                <ReplyLimit
+                  value={modelConfig.maxTokens}
+                  thinking={Boolean(sentReasoning && sentReasoning !== 'none')}
+                  maxOutputTokens={maxOutputTokens}
+                  onChange={(maxTokens) => updateModelConfig({ maxTokens })}
+                />
+              )}
+            </div>
+          </li>
+        )}
+
+        {isTextModelSelected && webAccess.search && (
+          <li className="@md:col-span-2">
+            <div className={cn('grid gap-2 px-3 py-2.5', card)}>
+              {toggleRow(
+                'web-search',
+                'Web search',
+                !isByokModelAvailable
+                  ? "Free models answer from what they already know and can't open links."
+                  : webAccess.mayLackSources
+                    ? 'Finds current information. The provider may charge for each search.'
+                    : 'Finds current information and lists its sources. The provider may charge for each search.',
+                canSearch && modelConfig.webSearch === true,
+                (checked) => updateModelConfig({ webSearch: checked }),
+                !canSearch
+              )}
+              {!isByokModelAvailable && (
+                <Button
+                  type="button"
+                  variant="link"
+                  className="h-auto justify-start p-0 text-xs"
+                  onClick={() => onOpenSettings('byok')}>
+                  Add your own key to search the web
+                </Button>
+              )}
+              {canSearch && webAccess.links && (
+                <p className="text-xs text-muted-foreground">
+                  Links in your message are opened even with search off.
+                </p>
+              )}
+              {canSearch && webAccess.searchOpensLinks && (
+                <p className="text-xs text-muted-foreground">
+                  On this model, links in your message are opened only with search on.
+                </p>
+              )}
+              {canSearch && webAccess.replacesImageTool && (
+                <p className="text-xs text-muted-foreground">
+                  On this model, replies that search the web or open a link can&apos;t make
+                  pictures.
+                </p>
+              )}
+            </div>
+          </li>
+        )}
+
+        {isTextModelSelected && (
+          <li className="@md:col-span-2">
+            <div className={cn('px-3 py-2.5', card)}>
+              {toggleRow(
+                'context',
+                'Context',
+                'Sends recent messages so replies follow the chat. Uses more tokens.',
+                conversationContextMode === 'multi-turn',
+                (checked) =>
+                  onChange({ conversationContextMode: checked ? 'multi-turn' : 'single-turn' })
+              )}
+              <ContextLength
+                open={conversationContextMode === 'multi-turn'}
+                value={getContextMessageLimit(contextMessageLimit)}
+                onChange={(value) => onChange({ contextMessageLimit: value })}
+                freeModel={!isByokModelAvailable}
+              />
+            </div>
+          </li>
+        )}
+        {IS_SPEECH_SYNTHESIS_SUPPORTED() && isTextModelSelected && (
+          <li>
+            <div className={cn('h-full px-3 py-2.5', card)}>
+              {toggleRow(
+                'speech',
+                'Speak results',
+                'Read assistant replies aloud',
+                isTextToSpeechEnabled,
+                (checked) => onChange({ isTextToSpeechEnabled: checked })
+              )}
+            </div>
+          </li>
+        )}
+        {isTextModelSelected && (
+          <li>
+            <div className={cn('h-full px-3 py-2.5', card)}>
+              {toggleRow(
+                'usage',
+                'Detailed usage',
+                'Show detailed token counts in messages and the chat',
+                showDetailedUsage,
+                (checked) => onChange({ showDetailedUsage: checked })
+              )}
+            </div>
+          </li>
+        )}
+      </ul>
+    </div>
+  );
+};
+
+export default ThreadSettingsFields;
