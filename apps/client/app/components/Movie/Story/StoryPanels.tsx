@@ -61,13 +61,13 @@ export const StorySetupSheet = ({
       dirty={pick(draft) !== pick(story)}
       onSave={async () => {
         try {
-          await movie.saveStory({
-            ...story,
+          await movie.updateStory(story.id, (current) => ({
+            ...current,
             cast: draft.cast,
             locationIds: draft.locationIds,
             arcIds: draft.arcIds,
             canonMode: draft.canonMode,
-          });
+          }));
         } catch (error) {
           reportMovieError(error, 'Could not save the story setup');
           return false;

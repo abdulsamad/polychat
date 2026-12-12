@@ -10,6 +10,7 @@ import {
   getSceneReadiness,
   planSceneRender,
   readinessGate,
+  referenceLimitFor,
   resolveRenderSettings,
   resolveTakeSeed,
   selectSceneReferences,
@@ -581,4 +582,10 @@ test('the readiness policy follows the AI level', () => {
     readinessGate(issues, applyAiLevel(defaultMovieAiSettings(), 'assisted').readiness),
     'override'
   );
+});
+
+test('a reported reference limit of 0 means none, and a missing one falls back to the cap', () => {
+  assert.equal(referenceLimitFor(0), 0);
+  assert.equal(referenceLimitFor(2), 2);
+  assert.equal(referenceLimitFor(99), referenceLimitFor(undefined));
 });

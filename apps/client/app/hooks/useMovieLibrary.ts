@@ -19,6 +19,7 @@ import {
   saveMovieBlob,
   saveMovieBundle,
 } from '@/utils/lforage';
+import { cancelMovieRenders } from '@/utils/movie-runner';
 import { prepareSample } from '@/utils/movie-samples';
 
 const newId = () => crypto.randomUUID();
@@ -142,6 +143,7 @@ const useMovieLibrary = (isWorkspaceReady: boolean) => {
 
   const remove = useCallback(
     async (universeId: string) => {
+      cancelMovieRenders({ universeId });
       await enqueuePersistence(() => deleteMovieUniverse(universeId));
       await refresh();
     },

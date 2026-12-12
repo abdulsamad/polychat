@@ -13,6 +13,7 @@ import {
   replaceMessagesAtom,
   resetChatQueueAtom,
   threadAtom,
+  enqueuePersistence,
   waitForPersistence,
   type IThreadSettings,
 } from '@/store';
@@ -64,7 +65,12 @@ export const useDangerActions = ({
     abortAllStreams();
     resetChatQueue();
     clearThreadMessages();
-    await clearLocalData();
+    // Loaded only here, so chat does not carry Movie Maker. If it never loaded, nothing renders.
+    await import('@/utils/movie-runner')
+      .then(({ cancelMovieRenders }) => cancelMovieRenders())
+      .catch(() => undefined);
+    // Queued, so a Movie Maker save already waiting cannot write its records back afterwards.
+    await enqueuePersistence(clearLocalData);
     await resetVault(accountId);
     // Everything goes, including keys used without saving.
     lockVault();

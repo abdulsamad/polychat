@@ -9,16 +9,23 @@ const useScreenWakeLock = (active: boolean) => {
   useEffect(() => {
     if (!active || typeof navigator === 'undefined' || !('wakeLock' in navigator)) return;
     let sentinel: WakeLockSentinel | undefined;
+    let pending = false;
     let done = false;
 
+    // One request at a time, so a quick hide and return never takes a second lock that cleanup
+    // would not know to release.
     const request = async () => {
-      if (document.visibilityState !== 'visible' || (sentinel && !sentinel.released)) return;
+      if (pending || document.visibilityState !== 'visible' || (sentinel && !sentinel.released))
+        return;
+      pending = true;
       try {
         const next = await navigator.wakeLock.request('screen');
         if (done) void next.release();
         else sentinel = next;
       } catch {
         // Refused: the task still runs, the screen may just lock.
+      } finally {
+        pending = false;
       }
     };
 

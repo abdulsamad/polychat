@@ -11,10 +11,40 @@ const MOVIE_AUDIO_TYPES = [
   'audio/ogg',
   'audio/webm',
 ];
+/** Other names browsers give the same formats, such as Safari's audio/x-m4a for .m4a files. */
+const MEDIA_TYPE_ALIASES: Readonly<Record<string, string>> = {
+  'image/jpg': 'image/jpeg',
+  'video/x-m4v': 'video/mp4',
+  'audio/x-m4a': 'audio/mp4',
+  'audio/m4a': 'audio/mp4',
+  'audio/mp3': 'audio/mpeg',
+  'audio/x-mp3': 'audio/mpeg',
+  'audio/x-aac': 'audio/aac',
+};
+/** For files whose type the browser leaves empty or does not recognize. */
+const EXTENSION_TYPES: Readonly<Record<string, string>> = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  gif: 'image/gif',
+  mp4: 'video/mp4',
+  m4v: 'video/mp4',
+  webm: 'video/webm',
+  mov: 'video/quicktime',
+  mp3: 'audio/mpeg',
+  m4a: 'audio/mp4',
+  aac: 'audio/aac',
+  wav: 'audio/wav',
+  ogg: 'audio/ogg',
+  oga: 'audio/ogg',
+};
 export const MOVIE_ASSET_ACCEPT = [
   ...MOVIE_IMAGE_TYPES,
   ...MOVIE_VIDEO_TYPES,
   ...MOVIE_AUDIO_TYPES,
+  ...Object.keys(MEDIA_TYPE_ALIASES),
+  ...Object.keys(EXTENSION_TYPES).map((extension) => `.${extension}`),
 ].join(',');
 
 const MB = 1024 * 1024;
@@ -72,15 +102,24 @@ const readElementMetadata = (file: File, kind: 'video' | 'audio') =>
     element.src = url;
   });
 
+/** A file's media type in the form this app stores, from its type or else its extension. */
+export const movieMediaTypeOf = (file: Pick<File, 'name' | 'type'>) => {
+  const named = MEDIA_TYPE_ALIASES[file.type] ?? file.type;
+  if (movieAssetKindOf(named)) return named;
+  const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
+  return EXTENSION_TYPES[extension] ?? named;
+};
+
 /** Checks a file's type and size and reads its dimensions or duration. */
 export const readMovieMedia = async (file: File): Promise<MovieMediaInfo> => {
-  const kind = movieAssetKindOf(file.type);
+  const mediaType = movieMediaTypeOf(file);
+  const kind = movieAssetKindOf(mediaType);
   if (!kind) throw new Error(`${file.name} is not a supported image, video or audio file.`);
   if (!file.size) throw new Error(`${file.name} is empty.`);
   if (file.size > MAX_BYTES[kind])
     throw new Error(`${file.name} is larger than ${MAX_BYTES[kind] / MB} MB.`);
 
-  const base = { kind, mediaType: file.type, size: file.size };
+  const base = { kind, mediaType, size: file.size };
   if (kind === 'image') {
     const bitmap = await createImageBitmap(file).catch(() => {
       throw new Error(`${file.name} could not be read as an image.`);

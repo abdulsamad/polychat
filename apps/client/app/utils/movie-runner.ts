@@ -215,12 +215,25 @@ const execute = async (job: RenderJob) => {
   const guard = () => {
     if (getActiveWorkspaceAccount() !== job.accountId) job.controller.abort();
   };
+  // Set once the request leaves the device: stopping after that may still be billed.
+  let sent = false;
+  const markSent = () => {
+    sent = true;
+    void writeTake(job, (take) => ({ ...take, sentAt: Date.now() })).catch(() => undefined);
+  };
   try {
     const apiKey = getProviderKey(job.accountId, 'openrouter') ?? '';
     if (!apiKey) throw new VideoApiError('Unlock or add your OpenRouter BYOK key in Settings.');
+    // A take deleted while it waited, with its story or universe, is never sent.
+    if (job.kind !== 'resume') {
+      const stored = (await getMovieTakes(job.storyId)).find(({ id }) => id === job.takeId);
+      if (!stored || stored.deletedAt) return;
+    }
 
     if (job.kind === 'image') {
       const references = await loadReferences(job.references);
+      signal.throwIfAborted();
+      markSent();
       const { blob, cost } = await generateMovieImage({
         apiKey,
         model: job.model,
@@ -270,6 +283,8 @@ const execute = async (job: RenderJob) => {
         loadReferences(job.references.filter(({ role }) => role !== 'first-frame')),
         loadReferences(frames),
       ]);
+      signal.throwIfAborted();
+      markSent();
       const response = await getGeneratedVideo({
         prompt: job.prompt,
         model: job.model,
@@ -321,7 +336,9 @@ const execute = async (job: RenderJob) => {
           status: 'cancelled',
           error: job.jobId
             ? 'Stopped checking. OpenRouter may still finish and bill this render.'
-            : 'Stopped before OpenRouter accepted the render.',
+            : sent
+              ? 'Stopped after the request was sent. OpenRouter may still bill this render.'
+              : 'Stopped before the request was sent.',
         };
       // A job that OpenRouter accepted can still be checked later, so it stays resumable.
       return terminal
@@ -393,6 +410,18 @@ export const cancelMovieRender = (takeId: string) => {
     return;
   }
   running.get(takeId)?.controller.abort();
+};
+
+/**
+ * Stops every queued or running render of a story, a universe, or all of them, before they are
+ * deleted. Queued renders are dropped without being sent; running ones are aborted.
+ */
+export const cancelMovieRenders = (scope: { storyId?: string; universeId?: string } = {}) => {
+  const matches = (job: RenderJob) =>
+    (!scope.storyId || job.storyId === scope.storyId) &&
+    (!scope.universeId || job.universeId === scope.universeId);
+  for (const job of queue.filter(matches)) cancelMovieRender(job.takeId);
+  for (const job of running.values()) if (matches(job)) job.controller.abort();
 };
 
 /**

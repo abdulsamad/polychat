@@ -18,6 +18,7 @@ import {
   assetNameFromFile,
   MOVIE_ASSET_ACCEPT,
   MOVIE_IMAGE_TYPES,
+  movieMediaTypeOf,
   readMovieMedia,
 } from '@/utils/movie-media';
 import { Badge } from '@/components/ui/badge';
@@ -95,10 +96,12 @@ export const uploadMovieFiles = async (
   const entries: NewMovieAsset[] = [];
   for (const file of files) {
     try {
-      if (imagesOnly && !MOVIE_IMAGE_TYPES.includes(file.type))
+      if (imagesOnly && !MOVIE_IMAGE_TYPES.includes(movieMediaTypeOf(file)))
         throw new Error(`${file.name} is not a JPEG, PNG, WebP or GIF image.`);
       const info = await readMovieMedia(file);
-      entries.push({ blob: file, info, name: assetNameFromFile(file) });
+      // Stored under the type the app knows, when the browser named it differently or not at all.
+      const blob = info.mediaType === file.type ? file : file.slice(0, file.size, info.mediaType);
+      entries.push({ blob, info, name: assetNameFromFile(file) });
     } catch (error) {
       reportMovieError(error, 'A file was not added');
     }

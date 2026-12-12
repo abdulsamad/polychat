@@ -79,9 +79,12 @@ export const documentedVideoReferenceLimit = (model: string | null | undefined) 
     ? DOCUMENTED_VIDEO_REFERENCE_LIMITS.find(([prefix]) => model.startsWith(prefix))?.[1]
     : undefined;
 
-/** The reference limit for a model: its reported limit, never above the request cap. */
+/**
+ * The reference limit for a model: its reported limit, never above the request cap. A reported 0
+ * means the model takes none.
+ */
 export const referenceLimitFor = (reported?: number) =>
-  reported && reported > 0
+  reported !== undefined && reported >= 0
     ? Math.min(reported, MAX_VIDEO_INPUT_REFERENCES)
     : MAX_VIDEO_INPUT_REFERENCES;
 
@@ -123,15 +126,15 @@ export const selectSceneReferences = (
   const assets = new Map(world.assets.map((asset) => [asset.id, asset]));
   if (startsFromExactFrame(scene, tier)) {
     // Providers ignore other references when a first frame is given, so only the frame is sent.
+    // Without a usable frame the scene falls back to the usual references below.
     const frame = assets.get(
       scene.startFrameAssetId ?? previousApprovedTake(ctx)?.lastFrameAssetId ?? ''
     );
-    return {
-      sent: usableImage(frame)
-        ? [{ assetId: frame.id, version: frame.version, role: 'first-frame' }]
-        : [],
-      dropped: [],
-    };
+    if (usableImage(frame))
+      return {
+        sent: [{ assetId: frame.id, version: frame.version, role: 'first-frame' }],
+        dropped: [],
+      };
   }
   const candidates: MovieTakeReference[] = [];
   const add = (
@@ -433,7 +436,10 @@ export const getSceneReadiness = (
   const startFrame = isVideo && scene.startFrameAssetId !== undefined;
   if (startFrame) {
     if (!usableImage(world.assets.find(({ id }) => id === scene.startFrameAssetId)))
-      error('start-frame-missing', 'The start frame is no longer available. Choose a new one.');
+      error(
+        'start-frame-missing',
+        'The start frame is no longer available, so this scene would start from its references instead. Choose a new one.'
+      );
     if (capabilities && !capabilities.frameImages?.includes('first_frame'))
       hard(
         'unsupported-first-frame',
@@ -453,9 +459,9 @@ export const getSceneReadiness = (
     else if (!previous.lastFrameAssetId)
       (startsFromExactFrame(scene, tier) ? error : warning)(
         'chain-no-frame',
-        "The previous take's last frame is not available, so this scene starts without it."
+        "The previous take's last frame is not available, so this scene starts from its references instead."
       );
-    if (startsFromExactFrame(scene, tier)) {
+    if (startsFromExactFrame(scene, tier) && previous?.lastFrameAssetId) {
       if (capabilities && !capabilities.frameImages?.includes('first_frame'))
         hard(
           'unsupported-first-frame',
