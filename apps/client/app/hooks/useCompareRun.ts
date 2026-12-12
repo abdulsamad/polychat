@@ -75,6 +75,8 @@ export interface CompareRunState {
   suite?: CompareSuiteTag;
   outputType?: ICompareRun['outputType'];
   isMediaPruned?: boolean;
+  /** The read-only example run; see ICompareRun. */
+  isExample?: boolean;
 }
 
 /** One column to run: a model configuration, optionally with earlier turns to continue. */
@@ -390,9 +392,10 @@ const useCompareRun = ({
 
   // History: save a run once every column has settled, and again whenever its vote or rubric
   // scores change (including a rolled-back vote). A video run is also saved once a job is
-  // accepted, so a reload can resume it. Writes are queued, so they never overtake.
+  // accepted, so a reload can resume it. Writes are queued, so they never overtake. The example
+  // run is never saved, so it can't show up in a visitor's history or tally.
   useEffect(() => {
-    if (!run) return;
+    if (!run || run.isExample) return;
     const isSettled = run.columns.every(({ status }) => isSettledStatus(status));
     if (!isSettled && !hasPendingVideoJob(run)) return;
     const persisted = persistedRunsRef.current;

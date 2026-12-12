@@ -271,6 +271,8 @@ export interface ICompareRunColumn {
   model: enabledModelsType;
   modelLabel: string;
   provider: modelProviderType;
+  /** Ran on the free shared keys (true) or needs a key (false). Only example runs set it. */
+  isFree?: boolean;
   status: 'done' | 'failed' | 'stopped';
   content: string;
   /** Generated output of image and video runs; text runs only use `content`. */
@@ -356,6 +358,8 @@ export interface ICompareRun {
   outputType?: Exclude<CompareOutputType, 'text'>;
   /** Set once the run fell out of the newest media runs and its media was dropped. */
   isMediaPruned?: boolean;
+  /** The read-only example run shown to visitors; it is never saved or voted on. */
+  isExample?: boolean;
 }
 
 export interface ICompareVote {

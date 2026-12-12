@@ -367,6 +367,11 @@ export interface IThread<T extends enabledModelsType> {
     isDemo?: boolean;
     /** Which demo set a demo chat came from; missing on the first set. */
     demoVersion?: number;
+    /**
+     * Display name of the model a demo was captured with on an API key, for a demo showing what
+     * free models can't do (web search, images).
+     */
+    demoKeyModel?: string;
   };
   queue?: {
     pending: IMessage[];

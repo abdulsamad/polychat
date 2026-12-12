@@ -4,8 +4,10 @@ import { useAtomValue } from 'jotai';
 import {
   CalculatorIcon,
   ChevronRightIcon,
+  Columns3Icon,
   FileTextIcon,
   ImageIcon,
+  KeyRoundIcon,
   MapIcon,
   MessageSquareIcon,
   WorkflowIcon,
@@ -13,6 +15,7 @@ import {
 } from 'lucide-react';
 
 import { threadsRefreshAtom, workspaceReadyAtom, type IThreads } from '@/store';
+import { DEMO_COMPARE_PARAM } from '@/utils/demo-compare';
 import { demoSummaries } from '@/utils/demo-threads';
 import { getThreads } from '@/utils/lforage';
 
@@ -22,6 +25,25 @@ const demoIcons: Record<string, LucideIcon> = {
   'demo-photo': ImageIcon,
   'demo-document': FileTextIcon,
   'demo-diagram': WorkflowIcon,
+  'demo-search': KeyRoundIcon,
+};
+
+interface DemoCard {
+  id: string;
+  name: string;
+  href: string;
+  summary?: string;
+  Icon: LucideIcon;
+}
+
+// Compare is a page of its own, so its example is a saved run rather than a chat, and it can't be
+// deleted. It sits second so a phone visitor sees it after one swipe.
+const compareCard: DemoCard = {
+  id: 'demo-compare',
+  name: 'Compare 3 models',
+  href: `/compare?${DEMO_COMPARE_PARAM}=1`,
+  summary: 'One question, 3 answers',
+  Icon: Columns3Icon,
 };
 
 /**
@@ -61,20 +83,28 @@ const DemoCards = () => {
   if (!hasLoaded) return <div aria-hidden="true" className="mt-6 min-h-[7.5rem] sm:hidden" />;
   if (!demos.length) return null;
 
+  const cards: DemoCard[] = demos.map(({ id, metadata: { name } }) => ({
+    id,
+    name,
+    href: `/${id}`,
+    summary: demoSummaries[id],
+    Icon: demoIcons[id] ?? MessageSquareIcon,
+  }));
+  cards.splice(1, 0, compareCard);
+
   return (
     <section className="mt-6 w-full max-w-3xl" aria-labelledby="demo-cards-heading">
       <h2
         id="demo-cards-heading"
         className="mb-2 text-left text-sm font-medium text-foreground sm:my-3 sm:text-center sm:text-base sm:font-semibold">
-        Explore example chats
+        Explore examples
       </h2>
       {/* Phones scroll the cards sideways above the composer; wider screens wrap them in centered
           rows. role="list" keeps Safari announcing a list once Tailwind removes the markers. */}
       <ul
         role="list"
         className="-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-2 overflow-x-auto overscroll-x-contain px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:justify-center sm:overflow-visible sm:px-0 sm:pb-0 [&::-webkit-scrollbar]:hidden">
-        {demos.map(({ id, metadata: { name } }, index) => {
-          const Icon = demoIcons[id] ?? MessageSquareIcon;
+        {cards.map(({ id, name, href, summary, Icon }, index) => {
           const titleId = `${idPrefix}-${id}-title`;
           const summaryId = `${idPrefix}-${id}-summary`;
           return (
@@ -82,9 +112,9 @@ const DemoCards = () => {
               key={id}
               className="w-[15rem] shrink-0 snap-start sm:w-[calc(50%-0.25rem)] lg:w-[calc(33.333%-0.334rem)]">
               <Link
-                to={`/${id}`}
+                to={href}
                 aria-labelledby={titleId}
-                aria-describedby={demoSummaries[id] ? summaryId : undefined}
+                aria-describedby={summary ? summaryId : undefined}
                 style={{ animationDelay: `${index * 40}ms` }}
                 className="empty-hint-entry flex h-full min-h-11 items-start gap-3 rounded-xl border border-border bg-card/70 px-3 py-3 text-left shadow-sm transition-[background-color,border-color,scale] duration-150 ease-[var(--ease-out)] outline-none hover:border-primary/50 hover:bg-accent/70 focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100">
                 <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
@@ -94,9 +124,9 @@ const DemoCards = () => {
                   <span id={titleId} className="text-sm font-medium text-foreground">
                     {name}
                   </span>
-                  {demoSummaries[id] && (
+                  {summary && (
                     <span id={summaryId} className="text-xs text-muted-foreground">
-                      {demoSummaries[id]}
+                      {summary}
                     </span>
                   )}
                 </span>

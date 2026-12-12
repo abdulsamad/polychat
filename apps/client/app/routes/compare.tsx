@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSetAtom } from 'jotai';
 import { useAuth, useClerk } from '@clerk/react-router';
+import { useSearchParams } from 'react-router';
 import {
   AlertCircleIcon,
   ArrowRightIcon,
@@ -59,6 +60,7 @@ import {
 import { buildSuiteReport, getSuiteExecutions } from '@/utils/compare-suite-report';
 import { pageMeta } from '@/utils/seo';
 import useCompareHistory from '@/hooks/useCompareHistory';
+import { createDemoCompareRun, DEMO_COMPARE_PARAM } from '@/utils/demo-compare';
 import useCompareVotes from '@/hooks/useCompareVotes';
 import useCompareWorkspace from '@/hooks/useCompareWorkspace';
 import useModelPricing from '@/hooks/useModelPricing';
@@ -138,6 +140,7 @@ const savedRunDate = new Intl.DateTimeFormat(undefined, {
   dateStyle: 'medium',
   timeStyle: 'short',
 });
+const exampleRunDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 
 const getRunStatus = (run: CompareRunState, getModelLabel: (model: string) => string) => {
   const total = run.columns.length;
@@ -259,12 +262,22 @@ const Compare = () => {
   );
   // Every slot sample is a pane; a shown run's columns sit on the panes they ran on.
   const allPanes = useMemo(() => buildPanes(slots, run?.columns), [run?.columns, slots]);
+  // The example run's models may not run here, so its own panes don't show a problem. Send still
+  // checks every pane, and a pane the visitor changes shows its problem again.
+  const isExampleRun = Boolean(run?.isExample);
+  const shownSlotProblems = useMemo(() => {
+    if (!isExampleRun) return slotProblems;
+    const exampleSlots = new Set(allPanes.flatMap(({ slot, column }) => (column ? [slot.id] : [])));
+    return new Map([...slotProblems].filter(([slotId]) => !exampleSlots.has(slotId)));
+  }, [allPanes, isExampleRun, slotProblems]);
   // Editing a pane after a run hides that column; the rest of the run is then only a preview,
   // so it can no longer be voted on or continued.
   const isRunIntact = !run || allPanes.filter(({ column }) => column).length === run.columns.length;
+  // The example run is read-only: no votes, ratings or follow-ups, so it never reaches the tally.
+  const canJudgeRun = isRunIntact && !isExampleRun;
   // Follow-up mode applies only while the shown run can still be continued, and continues the
   // run's own columns alone.
-  const isFollowingUp = isFollowUpMode && canFollowUp && isRunIntact;
+  const isFollowingUp = isFollowUpMode && canFollowUp && canJudgeRun;
   const panes = useMemo(
     () =>
       isFollowingUp && run ? buildPanes(slots, run.columns, { includeNewSlots: false }) : allPanes,
@@ -299,7 +312,14 @@ const Compare = () => {
       : !hasValidSelection
         ? 'Choose at least two models to compare.'
         : undefined;
-  const SlotProblemIcon = slotProblem ? slotProblemIcons[slotProblem.kind] : AlertCircleIcon;
+  const shownProblemPaneIndex = panes.findIndex(({ slot }) => shownSlotProblems.has(slot.id));
+  const shownSlotProblem =
+    shownProblemPaneIndex >= 0
+      ? shownSlotProblems.get(panes[shownProblemPaneIndex].slot.id)
+      : undefined;
+  const SlotProblemIcon = shownSlotProblem
+    ? slotProblemIcons[shownSlotProblem.kind]
+    : AlertCircleIcon;
   const followUpModels = isFollowingUp && run ? run.columns.filter(hasOutput) : [];
   const trimmedPrompt = prompt.trim();
   const canSubmit =
@@ -442,6 +462,23 @@ const Compare = () => {
     );
     open(stored);
   };
+  // /compare?example=1 (the home screen's example card) opens the example run once, then drops
+  // the parameter so a reload or a new comparison starts clean.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const wantsExample = searchParams.has(DEMO_COMPARE_PARAM);
+  useEffect(() => {
+    if (!isReady || !wantsExample) return;
+    openRun(createDemoCompareRun());
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.delete(DEMO_COMPARE_PARAM);
+        return next;
+      },
+      { replace: true }
+    );
+    // openRun is rebuilt every render; the parameter alone decides when this runs.
+  }, [isReady, wantsExample]);
   const stepSuite = (direction: -1 | 1) => {
     const target = runExecution?.runs[runPosition + direction];
     if (!target) return;
@@ -584,7 +621,8 @@ const Compare = () => {
   });
 
   // A suite runs the configuration it started with, and follow-ups continue the run's own panes.
-  const canEditSlots = !activeSuite && !isFollowingUp;
+  // The example run's panes stay as captured; New comparison starts an editable setup.
+  const canEditSlots = !activeSuite && !isFollowingUp && !isExampleRun;
   const totalColumns = countSlotColumns(slots);
   const sharedColumns = countSharedColumns(slots, isSharedModel);
   const nextModel = nextSlotModel(slots, runnableModels, findModel, isSharedModel);
@@ -811,14 +849,14 @@ const Compare = () => {
       return {
         key,
         label: findModel(slot.model)?.text ?? slot.model,
-        status: slotProblems.get(slot.id)?.title ?? 'Ready to run',
+        status: shownSlotProblems.get(slot.id)?.title ?? 'Ready to run',
         excerpt: [
           describeSettings(slot.settings) || 'Default settings',
           samples > 1 && `Sample ${sample} of ${samples}`,
         ]
           .filter(Boolean)
           .join(' - '),
-        hasProblem: slotProblems.has(slot.id),
+        hasProblem: shownSlotProblems.has(slot.id),
       };
     }
     const letter = BLIND_LETTERS[run.columns.indexOf(column)];
@@ -836,9 +874,34 @@ const Compare = () => {
       excerpt: column.content.trim().slice(0, 280) || column.error,
       imageUrl: run.isMediaPruned ? undefined : column.image?.url,
       isWinner: run.winnerColumnId ? run.winnerColumnId === column.id : run.winner === column.model,
-      hasProblem: !isIdentityHidden && slotProblems.has(slot.id),
+      hasProblem: !isIdentityHidden && shownSlotProblems.has(slot.id),
     };
   });
+
+  // The ways in when there aren't two models to compare: the empty page and the example run.
+  const connectActions = (
+    <>
+      {!isSignedIn && (
+        <Button type="button" onClick={() => void clerk.redirectToSignIn()}>
+          Sign in
+          <ArrowRightIcon />
+        </Button>
+      )}
+      {/* The same two ways in as the home page and Settings. */}
+      {/* Not when it's saved but locked: Settings has no Connect then, only Unlock. */}
+      {getProviderKeyStatus(userId ?? getAnonymousWorkspaceAccount(), 'openrouter') ===
+        'missing' && (
+        <Button type="button" variant="outline" onClick={() => openByokSettings('openrouter')}>
+          <BrandLogo brand="openrouter" />
+          Connect OpenRouter
+        </Button>
+      )}
+      <Button type="button" variant="outline" onClick={() => openByokSettings('any')}>
+        <KeyRoundIcon />
+        Use your own key
+      </Button>
+    </>
+  );
 
   return (
     // Relative so the suite results sheet covers the page below the navbar, and nothing above it.
@@ -950,7 +1013,9 @@ const Compare = () => {
                     <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
                       <HistoryIcon className="size-3.5 shrink-0" aria-hidden="true" />
                       <span className="truncate">
-                        Saved run - {savedRunDate.format(run.timestamp)}
+                        {isExampleRun
+                          ? `Example run - ${exampleRunDate.format(run.timestamp)}`
+                          : `Saved run - ${savedRunDate.format(run.timestamp)}`}
                       </span>
                       <Button
                         type="button"
@@ -974,11 +1039,13 @@ const Compare = () => {
                   {/* Stacked on phones so the status can wrap instead of being cut short. */}
                   <p className="flex min-w-0 flex-1 flex-col text-xs text-muted-foreground sm:flex-row sm:items-center sm:gap-2">
                     <span role="status" aria-live="polite" className="line-clamp-2 sm:truncate">
-                      {isRunIntact
-                        ? getRunStatus(run, getModelLabel)
-                        : 'Changed panes answer when you send again. Voting is off for this run.'}
+                      {isExampleRun
+                        ? 'An example run with real answers. Voting is off.'
+                        : isRunIntact
+                          ? getRunStatus(run, getModelLabel)
+                          : 'Changed panes answer when you send again. Voting is off for this run.'}
                     </span>
-                    {isSettled && !isIdentityHidden && (
+                    {isSettled && !isIdentityHidden && !isExampleRun && (
                       <span
                         className="shrink-0 font-mono tabular-nums duration-200 ease-[var(--ease-out)] animate-in fade-in-0"
                         title={
@@ -992,12 +1059,15 @@ const Compare = () => {
                       </span>
                     )}
                   </p>
-                  <CompareRunVerdicts
-                    winner={run.winner}
-                    canVote={canVote && isRunIntact}
-                    isRunning={isRunning}
-                    onVote={handleVote}
-                  />
+                  {/* Voting means nothing on the example, so its controls are left out. */}
+                  {!isExampleRun && (
+                    <CompareRunVerdicts
+                      winner={run.winner}
+                      canVote={canVote && canJudgeRun}
+                      isRunning={isRunning}
+                      onVote={handleVote}
+                    />
+                  )}
                 </div>
               </div>
             </>
@@ -1006,7 +1076,8 @@ const Compare = () => {
             <CompareTrack
               ref={trackRef}
               panes={paneSummaries}
-              maxPanes={MAX_COMPARE_MODELS}
+              // The example keeps its three panes, so it shows no Add placeholder.
+              maxPanes={isExampleRun ? panes.length : MAX_COMPARE_MODELS}
               canAdd={canAddPane}
               addHint={addHint}
               onAdd={addPane}
@@ -1033,7 +1104,7 @@ const Compare = () => {
                       <CompareColumn
                         index={index}
                         column={column}
-                        canVote={canVote && isRunIntact}
+                        canVote={canVote && canJudgeRun}
                         isWinner={
                           run.winnerColumnId
                             ? run.winnerColumnId === column.id
@@ -1050,7 +1121,8 @@ const Compare = () => {
                           run.blind ? BLIND_LETTERS[run.columns.indexOf(column)] : undefined
                         }
                         isIdentityHidden={isIdentityHidden}
-                        canRate={canVote && isRunIntact}
+                        isExample={isExampleRun}
+                        canRate={canVote && canJudgeRun}
                         onRate={rate}
                         onVote={handleVote}
                         onStop={stopColumn}
@@ -1095,7 +1167,7 @@ const Compare = () => {
                       index={index}
                       model={findModel(slot.model)}
                       options={pickerOptions}
-                      problem={slotProblems.get(slot.id)}
+                      problem={shownSlotProblems.get(slot.id)}
                       isShared={isSharedModel(slot.model)}
                       canEdit={canEditSlots}
                       canRemove={canRemovePane}
@@ -1127,37 +1199,26 @@ const Compare = () => {
                     ? 'Your key stays in this browser, and requests go straight to the provider.'
                     : 'Add your own key, or unlock saved ones, for more models.'}
                 </p>
-                <div className="mt-1 flex flex-wrap justify-center gap-2">
-                  {!isSignedIn && (
-                    <Button type="button" onClick={() => void clerk.redirectToSignIn()}>
-                      Sign in
-                      <ArrowRightIcon />
-                    </Button>
-                  )}
-                  {/* The same two ways in as the home page and Settings. */}
-                  {/* Not when it's saved but locked: Settings has no Connect then, only Unlock. */}
-                  {getProviderKeyStatus(userId ?? getAnonymousWorkspaceAccount(), 'openrouter') ===
-                    'missing' && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => openByokSettings('openrouter')}>
-                      <BrandLogo brand="openrouter" />
-                      Connect OpenRouter
-                    </Button>
-                  )}
-                  <Button type="button" variant="outline" onClick={() => openByokSettings('any')}>
-                    <KeyRoundIcon />
-                    Use your own key
-                  </Button>
-                </div>
+                <div className="mt-1 flex flex-wrap justify-center gap-2">{connectActions}</div>
               </div>
             </div>
           )}
         </section>
 
+        {/* A visitor who can't compare yet gets the ways in under the example, not a composer
+            that can't send. */}
+        {isExampleRun && !hasEnoughModels && (
+          <section
+            aria-label="Compare your own prompt"
+            className="shrink-0 border-t border-border/70 bg-background/95 px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-center backdrop-blur-sm sm:px-5 lg:px-8 lg:pt-4 lg:pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+            <p className="mb-2 text-sm text-pretty text-foreground">
+              Sign in or add a key to compare models on your own prompt.
+            </p>
+            <div className="flex flex-wrap justify-center gap-2">{connectActions}</div>
+          </section>
+        )}
         {/* Keep the setup (and Stop) mounted while a run exists, even if models become unavailable. */}
-        {(hasEnoughModels || run) && (
+        {(hasEnoughModels || (run && !isExampleRun)) && (
           <section
             aria-label="Compare setup"
             className="shrink-0 border-t border-border/70 bg-background/95 px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm sm:px-5 lg:px-8 lg:pt-4 lg:pb-[max(1.25rem,env(safe-area-inset-bottom))]">
@@ -1193,7 +1254,7 @@ const Compare = () => {
                 reason stays in view even when that pane is scrolled away. It grows out of the
                 composer and leaves the same way; reduced motion only fades it. */}
               <AnimatePresence initial={false}>
-                {slotProblem && !isFollowingUp && (
+                {shownSlotProblem && !isFollowingUp && (
                   <motion.div
                     key="slot-problem"
                     className="flex origin-bottom justify-center overflow-hidden"
@@ -1216,16 +1277,16 @@ const Compare = () => {
                       <SlotProblemIcon aria-hidden="true" />
                       <AlertDescription className="text-xs text-pretty">
                         <span className="font-medium">
-                          Pane {problemPaneIndex + 1}: {slotProblem.title}
+                          Pane {shownProblemPaneIndex + 1}: {shownSlotProblem.title}
                         </span>{' '}
-                        <span className="text-muted-foreground">{slotProblem.hint}</span>
+                        <span className="text-muted-foreground">{shownSlotProblem.hint}</span>
                       </AlertDescription>
                       <Button
                         type="button"
                         variant="ghost"
                         size="sm"
                         className="-my-1 -mr-1.5 h-7 shrink-0 rounded-full px-2.5 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
-                        onClick={() => void trackRef.current?.scrollToIndex(problemPaneIndex)}>
+                        onClick={() => void trackRef.current?.scrollToIndex(shownProblemPaneIndex)}>
                         Show
                       </Button>
                     </Alert>
@@ -1248,7 +1309,7 @@ const Compare = () => {
                   setImages((current) => current.filter((image) => image.id !== id))
                 }
                 followUp={
-                  run && canFollowUp && isRunIntact
+                  run && canFollowUp && canJudgeRun
                     ? {
                         isActive: isFollowingUp,
                         parentPrompt: run.prompt,
@@ -1277,8 +1338,8 @@ const Compare = () => {
                       }
                       hideIdentity={isIdentityHidden}
                       problem={
-                        slotProblem
-                          ? `Pane ${problemPaneIndex + 1}: ${slotProblem.title}`
+                        shownSlotProblem
+                          ? `Pane ${shownProblemPaneIndex + 1}: ${shownSlotProblem.title}`
                           : undefined
                       }
                       getBlocker={(name) => getModelToggleBlocker(slots, name, isSharedModel)}
@@ -1351,7 +1412,7 @@ const Compare = () => {
           isIdentityHidden={isIdentityHidden}
           winner={run.winner}
           winnerColumnId={run.winnerColumnId}
-          canVote={canVote && isRunIntact}
+          canVote={canVote && canJudgeRun}
           isRunning={isRunning}
           videoPlaybackUrls={videoPlaybackUrls}
           onVote={handleVote}

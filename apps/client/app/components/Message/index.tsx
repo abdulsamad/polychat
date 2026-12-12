@@ -128,8 +128,13 @@ const MessageContent = ({
   const isImage = type === 'image_url';
   const isVideo = type === 'video_url';
   const isUser = role === 'user';
-  // Demo replies are written examples, not a run of a specific model.
-  const displayModel = thread?.metadata.isDemo ? 'Example' : model;
+  // Demo replies are examples, not a run the visitor made. A demo captured with an API key says
+  // so, since a free model can't search or make images.
+  const displayModel = thread?.metadata.isDemo
+    ? thread.metadata.demoKeyModel
+      ? `Example - ${thread.metadata.demoKeyModel} with an API key`
+      : 'Example'
+    : model;
   const modelLabel = displayModel && (
     <span className="min-w-0 max-w-full break-words font-mono text-[11px] text-muted-foreground [font-variant-ligatures:none] [overflow-wrap:anywhere]">
       {displayModel}

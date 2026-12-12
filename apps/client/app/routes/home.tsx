@@ -59,7 +59,7 @@ import MessageSelectionBar from '@/components/MessageSelectionBar';
 import Thread from '@/components/Thread';
 import Loading from '@/loading';
 import { Button } from '@/components/ui/button';
-import { ArrowRightIcon, SparklesIcon } from 'lucide-react';
+import { ArrowRightIcon, KeyRoundIcon, SparklesIcon } from 'lucide-react';
 
 import type { Route } from './+types/home';
 
@@ -340,6 +340,8 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
   if (!isWorkspaceLoaded) return <Loading />;
 
   const canChat = Boolean(user?.id) || hasByokKey;
+  // A demo captured with an API key shows what free models can't do, so its bar leads to a key.
+  const demoKeyModel = thread?.metadata.isDemo ? thread.metadata.demoKeyModel : undefined;
   // Signed out, a demo offers sign-in or a key right away instead of a new chat that asks again.
   const composerState = selectedMessageIds.length
     ? 'selection'
@@ -374,32 +376,55 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
                     <div className="flex min-w-0 items-center gap-3">
                       <SparklesIcon className="size-4 shrink-0 text-primary" />
                       <p className="text-sm text-muted-foreground">
-                        This is an example chat. Start a new chat to try it yourself.
+                        {demoKeyModel
+                          ? 'This example used an API key. Add yours to search the web and make images.'
+                          : 'This is an example chat. Start a new chat to try it yourself.'}
                       </p>
                     </div>
-                    <Button
-                      type="button"
-                      className="shrink-0"
-                      onClick={() => void startFromDemo()}>
-                      Start chatting
-                      <ArrowRightIcon className="ml-2 size-4" />
-                    </Button>
+                    {/* Free models can't search or make images, so the key is the way in here. */}
+                    <div className="flex shrink-0 flex-wrap justify-end gap-2">
+                      {demoKeyModel && (
+                        <Button type="button" onClick={() => openKeySettings()}>
+                          <KeyRoundIcon className="size-4" />
+                          Add your key
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        variant={demoKeyModel ? 'outline' : 'default'}
+                        onClick={() => void startFromDemo()}>
+                        Start chatting
+                        <ArrowRightIcon className="ml-2 size-4" />
+                      </Button>
+                    </div>
                   </div>
                 ) : composerState === 'sign-in' ? (
                   <div className="rounded-2xl border border-primary/20 bg-primary/[0.04] px-4 py-3">
                     <div className="flex items-center justify-between gap-4">
                       <p className="text-sm text-foreground">
-                        {thread?.metadata.isDemo
-                          ? 'This is an example. Ask your own question.'
-                          : 'Sign in to start chatting.'}
+                        {demoKeyModel
+                          ? 'This example used an API key. Add yours to search the web and make images.'
+                          : thread?.metadata.isDemo
+                            ? 'This is an example. Ask your own question.'
+                            : 'Sign in to start chatting.'}
                       </p>
-                      <Button
-                        type="button"
-                        className="shrink-0"
-                        onClick={() => void clerk.redirectToSignIn()}>
-                        Try now
-                        <ArrowRightIcon className="ml-2 size-4" />
-                      </Button>
+                      {demoKeyModel ? (
+                        <Button
+                          type="button"
+                          className="shrink-0"
+                          onClick={() => openKeySettings()}>
+                          <KeyRoundIcon className="size-4" />
+                          Add your key
+                        </Button>
+                      ) : (
+                        <Button
+                          type="button"
+                          className="shrink-0"
+                          onClick={() => void clerk.redirectToSignIn()}>
+                          Try now
+                          <ArrowRightIcon className="ml-2 size-4" />
+                        </Button>
+                      )}
                     </div>
                     {/* The quieter route: no account, nothing through our servers. */}
                     <p className="mt-3 border-t border-primary/10 pt-3 text-xs leading-5 text-muted-foreground max-sm:leading-6">
@@ -413,6 +438,17 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
                             Unlock them
                           </button>{' '}
                           to chat privately.
+                        </>
+                      ) : demoKeyModel ? (
+                        <>
+                          Or{' '}
+                          <button
+                            type="button"
+                            className="rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            onClick={() => void clerk.redirectToSignIn()}>
+                            sign in to chat free
+                          </button>
+                          , without web search or images.
                         </>
                       ) : (
                         <>
