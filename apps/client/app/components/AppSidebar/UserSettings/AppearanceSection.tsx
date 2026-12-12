@@ -11,13 +11,18 @@ import {
 } from '@/components/ui/select';
 
 const AppearanceSection = () => {
-  const { theme, setTheme } = useTheme();
+  const { theme, resolvedTheme, setTheme } = useTheme();
 
   return (
     <section className="rounded-xl border border-border/60 bg-muted/20 p-4">
       <div className="mb-4 flex items-start gap-3">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-          {theme === 'dark' ? <MoonIcon className="size-4" /> : <SunIcon className="size-4" />}
+          {/* On System, the icon shows the look the device picked. */}
+          {resolvedTheme === 'dark' ? (
+            <MoonIcon className="size-4" />
+          ) : (
+            <SunIcon className="size-4" />
+          )}
         </span>
         <div>
           <h2 className="text-sm font-semibold">Appearance</h2>

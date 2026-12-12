@@ -26,7 +26,8 @@ const Layout = ({ children }: { children: React.ReactNode }) => {
         <Links />
       </head>
       <body className={cn('font-sans antialiased')}>
-        <ThemeProvider attribute="class" defaultTheme="dark">
+        {/* Follows the device until the visitor picks Light or Dark in Settings. */}
+        <ThemeProvider attribute="class" defaultTheme="system">
           {children}
           <Toaster richColors />
           <ScrollRestoration />

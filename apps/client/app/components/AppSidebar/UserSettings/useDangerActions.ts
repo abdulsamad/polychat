@@ -79,7 +79,7 @@ export const useDangerActions = ({
     replaceMessages([]);
     setCustomInstructionsDraft('');
     setThreadSettings(getDefaultThread().settings);
-    setTheme('dark');
+    setTheme('system');
     clearVaultState();
     await waitForPersistence();
     await deleteAllChats();
