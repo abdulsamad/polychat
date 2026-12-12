@@ -37,6 +37,7 @@ import {
   sweepMovieStorage,
 } from '@/utils/lforage';
 import type { MovieMediaInfo } from '@/utils/movie-media';
+import { cancelMovieRenders } from '@/utils/movie-runner';
 
 export interface MovieUniverseData {
   universe: MovieUniverse;
@@ -563,25 +564,48 @@ const useMovieUniverse = (universeId: string | undefined, isWorkspaceReady: bool
     [mutate]
   );
 
-  /** Deletes a story with its scenes and takes. Canon facts it produced stay, unlinked. */
+  /**
+   * Deletes a story with its scenes and takes, and stops its renders first. The frames its takes
+   * and scenes made go too, unless something left still uses them. Canon facts it produced stay,
+   * unlinked.
+   */
   const removeStory = useCallback(
-    (storyId: string) =>
-      mutate(
-        (current) => ({
-          ...current,
-          stories: current.stories.filter(({ id }) => id !== storyId),
-          scenes: current.scenes.filter((scene) => scene.storyId !== storyId),
-          world: {
-            ...current.world,
-            canon: current.world.canon.map((fact) => {
-              if (fact.sourceStoryId !== storyId) return fact;
-              const { sourceStoryId: _sourceStoryId, ...unlinked } = fact;
-              return unlinked;
-            }),
-          },
-        }),
+    (storyId: string) => {
+      cancelMovieRenders({ storyId });
+      return mutate(
+        async (current) => {
+          const takes = await getMovieTakes(storyId);
+          const scenes = current.scenes.filter((scene) => scene.storyId !== storyId);
+          const frameIds = [
+            ...takes.flatMap(({ firstFrameAssetId, lastFrameAssetId }) => [
+              firstFrameAssetId,
+              lastFrameAssetId,
+            ]),
+            ...current.scenes
+              .filter((scene) => scene.storyId === storyId)
+              .map(({ startFrameAssetId }) => startFrameAssetId),
+          ].filter((id): id is string => Boolean(id));
+          const world = [...new Set(frameIds)].reduce(
+            (next, id) => removeUnusedFrame(next, id, { scenes, takes: [] }),
+            current.world
+          );
+          return {
+            ...current,
+            stories: current.stories.filter(({ id }) => id !== storyId),
+            scenes,
+            world: {
+              ...world,
+              canon: world.canon.map((fact) => {
+                if (fact.sourceStoryId !== storyId) return fact;
+                const { sourceStoryId: _sourceStoryId, ...unlinked } = fact;
+                return unlinked;
+              }),
+            },
+          };
+        },
         { sweep: true }
-      ),
+      );
+    },
     [mutate]
   );
 

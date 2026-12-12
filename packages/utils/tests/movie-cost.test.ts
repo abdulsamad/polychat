@@ -143,6 +143,11 @@ test('spend counts reported costs, then estimates, and tracks waste and retakes'
     1,
     'may still be billed'
   );
+  assert.equal(
+    takeSpend({ status: 'cancelled', sentAt: 1, estimatedCost: 1 }),
+    1,
+    'stopped after the request left the device, so it may still be billed'
+  );
 
   const takes = [
     take({ id: 'a1', sceneId: 'a', actualCost: 1 }),

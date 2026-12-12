@@ -717,7 +717,11 @@ const MovieStoryPage = () => {
             { blob: result.blob, info, name: `${story.title} (export)`, origin: 'export' },
           ])
         )[0];
-    if (asset) await movie.saveStory({ ...story, finalExportAssetId: asset.id });
+    if (asset)
+      await movie.updateStory(story.id, (current) => ({
+        ...current,
+        finalExportAssetId: asset.id,
+      }));
   };
   const budgetShare = story.budget ? Math.min(1, spend.spent / story.budget) : 0;
   const latestCut = assets.get(story.finalExportAssetId ?? '');

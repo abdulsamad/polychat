@@ -241,11 +241,11 @@ export const estimateImageCost = (
  * without a reported cost count as free, since failed generations are not billed.
  */
 export const takeSpend = (
-  take: Pick<MovieTake, 'actualCost' | 'estimatedCost' | 'status' | 'jobId'>
+  take: Pick<MovieTake, 'actualCost' | 'estimatedCost' | 'status' | 'jobId' | 'sentAt'>
 ) => {
   if (take.actualCost !== undefined) return take.actualCost;
   if (take.status === 'failed') return 0;
-  if (take.status === 'cancelled' && !take.jobId) return 0;
+  if (take.status === 'cancelled' && !take.jobId && !take.sentAt) return 0;
   return take.estimatedCost ?? 0;
 };
 

@@ -91,7 +91,19 @@ export const StorySheet = ({
             ...(parsedBudget !== undefined ? { budget: parsedBudget } : {}),
           };
           try {
-            await movie.saveStory(next);
+            // An existing story merges into the stored copy, so changes saved while the sheet
+            // was open (scenes, assist costs) are kept.
+            if (isNew) await movie.saveStory(next);
+            else
+              await movie.updateStory(story.id, ({ budget: _budget, ...current }) => ({
+                ...current,
+                title: next.title,
+                logline: next.logline,
+                kind: next.kind,
+                canonMode: next.canonMode,
+                arcIds: next.arcIds,
+                ...(next.budget !== undefined ? { budget: next.budget } : {}),
+              }));
             onSaved?.(next);
           } catch (error) {
             reportMovieError(error, 'Could not save the story');

@@ -248,7 +248,11 @@ test('a start frame locks how draft and final renders begin, and previews still 
     capabilities,
     hasApiKey: true,
   });
-  assert.deepEqual(missing.references, []);
+  assert.deepEqual(
+    missing.references.map(({ role }) => role),
+    ['character', 'location', 'previous-frame'],
+    'a missing start frame falls back to the references instead of sending none'
+  );
   assert.ok(
     missing.issues.some(({ code, level }) => code === 'start-frame-missing' && level === 'error')
   );

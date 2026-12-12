@@ -359,6 +359,8 @@ export interface MovieTake {
   /** References left out because of the model's reference limit. */
   droppedReferences: MovieTakeReference[];
   jobId?: string;
+  /** When the request left the device. A take stopped after this may still have been billed. */
+  sentAt?: number;
   status: MovieTakeStatus;
   error?: string;
   estimatedCost?: number;

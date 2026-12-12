@@ -164,7 +164,15 @@ const AssetSheet = ({
               label={asset.blobKey ? 'Replace file' : 'Add file'}
               onFiles={async ([file]) => {
                 try {
-                  setPending({ file, info: await readMovieMedia(file) });
+                  const info = await readMovieMedia(file);
+                  // Stored under the type the app knows, when the browser named it differently.
+                  setPending({
+                    file:
+                      info.mediaType === file.type
+                        ? file
+                        : new File([file], file.name, { type: info.mediaType }),
+                    info,
+                  });
                 } catch (error) {
                   reportMovieError(error, 'That file cannot be used');
                 }

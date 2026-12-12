@@ -253,21 +253,22 @@ export const duplicateUniverse = (
         })),
       })
     ),
-    takes: takes.map(({ jobId: _jobId, estimatedCost: _estimate, actualCost: _cost, ...take }) =>
-      compact({
-        ...take,
-        id: ids.get(take.id),
-        sceneId: ids.get(take.sceneId),
-        references: copyReferences(ids, take.references),
-        droppedReferences: copyReferences(ids, take.droppedReferences),
-        firstFrameAssetId: ids.find(take.firstFrameAssetId),
-        lastFrameAssetId: ids.find(take.lastFrameAssetId),
-        checks: copyChecks(ids, take.checks),
-        aiDecisions: take.aiDecisions.map((decision) => ({
-          ...decision,
-          id: ids.get(decision.id),
-        })),
-      } satisfies MovieTake)
+    takes: takes.map(
+      ({ jobId: _jobId, sentAt: _sentAt, estimatedCost: _estimate, actualCost: _cost, ...take }) =>
+        compact({
+          ...take,
+          id: ids.get(take.id),
+          sceneId: ids.get(take.sceneId),
+          references: copyReferences(ids, take.references),
+          droppedReferences: copyReferences(ids, take.droppedReferences),
+          firstFrameAssetId: ids.find(take.firstFrameAssetId),
+          lastFrameAssetId: ids.find(take.lastFrameAssetId),
+          checks: copyChecks(ids, take.checks),
+          aiDecisions: take.aiDecisions.map((decision) => ({
+            ...decision,
+            id: ids.get(decision.id),
+          })),
+        } satisfies MovieTake)
     ),
   };
 };
