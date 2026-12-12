@@ -35,10 +35,9 @@ const SegmentedControl = <T extends string | number>({
   className,
 }: SegmentedControlProps<T>) => {
   const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const index = Math.max(
-    0,
-    options.findIndex((option) => option.value === value)
-  );
+  // A value outside the options selects none, and Tab lands on the first.
+  const selected = options.findIndex((option) => option.value === value);
+  const index = Math.max(0, selected);
   const step = 100 / options.length;
   const clipPath = `inset(0 ${100 - (index + 1) * step}% 0 ${index * step}% round 0.375rem)`;
   const columns = { gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` };
@@ -83,7 +82,7 @@ const SegmentedControl = <T extends string | number>({
           }}
           type="button"
           role="radio"
-          aria-checked={optionIndex === index}
+          aria-checked={optionIndex === selected}
           aria-label={option.ariaLabel}
           tabIndex={optionIndex === index ? 0 : -1}
           disabled={disabled}
@@ -96,7 +95,10 @@ const SegmentedControl = <T extends string | number>({
       <div
         aria-hidden="true"
         style={{ ...columns, clipPath }}
-        className="pointer-events-none absolute inset-0.5 grid rounded-md bg-card text-foreground transition-[clip-path] duration-250 ease-[var(--ease-in-out)] motion-reduce:transition-none dark:bg-accent">
+        className={cn(
+          'pointer-events-none absolute inset-0.5 grid rounded-md bg-card text-foreground transition-[clip-path] duration-250 ease-[var(--ease-in-out)] motion-reduce:transition-none dark:bg-accent',
+          selected < 0 && 'invisible'
+        )}>
         {options.map((option) => (
           <span
             key={String(option.value)}

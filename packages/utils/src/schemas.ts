@@ -79,7 +79,8 @@ export const chatRequestSchema = z
     customInstructions: z.string().trim().max(4_000).optional(),
     modelConfig: z
       .object({
-        maxTokens: z.number().int().min(1).max(128_000).optional(),
+        // null asks for no limit, the model's own maximum.
+        maxTokens: z.number().int().min(1).max(128_000).nullable().optional(),
         temperature: z.number().min(0).max(2).optional(),
         topP: z.number().min(0).max(1).optional(),
         seed: z.number().int().optional(),

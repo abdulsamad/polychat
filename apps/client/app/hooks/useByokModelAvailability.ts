@@ -27,7 +27,14 @@ export type ModelOption = Omit<SupportedModel, 'name' | 'disabled'> & {
   videoCapabilities?: VideoModelCapabilities;
   /** False only when the provider's model list says the model cannot call tools. */
   supportsTools?: boolean;
+  /** OpenRouter's list of the request parameters the model accepts. */
+  supportedParameters?: string[];
+  /** The most tokens a reply can have, when the provider's model list says. */
+  maxOutputTokens?: number;
 };
+
+const positiveNumber = (value: unknown) =>
+  typeof value === 'number' && value > 0 ? value : undefined;
 
 interface VideoModelResponse {
   data?: Array<Record<string, unknown>>;
@@ -106,7 +113,10 @@ const hasReasoningParameter = (entry: Record<string, unknown>) => {
   if (supportedParameters && typeof supportedParameters === 'object') {
     return Object.keys(supportedParameters).some((parameter) => /reason|think/i.test(parameter));
   }
-  return Object.keys(entry).some((key) => /reason|think/i.test(key));
+  // Gemini lists `thinking: true | false`: only a true value counts.
+  return Object.entries(entry).some(
+    ([key, value]) => /reason|think/i.test(key) && value !== false && value != null
+  );
 };
 
 const toModelOption = (
@@ -208,6 +218,17 @@ const isImageModelId = (modelId: string) =>
     modelId
   );
 
+/** What OpenRouter's model list says a model accepts and how long its replies can be. */
+const openRouterLimits = (entry: Record<string, unknown>) => {
+  const parameters = entry.supported_parameters;
+  const topProvider = entry.top_provider as { max_completion_tokens?: unknown } | undefined;
+  const maxOutputTokens = positiveNumber(topProvider?.max_completion_tokens);
+  return {
+    ...(Array.isArray(parameters) && { supportedParameters: parameters.map(String) }),
+    ...(maxOutputTokens && { maxOutputTokens }),
+  };
+};
+
 const parseModels = (provider: ByokProvider, response: ProviderModelResponse): ModelOption[] => {
   const entries = response.data || response.models || [];
 
@@ -237,6 +258,9 @@ const parseModels = (provider: ByokProvider, response: ProviderModelResponse): M
             hasReasoningModelId(provider, modelId) || hasReasoningParameter(entry)
           ),
           type: isImage ? 'image' : 'text',
+          ...(positiveNumber(entry.outputTokenLimit) && {
+            maxOutputTokens: positiveNumber(entry.outputTokenLimit),
+          }),
         },
       ];
     }
@@ -279,6 +303,7 @@ const parseModels = (provider: ByokProvider, response: ProviderModelResponse): M
         ),
         type: isImage ? 'image' : 'text',
         ...(isImage ? { supportsImageReferences: hasImageInput(entry) } : {}),
+        ...(provider === 'openrouter' && openRouterLimits(entry)),
         // OpenRouter rejects a request with tools when no endpoint for the model supports them.
         ...(provider === 'openrouter' &&
         Array.isArray(entry.supported_parameters) &&

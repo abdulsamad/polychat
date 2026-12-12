@@ -18,18 +18,26 @@ import type {
 
 /**
  * Stored thread format. Version 3 stopped saving a temperature with every chat, so a profile's
- * own temperature applies until the chat sets one.
+ * own temperature applies until the chat sets one. Version 4 did the same for the 3000-token reply
+ * limit, so the chat's limit is Auto until it picks one.
  */
-export const THREAD_VERSION = 3;
+export const THREAD_VERSION = 4;
 
 /**
- * Before version 3 every text chat saved temperature 0.5, which hid the profile's temperature.
- * Dropping that value hands the choice back to the profile.
+ * Drops the values older versions saved with every text chat in place of "unset": temperature 0.5
+ * before version 3 and a 3000-token reply limit before version 4. Unset hands the temperature back
+ * to the profile and the reply limit to Auto.
  */
-const dropAutoTemperature = <T extends { temperature?: number }>(modelConfig: T): T => {
-  if (modelConfig.temperature !== 0.5) return modelConfig;
-  const { temperature: _temperature, ...rest } = modelConfig;
-  return rest as T;
+const dropSavedDefaults = <T extends { temperature?: number; maxTokens?: number | null }>(
+  modelConfig: T,
+  version = 0
+): T => {
+  const { temperature, maxTokens, ...rest } = modelConfig;
+  return {
+    ...rest,
+    ...(temperature !== undefined && !(version < 3 && temperature === 0.5) && { temperature }),
+    ...(maxTokens !== undefined && !(version < 4 && maxTokens === 3000) && { maxTokens }),
+  } as T;
 };
 
 export const settingsKey = 'config';
@@ -108,7 +116,7 @@ export const getThreads = async (): Promise<IThreads | null> => {
         ...thread.settings,
         modelConfig: {
           ...getDefaultModelConfig(thread.settings.model),
-          ...(isLegacy ? dropAutoTemperature(storedConfig) : storedConfig),
+          ...(isLegacy ? dropSavedDefaults(storedConfig, thread.metadata?.version) : storedConfig),
         },
         profile: profiles.some(({ code }) => code === thread.settings.profile)
           ? thread.settings.profile
@@ -137,9 +145,9 @@ export const getUserSettings = async (): Promise<Partial<
   if (!settings) return null;
   return {
     ...settings,
-    // Defaults offer no temperature control, so a stored 0.5 is the old automatic value. When
-    // defaults gain sampling controls, version these settings like threads instead.
-    ...(settings.modelConfig && { modelConfig: dropAutoTemperature(settings.modelConfig) }),
+    // Defaults offer no temperature or reply-limit control, so a stored 0.5 or 3000 is the old
+    // automatic value. When defaults gain these controls, version these settings like threads.
+    ...(settings.modelConfig && { modelConfig: dropSavedDefaults(settings.modelConfig) }),
     profile:
       settings.profile && profiles.some(({ code }) => code === settings.profile)
         ? settings.profile

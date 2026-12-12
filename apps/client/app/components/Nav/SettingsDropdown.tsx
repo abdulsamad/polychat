@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { SlidersHorizontal } from 'lucide-react';
 
-import { getProfileSampling, profileGroups, profiles, imageSizes } from 'utils';
+import { getHostedReasoning, getProfileSampling, profileGroups, profiles, imageSizes } from 'utils';
 
 import {
   byokProviderRequestAtom,
@@ -45,9 +45,16 @@ import {
 import { Separator } from '@/components/ui/separator';
 import ContextLength from '@/components/ContextLength';
 import { getContextMessageLimit } from '@/utils/chat-context';
-import { getIgnoredSampling, getTemperatureMax } from '@/utils/model-capabilities';
+import {
+  getIgnoredSampling,
+  getMaxOutputTokens,
+  getTemperatureMax,
+  getThinkingLevels,
+  getThinkingUnavailable,
+} from '@/utils/model-capabilities';
 import SamplingSlider from '@/components/SamplingSlider';
 import ThinkingLevel from '@/components/ThinkingLevel';
+import ReplyLimit from '@/components/ReplyLimit';
 
 /** An empty field means "use the default"; 0 is a real value for temperature, top P and seed. */
 const optionalNumber = (value: string) => (value === '' ? undefined : Number(value));
@@ -150,10 +157,31 @@ const SettingsDropdown = () => {
   const profileSampling = getProfileSampling(profile);
   const profileSource = `${profiles.find(({ code }) => code === profile)?.text ?? 'Normal'} profile`;
   const modelProvider = selectedModel?.provider ?? thread.settings.modelProvider;
+  // Every control below either changes the request for this model or says why it cannot.
+  const thinkingLevels = modelProvider
+    ? getThinkingLevels(modelProvider, model, selectedModel?.supportsReasoning)
+    : [];
+  const thinkingUnavailable = modelProvider
+    ? getThinkingUnavailable(modelProvider, model)
+    : undefined;
+  // What the request carries: free models think at Low at most.
+  const sentReasoning =
+    !thinkingLevels.length || thinkingUnavailable
+      ? undefined
+      : isByokModelAvailable
+        ? modelConfig.reasoning
+        : getHostedReasoning(modelConfig.reasoning);
   const ignoredSampling = modelProvider
-    ? getIgnoredSampling(modelProvider, model, modelConfig.reasoning)
+    ? getIgnoredSampling(modelProvider, model, sentReasoning, {
+        supportedParameters: selectedModel?.supportedParameters,
+      })
     : {};
-  const samplingNote = ignoredSampling.temperature ?? ignoredSampling.topP;
+  const maxOutputTokens = modelProvider
+    ? getMaxOutputTokens(modelProvider, model, selectedModel?.maxOutputTokens)
+    : undefined;
+  const samplingNotes = [...new Set([ignoredSampling.temperature, ignoredSampling.topP])].filter(
+    Boolean
+  );
   const {
     durations: durationOptions,
     resolutions: resolutionOptions,
@@ -445,9 +473,13 @@ const SettingsDropdown = () => {
               <p className="text-sm font-medium">Generation</p>
               <p className="text-xs text-muted-foreground">Control the response in this chat</p>
             </div>
-            {selectedModel?.supportsReasoning && (
+            {thinkingLevels.length > 0 && (
               <ThinkingLevel
+                levels={thinkingLevels}
                 value={modelConfig.reasoning}
+                freeModel={!isByokModelAvailable}
+                unavailable={thinkingUnavailable}
+                offMayBeLowest={modelProvider === 'openrouter'}
                 onChange={(reasoning) => updateModelConfig({ reasoning })}
               />
             )}
@@ -477,24 +509,18 @@ const SettingsDropdown = () => {
               onChange={(topP) => updateModelConfig({ topP })}
             />
             {isByokModelAvailable && (
-              <label className="grid gap-1 text-xs text-muted-foreground">
-                Max tokens
-                <Input
-                  type="number"
-                  min={1}
-                  max={128000}
-                  value={modelConfig.maxTokens ?? ''}
-                  // A focused number field changes under the scroll wheel.
-                  onWheel={(event) => event.currentTarget.blur()}
-                  onChange={(event) =>
-                    updateModelConfig({
-                      maxTokens: Number(event.target.value) || undefined,
-                    })
-                  }
-                />
-              </label>
+              <ReplyLimit
+                value={modelConfig.maxTokens}
+                thinking={Boolean(sentReasoning && sentReasoning !== 'none')}
+                maxOutputTokens={maxOutputTokens}
+                onChange={(maxTokens) => updateModelConfig({ maxTokens })}
+              />
             )}
-            {samplingNote && <p className="text-xs text-muted-foreground">{samplingNote}</p>}
+            {samplingNotes.map((note) => (
+              <p key={note} className="text-xs text-muted-foreground">
+                {note}
+              </p>
+            ))}
           </div>
         </li>
       )}

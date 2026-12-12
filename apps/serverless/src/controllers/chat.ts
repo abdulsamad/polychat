@@ -2,11 +2,14 @@ import { Context } from 'hono';
 import { streamText, APICallError, type ModelMessage } from 'ai';
 
 import {
+  DEFAULT_MAX_TOKENS,
   chatRequestSchema,
   getAssistantConfig,
+  getHostedReasoning,
   getReportedCostUsd,
   isHostedModel,
   openRouterReasoning,
+  supportedTextModels,
 } from 'utils';
 
 import { modelFactory } from '@models/factory';
@@ -143,6 +146,11 @@ const chat = async (c: Context<AppContext>) => {
       modelConfig
     );
 
+    // Hosted thinking models think at Low at most; the others get no thinking setting.
+    const reasoning = supportedTextModels.find(({ name }) => name === model)?.supportsReasoning
+      ? getHostedReasoning(config.reasoning)
+      : undefined;
+
     const result = streamText({
       model: modelInstance,
       instructions: config.prompt,
@@ -153,14 +161,15 @@ const chat = async (c: Context<AppContext>) => {
       seed: config.seed,
       tools: config.tools as any,
       toolChoice: config.toolChoice,
-      maxOutputTokens: config.maxTokens,
+      // Hosted models run on the server's keys: a chat can lower the reply limit, not raise it.
+      maxOutputTokens: Math.min(config.maxTokens ?? DEFAULT_MAX_TOKENS, DEFAULT_MAX_TOKENS),
       topP: config.topP,
       frequencyPenalty: config.frequencyPenalty,
       presencePenalty: config.presencePenalty,
       stopSequences: config.stopSequences,
       maxRetries,
       // OpenRouter slugs (they contain a '/') take the thinking level in their own options.
-      reasoning: model.includes('/') ? undefined : config.reasoning,
+      reasoning: model.includes('/') ? undefined : reasoning,
       providerOptions: model?.startsWith('gemini')
         ? {
             google: {
@@ -173,7 +182,7 @@ const chat = async (c: Context<AppContext>) => {
             },
           }
         : model.includes('/')
-          ? openRouterReasoning(config.reasoning)
+          ? openRouterReasoning(reasoning)
           : undefined,
       abortSignal: signal,
       onError: (event) => {
