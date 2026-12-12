@@ -51,6 +51,7 @@ import {
   getTemperatureMax,
   getThinkingLevels,
   getThinkingUnavailable,
+  getWebAccess,
 } from '@/utils/model-capabilities';
 import SamplingSlider from '@/components/SamplingSlider';
 import ThinkingLevel from '@/components/ThinkingLevel';
@@ -176,12 +177,20 @@ const SettingsDropdown = () => {
         supportedParameters: selectedModel?.supportedParameters,
       })
     : {};
+  // Web search and link reading run on the provider's own tools, billed to the user's key.
+  const webAccess = modelProvider
+    ? getWebAccess(modelProvider, model, selectedModel?.supportsTools)
+    : { search: false, links: false };
+  // OpenAI searches through its Responses API, which chat does not use yet: say so, not hide it.
+  const searchComingSoon = isByokModelAvailable && modelProvider === 'openai';
+  const canSearch = isByokModelAvailable && webAccess.search;
   const maxOutputTokens = modelProvider
     ? getMaxOutputTokens(modelProvider, model, selectedModel?.maxOutputTokens)
     : undefined;
-  const samplingNotes = [...new Set([ignoredSampling.temperature, ignoredSampling.topP])].filter(
-    Boolean
-  );
+  // Each reason sits under the control it explains; one reason for both goes under Top P.
+  const temperatureNote =
+    ignoredSampling.temperature !== ignoredSampling.topP ? ignoredSampling.temperature : undefined;
+  const topPNote = ignoredSampling.topP;
   const {
     durations: durationOptions,
     resolutions: resolutionOptions,
@@ -496,6 +505,7 @@ const SettingsDropdown = () => {
               ignored={Boolean(ignoredSampling.temperature)}
               onChange={(temperature) => updateModelConfig({ temperature })}
             />
+            {temperatureNote && <p className="text-xs text-muted-foreground">{temperatureNote}</p>}
             <SamplingSlider
               label="Top P"
               value={modelConfig.topP}
@@ -508,6 +518,7 @@ const SettingsDropdown = () => {
               ignored={Boolean(ignoredSampling.topP)}
               onChange={(topP) => updateModelConfig({ topP })}
             />
+            {topPNote && <p className="text-xs text-muted-foreground">{topPNote}</p>}
             {isByokModelAvailable && (
               <ReplyLimit
                 value={modelConfig.maxTokens}
@@ -516,11 +527,53 @@ const SettingsDropdown = () => {
                 onChange={(maxTokens) => updateModelConfig({ maxTokens })}
               />
             )}
-            {samplingNotes.map((note) => (
-              <p key={note} className="text-xs text-muted-foreground">
-                {note}
+          </div>
+        </li>
+      )}
+
+      {isTextModelSelected && (webAccess.search || searchComingSoon) && (
+        <li>
+          <div className="grid gap-2 rounded-xl border border-border/60 bg-muted/30 px-3 py-2.5">
+            <div className="flex items-center justify-between gap-3">
+              <div className="grid gap-1">
+                <label htmlFor="web-search-enabled" className="text-sm font-medium leading-none">
+                  Web search
+                </label>
+                <span id="web-search-description" className="text-xs text-muted-foreground">
+                  {!isByokModelAvailable
+                    ? "Free models answer from what they already know and can't open links."
+                    : searchComingSoon
+                      ? 'Not available for this model yet. Gemini, Claude and OpenRouter models can search the web.'
+                      : 'Finds current information and lists its sources. The provider may charge for each search.'}
+                </span>
+              </div>
+              <Checkbox
+                id="web-search-enabled"
+                aria-describedby="web-search-description"
+                checked={canSearch && modelConfig.webSearch === true}
+                disabled={!canSearch}
+                onCheckedChange={(value) => updateModelConfig({ webSearch: value === true })}
+              />
+            </div>
+            {!isByokModelAvailable && (
+              <Button
+                type="button"
+                variant="link"
+                className="h-auto justify-start p-0 text-xs"
+                onClick={() => openUserSettings('byok')}>
+                Add your own key to search the web
+              </Button>
+            )}
+            {canSearch && webAccess.links && (
+              <p className="text-xs text-muted-foreground">
+                Links in your message are opened even with search off.
               </p>
-            ))}
+            )}
+            {canSearch && webAccess.replacesImageTool && (
+              <p className="text-xs text-muted-foreground">
+                On this model, replies that search the web or open a link can&apos;t make pictures.
+              </p>
+            )}
           </div>
         </li>
       )}

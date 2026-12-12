@@ -366,7 +366,8 @@ const Thread = ({ className }: ThreadProps) => {
                         : undefined
                     }
                   />
-                ) : (
+                ) : // The reply's own web status says what is happening; dots would repeat it.
+                messages.at(-1)?.webActivity ? null : (
                   <Typing />
                 ))}
               {chatError && !isImageModel && (

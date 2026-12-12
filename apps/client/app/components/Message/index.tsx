@@ -38,6 +38,7 @@ import {
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import ImageGenerating from '@/components/Thread/ImageGenerating';
+import { Sources, UnreadLinks, WebActivityStatus } from './Sources';
 
 import CopyButton from './CopyButton';
 import Image from './Image';
@@ -83,6 +84,9 @@ const MessageContent = ({
   imageAttachments,
   fileAttachments,
   pendingImages = 0,
+  sources,
+  unreadLinks,
+  webActivity,
   role,
   metadata,
   onRetry,
@@ -445,6 +449,13 @@ const MessageContent = ({
                           message={content}
                         />
                       ))}
+                    {/* Below any text so far: the model often writes a line, then searches. */}
+                    {!isUser && requestState === 'streaming' && webActivity && (
+                      <WebActivityStatus
+                        activity={webActivity.activity}
+                        detail={webActivity.detail}
+                      />
+                    )}
                     {imageAttachments?.map((attachment) => (
                       <ImageAttachment key={attachment.id} attachment={attachment} compact />
                     ))}
@@ -461,12 +472,14 @@ const MessageContent = ({
                       Array.from({ length: pendingImages }, (_, index) => (
                         <ImageGenerating key={index} />
                       ))}
+                    {!isUser && sources?.length ? <Sources sources={sources} /> : null}
+                    {!isUser && unreadLinks?.length ? <UnreadLinks urls={unreadLinks} /> : null}
                     {!isUser && finishReason === 'length' && (
                       <Alert className="w-full max-w-[40rem] border-border/70 bg-muted/40 px-3 py-2 text-xs text-muted-foreground [&>svg]:left-3 [&>svg]:top-2.5 [&>svg]:size-3.5 [&>svg~*]:pl-5">
                         <AlertCircleIcon aria-hidden="true" />
                         <AlertDescription>
-                          Response stopped at the output limit. Ask to continue or increase the max
-                          output tokens.
+                          Reply stopped at the reply limit. Ask to continue, or raise Reply limit in
+                          chat settings.
                         </AlertDescription>
                       </Alert>
                     )}

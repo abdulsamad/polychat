@@ -15,6 +15,7 @@ import {
 
 import { type VideoJob } from 'utils';
 import { IConfig, type IBaseModelConfig } from '@/store/index';
+import type { WebAccess } from './model-capabilities';
 import {
   generateByokImage,
   generateByokVideo,
@@ -67,6 +68,8 @@ interface IGetGeneratedTextBase {
   imageTool?: ImageToolOptions;
   /** The model's reply limit from the provider's model list, for own-key requests. */
   maxOutputTokens?: number;
+  /** What the model can do on the web, for own-key requests. */
+  webAccess?: WebAccess;
   language?: string;
   getToken: (options?: GetTokenOptions) => Promise<string | null>;
   apiKey?: string;
@@ -106,6 +109,7 @@ export const getGeneratedText = async ({
   imageAttachments,
   imageTool,
   maxOutputTokens,
+  webAccess,
   maxRetries,
   signal,
 }: IGetGeneratedText): Promise<ReadableStream<ChatStreamPart> | ErrorType> => {
@@ -141,6 +145,7 @@ export const getGeneratedText = async ({
         imageTool,
         apiKey,
         maxOutputTokens,
+        webAccess,
         maxRetries,
         signal,
       });
