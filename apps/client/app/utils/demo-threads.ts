@@ -3,8 +3,9 @@ import { defaultModel } from 'utils';
 import type { IMessage, IThreads } from '@/store';
 import { getDefaultThread } from '@/store';
 
-const demoImage = '/demo/sample.jpg';
-const demoPdf = '/demo/sample.pdf';
+// Kept under the free models' 2 MB attachment limit, so a visitor can repeat each demo.
+const demoPhoto = '/demo/keyboard-ai.jpg';
+const demoPdf = '/demo/rental-agreement.pdf';
 const demoMessageId = (id: string) => id as IMessage['id'];
 
 const attachment = (id: string, name: string, mediaType: string, size: number, dataUrl: string) =>
@@ -16,19 +17,20 @@ const message = (
   content: string,
   timestamp: number,
   extra: Partial<IMessage> = {}
-): IMessage => ({
-  id: demoMessageId(id),
-  role,
-  content,
-  type: 'text',
-  metadata: {
-    profile: role === 'user' ? null : 'normal',
-    model: defaultModel,
-    timestamp,
-    reasoningComplete: role === 'assistant' ? Boolean(extra.reasoning) : undefined,
-  },
-  ...extra,
-}) as IMessage;
+): IMessage =>
+  ({
+    id: demoMessageId(id),
+    role,
+    content,
+    type: 'text',
+    metadata: {
+      profile: role === 'user' ? null : 'normal',
+      model: defaultModel,
+      timestamp,
+      reasoningComplete: role === 'assistant' ? Boolean(extra.reasoning) : undefined,
+    },
+    ...extra,
+  }) as IMessage;
 
 const createDemo = (id: string, name: string, messages: IMessage[], offset: number) => {
   const thread = getDefaultThread({ model: defaultModel });
@@ -45,124 +47,169 @@ const createDemo = (id: string, name: string, messages: IMessage[], offset: numb
   };
 };
 
-export const createDemoWorkspace = (): { threads: IThreads; messages: Record<string, IMessage[]> } => {
+/**
+ * Example chats for a first visit. Each one shows an everyday task and something a free model
+ * really does: thinking and tables, reading a photo, summarizing a PDF, drawing a live diagram.
+ */
+export const createDemoWorkspace = (): {
+  threads: IThreads;
+  messages: Record<string, IMessage[]>;
+} => {
   const now = Date.now();
-  const reasoning = createDemo(
-    'reasoning',
-    'Reasoning',
+  const trip = createDemo(
+    'trip',
+    'Plan a 3-day trip',
     [
-      message('demo-reasoning-user', 'user', 'What makes a good morning routine?', now - 10_000),
       message(
-        'demo-reasoning-assistant',
+        'demo-trip-user',
+        'user',
+        'Plan 3 days in Lisbon on a $600 budget, not counting flights.',
+        now - 10_000
+      ),
+      message(
+        'demo-trip-assistant',
         'assistant',
-        'A good morning routine is simple, repeatable, and matched to your energy. Start with water, light movement, and one clear priority for the day.',
+        `Here is a relaxed plan that keeps about $50 spare.
+
+### Day 1: Old town
+- Morning: Alfama's lanes and the Miradouro de Santa Luzia viewpoint
+- Afternoon: Tram 28 up to Graça, then the castle
+- Evening: Dinner at a small tasca in Mouraria
+
+### Day 2: Belém
+- Morning: Jerónimos Monastery, then a pastel de nata nearby
+- Afternoon: Walk the river to the Belém Tower
+- Evening: Sunset at LX Factory
+
+### Day 3: Sintra day trip
+- Train from Rossio (about 40 minutes)
+- Pena Palace in the morning, the old town for lunch
+- Back in Lisbon for a last dinner in Bairro Alto
+
+### Budget
+
+| Item | Cost |
+| --- | ---: |
+| 3 nights in a guesthouse | $270 |
+| Food and coffee | $150 |
+| Transit card, trams and Sintra train | $40 |
+| Tickets (castle, monastery, palace) | $90 |
+| Spare | $50 |
+| **Total** | **$600** |
+
+Book the Pena Palace ticket online a day ahead: it sells out in summer.`,
         now - 8_000,
         {
           reasoning:
-            'First identify the useful criteria: the routine should be sustainable, energizing, and focused. Then turn those criteria into a few practical steps.',
+            'The budget excludes flights, so it covers a place to stay, food, transport and tickets for 3 days. Lodging is the largest cost, so I will pick a guesthouse and keep it near 45% of the budget. Grouping each day by neighborhood cuts transit time, and Sintra fits best as its own day. I will leave a small buffer for surprises.',
         }
-      ),
-      message(
-        'demo-formatting-user',
-        'user',
-        'Can you show me the formatting and code features you support?',
-        now - 6_000
-      ),
-      message(
-        'demo-formatting-assistant',
-        'assistant',
-        `## Formatting showcase
-
-You can use **bold text**, *italics*, and \`inline code\` in a response.
-
-> A short quote can highlight an important idea without interrupting the flow.
-
-Here is a useful checklist:
-
-- Headings and paragraphs
-- Ordered and unordered lists
-- Links and inline code
-
-Run this command in your terminal:
-
-\`\`\`bash
-pnpm --filter client run typecheck
-\`\`\`
-
-\`src/example.ts\`
-\`\`\`ts
-type Greeting = {
-  message: string;
-};
-
-const greeting: Greeting = { message: 'Hello, PolyChat!' };
-console.log(greeting.message);
-\`\`\`
-
-| Feature | Supported |
-| --- | :---: |
-| Markdown | Yes |
-| Tables | Yes |
-| Code blocks | Yes |
-
-That gives you a quick view of the main rich message formats available in the chat.`,
-        now - 4_000,
-        {
-          reasoning:
-            'I will group the examples by the kinds of content the renderer supports: text styles, block elements, commands, code, and tabular data. This keeps the demo easy to scan while exercising each renderer path.',
-        }
-      ),
-    ],
-    3_000
-  );
-  const image = createDemo(
-    'image',
-    'Image generation',
-    [
-      message('demo-image-user', 'user', 'Create a playful image of a hidden message.', now - 20_000),
-      {
-        ...message('demo-image-assistant', 'assistant', '', now - 18_000),
-        type: 'image_url',
-        image_url: { url: demoImage, alt: 'A keyboard revealed through cardboard', size: '6016x4000' },
-      },
-    ],
-    2_000
-  );
-  const vision = createDemo(
-    'vision',
-    'Vision analysis',
-    [
-      message('demo-vision-user', 'user', 'What do you see in this image?', now - 30_000, {
-        imageAttachments: [attachment('demo-vision-image', 'sample.jpg', 'image/jpeg', 4_000_000, demoImage)],
-      }),
-      message(
-        'demo-vision-assistant',
-        'assistant',
-        'This image shows a black computer keyboard partially revealed through torn cardboard. The warm wood and paper tones contrast with the dark keys, creating a playful “hidden message” effect.',
-        now - 28_000
-      ),
-    ],
-    1_000
-  );
-  const files = createDemo(
-    'files',
-    'File analysis',
-    [
-      message('demo-files-user', 'user', 'Give me a quick summary of this document.', now - 40_000, {
-        imageAttachments: [attachment('demo-files-pdf', 'sample.pdf', 'application/pdf', 18_000, demoPdf)],
-      }),
-      message(
-        'demo-files-assistant',
-        'assistant',
-        'This is an image and extracted text of a standard sample PDF file used for testing purposes.\n\nIt contains:\n* A title: "Sample PDF"\n* A subtitle: "This is a simple PDF file. Fun fun fun."\n* Placeholder text: Standard "Lorem ipsum" dummy text, which is commonly used in publishing and graphic design to demonstrate the visual form of a document without relying on meaningful content.',
-        now - 38_000
       ),
     ],
     0
   );
-  const demos = [reasoning, image, vision, files];
+  const photo = createDemo(
+    'photo',
+    'Read a photo',
+    [
+      message('demo-photo-user', 'user', "What's the idea behind this photo?", now - 20_000, {
+        imageAttachments: [
+          attachment('demo-photo-image', 'keyboard-ai.jpg', 'image/jpeg', 352_393, demoPhoto),
+        ],
+      }),
+      message(
+        'demo-photo-assistant',
+        'assistant',
+        'A hole torn in brown wrapping paper reveals the **A** and **I** keys of a dark keyboard. The torn flap curls back like a parcel being opened, so the photo reads as "unwrapping AI": a reveal or a new arrival. It would suit a launch announcement or a blog header about AI tools.',
+        now - 18_000
+      ),
+    ],
+    1_000
+  );
+  const lease = createDemo(
+    'document',
+    'Summarize a document',
+    [
+      message(
+        'demo-document-user',
+        'user',
+        'What are the key dates and costs in this lease?',
+        now - 30_000,
+        {
+          imageAttachments: [
+            attachment(
+              'demo-document-pdf',
+              'rental-agreement.pdf',
+              'application/pdf',
+              94_696,
+              demoPdf
+            ),
+          ],
+        }
+      ),
+      message(
+        'demo-document-assistant',
+        'assistant',
+        `**Key dates**
+- Starts March 1, 2027 and ends February 29, 2028 (12 months)
+- Rent is due on the 1st; a late fee applies after the 5th
+- **To leave or renew, give written notice by December 31, 2027** (60 days before the end)
+
+**Costs**
+| Item | Amount |
+| --- | ---: |
+| Rent | $1,450 / month |
+| Pet rent (one cat) | $35 / month |
+| Parking (optional) | $75 / month |
+| Late fee | $50 |
+| Security deposit | $1,450 |
+
+**Due at move-in:** $2,935 (first month, deposit and the first month of pet rent).
+
+Water and trash are included; you pay electricity and internet. If nobody gives notice, the lease rolls over month to month at the same rent.`,
+        now - 28_000
+      ),
+    ],
+    2_000
+  );
+  const diagram = createDemo(
+    'diagram',
+    'Draw a flowchart',
+    [
+      message(
+        'demo-diagram-user',
+        'user',
+        'Make a flowchart of how to return an online order.',
+        now - 40_000
+      ),
+      message(
+        'demo-diagram-assistant',
+        'assistant',
+        `Here is the usual return flow. Most shops follow these steps, though windows and refund times vary.
+
+\`\`\`mermaid
+flowchart TD
+  A[Check the return window] --> B{Still within it?}
+  B -- No --> C[Contact support and ask for an exception]
+  B -- Yes --> D[Start a return from your order history]
+  D --> E[Print the label or save the QR code]
+  E --> F[Pack the item with its tags and receipt]
+  F --> G[Drop it off and keep the proof of postage]
+  G --> H[Refund arrives, often in 5 to 10 business days]
+\`\`\``,
+        now - 38_000
+      ),
+    ],
+    3_000
+  );
+  const demos = [trip, photo, lease, diagram];
   return {
     threads: demos.map(({ messages: _messages, ...thread }) => thread),
     messages: Object.fromEntries(demos.map(({ id, messages }) => [id, messages])),
   };
+};
+
+/** True when stored demo chats come from an older demo set, so they should be replaced. */
+export const hasOutdatedDemoThreads = (threads: IThreads) => {
+  const currentIds = new Set<string>(createDemoWorkspace().threads.map(({ id }) => id));
+  return threads.some(({ id, metadata }) => metadata.isDemo && !currentIds.has(id));
 };

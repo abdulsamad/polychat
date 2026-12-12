@@ -6,16 +6,21 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
+import { atom, useAtomValue } from 'jotai';
 import { CodeIcon, DownloadIcon, EyeIcon } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { PrismAsync as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { oneDark, oneLight } from 'react-syntax-highlighter/dist/cjs/styles/prism';
 
+import { threadAtom } from '@/store';
 import { Button } from '@/components/ui/button';
 import { cn, downloadBlob } from '@/utils';
 import { getPreviewKind } from '@/utils/code-preview';
 import CodePreview from './CodePreview';
 import CopyButton from './CopyButton';
+
+// Demo chats exist to show what a reply can become, so their previews open first.
+const isDemoThreadAtom = atom((get) => Boolean(get(threadAtom)?.metadata.isDemo));
 
 interface CodeBlockProps {
   code: string;
@@ -107,7 +112,8 @@ const CodeBlock = ({
   // Dark is the default until the resolved theme is known.
   const codeTheme = resolvedTheme === 'light' ? oneLight : oneDark;
   const previewKind = getPreviewKind(normalizedLanguage);
-  const [view, setView] = useState<View>('code');
+  const isDemoThread = useAtomValue(isDemoThreadAtom);
+  const [view, setView] = useState<View>(isDemoThread ? 'preview' : 'code');
   // Panels fade in only after a switch, not when the reply first appears.
   const [hasSwitched, setHasSwitched] = useState(false);
   const switchTo = (next: View) => {
