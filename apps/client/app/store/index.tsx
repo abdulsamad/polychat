@@ -22,6 +22,7 @@ import {
   setConfig,
   setMessages,
   setThreads,
+  THREAD_VERSION,
 } from '@/utils/lforage';
 import type { ContextMessageLimit } from '@/utils/chat-context';
 import type { VaultError } from '@/utils/byok-vault';
@@ -388,7 +389,7 @@ export const getDefaultThread = (
       nameSource: 'default',
       timestamp: getTime(new Date()),
       status: 'idle',
-      version: 2,
+      version: THREAD_VERSION,
     },
     queue: {
       pending: [],

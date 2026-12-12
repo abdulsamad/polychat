@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { SlidersHorizontal } from 'lucide-react';
 
-import { profileGroups, imageSizes } from 'utils';
+import { getProfileSampling, profileGroups, profiles, imageSizes } from 'utils';
 
 import {
   byokProviderRequestAtom,
@@ -45,6 +45,8 @@ import {
 import { Separator } from '@/components/ui/separator';
 import ContextLength from '@/components/ContextLength';
 import { getContextMessageLimit } from '@/utils/chat-context';
+import { getIgnoredSampling, getTemperatureMax } from '@/utils/model-capabilities';
+import SamplingSlider from '@/components/SamplingSlider';
 
 /** An empty field means "use the default"; 0 is a real value for temperature, top P and seed. */
 const optionalNumber = (value: string) => (value === '' ? undefined : Number(value));
@@ -143,6 +145,12 @@ const SettingsDropdown = () => {
     ? imageSize
     : imageSizeConfig.default;
   const videoCapabilities = selectedModel?.videoCapabilities;
+  // An empty field answers with the profile's value, so the field shows it as its placeholder.
+  const profileSampling = getProfileSampling(profile);
+  const profileSource = `${profiles.find(({ code }) => code === profile)?.text ?? 'Normal'} profile`;
+  const modelProvider = selectedModel?.provider ?? thread.settings.modelProvider;
+  const ignoredSampling = modelProvider ? getIgnoredSampling(modelProvider, model) : {};
+  const samplingNote = ignoredSampling.temperature ?? ignoredSampling.topP;
   const {
     durations: durationOptions,
     resolutions: resolutionOptions,
@@ -417,6 +425,7 @@ const SettingsDropdown = () => {
                 min={0}
                 step={1}
                 value={modelConfig.seed ?? ''}
+                onWheel={(event) => event.currentTarget.blur()}
                 onChange={(event) =>
                   updateModelConfig({ seed: optionalNumber(event.target.value) })
                 }
@@ -433,50 +442,50 @@ const SettingsDropdown = () => {
               <p className="text-sm font-medium">Generation</p>
               <p className="text-xs text-muted-foreground">Control the response in this chat</p>
             </div>
-            <div className={isByokModelAvailable ? 'grid grid-cols-2 gap-3' : 'grid gap-3'}>
-              {isByokModelAvailable && (
-                <label className="grid gap-1 text-xs text-muted-foreground">
-                  Max tokens
-                  <Input
-                    type="number"
-                    min={1}
-                    max={128000}
-                    value={modelConfig.maxTokens ?? ''}
-                    onChange={(event) =>
-                      updateModelConfig({
-                        maxTokens: Number(event.target.value) || undefined,
-                      })
-                    }
-                  />
-                </label>
-              )}
+            <SamplingSlider
+              label="Temperature"
+              value={modelConfig.temperature}
+              autoValue={profileSampling.temperature}
+              autoSource={profileSource}
+              min={0}
+              max={getTemperatureMax(modelProvider)}
+              step={0.1}
+              decimals={1}
+              ends={['Focused', 'Creative']}
+              ignored={Boolean(ignoredSampling.temperature)}
+              onChange={(temperature) => updateModelConfig({ temperature })}
+            />
+            <SamplingSlider
+              label="Top P"
+              value={modelConfig.topP}
+              autoValue={profileSampling.topP}
+              autoSource={profileSource}
+              min={0}
+              max={1}
+              step={0.05}
+              decimals={2}
+              ignored={Boolean(ignoredSampling.topP)}
+              onChange={(topP) => updateModelConfig({ topP })}
+            />
+            {isByokModelAvailable && (
               <label className="grid gap-1 text-xs text-muted-foreground">
-                Temperature
+                Max tokens
                 <Input
                   type="number"
-                  min={0}
-                  max={2}
-                  step={0.1}
-                  value={modelConfig.temperature ?? ''}
+                  min={1}
+                  max={128000}
+                  value={modelConfig.maxTokens ?? ''}
+                  // A focused number field changes under the scroll wheel.
+                  onWheel={(event) => event.currentTarget.blur()}
                   onChange={(event) =>
-                    updateModelConfig({ temperature: optionalNumber(event.target.value) })
+                    updateModelConfig({
+                      maxTokens: Number(event.target.value) || undefined,
+                    })
                   }
                 />
               </label>
-            </div>
-            <label className="grid gap-1 text-xs text-muted-foreground">
-              Top P
-              <Input
-                type="number"
-                min={0}
-                max={1}
-                step={0.05}
-                value={modelConfig.topP ?? ''}
-                onChange={(event) =>
-                  updateModelConfig({ topP: optionalNumber(event.target.value) })
-                }
-              />
-            </label>
+            )}
+            {samplingNote && <p className="text-xs text-muted-foreground">{samplingNote}</p>}
           </div>
         </li>
       )}
@@ -558,16 +567,31 @@ const SettingsDropdown = () => {
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
       <PopoverContent
         aria-label="Chat settings"
-        className="max-h-[var(--radix-popover-content-available-height)] w-[calc(100vw-1rem)] max-w-sm overflow-x-hidden overflow-y-auto rounded-2xl border-border/70 bg-popover/95 p-0 shadow-xl backdrop-blur"
+        className="flex max-h-[var(--radix-popover-content-available-height)] w-[calc(100vw-1rem)] max-w-sm flex-col rounded-2xl border-border/70 bg-popover/95 p-0 shadow-xl backdrop-blur"
         align="end"
+        sideOffset={4}
+        // Keeps the box 8px inside the window and the tail off the rounded corner. Radix hides a
+        // tail it cannot center on the button: the button's center sits 26px from the box's
+        // furthest right edge, so a 20px tail allows at most 16, and 14 leaves room for rounding.
+        arrowPadding={14}
+        collisionPadding={8}
         onPointerDownOutside={(event) => {
           if ((event.target as HTMLElement).closest('[data-model-combobox-popover]')) {
             event.preventDefault();
           }
         }}>
-        <PopoverArrow className="fill-popover stroke-border" />
-        {settingsHeader}
-        {settingsList}
+        {/* A tail pointing at the settings button. It sits outside the box, so the box must not
+            clip: only the inner wrapper scrolls. The tail starts inside the border and its open
+            path outlines just the two sides, so the box's outline runs into the tail. */}
+        <PopoverArrow asChild width={20} height={10}>
+          <svg viewBox="0 0 20 10" aria-hidden="true" className="overflow-visible">
+            <path d="M0 0 L10 10 L20 0" className="fill-popover stroke-border/70" />
+          </svg>
+        </PopoverArrow>
+        <div className="min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain rounded-2xl">
+          {settingsHeader}
+          {settingsList}
+        </div>
       </PopoverContent>
     </Popover>
   );

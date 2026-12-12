@@ -16,6 +16,22 @@ import type {
   IVideoMessage,
 } from '@/store';
 
+/**
+ * Stored thread format. Version 3 stopped saving a temperature with every chat, so a profile's
+ * own temperature applies until the chat sets one.
+ */
+export const THREAD_VERSION = 3;
+
+/**
+ * Before version 3 every text chat saved temperature 0.5, which hid the profile's temperature.
+ * Dropping that value hands the choice back to the profile.
+ */
+const dropAutoTemperature = <T extends { temperature?: number }>(modelConfig: T): T => {
+  if (modelConfig.temperature !== 0.5) return modelConfig;
+  const { temperature: _temperature, ...rest } = modelConfig;
+  return rest as T;
+};
+
 export const settingsKey = 'config';
 export const threadsKey = 'threads';
 export const userSettingsKey = 'user-settings';
@@ -84,18 +100,22 @@ export const getThreads = async (): Promise<IThreads | null> => {
   if (!stored) return null;
 
   return stored.map((thread) => {
+    const isLegacy = (thread.metadata?.version ?? 0) < THREAD_VERSION;
+    const storedConfig = thread.settings.modelConfig ?? {};
     return {
       ...thread,
-        settings: {
-          ...thread.settings,
-          modelConfig: {
-            ...getDefaultModelConfig(thread.settings.model),
-            ...thread.settings.modelConfig,
-          },
-          profile: profiles.some(({ code }) => code === thread.settings.profile)
+      settings: {
+        ...thread.settings,
+        modelConfig: {
+          ...getDefaultModelConfig(thread.settings.model),
+          ...(isLegacy ? dropAutoTemperature(storedConfig) : storedConfig),
+        },
+        profile: profiles.some(({ code }) => code === thread.settings.profile)
           ? thread.settings.profile
           : 'normal',
       },
+      // Saved back with the next write, so a temperature chosen later is kept.
+      metadata: { ...thread.metadata, version: THREAD_VERSION },
     };
   });
 };
@@ -117,6 +137,9 @@ export const getUserSettings = async (): Promise<Partial<
   if (!settings) return null;
   return {
     ...settings,
+    // Defaults offer no temperature control, so a stored 0.5 is the old automatic value. When
+    // defaults gain sampling controls, version these settings like threads instead.
+    ...(settings.modelConfig && { modelConfig: dropAutoTemperature(settings.modelConfig) }),
     profile:
       settings.profile && profiles.some(({ code }) => code === settings.profile)
         ? settings.profile

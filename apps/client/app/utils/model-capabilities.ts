@@ -20,6 +20,29 @@ export const hasReasoningModelId = (provider: modelProviderType, modelId: string
   return /reasoner|reasoning/i.test(modelId);
 };
 
+/**
+ * Sampling settings the AI SDK strips before calling this model, each with the reason to show by
+ * its control. OpenAI's reasoning models take neither temperature nor top P. Claude drops top P
+ * whenever temperature is set, and every profile sets one.
+ */
+export const getIgnoredSampling = (
+  provider: modelProviderType,
+  modelId: string
+): { temperature?: string; topP?: string } => {
+  if (provider === 'openai' && hasReasoningModelId('openai', modelId)) {
+    const reason = 'This model sets its own temperature and top P while it reasons.';
+    return { temperature: reason, topP: reason };
+  }
+  if (provider === 'anthropic') {
+    return { topP: 'Claude uses temperature, so top P has no effect.' };
+  }
+  return {};
+};
+
+/** The highest temperature the provider accepts: Anthropic's API takes 0-1, the others 0-2. */
+export const getTemperatureMax = (provider: modelProviderType | undefined) =>
+  provider === 'anthropic' ? 1 : 2;
+
 /** OpenAI's model list says nothing about image input; its vision models are known by name. */
 export const hasOpenAIVisionModelId = (modelId: string) =>
   /gpt-4o|gpt-4\.1|^o[134]/i.test(modelId) || gpt5OrLater.test(modelId);

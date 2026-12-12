@@ -7,7 +7,7 @@ import {
   compareProfiles,
   DEFAULT_MAX_TOKENS,
   DEFAULT_PROFILE,
-  DEFAULT_TEMPERATURE,
+  getDefaultTemperature,
   getMediaDefaults,
   getMediaSettingOptions,
   hasCustomSettings,
@@ -16,6 +16,8 @@ import {
   type SlotModel,
 } from '@/utils/compare-settings';
 import type { CompareSlotSettings } from '@/utils/lforage';
+import type { ModelOption } from '@/hooks/useByokModelAvailability';
+import { getIgnoredSampling } from '@/utils/model-capabilities';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
@@ -32,7 +34,7 @@ export const MAX_SAMPLES = 3;
 interface SlotSettingsPopoverProps {
   label: string;
   /** The slot's model, which decides the settings shown; text settings when unknown. */
-  model?: SlotModel;
+  model?: SlotModel & Partial<Pick<ModelOption, 'provider'>>;
   settings?: CompareSlotSettings;
   samples: number;
   /** Highest sample count that still fits in the column budget. */
@@ -137,9 +139,11 @@ const SlotSettingsPopover = ({
   const temperatureId = useId();
   const profileId = useId();
   const type = model?.type ?? 'text';
-  const temperature = settings?.temperature ?? DEFAULT_TEMPERATURE;
-  const maxTokens = settings?.maxTokens ?? DEFAULT_MAX_TOKENS;
   const profile = settings?.profile ?? DEFAULT_PROFILE;
+  const temperature = settings?.temperature ?? getDefaultTemperature(profile);
+  const maxTokens = settings?.maxTokens ?? DEFAULT_MAX_TOKENS;
+  const ignoredTemperature =
+    model?.provider && getIgnoredSampling(model.provider, model.name).temperature;
   const mediaDefaults = model ? getMediaDefaults(model) : {};
   const mediaOptions = model && type !== 'text' ? getMediaSettingOptions(model) : undefined;
   const media = { ...mediaDefaults, ...settings };
@@ -200,13 +204,18 @@ const SlotSettingsPopover = ({
                 max={2}
                 step={0.1}
                 value={[temperature]}
+                disabled={Boolean(ignoredTemperature)}
                 aria-label="Temperature"
                 onValueChange={([value]) => update({ temperature: value })}
               />
-              <p className="flex justify-between text-[0.6875rem] text-muted-foreground">
-                <span>Focused</span>
-                <span>Creative</span>
-              </p>
+              {ignoredTemperature ? (
+                <p className="text-[0.6875rem] text-muted-foreground">{ignoredTemperature}</p>
+              ) : (
+                <p className="flex justify-between text-[0.6875rem] text-muted-foreground">
+                  <span>Focused</span>
+                  <span>Creative</span>
+                </p>
+              )}
             </div>
 
             <div className="flex flex-col gap-1 px-1">

@@ -145,7 +145,7 @@ export const streamByokText = async ({
   maxRetries?: number;
   signal?: AbortSignal;
 }): Promise<ReadableStream<ChatStreamPart>> => {
-  const config = { ...getAssistantConfig(profile, language, customInstructions), ...modelConfig };
+  const config = getAssistantConfig(profile, language, customInstructions, modelConfig);
   const providerName = providerForModel(model, provider);
   const imageTools = imageTool && {
     generate_image: tool({

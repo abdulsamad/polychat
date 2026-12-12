@@ -130,14 +130,12 @@ const chat = async (c: Context<AppContext>) => {
     );
 
     const modelInstance = modelFactory.createModel(model);
-    const config = {
-      ...getAssistantConfig(
-        profile as Parameters<typeof getAssistantConfig>[0],
-        language,
-        customInstructions
-      ),
-      ...modelConfig,
-    };
+    const config = getAssistantConfig(
+      profile as Parameters<typeof getAssistantConfig>[0],
+      language,
+      customInstructions,
+      modelConfig
+    );
 
     const result = streamText({
       model: modelInstance,
