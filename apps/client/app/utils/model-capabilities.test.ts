@@ -204,8 +204,39 @@ test('Web access follows what each provider offers through its own tools', () =>
   // OpenRouter searches only on models that take tools, and reads no links.
   assert.deepEqual(getWebAccess('openrouter', 'x/y'), { search: true, links: false });
   assert.equal(getWebAccess('openrouter', 'x/y', false).search, false);
-  // The rest need APIs this app does not use yet.
-  for (const provider of ['openai', 'deepseek', 'mistral', 'ollama'] as const) {
+  // OpenAI searches through its Responses API; a pasted link waits for search to be on.
+  for (const id of ['gpt-4o', 'gpt-4.1-mini', 'gpt-5', 'gpt-6.2-sol', 'o3', 'o4-mini']) {
+    assert.deepEqual(
+      getWebAccess('openai', id),
+      { search: true, links: false, searchOpensLinks: true, searchUsesResponsesApi: true },
+      id
+    );
+  }
+  for (const id of [
+    'gpt-3.5-turbo',
+    'gpt-4',
+    'gpt-4.1-nano',
+    'o3-mini',
+    'gpt-4o-audio-preview',
+    'gpt-4o-search-preview',
+    'gpt-5-chat-latest',
+    'chatgpt-4o-latest',
+  ]) {
+    assert.equal(getWebAccess('openai', id).search, false, id);
+  }
+  // DeepSeek searches only on the models its Responses API serves, and may not list sources.
+  for (const id of ['deepseek-flash', 'deepseek-v4-pro', 'deepseek-v5.1-pro']) {
+    assert.deepEqual(
+      getWebAccess('deepseek', id),
+      { search: true, links: false, mayLackSources: true, searchUsesResponsesApi: true },
+      id
+    );
+  }
+  for (const id of ['deepseek-v4-flash', 'deepseek-chat', 'deepseek-v4-flash-vision-exp']) {
+    assert.equal(getWebAccess('deepseek', id).search, false, id);
+  }
+  // Mistral searches only through its agents API, and Ollama not at all.
+  for (const provider of ['mistral', 'ollama'] as const) {
     assert.deepEqual(getWebAccess(provider, 'any-model'), { search: false, links: false });
   }
 });

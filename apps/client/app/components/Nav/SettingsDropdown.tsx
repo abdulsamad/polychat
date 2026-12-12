@@ -181,8 +181,6 @@ const SettingsDropdown = () => {
   const webAccess = modelProvider
     ? getWebAccess(modelProvider, model, selectedModel?.supportsTools)
     : { search: false, links: false };
-  // OpenAI searches through its Responses API, which chat does not use yet: say so, not hide it.
-  const searchComingSoon = isByokModelAvailable && modelProvider === 'openai';
   const canSearch = isByokModelAvailable && webAccess.search;
   const maxOutputTokens = modelProvider
     ? getMaxOutputTokens(modelProvider, model, selectedModel?.maxOutputTokens)
@@ -531,7 +529,7 @@ const SettingsDropdown = () => {
         </li>
       )}
 
-      {isTextModelSelected && (webAccess.search || searchComingSoon) && (
+      {isTextModelSelected && webAccess.search && (
         <li>
           <div className="grid gap-2 rounded-xl border border-border/60 bg-muted/30 px-3 py-2.5">
             <div className="flex items-center justify-between gap-3">
@@ -542,8 +540,8 @@ const SettingsDropdown = () => {
                 <span id="web-search-description" className="text-xs text-muted-foreground">
                   {!isByokModelAvailable
                     ? "Free models answer from what they already know and can't open links."
-                    : searchComingSoon
-                      ? 'Not available for this model yet. Gemini, Claude and OpenRouter models can search the web.'
+                    : webAccess.mayLackSources
+                      ? 'Finds current information. The provider may charge for each search.'
                       : 'Finds current information and lists its sources. The provider may charge for each search.'}
                 </span>
               </div>
@@ -567,6 +565,11 @@ const SettingsDropdown = () => {
             {canSearch && webAccess.links && (
               <p className="text-xs text-muted-foreground">
                 Links in your message are opened even with search off.
+              </p>
+            )}
+            {canSearch && webAccess.searchOpensLinks && (
+              <p className="text-xs text-muted-foreground">
+                On this model, links in your message are opened only with search on.
               </p>
             )}
             {canSearch && webAccess.replacesImageTool && (
