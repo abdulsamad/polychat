@@ -35,6 +35,7 @@ import {
   threadChatStateAtom,
   threadMessagesAtom,
   threadsRefreshAtom,
+  waitForPersistence,
   workspaceReadyAtom,
 } from '@/store';
 import { searchThreads, type SearchSnippet } from '@/utils/thread-search';
@@ -107,6 +108,9 @@ const ThreadsList = () => {
   const fetchThreads = useCallback(() => {
     const accountId = getActiveWorkspaceAccount();
     startTransition(async () => {
+      // Read after the pending thread save, or the list could show the chat as it was. A failed
+      // save is reported where it happens; the list still loads what is stored.
+      await waitForPersistence().catch(() => undefined);
       const newThreads = await getThreads();
       if (getActiveWorkspaceAccount() === accountId) {
         setThreads(newThreads || []);
@@ -114,6 +118,10 @@ const ThreadsList = () => {
       }
     });
   }, []);
+
+  const listedThreadId = thread?.id;
+  const listedThreadName = thread?.metadata.name;
+  const listedThreadTimestamp = thread?.metadata.timestamp;
 
   useEffect(() => {
     if (!workspaceReady) {
@@ -123,7 +131,15 @@ const ThreadsList = () => {
     }
 
     fetchThreads();
-  }, [fetchThreads, thread, threadsRefresh, workspaceReady]);
+    // Only what the list shows: a settings change in the open chat does not reload it.
+  }, [
+    fetchThreads,
+    listedThreadId,
+    listedThreadName,
+    listedThreadTimestamp,
+    threadsRefresh,
+    workspaceReady,
+  ]);
 
   const searchResults = useMemo(() => {
     if (!isSearching) return null;
@@ -302,7 +318,8 @@ const ThreadsList = () => {
         <SidebarGroupLabel>{searchResults ? 'Results' : 'Chats'}</SidebarGroupLabel>
         <SidebarGroupContent>
           <SidebarMenu>
-            {isPending
+            {/* Placeholders only until the first load; a reload keeps the current list. */}
+            {isPending && !hasLoaded
               ? Array.from({ length: 5 }).map((_, i) => (
                 <SidebarMenuItem key={i} className="flex w-full px-4">
                   <div className="w-full animate-pulse flex items-center gap-3 p-2 rounded-lg bg-muted">
