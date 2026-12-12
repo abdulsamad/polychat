@@ -46,7 +46,11 @@ import {
   setThreads,
   hasSeenStartedToast,
 } from '@/utils/lforage';
-import { createDemoWorkspace, hasOutdatedDemoThreads } from '@/utils/demo-threads';
+import {
+  createDemoWorkspace,
+  createUpdatedDemoWorkspace,
+  hasOutdatedDemoThreads,
+} from '@/utils/demo-threads';
 import { getProviderKey, hasLockedKeys, subscribeVault } from '@/utils/byok-vault';
 import { providerForModel } from '@/utils/byok-providers';
 import { abortAllStreams } from '@/utils/chat-stream-registry';
@@ -225,7 +229,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
           await Promise.all([setThreads(storedThreads), setMessages(storedMessages)]);
         } else if (hasOutdatedDemoThreads(storedThreads)) {
           // Swap an older demo set for the current one; the visitor's own chats stay as they are.
-          const demoWorkspace = createDemoWorkspace();
+          const demoWorkspace = createUpdatedDemoWorkspace(storedThreads);
           const oldDemoIds = new Set<string>(
             storedThreads.filter(({ metadata }) => metadata.isDemo).map(({ id }) => id)
           );

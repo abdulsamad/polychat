@@ -7,7 +7,9 @@ import { getDefaultThread } from '@/store';
 const demoPhoto = '/demo/keyboard-ai.jpg';
 const demoPdf = '/demo/rental-agreement.pdf';
 // Raise when the demo set changes, so visitors who have the older set get the new one.
-const DEMO_SET_VERSION = 2;
+const DEMO_SET_VERSION = 3;
+// The set version each demo first appeared in. Demos not listed arrived in version 1.
+const demoIntroducedIn: Record<string, number> = { 'demo-tool': 2 };
 const demoMessageId = (id: string) => id as IMessage['id'];
 
 const attachment = (id: string, name: string, mediaType: string, size: number, dataUrl: string) =>
@@ -231,7 +233,7 @@ Save it as tip-calculator.html and open it in any browser. It works offline too.
   );
   const lease = createDemo(
     'document',
-    'Summarize a document',
+    'Summarize a PDF',
     [
       message(
         'demo-document-user',
@@ -312,14 +314,34 @@ flowchart TD
   };
 };
 
-/**
- * True when stored demo chats come from an older demo set, so they should be replaced. A demo the
- * visitor deleted from the current set stays deleted.
- */
+/** True when stored demo chats come from an older demo set, so they should be replaced. */
 export const hasOutdatedDemoThreads = (threads: IThreads) =>
   threads.some(({ metadata }) => metadata.isDemo && (metadata.demoVersion ?? 1) < DEMO_SET_VERSION);
 
-/** One line under each demo's title on the example cards. */
+/**
+ * The current demos that replace an older stored set. A demo the visitor deleted stays deleted:
+ * only the demos they still had, and demos newer than their set, come back.
+ */
+export const createUpdatedDemoWorkspace = (storedThreads: IThreads) => {
+  const workspace = createDemoWorkspace();
+  const currentIds = new Set<string>(workspace.threads.map(({ id }) => id));
+  const storedDemos = storedThreads.filter(({ metadata }) => metadata.isDemo);
+  const storedIds = new Set<string>(storedDemos.map(({ id }) => id));
+  // Demos from a retired set (ids no longer used) count as version 0, so the whole set arrives.
+  const storedVersion = Math.min(
+    ...storedDemos.map(({ id, metadata }) => (currentIds.has(id) ? (metadata.demoVersion ?? 1) : 0))
+  );
+  const isKept = (id: string) => storedIds.has(id) || (demoIntroducedIn[id] ?? 1) > storedVersion;
+  return {
+    threads: workspace.threads.filter(({ id }) => isKept(id)),
+    messages: Object.fromEntries(Object.entries(workspace.messages).filter(([id]) => isKept(id))),
+  };
+};
+
+/**
+ * One line under each demo's title on the example cards. Titles and summaries must fit about
+ * 144px at 14px and 12px Inter (the 15rem phone card), or every card in the strip grows a line.
+ */
 export const demoSummaries: Record<string, string> = {
   'demo-trip': 'Daily plan and budget',
   'demo-tool': 'A calculator you can try',
