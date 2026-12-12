@@ -29,6 +29,15 @@ export interface GeneratedFileAttachment {
   name?: string;
 }
 
+/** A web page the reply drew on, from a web search or a link the model read. */
+export interface ChatSource {
+  url: string;
+  title?: string;
+}
+
+/** What the provider is doing on the web for the reply, while it does it. */
+export type WebActivity = 'search' | 'read';
+
 export type ChatStreamPart =
   | { type: 'text'; text: string }
   | { type: 'reasoning'; text: string }
@@ -36,5 +45,13 @@ export type ChatStreamPart =
   | { type: 'file'; file: GeneratedFileAttachment }
   /** How many pictures the reply is still generating, sent whenever that number changes. */
   | { type: 'image-progress'; pending: number }
+  | { type: 'source'; source: ChatSource }
+  /**
+   * Sent when a web search or page read starts, and with no activity when it ends. The detail is
+   * the search query or the page address, when the provider says.
+   */
+  | { type: 'web-activity'; activity?: WebActivity; detail?: string }
+  /** A linked page the provider could not open, so the reply is not based on it. */
+  | { type: 'unread-link'; url: string }
   | { type: 'metadata'; metadata: ChatResponseMetadata }
   | { type: 'error'; error: string };

@@ -24,7 +24,12 @@ import { fetchVideoApi, OPENROUTER_APP_HEADERS, parseVideoJob, type VideoJob } f
 import { finishVideoJob } from './video-jobs';
 import type { ByokProvider } from './byok-vault';
 import type { IBaseModelConfig } from '@/store';
-import { getIgnoredSampling, getMaxOutputTokens } from './model-capabilities';
+import {
+  getIgnoredSampling,
+  getMaxOutputTokens,
+  usesLatestClaudeWebTools,
+  type WebAccess,
+} from './model-capabilities';
 
 export const providerForModel = (
   model: availableModelsType,
@@ -68,12 +73,81 @@ const createProvider = (provider: ByokProvider, credential: string) => {
   }
 };
 
-const languageModel = (provider: ByokProvider, model: availableModelsType, credential: string) => {
-  const client = createProvider(provider, credential) as any;
+const languageModel = (provider: ByokProvider, model: availableModelsType, client: any) => {
   if (provider === 'openrouter') return client(model);
   if (provider === 'ollama') return client.chatModel(model);
   return client.chat(model);
 };
+
+// A link the user wrote, which the model may read when its provider can fetch pages.
+const webLinkPattern = /\bhttps?:\/\/[^\s<>"']+\.[^\s<>"']+/i;
+export const hasWebLink = (text: string) => webLinkPattern.test(text);
+
+/** How many searches or page reads one reply may make, to bound what it costs the key. */
+const MAX_WEB_SEARCHES = 5;
+const MAX_PAGE_READS = 3;
+
+/** The provider's own web tools, which run on the provider and bill the user's key. */
+const getWebTools = (
+  provider: ByokProvider,
+  model: string,
+  client: any,
+  { search, links }: { search: boolean; links: boolean }
+) => {
+  if (!search && !links) return undefined;
+  if (provider === 'google') {
+    return {
+      ...(search && { google_search: client.tools.googleSearch({}) }),
+      ...(links && { url_context: client.tools.urlContext({}) }),
+    };
+  }
+  if (provider === 'anthropic') {
+    const latest = usesLatestClaudeWebTools(model);
+    return {
+      ...(search && {
+        web_search: (latest ? client.tools.webSearch_20260318 : client.tools.webSearch_20250305)({
+          maxUses: MAX_WEB_SEARCHES,
+        }),
+      }),
+      ...(links && {
+        web_fetch: (latest ? client.tools.webFetch_20260318 : client.tools.webFetch_20250910)({
+          maxUses: MAX_PAGE_READS,
+        }),
+      }),
+    };
+  }
+  if (provider === 'openrouter' && search) {
+    return { web_search: client.tools.webSearch({ maxResults: MAX_WEB_SEARCHES }) };
+  }
+  return undefined;
+};
+
+/** What a Claude page read returns, as far as the source list needs it. */
+interface PageReadOutput {
+  type?: string;
+  url?: string;
+  content?: { title?: string };
+}
+
+/** A provider tool call's input, which may arrive as JSON text. */
+const toolInput = (input: unknown): { query?: string; url?: string } => {
+  let value = input;
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return {};
+    }
+  }
+  const record = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+  return {
+    ...(typeof record.query === 'string' && record.query && { query: record.query }),
+    ...(typeof record.url === 'string' && record.url && { url: record.url }),
+  };
+};
+
+const webSearchToolNames = new Set(['web_search', 'google_search']);
+const pageReadToolNames = new Set(['web_fetch', 'url_context']);
 
 /** Turns a provider failure into a message that says what to fix. */
 const describeProviderError = (provider: ByokProvider, credential: string, error: unknown) => {
@@ -125,6 +199,7 @@ export const streamByokText = async ({
   customInstructions,
   modelConfig,
   maxOutputTokens,
+  webAccess,
   maxRetries,
   signal,
 }: {
@@ -146,6 +221,11 @@ export const streamByokText = async ({
   modelConfig?: IBaseModelConfig;
   /** The model's reply limit from the provider's model list, when it gives one. */
   maxOutputTokens?: number;
+  /**
+   * What the model can do on the web. Linked pages are read whenever the model can; web search
+   * also needs the chat's Web search setting. Unset sends no web tools.
+   */
+  webAccess?: WebAccess;
   /** Provider retries on transient errors; omitted keeps the AI SDK default. */
   maxRetries?: number;
   signal?: AbortSignal;
@@ -159,6 +239,15 @@ export const streamByokText = async ({
     config.maxTokens !== undefined && modelMaxTokens !== undefined
       ? Math.min(config.maxTokens, modelMaxTokens)
       : config.maxTokens;
+  const client = createProvider(providerName, apiKey) as any;
+  // Only a link in the new message is read, so one old link does not add reads to every reply.
+  const latestUserText = messages
+    ? (messages.filter(({ role }) => role === 'user').at(-1)?.content ?? '')
+    : prompt || '';
+  const webTools = getWebTools(providerName, model, client, {
+    search: Boolean(webAccess?.search && modelConfig?.webSearch),
+    links: Boolean(webAccess?.links && hasWebLink(latestUserText)),
+  });
   const imageTools = imageTool && {
     generate_image: tool({
       description:
@@ -188,14 +277,14 @@ export const streamByokText = async ({
   };
   const startStream = (withImageTool: boolean) =>
     streamText({
-      model: languageModel(providerName, model, apiKey),
+      model: languageModel(providerName, model, client),
       instructions: config.prompt,
       messages: messages?.map(toModelMessage) || [
         { role: 'user', content: toModelContent(prompt || '', imageAttachments) },
       ],
       temperature: ignoredSampling.temperature ? undefined : config.temperature,
       seed: config.seed,
-      tools: withImageTool ? { ...config.tools, ...imageTools } : config.tools,
+      tools: { ...config.tools, ...(withImageTool && imageTools), ...webTools },
       // One round of image generation, then the model writes its reply.
       stopWhen: withImageTool ? isStepCount(2) : undefined,
       toolChoice: config.toolChoice,
@@ -232,6 +321,15 @@ export const streamByokText = async ({
       const send = (part: ChatStreamPart) => {
         hasOutput = true;
         controller.enqueue(part);
+      };
+      // The address each page read asked for, by tool call, to name a page that failed.
+      const pageReads = new Map<string, string>();
+      // The same page can come back from several searches; list it once.
+      const sentSources = new Set<string>();
+      const sendSource = (url: string, title?: string) => {
+        if (sentSources.has(url)) return;
+        sentSources.add(url);
+        send({ type: 'source', source: { url, ...(title && { title }) } });
       };
       // Progress is not output: a request whose only parts were progress can still be retried.
       let pendingImages = 0;
@@ -292,6 +390,37 @@ export const streamByokText = async ({
                 name: `${fileName}.${image.mediaType.split('/')[1] || 'png'}`,
               },
             });
+          } else if (part.type === 'source' && part.sourceType === 'url') {
+            sendSource(part.url, part.title);
+          } else if (
+            part.type === 'tool-call' &&
+            (webSearchToolNames.has(part.toolName) || pageReadToolNames.has(part.toolName))
+          ) {
+            const input = toolInput(part.input);
+            const isSearch = webSearchToolNames.has(part.toolName);
+            const detail = isSearch ? input.query : input.url;
+            if (!isSearch && input.url) pageReads.set(part.toolCallId, input.url);
+            controller.enqueue({
+              type: 'web-activity',
+              activity: isSearch ? 'search' : 'read',
+              ...(detail && { detail }),
+            });
+          } else if (
+            (part.type === 'tool-result' || part.type === 'tool-error') &&
+            (webSearchToolNames.has(part.toolName) || pageReadToolNames.has(part.toolName))
+          ) {
+            controller.enqueue({ type: 'web-activity' });
+            // A page Claude read comes back as a tool result, not a source.
+            const page = part.type === 'tool-result' ? (part.output as PageReadOutput) : undefined;
+            if (page?.type === 'web_fetch_result' && page.url) {
+              sendSource(page.url, page.content?.title);
+            } else {
+              // A page that could not be opened: say so, or the reply may read as if it had been.
+              const url = pageReads.get(part.toolCallId);
+              const failed =
+                part.type === 'tool-error' || page?.type === 'web_fetch_tool_result_error';
+              if (url && failed) send({ type: 'unread-link', url });
+            }
           } else if (part.type === 'finish-step') {
             // A step's tool results arrive before its end, so anything still pending never ran
             // (the SDK skips tools when a step stops for another reason, such as the length limit).

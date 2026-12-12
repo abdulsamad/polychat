@@ -11,6 +11,8 @@ import type {
   modelProviderType,
   ImageAttachment,
   ReasoningLevel,
+  ChatSource,
+  WebActivity,
 } from 'utils';
 
 import { defaultModel, getDefaultModelConfig } from 'utils';
@@ -60,6 +62,12 @@ export interface IMessageCommons {
   fileAttachments?: ImageAttachment[];
   /** Pictures the reply is still generating. Only set while it streams. */
   pendingImages?: number;
+  /** Web pages the reply drew on, from a web search or a link the model read. */
+  sources?: ChatSource[];
+  /** What the reply is doing on the web right now. Only set while it streams. */
+  webActivity?: { activity: WebActivity; detail?: string };
+  /** Linked pages the provider could not open, so the reply is not based on them. */
+  unreadLinks?: string[];
   metadata: {
     profile: null | profilesType; // null is for self
     timestamp: number;
@@ -294,6 +302,8 @@ export interface IBaseModelConfig {
   frequencyPenalty?: number;
   presencePenalty?: number;
   reasoning?: ReasoningLevel;
+  /** Search the web for the reply, on models that can. Off unless turned on. */
+  webSearch?: boolean;
   duration?: number;
   resolution?: string;
   aspectRatio?: string;
