@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { getAssistantConfig, getHostedReasoning, openRouterReasoning } from 'utils';
 import {
+  getWebAccess,
+  usesLatestClaudeWebTools,
   getIgnoredSampling,
   getMaxOutputTokens,
   getThinkingLevels,
@@ -183,4 +185,36 @@ test('A model reply limit comes from its list, or from known older limits', () =
   assert.equal(getMaxOutputTokens('openai', 'gpt-4o-mini'), 16_384);
   assert.equal(getMaxOutputTokens('deepseek', 'deepseek-chat'), 8192);
   assert.equal(getMaxOutputTokens('anthropic', 'claude-sonnet-4-5'), undefined);
+});
+
+test('Web access follows what each provider offers through its own tools', () => {
+  // Gemini 2 on searches and reads links; before Gemini 3 its tools replace our image tool.
+  assert.deepEqual(getWebAccess('google', 'gemini-3.8-flash'), { search: true, links: true });
+  assert.deepEqual(getWebAccess('google', 'gemini-2.5-flash'), {
+    search: true,
+    links: true,
+    replacesImageTool: true,
+  });
+  assert.deepEqual(getWebAccess('google', 'gemini-1.5-pro'), { search: false, links: false });
+  assert.deepEqual(getWebAccess('google', 'gemma-3-27b-it'), { search: false, links: false });
+  // Claude 3.5 on, under both naming schemes.
+  assert.equal(getWebAccess('anthropic', 'claude-sonnet-4-6').search, true);
+  assert.equal(getWebAccess('anthropic', 'claude-3-5-haiku-latest').links, true);
+  assert.equal(getWebAccess('anthropic', 'claude-3-haiku-20240307').search, false);
+  // OpenRouter searches only on models that take tools, and reads no links.
+  assert.deepEqual(getWebAccess('openrouter', 'x/y'), { search: true, links: false });
+  assert.equal(getWebAccess('openrouter', 'x/y', false).search, false);
+  // The rest need APIs this app does not use yet.
+  for (const provider of ['openai', 'deepseek', 'mistral', 'ollama'] as const) {
+    assert.deepEqual(getWebAccess(provider, 'any-model'), { search: false, links: false });
+  }
+});
+
+test('Claude 4.6 and later get the newer web tools; a date suffix is not a version', () => {
+  assert.equal(usesLatestClaudeWebTools('claude-sonnet-4-6'), true);
+  assert.equal(usesLatestClaudeWebTools('claude-opus-5'), true);
+  assert.equal(usesLatestClaudeWebTools('claude-fable-5-2'), true);
+  assert.equal(usesLatestClaudeWebTools('claude-sonnet-4-5-20250929'), false);
+  assert.equal(usesLatestClaudeWebTools('claude-haiku-4-5'), false);
+  assert.equal(usesLatestClaudeWebTools('claude-3-7-sonnet-latest'), false);
 });

@@ -331,3 +331,273 @@ test('ignored sampling is left out and the reply limit stays within the model', 
   // 16K on a model that writes at most 8,192 tokens is sent as 8,192.
   assert.equal((await send('claude-3-5-sonnet-latest', { maxTokens: 16_000 })).max_tokens, 8192);
 });
+
+const webChat = (
+  provider: 'anthropic' | 'google' | 'openrouter',
+  model: string,
+  {
+    prompt = 'What changed this week?',
+    webSearch = false,
+    webAccess = { search: true, links: true },
+  }: { prompt?: string; webSearch?: boolean; webAccess?: { search: boolean; links: boolean } }
+) =>
+  streamByokText({
+    model,
+    provider,
+    apiKey: 'test-not-a-real-key',
+    profile: 'normal',
+    language: 'en-US',
+    prompt,
+    modelConfig: { webSearch },
+    webAccess,
+    maxRetries: 0,
+  });
+
+const toolTypes = (body: Record<string, any>) =>
+  (body.tools ?? []).map((tool: Record<string, any>) => tool.type ?? Object.keys(tool)[0]);
+
+test('linked pages are read wherever the model can, and search only when the chat turns it on', async () => {
+  const send = async (...args: Parameters<typeof webChat>) => {
+    const calls = stubFetch(() => textReply('Hi'));
+    await readAll(await webChat(...args)).catch(() => []);
+    return calls[0].body;
+  };
+  const link = 'Summarise https://example.com/post please';
+
+  // No link and search off: no web tools at all.
+  assert.deepEqual(toolTypes(await send('anthropic', 'claude-sonnet-4-6', {})), []);
+  // Claude 4.6 on takes the newer tools; older Claude the basic ones.
+  assert.deepEqual(toolTypes(await send('anthropic', 'claude-sonnet-4-6', { prompt: link })), [
+    'web_fetch_20260318',
+  ]);
+  assert.deepEqual(
+    toolTypes(await send('anthropic', 'claude-3-7-sonnet-latest', { webSearch: true })),
+    ['web_search_20250305']
+  );
+  const claude = await send('anthropic', 'claude-opus-5-5', { prompt: link, webSearch: true });
+  assert.deepEqual(toolTypes(claude), ['web_search_20260318', 'web_fetch_20260318']);
+  assert.equal(claude.tools[0].max_uses, 5);
+
+  // Gemini reads links through URL context and searches through Google Search.
+  assert.deepEqual(
+    toolTypes(await send('google', 'gemini-3.8-flash', { prompt: link, webSearch: true })),
+    ['googleSearch', 'urlContext']
+  );
+
+  // OpenRouter searches through its server tool and has no link reader.
+  assert.deepEqual(
+    toolTypes(
+      await send('openrouter', 'openai/gpt-5', {
+        prompt: link,
+        webSearch: true,
+        webAccess: { search: true, links: false },
+      })
+    ),
+    ['openrouter:web_search']
+  );
+
+  // The switch does nothing on a model that cannot search.
+  assert.deepEqual(
+    toolTypes(
+      await send('anthropic', 'claude-3-haiku-20240307', {
+        webSearch: true,
+        webAccess: { search: false, links: false },
+      })
+    ),
+    []
+  );
+});
+
+const anthropicSse = (events: object[]) =>
+  new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(''), {
+    headers: { 'Content-Type': 'text/event-stream' },
+  });
+
+test('a Claude web search streams its progress, then each page once as a source', async () => {
+  const result = (url: string, title: string) => ({
+    type: 'web_search_result',
+    url,
+    title,
+    encrypted_content: 'x',
+    page_age: null,
+  });
+  stubFetch(() =>
+    anthropicSse([
+      {
+        type: 'message_start',
+        message: {
+          id: 'msg_1',
+          type: 'message',
+          role: 'assistant',
+          model: 'claude-sonnet-4-6',
+          content: [],
+          stop_reason: null,
+          usage: { input_tokens: 10, output_tokens: 0 },
+        },
+      },
+      {
+        type: 'content_block_start',
+        index: 0,
+        content_block: { type: 'server_tool_use', id: 'srvtoolu_1', name: 'web_search', input: {} },
+      },
+      {
+        type: 'content_block_delta',
+        index: 0,
+        delta: { type: 'input_json_delta', partial_json: '{"query":"news"}' },
+      },
+      { type: 'content_block_stop', index: 0 },
+      {
+        type: 'content_block_start',
+        index: 1,
+        content_block: {
+          type: 'web_search_tool_result',
+          tool_use_id: 'srvtoolu_1',
+          content: [
+            result('https://a.example/one', 'One'),
+            result('https://b.example/two', 'Two'),
+            result('https://a.example/one', 'One again'),
+          ],
+        },
+      },
+      { type: 'content_block_stop', index: 1 },
+      { type: 'content_block_start', index: 2, content_block: { type: 'text', text: '' } },
+      { type: 'content_block_delta', index: 2, delta: { type: 'text_delta', text: 'Here.' } },
+      { type: 'content_block_stop', index: 2 },
+      {
+        type: 'message_delta',
+        delta: { stop_reason: 'end_turn', stop_sequence: null },
+        usage: { output_tokens: 5 },
+      },
+      { type: 'message_stop' },
+    ])
+  );
+
+  const parts = await readAll(await webChat('anthropic', 'claude-sonnet-4-6', { webSearch: true }));
+  const web = parts.filter((part) => part.type === 'web-activity' || part.type === 'source');
+  assert.deepEqual(web, [
+    { type: 'web-activity', activity: 'search', detail: 'news' },
+    { type: 'web-activity' },
+    { type: 'source', source: { url: 'https://a.example/one', title: 'One' } },
+    { type: 'source', source: { url: 'https://b.example/two', title: 'Two' } },
+  ]);
+  assert.ok(parts.some((part) => part.type === 'text' && part.text === 'Here.'));
+});
+
+test('Gemini grounding results come back as sources', async () => {
+  stubFetch(
+    () =>
+      new Response(
+        `data: ${JSON.stringify({
+          candidates: [
+            {
+              content: { role: 'model', parts: [{ text: 'Answer.' }] },
+              finishReason: 'STOP',
+              groundingMetadata: {
+                groundingChunks: [
+                  {
+                    web: {
+                      uri: 'https://vertexaisearch.cloud.google.com/r/1',
+                      title: 'example.com',
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+          usageMetadata: { promptTokenCount: 3, candidatesTokenCount: 2, totalTokenCount: 5 },
+        })}\n\n`,
+        { headers: { 'Content-Type': 'text/event-stream' } }
+      )
+  );
+  const parts = await readAll(await webChat('google', 'gemini-3.8-flash', { webSearch: true }));
+  assert.deepEqual(
+    parts.filter((part) => part.type === 'source'),
+    [
+      {
+        type: 'source',
+        source: { url: 'https://vertexaisearch.cloud.google.com/r/1', title: 'example.com' },
+      },
+    ]
+  );
+});
+
+test('only a link in the new message is read, not one from earlier in the chat', async () => {
+  const calls = stubFetch(() => textReply('Hi'));
+  await readAll(
+    await streamByokText({
+      model: 'claude-sonnet-4-6',
+      provider: 'anthropic',
+      apiKey: 'test-not-a-real-key',
+      profile: 'normal',
+      language: 'en-US',
+      messages: [
+        { role: 'user', content: 'Summarise https://example.com/post' },
+        { role: 'assistant', content: 'It says hello.' },
+        { role: 'user', content: 'Thanks. Now write a haiku.' },
+      ],
+      webAccess: { search: true, links: true },
+      maxRetries: 0,
+    })
+  ).catch(() => []);
+  assert.deepEqual(toolTypes(calls[0].body), []);
+});
+
+test('a linked page Claude could not open is reported, not listed as a source', async () => {
+  stubFetch(() =>
+    anthropicSse([
+      {
+        type: 'message_start',
+        message: {
+          id: 'msg_2',
+          type: 'message',
+          role: 'assistant',
+          model: 'claude-sonnet-4-6',
+          content: [],
+          stop_reason: null,
+          usage: { input_tokens: 10, output_tokens: 0 },
+        },
+      },
+      {
+        type: 'content_block_start',
+        index: 0,
+        content_block: { type: 'server_tool_use', id: 'srvtoolu_2', name: 'web_fetch', input: {} },
+      },
+      {
+        type: 'content_block_delta',
+        index: 0,
+        delta: { type: 'input_json_delta', partial_json: '{"url":"https://example.com/post"}' },
+      },
+      { type: 'content_block_stop', index: 0 },
+      {
+        type: 'content_block_start',
+        index: 1,
+        content_block: {
+          type: 'web_fetch_tool_result',
+          tool_use_id: 'srvtoolu_2',
+          content: { type: 'web_fetch_tool_result_error', error_code: 'url_not_accessible' },
+        },
+      },
+      { type: 'content_block_stop', index: 1 },
+      { type: 'content_block_start', index: 2, content_block: { type: 'text', text: '' } },
+      { type: 'content_block_delta', index: 2, delta: { type: 'text_delta', text: 'Sorry.' } },
+      { type: 'content_block_stop', index: 2 },
+      {
+        type: 'message_delta',
+        delta: { stop_reason: 'end_turn', stop_sequence: null },
+        usage: { output_tokens: 3 },
+      },
+      { type: 'message_stop' },
+    ])
+  );
+  const parts = await readAll(
+    await webChat('anthropic', 'claude-sonnet-4-6', { prompt: 'Read https://example.com/post' })
+  );
+  const web = parts.filter(
+    (part) => part.type === 'web-activity' || part.type === 'source' || part.type === 'unread-link'
+  );
+  assert.deepEqual(web, [
+    { type: 'web-activity', activity: 'read', detail: 'https://example.com/post' },
+    { type: 'web-activity' },
+    { type: 'unread-link', url: 'https://example.com/post' },
+  ]);
+});

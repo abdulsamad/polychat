@@ -198,6 +198,68 @@ export const getMaxOutputTokens = (
   return undefined;
 };
 
+/** A Claude model's version, from ids like claude-sonnet-4-6 or claude-3-7-sonnet-latest. */
+const claudeVersion = (modelId: string) => {
+  const named = /claude-(?:opus|sonnet|haiku|fable|mythos)-(\d+)(?:-(\d{1,2}))?(?=-|$)/i.exec(
+    modelId
+  );
+  const legacy = /claude-(\d+)(?:-(\d{1,2}))?-(?:opus|sonnet|haiku)/i.exec(modelId);
+  const match = named ?? legacy;
+  return match ? { major: Number(match[1]), minor: Number(match[2] ?? 0) } : undefined;
+};
+
+/** Gemini 2 and later take Google's built-in tools; Gemini 3 also mixes them with our own. */
+const geminiVersion = (modelId: string) => {
+  const match = /gemini-(\d+)/i.exec(modelId);
+  return match ? Number(match[1]) : undefined;
+};
+
+export interface WebAccess {
+  /** The provider can search the web for a reply. */
+  search: boolean;
+  /** The provider can read a web page the user linked. */
+  links: boolean;
+  /**
+   * The provider drops our generate_image tool while its own web tools are on (Gemini before 3),
+   * so the chat cannot make pictures in a reply that uses the web.
+   */
+  replacesImageTool?: boolean;
+}
+
+const noWebAccess: WebAccess = { search: false, links: false };
+
+/**
+ * What a model can do on the web with the user's own key, through the provider's own tools: the
+ * provider searches or reads the page and bills the key. Free models have none, since they run
+ * on the server's key. OpenAI, DeepSeek and Mistral offer web search only through other APIs.
+ */
+export const getWebAccess = (
+  provider: modelProviderType,
+  modelId: string,
+  supportsTools?: boolean
+): WebAccess => {
+  if (provider === 'google') {
+    const version = geminiVersion(modelId);
+    if (version === undefined || version < 2) return noWebAccess;
+    return { search: true, links: true, ...(version < 3 && { replacesImageTool: true }) };
+  }
+  if (provider === 'anthropic') {
+    const version = claudeVersion(modelId);
+    // Web search and page reading start with Claude 3.5.
+    const supported = version && (version.major > 3 || (version.major === 3 && version.minor >= 5));
+    return supported ? { search: true, links: true } : noWebAccess;
+  }
+  // OpenRouter's web search is a tool the model calls, so the model must take tools.
+  if (provider === 'openrouter') return { search: supportsTools !== false, links: false };
+  return noWebAccess;
+};
+
+/** Claude 4.6 and later take the newer web tools, which filter results before reading them. */
+export const usesLatestClaudeWebTools = (modelId: string) => {
+  const version = claudeVersion(modelId);
+  return Boolean(version && (version.major > 4 || (version.major === 4 && version.minor >= 6)));
+};
+
 /** The highest temperature the provider accepts: Anthropic's API takes 0-1, the others 0-2. */
 export const getTemperatureMax = (provider: modelProviderType | undefined) =>
   provider === 'anthropic' ? 1 : 2;
