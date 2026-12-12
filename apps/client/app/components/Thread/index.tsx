@@ -273,6 +273,15 @@ const Thread = ({ className }: ThreadProps) => {
     const initialScrollTimer = setTimeout(() => {
       initialScrollThreadIdRef.current = thread.id;
       initialScrollReadyRef.current = true;
+      // An example chat is read from its question down, and nothing streams into it, so it opens
+      // at the top and a late preview or image doesn't pull it to the bottom.
+      if (thread.metadata.isDemo) {
+        readerChangedContentRef.current = true;
+        rootRef.current
+          ?.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]')
+          ?.scrollTo({ top: 0 });
+        return;
+      }
       setStickToBottom(true);
       scrollToLatest('auto');
     }, 0);

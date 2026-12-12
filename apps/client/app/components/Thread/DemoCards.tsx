@@ -1,0 +1,117 @@
+import { useEffect, useId, useState } from 'react';
+import { Link } from 'react-router';
+import { useAtomValue } from 'jotai';
+import {
+  CalculatorIcon,
+  ChevronRightIcon,
+  FileTextIcon,
+  ImageIcon,
+  MapIcon,
+  MessageSquareIcon,
+  WorkflowIcon,
+  type LucideIcon,
+} from 'lucide-react';
+
+import { threadsRefreshAtom, workspaceReadyAtom, type IThreads } from '@/store';
+import { demoSummaries } from '@/utils/demo-threads';
+import { getThreads } from '@/utils/lforage';
+
+const demoIcons: Record<string, LucideIcon> = {
+  'demo-trip': MapIcon,
+  'demo-tool': CalculatorIcon,
+  'demo-photo': ImageIcon,
+  'demo-document': FileTextIcon,
+  'demo-diagram': WorkflowIcon,
+};
+
+/**
+ * The example chats as cards on the empty home screen. Phones keep the sidebar closed, so without
+ * these a phone visitor never finds the examples. Shows only the demos the visitor still has.
+ */
+const DemoCards = () => {
+  const threadsRefresh = useAtomValue(threadsRefreshAtom);
+  const workspaceReady = useAtomValue(workspaceReadyAtom);
+  const [demos, setDemos] = useState<IThreads>([]);
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const idPrefix = useId();
+
+  useEffect(() => {
+    if (!workspaceReady) return;
+    let isActive = true;
+    void getThreads()
+      .then((threads) => {
+        if (!isActive) return;
+        setDemos(
+          (threads || [])
+            .filter(({ metadata }) => metadata.isDemo)
+            .sort((a, b) => b.metadata.timestamp - a.metadata.timestamp)
+        );
+        setHasLoaded(true);
+      })
+      .catch(() => {
+        if (isActive) setHasLoaded(true);
+      });
+    return () => {
+      isActive = false;
+    };
+  }, [threadsRefresh, workspaceReady]);
+
+  // Most first visits have demos, so hold their row on phones while storage loads; otherwise
+  // the centered greeting jumps up when the cards arrive.
+  if (!hasLoaded) return <div aria-hidden="true" className="mt-6 min-h-[7.5rem] sm:hidden" />;
+  if (!demos.length) return null;
+
+  return (
+    <section className="mt-6 w-full max-w-3xl" aria-labelledby="demo-cards-heading">
+      <h2
+        id="demo-cards-heading"
+        className="mb-2 text-left text-sm font-medium text-foreground sm:my-3 sm:text-center sm:text-base sm:font-semibold">
+        Explore example chats
+      </h2>
+      {/* Phones scroll the cards sideways above the composer; wider screens wrap them in centered
+          rows. role="list" keeps Safari announcing a list once Tailwind removes the markers. */}
+      <ul
+        role="list"
+        className="-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-2 overflow-x-auto overscroll-x-contain px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:justify-center sm:overflow-visible sm:px-0 sm:pb-0 [&::-webkit-scrollbar]:hidden">
+        {demos.map(({ id, metadata: { name } }, index) => {
+          const Icon = demoIcons[id] ?? MessageSquareIcon;
+          const titleId = `${idPrefix}-${id}-title`;
+          const summaryId = `${idPrefix}-${id}-summary`;
+          return (
+            <li
+              key={id}
+              className="w-[15rem] shrink-0 snap-start sm:w-[calc(50%-0.25rem)] lg:w-[calc(33.333%-0.334rem)]">
+              <Link
+                to={`/${id}`}
+                aria-labelledby={titleId}
+                aria-describedby={demoSummaries[id] ? summaryId : undefined}
+                style={{ animationDelay: `${index * 40}ms` }}
+                className="empty-hint-entry flex h-full min-h-11 items-start gap-3 rounded-xl border border-border bg-card/70 px-3 py-3 text-left shadow-sm transition-[background-color,border-color,scale] duration-150 ease-[var(--ease-out)] outline-none hover:border-primary/50 hover:bg-accent/70 focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100">
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                  <Icon aria-hidden="true" className="size-4" />
+                </span>
+                <span className="grid min-w-0 gap-0.5">
+                  <span id={titleId} className="text-sm font-medium text-foreground">
+                    {name}
+                  </span>
+                  {demoSummaries[id] && (
+                    <span id={summaryId} className="text-xs text-muted-foreground">
+                      {demoSummaries[id]}
+                    </span>
+                  )}
+                </span>
+                {/* Opens a chat to read, so it reads as a link rather than a prompt to run. */}
+                <ChevronRightIcon
+                  aria-hidden="true"
+                  className="ml-auto size-4 shrink-0 self-center text-muted-foreground"
+                />
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+};
+
+export default DemoCards;

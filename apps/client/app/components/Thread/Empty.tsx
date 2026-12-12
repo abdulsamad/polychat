@@ -13,6 +13,7 @@ import {
   userSettingsScrollTargetAtom,
 } from '@/store';
 import { Button } from '@/components/ui/button';
+import DemoCards from './DemoCards';
 
 interface IEmpty {
   name: string;
@@ -116,6 +117,8 @@ const Empty = ({ name, showHints }: IEmpty) => {
           </blockquote>
         ) : null}
       </div>
+      {/* Before someone can chat, the example chats show what a reply can be. */}
+      {!showHints && <DemoCards />}
       {showPrompts && showHints && (
         <section className="mt-6 w-full max-w-3xl" aria-labelledby="empty-prompts-heading">
           <h2

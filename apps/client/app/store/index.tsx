@@ -365,6 +365,8 @@ export interface IThread<T extends enabledModelsType> {
     status: 'idle' | 'streaming' | 'saving';
     version: number;
     isDemo?: boolean;
+    /** Which demo set a demo chat came from; missing on the first set. */
+    demoVersion?: number;
   };
   queue?: {
     pending: IMessage[];
