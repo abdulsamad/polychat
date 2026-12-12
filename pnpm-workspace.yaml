@@ -49,5 +49,11 @@ overrides:
   uuid: '>=11.1.1'
   seroval@1: '>=1.6.11 <1.7'
   workbox-build>glob: ^14.0.2
+  # Dependabot alerts 317-320. micromark-extension-math only uses KaTeX for its HTML output,
+  # which the app doesn't use (it renders math with its own KaTeX 0.18).
+  ws@8: '>=8.23.0 <9'
+  terser@5: '>=5.51.3 <6'
+  minimatch@11: '>=11.0.10 <12'
+  katex@0.16: '>=0.18.2 <0.19'
 
 # apps/** packages/** means "all subdirectories" resulting in next error. Once an app has built, your workspace declaration is picking up apps/docs/.next as a workspace.
