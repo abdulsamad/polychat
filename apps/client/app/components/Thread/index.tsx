@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type HTMLAttributes } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, type HTMLAttributes } from 'react';
 import { useAtomValue } from 'jotai';
 import { useUser } from '@clerk/react-router';
 import clsx from 'clsx';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { ArrowDownIcon, RotateCcwIcon } from 'lucide-react';
+import { ArrowDownIcon, KeyRoundIcon, RotateCcwIcon } from 'lucide-react';
 
 import {
+  byokHintAtom,
   threadAtom,
   threadChatErrorsAtom,
   threadLoadingAtom,
@@ -28,6 +29,8 @@ import Empty from './Empty';
 import Typing from './Typing';
 import UsageStatus from './UsageStatus';
 import ImageGenerating from './ImageGenerating';
+import ByokHint from './ByokHint';
+import useOpenByokSettings from '@/hooks/useOpenByokSettings';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 
 export type UserInfo = Record<
@@ -48,6 +51,8 @@ const Thread = ({ className }: ThreadProps) => {
   const thread = useAtomValue(threadAtom);
   const isChatResponseLoading = useAtomValue(threadLoadingAtom);
   const chatError = useAtomValue(threadChatErrorsAtom)[thread?.id || ''];
+  const byokHint = useAtomValue(byokHintAtom);
+  const openByokSettings = useOpenByokSettings();
   const queuedJob = useAtomValue(threadQueuedJobAtom);
   const { canRetry, retryableMessageId, retryMessage, canResend, resendFrom, regenerateReply } =
     useSubmitMessage();
@@ -333,29 +338,33 @@ const Thread = ({ className }: ThreadProps) => {
                 // props, so their memo is not invalidated.
                 const isRetryTarget = !chatError && chat.id === retryableMessageId;
                 return (
-                  <Message
-                    key={chat.id}
-                    {...userInfo(metadata.profile)[role]}
-                    {...chat}
-                    {...(isRetryTarget ? { onRetry: retryMessage, canRetry } : {})}
-                    {...(chat.id === latestAssistantId ? { isLatest: true } : {})}
-                    {...(canEditMessages && role === 'user'
-                      ? {
-                          onEdit: editMessage,
-                          messagesAfter: messages.length - index - 1,
-                          canResend,
-                        }
-                      : {})}
-                    {...(canEditMessages && chat.id === regenerableId
-                      ? { onRegenerate: regenerate, canResend }
-                      : {})}
-                  />
+                  <Fragment key={chat.id}>
+                    <Message
+                      {...userInfo(metadata.profile)[role]}
+                      {...chat}
+                      {...(isRetryTarget ? { onRetry: retryMessage, canRetry } : {})}
+                      {...(chat.id === latestAssistantId ? { isLatest: true } : {})}
+                      {...(canEditMessages && role === 'user'
+                        ? {
+                            onEdit: editMessage,
+                            messagesAfter: messages.length - index - 1,
+                            canResend,
+                          }
+                        : {})}
+                      {...(canEditMessages && chat.id === regenerableId
+                        ? { onRegenerate: regenerate, canResend }
+                        : {})}
+                    />
+                    {byokHint?.threadId === thread?.id && byokHint?.messageId === chat.id && (
+                      <ByokHint />
+                    )}
+                  </Fragment>
                 );
               })}
               {(isChatResponseLoading || (isImageModel && Boolean(chatError))) &&
                 (isImageModel ? (
                   <ImageGenerating
-                    error={isChatResponseLoading ? undefined : chatError}
+                    error={isChatResponseLoading ? undefined : chatError?.message}
                     onRetry={retryableMessageId ? retryMessage : undefined}
                     canRetry={canRetry}
                     size={
@@ -374,19 +383,32 @@ const Thread = ({ className }: ThreadProps) => {
                 <Alert variant="destructive" className="my-4">
                   <AlertTitle>Generation failed</AlertTitle>
                   <AlertDescription>
-                    <p>{chatError}</p>
-                    {retryableMessageId && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="mt-2 h-9 border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                        disabled={!canRetry}
-                        onClick={() => void retryMessage()}>
-                        <RotateCcwIcon />
-                        Retry
-                      </Button>
-                    )}
+                    <p>{chatError.message}</p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {retryableMessageId && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-9 border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                          disabled={!canRetry}
+                          onClick={() => void retryMessage()}>
+                          <RotateCcwIcon />
+                          Retry
+                        </Button>
+                      )}
+                      {chatError.sharedServer && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-9"
+                          onClick={openByokSettings}>
+                          <KeyRoundIcon />
+                          Use your own key
+                        </Button>
+                      )}
+                    </div>
                   </AlertDescription>
                 </Alert>
               )}

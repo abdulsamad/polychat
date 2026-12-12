@@ -108,15 +108,15 @@ const image = async (c: Context<AppContext>) => {
           success: false,
           err:
             err.statusCode === 429
-              ? 'API rate limit exceeded. Please try again later.'
-              : err.message,
+              ? 'Free image generation is busy right now. Try again in a few minutes.'
+              : "Free image generation couldn't finish right now. Try again.",
         },
         err.statusCode === 429 ? 429 : 500
       );
     }
 
     console.error(`[IMAGE] Unexpected error - ` + `User: ${user.id}, ` + `Error:`, err);
-    return c.json({ success: false, err: 'Something went wrong' }, 500);
+    return c.json({ success: false, err: 'Something went wrong. Try again.' }, 500);
   }
 };
 

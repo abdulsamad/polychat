@@ -429,7 +429,15 @@ export interface ChatJob {
 
 export const activeChatJobAtom = atom<ChatJob | null>(null);
 export const queuedChatJobsAtom = atom<ChatJob[]>([]);
-export const threadChatErrorsAtom = atom<Record<ThreadId, string>>({});
+/** Why a chat's last reply failed. On the free shared server, the user's own key can help. */
+export interface ChatFailure {
+  message: string;
+  sharedServer?: boolean;
+}
+
+export const threadChatErrorsAtom = atom<Record<ThreadId, ChatFailure>>({});
+/** The first free reply, which shows a one-time hint about adding an own key until dismissed. */
+export const byokHintAtom = atom<{ threadId: ThreadId; messageId: string } | null>(null);
 
 export const enqueueChatJobAtom = atom(null, (get, set, job: ChatJob) => {
   const activeJob = get(activeChatJobAtom);
