@@ -2,21 +2,19 @@ import { useTransition } from 'react';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { getTime } from 'date-fns';
 import { useAuth, useUser } from '@clerk/react-router';
-import { toast } from 'sonner';
 import axios from 'axios';
 import useSound from 'use-sound';
 
-import { VideoApiError, type VideoJob, supportedImageModels } from 'utils';
+import { VideoApiError, type VideoJob, modelProviderLabels, supportedImageModels } from 'utils';
 import { providerForModel } from '@/utils/byok-providers';
 import { getProviderKey, isProviderConfigured } from '@/utils/byok-vault';
 
 import {
+  byokHintAtom,
   type ChatJob,
   type IMessage,
   removeThreadMessageAtom,
   upsertThreadMessageAtom,
-  userSettingsOpenAtom,
-  userSettingsScrollTargetAtom,
 } from '@/store';
 import {
   ChatStreamPart,
@@ -29,71 +27,41 @@ import { getWebAccess } from '@/utils/model-capabilities';
 import { isDiscardedStream } from '@/utils/chat-stream-registry';
 import { markStartedToastAsSeen } from '@/utils/lforage';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
-import { Button } from '@/components/ui/button';
 import { useByokModelAvailability } from './useByokModelAvailability';
 import useSpeechSynthesis from './useSpeechSynthesis';
 
 const STREAM_UPDATE_INTERVAL_MS = 60;
 
-const showResponseErrorToast = (
-  message: string,
-  isSharedApiRequest: boolean,
-  openSettings: () => void,
-  status?: number
-) => {
-  const shouldSuggestByok =
+/** Free-model failures in plain words: the shared server's own message is about quotas. */
+const describeSharedFailure = (message: string, status?: number) => {
+  if (status === 429) {
+    return 'Free models are busy right now. Try again in a few minutes, or use your own key to keep going.';
+  }
+  if (status === 404)
+    return "This free model isn't available right now. Pick another model, or use your own key.";
+  if (status !== undefined && status >= 500) {
+    return "Free models couldn't answer right now. Try again, or use your own key to keep going.";
+  }
+  return message;
+};
+
+/** A failed reply, and whether it ran on the free shared server (so the alert can offer a key). */
+const failed = (message: string, isSharedApiRequest: boolean, status?: number) => {
+  // Only quota, missing-model and server failures are helped by the user's own key.
+  const sharedServer =
     isSharedApiRequest &&
     (status === undefined || status === 404 || status === 429 || status >= 500);
-
-  if (!shouldSuggestByok) {
-    toast.error(message);
-    return;
-  }
-
-  toast.error('The shared server is for testing only', {
-    description: (
-      <>
-        {message} Add your own key in{' '}
-        <Button
-          type="button"
-          variant="link"
-          className="h-auto p-0 text-inherit underline underline-offset-2"
-          onClick={openSettings}>
-          Settings
-        </Button>{' '}
-        to keep going.
-      </>
-    ),
-    action: { label: 'Open settings', onClick: openSettings },
-    duration: 12000,
-  });
+  return {
+    status: 'failed' as const,
+    error: {
+      message: isSharedApiRequest ? describeSharedFailure(message, status) : message,
+      ...(sharedServer ? { sharedServer } : {}),
+    },
+  };
 };
 
-const showStartedToastOnce = async (openSettings: () => void) => {
-  try {
-    if (await markStartedToastAsSeen()) {
-      toast.info('Unlock more models and capabilities', {
-        description: (
-          <>
-            Add a provider key in{' '}
-            <Button
-              type="button"
-              variant="link"
-              className="h-auto p-0 text-inherit underline underline-offset-2"
-              onClick={openSettings}>
-              Settings
-            </Button>{' '}
-            to access more models, image generation, vision, and file analysis.
-          </>
-        ),
-        action: { label: 'Open settings', onClick: openSettings },
-        duration: 10000,
-      });
-    }
-  } catch (error) {
-    console.error('Failed to save started toast state', error);
-  }
-};
+/** A failure the stream already explained in words for the user, shown as it is. */
+class ReplyError extends Error {}
 
 interface handleChatResponseProps {
   job: ChatJob;
@@ -103,8 +71,7 @@ interface handleChatResponseProps {
 const useHandleChatResponse = () => {
   const upsertThreadMessage = useSetAtom(upsertThreadMessageAtom);
   const removeThreadMessage = useSetAtom(removeThreadMessageAtom);
-  const setSettingsOpen = useSetAtom(userSettingsOpenAtom);
-  const setSettingsScrollTarget = useSetAtom(userSettingsScrollTargetAtom);
+  const setByokHint = useSetAtom(byokHintAtom);
   const [isPending, startTransition] = useTransition();
 
   const { getToken } = useAuth();
@@ -113,11 +80,6 @@ const useHandleChatResponse = () => {
   const [play] = useSound('notification.mp3');
   const { speak } = useSpeechSynthesis();
   const { findModel, imageModels } = useByokModelAvailability();
-  const openByokSettings = () => {
-    setSettingsScrollTarget('byok');
-    setSettingsOpen(true);
-  };
-
   const handleChatResponse = async ({ job, signal }: handleChatResponseProps) => {
     const { prompt, imageAttachments, thread, messages, config } = job;
     const { language } = config;
@@ -155,7 +117,7 @@ const useHandleChatResponse = () => {
       }
       if (isImageModel && !apiKey) {
         isSharedApiRequest = false;
-        throw new Error(`Add your ${provider} key before using this image model.`);
+        throw new Error(`Add your ${modelProviderLabels[provider]} key to use this image model.`);
       }
       if (isVideoModel && provider !== 'openrouter') {
         isSharedApiRequest = false;
@@ -164,7 +126,7 @@ const useHandleChatResponse = () => {
       const hasConfiguredProvider = await isProviderConfigured(accountId, provider);
       if (hasConfiguredProvider && !apiKey && !isVideoModel) {
         isSharedApiRequest = false;
-        throw new Error(`Unlock your saved ${provider} key before chatting.`);
+        throw new Error(`Unlock your saved ${modelProviderLabels[provider]} key to keep chatting.`);
       }
       if (signal?.aborted) return { status: 'cancelled' as const };
 
@@ -290,8 +252,6 @@ const useHandleChatResponse = () => {
           navigator.vibrate(100);
           play();
         });
-
-        await showStartedToastOnce(openByokSettings);
 
         return { status: 'completed' as const };
       } else {
@@ -502,7 +462,10 @@ const useHandleChatResponse = () => {
               if (thread.settings.isTextToSpeechEnabled) {
                 speak(content, language);
               }
-              await showStartedToastOnce(openByokSettings);
+              // The first free reply gets a one-time hint about own keys; own-key replies never do.
+              if (!apiKey && (await markStartedToastAsSeen().catch(() => false))) {
+                setByokHint({ threadId: thread.id, messageId: job.assistantMessageId });
+              }
               break;
             }
 
@@ -553,7 +516,7 @@ const useHandleChatResponse = () => {
             } else if (part.type === 'metadata') {
               responseMetadata = part;
             } else {
-              throw new Error(part.error);
+              throw new ReplyError(part.error);
             }
           }
         } catch (error) {
@@ -651,27 +614,25 @@ const useHandleChatResponse = () => {
               ? 'Connection closed while generating the image.'
               : 'Connection closed while waiting for the response.'
             : err.message);
-        showResponseErrorToast(message, isSharedApiRequest, openByokSettings, err.response?.status);
-        return { status: 'failed' as const, error: message };
+        return failed(message, isSharedApiRequest, err.response?.status);
       }
+
+      if (err instanceof ReplyError) return failed(err.message, isSharedApiRequest);
 
       if (err instanceof Error) {
         const message = /fetch|network|load failed|connection|closed|stream/i.test(err.message)
           ? isImageModel
             ? 'Connection closed while generating the image.'
             : 'Connection closed while waiting for the response.'
-          : err.message || 'Something went Wrong!';
-        showResponseErrorToast(
+          : err.message || 'Something went wrong. Try again.';
+        return failed(
           message,
           isSharedApiRequest,
-          openByokSettings,
           'status' in err && typeof err.status === 'number' ? err.status : undefined
         );
-        return { status: 'failed' as const, error: message };
       }
 
-      showResponseErrorToast('Something went Wrong!', isSharedApiRequest, openByokSettings);
-      return { status: 'failed' as const, error: 'Something went Wrong!' };
+      return failed('Something went wrong. Try again.', isSharedApiRequest);
     }
   };
 

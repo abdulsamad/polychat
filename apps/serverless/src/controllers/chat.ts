@@ -21,6 +21,11 @@ const MAX_CHAT_REQUEST_BYTES = 8 * 1024 * 1024;
 // as base64 inside JSON, which adds roughly 33% overhead before Lambda receives
 // the request and leaves room for the conversation history and request metadata.
 const MAX_HOSTED_FILE_BYTES = 2 * 1024 * 1024;
+// Provider messages stay in the logs: they name internals and quota terms users can't act on.
+const FREE_MODELS_BUSY =
+  'Free models are busy right now. Try again in a few minutes, or use your own key to keep going.';
+const FREE_MODELS_FAILED =
+  "Free models couldn't answer right now. Try again, or use your own key to keep going.";
 
 type ImageAttachment = {
   dataUrl: string;
@@ -129,7 +134,10 @@ const chat = async (c: Context<AppContext>) => {
     ].reduce((total, attachment) => total + dataUrlByteLength(attachment.dataUrl), 0);
     if (totalFileBytes > MAX_HOSTED_FILE_BYTES) {
       return c.json(
-        { success: false, err: 'Hosted file uploads are limited to 2 MB per request.' },
+        {
+          success: false,
+          err: 'Free models take up to 2 MB of files per message. Remove some, or use your own key.',
+        },
         413
       );
     }
@@ -212,12 +220,11 @@ const chat = async (c: Context<AppContext>) => {
 
         const getStreamErrorMessage = (error: unknown) => {
           if (APICallError.isInstance(error)) {
-            return error.statusCode === 429
-              ? 'API rate limit exceeded. Please try again later.'
-              : error.message;
+            console.error('[CHAT] Provider stream error: ', error.message);
+            return error.statusCode === 429 ? FREE_MODELS_BUSY : FREE_MODELS_FAILED;
           }
 
-          return 'Something went wrong while generating the response.';
+          return FREE_MODELS_FAILED;
         };
 
         const closeWithError = (error: unknown) => {
@@ -319,17 +326,14 @@ const chat = async (c: Context<AppContext>) => {
       return c.json(
         {
           success: false,
-          err:
-            err.statusCode === 429
-              ? 'API rate limit exceeded. Please try again later.'
-              : err.message,
+          err: err.statusCode === 429 ? FREE_MODELS_BUSY : FREE_MODELS_FAILED,
         },
         err.statusCode === 429 ? 429 : 500
       );
     }
 
     console.error(`[CHAT] Unexpected error for user ${user.id}: `, err);
-    return c.json({ err: 'Something went wrong!' }, 500);
+    return c.json({ err: 'Something went wrong. Try again.' }, 500);
   }
 };
 

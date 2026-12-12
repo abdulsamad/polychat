@@ -172,7 +172,7 @@ const ImageEditorDialog = ({ image, open, onOpenChange, onImageError }: ImageEdi
       saveImageBlob(await renderEditedBlob());
     } catch (error) {
       console.error('Failed to download image:', error);
-      toast.error('Image could not be downloaded');
+      toast.error("Couldn't download the image");
     } finally {
       setIsDownloading(false);
     }
@@ -188,7 +188,7 @@ const ImageEditorDialog = ({ image, open, onOpenChange, onImageError }: ImageEdi
       toast.success('Image copied');
     } catch (error) {
       console.error('Failed to copy image:', error);
-      toast.error('Image could not be copied');
+      toast.error("Couldn't copy the image");
     }
   };
 
@@ -204,7 +204,7 @@ const ImageEditorDialog = ({ image, open, onOpenChange, onImageError }: ImageEdi
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') return;
       console.error('Failed to share image:', error);
-      toast.error('Image could not be shared');
+      toast.error("Couldn't share the image");
     }
   };
 

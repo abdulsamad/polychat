@@ -48,7 +48,7 @@ const useSubmitMessage = () => {
       const prompt = rawPrompt.trim();
 
       if (!thread) {
-        toast.error('This chat is not ready yet.');
+        toast.error('This chat is still loading. Try again in a moment.');
         return false;
       }
 
@@ -83,7 +83,7 @@ const useSubmitMessage = () => {
           (settings.generateAudio && capabilities.generateAudio === false);
         if (unsupported) {
           toast.error(
-            'This video model does not support the selected settings. Update duration, resolution, aspect ratio, or audio in chat settings.'
+            "This video model can't use these settings. Change duration, resolution, aspect ratio or audio in chat settings."
           );
           return false;
         }
@@ -98,7 +98,9 @@ const useSubmitMessage = () => {
             : model?.type !== 'text' || !model.supportsFiles
       );
       if (hasUnsupportedAttachment) {
-        toast.error('This model does not support one or more attached files.');
+        toast.error(
+          "This model can't read some of these files. Remove them or pick a model that can."
+        );
         return false;
       }
 

@@ -146,7 +146,7 @@ const CompareHistory = ({
       setDeleted({ runs: toDelete, label });
     } catch (deleteError) {
       console.error('Failed to delete compare runs', deleteError);
-      toast.error('Could not delete the comparison.');
+      toast.error("Couldn't delete the comparison.");
     }
   };
 
@@ -158,7 +158,7 @@ const CompareHistory = ({
       await onRestore(toRestore);
     } catch (restoreError) {
       console.error('Failed to restore compare runs', restoreError);
-      toast.error('Could not restore the comparison.');
+      toast.error("Couldn't restore the comparison.");
     }
   };
 

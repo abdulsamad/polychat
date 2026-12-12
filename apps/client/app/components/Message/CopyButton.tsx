@@ -32,7 +32,7 @@ const CopyButton = ({ text, label, className }: CopyButtonProps) => {
       resetTimer.current = window.setTimeout(() => setCopied(false), 1400);
     } catch (error) {
       console.error(`Failed to copy ${label.toLowerCase()}:`, error);
-      toast.error(`${label} could not be copied`);
+      toast.error(`${label} couldn't be copied`);
     }
   };
 
