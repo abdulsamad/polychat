@@ -132,7 +132,47 @@ export interface SystemPromptConfig {
   stopSequences?: string[];
 }
 
+/** The generation settings a chat can set over its profile's. */
+export type GenerationOverrides = Pick<
+  SystemPromptConfig,
+  'temperature' | 'topP' | 'maxTokens' | 'seed' | 'frequencyPenalty' | 'presencePenalty'
+>;
+
+const generationOverrideKeys = [
+  'temperature',
+  'topP',
+  'maxTokens',
+  'seed',
+  'frequencyPenalty',
+  'presencePenalty',
+] as const satisfies readonly (keyof GenerationOverrides)[];
+
+/**
+ * The profile's prompt and generation settings, with the chat's own settings on top. Only values
+ * the chat sets replace the profile's: an unset one keeps the profile's, so a profile's
+ * temperature or top P applies until the chat chooses its own.
+ */
 export const getAssistantConfig = (
+  profile: profilesType,
+  language: supportedLanguagesType = 'en-US',
+  customInstructions = '',
+  overrides?: GenerationOverrides
+): SystemPromptConfig => {
+  const config = getProfileConfig(profile, language, customInstructions);
+  for (const key of generationOverrideKeys) {
+    const value = overrides?.[key];
+    if (value !== undefined) config[key] = value;
+  }
+  return config;
+};
+
+/** The temperature and top P a profile answers with when the chat sets none. */
+export const getProfileSampling = (profile: profilesType) => {
+  const { temperature, topP } = getProfileConfig(profile);
+  return { temperature, topP };
+};
+
+const getProfileConfig = (
   profile: profilesType,
   language: supportedLanguagesType = 'en-US',
   customInstructions = ''
@@ -477,5 +517,6 @@ export const getDefaultModelConfig = (
     };
   }
 
-  return { maxTokens: 3000, temperature: 0.5, topP: undefined };
+  // No temperature or top P: the profile supplies them until the chat sets its own.
+  return { maxTokens: 3000 };
 };

@@ -1,7 +1,12 @@
 // Run like compare-slots.test.ts: bundle with esbuild, then `node --test` the output.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { hasOpenAIVisionModelId, hasReasoningModelId } from './model-capabilities';
+import { getAssistantConfig } from 'utils';
+import {
+  getIgnoredSampling,
+  hasOpenAIVisionModelId,
+  hasReasoningModelId,
+} from './model-capabilities';
 
 test('OpenAI reasoning covers GPT-5 and every later generation, but not chat aliases', () => {
   for (const id of ['gpt-5', 'gpt-5.6-luna', 'gpt-6.2-sol', 'gpt-6.2-astra-pro', 'o3', 'o4-mini']) {
@@ -31,7 +36,12 @@ test('Gemini 2.5 onward reasons, including the Gemini 4 family', () => {
 });
 
 test('Claude and DeepSeek reasoning covers their newest models', () => {
-  for (const id of ['claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2', 'claude-3-7-sonnet']) {
+  for (const id of [
+    'claude-sonnet-5-5',
+    'claude-haiku-5-5',
+    'claude-fable-5-2',
+    'claude-3-7-sonnet',
+  ]) {
     assert.equal(hasReasoningModelId('anthropic', id), true, id);
   }
   assert.equal(hasReasoningModelId('anthropic', 'claude-3-5-haiku-latest'), false);
@@ -39,4 +49,30 @@ test('Claude and DeepSeek reasoning covers their newest models', () => {
     assert.equal(hasReasoningModelId('deepseek', id), true, id);
   }
   assert.equal(hasReasoningModelId('deepseek', 'deepseek-chat'), false);
+});
+
+test('Sampling the SDK strips is flagged: OpenAI reasoning models and top P on Claude', () => {
+  assert.ok(getIgnoredSampling('openai', 'gpt-5').temperature);
+  assert.ok(getIgnoredSampling('openai', 'o3').topP);
+  assert.deepEqual(getIgnoredSampling('openai', 'gpt-4.1'), {});
+  assert.deepEqual(getIgnoredSampling('openai', 'gpt-5-chat-latest'), {});
+  const claude = getIgnoredSampling('anthropic', 'claude-sonnet-4-5');
+  assert.equal(claude.temperature, undefined);
+  assert.ok(claude.topP);
+  assert.deepEqual(getIgnoredSampling('google', 'gemini-3-pro'), {});
+});
+
+test("A chat's settings replace the profile's only where the chat sets them", () => {
+  // Grammar answers at 0.3 until the chat chooses a temperature.
+  assert.equal(getAssistantConfig('grammar-corrector', 'en-US', '', {}).temperature, 0.3);
+  assert.equal(
+    getAssistantConfig('grammar-corrector', 'en-US', '', { temperature: 0.9 }).temperature,
+    0.9
+  );
+  // An unset top P keeps the profile's, as a free model and an own-key model both now do.
+  const chef = getAssistantConfig('chef', 'en-US', '', { topP: undefined, maxTokens: 800 });
+  assert.equal(chef.topP, 0.9);
+  assert.equal(chef.maxTokens, 800);
+  // 0 is a real choice, not "unset".
+  assert.equal(getAssistantConfig('chef', 'en-US', '', { temperature: 0 }).temperature, 0);
 });
