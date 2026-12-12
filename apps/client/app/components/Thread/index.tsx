@@ -88,6 +88,14 @@ const Thread = ({ className }: ThreadProps) => {
   const initialScrollReadyRef = useRef(false);
   const autoScrollInProgressRef = useRef(false);
   const autoScrollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Set once the reader clicks, taps, scrolls or types in the thread. From then until the next
+  // reply starts, content growth is theirs (a preview opening, thinking expanding), so the view
+  // stays where they are instead of following the bottom.
+  const readerChangedContentRef = useRef(false);
+  const isResponseLoadingRef = useRef(isChatResponseLoading);
+  useEffect(() => {
+    isResponseLoadingRef.current = isChatResponseLoading;
+  }, [isChatResponseLoading]);
   const reducedMotion = useReducedMotion();
   const { isMobile, openMobile } = useSidebar();
 
@@ -172,6 +180,7 @@ const Thread = ({ className }: ThreadProps) => {
     if (!viewport || !sentinel || !content) return;
 
     const handleViewportInteraction = () => {
+      readerChangedContentRef.current = true;
       cancelAutoScroll();
     };
 
@@ -195,6 +204,7 @@ const Thread = ({ className }: ThreadProps) => {
     viewport.addEventListener('pointerdown', handleViewportInteraction);
     viewport.addEventListener('touchstart', handleViewportInteraction, { passive: true });
     viewport.addEventListener('wheel', handleViewportInteraction, { passive: true });
+    viewport.addEventListener('keydown', handleViewportInteraction);
     viewport.addEventListener('scroll', handleViewportScroll, { passive: true });
 
     const viewportBounds = viewport.getBoundingClientRect();
@@ -224,8 +234,12 @@ const Thread = ({ className }: ThreadProps) => {
     // Content growing, or the viewport shrinking (a taller composer), keeps a following reader
     // at the bottom. Resize callbacks run before intersection ones, so the pending scroll also
     // stops the sentinel briefly leaving view from reading as the reader scrolling away.
-    const resizeObserver = new ResizeObserver(() => {
+    const resizeObserver = new ResizeObserver((entries) => {
       if (!initialScrollReadyRef.current) return;
+      const viewportResized = entries.some(({ target }) => target === viewport);
+      if (!viewportResized && readerChangedContentRef.current && !isResponseLoadingRef.current) {
+        return;
+      }
       scheduleScrollToBottom('auto');
     });
     resizeObserver.observe(content);
@@ -237,6 +251,7 @@ const Thread = ({ className }: ThreadProps) => {
       viewport.removeEventListener('pointerdown', handleViewportInteraction);
       viewport.removeEventListener('touchstart', handleViewportInteraction);
       viewport.removeEventListener('wheel', handleViewportInteraction);
+      viewport.removeEventListener('keydown', handleViewportInteraction);
       viewport.removeEventListener('scroll', handleViewportScroll);
     };
   }, [hasMessages, scheduleScrollToBottom, cancelAutoScroll, setStickToBottom]);
@@ -253,6 +268,7 @@ const Thread = ({ className }: ThreadProps) => {
     if (initialScrollThreadIdRef.current === thread.id) return;
 
     initialScrollReadyRef.current = false;
+    readerChangedContentRef.current = false;
 
     const initialScrollTimer = setTimeout(() => {
       initialScrollThreadIdRef.current = thread.id;
@@ -267,7 +283,9 @@ const Thread = ({ className }: ThreadProps) => {
   // Starting a request (send, retry or a queued message) brings the reader back to the newest
   // message, even from far up the thread. Runs before the scroll effect below.
   useEffect(() => {
-    if (isChatResponseLoading) setStickToBottom(true);
+    if (!isChatResponseLoading) return;
+    readerChangedContentRef.current = false;
+    setStickToBottom(true);
   }, [isChatResponseLoading, setStickToBottom]);
 
   useEffect(() => {
@@ -277,6 +295,7 @@ const Thread = ({ className }: ThreadProps) => {
   }, [messages, thread, scheduleScrollToBottom]);
 
   const jumpToLatest = () => {
+    readerChangedContentRef.current = false;
     setStickToBottom(true);
     scrollToLatest(reducedMotion ? 'auto' : 'smooth');
   };
