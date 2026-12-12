@@ -47,6 +47,7 @@ import {
   usesLatestClaudeWebTools,
   type WebAccess,
 } from './model-capabilities';
+import { hasWebLink } from './web-links';
 
 export const providerForModel = (
   model: availableModelsType,
@@ -102,10 +103,6 @@ const languageModel = (
   if (provider === 'ollama') return client.chatModel(model);
   return client.chat(model);
 };
-
-// A link the user wrote, which the model may read when its provider can fetch pages.
-const webLinkPattern = /\bhttps?:\/\/[^\s<>"']+\.[^\s<>"']+/i;
-export const hasWebLink = (text: string) => webLinkPattern.test(text);
 
 /** How many searches or page reads one reply may make, to bound what it costs the key. */
 const MAX_WEB_SEARCHES = 5;
