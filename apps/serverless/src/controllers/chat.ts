@@ -1,7 +1,13 @@
 import { Context } from 'hono';
 import { streamText, APICallError, type ModelMessage } from 'ai';
 
-import { chatRequestSchema, getAssistantConfig, getReportedCostUsd, isHostedModel } from 'utils';
+import {
+  chatRequestSchema,
+  getAssistantConfig,
+  getReportedCostUsd,
+  isHostedModel,
+  openRouterReasoning,
+} from 'utils';
 
 import { modelFactory } from '@models/factory';
 import { AppContext } from '@/index';
@@ -153,6 +159,8 @@ const chat = async (c: Context<AppContext>) => {
       presencePenalty: config.presencePenalty,
       stopSequences: config.stopSequences,
       maxRetries,
+      // OpenRouter slugs (they contain a '/') take the thinking level in their own options.
+      reasoning: model.includes('/') ? undefined : config.reasoning,
       providerOptions: model?.startsWith('gemini')
         ? {
             google: {
@@ -164,7 +172,9 @@ const chat = async (c: Context<AppContext>) => {
               ],
             },
           }
-        : undefined,
+        : model.includes('/')
+          ? openRouterReasoning(config.reasoning)
+          : undefined,
       abortSignal: signal,
       onError: (event) => {
         console.error(`[CHAT] Stream error for user ${user.id}: ${event.error}`);
@@ -224,7 +234,9 @@ const chat = async (c: Context<AppContext>) => {
                 encoder.encode(`${JSON.stringify({ type: 'reasoning', text: part.text })}\n`)
               );
             } else if (part.type === 'reasoning-end') {
-              streamController.enqueue(encoder.encode(`${JSON.stringify({ type: 'reasoning-end' })}\n`));
+              streamController.enqueue(
+                encoder.encode(`${JSON.stringify({ type: 'reasoning-end' })}\n`)
+              );
             } else if (part.type === 'file') {
               streamController.enqueue(
                 encoder.encode(

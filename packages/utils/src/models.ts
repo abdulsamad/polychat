@@ -118,6 +118,14 @@ export const modelsForProvider = (
   provider: SupportedModel['provider']
 ) => models.filter((model) => model.provider === provider);
 
+/**
+ * How much a model thinks before it answers. Unset leaves it to the provider. Every provider
+ * package maps these to its own setting, and a model that cannot switch thinking off uses its
+ * lowest level for 'none'.
+ */
+export const reasoningLevels = ['none', 'low', 'medium', 'high'] as const;
+export type ReasoningLevel = (typeof reasoningLevels)[number];
+
 export interface SystemPromptConfig {
   prompt: string;
   temperature?: number;
@@ -130,12 +138,19 @@ export interface SystemPromptConfig {
   frequencyPenalty?: number;
   presencePenalty?: number;
   stopSequences?: string[];
+  reasoning?: ReasoningLevel;
 }
 
 /** The generation settings a chat can set over its profile's. */
 export type GenerationOverrides = Pick<
   SystemPromptConfig,
-  'temperature' | 'topP' | 'maxTokens' | 'seed' | 'frequencyPenalty' | 'presencePenalty'
+  | 'temperature'
+  | 'topP'
+  | 'maxTokens'
+  | 'seed'
+  | 'frequencyPenalty'
+  | 'presencePenalty'
+  | 'reasoning'
 >;
 
 const generationOverrideKeys = [
@@ -145,6 +160,7 @@ const generationOverrideKeys = [
   'seed',
   'frequencyPenalty',
   'presencePenalty',
+  'reasoning',
 ] as const satisfies readonly (keyof GenerationOverrides)[];
 
 /**
@@ -159,10 +175,11 @@ export const getAssistantConfig = (
   overrides?: GenerationOverrides
 ): SystemPromptConfig => {
   const config = getProfileConfig(profile, language, customInstructions);
-  for (const key of generationOverrideKeys) {
+  const set = <K extends keyof GenerationOverrides>(key: K) => {
     const value = overrides?.[key];
     if (value !== undefined) config[key] = value;
-  }
+  };
+  generationOverrideKeys.forEach(set);
   return config;
 };
 

@@ -1,4 +1,4 @@
-import type { modelProviderType } from 'utils';
+import type { modelProviderType, ReasoningLevel } from 'utils';
 
 // Provider model lists rarely state what a model can do, so some capabilities are read from its
 // id. These patterns name each family's first matching generation and every later one, so new
@@ -22,15 +22,21 @@ export const hasReasoningModelId = (provider: modelProviderType, modelId: string
 
 /**
  * Sampling settings the AI SDK strips before calling this model, each with the reason to show by
- * its control. OpenAI's reasoning models take neither temperature nor top P. Claude drops top P
- * whenever temperature is set, and every profile sets one.
+ * its control. OpenAI's reasoning models take neither temperature nor top P, and neither does
+ * Claude while it thinks. Otherwise Claude drops top P whenever temperature is set, and every
+ * profile sets one.
  */
 export const getIgnoredSampling = (
   provider: modelProviderType,
-  modelId: string
+  modelId: string,
+  reasoning?: ReasoningLevel
 ): { temperature?: string; topP?: string } => {
   if (provider === 'openai' && hasReasoningModelId('openai', modelId)) {
     const reason = 'This model sets its own temperature and top P while it reasons.';
+    return { temperature: reason, topP: reason };
+  }
+  if (provider === 'anthropic' && reasoning && reasoning !== 'none') {
+    const reason = 'Claude sets its own temperature and top P while it thinks.';
     return { temperature: reason, topP: reason };
   }
   if (provider === 'anthropic') {

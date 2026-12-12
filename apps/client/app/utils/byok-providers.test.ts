@@ -271,3 +271,39 @@ test('a tool call that never runs (step cut off at the length limit) clears its 
   assert.deepEqual(progressOf(parts), [1, 0]);
   assert.ok(!parts.some((part) => part.type === 'file'));
 });
+
+test('a thinking level reaches each provider in its own request field', async () => {
+  const send = async (
+    provider: 'openai' | 'openrouter' | 'anthropic' | 'google',
+    model: string,
+    reasoning?: 'none' | 'low' | 'high'
+  ) => {
+    const calls = stubFetch(() => textReply('Hi'));
+    await readAll(
+      await streamByokText({
+        model,
+        provider,
+        apiKey: 'test-not-a-real-key',
+        profile: 'normal',
+        language: 'en-US',
+        prompt: 'Hi',
+        modelConfig: { reasoning },
+        maxRetries: 0,
+      })
+    ).catch(() => []);
+    return calls[0].body;
+  };
+
+  assert.equal((await send('openai', 'gpt-5', 'low')).reasoning_effort, 'low');
+  assert.deepEqual((await send('openrouter', 'openai/gpt-5', 'high')).reasoning, {
+    effort: 'high',
+  });
+  assert.deepEqual((await send('anthropic', 'claude-sonnet-4-5', 'none')).thinking, {
+    type: 'disabled',
+  });
+  const gemini = await send('google', 'gemini-3-pro', 'high');
+  assert.equal(gemini.generationConfig.thinkingConfig.thinkingLevel, 'high');
+  // Auto sends nothing, so the provider's own default applies.
+  assert.equal((await send('openai', 'gpt-5')).reasoning_effort, undefined);
+  assert.equal((await send('openrouter', 'openai/gpt-5')).reasoning, undefined);
+});
