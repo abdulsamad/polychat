@@ -1,5 +1,11 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { DownloadIcon, Maximize2Icon, RotateCcwIcon, TriangleAlertIcon } from 'lucide-react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  DownloadIcon,
+  ImageIcon,
+  Maximize2Icon,
+  RotateCcwIcon,
+  TriangleAlertIcon,
+} from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { toast } from 'sonner';
 import { POLYCHAT_APP_NAME } from 'utils';
@@ -9,6 +15,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { cn, downloadBlob } from '@/utils';
 import {
   buildHtmlPreviewDocument,
+  isBlockedImagesMessage,
   readPreviewHeight,
   type PreviewKind,
 } from '@/utils/code-preview';
@@ -43,11 +50,14 @@ const initialHtmlHeight = 360;
 const PreviewFrame = ({
   srcDoc,
   fitContent = false,
+  onBlockedImages,
   className,
 }: {
   srcDoc: string;
   /** Grow with the page, within bounds, instead of filling the parent. */
   fitContent?: boolean;
+  /** The page has images from other sites that its policy blocked. */
+  onBlockedImages?: () => void;
   className?: string;
 }) => {
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -55,18 +65,23 @@ const PreviewFrame = ({
   const loads = useRef(0);
   const [hasLeft, setHasLeft] = useState(false);
 
-  useEffect(() => {
-    if (!fitContent) return;
+  // A layout effect, so the listener is in place before the frame starts loading its page: a page
+  // can report blocked images while it is still being read.
+  useLayoutEffect(() => {
     const onMessage = (event: MessageEvent) => {
       // Every sandboxed frame's origin is "null", so trust only this frame's window.
       if (!frameRef.current || event.source !== frameRef.current.contentWindow) return;
-      const nextHeight = readPreviewHeight(event.data);
+      if (isBlockedImagesMessage(event.data)) {
+        onBlockedImages?.();
+        return;
+      }
+      const nextHeight = fitContent ? readPreviewHeight(event.data) : undefined;
       if (nextHeight !== undefined) setHeight(nextHeight);
     };
 
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [fitContent]);
+  }, [fitContent, onBlockedImages]);
 
   // The page itself loads once. Another load means it navigated away, and the new page sits outside
   // the preview's policy, shown inline with no address bar: stop it rather than show it.
@@ -101,14 +116,40 @@ const PreviewFrame = ({
   );
 };
 
+/** Offers to load the images a preview's policy blocked, for this preview only. */
+const BlockedImagesBar = ({ onLoad }: { onLoad: () => void }) => (
+  <Toolbar>
+    <p role="status" className="mr-auto min-w-0 text-xs text-code-foreground/70">
+      Images from other sites are blocked. Those sites can see your IP address.
+    </p>
+    <ToolbarButton onClick={onLoad}>
+      <ImageIcon className="size-3.5" />
+      Load images
+    </ToolbarButton>
+  </Toolbar>
+);
+
 const HtmlPreview = ({ code }: { code: string }) => {
   const [run, setRun] = useState(0);
   const [isFullScreen, setIsFullScreen] = useState(false);
-  const srcDoc = useMemo(() => buildHtmlPreviewDocument(code), [code]);
+  const [remoteImages, setRemoteImages] = useState(false);
+  const [hasBlockedImages, setHasBlockedImages] = useState(false);
+  const srcDoc = useMemo(
+    () => buildHtmlPreviewDocument(code, { remoteImages }),
+    [code, remoteImages]
+  );
+  const onBlockedImages = useCallback(() => setHasBlockedImages(true), []);
+  const blockedImagesBar = hasBlockedImages && !remoteImages && (
+    <BlockedImagesBar onLoad={() => setRemoteImages(true)} />
+  );
+  // A new document in the same frame counts as the page navigating away, so each policy gets its
+  // own frame.
+  const frameKey = `${run}-${remoteImages}`;
 
   return (
     <div>
-      <PreviewFrame key={run} srcDoc={srcDoc} fitContent />
+      <PreviewFrame key={frameKey} srcDoc={srcDoc} fitContent onBlockedImages={onBlockedImages} />
+      {blockedImagesBar}
       <Toolbar>
         <p className="mr-auto min-w-0 truncate text-xs text-code-foreground/70">
           Runs in a sandbox, cut off from {POLYCHAT_APP_NAME} and your keys.
@@ -131,7 +172,13 @@ const HtmlPreview = ({ code }: { code: string }) => {
             The page runs again here, in the same sandbox as in the reply.
           </DialogDescription>
           {/* A fresh run: moving a frame between places reloads it anyway. */}
-          <PreviewFrame srcDoc={srcDoc} className="min-h-0 flex-1" />
+          <PreviewFrame
+            key={frameKey}
+            srcDoc={srcDoc}
+            onBlockedImages={onBlockedImages}
+            className="min-h-0 flex-1"
+          />
+          {blockedImagesBar}
         </DialogContent>
       </Dialog>
     </div>

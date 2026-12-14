@@ -9,9 +9,11 @@ import {
   buildHtmlPreviewDocument,
   getPreviewKind,
   hasClosingFence,
-  htmlPreviewPolicy,
+  getHtmlPreviewPolicy,
+  isBlockedImagesMessage,
   maxPreviewHeight,
   minPreviewHeight,
+  previewBlockedImagesMessage,
   previewHeightMessage,
   readPreviewHeight,
 } from './code-preview';
@@ -55,21 +57,48 @@ test('the preview policy is in force before the reply code runs', () => {
   assert.ok(document.includes('<meta name="referrer" content="no-referrer">'));
 });
 
-test('the preview policy blocks network calls, form posts and external images', () => {
-  const directives = new Map(
-    htmlPreviewPolicy.split('; ').map((directive) => {
+const readDirectives = (policy: string) =>
+  new Map(
+    policy.split('; ').map((directive) => {
       const [name, ...values] = directive.split(' ');
       return [name, values] as const;
     })
   );
 
+test('the preview policy blocks network calls, form posts and external images', () => {
+  const policy = getHtmlPreviewPolicy();
+  const directives = readDirectives(policy);
+
   assert.deepEqual(directives.get('default-src'), ["'none'"]);
   assert.deepEqual(directives.get('connect-src'), ["'none'"]);
   assert.deepEqual(directives.get('form-action'), ["'none'"]);
   assert.deepEqual(directives.get('img-src'), ['data:', 'blob:']);
-  assert.ok(!htmlPreviewPolicy.includes("'self'"));
+  assert.ok(!policy.includes("'self'"));
   // Nothing double-quoted, which would end the meta tag's content attribute early.
-  assert.ok(!htmlPreviewPolicy.includes('"'));
+  assert.ok(!policy.includes('"'));
+  assert.ok(buildHtmlPreviewDocument('<p>hi</p>').includes(`content="${policy}"`));
+});
+
+test('loading images allows https images and nothing else', () => {
+  const blocked = readDirectives(getHtmlPreviewPolicy());
+  const allowed = readDirectives(getHtmlPreviewPolicy({ remoteImages: true }));
+
+  assert.deepEqual(allowed.get('img-src'), ['data:', 'blob:', 'https:']);
+  for (const [name, values] of blocked) {
+    if (name !== 'img-src') assert.deepEqual(allowed.get(name), values, name);
+  }
+  assert.ok(
+    buildHtmlPreviewDocument('<p>hi</p>', { remoteImages: true }).includes(
+      `content="${getHtmlPreviewPolicy({ remoteImages: true })}"`
+    )
+  );
+});
+
+test('a blocked image is reported only through the expected message', () => {
+  assert.equal(isBlockedImagesMessage({ type: previewBlockedImagesMessage }), true);
+  assert.equal(isBlockedImagesMessage({ type: previewHeightMessage, height: 300 }), false);
+  assert.equal(isBlockedImagesMessage(previewBlockedImagesMessage), false);
+  assert.equal(isBlockedImagesMessage(null), false);
 });
 
 test('preview heights are read only from the expected message and kept in bounds', () => {
