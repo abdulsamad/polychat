@@ -61,7 +61,8 @@ const ReplyLimit = ({ value, thinking, maxOutputTokens, onChange }: ReplyLimitPr
   return (
     <div className="grid gap-2">
       <span id={labelId} className="flex min-h-6 items-center text-xs font-medium text-foreground">
-        Reply limit
+        Reply limit{' '}
+        <span className="ml-0.5 font-normal text-muted-foreground">(max output tokens)</span>
       </span>
       <SegmentedControl
         options={options}
