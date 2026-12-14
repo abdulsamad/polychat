@@ -258,13 +258,30 @@ const remarkPlugins: Options['remarkPlugins'] = [
   remarkCodeBlocks,
 ];
 
-/** A link in a message, opened in a new tab: the reply's markdown links and the user's own. */
-const MessageLink = ({ href, children }: { href?: string; children: ReactNode }) => (
+/**
+ * A link in a message, opened in a new tab: the reply's markdown links and the user's own. The
+ * user's bubble is the primary color, so links there keep the bubble's text color and stand out by
+ * their underline instead.
+ */
+const MessageLink = ({
+  href,
+  inBubble = false,
+  children,
+}: {
+  href?: string;
+  inBubble?: boolean;
+  children: ReactNode;
+}) => (
   <a
     href={href}
     target="_blank"
     rel="noreferrer noopener"
-    className="font-medium text-primary underline decoration-primary/40 underline-offset-4 [overflow-wrap:anywhere] hover:decoration-primary">
+    className={clsx(
+      'font-medium underline underline-offset-4 [overflow-wrap:anywhere]',
+      inBubble
+        ? 'text-current decoration-current/60 hover:decoration-current'
+        : 'text-primary decoration-primary/40 hover:decoration-primary'
+    )}>
     {children}
   </a>
 );
@@ -285,7 +302,7 @@ const Text = ({ isUser, messageClassNames, message }: IText) => {
         <p className="whitespace-pre-wrap text-[0.9375rem] leading-6 [overflow-wrap:anywhere]">
           {userParts.map(({ text, href }, index) =>
             href ? (
-              <MessageLink key={index} href={href}>
+              <MessageLink key={index} href={href} inBubble>
                 {text}
               </MessageLink>
             ) : (
