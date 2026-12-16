@@ -188,5 +188,39 @@ export const useThreadForks = () => {
     [store]
   );
 
-  return { forkThread, startIncognitoChat, keepChat };
+  /**
+   * Turns the open chat incognito, or back, while it has no messages yet. Turning it on removes
+   * its saved record; turning it off lets the thread save write it again.
+   */
+  const setIncognito = useCallback(
+    async (incognito: boolean) => {
+      const open = store.get(threadAtom);
+      if (!open || Boolean(open.metadata.incognito) === incognito) return;
+      if (store.get(threadMessagesAtom)[open.id]?.length) return;
+
+      const { incognito: _incognito, ...metadata } = open.metadata;
+      if (!incognito) {
+        store.set(threadAtom, { ...open, metadata });
+        store.set(refreshThreadsAtom);
+        return;
+      }
+
+      // The flag goes on first, so the thread save keeps it in memory from now on.
+      store.set(threadAtom, { ...open, metadata: { ...metadata, incognito: true } });
+      const accountId = getActiveWorkspaceAccount();
+      try {
+        await enqueuePersistence(async () => {
+          if (getActiveWorkspaceAccount() !== accountId) return;
+          const threads = (await getThreads()) || [];
+          await setThreads(threads.filter(({ id }) => id !== open.id));
+        });
+      } catch (error) {
+        console.error('Failed to remove the chat from storage', error);
+      }
+      store.set(refreshThreadsAtom);
+    },
+    [store]
+  );
+
+  return { forkThread, startIncognitoChat, keepChat, setIncognito };
 };

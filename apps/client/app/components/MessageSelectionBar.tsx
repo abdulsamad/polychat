@@ -134,7 +134,8 @@ const MessageSelectionBar = () => {
 
   if (!selectedIds.length) return null;
 
-  // Touch screens hide older replies' actions, so a single selected reply can be forked here.
+  // Touch screens hide older replies' actions, so a single selected reply can be forked here. It
+  // carries a word, not just an icon: a title never shows on touch.
   const forkableId =
     selectedIds.length === 1 && !thread?.metadata.isDemo && canForkMessage(selectedMessages[0])
       ? selectedMessages[0].id
@@ -280,12 +281,11 @@ const MessageSelectionBar = () => {
               <Button
                 type="button"
                 variant="ghost"
-                size="icon"
-                className="size-10 rounded-full"
+                className="h-10 gap-1.5 rounded-full px-3"
                 aria-label="Fork from this reply"
-                title="Fork"
                 onClick={() => fork()}>
                 <GitBranchIcon />
+                Fork
               </Button>
             ) : (
               <DropdownMenu>
@@ -293,11 +293,10 @@ const MessageSelectionBar = () => {
                   <Button
                     type="button"
                     variant="ghost"
-                    size="icon"
-                    className="size-10 rounded-full"
-                    aria-label="Fork from this reply"
-                    title="Fork">
+                    className="h-10 gap-1.5 rounded-full px-3"
+                    aria-label="Fork from this reply">
                     <GitBranchIcon />
+                    Fork
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="min-w-44">
