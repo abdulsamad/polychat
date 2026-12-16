@@ -125,8 +125,8 @@ const ThreadSettingsFields = ({
         : getHostedReasoning(modelConfig.reasoning);
   const ignoredSampling = modelProvider
     ? getIgnoredSampling(modelProvider, model, sentReasoning, {
-        supportedParameters: selectedModel?.supportedParameters,
-      })
+      supportedParameters: selectedModel?.supportedParameters,
+    })
     : {};
   // Web search and link reading run on the provider's own tools, billed to the user's key.
   const webAccess = modelProvider
@@ -541,8 +541,8 @@ const ThreadSettingsFields = ({
           <li className="@md:col-span-2">
             <div className={cn('px-3 py-2.5', card)}>
               {toggleRow(
-                'context',
-                'Context',
+                'preserve-context',
+                'Preserve Context',
                 'Sends recent messages so replies follow the chat. Uses more tokens.',
                 conversationContextMode === 'multi-turn',
                 (checked) =>
