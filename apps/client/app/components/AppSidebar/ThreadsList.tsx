@@ -106,6 +106,14 @@ const ThreadsList = () => {
   const renameInputRef = useRef<HTMLInputElement>(null);
   const [isPending, startTransition] = useTransition();
   const params = useParams<Route.ClientLoaderArgs['params']>();
+  // A group opened by visiting one of its forks stays open, so the list doesn't shift on leaving.
+  const openRootId = threads.find(({ id }) => id === params.threadId)?.metadata.fork?.rootId;
+  useEffect(() => {
+    if (!openRootId) return;
+    setExpandedRoots((current) =>
+      openRootId in current ? current : { ...current, [openRootId]: true }
+    );
+  }, [openRootId]);
   const threadsRefresh = useAtomValue(threadsRefreshAtom);
   const threadChatState = useAtomValue(threadChatStateAtom);
   const threadChatErrors = useAtomValue(threadChatErrorsAtom);
@@ -211,8 +219,9 @@ const ThreadsList = () => {
           navigate('/', { replace: true });
           setOpenMobile(false);
         }
-        setIncognitoThreads((current) => current.filter(({ id }) => id !== threadId));
+        // Messages first: once the record is gone, the message save no longer filters its id.
         removeThreadMessages(threadId);
+        setIncognitoThreads((current) => current.filter(({ id }) => id !== threadId));
         clearThreadChatError(threadId);
         return;
       }
@@ -502,7 +511,7 @@ const ThreadsList = () => {
           {incognito && (
             <ContextMenuItem className="gap-2" onSelect={() => void keepChat(id)}>
               <SaveIcon className="size-3.5" />
-              Keep chat
+              Save chat
             </ContextMenuItem>
           )}
           <ContextMenuItem

@@ -15,6 +15,7 @@ import {
   hydrateThreadMessagesAtom,
   incognitoThreadsAtom,
   interruptPendingRequests,
+  removeThreadMessagesAtom,
   replaceMessagesAtom,
   messageSaveEffect,
   resetChatQueueAtom,
@@ -61,6 +62,7 @@ import Thread from '@/components/Thread';
 import Loading from '@/loading';
 import { Button } from '@/components/ui/button';
 import { useThreadForks } from '@/hooks/useThreadForks';
+import { toast } from 'sonner';
 import { ArrowRightIcon, HatGlassesIcon, KeyRoundIcon, SparklesIcon } from 'lucide-react';
 
 import type { Route } from './+types/home';
@@ -280,6 +282,11 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
             })();
 
         if (!threadData) {
+          // Usually an incognito chat after a reload: its link outlives it. A link from the
+          // previous account after switching is expected to be missing, so it says nothing.
+          if (previousAccountId === null || !isAccountChange) {
+            toast.info("That chat isn't here. Incognito chats end when the page reloads.");
+          }
           navigate('/', { replace: true });
           return;
         }
@@ -305,6 +312,8 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
           )
           .map(({ id }) => id);
         if (emptyIncognitoIds.length) {
+          // Messages first: once the record is gone, the message save no longer filters its id.
+          emptyIncognitoIds.forEach((id) => store.set(removeThreadMessagesAtom, id));
           store.set(incognitoThreadsAtom, (threads) =>
             threads.filter(({ id }) => !emptyIncognitoIds.includes(id))
           );
@@ -384,7 +393,9 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
             <div className="mx-auto mb-2 flex w-full max-w-4xl items-center justify-between gap-3 rounded-xl border border-border/70 bg-muted/40 py-1 pr-1 pl-3">
               <p className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
                 <HatGlassesIcon aria-hidden="true" className="size-3.5 shrink-0 text-foreground" />
-                <span className="truncate">Incognito - this chat isn't saved on this device</span>
+                <span className="truncate">
+                  Incognito - not saved. Ends when you reload or close this tab.
+                </span>
               </p>
               <Button
                 type="button"
@@ -392,7 +403,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
                 size="sm"
                 className="h-7 shrink-0 px-2 text-xs pointer-coarse:h-9"
                 onClick={() => void keepChat(thread.id)}>
-                Keep chat
+                Save chat
               </Button>
             </div>
           )}

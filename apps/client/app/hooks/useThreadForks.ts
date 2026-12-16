@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useAtomValue, useStore } from 'jotai';
+import { toast } from 'sonner';
 
 import {
   enqueuePersistence,
@@ -15,7 +16,12 @@ import {
   type IThreads,
 } from '@/store';
 import { getActiveWorkspaceAccount, getThreads, getUserSettings, setThreads } from '@/utils/lforage';
-import { createFork, getForkLineage, getForkLinksByMessage } from '@/utils/thread-forks';
+import {
+  createFork,
+  getForkLineage,
+  getForkLinksByMessage,
+  getForkName,
+} from '@/utils/thread-forks';
 
 /** Saved chats plus this tab's incognito chats, newest incognito first. */
 export const useAllThreads = (reloadKey?: unknown) => {
@@ -86,38 +92,73 @@ export const useThreadForks = () => {
     [navigate, store]
   );
 
-  /** Copies the open chat up to the reply into a new chat and opens it. False if it can't. */
+  /**
+   * Copies the open chat up to the reply into a new chat and opens it. False if it can't, or if
+   * the account or open chat changed while it waited on storage.
+   */
   const forkThread = useCallback(
     async (messageId: string, options: { incognito?: boolean } = {}) => {
       const source = store.get(threadAtom);
       if (!source) return false;
-      const fork = createFork(
-        source,
-        store.get(threadMessagesAtom)[source.id] || [],
-        messageId,
-        options
-      );
-      if (!fork) return false;
+      const accountId = getActiveWorkspaceAccount();
+      const isStale = () =>
+        getActiveWorkspaceAccount() !== accountId || store.get(threadAtom)?.id !== source.id;
 
-      // The route loads a saved chat from storage, so it must be there before navigating.
-      if (!fork.thread.metadata.incognito) {
-        await enqueuePersistence(async () => {
-          const threads = (await getThreads()) || [];
-          await setThreads([fork.thread, ...threads]);
+      try {
+        // Number the fork within its family, counting this tab's incognito forks too.
+        const rootId = source.metadata.fork?.rootId ?? source.id;
+        await waitForPersistence().catch(() => undefined);
+        const threads = [...store.get(incognitoThreadsAtom), ...((await getThreads()) || [])];
+        if (isStale()) return false;
+        const family = threads.filter(({ metadata }) => metadata.fork?.rootId === rootId);
+        const root =
+          threads.find(({ id }) => id === rootId) ?? (rootId === source.id ? source : null);
+
+        const fork = createFork(source, store.get(threadMessagesAtom)[source.id] || [], messageId, {
+          ...options,
+          name: getForkName(root?.metadata.name ?? 'an earlier chat', family),
         });
+        if (!fork) {
+          toast.info("This reply can't be forked right now.");
+          return false;
+        }
+
+        // The route loads a saved chat from storage, so it must be there before navigating. The
+        // write goes to the active account, so it is skipped if that changed in the meantime.
+        if (!fork.thread.metadata.incognito) {
+          const saved = await enqueuePersistence(async () => {
+            if (getActiveWorkspaceAccount() !== accountId) return false;
+            const stored = (await getThreads()) || [];
+            await setThreads([fork.thread, ...stored]);
+            return true;
+          });
+          if (!saved || isStale()) return false;
+        }
+        openThread(fork.thread, fork.messages);
+      } catch (error) {
+        console.error('Failed to fork the chat', error);
+        toast.error("Couldn't fork this chat");
+        return false;
       }
-      openThread(fork.thread, fork.messages);
+
+      // Forking is one tap, so the way back is right there.
+      toast(options.incognito || source.metadata.incognito ? 'Forked into an incognito chat' : 'Forked into a new chat', {
+        action: { label: 'Back', onClick: () => navigate(`/${source.id}`) },
+      });
       return true;
     },
-    [openThread, store]
+    [navigate, openThread, store]
   );
 
   const startIncognitoChat = useCallback(async () => {
-    const base = getDefaultThread((await getUserSettings()) || undefined);
+    const accountId = getActiveWorkspaceAccount();
+    const settings = await getUserSettings().catch(() => null);
+    if (getActiveWorkspaceAccount() !== accountId) return;
+    const base = getDefaultThread(settings || undefined);
     openThread({ ...base, metadata: { ...base.metadata, incognito: true } }, []);
   }, [openThread]);
 
-  /** Saves an incognito chat to this device, with its messages. */
+  /** Saves an incognito chat to this device, with its messages (Save chat). */
   const keepChat = useCallback(
     async (threadId: string) => {
       const open = store.get(threadAtom);
@@ -129,13 +170,20 @@ export const useThreadForks = () => {
         const record = store.get(incognitoThreadsAtom).find(({ id }) => id === threadId);
         if (!record) return;
         const { incognito: _incognito, ...metadata } = record.metadata;
-        await enqueuePersistence(async () => {
-          const threads = (await getThreads()) || [];
-          await setThreads([{ ...record, metadata }, ...threads]);
-        });
+        try {
+          await enqueuePersistence(async () => {
+            const threads = (await getThreads()) || [];
+            await setThreads([{ ...record, metadata }, ...threads]);
+          });
+        } catch (error) {
+          console.error('Failed to save the chat', error);
+          toast.error("Couldn't save this chat");
+          return;
+        }
         store.set(incognitoThreadsAtom, (threads) => threads.filter(({ id }) => id !== threadId));
       }
       store.set(refreshThreadsAtom);
+      toast.success('Chat saved to this device');
     },
     [store]
   );

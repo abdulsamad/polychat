@@ -13,6 +13,7 @@ import {
   createFork,
   getForkLineage,
   getForkLinksByMessage,
+  getForkName,
   groupThreadsByRoot,
 } from './thread-forks';
 
@@ -50,6 +51,7 @@ test('a fork copies up to and including the reply, without live-stream fields', 
   assert.deepEqual(fork.thread.metadata.fork, {
     rootId: root.id,
     parentId: root.id,
+    sourceId: root.id,
     messageId: 'a1',
     depth: 1,
   });
@@ -74,14 +76,51 @@ test('lineage goes three deep, then a fork becomes a sibling', () => {
   const three = createFork(two, chat, 'a2')!.thread;
   const four = createFork(three, chat, 'a2')!.thread;
 
-  assert.equal(one.metadata.name, 'Fork of Trip');
-  assert.equal(three.metadata.name, 'Fork of Trip');
   assert.equal(three.metadata.fork?.depth, MAX_FORK_DEPTH);
   assert.equal(three.metadata.fork?.parentId, two.id);
   // The fourth is a sibling of the third: same parent, same depth, same root.
   assert.equal(four.metadata.fork?.depth, MAX_FORK_DEPTH);
   assert.equal(four.metadata.fork?.parentId, two.id);
   assert.equal(four.metadata.fork?.rootId, root.id);
+  // It still records the chat it was copied from.
+  assert.equal(four.metadata.fork?.sourceId, three.id);
+});
+
+test('at the cap, lineage and links point at the chat the fork was copied from', () => {
+  const root = named('Trip');
+  const one = createFork(root, chat, 'a1')!.thread;
+  const two = createFork(one, chat, 'a1')!.thread;
+  const three = createFork(two, chat, 'a1')!.thread;
+  // A reply made in the depth-3 chat after its own fork point, which its parent doesn't have.
+  const threeMessages = [...chat.slice(0, 2), message('u9', 'user'), message('a9', 'assistant')];
+  const sibling = createFork(three, threeMessages, 'a9')!.thread;
+  const family = [root, one, two, three, sibling];
+
+  assert.equal(sibling.metadata.fork?.parentId, two.id);
+  assert.deepEqual(
+    getForkLineage(sibling, family).map((link) => link?.id),
+    [root.id, one.id, two.id, three.id]
+  );
+  assert.deepEqual(
+    getForkLinksByMessage(sibling, family).get('a9')?.map(({ id }) => id),
+    [three.id]
+  );
+  assert.deepEqual(
+    getForkLinksByMessage(three, family).get('a9')?.map(({ id }) => id),
+    [sibling.id]
+  );
+});
+
+test('fork names are numbered within the family', () => {
+  const root = named('Trip');
+  const one = createFork(root, chat, 'a1', { name: getForkName('Trip', []) })!.thread;
+  assert.equal(one.metadata.name, 'Fork 1 of Trip');
+  const two = createFork(root, chat, 'a1', { name: getForkName('Trip', [one]) })!.thread;
+  assert.equal(two.metadata.name, 'Fork 2 of Trip');
+  // A deleted fork's number isn't reused, and renamed forks still count.
+  const renamed = { ...one, metadata: { ...one.metadata, name: 'Cheaper' } };
+  assert.equal(getForkName('Trip', [renamed, two]), 'Fork 3 of Trip');
+  assert.equal(getForkName('Trip', [two]), 'Fork 3 of Trip');
 });
 
 test('a fork of an incognito chat is incognito', () => {
@@ -123,7 +162,12 @@ test('lineage runs root first and marks a missing ancestor', () => {
     getForkLineage(two, [root, one, two]).map((link) => link?.name),
     ['Trip', 'Fork of Trip']
   );
-  assert.deepEqual(getForkLineage(two, [root, two]), [null]);
+  // A deleted middle chat leaves a gap after the root; a deleted root leaves only the gap.
+  assert.deepEqual(
+    getForkLineage(two, [root, two]).map((link) => link?.name ?? null),
+    ['Trip', null]
+  );
+  assert.deepEqual(getForkLineage(two, [two]), [null]);
   assert.deepEqual(getForkLineage(root, [root]), []);
 });
 

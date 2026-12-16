@@ -389,7 +389,10 @@ export interface IThread<T extends enabledModelsType> {
 export interface IThreadFork {
   /** The first chat of the family, which the sidebar groups every fork under. */
   rootId: ThreadId;
+  /** Lineage parent. At the depth cap it is the source's parent, so the fork is a sibling. */
   parentId: ThreadId;
+  /** The chat the messages were copied from. */
+  sourceId: ThreadId;
   /** The reply the chat was forked at. Copied messages keep their ids. */
   messageId: string;
   /** 1 for a fork of the root, up to MAX_FORK_DEPTH. */
@@ -442,6 +445,12 @@ export const threadAtom = atom<IThread<enabledModelsType> | null>(null);
  * in threadMessagesAtom but are left out of every message save.
  */
 export const incognitoThreadsAtom = atom<IThread<enabledModelsType>[]>([]);
+
+/** The open chat's id while it is incognito. Changes to its settings don't change this. */
+const openIncognitoIdAtom = atom((get) => {
+  const thread = get(threadAtom);
+  return thread?.metadata.incognito ? thread.id : null;
+});
 
 export interface ChatJob {
   id: IMessage['id'];
@@ -824,8 +833,8 @@ export const messageSaveEffect = atomEffect((get) => {
   // Incognito messages never reach storage. The open chat is checked too, in case its record has
   // not reached incognitoThreadsAtom yet.
   const incognitoIds = new Set<string>(get(incognitoThreadsAtom).map(({ id }) => id));
-  const thread = get(threadAtom);
-  if (thread?.metadata.incognito) incognitoIds.add(thread.id);
+  const openIncognitoId = get(openIncognitoIdAtom);
+  if (openIncognitoId) incognitoIds.add(openIncognitoId);
   const savedMessages = incognitoIds.size
     ? Object.fromEntries(Object.entries(messagesByThread).filter(([id]) => !incognitoIds.has(id)))
     : messagesByThread;
