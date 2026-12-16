@@ -7,10 +7,27 @@ type Thread = IThread<enabledModelsType>;
 /** Forks of forks go this deep. Forking a chat at the limit makes a sibling of it instead. */
 export const MAX_FORK_DEPTH = 3;
 
+const NUMBERED_FORK_NAME = /^Fork (\d+) of /;
+const PROMPT_NAME_LENGTH = 48;
+
+/**
+ * The name a fork takes from the first prompt sent in it, or null to keep its name: only a fork
+ * still carrying its numbered default is renamed, so a rename by hand always wins.
+ */
+export const getForkNameFromPrompt = (thread: Thread, prompt: string) => {
+  const { fork, name, nameSource } = thread.metadata;
+  if (!fork || nameSource !== 'default' || !NUMBERED_FORK_NAME.test(name)) return null;
+  const line = prompt.trim().split('\n')[0].replace(/\s+/g, ' ');
+  if (!line) return null;
+  return line.length > PROMPT_NAME_LENGTH
+    ? `${line.slice(0, PROMPT_NAME_LENGTH - 1).trimEnd()}…`
+    : line;
+};
+
 /** "Fork 3 of Trip plan": the number keeps forks of one chat apart, even when names truncate. */
 export const getForkName = (rootName: string, family: readonly Thread[]) => {
   const numbers = family.map(({ metadata }) => {
-    const match = /^Fork (\d+) of /.exec(metadata.fork ? metadata.name : '');
+    const match = NUMBERED_FORK_NAME.exec(metadata.fork ? metadata.name : '');
     return match ? Number(match[1]) : 0;
   });
   const forks = family.filter(({ metadata }) => metadata.fork).length;

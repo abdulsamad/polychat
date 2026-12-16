@@ -4,8 +4,11 @@ import Nav from '@/components/Nav';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import AppSidebar from '@/components/AppSidebar';
 import ChatQueueProvider from '@/components/ChatQueueProvider';
+import { useIncognitoLeaveWarning } from '@/hooks/useIncognitoLeaveWarning';
 
 const Home = () => {
+  useIncognitoLeaveWarning();
+
   return (
     <SidebarProvider>
       <ChatQueueProvider />
