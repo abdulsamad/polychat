@@ -20,9 +20,19 @@ interface DeleteAlertProps {
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   isDemo?: boolean;
+  /** Forks made from this chat. They are separate chats, so they stay. */
+  forkCount?: number;
 }
 
-const DeleteAlert = ({ children, onDelete, onCancel, open, onOpenChange, isDemo }: DeleteAlertProps) => {
+const DeleteAlert = ({
+  children,
+  onDelete,
+  onCancel,
+  open,
+  onOpenChange,
+  isDemo,
+  forkCount = 0,
+}: DeleteAlertProps) => {
   const [deleteAllDemo, setDeleteAllDemo] = useState(false);
 
   useEffect(() => {
@@ -37,6 +47,7 @@ const DeleteAlert = ({ children, onDelete, onCancel, open, onOpenChange, isDemo 
         <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
         <AlertDialogDescription>
           This action cannot be undone. This will permanently delete this chat.
+          {forkCount > 0 && ` Its ${forkCount === 1 ? 'fork stays' : `${forkCount} forks stay`}.`}
         </AlertDialogDescription>
       </AlertDialogHeader>
       {isDemo && (

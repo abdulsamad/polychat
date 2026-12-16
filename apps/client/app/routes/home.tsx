@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, Suspense } from 'react';
-import { useAtomValue, useSetAtom } from 'jotai';
+import { useAtomValue, useSetAtom, useStore } from 'jotai';
 import { useAuth, useClerk, useUser } from '@clerk/react-router';
 import { useNavigate } from 'react-router';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
@@ -13,6 +13,7 @@ import {
   clearThreadMessagesAtom,
   clearSelectedMessagesAtom,
   hydrateThreadMessagesAtom,
+  incognitoThreadsAtom,
   interruptPendingRequests,
   replaceMessagesAtom,
   messageSaveEffect,
@@ -59,7 +60,8 @@ import MessageSelectionBar from '@/components/MessageSelectionBar';
 import Thread from '@/components/Thread';
 import Loading from '@/loading';
 import { Button } from '@/components/ui/button';
-import { ArrowRightIcon, KeyRoundIcon, SparklesIcon } from 'lucide-react';
+import { useThreadForks } from '@/hooks/useThreadForks';
+import { ArrowRightIcon, HatGlassesIcon, KeyRoundIcon, SparklesIcon } from 'lucide-react';
 
 import type { Route } from './+types/home';
 
@@ -84,6 +86,8 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
   const [, setVaultVersion] = useState(0);
   useEffect(() => subscribeVault(() => setVaultVersion((version) => version + 1)), []);
   const shouldReduceMotion = useReducedMotion();
+  const store = useStore();
+  const { keepChat } = useThreadForks();
   const messagesByThreadRef = useRef(messagesByThread);
 
   messagesByThreadRef.current = messagesByThread;
@@ -245,8 +249,12 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
             setMessages({ ...withoutOldDemos(messages || {}), ...demoWorkspace.messages }),
           ]);
         }
+        // Incognito chats live only in memory, so a reload ends them and their link opens a new chat.
+        const incognitoThreads = store.get(incognitoThreadsAtom);
         const threadData = threadId
-          ? storedThreads.find((thread) => thread.id === threadId) || null
+          ? storedThreads.find((thread) => thread.id === threadId) ||
+            incognitoThreads.find((thread) => thread.id === threadId) ||
+            null
           : (() => {
               const latestThread = [...storedThreads].sort(
                 (a, b) => b.metadata.timestamp - a.metadata.timestamp
@@ -290,6 +298,17 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
         }
 
         if (cancelled) return;
+        // An incognito chat left without a message has nothing to keep, so it goes.
+        const emptyIncognitoIds = incognitoThreads
+          .filter(
+            ({ id }) => id !== threadData.id && !messagesByThreadRef.current[id]?.length
+          )
+          .map(({ id }) => id);
+        if (emptyIncognitoIds.length) {
+          store.set(incognitoThreadsAtom, (threads) =>
+            threads.filter(({ id }) => !emptyIncognitoIds.includes(id))
+          );
+        }
         setConfig({ ...defaultConfig, ...savedConfig });
         hydrateThreadMessages(storedMessages);
         setThread(threadData);
@@ -328,6 +347,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
     setUserSettingsOpen,
     setWorkspaceReady,
     isWorkspaceLoaded,
+    store,
     threadId,
     user?.id,
     workspaceAccountId,
@@ -360,6 +380,22 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
         </section>
         {/* A soft fade, not a hairline, marks where the thread scrolls under the composer. */}
         <section className="relative shrink-0 bg-background px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] before:pointer-events-none before:absolute before:inset-x-0 before:-top-6 before:h-6 before:bg-linear-to-t before:from-background before:to-transparent sm:px-5 sm:pt-3">
+          {thread?.metadata.incognito && !selectedMessageIds.length && (
+            <div className="mx-auto mb-2 flex w-full max-w-4xl items-center justify-between gap-3 rounded-xl border border-border/70 bg-muted/40 py-1 pr-1 pl-3">
+              <p className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+                <HatGlassesIcon aria-hidden="true" className="size-3.5 shrink-0 text-foreground" />
+                <span className="truncate">Incognito - this chat isn't saved on this device</span>
+              </p>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 shrink-0 px-2 text-xs pointer-coarse:h-9"
+                onClick={() => void keepChat(thread.id)}>
+                Keep chat
+              </Button>
+            </div>
+          )}
           <div className="mx-auto grid w-full max-w-4xl grid-cols-1">
             <AnimatePresence initial={false}>
               <motion.div

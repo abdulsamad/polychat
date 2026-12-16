@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useState,
   useEffect,
   useCallback,
@@ -10,11 +11,16 @@ import {
 import { flushSync } from 'react-dom';
 import { NavLink, useNavigate, useParams } from 'react-router';
 import { atom, useAtom, useAtomValue, useSetAtom } from 'jotai';
+import clsx from 'clsx';
 import {
   AlertCircleIcon,
   CheckIcon,
+  ChevronRightIcon,
   Clock3Icon,
+  GitBranchIcon,
+  HatGlassesIcon,
   PencilIcon,
+  SaveIcon,
   SearchIcon,
   TrashIcon,
   XIcon,
@@ -28,6 +34,8 @@ import {
   type IMessage,
   clearThreadChatErrorAtom,
   enqueuePersistence,
+  incognitoThreadsAtom,
+  refreshThreadsAtom,
   removeThreadMessagesAtom,
   replaceMessagesAtom,
   threadAtom,
@@ -39,6 +47,8 @@ import {
   workspaceReadyAtom,
 } from '@/store';
 import { searchThreads, type SearchSnippet } from '@/utils/thread-search';
+import { groupThreadsByRoot, type ThreadGroup } from '@/utils/thread-forks';
+import { useThreadForks } from '@/hooks/useThreadForks';
 import {
   getActiveWorkspaceAccount,
   getMessages,
@@ -77,7 +87,17 @@ const noMessagesAtom = atom<Record<string, IMessage[]>>({});
 const ThreadsList = () => {
   const [thread, setThread] = useAtom(threadAtom);
   const replaceMessages = useSetAtom(replaceMessagesAtom);
-  const [threads, setThreads] = useState<IThreads>([]);
+  const [storedThreads, setThreads] = useState<IThreads>([]);
+  const [incognitoThreads, setIncognitoThreads] = useAtom(incognitoThreadsAtom);
+  // This tab's incognito chats first, then the saved ones.
+  const threads = useMemo(() => {
+    const incognitoIds = new Set(incognitoThreads.map(({ id }) => id));
+    return [...incognitoThreads, ...storedThreads.filter(({ id }) => !incognitoIds.has(id))];
+  }, [incognitoThreads, storedThreads]);
+  // Fork groups the reader opened or closed; otherwise a group is open while it holds the open chat.
+  const [expandedRoots, setExpandedRoots] = useState<Record<string, boolean>>({});
+  const refreshThreads = useSetAtom(refreshThreadsAtom);
+  const { keepChat } = useThreadForks();
   // Until the first load finishes, an empty list means "not known yet", not "no chats".
   const [hasLoaded, setHasLoaded] = useState(false);
   const [threadToDelete, setThreadToDelete] = useState<string | null>(null);
@@ -149,9 +169,12 @@ const ThreadsList = () => {
       deferredQuery
     );
   }, [deferredQuery, isSearching, messagesByThread, threads]);
-  const visibleThreads = searchResults
-    ? searchResults.flatMap(({ id }) => threads.filter((thread) => thread.id === id))
-    : threads;
+  // Search lists matches on their own; otherwise forks sit under the chat they came from.
+  const groups: ThreadGroup[] = searchResults
+    ? searchResults.flatMap(({ id }) =>
+        threads.filter((thread) => thread.id === id).map((thread) => ({ thread, forks: [] }))
+      )
+    : groupThreadsByRoot(threads);
   const snippets = new Map<string, SearchSnippet | undefined>(
     searchResults?.map(({ id, snippet }) => [id, snippet])
   );
@@ -178,6 +201,19 @@ const ThreadsList = () => {
     async (threadId: string, deleteAllDemo = false) => {
       if (threadChatState[threadId]) {
         toast.info('Stop or cancel this chat before deleting it.');
+        return;
+      }
+
+      // An incognito chat was never stored, so it only leaves memory.
+      if (incognitoThreads.some(({ id }) => id === threadId)) {
+        if (params.threadId === threadId) {
+          setThread(null);
+          navigate('/', { replace: true });
+          setOpenMobile(false);
+        }
+        setIncognitoThreads((current) => current.filter(({ id }) => id !== threadId));
+        removeThreadMessages(threadId);
+        clearThreadChatError(threadId);
         return;
       }
 
@@ -216,16 +252,18 @@ const ThreadsList = () => {
         setOpenMobile(false);
       }
 
-      fetchThreads();
+      refreshThreads();
     },
     [
       clearThreadChatError,
-      fetchThreads,
+      incognitoThreads,
       navigate,
       isMobile,
       params.threadId,
+      refreshThreads,
       removeThreadMessages,
       replaceMessages,
+      setIncognitoThreads,
       setOpenMobile,
       setThread,
       threadChatState,
@@ -238,14 +276,21 @@ const ThreadsList = () => {
     const name = renameValue.trim();
     if (!name || name.length > 80) return;
 
+    const rename = <T extends IThreads[number]>(item: T): T =>
+      item.id === threadId
+        ? { ...item, metadata: { ...item.metadata, name, nameSource: 'custom' as const } }
+        : item;
+
+    if (incognitoThreads.some(({ id }) => id === threadId)) {
+      setIncognitoThreads((current) => current.map(rename));
+      if (thread?.id === threadId) setThread(rename(thread));
+      setThreadToRename(null);
+      return;
+    }
+
     await enqueuePersistence(async () => {
       const storedThreads = (await getThreads()) || [];
-      const nextThreads = storedThreads.map((item) =>
-        item.id === threadId
-          ? { ...item, metadata: { ...item.metadata, name, nameSource: 'custom' as const } }
-          : item
-      );
-      await setStoredThreads(nextThreads);
+      await setStoredThreads(storedThreads.map(rename));
     });
 
     if (thread?.id === threadId) {
@@ -255,8 +300,223 @@ const ThreadsList = () => {
       });
     }
     setThreadToRename(null);
-    fetchThreads();
-  }, [fetchThreads, renameValue, setThread, thread, threadToRename]);
+    refreshThreads();
+  }, [
+    incognitoThreads,
+    refreshThreads,
+    renameValue,
+    setIncognitoThreads,
+    setThread,
+    thread,
+    threadToRename,
+  ]);
+
+  const renderThread = (
+    item: IThreads[number],
+    {
+      isFork = false,
+      forkCount = 0,
+      isExpanded = false,
+      onToggle,
+    }: { isFork?: boolean; forkCount?: number; isExpanded?: boolean; onToggle?: () => void } = {}
+  ) => {
+    const {
+      id,
+      metadata: { name, timestamp, isDemo, incognito },
+    } = item;
+    const isSelected = id === params.threadId;
+    const snippet = snippets.get(id);
+    const activity = threadChatState[id];
+    const error = threadChatErrors[id];
+
+    return (
+      <ContextMenu key={id}>
+        <ContextMenuTrigger asChild>
+          <SidebarMenuItem
+            className={clsx(
+              'flex w-full cursor-default items-center rounded-none hover:bg-transparent',
+              threadToRename === id ? 'px-2' : isFork ? 'pr-4 pl-8' : 'px-4'
+            )}>
+            {threadToRename === id ? (
+              <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_1.75rem_1.75rem] items-center gap-1">
+                <Input
+                  ref={renameInputRef}
+                  autoFocus
+                  value={renameValue}
+                  maxLength={80}
+                  aria-label="Chat name"
+                  onChange={(event) => setRenameValue(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      void renameThread();
+                    }
+                    if (event.key === 'Escape') {
+                      event.preventDefault();
+                      setThreadToRename(null);
+                    }
+                  }}
+                  className="h-8 min-w-0 flex-1 bg-background px-2"
+                />
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="size-7"
+                  aria-label="Save chat name"
+                  onClick={() => void renameThread()}>
+                  <CheckIcon className="size-4" />
+                </Button>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="size-7"
+                  aria-label="Cancel rename"
+                  onClick={() => setThreadToRename(null)}>
+                  <XIcon className="size-4" />
+                </Button>
+              </div>
+            ) : (
+              <SidebarMenuButton
+                asChild
+                // A search snippet adds a second line, more than the menu's fixed row height.
+                className={snippet ? 'h-auto' : undefined}>
+                <NavLink
+                  to={`/${id}`}
+                  onClick={(ev) => {
+                    if (isSelected) {
+                      ev.preventDefault();
+                      return;
+                    }
+
+                    clearThreadChatError(id);
+                    if (isMobile) {
+                      flushSync(() => setOpenMobile(false));
+                    } else {
+                      setOpenMobile(false);
+                    }
+                  }}
+                  preventScrollReset
+                  className={({ isActive, isPending, isTransitioning }) =>
+                    [
+                      'relative flex w-0 min-w-0 flex-1 items-center justify-between gap-2 overflow-hidden rounded-lg p-2',
+                      isPending ? 'bg-primary/20' : '',
+                      isActive
+                        ? 'bg-sidebar-accent font-medium text-sidebar-foreground shadow-[inset_0_0_0_1px_hsl(var(--sidebar-primary)/0.3)]'
+                        : 'text-sidebar-foreground',
+                      isTransitioning ? 'transitioning' : '',
+                    ].join(' ')
+                  }
+                  viewTransition>
+                  {isSelected && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-y-1.5 left-0 w-1 rounded-full bg-sidebar-primary"
+                    />
+                  )}
+                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="flex w-full min-w-0 items-center gap-2 overflow-hidden">
+                    {activity?.state === 'streaming' && (
+                      <span
+                        aria-label="Generating response"
+                        className="size-1.5 shrink-0 rounded-full bg-sidebar-primary motion-safe:animate-pulse"
+                      />
+                    )}
+                    {activity?.state === 'queued' && (
+                      <Clock3Icon
+                        aria-label={`Queued, position ${activity.position}`}
+                        className="size-3.5 shrink-0 text-sidebar-primary"
+                      />
+                    )}
+                    {!activity && error && (
+                      <AlertCircleIcon aria-label="Response failed" className="size-3.5 shrink-0 text-destructive" />
+                    )}
+                    {isFork && (
+                      <GitBranchIcon aria-label="Fork" className="size-3.5 shrink-0 text-muted-foreground" />
+                    )}
+                    {incognito && (
+                      <HatGlassesIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+                    )}
+                    <p
+                      className="min-w-0 flex-1 truncate text-left text-sm"
+                      title={name || format(new Date(timestamp), 'hh:mm A - DD/MM/YY')}>
+                      {name || format(new Date(timestamp), 'hh:mm A - DD/MM/YY')}
+                    </p>
+                    {isDemo && (
+                      <Badge
+                        variant="secondary"
+                        className="shrink-0 whitespace-nowrap px-1.5 py-0 text-[10px]">
+                        Demo
+                      </Badge>
+                    )}
+                    {incognito && (
+                      <Badge
+                        variant="outline"
+                        title="Incognito: ends when this tab reloads"
+                        className="shrink-0 whitespace-nowrap px-1.5 py-0 text-[10px] font-normal text-muted-foreground">
+                        Not saved
+                      </Badge>
+                    )}
+                  </span>
+                  {snippet && (
+                    <span className="truncate text-left text-xs font-normal text-muted-foreground">
+                      {snippet.before}
+                      <mark className="rounded-sm bg-primary/20 px-0.5 text-foreground">
+                        {snippet.match}
+                      </mark>
+                      {snippet.after}
+                    </span>
+                  )}
+                  </span>
+                </NavLink>
+              </SidebarMenuButton>
+            )}
+            {forkCount > 0 && threadToRename !== id && (
+              <Button
+                size="icon"
+                variant="ghost"
+                className="ml-0.5 size-7 shrink-0 text-muted-foreground pointer-coarse:size-9"
+                aria-expanded={isExpanded}
+                aria-label={`${isExpanded ? 'Hide' : 'Show'} ${forkCount} ${forkCount === 1 ? 'fork' : 'forks'} of ${name}`}
+                title={`${forkCount} ${forkCount === 1 ? 'fork' : 'forks'}`}
+                onClick={onToggle}>
+                <ChevronRightIcon
+                  className={clsx(
+                    'size-4 transition-transform duration-150 motion-reduce:transition-none',
+                    isExpanded && 'rotate-90'
+                  )}
+                />
+              </Button>
+            )}
+          </SidebarMenuItem>
+        </ContextMenuTrigger>
+        <ContextMenuContent>
+          <ContextMenuItem
+            className="gap-2"
+            onSelect={() => {
+              setRenameValue(name || '');
+              setThreadToRename(id);
+            }}>
+            <PencilIcon className="size-3.5" />
+            Rename
+          </ContextMenuItem>
+          {incognito && (
+            <ContextMenuItem className="gap-2" onSelect={() => void keepChat(id)}>
+              <SaveIcon className="size-3.5" />
+              Keep chat
+            </ContextMenuItem>
+          )}
+          <ContextMenuItem
+            className="gap-2 text-destructive focus:bg-destructive/10 focus:text-destructive"
+            onSelect={() => {
+              setThreadToDelete(id);
+            }}>
+            <TrashIcon className="size-3.5" />
+            Delete
+          </ContextMenuItem>
+        </ContextMenuContent>
+      </ContextMenu>
+    );
+  };
 
   if (!isPending && !threads.length) {
     if (!hasLoaded) return null;
@@ -329,159 +589,18 @@ const ThreadsList = () => {
                   </div>
                 </SidebarMenuItem>
               ))
-              : visibleThreads.map(({ id, metadata: { name, timestamp, isDemo } }) => {
-                const isSelected = id === params.threadId;
-                const snippet = snippets.get(id);
-                const activity = threadChatState[id];
-                const error = threadChatErrors[id];
-
+              : groups.map(({ thread: item, forks }) => {
+                const isExpanded = expandedRoots[item.id] ?? forks.some(({ id }) => id === params.threadId);
                 return (
-                  <ContextMenu key={id}>
-                    <ContextMenuTrigger asChild>
-                      <SidebarMenuItem
-                        className={`flex w-full cursor-default rounded-none hover:bg-transparent ${threadToRename === id ? 'px-2' : 'px-4'
-                          }`}>
-                        {threadToRename === id ? (
-                          <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_1.75rem_1.75rem] items-center gap-1">
-                            <Input
-                              ref={renameInputRef}
-                              autoFocus
-                              value={renameValue}
-                              maxLength={80}
-                              aria-label="Chat name"
-                              onChange={(event) => setRenameValue(event.target.value)}
-                              onKeyDown={(event) => {
-                                if (event.key === 'Enter') {
-                                  event.preventDefault();
-                                  void renameThread();
-                                }
-                                if (event.key === 'Escape') {
-                                  event.preventDefault();
-                                  setThreadToRename(null);
-                                }
-                              }}
-                              className="h-8 min-w-0 flex-1 bg-background px-2"
-                            />
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              className="size-7"
-                              aria-label="Save chat name"
-                              onClick={() => void renameThread()}>
-                              <CheckIcon className="size-4" />
-                            </Button>
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              className="size-7"
-                              aria-label="Cancel rename"
-                              onClick={() => setThreadToRename(null)}>
-                              <XIcon className="size-4" />
-                            </Button>
-                          </div>
-                        ) : (
-                          <SidebarMenuButton
-                            asChild
-                            // A search snippet adds a second line, more than the menu's fixed row height.
-                            className={snippet ? 'h-auto' : undefined}>
-                            <NavLink
-                              to={`/${id}`}
-                              onClick={(ev) => {
-                                if (isSelected) {
-                                  ev.preventDefault();
-                                  return;
-                                }
-
-                                clearThreadChatError(id);
-                                if (isMobile) {
-                                  flushSync(() => setOpenMobile(false));
-                                } else {
-                                  setOpenMobile(false);
-                                }
-                              }}
-                              preventScrollReset
-                              className={({ isActive, isPending, isTransitioning }) =>
-                                [
-                                  'relative flex w-0 min-w-0 flex-1 items-center justify-between gap-2 overflow-hidden rounded-lg p-2',
-                                  isPending ? 'bg-primary/20' : '',
-                                  isActive
-                                    ? 'bg-sidebar-accent font-medium text-sidebar-foreground shadow-[inset_0_0_0_1px_hsl(var(--sidebar-primary)/0.3)]'
-                                    : 'text-sidebar-foreground',
-                                  isTransitioning ? 'transitioning' : '',
-                                ].join(' ')
-                              }
-                              viewTransition>
-                              {isSelected && (
-                                <span
-                                  aria-hidden="true"
-                                  className="absolute inset-y-1.5 left-0 w-1 rounded-full bg-sidebar-primary"
-                                />
-                              )}
-                              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                              <span className="flex w-full min-w-0 items-center gap-2 overflow-hidden">
-                                {activity?.state === 'streaming' && (
-                                  <span
-                                    aria-label="Generating response"
-                                    className="size-1.5 shrink-0 rounded-full bg-sidebar-primary motion-safe:animate-pulse"
-                                  />
-                                )}
-                                {activity?.state === 'queued' && (
-                                  <Clock3Icon
-                                    aria-label={`Queued, position ${activity.position}`}
-                                    className="size-3.5 shrink-0 text-sidebar-primary"
-                                  />
-                                )}
-                                {!activity && error && (
-                                  <AlertCircleIcon aria-label="Response failed" className="size-3.5 shrink-0 text-destructive" />
-                                )}
-                                <p
-                                  className="min-w-0 flex-1 truncate text-left text-sm"
-                                  title={name || format(new Date(timestamp), 'hh:mm A - DD/MM/YY')}>
-                                  {name || format(new Date(timestamp), 'hh:mm A - DD/MM/YY')}
-                                </p>
-                                {isDemo && (
-                                  <Badge
-                                    variant="secondary"
-                                    className="shrink-0 whitespace-nowrap px-1.5 py-0 text-[10px]">
-                                    Demo
-                                  </Badge>
-                                )}
-                              </span>
-                              {snippet && (
-                                <span className="truncate text-left text-xs font-normal text-muted-foreground">
-                                  {snippet.before}
-                                  <mark className="rounded-sm bg-primary/20 px-0.5 text-foreground">
-                                    {snippet.match}
-                                  </mark>
-                                  {snippet.after}
-                                </span>
-                              )}
-                              </span>
-                            </NavLink>
-                          </SidebarMenuButton>
-                        )}
-                      </SidebarMenuItem>
-                    </ContextMenuTrigger>
-                    <ContextMenuContent>
-                      <ContextMenuItem
-                        className="gap-2"
-                        onSelect={() => {
-                          setRenameValue(name || '');
-                          setThreadToRename(id);
-                        }}>
-                        <PencilIcon className="size-3.5" />
-                        Rename
-                      </ContextMenuItem>
-                      <ContextMenuItem
-                        className="gap-2 text-destructive focus:bg-destructive/10 focus:text-destructive"
-                        onSelect={() => {
-                          setThreadToDelete(id);
-                        }}>
-                        <TrashIcon className="size-3.5" />
-                        Delete
-                      </ContextMenuItem>
-                    </ContextMenuContent>
-                  </ContextMenu>
+                  <Fragment key={item.id}>
+                    {renderThread(item, {
+                      forkCount: forks.length,
+                      isExpanded,
+                      onToggle: () =>
+                        setExpandedRoots((current) => ({ ...current, [item.id]: !isExpanded })),
+                    })}
+                    {isExpanded && forks.map((fork) => renderThread(fork, { isFork: true }))}
+                  </Fragment>
                 );
               })}
           </SidebarMenu>
@@ -493,6 +612,12 @@ const ThreadsList = () => {
           <DeleteAlert
             open={threadToDelete !== null}
             isDemo={threads.some(({ id, metadata }) => id === threadToDelete && metadata.isDemo)}
+            forkCount={
+              threads.filter(
+                ({ metadata: { fork } }) =>
+                  fork && (fork.rootId === threadToDelete || fork.parentId === threadToDelete)
+              ).length
+            }
             onOpenChange={(open) => {
               if (!open) setThreadToDelete(null);
             }}

@@ -32,6 +32,10 @@ import ImageGenerating from './ImageGenerating';
 import ByokHint from './ByokHint';
 import useOpenByokSettings from '@/hooks/useOpenByokSettings';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { useThreadFamily, useThreadForks } from '@/hooks/useThreadForks';
+import { canForkMessage } from '@/utils/thread-forks';
+import { toast } from 'sonner';
+import ForkDivider from './ForkDivider';
 
 export type UserInfo = Record<
   'user' | 'assistant',
@@ -64,6 +68,15 @@ const Thread = ({ className }: ThreadProps) => {
     []
   );
   const regenerate = useCallback((id: string) => resendActions.current.regenerateReply(id), []);
+  const { forkThread } = useThreadForks();
+  const forkAction = useRef(forkThread);
+  forkAction.current = forkThread;
+  const fork = useCallback((id: string, incognito = false) => {
+    void forkAction.current(id, { incognito }).then((forked) => {
+      if (!forked) toast.info('This reply can be forked once it has finished.');
+    });
+  }, []);
+  const { lineage, linksByMessage } = useThreadFamily();
   const { user } = useUser();
   // Hints send a prompt, so they follow the composer: signed in, or a key for this chat's model.
   const showHints = Boolean(
@@ -382,7 +395,16 @@ const Thread = ({ className }: ThreadProps) => {
                       {...(canEditMessages && chat.id === regenerableId
                         ? { onRegenerate: regenerate, canResend }
                         : {})}
+                      {...(canEditMessages && canForkMessage(chat)
+                        ? { onFork: fork, canForkIncognito: !thread?.metadata.incognito }
+                        : {})}
+                      {...(linksByMessage.has(chat.id)
+                        ? { forkLinks: linksByMessage.get(chat.id) }
+                        : {})}
                     />
+                    {thread?.metadata.fork?.messageId === chat.id && (
+                      <ForkDivider lineage={lineage} />
+                    )}
                     {byokHint?.threadId === thread?.id && byokHint?.messageId === chat.id && (
                       <ByokHint />
                     )}

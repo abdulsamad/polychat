@@ -1,0 +1,144 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router';
+import { useAtomValue, useStore } from 'jotai';
+
+import {
+  enqueuePersistence,
+  getDefaultThread,
+  incognitoThreadsAtom,
+  refreshThreadsAtom,
+  threadAtom,
+  threadMessagesAtom,
+  threadsRefreshAtom,
+  waitForPersistence,
+  workspaceReadyAtom,
+  type IThreads,
+} from '@/store';
+import { getActiveWorkspaceAccount, getThreads, getUserSettings, setThreads } from '@/utils/lforage';
+import { createFork, getForkLineage, getForkLinksByMessage } from '@/utils/thread-forks';
+
+/** Saved chats plus this tab's incognito chats, newest incognito first. */
+export const useAllThreads = (reloadKey?: unknown) => {
+  const incognitoThreads = useAtomValue(incognitoThreadsAtom);
+  const workspaceReady = useAtomValue(workspaceReadyAtom);
+  const threadsRefresh = useAtomValue(threadsRefreshAtom);
+  const [storedThreads, setStoredThreads] = useState<IThreads>([]);
+
+  useEffect(() => {
+    if (!workspaceReady) {
+      setStoredThreads([]);
+      return;
+    }
+    let cancelled = false;
+    const accountId = getActiveWorkspaceAccount();
+    // Read after pending saves, or a chat just created could be missing.
+    void waitForPersistence()
+      .catch(() => undefined)
+      .then(getThreads)
+      .then((threads) => {
+        if (!cancelled && getActiveWorkspaceAccount() === accountId) setStoredThreads(threads || []);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [workspaceReady, threadsRefresh, reloadKey]);
+
+  return useMemo(() => {
+    const incognitoIds = new Set(incognitoThreads.map(({ id }) => id));
+    return [...incognitoThreads, ...storedThreads.filter(({ id }) => !incognitoIds.has(id))];
+  }, [incognitoThreads, storedThreads]);
+};
+
+/** The open chat's fork family: where it came from, and the other chats that branch at its replies. */
+export const useThreadFamily = () => {
+  const thread = useAtomValue(threadAtom);
+  const threads = useAllThreads(thread?.id);
+
+  return useMemo(() => {
+    if (!thread) return { lineage: [], linksByMessage: new Map() };
+    const rootId = thread.metadata.fork?.rootId ?? thread.id;
+    // The open chat's own record is the freshest; the list may lag a rename.
+    const family = threads
+      .filter(({ id, metadata }) => id === rootId || metadata.fork?.rootId === rootId)
+      .map((item) => (item.id === thread.id ? thread : item));
+    return {
+      lineage: getForkLineage(thread, family),
+      linksByMessage: getForkLinksByMessage(thread, family),
+    };
+  }, [thread, threads]);
+};
+
+/** Forking replies, starting incognito chats, and keeping an incognito chat. */
+export const useThreadForks = () => {
+  const store = useStore();
+  const navigate = useNavigate();
+
+  const openThread = useCallback(
+    (thread: IThreads[number], messages: Parameters<typeof createFork>[1]) => {
+      // An incognito record goes in first, so the message save already leaves it out.
+      if (thread.metadata.incognito) {
+        store.set(incognitoThreadsAtom, (threads) => [thread, ...threads]);
+      }
+      store.set(threadMessagesAtom, (current) => ({ ...current, [thread.id]: [...messages] }));
+      store.set(threadAtom, thread);
+      navigate(`/${thread.id}`);
+    },
+    [navigate, store]
+  );
+
+  /** Copies the open chat up to the reply into a new chat and opens it. False if it can't. */
+  const forkThread = useCallback(
+    async (messageId: string, options: { incognito?: boolean } = {}) => {
+      const source = store.get(threadAtom);
+      if (!source) return false;
+      const fork = createFork(
+        source,
+        store.get(threadMessagesAtom)[source.id] || [],
+        messageId,
+        options
+      );
+      if (!fork) return false;
+
+      // The route loads a saved chat from storage, so it must be there before navigating.
+      if (!fork.thread.metadata.incognito) {
+        await enqueuePersistence(async () => {
+          const threads = (await getThreads()) || [];
+          await setThreads([fork.thread, ...threads]);
+        });
+      }
+      openThread(fork.thread, fork.messages);
+      return true;
+    },
+    [openThread, store]
+  );
+
+  const startIncognitoChat = useCallback(async () => {
+    const base = getDefaultThread((await getUserSettings()) || undefined);
+    openThread({ ...base, metadata: { ...base.metadata, incognito: true } }, []);
+  }, [openThread]);
+
+  /** Saves an incognito chat to this device, with its messages. */
+  const keepChat = useCallback(
+    async (threadId: string) => {
+      const open = store.get(threadAtom);
+      if (open?.id === threadId) {
+        // The thread save moves it from memory to storage; the message save then includes it.
+        const { incognito: _incognito, ...metadata } = open.metadata;
+        store.set(threadAtom, { ...open, metadata });
+      } else {
+        const record = store.get(incognitoThreadsAtom).find(({ id }) => id === threadId);
+        if (!record) return;
+        const { incognito: _incognito, ...metadata } = record.metadata;
+        await enqueuePersistence(async () => {
+          const threads = (await getThreads()) || [];
+          await setThreads([{ ...record, metadata }, ...threads]);
+        });
+        store.set(incognitoThreadsAtom, (threads) => threads.filter(({ id }) => id !== threadId));
+      }
+      store.set(refreshThreadsAtom);
+    },
+    [store]
+  );
+
+  return { forkThread, startIncognitoChat, keepChat };
+};
