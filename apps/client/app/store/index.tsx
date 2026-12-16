@@ -473,6 +473,8 @@ export interface ChatJob {
   messages: IMessage[];
   config: IConfig;
   createdAt: number;
+  /** The name a fork had before this prompt named it, so cancelling the prompt can undo it. */
+  forkRename?: { from: string; to: string };
 }
 
 export const activeChatJobAtom = atom<ChatJob | null>(null);
@@ -553,6 +555,16 @@ export const cancelQueuedChatJobAtom = atom(null, (get, set, threadId: ThreadId)
     queuedJobs.filter((queuedJob) => queuedJob.id !== job.id)
   );
   set(removeThreadMessageAtom, { threadId, id: job.userMessageId });
+  // A prompt that never went out shouldn't keep naming the fork, unless the name changed since.
+  const thread = get(threadAtom);
+  if (
+    job.forkRename &&
+    thread?.id === threadId &&
+    thread.metadata.nameSource === 'default' &&
+    thread.metadata.name === job.forkRename.to
+  ) {
+    set(threadAtom, { ...thread, metadata: { ...thread.metadata, name: job.forkRename.from } });
+  }
   return job.prompt;
 });
 

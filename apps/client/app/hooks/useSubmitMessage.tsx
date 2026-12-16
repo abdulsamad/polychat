@@ -117,6 +117,8 @@ const useSubmitMessage = () => {
 
       clearThreadChatError(thread.id);
 
+      // A fork takes its name from the first thing asked in it, so its siblings read apart.
+      const forkName = isNewPrompt ? getForkNameFromPrompt(thread, prompt) : null;
       const id = crypto.randomUUID();
       const assistantMessageId = crypto.randomUUID();
       const createdAt = getTime(new Date());
@@ -132,21 +134,20 @@ const useSubmitMessage = () => {
         messages: history,
         config,
         createdAt,
+        forkRename: forkName ? { from: thread.metadata.name, to: forkName } : undefined,
       });
 
       if (accepted) {
         void enqueuePersistence(removeDemoThreads).then((removed) => {
           if (removed) refreshThreads();
         });
-        // A fork takes its name from the first thing asked in it, so its siblings read apart.
-        if (isNewPrompt) {
-          setThread((current) => {
-            const forkName =
-              current?.id === thread.id ? getForkNameFromPrompt(current, prompt) : null;
-            return forkName && current
+        if (forkName) {
+          // Checked again on the latest thread, so a rename by hand that just happened wins.
+          setThread((current) =>
+            current?.id === thread.id && getForkNameFromPrompt(current, prompt) === forkName
               ? { ...current, metadata: { ...current.metadata, name: forkName } }
-              : current;
-          });
+              : current
+          );
         }
       }
       return accepted;
