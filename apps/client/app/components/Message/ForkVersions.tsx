@@ -1,0 +1,45 @@
+import { useState } from 'react';
+import { Link } from 'react-router';
+import { GitBranchIcon } from 'lucide-react';
+
+import { Button } from '@/components/ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import type { ForkLink } from '@/utils/thread-forks';
+
+/** The other chats that branch at this reply. */
+const ForkVersions = ({ links }: { links: ForkLink[] }) => {
+  const [open, setOpen] = useState(false);
+  const label = `${links.length} other ${links.length === 1 ? 'version' : 'versions'}`;
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-7 gap-1 rounded-full px-2 text-[11px] text-muted-foreground hover:text-foreground pointer-coarse:h-9">
+          <GitBranchIcon className="size-3" />
+          {label}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-64 p-1">
+        <p className="px-2 py-1.5 text-xs text-muted-foreground">Continues differently in</p>
+        <ul>
+          {links.map(({ id, name }) => (
+            <li key={id}>
+              <Link
+                to={`/${id}`}
+                onClick={() => setOpen(false)}
+                className="block truncate rounded-sm px-2 py-1.5 text-sm hover:bg-accent focus-visible:bg-accent focus-visible:outline-none">
+                {name}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </PopoverContent>
+    </Popover>
+  );
+};
+
+export default ForkVersions;

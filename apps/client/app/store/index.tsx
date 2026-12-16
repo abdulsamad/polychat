@@ -192,8 +192,10 @@ export const hydrateThreadMessagesAtom = atom(
   }
 );
 
+/** Clears every loaded chat. Incognito chats exist only in memory, so they end here too. */
 export const clearThreadMessagesAtom = atom(null, (_get, set) => {
   set(threadMessagesAtom, {});
+  set(incognitoThreadsAtom, []);
 });
 
 export const removeThreadMessagesAtom = atom(null, (get, set, threadId: ThreadId) => {
@@ -372,11 +374,26 @@ export interface IThread<T extends enabledModelsType> {
      * free models can't do (web search, images).
      */
     demoKeyModel?: string;
+    /** Set on a chat forked from a reply in another chat. */
+    fork?: IThreadFork;
+    /** Never written to this device: the chat lives in memory until the tab reloads. */
+    incognito?: boolean;
   };
   queue?: {
     pending: IMessage[];
     failed: Array<{ message: IMessage; error: string }>;
   };
+}
+
+/** Where a forked chat came from. Lineage is capped at MAX_FORK_DEPTH (utils/thread-forks.ts). */
+export interface IThreadFork {
+  /** The first chat of the family, which the sidebar groups every fork under. */
+  rootId: ThreadId;
+  parentId: ThreadId;
+  /** The reply the chat was forked at. Copied messages keep their ids. */
+  messageId: string;
+  /** 1 for a fork of the root, up to MAX_FORK_DEPTH. */
+  depth: number;
 }
 
 export const getDefaultThreadName = (date = new Date()) =>
@@ -419,6 +436,12 @@ export const getDefaultThread = (
 };
 
 export const threadAtom = atom<IThread<enabledModelsType> | null>(null);
+
+/**
+ * Incognito chats, newest first. They are kept here instead of storage, and their messages stay
+ * in threadMessagesAtom but are left out of every message save.
+ */
+export const incognitoThreadsAtom = atom<IThread<enabledModelsType>[]>([]);
 
 export interface ChatJob {
   id: IMessage['id'];
@@ -759,10 +782,25 @@ if (typeof window !== 'undefined') {
 
 // Threads are written immediately. The sidebar re-reads storage on every thread change,
 // so a delayed write would show stale names.
-export const threadSaveEffect = atomEffect((get) => {
+export const threadSaveEffect = atomEffect((get, set) => {
   const thread = get(threadAtom);
   const workspaceReady = get(workspaceReadyAtom);
   if (!thread || !workspaceReady) return;
+
+  // Incognito chats are kept in memory only. Keeping one clears the flag, which moves it to storage.
+  if (thread.metadata.incognito) {
+    set(incognitoThreadsAtom, (threads) =>
+      threads.some(({ id }) => id === thread.id)
+        ? threads.map((item) => (item.id === thread.id ? thread : item))
+        : [thread, ...threads]
+    );
+    return;
+  }
+  set(incognitoThreadsAtom, (threads) =>
+    threads.some(({ id }) => id === thread.id)
+      ? threads.filter(({ id }) => id !== thread.id)
+      : threads
+  );
 
   void enqueuePersistence(async () => {
     const threads = (await getThreads()) || [];
@@ -783,8 +821,17 @@ export const messageSaveEffect = atomEffect((get) => {
   const workspaceReady = get(workspaceReadyAtom);
   if (!workspaceReady) return;
 
+  // Incognito messages never reach storage. The open chat is checked too, in case its record has
+  // not reached incognitoThreadsAtom yet.
+  const incognitoIds = new Set<string>(get(incognitoThreadsAtom).map(({ id }) => id));
+  const thread = get(threadAtom);
+  if (thread?.metadata.incognito) incognitoIds.add(thread.id);
+  const savedMessages = incognitoIds.size
+    ? Object.fromEntries(Object.entries(messagesByThread).filter(([id]) => !incognitoIds.has(id)))
+    : messagesByThread;
+
   // Only record the newest snapshot. The write happens on the timer, a flush, or the next queued write.
-  pendingMessageSave = { messagesByThread, accountId: getActiveWorkspaceAccount() };
+  pendingMessageSave = { messagesByThread: savedMessages, accountId: getActiveWorkspaceAccount() };
   scheduleMessageSave();
 });
 

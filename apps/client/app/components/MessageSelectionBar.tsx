@@ -4,6 +4,8 @@ import {
   ChevronDownIcon,
   Code2Icon,
   CopyIcon,
+  GitBranchIcon,
+  HatGlassesIcon,
   ImageIcon,
   QuoteIcon,
   ShareIcon,
@@ -37,6 +39,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { useThreadForks } from '@/hooks/useThreadForks';
+import { canForkMessage } from '@/utils/thread-forks';
 
 type CopyableItem =
   { type: 'text'; label: string; value: string } | { type: 'image'; label: string; value: string };
@@ -110,6 +114,7 @@ const MessageSelectionBar = () => {
   const removeMessages = useSetAtom(removeThreadMessagesByIdAtom);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [isCopyMenuOpen, setIsCopyMenuOpen] = useState(false);
+  const { forkThread } = useThreadForks();
   const selectedMessages = useMemo(
     () => messages.filter((message) => selectedIds.includes(message.id)),
     [messages, selectedIds]
@@ -128,6 +133,18 @@ const MessageSelectionBar = () => {
   );
 
   if (!selectedIds.length) return null;
+
+  // Touch screens hide older replies' actions, so a single selected reply can be forked here.
+  const forkableId =
+    selectedIds.length === 1 && !thread?.metadata.isDemo && canForkMessage(selectedMessages[0])
+      ? selectedMessages[0].id
+      : undefined;
+  const fork = (incognito = false) => {
+    if (!forkableId) return;
+    void forkThread(forkableId, { incognito }).then((forked) => {
+      if (forked) clearSelection();
+    });
+  };
 
   const copySelected = async () => {
     try {
@@ -258,6 +275,43 @@ const MessageSelectionBar = () => {
               </DropdownMenu>
             )}
           </div>
+          {forkableId &&
+            (thread?.metadata.incognito ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-10 rounded-full"
+                aria-label="Fork from this reply"
+                title="Fork"
+                onClick={() => fork()}>
+                <GitBranchIcon />
+              </Button>
+            ) : (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-10 rounded-full"
+                    aria-label="Fork from this reply"
+                    title="Fork">
+                    <GitBranchIcon />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="min-w-44">
+                  <DropdownMenuItem onSelect={() => fork()}>
+                    <GitBranchIcon />
+                    Fork from here
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => fork(true)}>
+                    <HatGlassesIcon />
+                    Fork incognito
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ))}
           <Button
             type="button"
             variant="ghost"

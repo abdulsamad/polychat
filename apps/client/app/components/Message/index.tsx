@@ -3,6 +3,8 @@ import clsx from 'clsx';
 import {
   AlertCircleIcon,
   CopyIcon,
+  GitBranchIcon,
+  HatGlassesIcon,
   PencilIcon,
   RefreshCwIcon,
   RotateCcwIcon,
@@ -46,6 +48,8 @@ import Text from './Text';
 import ImageAttachment from './ImageAttachment';
 import MessageEditor from './MessageEditor';
 import ReasoningCollapsible from './ReasoningCollapsible';
+import ForkVersions from './ForkVersions';
+import type { ForkLink } from '@/utils/thread-forks';
 import Video from './Video';
 
 interface ExtraProps extends IMessageCommons {
@@ -65,6 +69,12 @@ interface ExtraProps extends IMessageCommons {
   onRegenerate?: (id: string) => boolean;
   /** False while a reply is running or queued. */
   canResend?: boolean;
+  /** Set on finished replies: copies the chat up to this reply into a new chat. */
+  onFork?: (id: string, incognito?: boolean) => void;
+  /** Offer an incognito fork too. Forks of an incognito chat are always incognito. */
+  canForkIncognito?: boolean;
+  /** Other chats that branch at this reply. */
+  forkLinks?: ForkLink[];
 }
 
 type MessageProps = ExtraProps &
@@ -96,6 +106,9 @@ const MessageContent = ({
   messagesAfter = 0,
   onRegenerate,
   canResend = true,
+  onFork,
+  canForkIncognito = false,
+  forkLinks,
 }: MessageProps) => {
   const [isEditing, setIsEditing] = useState(false);
   const editButtonRef = useRef<HTMLButtonElement>(null);
@@ -333,6 +346,18 @@ const MessageContent = ({
           onClick={() => onRegenerate(id)}>
           <RefreshCwIcon className="size-3.5" />
           <span className="sr-only">Regenerate reply</span>
+        </Button>
+      )}
+      {onFork && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          title="Fork from here"
+          className="size-7 text-muted-foreground hover:text-foreground active:scale-[0.95] pointer-coarse:size-9"
+          onClick={() => onFork(id)}>
+          <GitBranchIcon className="size-3.5" />
+          <span className="sr-only">Fork from here</span>
         </Button>
       )}
     </span>
@@ -594,6 +619,7 @@ const MessageContent = ({
                     {actionButtons}
                   </>
                 )}
+                {!isUser && forkLinks?.length ? <ForkVersions links={forkLinks} /> : null}
                 {!isUser && cancelled && (
                   <span className="inline-flex items-center rounded-full border border-muted-foreground/20 bg-muted/50 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
                     Cancelled
@@ -664,6 +690,22 @@ const MessageContent = ({
               onSelect={() => onRegenerate(id)}>
               <RefreshCwIcon />
               Regenerate reply
+            </ContextMenuItem>
+          )}
+          {onFork && (
+            <ContextMenuItem
+              className="gap-2 [&>svg]:size-3.5 [&>svg]:shrink-0"
+              onSelect={() => onFork(id)}>
+              <GitBranchIcon />
+              Fork from here
+            </ContextMenuItem>
+          )}
+          {onFork && canForkIncognito && (
+            <ContextMenuItem
+              className="gap-2 [&>svg]:size-3.5 [&>svg]:shrink-0"
+              onSelect={() => onFork(id, true)}>
+              <HatGlassesIcon />
+              Fork incognito
             </ContextMenuItem>
           )}
           {imageSource && (

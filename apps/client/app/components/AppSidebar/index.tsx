@@ -10,6 +10,7 @@ import {
   ArrowUpRightIcon,
   ChevronDown,
   Columns3Icon,
+  HatGlassesIcon,
   SettingsIcon,
 } from 'lucide-react';
 import { useClerk, useAuth, useUser } from '@clerk/react-router';
@@ -18,12 +19,14 @@ import { toast } from 'sonner';
 import {
   hasMessagesAtom,
   resetChatQueueAtom,
+  threadAtom,
   userSettingsOpenAtom,
   waitForPersistence,
 } from '@/store';
 import { getName } from '@/utils';
 import { setActiveAccount } from '@/utils/byok-vault';
 import { abortAllStreams } from '@/utils/chat-stream-registry';
+import { useThreadForks } from '@/hooks/useThreadForks';
 import { Button } from '@/components/ui/button';
 import {
   Sidebar,
@@ -53,6 +56,8 @@ const AppSidebar = () => {
   const hasMessages = useAtomValue(hasMessagesAtom);
   const [isUserSettingsOpen, setIsUserSettingsOpen] = useAtom(userSettingsOpenAtom);
   const resetChatQueue = useSetAtom(resetChatQueueAtom);
+  const isIncognito = Boolean(useAtomValue(threadAtom)?.metadata.incognito);
+  const { startIncognitoChat } = useThreadForks();
 
   const navigate = useNavigate();
   const clerk = useClerk();
@@ -65,7 +70,7 @@ const AppSidebar = () => {
   const addNewChat = useCallback(() => {
     setOpenMobile(false);
 
-    if (!hasMessages && !isCompareRoute && !isMovieRoute) {
+    if (!hasMessages && !isIncognito && !isCompareRoute && !isMovieRoute) {
       toast.info('You are already in a new chat. Start typing your message!', {
         dismissible: true,
         closeButton: true,
@@ -74,7 +79,21 @@ const AppSidebar = () => {
     }
 
     navigate('/');
-  }, [hasMessages, isCompareRoute, isMovieRoute, navigate, setOpenMobile]);
+  }, [hasMessages, isCompareRoute, isIncognito, isMovieRoute, navigate, setOpenMobile]);
+
+  const addIncognitoChat = useCallback(() => {
+    setOpenMobile(false);
+
+    if (isIncognito && !hasMessages && !isCompareRoute && !isMovieRoute) {
+      toast.info('You are already in a new incognito chat.', {
+        dismissible: true,
+        closeButton: true,
+      });
+      return;
+    }
+
+    void startIncognitoChat();
+  }, [hasMessages, isCompareRoute, isIncognito, isMovieRoute, setOpenMobile, startIncognitoChat]);
 
   // On phones the sidebar sheet closes first, so Settings never opens on top of it.
   const openSettings = useCallback(() => {
@@ -89,13 +108,22 @@ const AppSidebar = () => {
         <SidebarHeader>
           <SidebarMenu>
             <SidebarMenuItem>
-              <div className="mt-5">
+              <div className="mt-5 flex gap-2">
                 <Button
                   variant="default"
-                  className="w-full bg-primary text-primary-foreground shadow-md transition-[color,box-shadow] hover:bg-primary/90 hover:shadow-lg"
+                  className="min-w-0 flex-1 bg-primary text-primary-foreground shadow-md transition-[color,box-shadow] hover:bg-primary/90 hover:shadow-lg"
                   onClick={addNewChat}>
                   <PlusIcon className="mr-2" />
                   New Chat
+                </Button>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="shrink-0"
+                  title="New incognito chat"
+                  onClick={addIncognitoChat}>
+                  <HatGlassesIcon />
+                  <span className="sr-only">New incognito chat</span>
                 </Button>
               </div>
             </SidebarMenuItem>
