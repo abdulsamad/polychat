@@ -446,6 +446,15 @@ export const threadAtom = atom<IThread<enabledModelsType> | null>(null);
  */
 export const incognitoThreadsAtom = atom<IThread<enabledModelsType>[]>([]);
 
+/**
+ * True while an incognito chat holds messages that leaving the page would lose. A boolean, so
+ * subscribers re-render only when it flips, not on every streamed token.
+ */
+export const hasIncognitoMessagesAtom = atom((get) => {
+  const messagesByThread = get(threadMessagesAtom);
+  return get(incognitoThreadsAtom).some(({ id }) => Boolean(messagesByThread[id]?.length));
+});
+
 /** The open chat's id while it is incognito. Changes to its settings don't change this. */
 const openIncognitoIdAtom = atom((get) => {
   const thread = get(threadAtom);

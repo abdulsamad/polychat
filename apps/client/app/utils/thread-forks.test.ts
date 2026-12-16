@@ -14,6 +14,7 @@ import {
   getForkLineage,
   getForkLinksByMessage,
   getForkName,
+  getForkNameFromPrompt,
   groupThreadsByRoot,
 } from './thread-forks';
 
@@ -194,4 +195,21 @@ test('a reply links to the other chats that branch there', () => {
     fromFork.get('a1')?.map(({ id }) => id),
     [root.id, alsoAtFirst.id]
   );
+});
+
+test('a fork takes its name from its first prompt, once, unless renamed by hand', () => {
+  const root = named('Trip');
+  const fork = createFork(root, chat, 'a1', { name: getForkName('Trip', []) })!.thread;
+  assert.equal(getForkNameFromPrompt(fork, '  Make it   cheaper\nand shorter'), 'Make it cheaper');
+  const long = getForkNameFromPrompt(fork, 'x'.repeat(80))!;
+  assert.equal(long.length, 48);
+  assert.ok(long.endsWith('…'));
+  assert.equal(getForkNameFromPrompt(fork, '   '), null);
+
+  // Already named from a prompt, renamed by hand, or not a fork: the name stays.
+  const prompted = { ...fork, metadata: { ...fork.metadata, name: 'Make it cheaper' } };
+  assert.equal(getForkNameFromPrompt(prompted, 'Next question'), null);
+  const custom = { ...fork, metadata: { ...fork.metadata, nameSource: 'custom' as const } };
+  assert.equal(getForkNameFromPrompt(custom, 'Next question'), null);
+  assert.equal(getForkNameFromPrompt(root, 'Next question'), null);
 });

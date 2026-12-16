@@ -23,6 +23,7 @@ import { abortThreadStream } from '@/utils/chat-stream-registry';
 import { getProviderKey, getProviderKeyStatus } from '@/utils/byok-vault';
 import { providerForModel } from '@/utils/byok-providers';
 import { getAnonymousWorkspaceAccount, removeDemoThreads } from '@/utils/lforage';
+import { getForkNameFromPrompt } from '@/utils/thread-forks';
 import { useByokModelAvailability } from './useByokModelAvailability';
 import { useVaultUnlock } from './useVaultUnlock';
 
@@ -37,14 +38,24 @@ const useSubmitMessage = () => {
   const clearThreadChatError = useSetAtom(clearThreadChatErrorAtom);
   const refreshThreads = useSetAtom(refreshThreadsAtom);
   const removeThreadMessage = useSetAtom(removeThreadMessageAtom);
+  const setThread = useSetAtom(threadAtom);
   const { user } = useUser();
   const accountId = user?.id ?? getAnonymousWorkspaceAccount();
   const { findModel } = useByokModelAvailability();
   const { requestUnlock, unlockProviders } = useVaultUnlock();
 
-  /** Validates and queues a prompt; `history` is the conversation the request continues. */
+  /**
+   * Validates and queues a prompt; `history` is the conversation the request continues.
+   * `isNewPrompt` is false when an earlier question is sent again unchanged, which must not name
+   * a fork: regenerating in a fresh fork would give it the question it was copied with.
+   */
   const enqueuePrompt = useCallback(
-    (rawPrompt: string, imageAttachments: ImageAttachment[], history: IMessage[]) => {
+    (
+      rawPrompt: string,
+      imageAttachments: ImageAttachment[],
+      history: IMessage[],
+      isNewPrompt: boolean
+    ) => {
       const prompt = rawPrompt.trim();
 
       if (!thread) {
@@ -127,6 +138,16 @@ const useSubmitMessage = () => {
         void enqueuePersistence(removeDemoThreads).then((removed) => {
           if (removed) refreshThreads();
         });
+        // A fork takes its name from the first thing asked in it, so its siblings read apart.
+        if (isNewPrompt) {
+          setThread((current) => {
+            const forkName =
+              current?.id === thread.id ? getForkNameFromPrompt(current, prompt) : null;
+            return forkName && current
+              ? { ...current, metadata: { ...current.metadata, name: forkName } }
+              : current;
+          });
+        }
       }
       return accepted;
     },
@@ -138,13 +159,14 @@ const useSubmitMessage = () => {
       findModel,
       refreshThreads,
       requestUnlock,
+      setThread,
       thread,
     ]
   );
 
   const submitMessage = useCallback(
     (rawPrompt: string, imageAttachments: ImageAttachment[] = []) =>
-      enqueuePrompt(rawPrompt, imageAttachments, messages),
+      enqueuePrompt(rawPrompt, imageAttachments, messages, true),
     [enqueuePrompt, messages]
   );
 
@@ -181,7 +203,8 @@ const useSubmitMessage = () => {
       const accepted = enqueuePrompt(
         content ?? userMessage.content,
         userMessage.imageAttachments ?? [],
-        messages.slice(0, index)
+        messages.slice(0, index),
+        content !== undefined && content.trim() !== userMessage.content.trim()
       );
       if (accepted) {
         staleMessages.forEach(({ id }) => removeThreadMessage({ threadId: thread.id, id }));
