@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useAtomValue, useSetAtom } from 'jotai';
 import clsx from 'clsx';
+import { HatGlassesIcon } from 'lucide-react';
 
 import { profiles } from 'utils';
 
 import useSubmitMessage from '@/hooks/useSubmitMessage';
+import { useThreadForks } from '@/hooks/useThreadForks';
 import {
   byokProviderRequestAtom,
   threadAtom,
@@ -66,6 +68,8 @@ const Empty = ({ name, showHints }: IEmpty) => {
   const setByokProviderRequest = useSetAtom(byokProviderRequestAtom);
 
   const { isChatLoading, isQueued, submitMessage } = useSubmitMessage();
+  const { setIncognito } = useThreadForks();
+  const isIncognito = Boolean(thread?.metadata.incognito);
 
   const hints = useMemo(
     () => profiles.find(({ code }) => code === profile)?.hints,
@@ -116,6 +120,19 @@ const Empty = ({ name, showHints }: IEmpty) => {
             {description}
           </blockquote>
         ) : null}
+        {/* Only before the first message: after that, the chat is either saved or not. */}
+        {showHints && thread && !thread.metadata.isDemo && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-pressed={isIncognito}
+            onClick={() => void setIncognito(!isIncognito)}
+            className="mt-5 h-8 gap-1.5 rounded-full px-3 text-xs text-muted-foreground transition-colors hover:text-foreground aria-pressed:border-foreground/40 aria-pressed:bg-accent aria-pressed:text-foreground pointer-coarse:h-10 sm:mt-6">
+            <HatGlassesIcon className="size-3.5" />
+            {isIncognito ? 'Incognito on' : 'Incognito'}
+          </Button>
+        )}
       </div>
       {/* Before someone can chat, the example chats show what a reply can be. */}
       {!showHints && <DemoCards />}
