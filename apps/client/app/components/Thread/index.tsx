@@ -34,7 +34,6 @@ import useOpenByokSettings from '@/hooks/useOpenByokSettings';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { useThreadFamily, useThreadForks } from '@/hooks/useThreadForks';
 import { canForkMessage } from '@/utils/thread-forks';
-import { toast } from 'sonner';
 import ForkDivider from './ForkDivider';
 
 export type UserInfo = Record<
@@ -72,9 +71,8 @@ const Thread = ({ className }: ThreadProps) => {
   const forkAction = useRef(forkThread);
   forkAction.current = forkThread;
   const fork = useCallback((id: string, incognito = false) => {
-    void forkAction.current(id, { incognito }).then((forked) => {
-      if (!forked) toast.info('This reply can be forked once it has finished.');
-    });
+    // The hook reports its own outcome.
+    void forkAction.current(id, { incognito });
   }, []);
   const { lineage, linksByMessage } = useThreadFamily();
   const { user } = useUser();

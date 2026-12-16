@@ -9,7 +9,8 @@ import type { ForkLink } from '@/utils/thread-forks';
 /** The other chats that branch at this reply. */
 const ForkVersions = ({ links }: { links: ForkLink[] }) => {
   const [open, setOpen] = useState(false);
-  const label = `${links.length} other ${links.length === 1 ? 'version' : 'versions'}`;
+  // "Chats", not "versions": regenerate is what makes another version of a reply.
+  const label = `${links.length} other ${links.length === 1 ? 'chat' : 'chats'}`;
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -24,7 +25,7 @@ const ForkVersions = ({ links }: { links: ForkLink[] }) => {
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-64 p-1">
-        <p className="px-2 py-1.5 text-xs text-muted-foreground">Continues differently in</p>
+        <p className="px-2 py-1.5 text-xs text-muted-foreground">Other chats from this reply</p>
         <ul>
           {links.map(({ id, name }) => (
             <li key={id}>

@@ -47,7 +47,8 @@ const DeleteAlert = ({
         <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
         <AlertDialogDescription>
           This action cannot be undone. This will permanently delete this chat.
-          {forkCount > 0 && ` Its ${forkCount === 1 ? 'fork stays' : `${forkCount} forks stay`}.`}
+          {forkCount > 0 &&
+            ` Its ${forkCount === 1 ? 'fork stays' : `${forkCount} forks stay`} as separate chats.`}
         </AlertDialogDescription>
       </AlertDialogHeader>
       {isDemo && (

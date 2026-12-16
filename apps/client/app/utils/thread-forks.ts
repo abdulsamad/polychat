@@ -7,7 +7,15 @@ type Thread = IThread<enabledModelsType>;
 /** Forks of forks go this deep. Forking a chat at the limit makes a sibling of it instead. */
 export const MAX_FORK_DEPTH = 3;
 
-const FORK_NAME_PREFIX = 'Fork of ';
+/** "Fork 3 of Trip plan": the number keeps forks of one chat apart, even when names truncate. */
+export const getForkName = (rootName: string, family: readonly Thread[]) => {
+  const numbers = family.map(({ metadata }) => {
+    const match = /^Fork (\d+) of /.exec(metadata.fork ? metadata.name : '');
+    return match ? Number(match[1]) : 0;
+  });
+  const forks = family.filter(({ metadata }) => metadata.fork).length;
+  return `Fork ${Math.max(forks, ...numbers) + 1} of ${rootName}`;
+};
 
 /** A reply can be forked once it has finished: the fork copies it and everything before it. */
 export const canForkMessage = (message: IMessage | undefined) =>
@@ -29,7 +37,7 @@ export const createFork = (
   source: Thread,
   sourceMessages: readonly IMessage[],
   messageId: string,
-  { incognito = false }: { incognito?: boolean } = {}
+  { incognito = false, name }: { incognito?: boolean; name?: string } = {}
 ): { thread: Thread; messages: IMessage[] } | null => {
   const index = sourceMessages.findIndex(({ id }) => id === messageId);
   if (source.metadata.isDemo || !canForkMessage(sourceMessages[index])) return null;
@@ -42,10 +50,11 @@ export const createFork = (
     settings: structuredClone(source.settings),
     metadata: {
       ...base.metadata,
-      name: `${FORK_NAME_PREFIX}${source.metadata.name.replace(/^(Fork of )+/, '')}`,
+      name: name ?? `Fork of ${source.metadata.name}`,
       fork: {
         rootId: source.metadata.fork?.rootId ?? source.id,
         parentId: atLimit && source.metadata.fork ? source.metadata.fork.parentId : source.id,
+        sourceId: source.id,
         messageId,
         depth: atLimit ? MAX_FORK_DEPTH : sourceDepth + 1,
       },
@@ -100,8 +109,9 @@ export interface ForkLink {
 }
 
 /**
- * The chats `thread` came from, root first. A null entry stands for an ancestor that is gone; the
- * walk stops there.
+ * The chats `thread` came from, root first, ending with the chat it was copied from (which differs
+ * from its parent when the depth cap made it a sibling). A null entry stands for ancestors that are
+ * gone, after the root when the root is still there.
  */
 export const getForkLineage = (
   thread: Thread,
@@ -109,17 +119,19 @@ export const getForkLineage = (
 ): Array<ForkLink | null> => {
   const byId = new Map<string, Thread>(family.map((item) => [item.id, item]));
   const lineage: Array<ForkLink | null> = [];
-  let parentId = thread.metadata.fork?.parentId;
+  let nextId = thread.metadata.fork?.sourceId;
 
-  // Bounded by the depth cap; the extra steps guard against a malformed cycle.
-  for (let step = 0; parentId && step <= MAX_FORK_DEPTH; step += 1) {
-    const parent = byId.get(parentId);
+  // The source plus at most MAX_FORK_DEPTH ancestors; the bound also stops a malformed cycle.
+  for (let step = 0; nextId && step <= MAX_FORK_DEPTH; step += 1) {
+    const parent = byId.get(nextId);
     if (!parent) {
-      lineage.unshift(null);
+      // A middle chat was deleted: show the gap, still led by the root when it is there.
+      const root = byId.get(thread.metadata.fork?.rootId ?? '');
+      lineage.unshift(...(root && root.id !== nextId ? [{ id: root.id, name: root.metadata.name }] : []), null);
       break;
     }
     lineage.unshift({ id: parent.id, name: parent.metadata.name });
-    parentId = parent.metadata.fork?.parentId;
+    nextId = parent.metadata.fork?.parentId;
   }
 
   return lineage;
@@ -127,8 +139,8 @@ export const getForkLineage = (
 
 /**
  * Message id to the other chats in `thread`'s family that branch at that reply: every fork made
- * there (copies keep ids, so the history up to it is the same), and for a fork, its parent at the
- * reply it was forked at. Keys this chat doesn't contain are simply never looked up.
+ * there (copies keep ids, so the history up to it is the same), and for a fork, the chat it was
+ * copied from at the reply it was forked at. Keys this chat doesn't contain are never looked up.
  */
 export const getForkLinksByMessage = (
   thread: Thread,
@@ -142,12 +154,12 @@ export const getForkLinksByMessage = (
     ]);
 
   const own = thread.metadata.fork;
-  const parent = own && family.find(({ id }) => id === own.parentId);
-  if (own && parent) add(own.messageId, parent);
+  const source = own && family.find(({ id }) => id === own.sourceId);
+  if (own && source) add(own.messageId, source);
 
   family.forEach((item) => {
     const fork = item.metadata.fork;
-    if (fork && item.id !== thread.id && item.id !== parent?.id) add(fork.messageId, item);
+    if (fork && item.id !== thread.id && item.id !== source?.id) add(fork.messageId, item);
   });
 
   return links;
