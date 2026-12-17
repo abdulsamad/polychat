@@ -28,6 +28,7 @@ import {
   THREAD_VERSION,
 } from '@/utils/lforage';
 import type { ContextMessageLimit } from '@/utils/chat-context';
+import { forgetNewChat, rememberNewChat } from '@/utils/new-chat-session';
 import type { VaultError } from '@/utils/byok-vault';
 
 // Editor
@@ -573,6 +574,8 @@ export const cancelQueuedChatJobAtom = atom(null, (get, set, threadId: ThreadId)
     queuedJobs.filter((queuedJob) => queuedJob.id !== job.id)
   );
   set(removeThreadMessageAtom, { threadId, id: job.userMessageId });
+  // A video request also placed its reply's placeholder, which would otherwise stay "generating".
+  set(removeThreadMessageAtom, { threadId, id: job.assistantMessageId });
   // A prompt that never went out shouldn't keep naming the fork, unless the name changed since.
   const thread = get(threadAtom);
   if (
@@ -582,6 +585,32 @@ export const cancelQueuedChatJobAtom = atom(null, (get, set, threadId: ThreadId)
     thread.metadata.name === job.forkRename.to
   ) {
     set(threadAtom, { ...thread, metadata: { ...thread.metadata, name: job.forkRename.from } });
+  }
+  // The first prompt is what saved the chat. Taken back before it went out, the chat is empty
+  // again, so it leaves the list like any new chat with nothing in it yet.
+  if (!job.messages.length && !get(threadMessagesAtom)[threadId]?.length) {
+    set(incognitoThreadsAtom, (threads) =>
+      threads.some(({ id }) => id === threadId)
+        ? threads.filter(({ id }) => id !== threadId)
+        : threads
+    );
+    void enqueuePersistence(async () => {
+      if (getActiveWorkspaceAccount() !== job.accountId) return;
+      const threads = (await getThreads()) || [];
+      // A resent first message has no history either; a chat that was named, is a fork or has
+      // forks stays regardless.
+      const saved = threads.find(({ id }) => id === threadId);
+      const hasForks = threads.some(
+        ({ metadata }) => metadata.fork?.rootId === threadId || metadata.fork?.sourceId === threadId
+      );
+      if (!saved || saved.metadata.nameSource !== 'default' || saved.metadata.fork || hasForks) {
+        return;
+      }
+      await setThreads(threads.filter(({ id }) => id !== threadId));
+    }).then(
+      () => set(refreshThreadsAtom),
+      (error) => console.error('Failed to remove the empty chat', error)
+    );
   }
   return job.prompt;
 });
@@ -870,6 +899,18 @@ export const threadSaveEffect = atomEffect((get, set) => {
     // A chat saved for the first time joins the list, which only re-reads storage when asked.
     if (existingThreadIndex < 0) set(refreshThreadsAtom);
   }).catch((err) => console.error('Failed to save thread', err));
+});
+
+// An empty new chat is in memory only, so its record is kept for the tab: a reload then keeps
+// the model and settings picked for it. From its first message on, storage has it instead.
+export const newChatSessionEffect = atomEffect((get) => {
+  const thread = get(threadAtom);
+  const hasMessages = get(openThreadHasMessagesAtom);
+  if (!thread || !get(workspaceReadyAtom)) return;
+
+  const { incognito, isDemo, fork } = thread.metadata;
+  if (hasMessages || incognito || isDemo || fork) forgetNewChat(thread.id);
+  else rememberNewChat(getActiveWorkspaceAccount(), thread);
 });
 
 export const messageSaveEffect = atomEffect((get) => {

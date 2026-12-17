@@ -18,6 +18,7 @@ import {
   removeThreadMessagesAtom,
   replaceMessagesAtom,
   messageSaveEffect,
+  newChatSessionEffect,
   resetChatQueueAtom,
   byokProviderRequestAtom,
   selectedMessageIdsAtom,
@@ -59,6 +60,7 @@ import {
 import { getProviderKey, hasLockedKeys } from '@/utils/byok-vault';
 import { abortAllStreams } from '@/utils/chat-stream-registry';
 import { wasIncognitoChat } from '@/utils/incognito-session';
+import { getRememberedNewChat } from '@/utils/new-chat-session';
 import Input from '@/components/Input';
 import MessageSelectionBar from '@/components/MessageSelectionBar';
 import Thread from '@/components/Thread';
@@ -130,6 +132,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
   // Subscribe to thread, message side effects to save changes locally
   useAtomValue(threadSaveEffect);
   useAtomValue(messageSaveEffect);
+  useAtomValue(newChatSessionEffect);
   useAtomValue(configSaveEffect);
 
   const navigate = useNavigate();
@@ -296,7 +299,8 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
         const threadData = threadId
           ? storedThreads.find((thread) => thread.id === threadId) ||
             incognitoThreads.find((thread) => thread.id === threadId) ||
-            (openThread?.id === threadId ? openThread : null)
+            (openThread?.id === threadId ? openThread : null) ||
+            getRememberedNewChat(workspaceAccountId, threadId)
           : openNewChat || getDefaultThread(userSettings || undefined);
 
         if (!threadData) {
