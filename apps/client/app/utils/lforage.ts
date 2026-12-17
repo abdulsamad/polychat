@@ -60,6 +60,8 @@ export const userSettingsKey = 'user-settings';
 export const messagesKey = 'messages';
 export const startedToastKey = 'has-seen-started-toast';
 export const demoThreadsDismissedKey = 'demo-threads-dismissed';
+/** Set once the empty chats saved before chats waited for a first message have been removed. */
+export const emptyChatsClearedKey = 'empty-chats-cleared';
 export const compareVotesKey = 'compare-votes';
 /** Only the newest compare votes are kept so the store stays small. */
 export const MAX_COMPARE_VOTES = 500;
@@ -214,6 +216,22 @@ export const hasDismissedDemoThreads = async () => {
   return key ? Boolean(await lforage.getItem<boolean>(key)) : false;
 };
 
+/** The example chats are not brought back once someone has removed one. */
+export const dismissDemoThreads = async () => {
+  const key = scopedKey(demoThreadsDismissedKey);
+  if (key) await lforage.setItem(key, true);
+};
+
+export const hasClearedEmptyChats = async () => {
+  const key = scopedKey(emptyChatsClearedKey);
+  return key ? Boolean(await lforage.getItem<boolean>(key)) : false;
+};
+
+export const markEmptyChatsCleared = async () => {
+  const key = scopedKey(emptyChatsClearedKey);
+  if (key) await lforage.setItem(key, true);
+};
+
 export const removeDemoThreads = async () => {
   const [threads, messages] = await Promise.all([getThreads(), getMessages()]);
   const demoIds = new Set<string>(
@@ -227,8 +245,7 @@ export const removeDemoThreads = async () => {
       Object.fromEntries(Object.entries(messages || {}).filter(([id]) => !demoIds.has(id)))
     ),
   ]);
-  const dismissedKey = scopedKey(demoThreadsDismissedKey);
-  if (dismissedKey) await lforage.setItem(dismissedKey, true);
+  await dismissDemoThreads();
   return true;
 };
 
@@ -500,6 +517,7 @@ export const clearLocalData = async () => {
     messagesKey,
     startedToastKey,
     demoThreadsDismissedKey,
+    emptyChatsClearedKey,
     compareVotesKey,
     compareRunsKey,
     compareSuitesKey,

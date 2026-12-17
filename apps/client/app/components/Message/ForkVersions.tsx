@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { GitBranchIcon } from 'lucide-react';
+import { MessagesSquareIcon } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -19,8 +19,9 @@ const ForkVersions = ({ links }: { links: ForkLink[] }) => {
           type="button"
           variant="ghost"
           size="sm"
-          className="h-7 gap-1 rounded-full px-2 text-[11px] text-muted-foreground hover:text-foreground pointer-coarse:h-9">
-          <GitBranchIcon className="size-3" />
+          className="ml-1 h-7 gap-1 rounded-full px-2 text-[11px] text-muted-foreground hover:text-foreground pointer-coarse:h-9">
+          {/* Not the fork icon: that one is the Fork action, right beside this link. */}
+          <MessagesSquareIcon className="size-3" />
           {label}
         </Button>
       </PopoverTrigger>

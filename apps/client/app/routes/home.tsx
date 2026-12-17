@@ -6,10 +6,10 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 
 import {
   getDefaultThread,
-  getDefaultThreadName,
   configAtom,
   configSaveEffect,
   defaultConfig,
+  enqueuePersistence,
   clearThreadMessagesAtom,
   clearSelectedMessagesAtom,
   hydrateThreadMessagesAtom,
@@ -34,6 +34,7 @@ import {
 import type { modelProviderType } from 'utils';
 import { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
 import { useVaultUnlock } from '@/hooks/useVaultUnlock';
+import { useCanChat } from '@/hooks/useCanChat';
 import {
   getConfig,
   getActiveWorkspaceAccount,
@@ -41,7 +42,9 @@ import {
   getMessages,
   getThreads,
   getUserSettings,
+  hasClearedEmptyChats,
   hasDismissedDemoThreads,
+  markEmptyChatsCleared,
   removeDemoThreads,
   setMessages,
   setActiveWorkspaceAccount,
@@ -53,9 +56,9 @@ import {
   createUpdatedDemoWorkspace,
   hasOutdatedDemoThreads,
 } from '@/utils/demo-threads';
-import { getProviderKey, hasLockedKeys, subscribeVault } from '@/utils/byok-vault';
-import { providerForModel } from '@/utils/byok-providers';
+import { getProviderKey, hasLockedKeys } from '@/utils/byok-vault';
 import { abortAllStreams } from '@/utils/chat-stream-registry';
+import { wasIncognitoChat } from '@/utils/incognito-session';
 import Input from '@/components/Input';
 import MessageSelectionBar from '@/components/MessageSelectionBar';
 import Thread from '@/components/Thread';
@@ -84,9 +87,6 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
   const setUserSettingsOpen = useSetAtom(userSettingsOpenAtom);
   const setWorkspaceReady = useSetAtom(workspaceReadyAtom);
   const [isWorkspaceLoaded, setIsWorkspaceLoaded] = useState(false);
-  // Adding or removing a key in Settings decides whether the composer is unlocked, so re-render.
-  const [, setVaultVersion] = useState(0);
-  useEffect(() => subscribeVault(() => setVaultVersion((version) => version + 1)), []);
   const shouldReduceMotion = useReducedMotion();
   const store = useStore();
   const { keepChat } = useThreadForks();
@@ -99,13 +99,8 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
   const clerk = useClerk();
   const workspaceAccountId = user?.id ?? getAnonymousWorkspaceAccount();
   const { requestUnlock } = useVaultUnlock();
-  const hasByokKey = Boolean(
-    thread &&
-      getProviderKey(
-        workspaceAccountId,
-        providerForModel(thread.settings.model, thread.settings.modelProvider)
-      )
-  );
+  // Adding or removing a key in Settings decides whether the composer is unlocked.
+  const { canChat, hasByokKey } = useCanChat();
   const { textModels } = useByokModelAvailability();
   const selectThreadModel = useSetAtom(selectThreadModelAtom);
   const setUserSettingsScrollTarget = useSetAtom(userSettingsScrollTargetAtom);
@@ -139,10 +134,9 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
 
   const navigate = useNavigate();
 
+  // The new chat stays in memory until its first message, like any other.
   const startFromDemo = async () => {
     const newThread = getDefaultThread((await getUserSettings()) || undefined);
-    const storedThreads = (await getThreads()) || [];
-    await setThreads([newThread, ...storedThreads.filter(({ id }) => id !== newThread.id)]);
     setThread(newThread);
     replaceMessages([]);
     navigate(`/${newThread.id}`, { replace: true });
@@ -251,65 +245,78 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
             setMessages({ ...withoutOldDemos(messages || {}), ...demoWorkspace.messages }),
           ]);
         }
-        // Incognito chats live only in memory, so a reload ends them and their link opens a new chat.
+        // Once per account: empty chats saved before chats waited for a first message. A chat
+        // whose first messages are still waiting to be written has them in memory, so it stays,
+        // and so does any chat a fork was made from.
+        if (!(await hasClearedEmptyChats())) {
+          const forkRootIds = new Set<string>(
+            storedThreads.flatMap(({ metadata }) => (metadata.fork ? [metadata.fork.rootId] : []))
+          );
+          const emptyStoredIds = new Set<string>(
+            storedThreads
+              .filter(
+                ({ id, metadata }) =>
+                  id !== threadId &&
+                  metadata.nameSource === 'default' &&
+                  !metadata.isDemo &&
+                  !metadata.fork &&
+                  !forkRootIds.has(id) &&
+                  !storedMessages[id]?.length &&
+                  !messagesByThreadRef.current[id]?.length
+              )
+              .map(({ id }) => id)
+          );
+          storedThreads = storedThreads.filter(({ id }) => !emptyStoredIds.has(id));
+          await enqueuePersistence(async () => {
+            if (getActiveWorkspaceAccount() !== workspaceAccountId) return;
+            if (emptyStoredIds.size) {
+              const latest = (await getThreads()) || [];
+              await setThreads(latest.filter(({ id }) => !emptyStoredIds.has(id)));
+            }
+            await markEmptyChatsCleared();
+          }).catch((error) => console.error('Failed to remove empty chats', error));
+          if (cancelled) return;
+        }
+
+        // Incognito chats live only in memory, so a reload ends them and their link opens a new
+        // chat. So does a new chat's, which is kept only from its first message.
         const incognitoThreads = store.get(incognitoThreadsAtom);
+        const openThread = isAccountChange ? null : store.get(threadAtom);
+        // The open new chat, still empty, is reused rather than replaced: this runs again before
+        // the address shows its id, which would otherwise make a second new chat.
+        const openNewChat =
+          openThread &&
+          !openThread.metadata.incognito &&
+          !openThread.metadata.isDemo &&
+          !openThread.metadata.fork &&
+          !messagesByThreadRef.current[openThread.id]?.length &&
+          !storedThreads.some(({ id }) => id === openThread.id)
+            ? openThread
+            : null;
         const threadData = threadId
           ? storedThreads.find((thread) => thread.id === threadId) ||
             incognitoThreads.find((thread) => thread.id === threadId) ||
-            null
-          : (() => {
-              const latestThread = [...storedThreads].sort(
-                (a, b) => b.metadata.timestamp - a.metadata.timestamp
-              )[0];
-              const latestMessages = latestThread
-                ? messagesByThreadRef.current[latestThread.id] ||
-                  storedMessages[latestThread.id] ||
-                  []
-                : [];
-              const shouldReuseLatest =
-                latestThread?.metadata.nameSource === 'default' && !latestMessages.length;
-
-              return shouldReuseLatest
-                ? {
-                    ...latestThread,
-                    metadata: {
-                      ...latestThread.metadata,
-                      name: getDefaultThreadName(),
-                      timestamp: Date.now(),
-                    },
-                  }
-                : getDefaultThread(userSettings || undefined);
-            })();
+            (openThread?.id === threadId ? openThread : null)
+          : openNewChat || getDefaultThread(userSettings || undefined);
 
         if (!threadData) {
-          // Usually an incognito chat after a reload: its link outlives it. A link from the
-          // previous account after switching is expected to be missing, so it says nothing.
-          if (previousAccountId === null || !isAccountChange) {
+          // A link from the previous account after switching is expected to be missing, so it
+          // says nothing; an incognito chat that had messages explains itself.
+          if (
+            threadId &&
+            (previousAccountId === null || !isAccountChange) &&
+            wasIncognitoChat(threadId)
+          ) {
             toast.info("That chat isn't here. Incognito chats end when the page reloads.");
           }
           navigate('/', { replace: true });
           return;
         }
 
-        if (!threadId) {
-          const existingThreadIndex = storedThreads.findIndex(
-            (thread) => thread.id === threadData.id
-          );
-          const nextThreads =
-            existingThreadIndex === -1
-              ? [threadData, ...storedThreads]
-              : storedThreads.map((thread, index) =>
-                  index === existingThreadIndex ? threadData : thread
-                );
-          await setThreads(nextThreads);
-        }
-
         if (cancelled) return;
         // An incognito chat left without a message has nothing to keep, so it goes.
         const emptyIncognitoIds = incognitoThreads
-          .filter(
-            ({ id }) => id !== threadData.id && !messagesByThreadRef.current[id]?.length
-          )
+          .filter(({ id }) => id !== threadData.id && !messagesByThreadRef.current[id]?.length)
           .map(({ id }) => id);
         if (emptyIncognitoIds.length) {
           // Messages first: once the record is gone, the message save no longer filters its id.
@@ -368,7 +375,6 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
 
   if (!isWorkspaceLoaded) return <Loading />;
 
-  const canChat = Boolean(user?.id) || hasByokKey;
   // A demo captured with an API key shows what free models can't do, so its bar leads to a key.
   const demoKeyModel = thread?.metadata.isDemo ? thread.metadata.demoKeyModel : undefined;
   // Signed out, a demo offers sign-in or a key right away instead of a new chat that asks again.
@@ -389,24 +395,28 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
         </section>
         {/* A soft fade, not a hairline, marks where the thread scrolls under the composer. */}
         <section className="relative shrink-0 bg-background px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] before:pointer-events-none before:absolute before:inset-x-0 before:-top-6 before:h-6 before:bg-linear-to-t before:from-background before:to-transparent sm:px-5 sm:pt-3">
-          {thread?.metadata.incognito && !selectedMessageIds.length && (
-            <div className="mx-auto mb-2 flex w-full max-w-4xl items-center justify-between gap-3 rounded-xl border border-border/70 bg-muted/40 py-1 pr-1 pl-3">
-              <p className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-                <HatGlassesIcon aria-hidden="true" className="size-3.5 shrink-0 text-foreground" />
-                <span className="truncate">
-                  Incognito - not saved. Ends when you reload or close this tab.
-                </span>
-              </p>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="h-7 shrink-0 px-2 text-xs pointer-coarse:h-9"
-                onClick={() => void keepChat(thread.id)}>
-                Save chat
-              </Button>
-            </div>
-          )}
+          {/* An empty incognito chat says so in its greeting; the bar takes over once it has messages. */}
+          {thread?.metadata.incognito &&
+            Boolean(messagesByThread[thread.id]?.length) &&
+            !selectedMessageIds.length && (
+              <div className="mx-auto mb-2 flex w-full max-w-4xl items-center justify-between gap-3 rounded-xl border border-border/70 bg-muted/40 py-1 pr-1 pl-3">
+                <p className="flex min-w-0 items-center gap-2 text-xs leading-5 text-muted-foreground">
+                  <HatGlassesIcon
+                    aria-hidden="true"
+                    className="size-3.5 shrink-0 text-foreground"
+                  />
+                  <span>Incognito - not saved, ends with this tab</span>
+                </p>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 shrink-0 px-2 text-xs pointer-coarse:h-9"
+                  onClick={() => void keepChat(thread.id)}>
+                  Save chat
+                </Button>
+              </div>
+            )}
           <div className="mx-auto grid w-full max-w-4xl grid-cols-1">
             <AnimatePresence initial={false}>
               <motion.div

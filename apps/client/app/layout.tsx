@@ -29,7 +29,14 @@ const Layout = ({ children }: { children: React.ReactNode }) => {
         {/* Follows the device until the visitor picks Light or Dark in Settings. */}
         <ThemeProvider attribute="class" defaultTheme="system">
           {children}
-          <Toaster richColors />
+          {/* Top, below the navbar: at the bottom a toast covers the composer just as someone
+              starts typing, and the navbar holds controls a toast points to. */}
+          <Toaster
+            richColors
+            position="top-center"
+            offset={{ top: 'calc(4rem + env(safe-area-inset-top, 0px))' }}
+            mobileOffset={{ top: 'calc(4rem + env(safe-area-inset-top, 0px))' }}
+          />
           <ScrollRestoration />
           <Scripts />
         </ThemeProvider>

@@ -24,6 +24,15 @@ export const getForkNameFromPrompt = (thread: Thread, prompt: string) => {
     : line;
 };
 
+/**
+ * A fork listed under its chat reads "Fork 3": the rest of "Fork 3 of Trip plan" repeats the row
+ * above it. Any other name is kept whole.
+ */
+export const getListedForkName = (name: string) => {
+  const match = NUMBERED_FORK_NAME.exec(name);
+  return match ? `Fork ${match[1]}` : name;
+};
+
 /** "Fork 3 of Trip plan": the number keeps forks of one chat apart, even when names truncate. */
 export const getForkName = (rootName: string, family: readonly Thread[]) => {
   const numbers = family.map(({ metadata }) => {
@@ -38,12 +47,21 @@ export const getForkName = (rootName: string, family: readonly Thread[]) => {
 export const canForkMessage = (message: IMessage | undefined) =>
   Boolean(
     message &&
-      message.role === 'assistant' &&
-      message.type === 'text' &&
-      message.content.trim() &&
-      message.metadata.requestState !== 'queued' &&
-      message.metadata.requestState !== 'streaming'
+    message.role === 'assistant' &&
+    message.type === 'text' &&
+    message.content.trim() &&
+    message.metadata.requestState !== 'queued' &&
+    message.metadata.requestState !== 'streaming'
   );
+
+/**
+ * Whether nothing has been sent in the chat yet: it is empty, or holds only what a fork copied.
+ * Until then it can still go incognito, or back, without losing anything.
+ */
+export const isUntouchedChat = (thread: Thread, messages: IMessage[]) =>
+  !thread.metadata.isDemo &&
+  (messages.length === 0 ||
+    (Boolean(thread.metadata.fork) && messages.at(-1)?.id === thread.metadata.fork?.messageId));
 
 /**
  * A new chat holding `source`'s messages up to and including the reply `messageId`, or null when
@@ -144,7 +162,10 @@ export const getForkLineage = (
     if (!parent) {
       // A middle chat was deleted: show the gap, still led by the root when it is there.
       const root = byId.get(thread.metadata.fork?.rootId ?? '');
-      lineage.unshift(...(root && root.id !== nextId ? [{ id: root.id, name: root.metadata.name }] : []), null);
+      lineage.unshift(
+        ...(root && root.id !== nextId ? [{ id: root.id, name: root.metadata.name }] : []),
+        null
+      );
       break;
     }
     lineage.unshift({ id: parent.id, name: parent.metadata.name });

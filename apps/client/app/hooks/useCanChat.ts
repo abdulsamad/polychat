@@ -1,0 +1,29 @@
+import { useEffect, useState } from 'react';
+import { useAtomValue } from 'jotai';
+import { useUser } from '@clerk/react-router';
+
+import { threadAtom } from '@/store';
+import { getProviderKey, subscribeVault } from '@/utils/byok-vault';
+import { providerForModel } from '@/utils/byok-providers';
+import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
+
+/**
+ * Whether the open chat can send: signed in, or a key for its model's provider. Adding or removing
+ * a key in Settings changes the answer, so the vault is watched.
+ */
+export const useCanChat = () => {
+  const thread = useAtomValue(threadAtom);
+  const { user } = useUser();
+  const [, setVaultVersion] = useState(0);
+  useEffect(() => subscribeVault(() => setVaultVersion((version) => version + 1)), []);
+
+  const accountId = user?.id ?? getAnonymousWorkspaceAccount();
+  const hasByokKey = Boolean(
+    thread &&
+    getProviderKey(
+      accountId,
+      providerForModel(thread.settings.model, thread.settings.modelProvider)
+    )
+  );
+  return { canChat: Boolean(user?.id) || hasByokKey, hasByokKey };
+};
