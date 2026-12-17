@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { useAtomValue, useStore } from 'jotai';
+import { atom, useAtomValue, useStore } from 'jotai';
 import { toast } from 'sonner';
 
 import {
   enqueuePersistence,
-  getDefaultThread,
   incognitoThreadsAtom,
   refreshThreadsAtom,
   threadAtom,
@@ -15,13 +14,26 @@ import {
   workspaceReadyAtom,
   type IThreads,
 } from '@/store';
-import { getActiveWorkspaceAccount, getThreads, getUserSettings, setThreads } from '@/utils/lforage';
+import { getActiveWorkspaceAccount, getThreads, setThreads } from '@/utils/lforage';
 import {
   createFork,
   getForkLineage,
   getForkLinksByMessage,
   getForkName,
+  isUntouchedChat,
 } from '@/utils/thread-forks';
+
+/**
+ * Whether the open chat can still switch incognito or back: nothing sent in it yet. A boolean, so
+ * subscribers re-render only when it flips, not on every streamed token.
+ */
+export const canToggleIncognitoAtom = atom((get) => {
+  const thread = get(threadAtom);
+  if (!thread || !isUntouchedChat(thread, get(threadMessagesAtom)[thread.id] ?? [])) return false;
+  // A fork of an incognito chat holds that chat's messages, so only "Save chat" may save it.
+  const sourceId = thread.metadata.fork?.sourceId;
+  return !(sourceId && get(incognitoThreadsAtom).some(({ id }) => id === sourceId));
+});
 
 /** Saved chats plus this tab's incognito chats, newest incognito first. */
 export const useAllThreads = (reloadKey?: unknown) => {
@@ -42,7 +54,8 @@ export const useAllThreads = (reloadKey?: unknown) => {
       .catch(() => undefined)
       .then(getThreads)
       .then((threads) => {
-        if (!cancelled && getActiveWorkspaceAccount() === accountId) setStoredThreads(threads || []);
+        if (!cancelled && getActiveWorkspaceAccount() === accountId)
+          setStoredThreads(threads || []);
       });
     return () => {
       cancelled = true;
@@ -74,7 +87,7 @@ export const useThreadFamily = () => {
   }, [thread, threads]);
 };
 
-/** Forking replies, starting incognito chats, and keeping an incognito chat. */
+/** Forking replies, switching a new chat incognito, and keeping an incognito chat. */
 export const useThreadForks = () => {
   const store = useStore();
   const navigate = useNavigate();
@@ -82,7 +95,7 @@ export const useThreadForks = () => {
   const openThread = useCallback(
     (thread: IThreads[number], messages: Parameters<typeof createFork>[1]) => {
       // An incognito record goes in first, so the message save already leaves it out.
-      if (thread.metadata.incognito) {
+      if (thread.metadata.incognito && messages.length) {
         store.set(incognitoThreadsAtom, (threads) => [thread, ...threads]);
       }
       store.set(threadMessagesAtom, (current) => ({ ...current, [thread.id]: [...messages] }));
@@ -142,21 +155,18 @@ export const useThreadForks = () => {
       }
 
       // Forking is one tap, so the way back is right there.
-      toast(options.incognito || source.metadata.incognito ? 'Forked into an incognito chat' : 'Forked into a new chat', {
-        action: { label: 'Back', onClick: () => navigate(`/${source.id}`) },
-      });
+      toast(
+        options.incognito || source.metadata.incognito
+          ? 'Forked into an incognito chat'
+          : 'Forked into a new chat',
+        {
+          action: { label: 'Back', onClick: () => navigate(`/${source.id}`) },
+        }
+      );
       return true;
     },
     [navigate, openThread, store]
   );
-
-  const startIncognitoChat = useCallback(async () => {
-    const accountId = getActiveWorkspaceAccount();
-    const settings = await getUserSettings().catch(() => null);
-    if (getActiveWorkspaceAccount() !== accountId) return;
-    const base = getDefaultThread(settings || undefined);
-    openThread({ ...base, metadata: { ...base.metadata, incognito: true } }, []);
-  }, [openThread]);
 
   /** Saves an incognito chat to this device, with its messages (Save chat). */
   const keepChat = useCallback(
@@ -189,14 +199,16 @@ export const useThreadForks = () => {
   );
 
   /**
-   * Turns the open chat incognito, or back, while it has no messages yet. Turning it on removes
-   * its saved record; turning it off lets the thread save write it again.
+   * Turns the open chat incognito, or back, while nothing has been sent in it: an empty chat, or
+   * a fork holding only its copied messages (the chat it came from still has them). Turning it on
+   * removes its saved record, and the message save drops its copies; turning it off lets the
+   * thread save write it again, once it has messages.
    */
   const setIncognito = useCallback(
     async (incognito: boolean) => {
       const open = store.get(threadAtom);
       if (!open || Boolean(open.metadata.incognito) === incognito) return;
-      if (store.get(threadMessagesAtom)[open.id]?.length) return;
+      if (!store.get(canToggleIncognitoAtom)) return;
 
       const { incognito: _incognito, ...metadata } = open.metadata;
       if (!incognito) {
@@ -222,5 +234,5 @@ export const useThreadForks = () => {
     [store]
   );
 
-  return { forkThread, startIncognitoChat, keepChat, setIncognito };
+  return { forkThread, keepChat, setIncognito };
 };

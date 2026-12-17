@@ -2,6 +2,7 @@ import { useMatch } from 'react-router';
 
 import { SidebarTrigger } from '@/components/ui/sidebar';
 
+import IncognitoToggle from './IncognitoToggle';
 import SettingsDropdown from './SettingsDropdown';
 
 const Nav = () => {
@@ -20,9 +21,12 @@ const Nav = () => {
             <span className="font-mono text-primary">Poly</span>Chat
           </span>
         </div>
-        <div className="ml-auto flex flex-col items-center gap-2 sm:flex-row">
-          {!isCompareRoute && !isMovieRoute && <SettingsDropdown />}
-        </div>
+        {!isCompareRoute && !isMovieRoute && (
+          <div className="ml-auto flex items-center gap-1">
+            <IncognitoToggle />
+            <SettingsDropdown />
+          </div>
+        )}
       </nav>
     </>
   );

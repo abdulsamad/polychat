@@ -39,6 +39,7 @@ import {
 } from '@/components/ui/context-menu';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import ImageGenerating from '@/components/Thread/ImageGenerating';
 import { Sources, UnreadLinks, WebActivityStatus } from './Sources';
 
@@ -348,17 +349,23 @@ const MessageContent = ({
           <span className="sr-only">Regenerate reply</span>
         </Button>
       )}
+      {/* The least familiar icon here, so its name shows at once rather than after the
+          browser's title delay. */}
       {onFork && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          title="Fork from here"
-          className="size-7 text-muted-foreground hover:text-foreground active:scale-[0.95] pointer-coarse:size-9"
-          onClick={() => onFork(id)}>
-          <GitBranchIcon className="size-3.5" />
-          <span className="sr-only">Fork from here</span>
-        </Button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-7 text-muted-foreground hover:text-foreground active:scale-[0.95] pointer-coarse:size-9"
+              onClick={() => onFork(id)}>
+              <GitBranchIcon className="size-3.5" />
+              <span className="sr-only">Fork from here</span>
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">Fork from here</TooltipContent>
+        </Tooltip>
       )}
     </span>
   );

@@ -447,12 +447,30 @@ export const threadAtom = atom<IThread<enabledModelsType> | null>(null);
 export const incognitoThreadsAtom = atom<IThread<enabledModelsType>[]>([]);
 
 /**
+ * The ids of incognito chats with messages, joined into one string so subscribers re-render only
+ * when the set changes. The reload notice remembers them for this tab.
+ */
+export const incognitoIdsWithMessagesAtom = atom((get) => {
+  const messagesByThread = get(threadMessagesAtom);
+  return get(incognitoThreadsAtom)
+    .filter(({ id }) => Boolean(messagesByThread[id]?.length))
+    .map(({ id }) => id)
+    .join(',');
+});
+
+/**
  * True while an incognito chat holds messages that leaving the page would lose. A boolean, so
  * subscribers re-render only when it flips, not on every streamed token.
  */
-export const hasIncognitoMessagesAtom = atom((get) => {
-  const messagesByThread = get(threadMessagesAtom);
-  return get(incognitoThreadsAtom).some(({ id }) => Boolean(messagesByThread[id]?.length));
+export const hasIncognitoMessagesAtom = atom((get) => get(incognitoIdsWithMessagesAtom) !== '');
+
+/**
+ * Whether the open chat has any messages. A chat is kept, in storage or in the incognito list,
+ * only from its first message: until then the open chat is its only copy.
+ */
+const openThreadHasMessagesAtom = atom((get) => {
+  const thread = get(threadAtom);
+  return Boolean(thread && get(threadMessagesAtom)[thread.id]?.length);
 });
 
 /** The open chat's id while it is incognito. Changes to its settings don't change this. */
@@ -815,6 +833,8 @@ if (typeof window !== 'undefined') {
 export const threadSaveEffect = atomEffect((get, set) => {
   const thread = get(threadAtom);
   const workspaceReady = get(workspaceReadyAtom);
+  // A new chat is kept from its first message, so empty chats never pile up in the list.
+  const hasMessages = get(openThreadHasMessagesAtom);
   if (!thread || !workspaceReady) return;
 
   // Incognito chats are kept in memory only. Keeping one clears the flag, which moves it to storage.
@@ -822,7 +842,9 @@ export const threadSaveEffect = atomEffect((get, set) => {
     set(incognitoThreadsAtom, (threads) =>
       threads.some(({ id }) => id === thread.id)
         ? threads.map((item) => (item.id === thread.id ? thread : item))
-        : [thread, ...threads]
+        : hasMessages
+          ? [thread, ...threads]
+          : threads
     );
     return;
   }
@@ -838,11 +860,15 @@ export const threadSaveEffect = atomEffect((get, set) => {
 
     if (existingThreadIndex >= 0) {
       threads[existingThreadIndex] = thread;
-    } else {
+    } else if (hasMessages) {
       threads.unshift(thread);
+    } else {
+      return;
     }
 
     await setThreads(threads);
+    // A chat saved for the first time joins the list, which only re-reads storage when asked.
+    if (existingThreadIndex < 0) set(refreshThreadsAtom);
   }).catch((err) => console.error('Failed to save thread', err));
 });
 
@@ -856,9 +882,12 @@ export const messageSaveEffect = atomEffect((get) => {
   const incognitoIds = new Set<string>(get(incognitoThreadsAtom).map(({ id }) => id));
   const openIncognitoId = get(openIncognitoIdAtom);
   if (openIncognitoId) incognitoIds.add(openIncognitoId);
-  const savedMessages = incognitoIds.size
-    ? Object.fromEntries(Object.entries(messagesByThread).filter(([id]) => !incognitoIds.has(id)))
-    : messagesByThread;
+  // An empty list is left out too: an unsaved new chat has nothing to keep.
+  const savedMessages = Object.fromEntries(
+    Object.entries(messagesByThread).filter(
+      ([id, messages]) => messages.length > 0 && !incognitoIds.has(id)
+    )
+  );
 
   // Only record the newest snapshot. The write happens on the timer, a flush, or the next queued write.
   pendingMessageSave = { messagesByThread: savedMessages, accountId: getActiveWorkspaceAccount() };

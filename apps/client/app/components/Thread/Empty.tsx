@@ -6,7 +6,6 @@ import { HatGlassesIcon } from 'lucide-react';
 import { profiles } from 'utils';
 
 import useSubmitMessage from '@/hooks/useSubmitMessage';
-import { useThreadForks } from '@/hooks/useThreadForks';
 import {
   byokProviderRequestAtom,
   threadAtom,
@@ -59,6 +58,11 @@ const hasWaved = () => {
   }
 };
 
+// Both versions of a line sit in one grid cell; the hidden one fades and blurs out.
+const swapClass =
+  'col-start-1 row-start-1 transition-[opacity,filter] duration-150 ease-out motion-reduce:transition-none';
+const hiddenClass = 'pointer-events-none opacity-0 blur-[2px]';
+
 const Empty = ({ name, showHints }: IEmpty) => {
   const thread = useAtomValue(threadAtom);
   const profile = thread?.settings.profile;
@@ -68,13 +72,9 @@ const Empty = ({ name, showHints }: IEmpty) => {
   const setByokProviderRequest = useSetAtom(byokProviderRequestAtom);
 
   const { isChatLoading, isQueued, submitMessage } = useSubmitMessage();
-  const { setIncognito } = useThreadForks();
   const isIncognito = Boolean(thread?.metadata.incognito);
 
-  const hints = useMemo(
-    () => profiles.find(({ code }) => code === profile)?.hints,
-    [profile]
-  );
+  const hints = useMemo(() => profiles.find(({ code }) => code === profile)?.hints, [profile]);
   const description = useMemo(
     () => profiles.find(({ code }) => code === profile)?.description,
     [profile]
@@ -101,38 +101,55 @@ const Empty = ({ name, showHints }: IEmpty) => {
   return (
     <div className="flex flex-1 flex-col items-center px-1 py-6 sm:justify-center sm:px-4 sm:py-8">
       <div className="flex w-full max-w-3xl flex-1 flex-col items-center justify-center text-center sm:flex-none">
-        <h1 className="text-2xl font-semibold tracking-tight text-balance sm:text-3xl lg:text-4xl">
+        {/* The greeting and its incognito version share one cell and cross-fade, so the switch in
+            the header never moves anything here. */}
+        <h1 className="grid text-2xl font-semibold tracking-tight text-balance sm:text-3xl lg:text-4xl">
           <span
-            role="img"
-            className={clsx('mr-2 inline-block origin-[70%_70%]', shouldWave && 'animate-wave')}
-            aria-hidden={true}>
-            👋
+            aria-hidden={isIncognito || undefined}
+            className={clsx(swapClass, isIncognito && hiddenClass)}>
+            <span
+              role="img"
+              className={clsx('mr-2 inline-block origin-[70%_70%]', shouldWave && 'animate-wave')}
+              aria-hidden={true}>
+              👋
+            </span>
+            Hi <span className={clsx(name && 'capitalize')}>{name || 'there'}</span>,
           </span>
-          Hi <span className={clsx(name && 'capitalize')}>{name || 'there'}</span>,
+          <span
+            aria-hidden={!isIncognito || undefined}
+            className={clsx(
+              swapClass,
+              'inline-flex items-center justify-center gap-3',
+              !isIncognito && hiddenClass
+            )}>
+            <HatGlassesIcon aria-hidden="true" className="size-[1em] shrink-0" />
+            Incognito chat
+          </span>
         </h1>
         {/* Before the composer opens, say what PolyChat is; the profile only matters once chatting. */}
         {!showHints ? (
           <p className="mx-auto mt-4 max-w-2xl text-muted-foreground sm:mt-6">
             Chat with many AI models in one place.
           </p>
-        ) : showPrompts ? (
-          <blockquote className="mx-auto mt-4 max-w-2xl text-muted-foreground italic sm:mt-6">
-            {description}
-          </blockquote>
+        ) : showPrompts || isIncognito ? (
+          <div className="mx-auto mt-4 grid max-w-2xl text-muted-foreground sm:mt-6">
+            {showPrompts && (
+              <blockquote
+                aria-hidden={isIncognito || undefined}
+                className={clsx(swapClass, 'italic', isIncognito && hiddenClass)}>
+                {description}
+              </blockquote>
+            )}
+            {/* With no description to swap with, the hidden line would only leave a gap. */}
+            {(showPrompts || isIncognito) && (
+              <p
+                aria-hidden={!isIncognito || undefined}
+                className={clsx(swapClass, !isIncognito && hiddenClass)}>
+                Not saved. Ends when you close or reload this tab.
+              </p>
+            )}
+          </div>
         ) : null}
-        {/* Only before the first message: after that, the chat is either saved or not. */}
-        {showHints && thread && !thread.metadata.isDemo && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            aria-pressed={isIncognito}
-            onClick={() => void setIncognito(!isIncognito)}
-            className="mt-5 h-8 gap-1.5 rounded-full px-3 text-xs text-muted-foreground transition-colors hover:text-foreground aria-pressed:border-foreground/40 aria-pressed:bg-accent aria-pressed:text-foreground pointer-coarse:h-10 sm:mt-6">
-            <HatGlassesIcon className="size-3.5" />
-            {isIncognito ? 'Incognito on' : 'Incognito'}
-          </Button>
-        )}
       </div>
       {/* Before someone can chat, the example chats show what a reply can be. */}
       {!showHints && <DemoCards />}

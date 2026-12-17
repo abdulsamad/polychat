@@ -47,9 +47,10 @@ import {
   workspaceReadyAtom,
 } from '@/store';
 import { searchThreads, type SearchSnippet } from '@/utils/thread-search';
-import { groupThreadsByRoot, type ThreadGroup } from '@/utils/thread-forks';
+import { getListedForkName, groupThreadsByRoot, type ThreadGroup } from '@/utils/thread-forks';
 import { useThreadForks } from '@/hooks/useThreadForks';
 import {
+  dismissDemoThreads,
   getActiveWorkspaceAccount,
   getMessages,
   getThreads,
@@ -66,6 +67,7 @@ import {
   ContextMenuTrigger,
 } from '@/components/ui/context-menu';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import {
   SidebarGroup,
   SidebarGroupContent,
@@ -238,6 +240,8 @@ const ThreadsList = () => {
         const nextThreads = (storedThreads || []).filter(({ id }) => !deletedIdSet.has(id));
 
         await Promise.all([setMessages(remainingMessages), setStoredThreads(nextThreads)]);
+        // Removing an example chat is a choice: an empty list must not bring them all back.
+        if (targetThread?.metadata.isDemo) await dismissDemoThreads();
 
         return { remainingMessages, nextThreads };
       });
@@ -439,30 +443,40 @@ const ThreadsList = () => {
                     {!activity && error && (
                       <AlertCircleIcon aria-label="Response failed" className="size-3.5 shrink-0 text-destructive" />
                     )}
-                    {isFork && (
-                      <GitBranchIcon aria-label="Fork" className="size-3.5 shrink-0 text-muted-foreground" />
-                    )}
-                    {incognito && (
-                      <HatGlassesIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+                    {/* One mark per row: the mask says incognito, which also covers a fork's. */}
+                    {incognito ? (
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <HatGlassesIcon
+                            role="img"
+                            aria-label="Incognito, not saved"
+                            className="size-3.5 shrink-0 text-muted-foreground"
+                          />
+                        </TooltipTrigger>
+                        <TooltipContent side="right">Incognito - not saved</TooltipContent>
+                      </Tooltip>
+                    ) : (
+                      isFork && (
+                        <GitBranchIcon
+                          aria-label="Fork"
+                          className="size-3.5 shrink-0 text-muted-foreground"
+                        />
+                      )
                     )}
                     <p
                       className="min-w-0 flex-1 truncate text-left text-sm"
                       title={name || format(new Date(timestamp), 'hh:mm A - DD/MM/YY')}>
-                      {name || format(new Date(timestamp), 'hh:mm A - DD/MM/YY')}
+                      {name
+                        ? isFork
+                          ? getListedForkName(name)
+                          : name
+                        : format(new Date(timestamp), 'hh:mm A - DD/MM/YY')}
                     </p>
                     {isDemo && (
                       <Badge
                         variant="secondary"
                         className="shrink-0 whitespace-nowrap px-1.5 py-0 text-[10px]">
                         Demo
-                      </Badge>
-                    )}
-                    {incognito && (
-                      <Badge
-                        variant="outline"
-                        title="Incognito: ends when this tab reloads"
-                        className="shrink-0 whitespace-nowrap px-1.5 py-0 text-[10px] font-normal text-muted-foreground">
-                        Not saved
                       </Badge>
                     )}
                   </span>

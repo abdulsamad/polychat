@@ -15,7 +15,9 @@ import {
   getForkLinksByMessage,
   getForkName,
   getForkNameFromPrompt,
+  getListedForkName,
   groupThreadsByRoot,
+  isUntouchedChat,
 } from './thread-forks';
 
 const message = (
@@ -30,7 +32,12 @@ const message = (
   metadata: { model: getDefaultThread().settings.model, profile: null, timestamp: 1, ...extra },
 });
 
-const chat = [message('u1', 'user'), message('a1', 'assistant'), message('u2', 'user'), message('a2', 'assistant')];
+const chat = [
+  message('u1', 'user'),
+  message('a1', 'assistant'),
+  message('u2', 'user'),
+  message('a2', 'assistant'),
+];
 
 const named = (name: string) => {
   const thread = getDefaultThread();
@@ -64,7 +71,10 @@ test('only finished replies in non-demo chats can be forked', () => {
   const root = named('Trip');
   assert.equal(createFork(root, chat, 'u1'), null);
   assert.equal(createFork(root, chat, 'missing'), null);
-  const streaming = [...chat.slice(0, 3), message('a2', 'assistant', { requestState: 'streaming' })];
+  const streaming = [
+    ...chat.slice(0, 3),
+    message('a2', 'assistant', { requestState: 'streaming' }),
+  ];
   assert.equal(createFork(root, streaming, 'a2'), null);
   const demo = { ...root, metadata: { ...root.metadata, isDemo: true } };
   assert.equal(createFork(demo, chat, 'a1'), null);
@@ -103,11 +113,15 @@ test('at the cap, lineage and links point at the chat the fork was copied from',
     [root.id, one.id, two.id, three.id]
   );
   assert.deepEqual(
-    getForkLinksByMessage(sibling, family).get('a9')?.map(({ id }) => id),
+    getForkLinksByMessage(sibling, family)
+      .get('a9')
+      ?.map(({ id }) => id),
     [three.id]
   );
   assert.deepEqual(
-    getForkLinksByMessage(three, family).get('a9')?.map(({ id }) => id),
+    getForkLinksByMessage(three, family)
+      .get('a9')
+      ?.map(({ id }) => id),
     [sibling.id]
   );
 });
@@ -212,4 +226,24 @@ test('a fork takes its name from its first prompt, once, unless renamed by hand'
   const custom = { ...fork, metadata: { ...fork.metadata, nameSource: 'custom' as const } };
   assert.equal(getForkNameFromPrompt(custom, 'Next question'), null);
   assert.equal(getForkNameFromPrompt(root, 'Next question'), null);
+});
+
+test('a chat can switch incognito until something is sent in it', () => {
+  const fresh = named('New chat');
+  assert.equal(isUntouchedChat(fresh, []), true);
+  assert.equal(isUntouchedChat(fresh, chat), false);
+
+  // A fork holding only its copies is untouched; one more message and it isn't.
+  const fork = createFork(named('Trip'), chat, 'a1', {})!;
+  assert.equal(isUntouchedChat(fork.thread, fork.messages), true);
+  assert.equal(isUntouchedChat(fork.thread, [...fork.messages, message('u9', 'user')]), false);
+
+  const demo = { ...fresh, metadata: { ...fresh.metadata, isDemo: true } };
+  assert.equal(isUntouchedChat(demo, []), false);
+});
+
+test('a numbered fork lists by its number under its chat', () => {
+  assert.equal(getListedForkName('Fork 2 of Trip plan'), 'Fork 2');
+  assert.equal(getListedForkName('Make it cheaper'), 'Make it cheaper');
+  assert.equal(getListedForkName('Forked 2 of Trip'), 'Forked 2 of Trip');
 });
