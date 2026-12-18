@@ -14,7 +14,7 @@ import {
   getForkLineage,
   getForkLinksByMessage,
   getForkName,
-  getForkNameFromPrompt,
+  getNameFromPrompt,
   getListedForkName,
   groupThreadsByRoot,
   isUntouchedChat,
@@ -211,21 +211,25 @@ test('a reply links to the other chats that branch there', () => {
   );
 });
 
-test('a fork takes its name from its first prompt, once, unless renamed by hand', () => {
-  const root = named('Trip');
-  const fork = createFork(root, chat, 'a1', { name: getForkName('Trip', []) })!.thread;
-  assert.equal(getForkNameFromPrompt(fork, '  Make it   cheaper\nand shorter'), 'Make it cheaper');
-  const long = getForkNameFromPrompt(fork, 'x'.repeat(80))!;
+test('a chat takes its name from its first prompt, once, unless renamed by hand', () => {
+  const fresh = getDefaultThread();
+  assert.equal(getNameFromPrompt(fresh, [], '  Plan   a trip\nto Lisbon'), 'Plan a trip');
+  const long = getNameFromPrompt(fresh, [], 'x'.repeat(80))!;
   assert.equal(long.length, 48);
   assert.ok(long.endsWith('…'));
-  assert.equal(getForkNameFromPrompt(fork, '   '), null);
+  assert.equal(getNameFromPrompt(fresh, [], '   '), null);
+  // Not its first prompt, already named from one, or renamed by hand: the name stays.
+  assert.equal(getNameFromPrompt(fresh, chat, 'Next question'), null);
+  const prompted = { ...fresh, metadata: { ...fresh.metadata, nameSource: 'prompt' as const } };
+  assert.equal(getNameFromPrompt(prompted, [], 'Next question'), null);
+  const custom = { ...fresh, metadata: { ...fresh.metadata, nameSource: 'custom' as const } };
+  assert.equal(getNameFromPrompt(custom, [], 'Next question'), null);
 
-  // Already named from a prompt, renamed by hand, or not a fork: the name stays.
-  const prompted = { ...fork, metadata: { ...fork.metadata, name: 'Make it cheaper' } };
-  assert.equal(getForkNameFromPrompt(prompted, 'Next question'), null);
-  const custom = { ...fork, metadata: { ...fork.metadata, nameSource: 'custom' as const } };
-  assert.equal(getForkNameFromPrompt(custom, 'Next question'), null);
-  assert.equal(getForkNameFromPrompt(root, 'Next question'), null);
+  // A fork's first prompt is the one right after its copied messages.
+  const fork = createFork(named('Trip'), chat, 'a1', { name: getForkName('Trip', []) })!;
+  assert.equal(getNameFromPrompt(fork.thread, fork.messages, 'Make it cheaper'), 'Make it cheaper');
+  const later = [...fork.messages, message('u9', 'user'), message('a9', 'assistant')];
+  assert.equal(getNameFromPrompt(fork.thread, later, 'Next question'), null);
 });
 
 test('a chat can switch incognito until something is sent in it', () => {

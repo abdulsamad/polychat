@@ -98,6 +98,8 @@ const ThreadsList = () => {
   }, [incognitoThreads, storedThreads]);
   // Fork groups the reader opened or closed; otherwise a group is open while it holds the open chat.
   const [expandedRoots, setExpandedRoots] = useState<Record<string, boolean>>({});
+  // Closed until opened, except while one of the examples is the open chat.
+  const [examplesOpen, setExamplesOpen] = useState<boolean | null>(null);
   const refreshThreads = useSetAtom(refreshThreadsAtom);
   const { keepChat } = useThreadForks();
   // Until the first load finishes, an empty list means "not known yet", not "no chats".
@@ -179,12 +181,15 @@ const ThreadsList = () => {
       deferredQuery
     );
   }, [deferredQuery, isSearching, messagesByThread, threads]);
-  // Search lists matches on their own; otherwise forks sit under the chat they came from.
+  // Search lists matches on their own; otherwise forks sit under the chat they came from, and the
+  // example chats wait in their own group below the person's chats.
+  const exampleThreads = searchResults ? [] : threads.filter(({ metadata }) => metadata.isDemo);
   const groups: ThreadGroup[] = searchResults
     ? searchResults.flatMap(({ id }) =>
         threads.filter((thread) => thread.id === id).map((thread) => ({ thread, forks: [] }))
       )
-    : groupThreadsByRoot(threads);
+    : groupThreadsByRoot(threads.filter(({ metadata }) => !metadata.isDemo));
+  const isExamplesOpen = examplesOpen ?? exampleThreads.some(({ id }) => id === params.threadId);
   const snippets = new Map<string, SearchSnippet | undefined>(
     searchResults?.map(({ id, snippet }) => [id, snippet])
   );
@@ -472,7 +477,8 @@ const ThreadsList = () => {
                           : name
                         : format(new Date(timestamp), 'hh:mm A - DD/MM/YY')}
                     </p>
-                    {isDemo && (
+                    {/* Outside search, the Examples group already says so. */}
+                    {isDemo && searchResults && (
                       <Badge
                         variant="secondary"
                         className="shrink-0 whitespace-nowrap px-1.5 py-0 text-[10px]">
@@ -598,7 +604,10 @@ const ThreadsList = () => {
         </div>
       )}
       <SidebarGroup>
-        <SidebarGroupLabel>{searchResults ? 'Results' : 'Chats'}</SidebarGroupLabel>
+        {/* A first visit has only the examples, so "Chats" waits for the first chat. */}
+        {(groups.length > 0 || searchResults || !hasLoaded) && (
+          <SidebarGroupLabel>{searchResults ? 'Results' : 'Chats'}</SidebarGroupLabel>
+        )}
         <SidebarGroupContent>
           <SidebarMenu>
             {/* Placeholders only until the first load; a reload keeps the current list. */}
@@ -651,6 +660,31 @@ const ThreadsList = () => {
           />
         </SidebarGroupContent>
       </SidebarGroup>
+      {exampleThreads.length > 0 && (
+        <SidebarGroup>
+          <SidebarGroupLabel asChild>
+            <button
+              type="button"
+              aria-expanded={isExamplesOpen}
+              onClick={() => setExamplesOpen(!isExamplesOpen)}
+              className="w-full justify-between hover:bg-sidebar-accent hover:text-sidebar-foreground">
+              Examples
+              <ChevronRightIcon
+                aria-hidden="true"
+                className={clsx(
+                  'transition-transform duration-150 motion-reduce:transition-none',
+                  isExamplesOpen && 'rotate-90'
+                )}
+              />
+            </button>
+          </SidebarGroupLabel>
+          {isExamplesOpen && (
+            <SidebarGroupContent>
+              <SidebarMenu>{exampleThreads.map((item) => renderThread(item))}</SidebarMenu>
+            </SidebarGroupContent>
+          )}
+        </SidebarGroup>
+      )}
     </ScrollArea>
   );
 };

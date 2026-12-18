@@ -14,7 +14,7 @@ import {
 import { toast } from 'sonner';
 import { ErrorBoundary, type FallbackProps } from 'react-error-boundary';
 
-import { useAtomValue, useSetAtom } from 'jotai';
+import { atom, useAtom, useAtomValue, useSetAtom } from 'jotai';
 
 import {
   IMessageCommons,
@@ -52,6 +52,9 @@ import ReasoningCollapsible from './ReasoningCollapsible';
 import ForkVersions from './ForkVersions';
 import type { ForkLink } from '@/utils/thread-forks';
 import Video from './Video';
+
+/** The earlier reply whose actions a tap showed: one at a time, since touch has no hover. */
+const revealedActionsAtom = atom<string | null>(null);
 
 interface ExtraProps extends IMessageCommons {
   message?: ITextMessage;
@@ -156,6 +159,9 @@ const MessageContent = ({
   );
   const showActions =
     !isUser && !isImage && !isVideo && requestState !== 'streaming' && Boolean(content.trim());
+  // Touch screens have no hover, so a tap on an earlier reply shows its actions.
+  const [revealedId, setRevealedId] = useAtom(revealedActionsAtom);
+  const isRevealed = revealedId === id;
   const canEdit = Boolean(onEdit) && isUser && type === 'text' && Boolean(content.trim());
   const resendHint = canResend ? undefined : 'Wait for the current reply to finish';
   const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
@@ -304,11 +310,18 @@ const MessageContent = ({
     }
     if (
       event.target instanceof Element &&
-      event.target.closest('button, a, input, textarea, select, [role="button"]')
+      event.target.closest('button, a, input, textarea, select, [role="button"], pre, code')
     ) {
       return;
     }
-    if (isSelectionMode && !isEditing) toggleSelectedMessage(id);
+    if (isSelectionMode && !isEditing) {
+      toggleSelectedMessage(id);
+      return;
+    }
+    // A tap on an earlier reply shows its actions; any other tap puts them away.
+    if (isTouchInteraction.current && !isEditing) {
+      setRevealedId(showActions && !isLatest && !isRevealed ? id : null);
+    }
   };
 
   const actionButtons = showActions && (
@@ -317,6 +330,7 @@ const MessageContent = ({
         // After the model name, so buttons hidden until hover leave no gap before it.
         'ml-1 flex items-center',
         !isLatest &&
+          !isRevealed &&
           'hidden opacity-0 transition-opacity duration-150 group-hover/message:opacity-100 focus-within:opacity-100 [@media(hover:hover)]:flex'
       )}>
       <CopyButton

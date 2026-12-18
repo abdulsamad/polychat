@@ -14,6 +14,9 @@ import {
   clearSelectedMessagesAtom,
   hydrateThreadMessagesAtom,
   incognitoThreadsAtom,
+  leftEmptyChatsAtom,
+  refreshThreadsAtom,
+  MAX_LEFT_EMPTY_CHATS,
   interruptPendingRequests,
   removeThreadMessagesAtom,
   replaceMessagesAtom,
@@ -61,12 +64,13 @@ import { getProviderKey, hasLockedKeys } from '@/utils/byok-vault';
 import { abortAllStreams } from '@/utils/chat-stream-registry';
 import { wasIncognitoChat } from '@/utils/incognito-session';
 import { getRememberedNewChat } from '@/utils/new-chat-session';
+import { isUntouchedChat } from '@/utils/thread-forks';
 import Input from '@/components/Input';
 import MessageSelectionBar from '@/components/MessageSelectionBar';
 import Thread from '@/components/Thread';
 import Loading from '@/loading';
 import { Button } from '@/components/ui/button';
-import { useThreadForks } from '@/hooks/useThreadForks';
+import { canToggleIncognitoAtom, useThreadForks } from '@/hooks/useThreadForks';
 import { toast } from 'sonner';
 import { ArrowRightIcon, HatGlassesIcon, KeyRoundIcon, SparklesIcon } from 'lucide-react';
 
@@ -92,6 +96,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
   const shouldReduceMotion = useReducedMotion();
   const store = useStore();
   const { keepChat } = useThreadForks();
+  const canToggleIncognito = useAtomValue(canToggleIncognitoAtom);
   const messagesByThreadRef = useRef(messagesByThread);
 
   messagesByThreadRef.current = messagesByThread;
@@ -296,12 +301,36 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
           !storedThreads.some(({ id }) => id === openThread.id)
             ? openThread
             : null;
+        // An empty chat being left is kept for the tab, so Back finds it as it was.
+        if (
+          openThread &&
+          openThread.id !== threadId &&
+          !openThread.metadata.isDemo &&
+          !messagesByThreadRef.current[openThread.id]?.length
+        ) {
+          store.set(leftEmptyChatsAtom, (chats) =>
+            [openThread, ...chats.filter(({ id }) => id !== openThread.id)].slice(
+              0,
+              MAX_LEFT_EMPTY_CHATS
+            )
+          );
+        }
         const threadData = threadId
           ? storedThreads.find((thread) => thread.id === threadId) ||
             incognitoThreads.find((thread) => thread.id === threadId) ||
             (openThread?.id === threadId ? openThread : null) ||
+            store.get(leftEmptyChatsAtom).find((thread) => thread.id === threadId) ||
             getRememberedNewChat(workspaceAccountId, threadId)
           : openNewChat || getDefaultThread(userSettings || undefined);
+
+        // Open again, it is no longer a chat that was left; leaving it empty adds it back.
+        if (threadData) {
+          store.set(leftEmptyChatsAtom, (chats) =>
+            chats.some(({ id }) => id === threadData.id)
+              ? chats.filter(({ id }) => id !== threadData.id)
+              : chats
+          );
+        }
 
         if (!threadData) {
           // A link from the previous account after switching is expected to be missing, so it
@@ -311,13 +340,71 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
             (previousAccountId === null || !isAccountChange) &&
             wasIncognitoChat(threadId)
           ) {
-            toast.info("That chat isn't here. Incognito chats end when the page reloads.");
+            toast.info(
+              "That chat isn't here. Incognito chats end when this tab closes or reloads."
+            );
           }
           navigate('/', { replace: true });
           return;
         }
 
         if (cancelled) return;
+        // A fork left without anything sent in it is only a copy, so it goes. It stays when the
+        // chat it was copied from is gone (it holds the only copy) or when it was forked itself.
+        const allThreads = [...storedThreads, ...incognitoThreads];
+        const knownIds = new Set<string>(allThreads.map(({ id }) => id));
+        const incognitoIds = new Set<string>(incognitoThreads.map(({ id }) => id));
+        const untouchedForks = allThreads.filter((thread) => {
+          const { fork, incognito, nameSource } = thread.metadata;
+          if (thread.id === threadData.id || !fork || !knownIds.has(fork.sourceId)) return false;
+          // Saved from an incognito chat, it is the copy that lasts; renamed, it was wanted.
+          if ((incognitoIds.has(fork.sourceId) && !incognito) || nameSource === 'custom') {
+            return false;
+          }
+          // Both copies must say so: another tab may have sent something in it since.
+          const inMemory = messagesByThreadRef.current[thread.id];
+          const stored = storedMessages[thread.id];
+          return (
+            (!inMemory || isUntouchedChat(thread, inMemory)) &&
+            (!stored || isUntouchedChat(thread, stored)) &&
+            Boolean(inMemory || stored)
+          );
+        });
+        // A fork made from one of them is kept only while it stays, so a chain goes in one pass.
+        const untouchedForkIds = new Set<string>(untouchedForks.map(({ id }) => id));
+        for (let changed = true; changed;) {
+          changed = false;
+          for (const id of untouchedForkIds) {
+            const hasKeptFork = allThreads.some(
+              ({ id: forkId, metadata }) =>
+                !untouchedForkIds.has(forkId) &&
+                (metadata.fork?.sourceId === id || metadata.fork?.parentId === id)
+            );
+            if (hasKeptFork) {
+              untouchedForkIds.delete(id);
+              changed = true;
+            }
+          }
+        }
+        if (untouchedForkIds.size) {
+          // Messages first: once an incognito record is gone, the message save no longer filters it.
+          untouchedForkIds.forEach((id) => {
+            store.set(removeThreadMessagesAtom, id);
+            delete storedMessages[id];
+          });
+          store.set(incognitoThreadsAtom, (threads) =>
+            threads.filter(({ id }) => !untouchedForkIds.has(id))
+          );
+          storedThreads = storedThreads.filter(({ id }) => !untouchedForkIds.has(id));
+          // Not awaited: the next chat opens now, rather than the emptied fork showing meanwhile.
+          void enqueuePersistence(async () => {
+            if (getActiveWorkspaceAccount() !== workspaceAccountId) return;
+            const latest = (await getThreads()) || [];
+            await setThreads(latest.filter(({ id }) => !untouchedForkIds.has(id)));
+          })
+            .catch((error) => console.error('Failed to remove untouched forks', error))
+            .finally(() => store.set(refreshThreadsAtom));
+        }
         // An incognito chat left without a message has nothing to keep, so it goes.
         const emptyIncognitoIds = incognitoThreads
           .filter(({ id }) => id !== threadData.id && !messagesByThreadRef.current[id]?.length)
@@ -409,16 +496,19 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
                     aria-hidden="true"
                     className="size-3.5 shrink-0 text-foreground"
                   />
-                  <span>Incognito - not saved, ends with this tab</span>
+                  <span>Incognito - not saved. Ends when this tab closes or reloads.</span>
                 </p>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-7 shrink-0 px-2 text-xs pointer-coarse:h-9"
-                  onClick={() => void keepChat(thread.id)}>
-                  Save chat
-                </Button>
+                {/* While the header switch shows (nothing sent yet), it is the one way back. */}
+                {!(canToggleIncognito && canChat) && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 shrink-0 px-2 text-xs pointer-coarse:h-9"
+                    onClick={() => void keepChat(thread.id)}>
+                    Save chat
+                  </Button>
+                )}
               </div>
             )}
           <div className="mx-auto grid w-full max-w-4xl grid-cols-1">

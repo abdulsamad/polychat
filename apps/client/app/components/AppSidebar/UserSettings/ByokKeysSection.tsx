@@ -1,5 +1,7 @@
 import { useId, type ReactNode, type RefObject } from 'react';
+import clsx from 'clsx';
 import {
+  AlertTriangleIcon,
   ArrowUpRightIcon,
   CheckCircle2Icon,
   CircleDashedIcon,
@@ -474,6 +476,7 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
     saveSource,
     apiKeyInputRef,
     keyListRef,
+    keyNotice,
     removedKey,
     undoRef,
     handleForgetSessionKey,
@@ -586,6 +589,34 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
       ) : null}
 
       {vaultExists && vaultUnlocked ? <UnlockMethods byok={byok} /> : null}
+
+      {/* What the provider said about the key just added, here rather than over the dialog. */}
+      {keyNotice ? (
+        <div
+          role="status"
+          className={clsx(
+            'mb-4 flex items-start gap-2 rounded-lg border px-3 py-2 text-sm',
+            keyNotice.tone === 'warning'
+              ? 'border-amber-500/40 bg-amber-500/10'
+              : 'border-border/60 bg-background/60'
+          )}>
+          {keyNotice.tone === 'warning' ? (
+            <AlertTriangleIcon
+              aria-hidden="true"
+              className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400"
+            />
+          ) : (
+            <CheckCircle2Icon
+              aria-hidden="true"
+              className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400"
+            />
+          )}
+          <span className="min-w-0 break-words">
+            <span className="block font-medium text-foreground">{keyNotice.title}</span>
+            <span className="block text-muted-foreground">{keyNotice.description}</span>
+          </span>
+        </div>
+      ) : null}
 
       {/* Where the removed key was, until Settings closes. Focus moves to Undo. */}
       {removedKey ? (
