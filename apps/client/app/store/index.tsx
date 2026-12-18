@@ -176,6 +176,16 @@ export const clearSelectedMessagesAtom = atom(null, (_get, set) => {
   set(selectedMessageIdsAtom, []);
 });
 
+/**
+ * The message whose text can be selected on a touch screen, chosen with "Select text" in the
+ * selection bar. Elsewhere a long press selects the message, so text is selectable only here.
+ */
+export const textSelectionMessageIdAtom = atom<string | null>(null);
+
+export const isTextSelectionMessageAtom = atomFamily((id: string) =>
+  atom((get) => get(textSelectionMessageIdAtom) === id)
+);
+
 /** Replace messages when the active route/thread changes. */
 export const replaceMessagesAtom = atom(null, (get, set, messages: IMessage[]) => {
   const thread = get(threadAtom);
