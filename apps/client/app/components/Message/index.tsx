@@ -141,6 +141,7 @@ const MessageContent = ({
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suppressNextClick = useRef(false);
   const isTouchInteraction = useRef(false);
+  const pressedOnSelection = useRef(false);
   const showDetailedUsage = thread?.settings.showDetailedUsage ?? false;
   const isImage = type === 'image_url';
   const isVideo = type === 'video_url';
@@ -281,6 +282,15 @@ const MessageContent = ({
 
   const handlePointerDown = (event: PointerEvent<HTMLElement>) => {
     isTouchInteraction.current = event.pointerType !== 'mouse';
+    // Read before the press moves the selection: a right click on an unselected word selects
+    // it on macOS, which must not stand for text the reader chose.
+    const selection = window.getSelection();
+    pressedOnSelection.current =
+      event.pointerType === 'mouse' &&
+      !!selection &&
+      !selection.isCollapsed &&
+      selection.rangeCount > 0 &&
+      selection.getRangeAt(0).intersectsNode(event.currentTarget);
     // While editing, a long press belongs to the field: it is how touch users paste.
     if (event.pointerType === 'mouse' || isSelectionMode || isEditing) return;
     longPressTimer.current = setTimeout(() => {
@@ -404,6 +414,14 @@ const MessageContent = ({
             onPointerLeave={clearLongPress}
             onClickCapture={handleSelectionClickCapture}
             onClick={handleClick}
+            // A right click on text the reader selected opens the browser's menu, with Copy.
+            // Stopping it here, before the menu trigger's own handler, leaves that menu closed.
+            onContextMenuCapture={(event) => {
+              if (pressedOnSelection.current && !isSelectionMode && !isEditing) {
+                event.stopPropagation();
+              }
+              pressedOnSelection.current = false;
+            }}
             onContextMenu={(event) => {
               if (!isEditing && (isSelectionMode || isTouchInteraction.current)) {
                 event.preventDefault();
