@@ -497,7 +497,7 @@ const MessageContent = ({
                 {/* Phones skip avatars so the reply gets the whole width. */}
                 {!isImage && !isVideo && (
                   <div className="hidden w-14 shrink-0 flex-col items-center justify-center gap-1 sm:flex">
-                    {isUser || !assistantProfile ? (
+                    {isUser ? (
                       <div className="size-10 overflow-hidden rounded-full border border-border bg-muted">
                         <img
                           className="size-full object-cover"
@@ -508,7 +508,7 @@ const MessageContent = ({
                         />
                       </div>
                     ) : (
-                      <ProfileAvatar profile={assistantProfile} />
+                      <ProfileAvatar profile={assistantProfile ?? 'normal'} />
                     )}
                     <span className="w-14 truncate text-center text-xs text-muted-foreground capitalize">
                       {name}

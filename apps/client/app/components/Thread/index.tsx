@@ -322,21 +322,25 @@ const Thread = ({ className }: ThreadProps) => {
   };
 
   const userInfo = useCallback(
-    (profile: profilesType | null | undefined): UserInfo => ({
-      user: {
-        name: getName(user),
-        avatarImageSrc: user?.imageUrl || '/user.svg',
-        messageClassNames:
-          'border-primary bg-primary text-primary-foreground shadow-[0_10px_28px_hsl(var(--primary)/0.18)]',
-      },
-      assistant: {
-        name: profiles.find((item) => item.code === profile)?.text || 'Assistant',
-        assistantProfile: thread?.metadata.isDemo || !profile ? 'normal' : profile,
-        // Replies read as the page itself, not a card, so they get the full column width.
-        messageClassNames:
-          'text-foreground !rounded-none !border-0 !bg-transparent !px-0 !py-0.5 !shadow-none',
-      },
-    }),
+    (profile: profilesType | null | undefined): UserInfo => {
+      // Saved replies keep their profile as written, which may be one the catalog has since dropped.
+      const known = profiles.find((item) => item.code === profile);
+      return {
+        user: {
+          name: getName(user),
+          avatarImageSrc: user?.imageUrl || '/user.svg',
+          messageClassNames:
+            'border-primary bg-primary text-primary-foreground shadow-[0_10px_28px_hsl(var(--primary)/0.18)]',
+        },
+        assistant: {
+          name: known?.text || 'Assistant',
+          assistantProfile: thread?.metadata.isDemo || !known ? 'normal' : known.code,
+          // Replies read as the page itself, not a card, so they get the full column width.
+          messageClassNames:
+            'text-foreground !rounded-none !border-0 !bg-transparent !px-0 !py-0.5 !shadow-none',
+        },
+      };
+    },
     [thread, user]
   );
   const latestAssistantId = messages.reduce<string | undefined>(
