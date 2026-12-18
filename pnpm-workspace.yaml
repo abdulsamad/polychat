@@ -2,15 +2,15 @@ packages:
   - "apps/*"
   - "packages/*"
 catalog:
-  '@ai-sdk/anthropic': ^4.0.107
-  '@ai-sdk/deepseek': ^3.0.89
-  '@ai-sdk/google': ^4.0.124
-  '@ai-sdk/mistral': ^4.0.89
-  '@ai-sdk/openai': ^4.0.122
-  # Exact: 3.0.94 shares @ai-sdk/provider-utils 5.0.83 with the providers above.
-  '@ai-sdk/openai-compatible': 3.0.94
+  '@ai-sdk/anthropic': ^4.0.119
+  '@ai-sdk/deepseek': ^3.0.97
+  '@ai-sdk/google': ^4.0.138
+  '@ai-sdk/mistral': ^4.0.98
+  '@ai-sdk/openai': ^4.0.133
+  # Exact: 3.0.104 shares @ai-sdk/provider-utils 5.0.91 with the providers above.
+  '@ai-sdk/openai-compatible': 3.0.104
   '@openrouter/ai-sdk-provider': ^3.1.0
-  ai: ^7.0.179
+  ai: ^7.1.4
 allowBuilds:
   '@clerk/shared': false
   esbuild: false
