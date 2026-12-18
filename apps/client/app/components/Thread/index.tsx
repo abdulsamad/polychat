@@ -35,6 +35,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { useThreadFamily, useThreadForks } from '@/hooks/useThreadForks';
 import { canForkMessage } from '@/utils/thread-forks';
 import ForkDivider from './ForkDivider';
+import type { ModelOption } from '@/hooks/useByokModelAvailability';
 
 type Participant = {
   name: string | undefined | null;
@@ -48,9 +49,11 @@ export type UserInfo = {
 
 interface ThreadProps {
   className?: HTMLAttributes<HTMLDivElement>['className'];
+  /** Looks up a reply's model in the listed models, so the reply can show its maker's mark. */
+  findModel?: (modelName: string) => ModelOption | undefined;
 }
 
-const Thread = ({ className }: ThreadProps) => {
+const Thread = ({ className, findModel }: ThreadProps) => {
   const messages = useAtomValue(messagesAtom);
   const thread = useAtomValue(threadAtom);
   const isChatResponseLoading = useAtomValue(threadLoadingAtom);
@@ -381,6 +384,7 @@ const Thread = ({ className }: ThreadProps) => {
                     <Message
                       {...userInfo(metadata.profile)[role]}
                       {...chat}
+                      modelOption={role === 'assistant' ? findModel?.(metadata.model) : undefined}
                       {...(isRetryTarget ? { onRetry: retryMessage, canRetry } : {})}
                       {...(chat.id === latestAssistantId ? { isLatest: true } : {})}
                       {...(canEditMessages && role === 'user'

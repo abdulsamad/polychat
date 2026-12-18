@@ -108,7 +108,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
   const { requestUnlock } = useVaultUnlock();
   // Adding or removing a key in Settings decides whether the composer is unlocked.
   const { canChat, hasByokKey } = useCanChat();
-  const { textModels } = useByokModelAvailability();
+  const { textModels, findModel } = useByokModelAvailability();
   const selectThreadModel = useSetAtom(selectThreadModelAtom);
   const setUserSettingsScrollTarget = useSetAtom(userSettingsScrollTargetAtom);
   const setByokProviderRequest = useSetAtom(byokProviderRequestAtom);
@@ -482,7 +482,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
     <Suspense fallback={<Loading />}>
       <div className="file-drop-scope flex h-full min-h-0 min-w-0 flex-col">
         <section className="file-drop-recede min-h-0 min-w-0 flex-1">
-          <Thread className="h-full" />
+          <Thread className="h-full" findModel={findModel} />
         </section>
         {/* A soft fade, not a hairline, marks where the thread scrolls under the composer. */}
         <section className="relative shrink-0 bg-background px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] before:pointer-events-none before:absolute before:inset-x-0 before:-top-6 before:h-6 before:bg-linear-to-t before:from-background before:to-transparent sm:px-5 sm:pt-3">

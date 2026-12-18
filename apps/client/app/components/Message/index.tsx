@@ -53,6 +53,8 @@ import MessageEditor from './MessageEditor';
 import ReasoningCollapsible from './ReasoningCollapsible';
 import ForkVersions from './ForkVersions';
 import ProfileAvatar from '@/components/ProfileAvatar';
+import { ModelLogo } from '@/components/ModelCombobox';
+import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import type { ForkLink } from '@/utils/thread-forks';
 import Video from './Video';
 
@@ -64,6 +66,8 @@ const isOnLink = (target: EventTarget) =>
   target instanceof Element && target.closest('a[href]') !== null;
 
 interface ExtraProps extends IMessageCommons {
+  /** The listed model that wrote a reply, for its maker's mark. Unlisted models show none. */
+  modelOption?: Pick<ModelOption, 'provider' | 'text'>;
   message?: ITextMessage;
   image_url?: IImageMessage['image_url'];
   video_url?: IVideoMessage['video_url'];
@@ -98,6 +102,7 @@ const MessageContent = ({
   messageClassNames,
   avatarImageSrc,
   assistantProfile,
+  modelOption,
   type,
   id,
   content,
@@ -167,9 +172,15 @@ const MessageContent = ({
       ? `Example - ${thread.metadata.demoKeyModel} with an API key`
       : 'Example'
     : model;
+  // The mark sits beside the name it stands for, so it is decorative. Examples name no model.
   const modelLabel = displayModel && (
-    <span className="min-w-0 max-w-full break-words font-mono text-[11px] text-muted-foreground [font-variant-ligatures:none] [overflow-wrap:anywhere]">
-      {displayModel}
+    <span className="inline-flex min-w-0 max-w-full items-center gap-1">
+      {modelOption && !thread?.metadata.isDemo && (
+        <ModelLogo model={modelOption} className="size-3.5" />
+      )}
+      <span className="min-w-0 break-words font-mono text-[11px] text-muted-foreground [font-variant-ligatures:none] [overflow-wrap:anywhere]">
+        {displayModel}
+      </span>
     </span>
   );
   const showActions =
