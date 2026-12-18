@@ -35,6 +35,16 @@ export interface ChatSource {
   title?: string;
 }
 
+/**
+ * A stretch of the reply that a web page backs up. `start` and `end` are positions in the reply
+ * text (JavaScript string offsets, end exclusive), and `url` is one of the reply's sources.
+ */
+export interface ChatCitation {
+  url: string;
+  start: number;
+  end: number;
+}
+
 /** What the provider is doing on the web for the reply, while it does it. */
 export type WebActivity = 'search' | 'read';
 
@@ -53,6 +63,8 @@ export type ChatStreamPart =
   | { type: 'web-activity'; activity?: WebActivity; detail?: string }
   /** A web search the reply ran, sent once per query, so the reply can say what it searched. */
   | { type: 'search-query'; query: string }
+  /** Where the reply cites a source, sent after the source and after the cited text. */
+  | { type: 'citation'; citation: ChatCitation }
   /** A linked page the provider could not open, so the reply is not based on it. */
   | { type: 'unread-link'; url: string }
   | { type: 'metadata'; metadata: ChatResponseMetadata }

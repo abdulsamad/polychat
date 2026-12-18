@@ -182,6 +182,66 @@ const groundingSearchQueries = (providerMetadata: unknown) => {
     : [];
 };
 
+/** A position counted in Unicode characters, as OpenAI and OpenRouter count, as a string offset. */
+const toStringOffset = (text: string, characters: number) => {
+  let offset = 0;
+  for (let counted = 0; counted < characters && offset < text.length; counted += 1) {
+    offset += (text.codePointAt(offset) ?? 0) > 0xffff ? 2 : 1;
+  }
+  return offset;
+};
+
+/** Where OpenRouter says a source is cited, in Unicode characters of its step's text. */
+const openRouterCitationRange = (providerMetadata: unknown) => {
+  const range = (providerMetadata as { openrouter?: { startIndex?: unknown; endIndex?: unknown } })
+    ?.openrouter;
+  return typeof range?.startIndex === 'number' &&
+    typeof range.endIndex === 'number' &&
+    range.endIndex > range.startIndex
+    ? { start: range.startIndex, end: range.endIndex }
+    : undefined;
+};
+
+interface GroundingSupport {
+  segment?: { text?: unknown };
+  groundingChunkIndices?: unknown;
+}
+
+/**
+ * The sentences Gemini based on its search results, each with the pages behind it. Its positions
+ * count bytes, so a sentence is found by its text instead.
+ */
+const groundingCitations = (providerMetadata: unknown) => {
+  const grounding = (
+    providerMetadata as {
+      google?: { groundingMetadata?: { groundingSupports?: unknown; groundingChunks?: unknown } };
+    }
+  )?.google?.groundingMetadata;
+  const chunks: unknown[] = Array.isArray(grounding?.groundingChunks)
+    ? grounding.groundingChunks
+    : [];
+  const supports: unknown[] = Array.isArray(grounding?.groundingSupports)
+    ? grounding.groundingSupports
+    : [];
+  return supports.flatMap((value) => {
+    const support = (value ?? {}) as GroundingSupport;
+    const text = support.segment?.text;
+    if (typeof text !== 'string' || !text.trim() || !Array.isArray(support.groundingChunkIndices)) {
+      return [];
+    }
+    const pages = support.groundingChunkIndices.flatMap((index: unknown) => {
+      const web =
+        typeof index === 'number'
+          ? (chunks[index] as { web?: { uri?: unknown; title?: unknown } } | undefined)?.web
+          : undefined;
+      return typeof web?.uri === 'string'
+        ? [{ url: web.uri, title: typeof web.title === 'string' ? web.title : undefined }]
+        : [];
+    });
+    return pages.length ? [{ text, pages }] : [];
+  });
+};
+
 /** A provider tool call's input, which may arrive as JSON text. */
 const toolInput = (input: unknown): { query?: string; url?: string } => {
   let value = input;
@@ -410,6 +470,21 @@ export const streamByokText = async ({
         sentQueries.add(trimmed);
         controller.enqueue({ type: 'search-query', query: trimmed });
       };
+      // The reply so far, to place citations: providers give them as positions in a text block, in
+      // a step's text, or as the cited sentence itself.
+      let replyText = '';
+      let stepStart = 0;
+      const textBlockStarts = new Map<string, number>();
+      // OpenRouter names its cited ranges before its step's text is complete.
+      let stepCitations: { url: string; start: number; end: number }[] = [];
+      const sentCitations = new Set<string>();
+      const sendCitation = (url: string, start: number, end: number) => {
+        if (!(start >= 0 && end > start && end <= replyText.length)) return;
+        const key = `${start}:${end}:${url}`;
+        if (sentCitations.has(key)) return;
+        sentCitations.add(key);
+        controller.enqueue({ type: 'citation', citation: { url, start, end } });
+      };
       // Progress is not output: a request whose only parts were progress can still be retried.
       let pendingImages = 0;
       const setPendingImages = (count: number) => {
@@ -424,8 +499,33 @@ export const streamByokText = async ({
 
       const pump = async (withImageTool: boolean) => {
         for await (const part of startStream(withImageTool).fullStream) {
-          if (part.type === 'text-delta') send({ type: 'text', text: part.text });
-          else if (part.type === 'reasoning-delta') send({ type: 'reasoning', text: part.text });
+          if (part.type === 'text-delta') {
+            replyText += part.text;
+            send({ type: 'text', text: part.text });
+          } else if (part.type === 'start-step') {
+            stepStart = replyText.length;
+            stepCitations = [];
+          } else if (part.type === 'text-start') {
+            textBlockStarts.set(part.id, replyText.length);
+          } else if (part.type === 'text-end') {
+            // Claude cites whole text blocks; OpenAI gives a range within the block.
+            const blockStart = textBlockStarts.get(part.id) ?? stepStart;
+            const block = replyText.slice(blockStart);
+            for (const citation of part.citations ?? []) {
+              if (citation.source.sourceType !== 'url') continue;
+              const { url, title } = citation.source;
+              sendSource(url, title);
+              if (citation.startIndex !== undefined && citation.endIndex !== undefined) {
+                sendCitation(
+                  url,
+                  blockStart + toStringOffset(block, citation.startIndex),
+                  blockStart + toStringOffset(block, citation.endIndex)
+                );
+              } else {
+                sendCitation(url, blockStart, replyText.length);
+              }
+            }
+          } else if (part.type === 'reasoning-delta') send({ type: 'reasoning', text: part.text });
           else if (part.type === 'reasoning-end') send({ type: 'reasoning-end' });
           else if (part.type === 'file')
             send({
@@ -471,6 +571,8 @@ export const streamByokText = async ({
             });
           } else if (part.type === 'source' && part.sourceType === 'url') {
             sendSource(part.url, part.title);
+            const range = openRouterCitationRange(part.providerMetadata);
+            if (range) stepCitations.push({ url: part.url, ...range });
           } else if (
             part.type === 'tool-call' &&
             (webSearchToolNames.has(part.toolName) || pageReadToolNames.has(part.toolName))
@@ -514,6 +616,27 @@ export const streamByokText = async ({
             finishReason = part.finishReason;
             for (const query of groundingSearchQueries(part.providerMetadata)) {
               sendSearchQuery(query);
+            }
+            const stepText = replyText.slice(stepStart);
+            for (const { url, start, end } of stepCitations) {
+              sendCitation(
+                url,
+                stepStart + toStringOffset(stepText, start),
+                stepStart + toStringOffset(stepText, end)
+              );
+            }
+            stepCitations = [];
+            // Gemini's sentences come in reply order, so each is looked for after the last.
+            let searchFrom = stepStart;
+            for (const { text, pages } of groundingCitations(part.providerMetadata)) {
+              let at = replyText.indexOf(text, searchFrom);
+              if (at < 0) at = replyText.indexOf(text, stepStart);
+              if (at < 0) continue;
+              searchFrom = at + text.length;
+              for (const page of pages) {
+                sendSource(page.url, page.title);
+                sendCitation(page.url, at, at + text.length);
+              }
             }
             const stepCost = getReportedCostUsd(part.providerMetadata);
             if (stepCost !== undefined) costUsd = (costUsd ?? 0) + stepCost;

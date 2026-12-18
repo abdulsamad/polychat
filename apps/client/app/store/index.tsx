@@ -11,6 +11,7 @@ import type {
   modelProviderType,
   ImageAttachment,
   ReasoningLevel,
+  ChatCitation,
   ChatSource,
   WebActivity,
 } from 'utils';
@@ -67,6 +68,8 @@ export interface IMessageCommons {
   sources?: ChatSource[];
   /** What the reply searched the web for, in the order it searched. */
   searchQueries?: string[];
+  /** Where the reply cites its sources, as positions in `content`. */
+  citations?: ChatCitation[];
   /** What the reply is doing on the web right now. Only set while it streams. */
   webActivity?: { activity: WebActivity; detail?: string };
   /** Linked pages the provider could not open, so the reply is not based on them. */
