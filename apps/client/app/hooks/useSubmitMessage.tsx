@@ -9,9 +9,7 @@ import {
   clearThreadChatErrorAtom,
   configAtom,
   enqueueChatJobAtom,
-  enqueuePersistence,
   messagesAtom,
-  refreshThreadsAtom,
   removeThreadMessageAtom,
   threadAtom,
   threadLoadingAtom,
@@ -22,8 +20,8 @@ import type { ImageAttachment } from 'utils';
 import { abortThreadStream } from '@/utils/chat-stream-registry';
 import { getProviderKey, getProviderKeyStatus } from '@/utils/byok-vault';
 import { providerForModel } from '@/utils/byok-providers';
-import { getAnonymousWorkspaceAccount, removeDemoThreads } from '@/utils/lforage';
-import { getForkNameFromPrompt } from '@/utils/thread-forks';
+import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
+import { getNameFromPrompt } from '@/utils/thread-forks';
 import { useByokModelAvailability } from './useByokModelAvailability';
 import { useVaultUnlock } from './useVaultUnlock';
 
@@ -36,7 +34,6 @@ const useSubmitMessage = () => {
   const enqueueChatJob = useSetAtom(enqueueChatJobAtom);
   const cancelQueuedChatJob = useSetAtom(cancelQueuedChatJobAtom);
   const clearThreadChatError = useSetAtom(clearThreadChatErrorAtom);
-  const refreshThreads = useSetAtom(refreshThreadsAtom);
   const removeThreadMessage = useSetAtom(removeThreadMessageAtom);
   const setThread = useSetAtom(threadAtom);
   const { user } = useUser();
@@ -117,8 +114,8 @@ const useSubmitMessage = () => {
 
       clearThreadChatError(thread.id);
 
-      // A fork takes its name from the first thing asked in it, so its siblings read apart.
-      const forkName = isNewPrompt ? getForkNameFromPrompt(thread, prompt) : null;
+      // A chat takes its name from the first thing asked in it, so the list reads apart.
+      const promptName = isNewPrompt ? getNameFromPrompt(thread, history, prompt) : null;
       const id = crypto.randomUUID();
       const assistantMessageId = crypto.randomUUID();
       const createdAt = getTime(new Date());
@@ -134,18 +131,20 @@ const useSubmitMessage = () => {
         messages: history,
         config,
         createdAt,
-        forkRename: forkName ? { from: thread.metadata.name, to: forkName } : undefined,
+        rename: promptName ? { from: thread.metadata.name, to: promptName } : undefined,
+        // An edited first message also has no history, but its chat had content before.
+        isFirstPrompt: isNewPrompt && !history.length && !messages.length,
       });
 
       if (accepted) {
-        void enqueuePersistence(removeDemoThreads).then((removed) => {
-          if (removed) refreshThreads();
-        });
-        if (forkName) {
+        if (promptName) {
           // Checked again on the latest thread, so a rename by hand that just happened wins.
           setThread((current) =>
-            current?.id === thread.id && getForkNameFromPrompt(current, prompt) === forkName
-              ? { ...current, metadata: { ...current.metadata, name: forkName } }
+            current?.id === thread.id && current.metadata.nameSource === 'default'
+              ? {
+                  ...current,
+                  metadata: { ...current.metadata, name: promptName, nameSource: 'prompt' },
+                }
               : current
           );
         }
@@ -158,7 +157,7 @@ const useSubmitMessage = () => {
       config,
       enqueueChatJob,
       findModel,
-      refreshThreads,
+      messages,
       requestUnlock,
       setThread,
       thread,

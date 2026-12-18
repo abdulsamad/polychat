@@ -11,12 +11,18 @@ const NUMBERED_FORK_NAME = /^Fork (\d+) of /;
 const PROMPT_NAME_LENGTH = 48;
 
 /**
- * The name a fork takes from the first prompt sent in it, or null to keep its name: only a fork
- * still carrying its numbered default is renamed, so a rename by hand always wins.
+ * The name a chat takes from the first prompt sent in it (`history` is what the prompt follows),
+ * or null to keep its name. Only a chat still on its default name is named: once named this way
+ * (`nameSource: 'prompt'`) or by hand, a later prompt never renames it. A fork's first prompt is
+ * the one after its copied messages.
  */
-export const getForkNameFromPrompt = (thread: Thread, prompt: string) => {
-  const { fork, name, nameSource } = thread.metadata;
-  if (!fork || nameSource !== 'default' || !NUMBERED_FORK_NAME.test(name)) return null;
+export const getNameFromPrompt = (thread: Thread, history: IMessage[], prompt: string) => {
+  const { fork, nameSource } = thread.metadata;
+  if (nameSource !== 'default') return null;
+  const isFirstPrompt = fork
+    ? history.at(-1)?.id === fork.messageId
+    : !history.some(({ role }) => role === 'user');
+  if (!isFirstPrompt) return null;
   const line = prompt.trim().split('\n')[0].replace(/\s+/g, ' ');
   if (!line) return null;
   return line.length > PROMPT_NAME_LENGTH

@@ -144,8 +144,8 @@ const Empty = ({ name, showHints }: IEmpty) => {
             {(showPrompts || isIncognito) && (
               <p
                 aria-hidden={!isIncognito || undefined}
-                className={clsx(swapClass, !isIncognito && hiddenClass)}>
-                Not saved. Ends when you close or reload this tab.
+                className={clsx(swapClass, 'text-balance', !isIncognito && hiddenClass)}>
+                Not saved. Ends when this tab closes or reloads.
               </p>
             )}
           </div>

@@ -76,33 +76,53 @@ const untilReload = 'Works until you reload or close this tab.';
 const providerLabel = (id: ByokProvider) =>
   byokProviders.find((item) => item.id === id)?.label ?? 'Provider';
 
-/** Warns when the provider turns a pasted key down. Runs after saving, so nothing waits on it. */
-const warnIfRejected = async ({ provider, value }: KeyToSave) => {
-  if (!(await isProviderKeyRejected(provider, value))) return;
-  toast.warning(`${providerLabel(provider)} didn't accept this key`, {
-    description: 'Check that it was copied in full, then add it again.',
-  });
-};
+/** What the provider said about a key just added, shown with the key list. */
+export interface KeyNotice {
+  provider: ByokProvider;
+  tone: 'warning' | 'success';
+  title: string;
+  description: string;
+}
+
+/** A notice when the provider turns a pasted key down. Runs after saving, so nothing waits on it. */
+const checkPastedKey = async ({ provider, value }: KeyToSave): Promise<KeyNotice | null> =>
+  (await isProviderKeyRejected(provider, value))
+    ? {
+        provider,
+        tone: 'warning',
+        title: `${providerLabel(provider)} didn't accept this key`,
+        description: 'Check that it was copied in full, then add it again.',
+      }
+    : null;
 
 /** Says whether Ollama answers at this URL and has a model to chat with. */
-const reportOllama = async (url: string, persistent: boolean) => {
+const checkOllama = async (url: string, persistent: boolean): Promise<KeyNotice> => {
   const version = await pingOllama(url);
   if (!version) {
     const command = getOllamaOriginsCommand();
-    toast.warning(`Ollama didn't answer at ${url}`, {
+    return {
+      provider: 'ollama',
+      tone: 'warning',
+      title: `Ollama didn't answer at ${url}`,
       description: command
         ? `Check that it is running and started with ${command}`
         : 'Check that Ollama is running.',
-    });
-  } else if ((await hasOllamaModels(url)) === false) {
-    toast.warning(`Connected to Ollama ${version}, but it has no models yet`, {
-      description: 'Pull one first, for example: ollama pull llama3.2',
-    });
-  } else {
-    toast.success(`Connected to Ollama ${version}`, {
-      description: persistent ? 'Saved on this device.' : untilReload,
-    });
+    };
   }
+  if ((await hasOllamaModels(url)) === false) {
+    return {
+      provider: 'ollama',
+      tone: 'warning',
+      title: `Connected to Ollama ${version}, but it has no models yet`,
+      description: 'Pull one first, for example: ollama pull llama3.2',
+    };
+  }
+  return {
+    provider: 'ollama',
+    tone: 'success',
+    title: `Connected to Ollama ${version}`,
+    description: persistent ? 'Saved on this device.' : untilReload,
+  };
 };
 
 /** A setup message, or a passkey whose manager can't lock keys, shown with the way forward. */
@@ -125,6 +145,20 @@ const describeSetupError = (error: unknown): SetupProblem => {
 
 export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOptions) => {
   const [vaultExists, setVaultExists] = useState(false);
+  // A check that answers while Settings is open shows with the keys, since a toast would sit
+  // over the dialog; one that answers after it closed is a toast.
+  const [keyNotice, setKeyNotice] = useState<KeyNotice | null>(null);
+  const isOpenRef = useRef(open);
+  isOpenRef.current = open;
+  const report = (notice: KeyNotice | null) => {
+    if (!notice) return;
+    if (isOpenRef.current) {
+      setKeyNotice(notice);
+      return;
+    }
+    const show = notice.tone === 'success' ? toast.success : toast.warning;
+    show(notice.title, { description: notice.description });
+  };
   const [vaultUnlocked, setVaultUnlocked] = useState(false);
   const [unlockMethods, setUnlockMethods] = useState<VaultUnlockMethods | null>(null);
   const [passphrase, setPassphrase] = useState('');
@@ -201,11 +235,15 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     setPassphraseFormFor(null);
     setSetupError(null);
     setRemovedKey(null);
+    setKeyNotice(null);
     pendingFocus.current = null;
   }, [open]);
 
-  // A removed key belongs to the account it was removed from.
-  useEffect(() => setRemovedKey(null), [accountId]);
+  // A removed key, or what a provider said about a key, belongs to the account it was about.
+  useEffect(() => {
+    setRemovedKey(null);
+    setKeyNotice(null);
+  }, [accountId]);
 
   // Runs after the change that removed the pressed button has rendered its replacement.
   useEffect(() => {
@@ -273,6 +311,7 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
   const forgetSessionKey = (forgotten: ByokProvider) => {
     const value = getProviderKey(accountId, forgotten);
     forgetSessionProviderKey(accountId, forgotten);
+    setKeyNotice((notice) => (notice?.provider === forgotten ? null : notice));
     if (!value) return;
     pendingFocus.current = 'undo';
     setRemovedKey({ provider: forgotten, value });
@@ -325,12 +364,13 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     setByokHint(null);
     // A newer key for the same provider must not be replaced by an Undo.
     setRemovedKey(null);
+    setKeyNotice(null);
     // The key now shows in the list, or as OpenRouter's card when it isn't saved.
     pendingFocus.current = !persistent && savedProvider === 'openrouter' ? 'card' : savedProvider;
     await refreshVault();
     // The checks below ask the provider over the network, so they never hold the buttons busy.
     if (savedProvider === 'ollama') {
-      void reportOllama(value, persistent);
+      void checkOllama(value, persistent).then(report);
       return;
     }
     const label = providerLabel(savedProvider);
@@ -339,7 +379,7 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
       persistent ? undefined : { description: untilReload }
     );
     // Only a pasted key can be mistyped; the others came from the provider or were checked.
-    if (source === 'field') void warnIfRejected({ provider: savedProvider, value });
+    if (source === 'field') void checkPastedKey({ provider: savedProvider, value }).then(report);
   };
 
   const handleUseForSession = async () => {
@@ -505,6 +545,7 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     confirm.setIsPending(true);
     try {
       await removeProviderKey(accountId, providerToRemove);
+      setKeyNotice((notice) => (notice?.provider === providerToRemove ? null : notice));
       await refreshVault();
       toast.success('Provider key removed');
     } catch {
@@ -587,6 +628,7 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     connectOpenRouterRef,
     keyListRef,
     removedKey,
+    keyNotice,
     undoRef,
     handleConnectOpenRouter,
     handleDisconnectOpenRouter,

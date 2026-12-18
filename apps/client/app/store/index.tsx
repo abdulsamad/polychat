@@ -197,6 +197,7 @@ export const hydrateThreadMessagesAtom = atom(
 export const clearThreadMessagesAtom = atom(null, (_get, set) => {
   set(threadMessagesAtom, {});
   set(incognitoThreadsAtom, []);
+  set(leftEmptyChatsAtom, []);
 });
 
 export const removeThreadMessagesAtom = atom(null, (get, set, threadId: ThreadId) => {
@@ -363,7 +364,8 @@ export interface IThread<T extends enabledModelsType> {
   settings: IThreadSettings<T>;
   metadata: {
     name: string;
-    nameSource: 'default' | 'custom';
+    /** 'prompt' once the first prompt named it (getNameFromPrompt); 'custom' once renamed by hand. */
+    nameSource: 'default' | 'prompt' | 'custom';
     timestamp: number;
     status: 'idle' | 'streaming' | 'saving';
     version: number;
@@ -448,6 +450,13 @@ export const threadAtom = atom<IThread<enabledModelsType> | null>(null);
 export const incognitoThreadsAtom = atom<IThread<enabledModelsType>[]>([]);
 
 /**
+ * Empty chats this tab left, newest first, so Back finds one as it was, incognito included. They
+ * hold no messages, and memory only: a reload ends an incognito one as it ends any other.
+ */
+export const leftEmptyChatsAtom = atom<IThread<enabledModelsType>[]>([]);
+export const MAX_LEFT_EMPTY_CHATS = 10;
+
+/**
  * The ids of incognito chats with messages, joined into one string so subscribers re-render only
  * when the set changes. The reload notice remembers them for this tab.
  */
@@ -492,8 +501,10 @@ export interface ChatJob {
   messages: IMessage[];
   config: IConfig;
   createdAt: number;
-  /** The name a fork had before this prompt named it, so cancelling the prompt can undo it. */
-  forkRename?: { from: string; to: string };
+  /** The name the chat had before this prompt named it, so cancelling the prompt can undo it. */
+  rename?: { from: string; to: string };
+  /** The first prompt of a chat with nothing in it yet (not an edit or resend of one). */
+  isFirstPrompt?: boolean;
 }
 
 export const activeChatJobAtom = atom<ChatJob | null>(null);
@@ -576,19 +587,22 @@ export const cancelQueuedChatJobAtom = atom(null, (get, set, threadId: ThreadId)
   set(removeThreadMessageAtom, { threadId, id: job.userMessageId });
   // A video request also placed its reply's placeholder, which would otherwise stay "generating".
   set(removeThreadMessageAtom, { threadId, id: job.assistantMessageId });
-  // A prompt that never went out shouldn't keep naming the fork, unless the name changed since.
+  // A prompt that never went out shouldn't keep naming the chat, unless it was renamed since.
   const thread = get(threadAtom);
   if (
-    job.forkRename &&
+    job.rename &&
     thread?.id === threadId &&
-    thread.metadata.nameSource === 'default' &&
-    thread.metadata.name === job.forkRename.to
+    thread.metadata.nameSource === 'prompt' &&
+    thread.metadata.name === job.rename.to
   ) {
-    set(threadAtom, { ...thread, metadata: { ...thread.metadata, name: job.forkRename.from } });
+    set(threadAtom, {
+      ...thread,
+      metadata: { ...thread.metadata, name: job.rename.from, nameSource: 'default' },
+    });
   }
   // The first prompt is what saved the chat. Taken back before it went out, the chat is empty
   // again, so it leaves the list like any new chat with nothing in it yet.
-  if (!job.messages.length && !get(threadMessagesAtom)[threadId]?.length) {
+  if (job.isFirstPrompt && !get(threadMessagesAtom)[threadId]?.length) {
     set(incognitoThreadsAtom, (threads) =>
       threads.some(({ id }) => id === threadId)
         ? threads.filter(({ id }) => id !== threadId)
@@ -597,13 +611,13 @@ export const cancelQueuedChatJobAtom = atom(null, (get, set, threadId: ThreadId)
     void enqueuePersistence(async () => {
       if (getActiveWorkspaceAccount() !== job.accountId) return;
       const threads = (await getThreads()) || [];
-      // A resent first message has no history either; a chat that was named, is a fork or has
-      // forks stays regardless.
+      // A chat that was named, is a fork or has forks stays regardless.
       const saved = threads.find(({ id }) => id === threadId);
       const hasForks = threads.some(
         ({ metadata }) => metadata.fork?.rootId === threadId || metadata.fork?.sourceId === threadId
       );
-      if (!saved || saved.metadata.nameSource !== 'default' || saved.metadata.fork || hasForks) {
+      // The record may still carry the name this prompt gave it: the restored one is written next.
+      if (!saved || saved.metadata.nameSource === 'custom' || saved.metadata.fork || hasForks) {
         return;
       }
       await setThreads(threads.filter(({ id }) => id !== threadId));
