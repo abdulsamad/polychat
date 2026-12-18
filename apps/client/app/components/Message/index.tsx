@@ -21,11 +21,13 @@ import {
   ITextMessage,
   IImageMessage,
   IVideoMessage,
+  isTextSelectionMessageAtom,
   removeThreadMessageAtom,
   restoreThreadMessageAtom,
   selectMessageAtom,
   selectedMessageAtom,
   selectionModeAtom,
+  textSelectionMessageIdAtom,
   toggleSelectedMessageAtom,
   threadAtom,
   upsertThreadMessageAtom,
@@ -138,6 +140,9 @@ const MessageContent = ({
   const toggleSelectedMessage = useSetAtom(toggleSelectedMessageAtom);
   const isSelectionMode = useAtomValue(selectionModeAtom);
   const isSelected = useAtomValue(selectedMessageAtom(id));
+  const isSelectingText = useAtomValue(isTextSelectionMessageAtom(id));
+  const setTextSelectionMessageId = useSetAtom(textSelectionMessageIdAtom);
+  const articleRef = useRef<HTMLElement>(null);
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suppressNextClick = useRef(false);
   const isTouchInteraction = useRef(false);
@@ -173,6 +178,31 @@ const MessageContent = ({
     returnFocusToEdit.current = false;
     editButtonRef.current?.focus();
   }, [isEditing]);
+
+  // "Select text" from the selection bar: the text starts fully selected, so its handles show
+  // where the browser offers them, and a tap anywhere else puts it back.
+  useEffect(() => {
+    if (!isSelectingText) return;
+    const article = articleRef.current;
+    const text = article?.querySelector('.message');
+    const selection = window.getSelection();
+    if (text && selection) {
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      selection.removeAllRanges();
+      selection.addRange(range);
+    }
+    const leaveOnOutsidePress = (event: Event) => {
+      if (event.target instanceof Node && article?.contains(event.target)) return;
+      setTextSelectionMessageId(null);
+    };
+    document.addEventListener('pointerdown', leaveOnOutsidePress, true);
+    return () => {
+      document.removeEventListener('pointerdown', leaveOnOutsidePress, true);
+      // Also on unmount, so a chat opened later does not find this message still selectable.
+      setTextSelectionMessageId((current) => (current === id ? null : current));
+    };
+  }, [id, isSelectingText, setTextSelectionMessageId]);
   useEffect(() => {
     if (!isVideo || !video?.url.startsWith('blob:')) return;
     return () => URL.revokeObjectURL(video.url);
@@ -291,8 +321,9 @@ const MessageContent = ({
       !selection.isCollapsed &&
       selection.rangeCount > 0 &&
       selection.getRangeAt(0).intersectsNode(event.currentTarget);
-    // While editing, a long press belongs to the field: it is how touch users paste.
-    if (event.pointerType === 'mouse' || isSelectionMode || isEditing) return;
+    // While editing, a long press belongs to the field: it is how touch users paste. While
+    // selecting text, it belongs to the text.
+    if (event.pointerType === 'mouse' || isSelectionMode || isEditing || isSelectingText) return;
     longPressTimer.current = setTimeout(() => {
       suppressNextClick.current = true;
       selectMessage(id);
@@ -329,7 +360,7 @@ const MessageContent = ({
       return;
     }
     // A tap on an earlier reply shows its actions; any other tap puts them away.
-    if (isTouchInteraction.current && !isEditing) {
+    if (isTouchInteraction.current && !isEditing && !isSelectingText) {
       setRevealedId(showActions && !isLatest && !isRevealed ? id : null);
     }
   };
@@ -398,8 +429,9 @@ const MessageContent = ({
     <>
       <ContextMenu>
         {/* While editing, right-click and long press open the field's own menu, with Paste. */}
-        <ContextMenuTrigger asChild disabled={isEditing}>
+        <ContextMenuTrigger asChild disabled={isEditing || isSelectingText}>
           <article
+            ref={articleRef}
             className={clsx(
               'chat chat-message-entry relative flex w-full min-w-0 scroll-mb-10 select-none transition-[background-color,box-shadow,filter] duration-150 data-[state=open]:z-20 data-[state=open]:bg-accent/40 data-[state=open]:blur-[1px] data-[state=open]:ring-1 data-[state=open]:ring-ring/30 data-[state=open]:ring-offset-2 data-[state=open]:ring-offset-background',
               'group/message my-5 rounded-2xl',
@@ -423,6 +455,8 @@ const MessageContent = ({
               pressedOnSelection.current = false;
             }}
             onContextMenu={(event) => {
+              // Android raises this on a long press; letting it through keeps the text's own menu.
+              if (isSelectingText) return;
               if (!isEditing && (isSelectionMode || isTouchInteraction.current)) {
                 event.preventDefault();
                 event.stopPropagation();
@@ -517,6 +551,7 @@ const MessageContent = ({
                           isUser={isUser}
                           messageClassNames={messageClassNames}
                           message={content}
+                          isSelectable={isSelectingText}
                         />
                       ))}
                     {/* Below any text so far: the model often writes a line, then searches. */}

@@ -9,6 +9,7 @@ import {
   ImageIcon,
   QuoteIcon,
   ShareIcon,
+  TextSelectIcon,
   Trash2Icon,
   XIcon,
 } from 'lucide-react';
@@ -20,6 +21,7 @@ import {
   messagesAtom,
   removeThreadMessagesByIdAtom,
   selectedMessageIdsAtom,
+  textSelectionMessageIdAtom,
   threadAtom,
 } from '@/store';
 import { Button } from '@/components/ui/button';
@@ -112,6 +114,7 @@ const MessageSelectionBar = () => {
   const thread = useAtomValue(threadAtom);
   const clearSelection = useSetAtom(clearSelectedMessagesAtom);
   const removeMessages = useSetAtom(removeThreadMessagesByIdAtom);
+  const setTextSelectionMessageId = useSetAtom(textSelectionMessageIdAtom);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [isCopyMenuOpen, setIsCopyMenuOpen] = useState(false);
   const { forkThread } = useThreadForks();
@@ -131,6 +134,15 @@ const MessageSelectionBar = () => {
     () => (selectedIds.length === 1 ? getCopyableItems(selectedMessages[0]) : []),
     [selectedIds.length, selectedMessages]
   );
+
+  // A long press selects messages, so touch screens reach a message's text from here.
+  const textSelectableId =
+    selectedIds.length === 1 &&
+    selectedMessages[0]?.type === 'text' &&
+    selectedMessages[0].content
+      ? selectedMessages[0].id
+      : undefined;
+  const hasCopyMenu = copyableItems.length > 0 || !!textSelectableId;
 
   if (!selectedIds.length) return null;
 
@@ -230,7 +242,7 @@ const MessageSelectionBar = () => {
               variant="ghost"
               size="icon"
               className={
-                copyableItems.length
+                hasCopyMenu
                   ? 'size-10 rounded-l-full rounded-r-none'
                   : 'size-10 rounded-full'
               }
@@ -240,7 +252,7 @@ const MessageSelectionBar = () => {
               onClick={() => void copySelected()}>
               <CopyIcon />
             </Button>
-            {copyableItems.length > 0 && (
+            {hasCopyMenu && (
               <DropdownMenu open={isCopyMenuOpen} onOpenChange={setIsCopyMenuOpen}>
                 <DropdownMenuTrigger asChild>
                   <Button
@@ -258,6 +270,16 @@ const MessageSelectionBar = () => {
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="min-w-44">
+                  {textSelectableId && (
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        setTextSelectionMessageId(textSelectableId);
+                        clearSelection();
+                      }}>
+                      <TextSelectIcon />
+                      Select text
+                    </DropdownMenuItem>
+                  )}
                   {copyableItems.map((item, index) => (
                     <DropdownMenuItem
                       key={`${item.type}-${index}`}
