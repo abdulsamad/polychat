@@ -1,9 +1,10 @@
-import { useId, useState } from 'react';
+import { useId, useState, type FocusEvent, type PointerEvent } from 'react';
 import { AlertCircleIcon } from 'lucide-react';
 import type { ChatSource, WebActivity } from 'utils';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Spinner } from '@/components/ui/spinner';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 /** How many sources show before "more", so a long search does not bury the reply. */
 const VISIBLE_SOURCES = 4;
@@ -41,6 +42,77 @@ const describeSource = ({ url, title }: ChatSource) => {
   };
 };
 
+export type NumberedSource = NonNullable<ReturnType<typeof describeSource>> & {
+  url: string;
+  number: number;
+};
+
+/**
+ * The sources that can be shown, numbered in order. The pills and the citation markers both number
+ * from here, so a marker always matches its pill.
+ */
+export const describeSources = (sources: ChatSource[]): NumberedSource[] =>
+  sources
+    .flatMap((source) => {
+      const described = describeSource(source);
+      return described ? [{ ...described, url: source.url }] : [];
+    })
+    .map((source, index) => ({ ...source, number: index + 1 }));
+
+/**
+ * Lights up a source's pill and every marker that cites it, in the same message. A DOM attribute
+ * rather than state, so hovering never re-renders the reply.
+ */
+const highlightSource = (element: HTMLElement, on: boolean) => {
+  const number = element.dataset.sourceNumber;
+  const message = element.closest('article');
+  if (!number || !message) return;
+  for (const match of message.querySelectorAll(`[data-source-number="${number}"]`)) {
+    match.toggleAttribute('data-highlighted', on);
+  }
+};
+
+/** Mouse hover and keyboard focus only: a tap would light up and fade at once. */
+const highlightHandlers = {
+  onPointerEnter: (event: PointerEvent<HTMLElement>) => {
+    if (event.pointerType === 'mouse') highlightSource(event.currentTarget, true);
+  },
+  onPointerLeave: (event: PointerEvent<HTMLElement>) => highlightSource(event.currentTarget, false),
+  onFocus: (event: FocusEvent<HTMLElement>) => {
+    if (event.currentTarget.matches(':focus-visible')) highlightSource(event.currentTarget, true);
+  },
+  onBlur: (event: FocusEvent<HTMLElement>) => highlightSource(event.currentTarget, false),
+};
+
+/** A numbered marker after the text a source backs up, opening that source like its pill. */
+export const CitationMarker = (source: {
+  number: number;
+  href: string;
+  label: string;
+  host?: string;
+}) => (
+  <Tooltip>
+    <TooltipTrigger asChild>
+      <a
+        href={source.href}
+        target="_blank"
+        rel="noopener noreferrer"
+        referrerPolicy="no-referrer"
+        aria-label={`Source ${source.number}: ${source.label}`}
+        data-source-number={source.number}
+        {...highlightHandlers}
+        // The marker is small, so a coarse pointer gets a larger invisible hit area around it.
+        className="relative mx-0.5 inline-flex h-[1.35em] min-w-[1.35em] -translate-y-[0.1em] items-center justify-center rounded-full border border-border/70 bg-muted px-1 align-middle text-[0.7em] leading-none font-medium tabular-nums text-muted-foreground no-underline transition-colors [-webkit-touch-callout:default] hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 data-[highlighted]:border-primary/60 data-[highlighted]:bg-primary/15 data-[highlighted]:text-foreground pointer-coarse:after:absolute pointer-coarse:after:-inset-2.5 pointer-coarse:after:content-['']">
+        {source.number}
+      </a>
+    </TooltipTrigger>
+    <TooltipContent side="top" className="max-w-xs">
+      <span className="block truncate font-medium">{source.label}</span>
+      {source.host && <span className="block truncate opacity-75">{source.host}</span>}
+    </TooltipContent>
+  </Tooltip>
+);
+
 /** Long search queries are cut so the status stays on one line. */
 const shortQuery = (query: string) => (query.length > 60 ? `${query.slice(0, 57)}...` : query);
 
@@ -50,7 +122,7 @@ const quoteQueries = (queries: string[]) => queries.map((query) => `"${query}"`)
 export const Sources = ({ sources, queries }: { sources: ChatSource[]; queries: string[] }) => {
   const [expanded, setExpanded] = useState(false);
   const listId = useId();
-  const links = sources.map(describeSource).filter((source) => source !== undefined);
+  const links = describeSources(sources);
   if (!links.length && !queries.length) return null;
   // A button that would reveal a single source is not worth the click: show it instead.
   const collapsible = links.length > VISIBLE_SOURCES + 1;
@@ -81,19 +153,21 @@ export const Sources = ({ sources, queries }: { sources: ChatSource[]; queries: 
       )}
       {links.length > 0 && (
         <ul id={listId} className="flex flex-wrap gap-1.5">
-          {shown.map(({ href, label, host }, index) => (
+          {shown.map(({ href, label, host, number }) => (
             <li key={href} className="min-w-0 max-w-full">
               <a
                 href={href}
+                data-source-number={number}
+                {...highlightHandlers}
                 target="_blank"
                 rel="noopener noreferrer"
                 referrerPolicy="no-referrer"
                 title={href}
                 // Long press shows the link's own preview and menu on iOS, which links elsewhere skip.
-                className="flex min-h-7 pointer-coarse:min-h-9 [-webkit-touch-callout:default] max-w-[20rem] items-center gap-1.5 rounded-full border border-border/70 bg-background/70 px-2.5 py-1 text-xs text-foreground/85 shadow-sm transition-colors hover:bg-accent/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60">
-                {/* A number to refer to ("source 2"), which a citation can point at later. */}
+                className="flex min-h-7 pointer-coarse:min-h-9 [-webkit-touch-callout:default] max-w-[20rem] items-center gap-1.5 rounded-full border border-border/70 bg-background/70 px-2.5 py-1 text-xs text-foreground/85 shadow-sm transition-colors hover:bg-accent/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 data-[highlighted]:border-primary/60 data-[highlighted]:bg-primary/10">
+                {/* The number the reply's citation markers use. */}
                 <span className="shrink-0 font-medium tabular-nums text-muted-foreground">
-                  {index + 1}
+                  {number}
                 </span>
                 <span className="min-w-0 truncate">{label}</span>
                 {host && (

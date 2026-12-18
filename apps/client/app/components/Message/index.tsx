@@ -106,6 +106,7 @@ const MessageContent = ({
   pendingImages = 0,
   sources,
   searchQueries,
+  citations,
   unreadLinks,
   webActivity,
   role,
@@ -568,6 +569,8 @@ const MessageContent = ({
                           messageClassNames={messageClassNames}
                           message={content}
                           isSelectable={isSelectingText}
+                          sources={sources}
+                          citations={citations}
                         />
                       ))}
                     {/* Below any text so far: the model often writes a line, then searches. */}

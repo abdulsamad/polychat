@@ -491,6 +491,118 @@ test('a Claude web search streams its progress, then each page once as a source'
   assert.ok(parts.some((part) => part.type === 'text' && part.text === 'Here.'));
 });
 
+test('a Claude reply cites the whole text block its citation is on', async () => {
+  stubFetch(() =>
+    anthropicSse([
+      {
+        type: 'message_start',
+        message: {
+          id: 'msg_1',
+          type: 'message',
+          role: 'assistant',
+          model: 'claude-sonnet-4-6',
+          content: [],
+          stop_reason: null,
+          usage: { input_tokens: 10, output_tokens: 0 },
+        },
+      },
+      { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'In short: ' } },
+      { type: 'content_block_stop', index: 0 },
+      {
+        type: 'content_block_start',
+        index: 1,
+        content_block: { type: 'text', text: '', citations: [] },
+      },
+      {
+        type: 'content_block_delta',
+        index: 1,
+        delta: {
+          type: 'citations_delta',
+          citation: {
+            type: 'web_search_result_location',
+            url: 'https://a.example/one',
+            title: 'One',
+            cited_text: 'It rained.',
+            encrypted_index: 'x',
+          },
+        },
+      },
+      {
+        type: 'content_block_delta',
+        index: 1,
+        delta: { type: 'text_delta', text: 'it rained 🌧️ all week' },
+      },
+      { type: 'content_block_stop', index: 1 },
+      { type: 'content_block_start', index: 2, content_block: { type: 'text', text: '' } },
+      { type: 'content_block_delta', index: 2, delta: { type: 'text_delta', text: '.' } },
+      { type: 'content_block_stop', index: 2 },
+      {
+        type: 'message_delta',
+        delta: { stop_reason: 'end_turn', stop_sequence: null },
+        usage: { output_tokens: 5 },
+      },
+      { type: 'message_stop' },
+    ])
+  );
+
+  const parts = await readAll(await webChat('anthropic', 'claude-sonnet-4-6', { webSearch: true }));
+  const text = parts.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('');
+  const citations = parts.filter((part) => part.type === 'citation');
+  assert.deepEqual(citations, [
+    {
+      type: 'citation',
+      citation: {
+        url: 'https://a.example/one',
+        start: 10,
+        end: 10 + 'it rained 🌧️ all week'.length,
+      },
+    },
+  ]);
+  const [{ citation }] = citations as Extract<ChatStreamPart, { type: 'citation' }>[];
+  assert.equal(text.slice(citation.start, citation.end), 'it rained 🌧️ all week');
+  // The cited page is a source even when the search results did not list it.
+  assert.ok(
+    parts.some((part) => part.type === 'source' && part.source.url === 'https://a.example/one')
+  );
+});
+
+test('OpenRouter citations land on the range it gives, counted in characters', async () => {
+  stubFetch(() =>
+    sse([
+      chunk({ role: 'assistant', content: '🌍 Earth is round ' }),
+      chunk({
+        content: '[nasa.gov](https://nasa.gov/earth).',
+        annotations: [
+          {
+            type: 'url_citation',
+            url_citation: {
+              url: 'https://nasa.gov/earth',
+              title: 'Earth',
+              // Characters, not string offsets: the globe counts once.
+              start_index: 17,
+              end_index: 51,
+            },
+          },
+        ],
+      }),
+      chunk({}, 'stop'),
+      usageChunk(5, 5),
+    ])
+  );
+
+  const parts = await readAll(await webChat('openrouter', 'openai/gpt-5', { webSearch: true }));
+  const text = parts.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('');
+  const citations = parts.filter((part) => part.type === 'citation') as Extract<
+    ChatStreamPart,
+    { type: 'citation' }
+  >[];
+  assert.equal(citations.length, 1);
+  const { citation } = citations[0];
+  assert.equal(citation.url, 'https://nasa.gov/earth');
+  assert.equal(text.slice(citation.start, citation.end), '[nasa.gov](https://nasa.gov/earth)');
+});
+
 test('Gemini grounding results come back as sources', async () => {
   stubFetch(
     () =>
@@ -502,6 +614,14 @@ test('Gemini grounding results come back as sources', async () => {
               finishReason: 'STOP',
               groundingMetadata: {
                 webSearchQueries: ['lisbon weather', 'lisbon weather'],
+                groundingSupports: [
+                  {
+                    segment: { startIndex: 0, endIndex: 7, text: 'Answer.' },
+                    groundingChunkIndices: [0],
+                  },
+                  // A sentence the reply does not contain is left out.
+                  { segment: { text: 'Not in the reply.' }, groundingChunkIndices: [0] },
+                ],
                 groundingChunks: [
                   {
                     web: {
@@ -532,6 +652,16 @@ test('Gemini grounding results come back as sources', async () => {
   assert.deepEqual(
     parts.filter((part) => part.type === 'search-query'),
     [{ type: 'search-query', query: 'lisbon weather' }]
+  );
+  // A grounded sentence is found by its text, since Gemini counts its positions in bytes.
+  assert.deepEqual(
+    parts.filter((part) => part.type === 'citation'),
+    [
+      {
+        type: 'citation',
+        citation: { url: 'https://vertexaisearch.cloud.google.com/r/1', start: 0, end: 7 },
+      },
+    ]
   );
 });
 
@@ -791,6 +921,11 @@ test('an OpenAI search shows while it runs, then the reply lists the pages it ci
   assert.deepEqual(
     parts.filter((part) => part.type === 'search-query'),
     [{ type: 'search-query', query: 'react 20' }]
+  );
+  // The citation covers the range OpenAI gave within the reply.
+  assert.deepEqual(
+    parts.filter((part) => part.type === 'citation'),
+    [{ type: 'citation', citation: { url: 'https://react.dev/blog', start: 0, end: 8 } }]
   );
   assert.equal(
     parts.find((part) => part.type === 'error'),

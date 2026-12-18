@@ -5,6 +5,7 @@ import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import { ErrorBoundary, type FallbackProps } from 'react-error-boundary';
 import { clsx } from 'clsx';
+import type { ChatCitation, ChatSource } from 'utils';
 
 import { Card } from '@/components/ui/card';
 import {
@@ -23,6 +24,8 @@ import MathFormula from '@/components/Message/MathFormula';
 import { normalizeMath } from '@/utils/markdown-math';
 import { hasClosingFence } from '@/utils/code-preview';
 import { splitWebLinks } from '@/utils/web-links';
+import { placeCitationMarks, remarkCitations, type CitationTarget } from '@/utils/citations';
+import { CitationMarker, describeSources } from './Sources';
 
 interface IText {
   isUser: boolean;
@@ -30,6 +33,9 @@ interface IText {
   message?: string;
   /** Selectable on touch screens too, where a long press otherwise selects the message. */
   isSelectable?: boolean;
+  /** The reply's sources and where it cites them, shown as numbered markers in the text. */
+  sources?: ChatSource[];
+  citations?: ChatCitation[];
 }
 
 interface MarkdownNode {
@@ -202,7 +208,22 @@ const markdownComponents: Components = {
       </blockquote>
     );
   },
-  a: ({ children, href }) => <MessageLink href={href}>{children}</MessageLink>,
+  a: ({ children, href, node }) => {
+    // A citation marker, made by remarkCitations.
+    const number = node?.properties.dataCitation;
+    if (typeof number === 'number' && href) {
+      const { dataLabel, dataHost } = node!.properties;
+      return (
+        <CitationMarker
+          number={number}
+          href={href}
+          label={String(dataLabel ?? '')}
+          host={typeof dataHost === 'string' ? dataHost : undefined}
+        />
+      );
+    }
+    return <MessageLink href={href}>{children}</MessageLink>;
+  },
   img: ({ src, alt, title }) => {
     if (!src) return null;
 
@@ -289,8 +310,35 @@ const MessageLink = ({
   </a>
 );
 
-const Text = ({ isUser, messageClassNames, message, isSelectable = false }: IText) => {
-  const markdown = useMemo(() => (isUser ? '' : normalizeMath(message || '')), [isUser, message]);
+const Text = ({
+  isUser,
+  messageClassNames,
+  message,
+  isSelectable = false,
+  sources,
+  citations,
+}: IText) => {
+  // Citations become marks in the text before it is parsed, and markers once it is.
+  const citationMarks = useMemo(() => {
+    if (isUser || !citations?.length || !sources?.length) return undefined;
+    const numbered = describeSources(sources);
+    const targets = new Map<number, CitationTarget>(
+      numbered.map(({ number, href, label, host }) => [number, { href, label, host }])
+    );
+    return {
+      numberOf: new Map(numbered.map(({ url, number }) => [url, number])),
+      plugins: [...remarkPlugins!, [remarkCitations, { targets }]] as Options['remarkPlugins'],
+    };
+  }, [isUser, citations, sources]);
+  const markdown = useMemo(() => {
+    if (isUser) return '';
+    const text = message || '';
+    return normalizeMath(
+      citationMarks && citations
+        ? placeCitationMarks(text, citations, citationMarks.numberOf)
+        : text
+    );
+  }, [isUser, message, citations, citationMarks]);
   // The user's text is shown as typed, never as markdown; only its web links become links.
   const userParts = useMemo(() => (isUser ? splitWebLinks(message || '') : []), [isUser, message]);
 
@@ -316,7 +364,9 @@ const Text = ({ isUser, messageClassNames, message, isSelectable = false }: ITex
         </p>
       ) : (
         <ErrorBoundary fallbackRender={fallbackRender}>
-          <Markdown remarkPlugins={remarkPlugins} components={markdownComponents}>
+          <Markdown
+            remarkPlugins={citationMarks?.plugins ?? remarkPlugins}
+            components={markdownComponents}>
             {markdown}
           </Markdown>
         </ErrorBoundary>
