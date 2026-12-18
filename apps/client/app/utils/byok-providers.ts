@@ -166,6 +166,22 @@ const searchResultSources = (output: unknown) => {
   });
 };
 
+/** The query a search result reports, when its call did not carry one (OpenAI). */
+const searchResultQuery = (output: unknown) => {
+  const query = (output as { action?: { query?: unknown } } | undefined)?.action?.query;
+  return typeof query === 'string' ? query : undefined;
+};
+
+/** The searches Gemini ran, which it reports with the reply instead of as tool calls. */
+const groundingSearchQueries = (providerMetadata: unknown) => {
+  const queries = (
+    providerMetadata as { google?: { groundingMetadata?: { webSearchQueries?: unknown } } }
+  )?.google?.groundingMetadata?.webSearchQueries;
+  return Array.isArray(queries)
+    ? queries.filter((query): query is string => typeof query === 'string')
+    : [];
+};
+
 /** A provider tool call's input, which may arrive as JSON text. */
 const toolInput = (input: unknown): { query?: string; url?: string } => {
   let value = input;
@@ -386,6 +402,14 @@ export const streamByokText = async ({
         sentSources.add(url);
         send({ type: 'source', source: { url, ...(title && { title }) } });
       };
+      // Like progress, a query is not output: a reply that only searched can still be retried.
+      const sentQueries = new Set<string>();
+      const sendSearchQuery = (query?: string) => {
+        const trimmed = query?.trim();
+        if (!trimmed || sentQueries.has(trimmed)) return;
+        sentQueries.add(trimmed);
+        controller.enqueue({ type: 'search-query', query: trimmed });
+      };
       // Progress is not output: a request whose only parts were progress can still be retried.
       let pendingImages = 0;
       const setPendingImages = (count: number) => {
@@ -455,6 +479,7 @@ export const streamByokText = async ({
             const isSearch = webSearchToolNames.has(part.toolName);
             const detail = isSearch ? input.query : input.url;
             if (!isSearch && input.url) pageReads.set(part.toolCallId, input.url);
+            if (isSearch) sendSearchQuery(input.query);
             controller.enqueue({
               type: 'web-activity',
               activity: isSearch ? 'search' : 'read',
@@ -470,6 +495,7 @@ export const streamByokText = async ({
             if (page?.type === 'web_fetch_result' && page.url) {
               sendSource(page.url, page.content?.title);
             } else if (part.type === 'tool-result' && webSearchToolNames.has(part.toolName)) {
+              sendSearchQuery(searchResultQuery(part.output));
               for (const { url, title } of searchResultSources(part.output)) sendSource(url, title);
             } else {
               // A page that could not be opened: say so, or the reply may read as if it had been.
@@ -486,6 +512,9 @@ export const streamByokText = async ({
             responseModelId = part.response.modelId;
             responseTimestamp = part.response.timestamp.toISOString();
             finishReason = part.finishReason;
+            for (const query of groundingSearchQueries(part.providerMetadata)) {
+              sendSearchQuery(query);
+            }
             const stepCost = getReportedCostUsd(part.providerMetadata);
             if (stepCost !== undefined) costUsd = (costUsd ?? 0) + stepCost;
           } else if (part.type === 'finish') {
