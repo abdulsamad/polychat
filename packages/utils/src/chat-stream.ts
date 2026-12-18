@@ -51,6 +51,8 @@ export type ChatStreamPart =
    * the search query or the page address, when the provider says.
    */
   | { type: 'web-activity'; activity?: WebActivity; detail?: string }
+  /** A web search the reply ran, sent once per query, so the reply can say what it searched. */
+  | { type: 'search-query'; query: string }
   /** A linked page the provider could not open, so the reply is not based on it. */
   | { type: 'unread-link'; url: string }
   | { type: 'metadata'; metadata: ChatResponseMetadata }

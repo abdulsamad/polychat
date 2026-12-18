@@ -326,6 +326,7 @@ const useHandleChatResponse = () => {
         let fileAttachments: NonNullable<IMessage['fileAttachments']> = [];
         let pendingImages = 0;
         let sources: NonNullable<IMessage['sources']> = [];
+        let searchQueries: string[] = [];
         let unreadLinks: string[] = [];
         let webActivity: IMessage['webActivity'];
         let wroteStreamingMessage = false;
@@ -353,6 +354,7 @@ const useHandleChatResponse = () => {
               ...(reasoning ? { reasoning } : {}),
               ...(fileAttachments.length ? { fileAttachments } : {}),
               ...(sources.length ? { sources } : {}),
+              ...(searchQueries.length ? { searchQueries } : {}),
               ...(unreadLinks.length ? { unreadLinks } : {}),
               metadata: {
                 model: thread.settings.model,
@@ -399,6 +401,7 @@ const useHandleChatResponse = () => {
                 ...(fileAttachments.length ? { fileAttachments } : {}),
                 ...(pendingImages ? { pendingImages } : {}),
                 ...(sources.length ? { sources } : {}),
+                ...(searchQueries.length ? { searchQueries } : {}),
                 ...(unreadLinks.length ? { unreadLinks } : {}),
                 ...(webActivity ? { webActivity } : {}),
                 metadata: {
@@ -509,6 +512,10 @@ const useHandleChatResponse = () => {
               scheduleMessageUpdate();
             } else if (part.type === 'web-activity') {
               webActivity = part.activity && { activity: part.activity, detail: part.detail };
+              scheduleMessageUpdate();
+            } else if (part.type === 'search-query') {
+              if (!searchQueries.includes(part.query))
+                searchQueries = [...searchQueries, part.query];
               scheduleMessageUpdate();
             } else if (part.type === 'unread-link') {
               if (!unreadLinks.includes(part.url)) unreadLinks = [...unreadLinks, part.url];

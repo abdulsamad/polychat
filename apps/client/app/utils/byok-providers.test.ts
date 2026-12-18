@@ -484,6 +484,10 @@ test('a Claude web search streams its progress, then each page once as a source'
     { type: 'source', source: { url: 'https://a.example/one', title: 'One' } },
     { type: 'source', source: { url: 'https://b.example/two', title: 'Two' } },
   ]);
+  assert.deepEqual(
+    parts.filter((part) => part.type === 'search-query'),
+    [{ type: 'search-query', query: 'news' }]
+  );
   assert.ok(parts.some((part) => part.type === 'text' && part.text === 'Here.'));
 });
 
@@ -497,6 +501,7 @@ test('Gemini grounding results come back as sources', async () => {
               content: { role: 'model', parts: [{ text: 'Answer.' }] },
               finishReason: 'STOP',
               groundingMetadata: {
+                webSearchQueries: ['lisbon weather', 'lisbon weather'],
                 groundingChunks: [
                   {
                     web: {
@@ -522,6 +527,11 @@ test('Gemini grounding results come back as sources', async () => {
         source: { url: 'https://vertexaisearch.cloud.google.com/r/1', title: 'example.com' },
       },
     ]
+  );
+  // Gemini names its searches only in the grounding data, and each is listed once.
+  assert.deepEqual(
+    parts.filter((part) => part.type === 'search-query'),
+    [{ type: 'search-query', query: 'lisbon weather' }]
   );
 });
 
@@ -777,6 +787,11 @@ test('an OpenAI search shows while it runs, then the reply lists the pages it ci
     { type: 'web-activity' },
     { type: 'source', source: { url: 'https://react.dev/blog', title: 'React Blog' } },
   ]);
+  // OpenAI names the query in the search result, not the call.
+  assert.deepEqual(
+    parts.filter((part) => part.type === 'search-query'),
+    [{ type: 'search-query', query: 'react 20' }]
+  );
   assert.equal(
     parts.find((part) => part.type === 'error'),
     undefined

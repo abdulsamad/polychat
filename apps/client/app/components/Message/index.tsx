@@ -105,6 +105,7 @@ const MessageContent = ({
   fileAttachments,
   pendingImages = 0,
   sources,
+  searchQueries,
   unreadLinks,
   webActivity,
   role,
@@ -592,7 +593,9 @@ const MessageContent = ({
                       Array.from({ length: pendingImages }, (_, index) => (
                         <ImageGenerating key={index} />
                       ))}
-                    {!isUser && sources?.length ? <Sources sources={sources} /> : null}
+                    {!isUser && (sources?.length || searchQueries?.length) ? (
+                      <Sources sources={sources ?? []} queries={searchQueries ?? []} />
+                    ) : null}
                     {!isUser && unreadLinks?.length ? <UnreadLinks urls={unreadLinks} /> : null}
                     {!isUser && finishReason === 'length' && (
                       <Alert className="w-full max-w-[40rem] border-border/70 bg-muted/40 px-3 py-2 text-xs text-muted-foreground [&>svg]:left-3 [&>svg]:top-2.5 [&>svg]:size-3.5 [&>svg~*]:pl-5">
