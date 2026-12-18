@@ -279,7 +279,8 @@ const MessageLink = ({
     target="_blank"
     rel="noreferrer noopener"
     className={clsx(
-      'font-medium underline underline-offset-4 [overflow-wrap:anywhere]',
+      // Long press shows the link's own preview and menu on iOS, which links elsewhere skip.
+      'font-medium underline underline-offset-4 [overflow-wrap:anywhere] [-webkit-touch-callout:default]',
       inBubble
         ? 'text-current decoration-current/60 hover:decoration-current'
         : 'text-primary decoration-primary/40 hover:decoration-primary'

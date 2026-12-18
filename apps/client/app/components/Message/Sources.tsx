@@ -58,7 +58,8 @@ export const Sources = ({ sources }: { sources: ChatSource[] }) => {
               rel="noopener noreferrer"
               referrerPolicy="no-referrer"
               title={href}
-              className="flex min-h-7 max-w-[20rem] items-center gap-1.5 rounded-full border border-border/70 bg-background/70 px-2.5 py-1 text-xs text-foreground/85 shadow-sm transition-colors hover:bg-accent/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60">
+              // Long press shows the link's own preview and menu on iOS, which links elsewhere skip.
+              className="flex min-h-7 [-webkit-touch-callout:default] max-w-[20rem] items-center gap-1.5 rounded-full border border-border/70 bg-background/70 px-2.5 py-1 text-xs text-foreground/85 shadow-sm transition-colors hover:bg-accent/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60">
               <GlobeIcon className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
               <span className="min-w-0 truncate">{label}</span>
               {host && (

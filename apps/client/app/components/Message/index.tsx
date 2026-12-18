@@ -58,6 +58,10 @@ import Video from './Video';
 /** The earlier reply whose actions a tap showed: one at a time, since touch has no hover. */
 const revealedActionsAtom = atom<string | null>(null);
 
+/** A press on a link belongs to the link, so the browser's own menu can open or copy it. */
+const isOnLink = (target: EventTarget) =>
+  target instanceof Element && target.closest('a[href]') !== null;
+
 interface ExtraProps extends IMessageCommons {
   message?: ITextMessage;
   image_url?: IImageMessage['image_url'];
@@ -321,6 +325,12 @@ const MessageContent = ({
       !selection.isCollapsed &&
       selection.rangeCount > 0 &&
       selection.getRangeAt(0).intersectsNode(event.currentTarget);
+    if (!isSelectionMode && !isEditing && isOnLink(event.target)) {
+      // Cancelling a touch press also skips the menu trigger's own long-press timer; it keeps
+      // the tap and the browser's long-press menu.
+      if (event.pointerType !== 'mouse') event.preventDefault();
+      return;
+    }
     // While editing, a long press belongs to the field: it is how touch users paste. While
     // selecting text, it belongs to the text.
     if (event.pointerType === 'mouse' || isSelectionMode || isEditing || isSelectingText) return;
@@ -446,10 +456,15 @@ const MessageContent = ({
             onPointerLeave={clearLongPress}
             onClickCapture={handleSelectionClickCapture}
             onClick={handleClick}
-            // A right click on text the reader selected opens the browser's menu, with Copy.
-            // Stopping it here, before the menu trigger's own handler, leaves that menu closed.
+            // A right click on text the reader selected, or a link, opens the browser's menu
+            // (Copy, Open in new tab). Stopping it here, before the menu trigger's own handler,
+            // leaves that menu closed.
             onContextMenuCapture={(event) => {
-              if (pressedOnSelection.current && !isSelectionMode && !isEditing) {
+              if (
+                (pressedOnSelection.current || isOnLink(event.target)) &&
+                !isSelectionMode &&
+                !isEditing
+              ) {
                 event.stopPropagation();
               }
               pressedOnSelection.current = false;
