@@ -52,6 +52,7 @@ import ImageAttachment from './ImageAttachment';
 import MessageEditor from './MessageEditor';
 import ReasoningCollapsible from './ReasoningCollapsible';
 import ForkVersions from './ForkVersions';
+import ProfileAvatar from '@/components/ProfileAvatar';
 import type { ForkLink } from '@/utils/thread-forks';
 import Video from './Video';
 
@@ -87,14 +88,16 @@ interface ExtraProps extends IMessageCommons {
   forkLinks?: ForkLink[];
 }
 
+// A message gets the user's picture or the assistant's profile, by its role.
 type MessageProps = ExtraProps &
-  UserInfo['user' | 'assistant'] &
+  Partial<UserInfo['user'] & UserInfo['assistant']> &
   (ITextMessage | IImageMessage | IVideoMessage);
 
 const MessageContent = ({
   name,
   messageClassNames,
   avatarImageSrc,
+  assistantProfile,
   type,
   id,
   content,
@@ -494,15 +497,19 @@ const MessageContent = ({
                 {/* Phones skip avatars so the reply gets the whole width. */}
                 {!isImage && !isVideo && (
                   <div className="hidden w-14 shrink-0 flex-col items-center justify-center gap-1 sm:flex">
-                    <div className="size-10 overflow-hidden rounded-full border border-border bg-muted">
-                      <img
-                        className="size-full object-cover"
-                        src={avatarImageSrc}
-                        alt={name || (isUser ? 'You' : 'Assistant')}
-                        height={40}
-                        width={40}
-                      />
-                    </div>
+                    {isUser || !assistantProfile ? (
+                      <div className="size-10 overflow-hidden rounded-full border border-border bg-muted">
+                        <img
+                          className="size-full object-cover"
+                          src={avatarImageSrc}
+                          alt={name || (isUser ? 'You' : 'Assistant')}
+                          height={40}
+                          width={40}
+                        />
+                      </div>
+                    ) : (
+                      <ProfileAvatar profile={assistantProfile} />
+                    )}
                     <span className="w-14 truncate text-center text-xs text-muted-foreground capitalize">
                       {name}
                     </span>

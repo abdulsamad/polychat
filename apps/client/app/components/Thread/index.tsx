@@ -22,7 +22,7 @@ import { getName } from '@/utils';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
 import { getProviderKey } from '@/utils/byok-vault';
 import { providerForModel } from '@/utils/byok-providers';
-import { profiles } from 'utils';
+import { profiles, type profilesType } from 'utils';
 import { supportedImageModels } from 'utils';
 
 import Empty from './Empty';
@@ -36,14 +36,15 @@ import { useThreadFamily, useThreadForks } from '@/hooks/useThreadForks';
 import { canForkMessage } from '@/utils/thread-forks';
 import ForkDivider from './ForkDivider';
 
-export type UserInfo = Record<
-  'user' | 'assistant',
-  {
-    name: string | undefined | null;
-    avatarImageSrc: string;
-    messageClassNames: HTMLAttributes<HTMLSpanElement>['className'];
-  }
->;
+type Participant = {
+  name: string | undefined | null;
+  messageClassNames: HTMLAttributes<HTMLSpanElement>['className'];
+};
+
+export type UserInfo = {
+  user: Participant & { avatarImageSrc: string };
+  assistant: Participant & { assistantProfile: profilesType };
+};
 
 interface ThreadProps {
   className?: HTMLAttributes<HTMLDivElement>['className'];
@@ -321,7 +322,7 @@ const Thread = ({ className }: ThreadProps) => {
   };
 
   const userInfo = useCallback(
-    (profile: string | null): UserInfo => ({
+    (profile: profilesType | null | undefined): UserInfo => ({
       user: {
         name: getName(user),
         avatarImageSrc: user?.imageUrl || '/user.svg',
@@ -330,12 +331,7 @@ const Thread = ({ className }: ThreadProps) => {
       },
       assistant: {
         name: profiles.find((item) => item.code === profile)?.text || 'Assistant',
-        avatarImageSrc:
-          thread?.metadata.isDemo || profile === null || profile === undefined
-            ? '/icons/normal.png'
-            : profile === 'custom'
-              ? '/polychat-mark.png'
-              : `/icons/${profile}.png`,
+        assistantProfile: thread?.metadata.isDemo || !profile ? 'normal' : profile,
         // Replies read as the page itself, not a card, so they get the full column width.
         messageClassNames:
           'text-foreground !rounded-none !border-0 !bg-transparent !px-0 !py-0.5 !shadow-none',
