@@ -10,19 +10,23 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import { NavLink, useNavigate, useParams } from 'react-router';
-import { atom, useAtom, useAtomValue, useSetAtom } from 'jotai';
+import { atom, useAtom, useAtomValue, useSetAtom, useStore } from 'jotai';
 import clsx from 'clsx';
 import {
   AlertCircleIcon,
   CheckIcon,
   ChevronRightIcon,
   Clock3Icon,
+  DownloadIcon,
   GitBranchIcon,
   HatGlassesIcon,
   PencilIcon,
+  PinIcon,
+  PinOffIcon,
   SaveIcon,
   SearchIcon,
-  TrashIcon,
+  ShareIcon,
+  Trash2Icon,
   XIcon,
 } from 'lucide-react';
 import { format } from 'date-fns';
@@ -47,6 +51,11 @@ import {
   workspaceReadyAtom,
 } from '@/store';
 import { searchThreads, type SearchSnippet } from '@/utils/thread-search';
+import {
+  exportThreadJson,
+  exportThreadMarkdown,
+  formatThreadForSharing,
+} from '@/utils/thread-export';
 import { getListedForkName, groupThreadsByRoot, type ThreadGroup } from '@/utils/thread-forks';
 import { useThreadForks } from '@/hooks/useThreadForks';
 import {
@@ -64,6 +73,10 @@ import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -125,6 +138,7 @@ const ThreadsList = () => {
   const clearThreadChatError = useSetAtom(clearThreadChatErrorAtom);
   const removeThreadMessages = useSetAtom(removeThreadMessagesAtom);
   const navigate = useNavigate();
+  const store = useStore();
 
   const { open, isMobile, setOpenMobile } = useSidebar();
 
@@ -189,6 +203,9 @@ const ThreadsList = () => {
         threads.filter((thread) => thread.id === id).map((thread) => ({ thread, forks: [] }))
       )
     : groupThreadsByRoot(threads.filter(({ metadata }) => !metadata.isDemo));
+  // Pinned chats wait above the rest with their forks; search lists matches on their own.
+  const pinnedGroups = searchResults ? [] : groups.filter(({ thread }) => thread.metadata.pinned);
+  const chatGroups = searchResults ? groups : groups.filter(({ thread }) => !thread.metadata.pinned);
   const isExamplesOpen = examplesOpen ?? exampleThreads.some(({ id }) => id === params.threadId);
   const snippets = new Map<string, SearchSnippet | undefined>(
     searchResults?.map(({ id, snippet }) => [id, snippet])
@@ -288,46 +305,97 @@ const ThreadsList = () => {
     ]
   );
 
+  // Changes a listed chat's metadata where it lives: memory for an incognito chat, storage
+  // otherwise. The open chat is updated too, or its next save would write the old metadata back.
+  const updateThreadMetadata = useCallback(
+    async (threadId: string, changes: Partial<IThreads[number]['metadata']>) => {
+      const update = <T extends IThreads[number]>(item: T): T =>
+        item.id === threadId ? { ...item, metadata: { ...item.metadata, ...changes } } : item;
+
+      if (incognitoThreads.some(({ id }) => id === threadId)) {
+        setIncognitoThreads((current) => current.map(update));
+      } else {
+        await enqueuePersistence(async () => {
+          const storedThreads = (await getThreads()) || [];
+          await setStoredThreads(storedThreads.map(update));
+        });
+        refreshThreads();
+      }
+      // From the current value: during the write the person may have opened another chat or
+      // changed this one's settings, and a copy from before the await would undo that.
+      setThread((current) => (current?.id === threadId ? update(current) : current));
+    },
+    [incognitoThreads, refreshThreads, setIncognitoThreads, setThread]
+  );
+
+  // Pin and Unpin move a chat between sections, possibly out of view, so the list follows it there.
+  const listRef = useRef<HTMLDivElement>(null);
+  const movedThreadRef = useRef<{ id: string; pinned: boolean } | null>(null);
+  useEffect(() => {
+    const moved = movedThreadRef.current;
+    if (!moved) return;
+    const listed = threads.find(({ id }) => id === moved.id);
+    // The list re-reads storage after the change; wait for the copy that has it.
+    if (listed && Boolean(listed.metadata.pinned) !== moved.pinned) return;
+    movedThreadRef.current = null;
+    if (!listed) return;
+    requestAnimationFrame(() => {
+      const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      listRef.current
+        ?.querySelector(`[data-thread-id="${CSS.escape(moved.id)}"]`)
+        ?.scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' });
+    });
+  }, [threads]);
+
   const renameThread = useCallback(async () => {
     if (!threadToRename) return;
-    const threadId = threadToRename;
     const name = renameValue.trim();
     if (!name || name.length > 80) return;
 
-    const rename = <T extends IThreads[number]>(item: T): T =>
-      item.id === threadId
-        ? { ...item, metadata: { ...item.metadata, name, nameSource: 'custom' as const } }
-        : item;
-
-    if (incognitoThreads.some(({ id }) => id === threadId)) {
-      setIncognitoThreads((current) => current.map(rename));
-      if (thread?.id === threadId) setThread(rename(thread));
-      setThreadToRename(null);
-      return;
-    }
-
-    await enqueuePersistence(async () => {
-      const storedThreads = (await getThreads()) || [];
-      await setStoredThreads(storedThreads.map(rename));
-    });
-
-    if (thread?.id === threadId) {
-      setThread({
-        ...thread,
-        metadata: { ...thread.metadata, name, nameSource: 'custom' },
-      });
-    }
+    await updateThreadMetadata(threadToRename, { name, nameSource: 'custom' });
     setThreadToRename(null);
-    refreshThreads();
-  }, [
-    incognitoThreads,
-    refreshThreads,
-    renameValue,
-    setIncognitoThreads,
-    setThread,
-    thread,
-    threadToRename,
-  ]);
+  }, [renameValue, threadToRename, updateThreadMetadata]);
+
+  const togglePinned = useCallback(
+    async (threadId: string, pinned: boolean) => {
+      movedThreadRef.current = { id: threadId, pinned };
+      try {
+        await updateThreadMetadata(threadId, { pinned: pinned || undefined });
+      } catch (error) {
+        movedThreadRef.current = null;
+        console.error('Failed to pin chat:', error);
+        toast.error(pinned ? "Couldn't pin the chat" : "Couldn't unpin the chat");
+      }
+    },
+    [updateThreadMetadata]
+  );
+
+  // Chats live in this browser, so sharing sends the conversation as text rather than a link.
+  const shareThread = useCallback(
+    async (threadId: string, name: string) => {
+      const text = formatThreadForSharing(name, store.get(threadMessagesAtom)[threadId] || []);
+
+      if (typeof navigator.share === 'function') {
+        try {
+          await navigator.share({ title: name, text });
+          return;
+        } catch (error) {
+          if (error instanceof DOMException && error.name === 'AbortError') return;
+          // Too long for the share sheet, or refused: copying still gets the chat out.
+          console.error('Failed to share chat, copying it instead:', error);
+        }
+      }
+
+      try {
+        await navigator.clipboard.writeText(text);
+        toast.success('Chat copied as text');
+      } catch (error) {
+        console.error('Failed to copy chat:', error);
+        toast.error("Couldn't copy the chat");
+      }
+    },
+    [store]
+  );
 
   const renderThread = (
     item: IThreads[number],
@@ -340,8 +408,9 @@ const ThreadsList = () => {
   ) => {
     const {
       id,
-      metadata: { name, timestamp, isDemo, incognito },
+      metadata: { name, timestamp, isDemo, incognito, pinned },
     } = item;
+    const displayName = name || format(new Date(timestamp), 'hh:mm a - dd/MM/yy');
     const isSelected = id === params.threadId;
     const snippet = snippets.get(id);
     const activity = threadChatState[id];
@@ -351,6 +420,7 @@ const ThreadsList = () => {
       <ContextMenu key={id}>
         <ContextMenuTrigger asChild>
           <SidebarMenuItem
+            data-thread-id={id}
             className={clsx(
               'flex w-full cursor-default items-center rounded-none hover:bg-transparent',
               threadToRename === id ? 'px-2' : isFork ? 'pr-4 pl-8' : 'px-4'
@@ -396,8 +466,12 @@ const ThreadsList = () => {
             ) : (
               <SidebarMenuButton
                 asChild
-                // A search snippet adds a second line, more than the menu's fixed row height.
-                className={snippet ? 'h-auto' : undefined}>
+                className={clsx(
+                  // The row a context menu is open for, so it's clear which chat it acts on.
+                  'group-data-[state=open]/menu-item:bg-sidebar-accent group-data-[state=open]/menu-item:shadow-[inset_0_0_0_1px_hsl(var(--sidebar-ring)/0.4)]',
+                  // A search snippet adds a second line, more than the menu's fixed row height.
+                  snippet && 'h-auto'
+                )}>
                 <NavLink
                   to={`/${id}`}
                   onClick={(ev) => {
@@ -468,14 +542,8 @@ const ThreadsList = () => {
                         />
                       )
                     )}
-                    <p
-                      className="min-w-0 flex-1 truncate text-left text-sm"
-                      title={name || format(new Date(timestamp), 'hh:mm A - DD/MM/YY')}>
-                      {name
-                        ? isFork
-                          ? getListedForkName(name)
-                          : name
-                        : format(new Date(timestamp), 'hh:mm A - DD/MM/YY')}
+                    <p className="min-w-0 flex-1 truncate text-left text-sm" title={displayName}>
+                      {name && isFork ? getListedForkName(name) : displayName}
                     </p>
                     {/* Outside search, the Examples group already says so. */}
                     {isDemo && searchResults && (
@@ -519,6 +587,15 @@ const ThreadsList = () => {
           </SidebarMenuItem>
         </ContextMenuTrigger>
         <ContextMenuContent>
+          {/* Changes to the chat, then ways to send it out, then Delete on its own. */}
+          {/* Forks stay under their chat, examples in their own group, and an incognito chat's pin
+              would not outlive it, so only saved chats pin. */}
+          {!isFork && !isDemo && !incognito && (
+            <ContextMenuItem className="gap-2" onSelect={() => void togglePinned(id, !pinned)}>
+              {pinned ? <PinOffIcon className="size-3.5" /> : <PinIcon className="size-3.5" />}
+              {pinned ? 'Unpin' : 'Pin'}
+            </ContextMenuItem>
+          )}
           <ContextMenuItem
             className="gap-2"
             onSelect={() => {
@@ -534,16 +611,63 @@ const ThreadsList = () => {
               Save chat
             </ContextMenuItem>
           )}
+          <ContextMenuSeparator />
+          <ContextMenuItem
+            className="gap-2"
+            onSelect={() => void shareThread(id, displayName)}>
+            <ShareIcon className="size-3.5" />
+            Share
+          </ContextMenuItem>
+          <ContextMenuSub>
+            <ContextMenuSubTrigger className="gap-2">
+              <DownloadIcon className="size-3.5" />
+              Export
+            </ContextMenuSubTrigger>
+            <ContextMenuSubContent>
+              <ContextMenuItem
+                onSelect={() =>
+                  exportThreadMarkdown(displayName, store.get(threadMessagesAtom)[id] || [])
+                }>
+                Markdown
+              </ContextMenuItem>
+              <ContextMenuItem
+                onSelect={() =>
+                  // The open chat's own record: the list does not reload on settings changes.
+                  exportThreadJson(
+                    displayName,
+                    thread?.id === id ? thread : item,
+                    store.get(threadMessagesAtom)[id] || []
+                  )
+                }>
+                JSON (full chat)
+              </ContextMenuItem>
+            </ContextMenuSubContent>
+          </ContextMenuSub>
+          <ContextMenuSeparator />
           <ContextMenuItem
             className="gap-2 text-destructive focus:bg-destructive/10 focus:text-destructive"
             onSelect={() => {
               setThreadToDelete(id);
             }}>
-            <TrashIcon className="size-3.5" />
+            <Trash2Icon className="size-3.5" />
             Delete
           </ContextMenuItem>
         </ContextMenuContent>
       </ContextMenu>
+    );
+  };
+
+  const renderGroup = ({ thread: item, forks }: ThreadGroup) => {
+    const isExpanded = expandedRoots[item.id] ?? forks.some(({ id }) => id === params.threadId);
+    return (
+      <Fragment key={item.id}>
+        {renderThread(item, {
+          forkCount: forks.length,
+          isExpanded,
+          onToggle: () => setExpandedRoots((current) => ({ ...current, [item.id]: !isExpanded })),
+        })}
+        {isExpanded && forks.map((fork) => renderThread(fork, { isFork: true }))}
+      </Fragment>
     );
   };
 
@@ -557,7 +681,7 @@ const ThreadsList = () => {
   }
 
   return (
-    <ScrollArea className="threads-scroll h-[calc(100svh-210px)] overflow-hidden">
+    <ScrollArea ref={listRef} className="threads-scroll h-[calc(100svh-210px)] overflow-hidden">
       {SHOW_SEARCH && (
         <div className="sticky top-0 z-10 bg-sidebar px-4 pt-2 pb-1">
           <div className="relative">
@@ -603,9 +727,17 @@ const ThreadsList = () => {
           </p>
         </div>
       )}
+      {pinnedGroups.length > 0 && (
+        <SidebarGroup>
+          <SidebarGroupLabel>Pinned</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>{pinnedGroups.map(renderGroup)}</SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+      )}
       <SidebarGroup>
         {/* A first visit has only the examples, so "Chats" waits for the first chat. */}
-        {(groups.length > 0 || searchResults || !hasLoaded) && (
+        {(chatGroups.length > 0 || searchResults || !hasLoaded) && (
           <SidebarGroupLabel>{searchResults ? 'Results' : 'Chats'}</SidebarGroupLabel>
         )}
         <SidebarGroupContent>
@@ -621,20 +753,7 @@ const ThreadsList = () => {
                   </div>
                 </SidebarMenuItem>
               ))
-              : groups.map(({ thread: item, forks }) => {
-                const isExpanded = expandedRoots[item.id] ?? forks.some(({ id }) => id === params.threadId);
-                return (
-                  <Fragment key={item.id}>
-                    {renderThread(item, {
-                      forkCount: forks.length,
-                      isExpanded,
-                      onToggle: () =>
-                        setExpandedRoots((current) => ({ ...current, [item.id]: !isExpanded })),
-                    })}
-                    {isExpanded && forks.map((fork) => renderThread(fork, { isFork: true }))}
-                  </Fragment>
-                );
-              })}
+              : chatGroups.map(renderGroup)}
           </SidebarMenu>
           {searchResults && !searchResults.length && (
             <p className="px-4 py-6 text-center text-sm text-muted-foreground">

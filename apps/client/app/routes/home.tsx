@@ -33,6 +33,7 @@ import {
   userSettingsOpenAtom,
   userSettingsScrollTargetAtom,
   waitForPersistence,
+  waitForQueuedWrites,
   workspaceReadyAtom,
 } from '@/store';
 import type { modelProviderType } from 'utils';
@@ -211,6 +212,12 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
           console.error('Failed to finish saving the previous workspace', error);
         }
         if (cancelled) return;
+      } else {
+        // A change made just before, such as a pin or a rename, may still be queued. Read after
+        // it, or the chat opened now would hold the old record and its next save would write it
+        // back. A failed write was reported where it happened.
+        await waitForQueuedWrites();
+        if (cancelled) return;
       }
       setActiveWorkspaceAccount(workspaceAccountId);
 
@@ -355,10 +362,14 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
         const knownIds = new Set<string>(allThreads.map(({ id }) => id));
         const incognitoIds = new Set<string>(incognitoThreads.map(({ id }) => id));
         const untouchedForks = allThreads.filter((thread) => {
-          const { fork, incognito, nameSource } = thread.metadata;
+          const { fork, incognito, nameSource, pinned } = thread.metadata;
           if (thread.id === threadData.id || !fork || !knownIds.has(fork.sourceId)) return false;
-          // Saved from an incognito chat, it is the copy that lasts; renamed, it was wanted.
-          if ((incognitoIds.has(fork.sourceId) && !incognito) || nameSource === 'custom') {
+          // Saved from an incognito chat, it is the copy that lasts; renamed or pinned, it was wanted.
+          if (
+            (incognitoIds.has(fork.sourceId) && !incognito) ||
+            nameSource === 'custom' ||
+            pinned
+          ) {
             return false;
           }
           // Both copies must say so: another tab may have sent something in it since.

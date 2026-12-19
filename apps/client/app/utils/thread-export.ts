@@ -1,0 +1,69 @@
+import { format } from 'date-fns';
+import { supportedModels } from 'utils';
+
+import type { IMessage, IThreads } from '@/store';
+import { downloadBlob } from '@/utils';
+
+// Hosted models have a display name in the catalog. Models from the person's own keys keep their
+// id, as the chat shows it: looking their names up would ask every provider for its model list.
+const modelNames = new Map<string, string>(supportedModels.map(({ name, text }) => [name, text]));
+
+/**
+ * A chat as Markdown text, for the share sheet, the clipboard or an export. Media is named, never
+ * embedded, and a prompt or reply that failed is left out, as it was never part of the exchange.
+ */
+export const formatThreadForSharing = (name: string, messages: readonly IMessage[]) => {
+  const turns = messages.flatMap((message) => {
+    if (message.metadata.requestState === 'failed') return [];
+    const body =
+      message.type === 'image_url'
+        ? `[Image${message.image_url.alt ? `: ${message.image_url.alt}` : ''}]`
+        : message.type === 'video_url'
+          ? '[Video]'
+          : [
+              message.content.trim(),
+              ...[...(message.imageAttachments || []), ...(message.fileAttachments || [])].map(
+                ({ name }) => `[Attachment: ${name}]`
+              ),
+            ]
+              .filter(Boolean)
+              .join('\n\n');
+    if (!body) return [];
+    const author =
+      message.role === 'user'
+        ? 'You'
+        : modelNames.get(message.metadata.model) || message.metadata.model;
+    return [`**${author}**\n\n${body}`];
+  });
+
+  return [`# ${name}`, ...turns].join('\n\n');
+};
+
+/** A file name from the chat's name, keeping letters and digits in any script. */
+const getExportFileName = (name: string, extension: string) => {
+  const slug = Array.from(name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-'))
+    // By code point, so a character outside the basic plane is never cut in half.
+    .slice(0, 60)
+    .join('')
+    .replace(/^-+|-+$/g, '');
+  return `${slug || 'chat'}-${format(new Date(), 'yyyy-MM-dd')}.${extension}`;
+};
+
+export const exportThreadMarkdown = (name: string, messages: readonly IMessage[]) =>
+  downloadBlob(
+    new Blob([formatThreadForSharing(name, messages)], { type: 'text/markdown;charset=utf-8' }),
+    getExportFileName(name, 'md')
+  );
+
+/** Everything stored for the chat: its record (settings and metadata) and its messages. */
+export const exportThreadJson = (
+  name: string,
+  thread: IThreads[number],
+  messages: readonly IMessage[]
+) =>
+  downloadBlob(
+    new Blob([JSON.stringify({ thread, messages }, null, 2)], {
+      type: 'application/json;charset=utf-8',
+    }),
+    getExportFileName(name, 'json')
+  );
