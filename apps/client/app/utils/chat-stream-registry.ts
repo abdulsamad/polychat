@@ -15,6 +15,13 @@ export const abortThreadStream = (threadId: ThreadId) => {
   if (active?.threadId === threadId) active.controller.abort();
 };
 
+/** Ends the chat's reply without it counting as stopped or failed: the chat's queue goes on. */
+export const discardThreadStream = (threadId: ThreadId) => {
+  if (active?.threadId !== threadId) return;
+  discardedSignals.add(active.controller.signal);
+  active.controller.abort();
+};
+
 export const abortAllStreams = () => {
   if (active) {
     discardedSignals.add(active.controller.signal);
