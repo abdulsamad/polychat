@@ -3,12 +3,15 @@ import { getTime } from 'date-fns';
 import { useAtomValue, useSetAtom } from 'jotai';
 import { useUser } from '@clerk/react-router';
 import { toast } from 'sonner';
+import { BUSY_ELSEWHERE_REFUSAL } from '@/utils/chat-tab-locks';
 
 import {
   cancelQueuedChatJobAtom,
   clearThreadChatErrorAtom,
   configAtom,
+  composerAttachmentsAtom,
   editorAtom,
+  threadBusyElsewhereAtom,
   enqueueChatJobAtom,
   messagesAtom,
   removeThreadMessageAtom,
@@ -28,6 +31,7 @@ import { getRetryRun } from '@/utils/retry-run';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
 import { getNameFromPrompt } from '@/utils/thread-forks';
 import { textToEditorHtml } from '@/utils/editor-html';
+import { MAX_IMAGE_ATTACHMENTS } from '@/utils';
 import { useByokModelAvailability } from './useByokModelAvailability';
 import { useVaultUnlock } from './useVaultUnlock';
 
@@ -43,6 +47,8 @@ const useSubmitMessage = () => {
   const cancelQueuedChatJob = useSetAtom(cancelQueuedChatJobAtom);
   const resumeChatQueue = useSetAtom(resumeChatQueueAtom);
   const setEditorState = useSetAtom(editorAtom);
+  const setComposerAttachments = useSetAtom(composerAttachmentsAtom);
+  const isBusyElsewhere = useAtomValue(threadBusyElsewhereAtom);
   const clearThreadChatError = useSetAtom(clearThreadChatErrorAtom);
   const removeThreadMessage = useSetAtom(removeThreadMessageAtom);
   const setThread = useSetAtom(threadAtom);
@@ -74,6 +80,12 @@ const useSubmitMessage = () => {
       }
 
       if (!prompt && imageAttachments.length === 0) return false;
+
+      // Two tabs sending in one chat would each save over the other's replies.
+      if (isBusyElsewhere) {
+        toast.info(BUSY_ELSEWHERE_REFUSAL);
+        return false;
+      }
 
       // A saved key that is still locked: this press opens the unlock prompt instead. The
       // composer unlocks before it gets here, so this covers resend, regenerate and retry.
@@ -146,8 +158,10 @@ const useSubmitMessage = () => {
           config,
           createdAt,
           rename: promptName ? { from: thread.metadata.name, to: promptName } : undefined,
-          // An edited first message also has no history, but its chat had content before.
-          isFirstPrompt: isNewPrompt && !history.length && !messages.length,
+          // An edited first message also has no history, but its chat had content before. One
+          // sent again in place (`retry`) with nothing before it is still the first thing asked,
+          // so cancelling it empties the chat like any first prompt.
+          isFirstPrompt: !history.length && (retry ? true : isNewPrompt && !messages.length),
         },
         { ahead: Boolean(retry), afterPrompt: retry?.after }
       );
@@ -173,6 +187,7 @@ const useSubmitMessage = () => {
       config,
       enqueueChatJob,
       findModel,
+      isBusyElsewhere,
       messages,
       requestUnlock,
       setThread,
@@ -190,9 +205,13 @@ const useSubmitMessage = () => {
   );
 
   /** Where Retry (or Send, for prompts never sent) starts, and the prompts that follow it. */
+  // Nothing is offered again while another tab is sending: what it left is its own to send.
   const { retryableMessage, unsentAfter } = useMemo(
-    () => getRetryRun(messages, new Set<string>(queuedJobs.map(({ id }) => id))),
-    [messages, queuedJobs]
+    () =>
+      isBusyElsewhere
+        ? { retryableMessage: undefined, unsentAfter: [] }
+        : getRetryRun(messages, new Set<string>(queuedJobs.map(({ id }) => id))),
+    [isBusyElsewhere, messages, queuedJobs]
   );
 
   /**
@@ -369,12 +388,38 @@ const useSubmitMessage = () => {
           draft.trim() && draft !== '<p></p>' ? `${draft}<p></p>${promptHtml}` : promptHtml
         );
       }
-      if (job.imageAttachments.length) {
-        toast.info("Its attachments weren't kept. Add them again to send them.");
+      // The composer drops files a model can't take, so they'd vanish without a word.
+      const model = thread ? findModel(thread.settings.model) : undefined;
+      const canTakeFiles =
+        model?.type === 'text'
+          ? Boolean(model.supportsVision || model.supportsFiles)
+          : Boolean(
+              model?.supportsImageReferences ||
+              (model?.type === 'video' && model.supportsVideoReferences)
+            );
+      if (job.imageAttachments.length && !canTakeFiles) {
+        toast.info("This model can't take files, so its files weren't put back.");
+      } else if (job.imageAttachments.length) {
+        // Its files go back with its text, up to what the composer holds.
+        let left = 0;
+        // Own keys have no limit there.
+        const isByok = Boolean(model?.provider && getProviderKey(accountId, model.provider));
+        setComposerAttachments((current) => {
+          const room = isByok
+            ? job.imageAttachments.length
+            : Math.max(0, MAX_IMAGE_ATTACHMENTS - current.length);
+          left = Math.max(0, job.imageAttachments.length - room);
+          return [...current, ...job.imageAttachments.slice(0, room)];
+        });
+        if (left) {
+          toast.info(
+            `${left === 1 ? '1 file' : `${left} files`} didn't fit - the composer holds ${MAX_IMAGE_ATTACHMENTS}. Add ${left === 1 ? 'it' : 'them'} again to send ${left === 1 ? 'it' : 'them'}.`
+          );
+        }
       }
       return true;
     },
-    [cancelQueuedChatJob, setEditorState]
+    [accountId, cancelQueuedChatJob, findModel, setComposerAttachments, setEditorState, thread]
   );
 
   /** Lets a paused chat's waiting prompts go out, oldest first. */
@@ -414,7 +459,8 @@ const useSubmitMessage = () => {
     retryMessage,
     editMessage,
     /** Whether an edit or regeneration can be sent now: nothing is running or queued. */
-    canResend: !isChatLoading && !queuedJob,
+    canResend: !isChatLoading && !queuedJob && !isBusyElsewhere,
+    isBusyElsewhere,
     resendFrom,
     regenerateReply,
     stopChat,

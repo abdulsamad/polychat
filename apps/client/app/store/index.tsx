@@ -23,8 +23,8 @@ import {
   getActiveWorkspaceAccount,
   getThreads,
   getMessages,
+  updateMessages,
   setConfig,
-  setMessages,
   setThreads,
   THREAD_VERSION,
 } from '@/utils/lforage';
@@ -32,11 +32,15 @@ import type { ContextMessageLimit } from '@/utils/chat-context';
 import { forgetNewChat, rememberNewChat } from '@/utils/new-chat-session';
 import { getPromptName } from '@/utils/prompt-name';
 import { saveQueuedPrompts } from '@/utils/queued-prompts-session';
+import { holdChatLock, releaseChatLock } from '@/utils/chat-tab-locks';
+import { abortThreadStream } from '@/utils/chat-stream-registry';
 import type { VaultError } from '@/utils/byok-vault';
 
 // Editor
 
 export const editorAtom = atom('');
+/** Files attached in the composer, so a cancelled prompt can give its own back. */
+export const composerAttachmentsAtom = atom<ImageAttachment[]>([]);
 
 // Chats
 
@@ -205,17 +209,36 @@ export const replaceMessagesAtom = atom(null, (get, set, messages: IMessage[]) =
 });
 
 /** Hydrate storage without replacing newer in-memory stream updates. */
+/**
+ * Each chat's messages as this tab last loaded or saved them. A save writes only the chats whose
+ * messages differ from this (changed here) and removes only those it had and no longer has, so
+ * chats another tab changed, or made after this one loaded, are left as stored.
+ */
+const syncedByAccount = new Map<string, Map<ThreadId, IMessage[]>>();
+const syncedMessagesFor = (accountId: string | null) => {
+  if (!accountId) return new Map<ThreadId, IMessage[]>();
+  let synced = syncedByAccount.get(accountId);
+  if (!synced) syncedByAccount.set(accountId, (synced = new Map()));
+  return synced;
+};
+
 export const hydrateThreadMessagesAtom = atom(
   null,
   (get, set, storedMessages: Record<ThreadId, IMessage[]>) => {
     const current = get(threadMessagesAtom);
     const next = { ...storedMessages, ...current };
+    const synced = syncedMessagesFor(getActiveWorkspaceAccount());
+    Object.entries(storedMessages).forEach(([threadId, messages]) => {
+      if (!(threadId in current)) synced.set(threadId, messages);
+    });
     set(threadMessagesAtom, next);
   }
 );
 
 /** Clears every loaded chat. Incognito chats exist only in memory, so they end here too. */
 export const clearThreadMessagesAtom = atom(null, (_get, set) => {
+  // A save still pending compares against what was stored, so that is kept.
+  set(composerAttachmentsAtom, []);
   set(threadMessagesAtom, {});
   set(incognitoThreadsAtom, []);
   set(leftEmptyChatsAtom, []);
@@ -276,6 +299,8 @@ export const upsertThreadMessageAtom = atom(
 export const removeThreadMessageAtom = atom(
   null,
   (get, set, update: { threadId: ThreadId; id: string }) => {
+    // Another tab owns the chat until it's done; a change here would be lost when it loads again.
+    if (get(chatsBusyElsewhereAtom)[update.threadId]) return undefined;
     const messages = get(threadMessagesAtom)[update.threadId] || [];
     const index = messages.findIndex((message) => message.id === update.id);
     if (index === -1) return undefined;
@@ -307,6 +332,7 @@ export const restoreThreadMessageAtom = atom(
 export const removeThreadMessagesByIdAtom = atom(
   null,
   (get, set, update: { threadId: ThreadId; ids: string[] }) => {
+    if (get(chatsBusyElsewhereAtom)[update.threadId]) return;
     const messages = get(threadMessagesAtom)[update.threadId] || [];
     const ids = new Set(update.ids);
     set(threadMessagesAtom, {
@@ -539,6 +565,18 @@ export const queuedChatJobsAtom = atom<ChatJob[]>([]);
  * Chats whose queued prompts wait for the person: a reply was stopped or failed, and the prompts
  * after it were written expecting it. Other chats' prompts go ahead meanwhile.
  */
+/**
+ * Chats another tab is sending in. This tab leaves them alone (no sending, no saving over them)
+ * until that tab is done, then loads them again from storage.
+ */
+export const chatsBusyElsewhereAtom = atom<Partial<Record<ThreadId, true>>>({});
+
+/** Whether another tab is sending in the open chat. */
+export const threadBusyElsewhereAtom = atom((get) => {
+  const thread = get(threadAtom);
+  return Boolean(thread && get(chatsBusyElsewhereAtom)[thread.id]);
+});
+
 export type ChatQueuePauseReason = 'stopped' | 'failed' | 'reloaded';
 export const pausedChatQueuesAtom = atom<Partial<Record<ThreadId, ChatQueuePauseReason>>>({});
 /** Why a chat's last reply failed. On the free shared server, the user's own key can help. */
@@ -687,6 +725,14 @@ export const cancelQueuedChatJobAtom = atom(null, (get, set, jobId: ChatJob['id'
   // The first prompt is what saved the chat. Taken back before it went out, the chat is empty
   // again, so it leaves the list like any new chat with nothing in it yet.
   if (job.isFirstPrompt && !get(threadMessagesAtom)[threadId]?.length) {
+    // Sent again (Retry), it named the chat the first time; empty, the chat names itself anew.
+    const open = get(threadAtom);
+    if (!job.rename && open?.id === threadId && open.metadata.nameSource === 'prompt') {
+      set(threadAtom, {
+        ...open,
+        metadata: { ...open.metadata, name: getDefaultThreadName(), nameSource: 'default' },
+      });
+    }
     set(incognitoThreadsAtom, (threads) =>
       threads.some(({ id }) => id === threadId)
         ? threads.filter(({ id }) => id !== threadId)
@@ -723,8 +769,9 @@ export const dequeueNextChatJobAtom = atom(null, (get, set) => {
   if (get(activeChatJobAtom)) return;
 
   const paused = get(pausedChatQueuesAtom);
+  const busyElsewhere = get(chatsBusyElsewhereAtom);
   const queuedJobs = get(queuedChatJobsAtom);
-  const nextJob = queuedJobs.find(({ threadId }) => !paused[threadId]);
+  const nextJob = queuedJobs.find(({ threadId }) => !paused[threadId] && !busyElsewhere[threadId]);
   if (!nextJob) return;
 
   set(
@@ -791,12 +838,33 @@ const endPendingRequest = (message: IMessage): IMessage => {
   };
 };
 
+/** When `unsent` came in. Prompts sent since are marked as they really ended. */
+const UNSENT_INTRODUCED_AT = Date.parse('2026-12-19T06:46:53Z');
+
+/**
+ * Chats saved before `unsent` existed marked every prompt a closed page left `interrupted`. In a
+ * row of such prompts with no reply between them, only the first could have started: the rest
+ * waited behind it, so they were never sent.
+ */
+const markOldUnsentPrompts = (threadMessages: IMessage[]) =>
+  threadMessages.map((message, index) => {
+    const previous = threadMessages[index - 1];
+    return message.role === 'user' &&
+      message.metadata.requestState === 'interrupted' &&
+      message.metadata.timestamp < UNSENT_INTRODUCED_AT &&
+      previous?.role === 'user' &&
+      (previous.metadata.requestState === 'interrupted' ||
+        previous.metadata.requestState === 'unsent')
+      ? { ...message, metadata: { ...message.metadata, requestState: 'unsent' as const } }
+      : message;
+  });
+
 /** Stored queued or streaming requests cannot resume after a reload, so they end here. */
 export const interruptPendingRequests = (messagesByThread: Record<ThreadId, IMessage[]>) =>
   Object.fromEntries(
     Object.entries(messagesByThread).map(([id, threadMessages]) => [
       id,
-      threadMessages.map(endPendingRequest),
+      markOldUnsentPrompts(threadMessages.map(endPendingRequest)),
     ])
   ) as Record<ThreadId, IMessage[]>;
 
@@ -996,7 +1064,21 @@ const flushPendingMessageSave = () => {
   messageWritesInFlight += 1;
   void queueWrite(async () => {
     try {
-      await setMessages(toPersistedMessages(pending.messagesByThread));
+      const syncedMessages = syncedMessagesFor(pending.accountId);
+      const changed = Object.entries(pending.messagesByThread).filter(
+        ([threadId, messages]) => syncedMessages.get(threadId) !== messages
+      );
+      const removed = [...syncedMessages.keys()].filter(
+        (threadId) => !(threadId in pending.messagesByThread)
+      );
+      if (!changed.length && !removed.length) return;
+      await updateMessages((stored) => {
+        const next = { ...stored, ...toPersistedMessages(Object.fromEntries(changed)) };
+        removed.forEach((threadId) => delete next[threadId]);
+        return next;
+      });
+      changed.forEach(([threadId, messages]) => syncedMessages.set(threadId, messages));
+      removed.forEach((threadId) => syncedMessages.delete(threadId));
     } finally {
       messageWritesInFlight -= 1;
       if (pendingMessageSave) scheduleMessageSave();
@@ -1063,6 +1145,13 @@ export const threadSaveEffect = atomEffect((get, set) => {
       : threads
   );
 
+  // Another tab is sending in it and saves its record; this tab's copy is loaded again after.
+  // The settings it had then are noted, so a model picked here meanwhile survives the reload.
+  if (get(threadBusyElsewhereAtom)) {
+    if (!settingsWhileBusy.has(thread.id)) settingsWhileBusy.set(thread.id, thread.settings);
+    return;
+  }
+
   void enqueuePersistence(async () => {
     const threads = (await getThreads()) || [];
     const existingThreadIndex = threads.findIndex(({ id }) => id === thread.id);
@@ -1096,6 +1185,125 @@ export const newChatSessionEffect = atomEffect((get) => {
 // The tab keeps its waiting prompts so a reload can restore them. Incognito chats end on reload
 // and are never written anywhere, so theirs are left out. Not until the chat loader has restored
 // what the last page left: until then, writing would wipe it (a page opened on Compare included).
+/** The open chat's settings when another tab began using it, to tell a change made here since. */
+const settingsWhileBusy = new Map<ThreadId, IThread<enabledModelsType>['settings']>();
+
+/** Chats this tab holds the lock for, as `accountId:threadId`, with what they were taken for. */
+const lockedChats = new Map<string, { accountId: string; threadId: ThreadId }>();
+/** Counts each chat's lets-go, so an older one can't free a lock a newer job still needs. */
+const lockReleases = new Map<string, number>();
+
+// A chat this tab is sending in (or has prompts waiting in) is locked against other tabs, and
+// let go once its prompts have gone and been saved, so the others load a finished chat.
+// Incognito chats exist only in this tab and need no lock.
+export const chatTabLocksEffect = atomEffect((get) => {
+  const active = get(activeChatJobAtom);
+  const busy = new Map<string, { accountId: string; threadId: ThreadId }>();
+  [active, ...get(queuedChatJobsAtom)].forEach((job) => {
+    if (job && !job.thread.metadata.incognito) {
+      busy.set(`${job.accountId}:${job.threadId}`, {
+        accountId: job.accountId,
+        threadId: job.threadId,
+      });
+    }
+  });
+  busy.forEach((chat, key) => {
+    if (lockedChats.has(key)) return;
+    lockedChats.set(key, chat);
+    holdChatLock(chat.accountId, chat.threadId);
+  });
+  lockedChats.forEach((chat, key) => {
+    if (busy.has(key)) return;
+    lockedChats.delete(key);
+    const release = (lockReleases.get(key) ?? 0) + 1;
+    lockReleases.set(key, release);
+    // After the writes queued so far, including the newest messages.
+    void enqueuePersistence(async () => undefined)
+      .catch(() => undefined)
+      .then(() => {
+        if (lockedChats.has(key) || lockReleases.get(key) !== release) return;
+        lockReleases.delete(key);
+        releaseChatLock(chat.accountId, chat.threadId);
+      });
+  });
+});
+
+/**
+ * Another tab uses the chat now (it took it over, or was sending in it first): this one stops
+ * its reply there and drops the prompts still waiting, which stay as Not sent for the tab using
+ * the chat to send. Says whether anything stopped.
+ */
+export const giveUpChatAtom = atom(null, (get, set, threadId: ThreadId) => {
+  lockedChats.forEach((chat, key) => {
+    if (chat.threadId !== threadId) return;
+    lockedChats.delete(key);
+    releaseChatLock(chat.accountId, chat.threadId);
+  });
+  const wasActive = get(activeChatJobAtom)?.threadId === threadId;
+  abortThreadStream(threadId);
+  const dropped = get(queuedChatJobsAtom).filter((job) => job.threadId === threadId);
+  if (!dropped.length) return wasActive;
+  set(
+    queuedChatJobsAtom,
+    get(queuedChatJobsAtom).filter((job) => job.threadId !== threadId)
+  );
+  set(resumeChatQueueAtom, threadId);
+  const droppedIds = new Set<string>(
+    dropped.flatMap(({ userMessageId, assistantMessageId }) => [userMessageId, assistantMessageId])
+  );
+  set(threadMessagesAtom, {
+    ...get(threadMessagesAtom),
+    [threadId]: (get(threadMessagesAtom)[threadId] || []).map((message) =>
+      droppedIds.has(message.id)
+        ? { ...message, metadata: { ...message.metadata, requestState: 'unsent' as const } }
+        : message
+    ),
+  });
+  return true;
+});
+
+/**
+ * Loads a chat again from storage once another tab is done with it, and lets this tab use it.
+ * What that tab left pending ends as it would on a reload: cut off, or not sent.
+ */
+export const reloadChatFromStorageAtom = atom(null, async (get, set, threadId: ThreadId) => {
+  const accountId = getActiveWorkspaceAccount();
+  const wasBusy = Boolean(get(chatsBusyElsewhereAtom)[threadId]);
+  try {
+    const [stored, threads] = await Promise.all([getMessages(), getThreads()]);
+    // Another account may be loading: its chats are not this one's to change.
+    if (getActiveWorkspaceAccount() !== accountId || !get(workspaceReadyAtom)) {
+      return { wasOpen: false };
+    }
+    const messages = stored?.[threadId];
+    if (messages) {
+      const loaded = interruptPendingRequests({ [threadId]: messages })[threadId];
+      // As stored: the next save leaves it be unless it changes here.
+      syncedMessagesFor(accountId).set(threadId, loaded);
+      set(threadMessagesAtom, { ...get(threadMessagesAtom), [threadId]: loaded });
+    }
+    const record = threads?.find(({ id }) => id === threadId);
+    const open = get(threadAtom);
+    if (record && open?.id === threadId) {
+      const before = settingsWhileBusy.get(threadId);
+      set(threadAtom, {
+        ...record,
+        // Settings changed here while the other tab had it are kept; they save now.
+        settings: before && before !== open.settings ? open.settings : record.settings,
+      });
+    }
+    set(refreshThreadsAtom);
+    return { wasOpen: wasBusy && open?.id === threadId };
+  } catch (error) {
+    console.error('Failed to load a chat another tab finished', error);
+  } finally {
+    settingsWhileBusy.delete(threadId);
+    const { [threadId]: _done, ...rest } = get(chatsBusyElsewhereAtom);
+    set(chatsBusyElsewhereAtom, rest);
+  }
+  return { wasOpen: false };
+});
+
 export const queuedPromptsSessionEffect = atomEffect((get) => {
   const jobs = get(queuedChatJobsAtom);
   if (!get(workspaceReadyAtom) || !get(chatQueueRestoredAtom)) return;

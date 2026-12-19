@@ -14,9 +14,10 @@ import {
   XIcon,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { BUSY_ELSEWHERE_REFUSAL } from '@/utils/chat-tab-locks';
 import { ErrorBoundary, type FallbackProps } from 'react-error-boundary';
 
-import { atom, useAtom, useAtomValue, useSetAtom } from 'jotai';
+import { atom, useAtom, useAtomValue, useSetAtom, useStore } from 'jotai';
 
 import {
   IMessageCommons,
@@ -25,6 +26,8 @@ import {
   IVideoMessage,
   isTextSelectionMessageAtom,
   removeThreadMessageAtom,
+  chatsBusyElsewhereAtom,
+  threadBusyElsewhereAtom,
   restoreThreadMessageAtom,
   selectMessageAtom,
   selectedMessageAtom,
@@ -78,6 +81,8 @@ interface ExtraProps extends IMessageCommons {
   canRetry?: boolean;
   /** Prompts never sent after this one, which go out after it. */
   retryFollowers?: number;
+  /** Another tab is sending this prompt; it shows here once that tab is done. */
+  inAnotherTab?: boolean;
   /** The newest assistant reply keeps its actions visible; older ones show them on hover. */
   isLatest?: boolean;
   /** Set on the user's messages: sends this message again with new text. */
@@ -136,6 +141,7 @@ const MessageContent = ({
   metadata,
   onRetry,
   retryFollowers = 0,
+  inAnotherTab = false,
   canRetry = true,
   isLatest = false,
   onEdit,
@@ -165,6 +171,7 @@ const MessageContent = ({
   } = metadata;
   const thread = useAtomValue(threadAtom);
   const removeThreadMessage = useSetAtom(removeThreadMessageAtom);
+  const store = useStore();
   const restoreThreadMessage = useSetAtom(restoreThreadMessageAtom);
   const upsertThreadMessage = useSetAtom(upsertThreadMessageAtom);
   const selectMessage = useSetAtom(selectMessageAtom);
@@ -206,7 +213,11 @@ const MessageContent = ({
   const [revealedId, setRevealedId] = useAtom(revealedActionsAtom);
   const isRevealed = revealedId === id;
   const canEdit = Boolean(onEdit) && isUser && type === 'text' && Boolean(content.trim());
-  const resendHint = canResend ? undefined : 'Wait for the current reply to finish';
+  const busyElsewhere = useAtomValue(threadBusyElsewhereAtom);
+  const waitHint = busyElsewhere
+    ? 'Wait for the other tab to finish'
+    : 'Wait for the current reply to finish';
+  const resendHint = canResend ? undefined : waitHint;
   const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
   useEffect(() => clearLongPress, []);
@@ -332,6 +343,10 @@ const MessageContent = ({
     if (!thread) return;
 
     const threadId = thread.id;
+    if (store.get(chatsBusyElsewhereAtom)[threadId]) {
+      toast.info(BUSY_ELSEWHERE_REFUSAL);
+      return;
+    }
     const removed = removeThreadMessage({ threadId, id });
     if (!removed) return;
 
@@ -589,6 +604,7 @@ const MessageContent = ({
                           initialValue={content}
                           messagesAfter={messagesAfter}
                           canSend={canResend}
+                          waitHint={waitHint}
                           onCancel={() => {
                             returnFocusToEdit.current = true;
                             setIsEditing(false);
@@ -769,13 +785,19 @@ const MessageContent = ({
                 {isUser && (requestState === 'interrupted' || requestState === 'unsent') && (
                   <span
                     title={
-                      requestState === 'unsent'
-                        ? 'The page closed before this went out'
-                        : 'The page closed while the reply was coming in'
+                      inAnotherTab
+                        ? 'Waiting in another tab'
+                        : requestState === 'unsent'
+                          ? 'The page closed before this went out'
+                          : 'The page closed while the reply was coming in'
                     }
                     className="inline-flex items-center rounded-full border border-muted-foreground/20 bg-muted/50 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
                     {/* Not sent: it waited behind a reply when its page closed, and never went out. */}
-                    {requestState === 'unsent' ? 'Not sent' : 'Interrupted'}
+                    {inAnotherTab
+                      ? 'In another tab'
+                      : requestState === 'unsent'
+                        ? 'Not sent'
+                        : 'Interrupted'}
                   </span>
                 )}
                 {isUser && queued && (

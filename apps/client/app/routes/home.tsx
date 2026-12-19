@@ -53,7 +53,7 @@ import {
   hasDismissedDemoThreads,
   markEmptyChatsCleared,
   removeDemoThreads,
-  setMessages,
+  updateMessages,
   setActiveWorkspaceAccount,
   setThreads,
   hasSeenStartedToast,
@@ -262,7 +262,10 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
           const demoWorkspace = createDemoWorkspace();
           storedThreads = demoWorkspace.threads;
           storedMessages = demoWorkspace.messages;
-          await Promise.all([setThreads(storedThreads), setMessages(storedMessages)]);
+          await Promise.all([
+            setThreads(storedThreads),
+            updateMessages((stored) => ({ ...stored, ...demoWorkspace.messages })),
+          ]);
         } else if (hasOutdatedDemoThreads(storedThreads)) {
           // Swap an older demo set for the current one; the visitor's own chats stay as they are.
           const demoWorkspace = createUpdatedDemoWorkspace(storedThreads);
@@ -278,7 +281,10 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
           storedMessages = { ...withoutOldDemos(storedMessages), ...demoWorkspace.messages };
           await Promise.all([
             setThreads(storedThreads),
-            setMessages({ ...withoutOldDemos(messages || {}), ...demoWorkspace.messages }),
+            updateMessages((stored) => ({
+              ...withoutOldDemos(stored),
+              ...demoWorkspace.messages,
+            })),
           ]);
         }
         // Once per account: empty chats saved before chats waited for a first message. A chat

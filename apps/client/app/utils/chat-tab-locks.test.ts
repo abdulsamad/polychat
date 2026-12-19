@@ -1,0 +1,131 @@
+// Bundle with esbuild, swapping localforage for an in-memory store, then run node's test runner
+// (see chat-queue.test.ts for the command).
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createStore } from 'jotai';
+
+import {
+  chatsBusyElsewhereAtom,
+  getDefaultThread,
+  hydrateThreadMessagesAtom,
+  interruptPendingRequests,
+  messageSaveEffect,
+  reloadChatFromStorageAtom,
+  removeThreadMessageAtom,
+  threadMessagesAtom,
+  waitForPersistence,
+  workspaceReadyAtom,
+  type IMessage,
+  type ThreadId,
+} from '@/store';
+import { getMessages, setActiveWorkspaceAccount, setMessages, setThreads } from '@/utils/lforage';
+
+const thread = getDefaultThread();
+const message = (
+  id: string,
+  role: IMessage['role'],
+  requestState?: IMessage['metadata']['requestState']
+) =>
+  ({
+    id,
+    role,
+    type: 'text',
+    content: id,
+    metadata: { model: thread.settings.model, profile: null, timestamp: 1, requestState },
+  }) as unknown as IMessage;
+
+test('old runs of interrupted prompts become not sent after the first', () => {
+  const stored = {
+    [thread.id]: [
+      message('a', 'user', 'interrupted'),
+      message('b', 'user', 'interrupted'),
+      message('c', 'user', 'interrupted'),
+      message('d', 'user'),
+      message('d1', 'assistant'),
+      message('e', 'user', 'interrupted'),
+      message('e1', 'assistant', 'interrupted'),
+      message('f', 'user', 'queued'),
+    ],
+  } as Record<ThreadId, IMessage[]>;
+  assert.deepEqual(
+    interruptPendingRequests(stored)[thread.id].map(({ id, metadata }) => [
+      id,
+      metadata.requestState,
+    ]),
+    [
+      ['a', 'interrupted'],
+      ['b', 'unsent'],
+      ['c', 'unsent'],
+      ['d', undefined],
+      ['d1', undefined],
+      ['e', 'interrupted'],
+      ['e1', 'interrupted'],
+      ['f', 'unsent'],
+    ]
+  );
+});
+
+test('a chat another tab finished loads again, and can be changed here after', async () => {
+  setActiveWorkspaceAccount('account');
+  await setThreads([thread]);
+  // The other tab answered one prompt and closed with the next still waiting.
+  await setMessages({
+    [thread.id]: [message('a', 'user'), message('a1', 'assistant'), message('b', 'user', 'queued')],
+  });
+  const store = createStore();
+  store.set(workspaceReadyAtom, true);
+  store.set(threadMessagesAtom, { [thread.id]: [message('a', 'user', 'unsent')] });
+  store.set(chatsBusyElsewhereAtom, { [thread.id]: true });
+
+  // Meanwhile, nothing here changes it.
+  assert.equal(store.set(removeThreadMessageAtom, { threadId: thread.id, id: 'a' }), undefined);
+
+  await store.set(reloadChatFromStorageAtom, thread.id);
+  assert.deepEqual(
+    store.get(threadMessagesAtom)[thread.id].map(({ id, metadata }) => [id, metadata.requestState]),
+    [
+      ['a', undefined],
+      ['a1', undefined],
+      ['b', 'unsent'],
+    ]
+  );
+  assert.deepEqual(store.get(chatsBusyElsewhereAtom), {});
+  assert.ok(store.set(removeThreadMessageAtom, { threadId: thread.id, id: 'b' }));
+});
+
+test("a save writes only the chats changed here, keeping other tabs' chats", async () => {
+  setActiveWorkspaceAccount('saves');
+  await setMessages({
+    kept: [message('k', 'user')],
+    changed: [message('c', 'user')],
+    removed: [message('r', 'user')],
+  });
+  const store = createStore();
+  store.set(hydrateThreadMessagesAtom, (await getMessages()) || {});
+  store.set(workspaceReadyAtom, true);
+  const stopSaving = store.sub(messageSaveEffect, () => {});
+
+  // Another tab saves a chat this one never loaded, and changes one this one leaves alone.
+  await setMessages({
+    ...((await getMessages()) || {}),
+    kept: [message('k', 'user'), message('k1', 'assistant')],
+    otherTab: [message('o', 'user')],
+  });
+  const { removed: _removed, ...rest } = store.get(threadMessagesAtom);
+  store.set(threadMessagesAtom, {
+    ...rest,
+    changed: [message('c', 'user'), message('c1', 'assistant')],
+  });
+  await waitForPersistence();
+  stopSaving();
+
+  const stored = (await getMessages()) || {};
+  assert.deepEqual(
+    Object.fromEntries(
+      Object.entries(stored)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([id, messages]) => [id, messages.map((each) => each.id)])
+    ),
+    { changed: ['c', 'c1'], kept: ['k', 'k1'], otherTab: ['o'] }
+  );
+});

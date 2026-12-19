@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { Placeholder } from '@tiptap/extensions';
@@ -6,7 +6,7 @@ import { useAtom } from 'jotai';
 import { useUser } from '@clerk/react-router';
 import { toast } from 'sonner';
 
-import { editorAtom, threadAtom } from '@/store/index';
+import { composerAttachmentsAtom, editorAtom, threadAtom } from '@/store/index';
 import type { ImageAttachment } from 'utils';
 import { useAtomValue } from 'jotai';
 import {
@@ -64,7 +64,7 @@ const useCustomEditor = () => {
   const { user } = useUser();
   const accountId = user?.id ?? getAnonymousWorkspaceAccount();
   const { models, findModel } = useByokModelAvailability();
-  const [imageAttachments, setImageAttachments] = useState<ImageAttachment[]>([]);
+  const [imageAttachments, setImageAttachments] = useAtom(composerAttachmentsAtom);
   const { isChatLoading, submitMessage, unlockThreadKey, stopChat } = useSubmitMessage();
 
   const selectedModel = thread ? findModel(thread.settings.model) : undefined;

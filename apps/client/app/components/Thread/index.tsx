@@ -46,6 +46,9 @@ import useOpenByokSettings from '@/hooks/useOpenByokSettings';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { useThreadFamily, useThreadForks } from '@/hooks/useThreadForks';
 import { canForkMessage } from '@/utils/thread-forks';
+import { getRetryRun } from '@/utils/retry-run';
+import { BUSY_ELSEWHERE_TEXT, takeOverChat } from '@/utils/chat-tab-locks';
+import { getActiveWorkspaceAccount } from '@/utils/lforage';
 import ForkDivider from './ForkDivider';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
 
@@ -80,6 +83,7 @@ const Thread = ({ className, findModel }: ThreadProps) => {
   const {
     canRetry,
     retryableMessageId,
+    isBusyElsewhere,
     retryFollowers,
     unsentFollowerIds,
     editMessage: editFrom,
@@ -443,6 +447,22 @@ const Thread = ({ className, findModel }: ThreadProps) => {
   // Prompts a closed page never sent: one press sends them, in order, after any reply cut off
   // before them. Said here too, since the button on the message may be out of view.
   const unsentFollowerSet = useMemo(() => new Set<string>(unsentFollowerIds), [unsentFollowerIds]);
+  // While another tab uses the chat, the prompts it left pending here are its own: they're
+  // badged, from where they start, and nothing is offered on them.
+  const elsewhereIds = useMemo(() => {
+    if (!isBusyElsewhere) return new Set<string>();
+    const { retryableMessage, unsentAfter } = getRetryRun(
+      messages,
+      new Set<string>(queuedJobs.map(({ id }) => id))
+    );
+    return new Set<string>(
+      retryableMessage ? [retryableMessage.id, ...unsentAfter.map(({ id }) => id)] : []
+    );
+  }, [isBusyElsewhere, messages, queuedJobs]);
+  const useHere = useCallback(() => {
+    const accountId = getActiveWorkspaceAccount();
+    if (thread && accountId) void takeOverChat(accountId, thread.id);
+  }, [thread]);
   const retryIndex = messages.findIndex(({ id }) => id === retryableMessageId);
   const retryState = messages[retryIndex]?.metadata.requestState;
   const notSentCount = unsentFollowerIds.length + (retryState === 'unsent' ? 1 : 0);
@@ -565,6 +585,7 @@ const Thread = ({ className, findModel }: ThreadProps) => {
                       {...(isRetryTarget ? { onRetry: retryRun, canRetry, retryFollowers } : {})}
                       {...(chat.id === latestAssistantId ? { isLatest: true } : {})}
                       {...(queued ? { queued } : {})}
+                      {...(elsewhereIds.has(chat.id) ? { inAnotherTab: true } : {})}
                       {...(canEditMessages &&
                       role === 'user' &&
                       !queued &&
@@ -601,6 +622,21 @@ const Thread = ({ className, findModel }: ThreadProps) => {
                 );
               })}
               {statusAnchorIndex === -1 && requestStatus}
+              {isBusyElsewhere && (
+                <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 px-2 py-3 text-center text-sm text-muted-foreground">
+                  <span>{BUSY_ELSEWHERE_TEXT}</span>
+                  {/* A tab left in the background can hold the chat for good; this takes it. */}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8 rounded-full pointer-coarse:h-11"
+                    title="Stops it in the other tab and opens it here"
+                    onClick={useHere}>
+                    Use it here
+                  </Button>
+                </div>
+              )}
               {notSentText && (
                 <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 px-2 py-3 text-center text-sm text-muted-foreground">
                   <span>{notSentText}</span>
@@ -631,13 +667,15 @@ const Thread = ({ className, findModel }: ThreadProps) => {
                 )}
               {/* Always mounted, so a change to the queue is announced. */}
               <p role="status" className="sr-only">
-                {waitingCount === 0
-                  ? notSentText
-                    ? `${notSentText} ${notSentAction}.`
-                    : ''
-                  : isQueuePaused
-                    ? `${waitingCount} ${promptsWord} on hold.`
-                    : `${waitingCount} ${promptsWord} queued. ${waitingCount === 1 ? 'It sends' : 'They send'} after the current reply.`}
+                {isBusyElsewhere
+                  ? BUSY_ELSEWHERE_TEXT
+                  : waitingCount === 0
+                    ? notSentText
+                      ? `${notSentText} ${notSentAction}.`
+                      : ''
+                    : isQueuePaused
+                      ? `${waitingCount} ${promptsWord} on hold.`
+                      : `${waitingCount} ${promptsWord} queued. ${waitingCount === 1 ? 'It sends' : 'They send'} after the current reply.`}
               </p>
               <UsageStatus />
               <div ref={bottomSentinelRef} aria-hidden="true" className="h-1" />

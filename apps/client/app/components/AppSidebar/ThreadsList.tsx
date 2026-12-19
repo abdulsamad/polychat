@@ -19,6 +19,7 @@ import {
   Clock3Icon,
   DownloadIcon,
   GitBranchIcon,
+  AppWindowIcon,
   HatGlassesIcon,
   PauseIcon,
   PencilIcon,
@@ -32,11 +33,13 @@ import {
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
+import { BUSY_ELSEWHERE_REFUSAL } from '@/utils/chat-tab-locks';
 
 import type { Route } from '@/react-router/types/root';
 import {
   IThreads,
   type IMessage,
+  chatsBusyElsewhereAtom,
   clearThreadChatErrorAtom,
   enqueuePersistence,
   incognitoThreadsAtom,
@@ -62,10 +65,9 @@ import { useThreadForks } from '@/hooks/useThreadForks';
 import {
   dismissDemoThreads,
   getActiveWorkspaceAccount,
-  getMessages,
   getThreads,
-  setMessages,
   setThreads as setStoredThreads,
+  updateMessages,
 } from '@/utils/lforage';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -134,6 +136,7 @@ const ThreadsList = () => {
   }, [openRootId]);
   const threadsRefresh = useAtomValue(threadsRefreshAtom);
   const threadChatState = useAtomValue(threadChatStateAtom);
+  const busyElsewhere = useAtomValue(chatsBusyElsewhereAtom);
   const threadChatErrors = useAtomValue(threadChatErrorsAtom);
   const workspaceReady = useAtomValue(workspaceReadyAtom);
   const clearThreadChatError = useSetAtom(clearThreadChatErrorAtom);
@@ -236,6 +239,10 @@ const ThreadsList = () => {
         toast.info('Stop or cancel this chat before deleting it.');
         return;
       }
+      if (store.get(chatsBusyElsewhereAtom)[threadId]) {
+        toast.info(BUSY_ELSEWHERE_REFUSAL);
+        return;
+      }
 
       // An incognito chat was never stored, so it only leaves memory.
       if (incognitoThreads.some(({ id }) => id === threadId)) {
@@ -252,17 +259,23 @@ const ThreadsList = () => {
       }
 
       const { remainingMessages, nextThreads } = await enqueuePersistence(async () => {
-        const [messages, storedThreads] = await Promise.all([getMessages(), getThreads()]);
-        const remainingMessages = { ...(messages || {}) };
+        const storedThreads = await getThreads();
         const targetThread = (storedThreads || []).find(({ id }) => id === threadId);
         const deletedIds = targetThread?.metadata.isDemo && deleteAllDemo
           ? (storedThreads || []).filter((thread) => thread.metadata.isDemo).map(({ id }) => id)
           : [threadId];
-        deletedIds.forEach((id) => delete remainingMessages[id]);
         const deletedIdSet = new Set(deletedIds);
         const nextThreads = (storedThreads || []).filter(({ id }) => !deletedIdSet.has(id));
+        let remainingMessages: Record<string, IMessage[]> = {};
 
-        await Promise.all([setMessages(remainingMessages), setStoredThreads(nextThreads)]);
+        await Promise.all([
+          updateMessages((messages) => {
+            remainingMessages = { ...messages };
+            deletedIds.forEach((id) => delete remainingMessages[id]);
+            return remainingMessages;
+          }),
+          setStoredThreads(nextThreads),
+        ]);
         // Removing an example chat is a choice: an empty list must not bring them all back.
         if (targetThread?.metadata.isDemo) await dismissDemoThreads();
 
@@ -302,6 +315,7 @@ const ThreadsList = () => {
       setIncognitoThreads,
       setOpenMobile,
       setThread,
+      store,
       threadChatState,
     ]
   );
@@ -310,6 +324,11 @@ const ThreadsList = () => {
   // otherwise. The open chat is updated too, or its next save would write the old metadata back.
   const updateThreadMetadata = useCallback(
     async (threadId: string, changes: Partial<IThreads[number]['metadata']>) => {
+      // The other tab saves the chat's whole record, which would undo a rename or pin made here.
+      if (store.get(chatsBusyElsewhereAtom)[threadId]) {
+        toast.info(BUSY_ELSEWHERE_REFUSAL);
+        return;
+      }
       const update = <T extends IThreads[number]>(item: T): T =>
         item.id === threadId ? { ...item, metadata: { ...item.metadata, ...changes } } : item;
 
@@ -326,7 +345,7 @@ const ThreadsList = () => {
       // changed this one's settings, and a copy from before the await would undo that.
       setThread((current) => (current?.id === threadId ? update(current) : current));
     },
-    [incognitoThreads, refreshThreads, setIncognitoThreads, setThread]
+    [incognitoThreads, refreshThreads, setIncognitoThreads, setThread, store]
   );
 
   // Pin and Unpin move a chat between sections, possibly out of view, so the list follows it there.
@@ -508,6 +527,12 @@ const ThreadsList = () => {
                   )}
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className="flex w-full min-w-0 items-center gap-2 overflow-hidden">
+                    {!activity && busyElsewhere[id] && (
+                      <AppWindowIcon
+                        aria-label="In use in another tab"
+                        className="size-3.5 shrink-0 text-muted-foreground"
+                      />
+                    )}
                     {activity?.state === 'streaming' && (
                       <span
                         aria-label="Generating response"
