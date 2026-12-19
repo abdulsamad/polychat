@@ -220,6 +220,9 @@ const cropShapes: { shape: CropShape; label: string; ratio?: number }[] = [
 
 type EnterFocus = 'viewport' | 'previous' | 'next';
 
+/** Marks the button that opens a picture, by its viewer id, so closing can return focus to it. */
+export const VIEWER_IMAGE_ATTRIBUTE = 'data-viewer-image-id';
+
 interface ImageEditorProps {
   image: ViewerImage;
   index: number;
@@ -232,6 +235,8 @@ interface ImageEditorProps {
   /** Set while cropping: Escape cancels the crop instead of closing. */
   escapeRef: RefObject<(() => void) | undefined>;
   onImageError?: () => void;
+  /** Zoom and pan only: no edits, crop or export, as for a picture not sent yet. */
+  viewOnly?: boolean;
 }
 
 /** One image with its edits. Keyed by image, so moving to another starts it afresh. */
@@ -244,6 +249,7 @@ const ImageEditor = ({
   enterFocus,
   escapeRef,
   onImageError,
+  viewOnly = false,
 }: ImageEditorProps) => {
   const { url, alt } = image;
   const [rotation, setRotation] = useState(0);
@@ -441,7 +447,9 @@ const ImageEditor = ({
     <>
       <DialogTitle className="sr-only">{alt || 'Generated image'}</DialogTitle>
       <DialogDescription className="sr-only">
-        Fullscreen image viewer with zoom, crop, image editing, download, copy, and share controls.
+        {viewOnly
+          ? 'Preview of an attached image, not sent yet. Zoom and pan only.'
+          : 'Fullscreen image viewer with zoom, crop, image editing, download, copy, and share controls.'}{' '}
         Drag or use the arrow keys to move. Pinch, Ctrl and scroll, or the plus and minus keys zoom;
         double-click zooms in and back, 0 fits the image to the screen and 1 shows it at 100%.
         {hasMany &&
@@ -639,63 +647,68 @@ const ImageEditor = ({
           </>
         )}
       </ZoomableImage>
-      {/* While cropping these are locked, so the stage takes their room. */}
-      <Accordion
-        type="single"
-        className={cn('mx-auto mt-3 w-full max-w-2xl', isCropping && 'hidden')}
-        collapsible>
-        <AccordionItem value="adjustments">
-          <AccordionTrigger>Adjustments</AccordionTrigger>
-          <AccordionContent>
-            <div className="grid gap-3 sm:grid-cols-3">
-              {sliders.map(({ label, value, set, min, max, unit }) => (
-                <label key={label} className="grid gap-1.5 text-xs">
-                  <span className="flex justify-between gap-2">
-                    <span>{label}</span>
-                    <span className="text-muted-foreground">
-                      {value}
-                      {unit}
+      {/* While cropping these are locked, so the stage takes their room. A preview has none. */}
+      {!viewOnly && (
+        <Accordion
+          type="single"
+          className={cn('mx-auto mt-3 w-full max-w-2xl', isCropping && 'hidden')}
+          collapsible>
+          <AccordionItem value="adjustments">
+            <AccordionTrigger>Adjustments</AccordionTrigger>
+            <AccordionContent>
+              <div className="grid gap-3 sm:grid-cols-3">
+                {sliders.map(({ label, value, set, min, max, unit }) => (
+                  <label key={label} className="grid gap-1.5 text-xs">
+                    <span className="flex justify-between gap-2">
+                      <span>{label}</span>
+                      <span className="text-muted-foreground">
+                        {value}
+                        {unit}
+                      </span>
                     </span>
-                  </span>
-                  <Slider
-                    min={min}
-                    max={max}
-                    step={1}
-                    value={[value]}
-                    onValueChange={([next]) => set(next ?? (label === 'Blur' ? 0 : 100))}
-                    aria-label={label}
-                  />
-                </label>
-              ))}
-            </div>
-          </AccordionContent>
-        </AccordionItem>
-        <AccordionItem value="metadata">
-          <AccordionTrigger>Image details</AccordionTrigger>
-          <AccordionContent>
-            <ImageMetadata image={image} naturalDimensions={naturalDimensions} />
-          </AccordionContent>
-        </AccordionItem>
-      </Accordion>
-      <div className={cn('flex shrink-0 justify-center pt-3', isCropping && 'hidden')}>
-        <div className="flex max-w-full flex-wrap items-center justify-center gap-1">
-          {actions.map(({ label, icon, onClick, disabled, pressed }) => (
-            <Button
-              key={label}
-              ref={label === 'Crop image' ? cropButtonRef : undefined}
-              variant="outline"
-              size="icon"
-              className={cn(imageActionClassName, pressed && 'border-primary text-primary')}
-              disabled={disabled}
-              onClick={onClick}
-              title={label}
-              aria-label={label}
-              aria-pressed={pressed}>
-              {icon}
-            </Button>
-          ))}
+                    <Slider
+                      min={min}
+                      max={max}
+                      step={1}
+                      value={[value]}
+                      onValueChange={([next]) => set(next ?? (label === 'Blur' ? 0 : 100))}
+                      aria-label={label}
+                    />
+                  </label>
+                ))}
+              </div>
+            </AccordionContent>
+          </AccordionItem>
+          <AccordionItem value="metadata">
+            <AccordionTrigger>Image details</AccordionTrigger>
+            <AccordionContent>
+              <ImageMetadata image={image} naturalDimensions={naturalDimensions} />
+            </AccordionContent>
+          </AccordionItem>
+        </Accordion>
+      )}
+      {/* Hidden, not removed, while cropping: the Crop button gets the focus back after. */}
+      {!viewOnly && (
+        <div className={cn('flex shrink-0 justify-center pt-3', isCropping && 'hidden')}>
+          <div className="flex max-w-full flex-wrap items-center justify-center gap-1">
+            {actions.map(({ label, icon, onClick, disabled, pressed }) => (
+              <Button
+                key={label}
+                ref={label === 'Crop image' ? cropButtonRef : undefined}
+                variant="outline"
+                size="icon"
+                className={cn(imageActionClassName, pressed && 'border-primary text-primary')}
+                disabled={disabled}
+                onClick={onClick}
+                title={label}
+                aria-label={label}
+                aria-pressed={pressed}>
+                {icon}
+              </Button>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
     </>
   );
 };
@@ -708,6 +721,8 @@ interface ImageEditorDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onImageError?: (image: ViewerImage) => void;
+  /** Zoom and pan only, without the edit and export tools. */
+  viewOnly?: boolean;
 }
 
 /**
@@ -721,6 +736,7 @@ const ImageEditorDialog = ({
   open,
   onOpenChange,
   onImageError,
+  viewOnly,
 }: ImageEditorDialogProps) => {
   const [entered, setEntered] = useState<{ from: 'left' | 'right'; focus: EnterFocus }>();
   const escapeRef = useRef<(() => void) | undefined>(undefined);
@@ -736,6 +752,16 @@ const ImageEditorDialog = ({
     if (!open) setEntered(undefined);
   }, [open]);
 
+  // No viewer has a dialog trigger, so Radix has nothing to give focus back to. Remember what
+  // opened it, before the dialog takes focus.
+  const opener = useRef<HTMLElement | null>(null);
+  const isOpen = Boolean(live);
+  useLayoutEffect(() => {
+    if (isOpen && document.activeElement instanceof HTMLElement) {
+      opener.current = document.activeElement;
+    }
+  }, [isOpen]);
+
   const go = (direction: 1 | -1, focus: EnterFocus) => {
     const next = index + direction;
     if (!onIndexChange || next < 0 || next >= images.length) return false;
@@ -749,6 +775,20 @@ const ImageEditorDialog = ({
       {/* The built-in close button is hidden for one that shows on the black stage. */}
       <DialogContent
         className="flex h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] max-w-none flex-col gap-0 overflow-hidden border-border/70 bg-background p-3 text-foreground sm:h-[calc(100dvh-2rem)] sm:w-[calc(100vw-2rem)] sm:p-5 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pl-[max(1.25rem,env(safe-area-inset-left))] sm:pr-[max(1.25rem,env(safe-area-inset-right))] sm:pb-[max(1.25rem,env(safe-area-inset-bottom))] [&>button:last-child]:hidden"
+        onCloseAutoFocus={(event) => {
+          // Back to the picture last shown, which a swipe may have moved to, else the opener.
+          const shownPicture =
+            image &&
+            document.querySelector<HTMLElement>(
+              `[${VIEWER_IMAGE_ATTRIBUTE}="${CSS.escape(image.id)}"]`
+            );
+          const element = shownPicture ?? opener.current;
+          opener.current = null;
+          if (!element?.isConnected) return;
+          event.preventDefault();
+          element.focus({ preventScroll: true });
+          if (shownPicture) shownPicture.scrollIntoView({ block: 'nearest' });
+        }}
         onEscapeKeyDown={(event) => {
           const cancelCrop = escapeRef.current;
           if (!cancelCrop) return;
@@ -766,6 +806,7 @@ const ImageEditorDialog = ({
             enterFocus={entered?.focus}
             escapeRef={escapeRef}
             onImageError={onImageError && (() => onImageError(image))}
+            viewOnly={viewOnly}
           />
         )}
       </DialogContent>
