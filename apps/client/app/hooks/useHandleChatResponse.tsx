@@ -25,6 +25,7 @@ import {
 import { buildContextMessages, getContextMessageLimit } from '@/utils/chat-context';
 import { getWebAccess } from '@/utils/model-capabilities';
 import { isDiscardedStream } from '@/utils/chat-stream-registry';
+import { readReplyPart, REPLY_IDLE_MESSAGE } from '@/utils/reply-stream';
 import { markStartedToastAsSeen } from '@/utils/lforage';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
 import { useByokModelAvailability } from './useByokModelAvailability';
@@ -441,16 +442,23 @@ const useHandleChatResponse = () => {
 
         try {
           while (true) {
-            const { value, done } = await reader.read();
+            // Raced against Stop and an idle limit: a stream that never answers again would
+            // otherwise hold the reply open, with Stop doing nothing, until the page reloads.
+            const read = await readReplyPart(reader, { signal });
 
             if (signal?.aborted) {
               if (updateTimeoutId !== null) {
                 clearTimeout(updateTimeoutId);
                 updateTimeoutId = null;
               }
+              // The read may still be waiting on the stream; cancelling ends it and the request.
+              void reader.cancel().catch(() => undefined);
               saveOrDiscard('stop', true);
               return { status: 'cancelled' as const };
             }
+
+            if ('stopped' in read) throw new ReplyError(REPLY_IDLE_MESSAGE);
+            const { value, done } = read;
 
             // Stream is completed
             if (done) {
@@ -538,11 +546,9 @@ const useHandleChatResponse = () => {
             updateTimeoutId = null;
           }
 
-          try {
-            await reader.cancel();
-          } catch {
-            // The request may already have closed the reader while aborting.
-          }
+          // Not waited for: a stream that stopped answering may never confirm the cancel. It may
+          // also have closed already while aborting.
+          void reader.cancel().catch(() => undefined);
 
           if (!signal?.aborted) {
             saveOrDiscard('error');
