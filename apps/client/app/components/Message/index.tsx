@@ -8,8 +8,10 @@ import {
   PencilIcon,
   RefreshCwIcon,
   RotateCcwIcon,
+  SendHorizonalIcon,
   ShareIcon,
   Trash2Icon,
+  XIcon,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { ErrorBoundary, type FallbackProps } from 'react-error-boundary';
@@ -90,6 +92,17 @@ interface ExtraProps extends IMessageCommons {
   canForkIncognito?: boolean;
   /** Other chats that branch at this reply. */
   forkLinks?: ForkLink[];
+  /** Set on a prompt still waiting in the chat's queue. */
+  queued?: {
+    /** The chat's queue waits for the person after a reply that didn't finish. */
+    paused: boolean;
+    /** Takes the prompt back into the composer. */
+    onCancel: () => void;
+    /** Set on a paused chat's next prompt: lets the queue go on. */
+    onSendNow?: () => void;
+    /** Other prompts wait after this one, and go on with it. */
+    hasFollowers?: boolean;
+  };
 }
 
 // A message gets the user's picture or the assistant's profile, by its role.
@@ -129,6 +142,7 @@ const MessageContent = ({
   onFork,
   canForkIncognito = false,
   forkLinks,
+  queued,
 }: MessageProps) => {
   const [isEditing, setIsEditing] = useState(false);
   const editButtonRef = useRef<HTMLButtonElement>(null);
@@ -585,7 +599,12 @@ const MessageContent = ({
                       ) : (
                         <Text
                           isUser={isUser}
-                          messageClassNames={messageClassNames}
+                          // Not sent yet: a lighter bubble, which settles once its turn comes.
+                          messageClassNames={clsx(
+                            messageClassNames,
+                            'transition-[background-color,border-color] duration-150',
+                            isUser && queued && 'border-primary/60 bg-primary/80'
+                          )}
                           message={content}
                           isSelectable={isSelectingText}
                           sources={sources}
@@ -749,6 +768,53 @@ const MessageContent = ({
                     Interrupted
                   </span>
                 )}
+                {isUser && queued && (
+                  <span className="inline-flex items-center gap-x-1 pointer-coarse:gap-x-2">
+                    {queued.paused ? (
+                      <span className="inline-flex items-center rounded-full border border-muted-foreground/20 bg-muted/50 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                        On hold
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center rounded-full border border-primary/25 bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-foreground">
+                        Queued
+                      </span>
+                    )}
+                    {queued.onSendNow && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        title={
+                          queued.hasFollowers
+                            ? 'Send now - the prompts after it follow'
+                            : 'Send now'
+                        }
+                        className="h-7 gap-1 rounded-full px-2 text-[11px] text-muted-foreground hover:text-foreground pointer-coarse:h-11 pointer-coarse:px-3"
+                        onClick={(event) => {
+                          queued.onSendNow?.();
+                          // This button goes once the queue moves; from the keyboard, focus
+                          // goes on to the composer. A tap leaves the phone keyboard closed.
+                          if (event.detail === 0) {
+                            document.querySelector<HTMLElement>('.composer-editor')?.focus();
+                          }
+                        }}>
+                        <SendHorizonalIcon className="size-3" />
+                        Send now
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      aria-label="Cancel queued prompt"
+                      title="Cancel - the text goes back to the message box"
+                      className="h-7 gap-1 rounded-full px-2 text-[11px] text-muted-foreground hover:text-foreground pointer-coarse:h-11 pointer-coarse:px-3"
+                      onClick={queued.onCancel}>
+                      <XIcon className="size-3" />
+                      Cancel
+                    </Button>
+                  </span>
+                )}
                 {onRetry && (
                   <Button
                     type="button"
@@ -830,12 +896,22 @@ const MessageContent = ({
               Copy image
             </ContextMenuItem>
           )}
-          <ContextMenuItem
-            className="gap-2 text-destructive focus:bg-destructive/10 focus:text-destructive [&>svg]:size-3.5 [&>svg]:shrink-0"
-            onSelect={deleteMessage}>
-            <Trash2Icon />
-            Delete message
-          </ContextMenuItem>
+          {/* A waiting prompt is cancelled, not deleted: deleting the message would leave it queued. */}
+          {queued ? (
+            <ContextMenuItem
+              className="gap-2 [&>svg]:size-3.5 [&>svg]:shrink-0"
+              onSelect={queued.onCancel}>
+              <XIcon />
+              Cancel queued prompt
+            </ContextMenuItem>
+          ) : (
+            <ContextMenuItem
+              className="gap-2 text-destructive focus:bg-destructive/10 focus:text-destructive [&>svg]:size-3.5 [&>svg]:shrink-0"
+              onSelect={deleteMessage}>
+              <Trash2Icon />
+              Delete message
+            </ContextMenuItem>
+          )}
         </ContextMenuContent>
       </ContextMenu>
     </>

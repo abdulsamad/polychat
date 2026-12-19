@@ -1,4 +1,12 @@
-import { Fragment, useCallback, useEffect, useRef, useState, type HTMLAttributes } from 'react';
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type HTMLAttributes,
+} from 'react';
 import { useAtomValue } from 'jotai';
 import { useUser } from '@clerk/react-router';
 import clsx from 'clsx';
@@ -6,12 +14,16 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { ArrowDownIcon, KeyRoundIcon, RotateCcwIcon } from 'lucide-react';
 
 import {
+  activeChatJobAtom,
   byokHintAtom,
   threadAtom,
   threadChatErrorsAtom,
   threadLoadingAtom,
   messagesAtom,
   threadQueuedJobAtom,
+  threadQueuedJobsAtom,
+  threadQueuePausedAtom,
+  threadQueuePauseReasonAtom,
 } from '@/store';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useSidebar } from '@/components/ui/sidebar';
@@ -61,8 +73,20 @@ const Thread = ({ className, findModel }: ThreadProps) => {
   const byokHint = useAtomValue(byokHintAtom);
   const openByokSettings = useOpenByokSettings();
   const queuedJob = useAtomValue(threadQueuedJobAtom);
-  const { canRetry, retryableMessageId, retryMessage, canResend, resendFrom, regenerateReply } =
-    useSubmitMessage();
+  const activeJob = useAtomValue(activeChatJobAtom);
+  const queuedJobs = useAtomValue(threadQueuedJobsAtom);
+  const isQueuePaused = useAtomValue(threadQueuePausedAtom);
+  const pauseReason = useAtomValue(threadQueuePauseReasonAtom);
+  const {
+    canRetry,
+    retryableMessageId,
+    retryMessage,
+    canResend,
+    resendFrom,
+    regenerateReply,
+    cancelQueuedMessage,
+    resumeQueue,
+  } = useSubmitMessage();
   // Messages are memoized; stable callbacks keep a streaming reply from re-rendering them all.
   const resendActions = useRef({ resendFrom, regenerateReply });
   resendActions.current = { resendFrom, regenerateReply };
@@ -312,6 +336,16 @@ const Thread = ({ className, findModel }: ThreadProps) => {
     setStickToBottom(true);
   }, [isChatResponseLoading, setStickToBottom]);
 
+  // Queuing a prompt is consent to follow too: it lands at the bottom, maybe out of view.
+  const queuedCountRef = useRef(queuedJobs.length);
+  useEffect(() => {
+    if (queuedJobs.length > queuedCountRef.current) {
+      readerChangedContentRef.current = false;
+      setStickToBottom(true);
+    }
+    queuedCountRef.current = queuedJobs.length;
+  }, [queuedJobs.length, setStickToBottom]);
+
   useEffect(() => {
     if (thread && initialScrollThreadIdRef.current === thread.id) {
       scheduleScrollToBottom();
@@ -359,6 +393,94 @@ const Thread = ({ className, findModel }: ThreadProps) => {
     thread?.settings.modelType === 'image' ||
     supportedImageModels.some(({ name }) => name === thread?.settings.model);
 
+  // Queue controls per waiting prompt, kept stable so streamed tokens don't re-render them.
+  const queuedProps = useMemo(
+    () =>
+      new Map(
+        queuedJobs.map((job, index) => [
+          // Looked up by a message's request id, which is a plain string.
+          job.id as string,
+          {
+            paused: isQueuePaused,
+            onCancel: () => cancelQueuedMessage(job.id),
+            onSendNow: isQueuePaused && index === 0 ? resumeQueue : undefined,
+            hasFollowers: index < queuedJobs.length - 1,
+          },
+        ])
+      ),
+    [cancelQueuedMessage, isQueuePaused, queuedJobs, resumeQueue]
+  );
+  const waitingCount = queuedJobs.length;
+  const promptsWord = waitingCount === 1 ? 'prompt' : 'prompts';
+  // The typing dots and any error belong to the request they report on, not below the prompts
+  // still waiting after it: after the running request's last message, otherwise after the last
+  // message that has gone out.
+  const statusAnchorIndex = isChatResponseLoading
+    ? messages.findLastIndex(({ metadata }) => metadata.requestId === activeJob?.id)
+    : messages.findLastIndex(({ metadata }) => !queuedProps.has(metadata.requestId ?? ''));
+
+  const requestStatus = (
+    <>
+      {(isChatResponseLoading || (isImageModel && Boolean(chatError))) &&
+        (isImageModel ? (
+          <ImageGenerating
+            error={isChatResponseLoading ? undefined : chatError?.message}
+            onRetry={retryableMessageId ? retryMessage : undefined}
+            canRetry={canRetry}
+            size={
+              thread?.settings.modelConfig &&
+              'size' in thread.settings.modelConfig &&
+              typeof thread.settings.modelConfig.size === 'string'
+                ? thread.settings.modelConfig.size
+                : undefined
+            }
+          />
+        ) : // The reply's own web status says what is happening; dots would repeat it.
+        messages[statusAnchorIndex]?.webActivity ? null : (
+          <Typing />
+        ))}
+      {chatError && !isImageModel && (
+        <Alert variant="destructive" className="my-4">
+          <AlertTitle>Generation failed</AlertTitle>
+          <AlertDescription>
+            <p>{chatError.message}</p>
+            {isQueuePaused && waitingCount > 0 && (
+              <p className="mt-1">
+                {waitingCount} {promptsWord} {waitingCount === 1 ? 'is' : 'are'} waiting. Retry this
+                one first, or send the next one now.
+              </p>
+            )}
+            <div className="mt-2 flex flex-wrap gap-2">
+              {retryableMessageId && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-9 border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                  disabled={!canRetry}
+                  onClick={() => void retryMessage()}>
+                  <RotateCcwIcon />
+                  Retry
+                </Button>
+              )}
+              {chatError.sharedServer && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-9"
+                  onClick={openByokSettings}>
+                  <KeyRoundIcon />
+                  Use your own key
+                </Button>
+              )}
+            </div>
+          </AlertDescription>
+        </Alert>
+      )}
+    </>
+  );
+
   return (
     <div className={clsx('relative min-w-0', className)}>
       <ScrollArea
@@ -379,6 +501,10 @@ const Thread = ({ className, findModel }: ThreadProps) => {
                 // thread switch only the failed message itself can. Other messages get no retry
                 // props, so their memo is not invalidated.
                 const isRetryTarget = !chatError && chat.id === retryableMessageId;
+                // A prompt still waiting to go out can be taken back, and a paused chat's next one
+                // sent; editing waits until it has gone.
+                const queued =
+                  role === 'user' ? queuedProps.get(metadata.requestId ?? '') : undefined;
                 return (
                   <Fragment key={chat.id}>
                     <Message
@@ -387,7 +513,8 @@ const Thread = ({ className, findModel }: ThreadProps) => {
                       modelOption={role === 'assistant' ? findModel?.(metadata.model) : undefined}
                       {...(isRetryTarget ? { onRetry: retryMessage, canRetry } : {})}
                       {...(chat.id === latestAssistantId ? { isLatest: true } : {})}
-                      {...(canEditMessages && role === 'user'
+                      {...(queued ? { queued } : {})}
+                      {...(canEditMessages && role === 'user' && !queued
                         ? {
                             onEdit: editMessage,
                             messagesAfter: messages.length - index - 1,
@@ -410,65 +537,34 @@ const Thread = ({ className, findModel }: ThreadProps) => {
                     {byokHint?.threadId === thread?.id && byokHint?.messageId === chat.id && (
                       <ByokHint />
                     )}
+                    {index === statusAnchorIndex && requestStatus}
                   </Fragment>
                 );
               })}
-              {(isChatResponseLoading || (isImageModel && Boolean(chatError))) &&
-                (isImageModel ? (
-                  <ImageGenerating
-                    error={isChatResponseLoading ? undefined : chatError?.message}
-                    onRetry={retryableMessageId ? retryMessage : undefined}
-                    canRetry={canRetry}
-                    size={
-                      thread?.settings.modelConfig &&
-                      'size' in thread.settings.modelConfig &&
-                      typeof thread.settings.modelConfig.size === 'string'
-                        ? thread.settings.modelConfig.size
-                        : undefined
-                    }
-                  />
-                ) : // The reply's own web status says what is happening; dots would repeat it.
-                messages.at(-1)?.webActivity ? null : (
-                  <Typing />
-                ))}
-              {chatError && !isImageModel && (
-                <Alert variant="destructive" className="my-4">
-                  <AlertTitle>Generation failed</AlertTitle>
-                  <AlertDescription>
-                    <p>{chatError.message}</p>
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      {retryableMessageId && (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="h-9 border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                          disabled={!canRetry}
-                          onClick={() => void retryMessage()}>
-                          <RotateCcwIcon />
-                          Retry
-                        </Button>
-                      )}
-                      {chatError.sharedServer && (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="h-9"
-                          onClick={openByokSettings}>
-                          <KeyRoundIcon />
-                          Use your own key
-                        </Button>
-                      )}
-                    </div>
-                  </AlertDescription>
-                </Alert>
-              )}
-              {queuedJob && (
-                <p className="px-2 py-3 text-center text-sm text-muted-foreground" role="status">
-                  Queued - waiting for the current response to finish.
-                </p>
-              )}
+              {statusAnchorIndex === -1 && requestStatus}
+              {/* A text model's failure says so in its alert. This covers a stopped reply, a
+                  failure whose alert was dismissed or shows as an image, and another chat's turn. */}
+              {queuedJob &&
+                (!chatError || isImageModel) &&
+                (isQueuePaused || !isChatResponseLoading) && (
+                  <p className="px-2 py-3 text-center text-sm text-muted-foreground">
+                    {isQueuePaused
+                      ? `${pauseReason === 'failed' ? 'Reply failed' : 'Reply stopped'}, so ${
+                          waitingCount === 1
+                            ? 'the prompt after it is on hold. Send it now or cancel it - a new prompt sends it first.'
+                            : `the ${waitingCount} prompts after it are on hold. Send them now or cancel any - a new prompt sends them first.`
+                        }`
+                      : 'Waiting for a reply in another chat to finish.'}
+                  </p>
+                )}
+              {/* Always mounted, so a change to the queue is announced. */}
+              <p role="status" className="sr-only">
+                {waitingCount === 0
+                  ? ''
+                  : isQueuePaused
+                    ? `${waitingCount} ${promptsWord} on hold.`
+                    : `${waitingCount} ${promptsWord} queued. ${waitingCount === 1 ? 'It sends' : 'They send'} after the current reply.`}
+              </p>
               <UsageStatus />
               <div ref={bottomSentinelRef} aria-hidden="true" className="h-1" />
             </>
