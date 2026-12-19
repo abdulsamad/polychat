@@ -7,6 +7,7 @@ import {
   pauseChatQueueAtom,
   pausedChatQueuesAtom,
   queuedChatJobsAtom,
+  queuedPromptsSessionEffect,
   resetChatQueueAtom,
   threadChatErrorsAtom,
   upsertThreadMessageAtom,
@@ -24,6 +25,8 @@ const ChatQueueProvider = () => {
   const [activeJob, setActiveJob] = useAtom(activeChatJobAtom);
   const queuedJobs = useAtomValue(queuedChatJobsAtom);
   const pausedQueues = useAtomValue(pausedChatQueuesAtom);
+  // The queue runs on every page, so it is kept from every page.
+  useAtomValue(queuedPromptsSessionEffect);
   const dequeueNextChatJob = useSetAtom(dequeueNextChatJobAtom);
   const pauseChatQueue = useSetAtom(pauseChatQueueAtom);
   const resetChatQueue = useSetAtom(resetChatQueueAtom);
