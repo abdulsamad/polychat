@@ -293,6 +293,30 @@ const useCustomEditor = () => {
     if (editor && !editor.isDestroyed) editor.view.dispatch(editor.state.tr);
   }, [editor, isChatLoading]);
 
+  // On a desktop, the composer is ready to type in when the page loads and when a chat opens. Not
+  // on touch screens, where focusing it would open the keyboard over the chat.
+  const threadId = thread?.id;
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+
+    const frame = requestAnimationFrame(() => {
+      if (editor.isDestroyed || editor.isFocused) return;
+      const active = document.activeElement;
+      // Not away from a dialog, another field, or text being selected.
+      if (active?.closest('[role="dialog"], [role="alertdialog"]')) return;
+      if (
+        active instanceof HTMLElement &&
+        (active.isContentEditable || active.matches('input, textarea, select'))
+      ) {
+        return;
+      }
+      if (window.getSelection()?.isCollapsed === false) return;
+      editor.commands.focus('end', { scrollIntoView: false });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [editor, threadId]);
+
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
 
