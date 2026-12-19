@@ -521,7 +521,8 @@ const MessageContent = ({
                     ) : (
                       <ProfileAvatar profile={assistantProfile ?? 'normal'} />
                     )}
-                    <span className="w-14 truncate text-center text-xs text-muted-foreground capitalize">
+                    {/* 11px fits every profile's longest word in the column; long names take two lines. */}
+                    <span className="line-clamp-2 w-14 text-center text-[11px] leading-[14px] text-muted-foreground capitalize [overflow-wrap:anywhere]">
                       {name}
                     </span>
                   </div>
