@@ -23,6 +23,8 @@ import {
   messageSaveEffect,
   newChatSessionEffect,
   resetChatQueueAtom,
+  restoreChatQueueAtom,
+  chatQueueRestoredAtom,
   byokProviderRequestAtom,
   selectedMessageIdsAtom,
   selectThreadModelAtom,
@@ -65,6 +67,14 @@ import { getProviderKey, hasLockedKeys } from '@/utils/byok-vault';
 import { abortAllStreams } from '@/utils/chat-stream-registry';
 import { wasIncognitoChat } from '@/utils/incognito-session';
 import { getRememberedNewChat } from '@/utils/new-chat-session';
+import {
+  claimSavedQueue,
+  readQueuedPrompts,
+  restoreQueuedMessages,
+} from '@/utils/queued-prompts-session';
+
+// Started before sign-in finishes: a duplicated tab waits a moment to learn it is one.
+void claimSavedQueue();
 import { isUntouchedChat } from '@/utils/thread-forks';
 import Input from '@/components/Input';
 import MessageSelectionBar from '@/components/MessageSelectionBar';
@@ -90,6 +100,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
   const selectedMessageIds = useAtomValue(selectedMessageIdsAtom);
   const setConfig = useSetAtom(configAtom);
   const resetChatQueue = useSetAtom(resetChatQueueAtom);
+  const restoreChatQueue = useSetAtom(restoreChatQueueAtom);
   const setThreadSettingsOpen = useSetAtom(threadSettingsOpenAtom);
   const setUserSettingsOpen = useSetAtom(userSettingsOpenAtom);
   const setWorkspaceReady = useSetAtom(workspaceReadyAtom);
@@ -222,16 +233,26 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
       setActiveWorkspaceAccount(workspaceAccountId);
 
       try {
-        const [threads, messages, userSettings, savedConfig] = await Promise.all([
+        const [threads, messages, userSettings, savedConfig, ownsSavedQueue] = await Promise.all([
           getThreads(),
           getMessages(),
           getUserSettings(),
           getConfig(),
+          claimSavedQueue(),
         ]);
         if (cancelled) return;
 
         let storedThreads = threads || [];
-        let storedMessages = interruptPendingRequests(messages || {});
+        // Prompts this tab had waiting come back on hold; anything else pending was cut off.
+        const storedThreadIds = new Set<string>(storedThreads.map(({ id }) => id));
+        const restoredQueue = restoreQueuedMessages(
+          interruptPendingRequests(messages || {}),
+          (ownsSavedQueue && !store.get(chatQueueRestoredAtom)
+            ? readQueuedPrompts(workspaceAccountId)
+            : []
+          ).filter(({ threadId }) => storedThreadIds.has(threadId))
+        );
+        let storedMessages = restoredQueue.messages;
 
         if (
           !storedThreads.length &&
@@ -429,6 +450,19 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
         }
         setConfig({ ...defaultConfig, ...savedConfig });
         hydrateThreadMessages(storedMessages);
+        // Only prompts whose chat is still here: the load may have removed some since.
+        restoreChatQueue(
+          restoredQueue.jobs.filter(
+            ({ threadId, userMessageId }) =>
+              storedThreads.some(({ id }) => id === threadId) &&
+              storedMessages[threadId]?.some(({ id }) => id === userMessageId)
+          )
+        );
+        if (restoredQueue.missingAttachments) {
+          toast.info(
+            'Some waiting prompts lost their files in the reload. Cancel one to get its text back, then add the files again.'
+          );
+        }
         setThread(threadData);
         setWorkspaceReady(true);
         setIsWorkspaceLoaded(true);
@@ -438,6 +472,8 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
         if (cancelled) return;
 
         const threadData = getDefaultThread();
+        // Nothing came back, but the queue may be saved from here on.
+        restoreChatQueue([]);
         setThread(threadData);
         replaceMessages([]);
         setWorkspaceReady(true);
@@ -459,6 +495,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
     hydrateThreadMessages,
     replaceMessages,
     resetChatQueue,
+    restoreChatQueue,
     setConfig,
     setThread,
     setThreadSettingsOpen,

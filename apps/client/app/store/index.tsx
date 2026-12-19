@@ -31,6 +31,7 @@ import {
 import type { ContextMessageLimit } from '@/utils/chat-context';
 import { forgetNewChat, rememberNewChat } from '@/utils/new-chat-session';
 import { getPromptName } from '@/utils/prompt-name';
+import { saveQueuedPrompts } from '@/utils/queued-prompts-session';
 import type { VaultError } from '@/utils/byok-vault';
 
 // Editor
@@ -526,13 +527,16 @@ export interface ChatJob {
 }
 
 export const activeChatJobAtom = atom<ChatJob | null>(null);
+/** The page has brought back the prompts its tab had waiting (or found none to bring back). */
+export const chatQueueRestoredAtom = atom(false);
 /** Every chat's waiting prompts, oldest first. A chat can queue follow-ups behind its own reply. */
 export const queuedChatJobsAtom = atom<ChatJob[]>([]);
 /**
  * Chats whose queued prompts wait for the person: a reply was stopped or failed, and the prompts
  * after it were written expecting it. Other chats' prompts go ahead meanwhile.
  */
-export const pausedChatQueuesAtom = atom<Partial<Record<ThreadId, 'stopped' | 'failed'>>>({});
+export type ChatQueuePauseReason = 'stopped' | 'failed' | 'reloaded';
+export const pausedChatQueuesAtom = atom<Partial<Record<ThreadId, ChatQueuePauseReason>>>({});
 /** Why a chat's last reply failed. On the free shared server, the user's own key can help. */
 export interface ChatFailure {
   message: string;
@@ -720,11 +724,30 @@ export const dequeueNextChatJobAtom = atom(null, (get, set) => {
 /** After a stopped or failed reply, the chat's queued prompts wait until the person says so. */
 export const pauseChatQueueAtom = atom(
   null,
-  (get, set, threadId: ThreadId, reason: 'stopped' | 'failed') => {
+  (get, set, threadId: ThreadId, reason: ChatQueuePauseReason) => {
     if (!get(queuedChatJobsAtom).some((job) => job.threadId === threadId)) return;
     set(pausedChatQueuesAtom, { ...get(pausedChatQueuesAtom), [threadId]: reason });
   }
 );
+
+/**
+ * Prompts this tab had waiting before a reload, back on hold: the reply they followed was cut
+ * off, and nothing should go out unasked.
+ */
+export const restoreChatQueueAtom = atom(null, (get, set, jobs: ChatJob[]) => {
+  // Once a page: the loader runs again on every chat switch, by when the saved queue is the live one.
+  set(chatQueueRestoredAtom, true);
+  const known = new Set<string>(
+    [...get(queuedChatJobsAtom), get(activeChatJobAtom)].flatMap((job) => (job ? [job.id] : []))
+  );
+  const restored = jobs.filter(({ id }) => !known.has(id));
+  if (!restored.length) return;
+  set(queuedChatJobsAtom, [...get(queuedChatJobsAtom), ...restored]);
+  set(pausedChatQueuesAtom, {
+    ...get(pausedChatQueuesAtom),
+    ...Object.fromEntries(restored.map(({ threadId }) => [threadId, 'reloaded' as const])),
+  });
+});
 
 /** Stored queued or streaming requests cannot resume after a reload, so mark them interrupted. */
 export const interruptPendingRequests = (messagesByThread: Record<ThreadId, IMessage[]>) =>
@@ -1042,6 +1065,19 @@ export const newChatSessionEffect = atomEffect((get) => {
   const { incognito, isDemo, fork } = thread.metadata;
   if (hasMessages || incognito || isDemo || fork) forgetNewChat(thread.id);
   else rememberNewChat(getActiveWorkspaceAccount(), thread);
+});
+
+// The tab keeps its waiting prompts so a reload can restore them. Incognito chats end on reload
+// and are never written anywhere, so theirs are left out. Not until the chat loader has restored
+// what the last page left: until then, writing would wipe it (a page opened on Compare included).
+export const queuedPromptsSessionEffect = atomEffect((get) => {
+  const jobs = get(queuedChatJobsAtom);
+  if (!get(workspaceReadyAtom) || !get(chatQueueRestoredAtom)) return;
+  const incognitoIds = new Set<string>(get(incognitoThreadsAtom).map(({ id }) => id));
+  saveQueuedPrompts(
+    getActiveWorkspaceAccount(),
+    jobs.filter((job) => !job.thread.metadata.incognito && !incognitoIds.has(job.threadId))
+  );
 });
 
 export const messageSaveEffect = atomEffect((get) => {

@@ -412,6 +412,23 @@ const Thread = ({ className, findModel }: ThreadProps) => {
   );
   const waitingCount = queuedJobs.length;
   const promptsWord = waitingCount === 1 ? 'prompt' : 'prompts';
+  const waitingPrompts = waitingCount === 1 ? 'prompt' : `${waitingCount} prompts`;
+  // After a reload, a reply cut short above the waiting prompts would be left unanswered by
+  // sending them, so Retry is offered first.
+  const onHoldText =
+    pauseReason === 'reloaded'
+      ? retryableMessageId
+        ? `A reload cut the last reply short. Retry it first, or send the waiting ${waitingPrompts} now.`
+        : `Your waiting ${waitingPrompts} ${waitingCount === 1 ? 'is' : 'are'} on hold after the reload. ${
+            waitingCount === 1 ? 'Send it now or cancel it.' : 'Send them now or cancel any.'
+          }`
+      : `${pauseReason === 'failed' ? 'Reply failed' : 'Reply stopped'}, so the ${waitingPrompts} after it ${
+          waitingCount === 1 ? 'is' : 'are'
+        } on hold. ${
+          waitingCount === 1
+            ? 'Send it now or cancel it - a new prompt sends it first.'
+            : 'Send them now or cancel any - a new prompt sends them first.'
+        }`;
   // The typing dots and any error belong to the request they report on, not below the prompts
   // still waiting after it: after the running request's last message, otherwise after the last
   // message that has gone out.
@@ -548,13 +565,7 @@ const Thread = ({ className, findModel }: ThreadProps) => {
                 (!chatError || isImageModel) &&
                 (isQueuePaused || !isChatResponseLoading) && (
                   <p className="px-2 py-3 text-center text-sm text-muted-foreground">
-                    {isQueuePaused
-                      ? `${pauseReason === 'failed' ? 'Reply failed' : 'Reply stopped'}, so ${
-                          waitingCount === 1
-                            ? 'the prompt after it is on hold. Send it now or cancel it - a new prompt sends it first.'
-                            : `the ${waitingCount} prompts after it are on hold. Send them now or cancel any - a new prompt sends them first.`
-                        }`
-                      : 'Waiting for a reply in another chat to finish.'}
+                    {isQueuePaused ? onHoldText : 'Waiting for a reply in another chat to finish.'}
                   </p>
                 )}
               {/* Always mounted, so a change to the queue is announced. */}

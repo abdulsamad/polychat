@@ -317,8 +317,24 @@ const useSubmitMessage = () => {
 
   /** Lets a paused chat's waiting prompts go out, oldest first. */
   const resumeQueue = useCallback(() => {
-    if (thread) resumeChatQueue(thread.id);
-  }, [resumeChatQueue, thread]);
+    const next = queuedJobs[0];
+    if (!thread || !next) return;
+    // The prompt goes out with the settings it was sent with. A saved key locked since then (the
+    // Lock button, say) asks to unlock from this press, rather than
+    // failing once sent.
+    const { model, modelProvider } = next.thread.settings;
+    if (getProviderKeyStatus(accountId, providerForModel(model, modelProvider)) === 'locked') {
+      const threadId = thread.id;
+      requestUnlock().then(
+        (unlocked) => unlocked && resumeChatQueue(threadId),
+        () => {
+          // The unlock prompt reports its own problems.
+        }
+      );
+      return;
+    }
+    resumeChatQueue(thread.id);
+  }, [accountId, queuedJobs, requestUnlock, resumeChatQueue, thread]);
 
   return {
     isChatLoading,
