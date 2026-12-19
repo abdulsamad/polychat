@@ -82,7 +82,7 @@ const ChatQueueProvider = () => {
         toast.info(
           reason === 'taken-over'
             ? 'This chat was opened in another tab, so it stopped here.'
-            : 'Another tab is sending in this chat, so it stopped here.'
+            : 'Another tab is sending in this chat. Your prompt waits here as Not sent.'
         );
       }
       watch(threadId);

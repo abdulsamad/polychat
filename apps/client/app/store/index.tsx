@@ -33,7 +33,7 @@ import { forgetNewChat, rememberNewChat } from '@/utils/new-chat-session';
 import { getPromptName } from '@/utils/prompt-name';
 import { saveQueuedPrompts } from '@/utils/queued-prompts-session';
 import { holdChatLock, releaseChatLock } from '@/utils/chat-tab-locks';
-import { abortThreadStream } from '@/utils/chat-stream-registry';
+import { discardThreadStream } from '@/utils/chat-stream-registry';
 import type { VaultError } from '@/utils/byok-vault';
 
 // Editor
@@ -1228,6 +1228,9 @@ export const chatTabLocksEffect = atomEffect((get) => {
   });
 });
 
+/** Prompts each chat stopped here for another tab, by message id. */
+const givenUpPrompts = new Map<ThreadId, Set<string>>();
+
 /**
  * Another tab uses the chat now (it took it over, or was sending in it first): this one stops
  * its reply there and drops the prompts still waiting, which stay as Not sent for the tab using
@@ -1239,22 +1242,28 @@ export const giveUpChatAtom = atom(null, (get, set, threadId: ThreadId) => {
     lockedChats.delete(key);
     releaseChatLock(chat.accountId, chat.threadId);
   });
-  const wasActive = get(activeChatJobAtom)?.threadId === threadId;
-  abortThreadStream(threadId);
-  const dropped = get(queuedChatJobsAtom).filter((job) => job.threadId === threadId);
-  if (!dropped.length) return wasActive;
+  const active = get(activeChatJobAtom);
+  const stopped = [
+    ...(active?.threadId === threadId ? [active] : []),
+    ...get(queuedChatJobsAtom).filter((job) => job.threadId === threadId),
+  ];
+  if (!stopped.length) return false;
+  discardThreadStream(threadId);
   set(
     queuedChatJobsAtom,
     get(queuedChatJobsAtom).filter((job) => job.threadId !== threadId)
   );
   set(resumeChatQueueAtom, threadId);
-  const droppedIds = new Set<string>(
-    dropped.flatMap(({ userMessageId, assistantMessageId }) => [userMessageId, assistantMessageId])
+  const stoppedIds = new Set<string>(
+    stopped.flatMap(({ userMessageId, assistantMessageId }) => [userMessageId, assistantMessageId])
   );
+  // The other tab saves its own copy of the chat, which may not have them: the reload puts back
+  // the ones it lacks.
+  givenUpPrompts.set(threadId, new Set<string>(stopped.map(({ userMessageId }) => userMessageId)));
   set(threadMessagesAtom, {
     ...get(threadMessagesAtom),
     [threadId]: (get(threadMessagesAtom)[threadId] || []).map((message) =>
-      droppedIds.has(message.id)
+      stoppedIds.has(message.id)
         ? { ...message, metadata: { ...message.metadata, requestState: 'unsent' as const } }
         : message
     ),
@@ -1276,11 +1285,21 @@ export const reloadChatFromStorageAtom = atom(null, async (get, set, threadId: T
       return { wasOpen: false };
     }
     const messages = stored?.[threadId];
-    if (messages) {
-      const loaded = interruptPendingRequests({ [threadId]: messages })[threadId];
-      // As stored: the next save leaves it be unless it changes here.
-      syncedMessagesFor(accountId).set(threadId, loaded);
-      set(threadMessagesAtom, { ...get(threadMessagesAtom), [threadId]: loaded });
+    // Prompts this tab stopped for the other one and that its copy lacks come back last, as Not
+    // sent, so their text isn't lost.
+    const givenUp = givenUpPrompts.get(threadId);
+    givenUpPrompts.delete(threadId);
+    const storedIds = new Set<string>((messages || []).map(({ id }) => id));
+    const kept = (get(threadMessagesAtom)[threadId] || []).flatMap((message) =>
+      givenUp?.has(message.id) && !storedIds.has(message.id)
+        ? [{ ...message, metadata: { ...message.metadata, requestState: 'unsent' as const } }]
+        : []
+    );
+    if (messages || kept.length) {
+      const loaded = interruptPendingRequests({ [threadId]: messages || [] })[threadId];
+      // As stored: the next save leaves it be unless it changes here (the prompts put back do).
+      if (messages) syncedMessagesFor(accountId).set(threadId, loaded);
+      set(threadMessagesAtom, { ...get(threadMessagesAtom), [threadId]: [...loaded, ...kept] });
     }
     const record = threads?.find(({ id }) => id === threadId);
     const open = get(threadAtom);

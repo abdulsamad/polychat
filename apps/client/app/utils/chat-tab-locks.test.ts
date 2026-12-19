@@ -6,15 +6,19 @@ import { createStore } from 'jotai';
 
 import {
   chatsBusyElsewhereAtom,
+  activeChatJobAtom,
   getDefaultThread,
+  giveUpChatAtom,
   hydrateThreadMessagesAtom,
   interruptPendingRequests,
   messageSaveEffect,
+  queuedChatJobsAtom,
   reloadChatFromStorageAtom,
   removeThreadMessageAtom,
   threadMessagesAtom,
   waitForPersistence,
   workspaceReadyAtom,
+  type ChatJob,
   type IMessage,
   type ThreadId,
 } from '@/store';
@@ -127,5 +131,59 @@ test("a save writes only the chats changed here, keeping other tabs' chats", asy
         .map(([id, messages]) => [id, messages.map((each) => each.id)])
     ),
     { changed: ['c', 'c1'], kept: ['k', 'k1'], otherTab: ['o'] }
+  );
+});
+
+test('prompts given up to another tab come back as not sent if its copy lacks them', async () => {
+  setActiveWorkspaceAccount('account');
+  await setThreads([thread]);
+  const job = (id: string) =>
+    ({
+      id,
+      accountId: 'account',
+      threadId: thread.id,
+      userMessageId: id,
+      assistantMessageId: `${id}1`,
+      thread,
+    }) as unknown as ChatJob;
+  const store = createStore();
+  store.set(workspaceReadyAtom, true);
+  // Sent here the same moment the other tab sent: one replying, one waiting behind it.
+  store.set(threadMessagesAtom, {
+    [thread.id]: [
+      message('a', 'user'),
+      message('a1', 'assistant'),
+      message('x', 'user', 'streaming'),
+      message('x1', 'assistant', 'streaming'),
+      message('y', 'user', 'queued'),
+    ],
+  });
+  store.set(activeChatJobAtom, job('x'));
+  store.set(queuedChatJobsAtom, [job('y')]);
+
+  assert.equal(store.set(giveUpChatAtom, thread.id), true);
+  assert.deepEqual(store.get(queuedChatJobsAtom), []);
+
+  // The other tab's copy, saved over this one's, never had them.
+  await setMessages({
+    [thread.id]: [
+      message('a', 'user'),
+      message('a1', 'assistant'),
+      message('b', 'user'),
+      message('b1', 'assistant'),
+    ],
+  });
+  store.set(chatsBusyElsewhereAtom, { [thread.id]: true });
+  await store.set(reloadChatFromStorageAtom, thread.id);
+  assert.deepEqual(
+    store.get(threadMessagesAtom)[thread.id].map(({ id, metadata }) => [id, metadata.requestState]),
+    [
+      ['a', undefined],
+      ['a1', undefined],
+      ['b', undefined],
+      ['b1', undefined],
+      ['x', 'unsent'],
+      ['y', 'unsent'],
+    ]
   );
 });
