@@ -396,6 +396,8 @@ export interface IThread<T extends enabledModelsType> {
     fork?: IThreadFork;
     /** Never written to this device: the chat lives in memory until the tab reloads. */
     incognito?: boolean;
+    /** Listed under "Pinned" in the sidebar, above the other chats. */
+    pinned?: boolean;
   };
   queue?: {
     pending: IMessage[];
@@ -626,13 +628,19 @@ export const cancelQueuedChatJobAtom = atom(null, (get, set, threadId: ThreadId)
     void enqueuePersistence(async () => {
       if (getActiveWorkspaceAccount() !== job.accountId) return;
       const threads = (await getThreads()) || [];
-      // A chat that was named, is a fork or has forks stays regardless.
+      // A chat that was named, pinned, is a fork or has forks stays regardless.
       const saved = threads.find(({ id }) => id === threadId);
       const hasForks = threads.some(
         ({ metadata }) => metadata.fork?.rootId === threadId || metadata.fork?.sourceId === threadId
       );
       // The record may still carry the name this prompt gave it: the restored one is written next.
-      if (!saved || saved.metadata.nameSource === 'custom' || saved.metadata.fork || hasForks) {
+      if (
+        !saved ||
+        saved.metadata.nameSource === 'custom' ||
+        saved.metadata.pinned ||
+        saved.metadata.fork ||
+        hasForks
+      ) {
         return;
       }
       await setThreads(threads.filter(({ id }) => id !== threadId));
@@ -870,6 +878,12 @@ export const enqueuePersistence = <T,>(write: () => Promise<T>) => {
   flushPendingMessageSave();
   return queueWrite(write);
 };
+
+/**
+ * Resolves once the writes already queued are done, without flushing the pending message save:
+ * for reads that need the latest chat records but not the messages being streamed.
+ */
+export const waitForQueuedWrites = () => persistenceQueue.catch(() => undefined);
 
 /** Resolves once every change so far is on disk. Flushes a pending message save first. */
 export const waitForPersistence = () => {
