@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 import clsx from 'clsx';
+import type { ImageAttachment as ImageAttachmentData } from 'utils';
 import {
   AlertCircleIcon,
   CopyIcon,
@@ -54,6 +55,8 @@ import CopyButton from './CopyButton';
 import Image from './Image';
 import Text from './Text';
 import ImageAttachment from './ImageAttachment';
+import { useOpenChatImage } from '@/components/Thread/ChatImageViewer';
+import { chatImageId, isViewableAttachment } from '@/utils/chat-images';
 import MessageEditor from './MessageEditor';
 import ReasoningCollapsible from './ReasoningCollapsible';
 import ForkVersions from './ForkVersions';
@@ -188,6 +191,11 @@ const MessageContent = ({
   const showDetailedUsage = thread?.settings.showDetailedUsage ?? false;
   const isImage = type === 'image_url';
   const isVideo = type === 'video_url';
+  const openChatImage = useOpenChatImage();
+  const openAttachment = (attachment: ImageAttachmentData) =>
+    openChatImage && isViewableAttachment(attachment)
+      ? () => openChatImage(chatImageId(id, attachment.id))
+      : undefined;
   const isUser = role === 'user';
   // Demo replies are examples, not a run the visitor made. A demo captured with an API key says
   // so, since a free model can't search or make images.
@@ -561,7 +569,12 @@ const MessageContent = ({
                 )}
                 {/* Image or Message */}
                 {isImage && image && image.size ? (
-                  <Image key={image.url} image={image} model={displayModel} />
+                  <Image
+                    key={image.url}
+                    image={image}
+                    model={displayModel}
+                    onOpen={() => openChatImage?.(chatImageId(id))}
+                  />
                 ) : isVideo && video ? (
                   <Video
                     id={id}
@@ -638,12 +651,18 @@ const MessageContent = ({
                       />
                     )}
                     {imageAttachments?.map((attachment) => (
-                      <ImageAttachment key={attachment.id} attachment={attachment} compact />
+                      <ImageAttachment
+                        key={attachment.id}
+                        attachment={attachment}
+                        compact
+                        onOpen={openAttachment(attachment)}
+                      />
                     ))}
                     {fileAttachments?.map((attachment) => (
                       <ImageAttachment
                         key={attachment.id}
                         attachment={attachment}
+                        onOpen={openAttachment(attachment)}
                         // Pictures the assistant made are the answer, so show them full size.
                         compact={isUser || !attachment.mediaType.startsWith('image/')}
                       />

@@ -455,10 +455,14 @@ const CompareMediaViewer = ({
           {editingColumn?.image?.url && (
             <ImageEditorDialog
               // The revised prompt could identify a blind model, so it waits for the vote.
-              image={{
-                ...editingColumn.image,
-                alt: isIdentityHidden ? '' : editingColumn.image.alt,
-              }}
+              images={[
+                {
+                  id: editingColumn.id,
+                  ...editingColumn.image,
+                  alt: isIdentityHidden ? '' : editingColumn.image.alt,
+                },
+              ]}
+              index={0}
               open
               onOpenChange={(open) => !open && setEditingColumnId(undefined)}
               onImageError={() => {

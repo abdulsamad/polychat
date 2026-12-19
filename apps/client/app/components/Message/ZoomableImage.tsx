@@ -10,6 +10,7 @@ import {
 } from 'react';
 
 import { cn } from '@/utils';
+import type { CropRect } from '@/utils/crop-rect';
 import {
   MAX_ZOOM,
   MIN_ZOOM,
@@ -23,6 +24,7 @@ import {
   stepZoom,
   wheelZoomFactor,
   zoomAround,
+  type Box,
   type Point,
   type Size,
   type ZoomView,
@@ -43,6 +45,12 @@ const TAP_SLOP = 8;
 /** Two taps this close in time and place are a double tap. */
 const DOUBLE_TAP_MS = 300;
 const DOUBLE_TAP_DISTANCE = 32;
+/** How far a photo has to be pulled past its edge to go to the next one, or flicked. */
+const SWIPE_DISTANCE = 72;
+const FLICK_DISTANCE = 12;
+const FLICK_SPEED = 0.3; // px per ms
+/** Past this zoom a photo shows its pixels as squares, to inspect them, instead of a blur. */
+const PIXEL_ZOOM = 4;
 
 export interface ZoomControls {
   isReady: boolean;
@@ -54,6 +62,8 @@ export interface ZoomControls {
   actualSize: () => void;
   fit: () => void;
   fill: () => void;
+  /** Where the shown content sits, in the viewer's pixels. */
+  contentRect?: Box;
 }
 
 interface ZoomableImageProps {
@@ -70,13 +80,24 @@ interface ZoomableImageProps {
   filter?: string;
   /** Space kept around the content when fitted. */
   padding?: number;
-  /** Space kept free under fitted content, for controls drawn over the bottom. */
-  reserveBottom?: number;
+  /** Space kept free above and below fitted content, for controls drawn over it. */
+  insetTop?: number;
+  insetBottom?: number;
+  /** The part of the image to show, as it is shown (turned and flipped). */
+  crop?: CropRect;
+  /** Holds the image still and fitted, while something else is drawn over it. */
+  locked?: boolean;
+  /** Asks for the next (1) or previous (-1) image; true when there is one. */
+  onSwipe?: (direction: 1 | -1) => void;
+  /** Whether there is an image that way, so a drag toward it follows the finger fully. */
+  canSwipe?: (direction: 1 | -1) => boolean;
   /**
    * `canvas` (a diagram) may be pushed around until a strip of it is left; `edges` (a photo) never
    * shows the stage past its edges, resists being pulled further and never zooms below fitted.
    */
   bounds?: 'canvas' | 'edges';
+  /** Takes focus when shown, as when another image replaces the one that had it. */
+  autoFocus?: boolean;
   /** Names the pannable area for screen readers, with its keys. */
   label: string;
   className?: string;
@@ -101,8 +122,14 @@ const ZoomableImage = ({
   flipY = false,
   filter,
   padding = 24,
-  reserveBottom = 0,
+  insetTop = 0,
+  insetBottom = 0,
+  crop,
+  locked = false,
+  onSwipe,
+  canSwipe,
   bounds = 'canvas',
+  autoFocus = false,
   label,
   className,
   viewportClassName,
@@ -125,6 +152,10 @@ const ZoomableImage = ({
   const pulled = useRef<ZoomView>(undefined);
   const pointers = useRef(new Map<number, Point>());
   const press = useRef<{ start: Point; time: number; isTap: boolean }>(undefined);
+  // A pinch never ends in a swipe, even once one finger is left.
+  const wasPinch = useRef(false);
+  // The latest drag speed, for a flick.
+  const motion = useRef<{ x: number; time: number; speed: number }>(undefined);
   const lastTap = useRef<{ point: Point; time: number }>(undefined);
   // The sides last fitted, so a turn refits once (StrictMode runs effects twice).
   const lastBox = useRef<Size>(undefined);
@@ -133,8 +164,11 @@ const ZoomableImage = ({
 
   // A quarter turn swaps the sides of what is fitted and panned.
   const isQuarterTurn = ((rotation % 180) + 180) % 180 === 90;
-  const boxWidth = content ? (isQuarterTurn ? content.height : content.width) : 0;
-  const boxHeight = content ? (isQuarterTurn ? content.width : content.height) : 0;
+  const fullWidth = content ? (isQuarterTurn ? content.height : content.width) : 0;
+  const fullHeight = content ? (isQuarterTurn ? content.width : content.height) : 0;
+  // What is fitted and panned: the part a crop keeps, or the whole image.
+  const boxWidth = fullWidth * (crop?.width ?? 1);
+  const boxHeight = fullHeight * (crop?.height ?? 1);
   const box = useMemo<Size | undefined>(
     () => (boxWidth && boxHeight ? { width: boxWidth, height: boxHeight } : undefined),
     [boxWidth, boxHeight]
@@ -148,19 +182,35 @@ const ZoomableImage = ({
   const isPhoto = bounds === 'edges';
 
   /** The part of the viewport content is fitted into. */
-  const fitArea = (size: Size): Size => ({
+  const fitArea = (size: Size): Box => ({
+    x: 0,
+    // On a short stage the bars give up room, so the image keeps most of it.
+    y: Math.min(insetTop, size.height * 0.2),
     width: size.width,
-    height: Math.max(1, size.height - reserveBottom),
+    height: Math.max(
+      1,
+      size.height - Math.min(insetTop, size.height * 0.2) - Math.min(insetBottom, size.height * 0.2)
+    ),
   });
 
-  const fitted = (size = viewportSize()) =>
-    box ? fitView(box, fitArea(size), padding) : undefined;
+  const fitted = (size = viewportSize()) => {
+    if (!box) return undefined;
+    const area = fitArea(size);
+    const next = fitView(box, area, padding);
+    return { ...next, y: next.y + area.y };
+  };
 
   // A photo stops at fitted; a diagram at 25%, or lower when it only fits smaller.
   const floor = () => {
     if (!box) return MIN_ZOOM;
     const size = viewportSize();
     return isPhoto ? (fitted(size)?.scale ?? MIN_ZOOM) : lowestZoom(box, fitArea(size), padding);
+  };
+
+  /** Whether the whole width shows, so there is nothing to move sideways to. */
+  const showsWholeWidth = () => {
+    const current = viewRef.current;
+    return Boolean(box && current && box.width * current.scale <= viewportSize().width + 0.5);
   };
 
   const toLocal = (clientX: number, clientY: number): Point => {
@@ -193,10 +243,13 @@ const ZoomableImage = ({
       const raw = next(pulled.current ?? current);
       const held = clampFor(raw, size);
       pulled.current = raw;
+      // Toward another image the photo follows the finger; only at the last one does it resist.
+      const overX = raw.x - held.x;
+      const leadsOn = overX !== 0 && Boolean(canSwipe?.(overX < 0 ? 1 : -1));
       commit(
         {
           scale: held.scale,
-          x: held.x + rubberband(raw.x - held.x, size.width),
+          x: leadsOn ? raw.x : held.x + rubberband(overX, size.width),
           y: held.y + rubberband(raw.y - held.y, size.height),
         },
         false
@@ -244,12 +297,25 @@ const ZoomableImage = ({
   const latest = useRef({ change, floor, fit, onResize });
   latest.current = { change, floor, fit, onResize };
 
-  // Open fitted, and fit again when a turn swaps the sides.
+  // Open fitted, and fit again when a turn or a crop changes the sides.
   useLayoutEffect(() => {
     if (!box || lastBox.current === box) return;
     latest.current.fit(Boolean(lastBox.current));
     lastBox.current = box;
   }, [box]);
+
+  // Locking and unlocking fit the image to the space left for it then.
+  const wasLocked = useRef(locked);
+  useLayoutEffect(() => {
+    if (wasLocked.current === locked) return;
+    wasLocked.current = locked;
+    latest.current.fit(true);
+  }, [locked]);
+
+  useEffect(() => {
+    if (autoFocus) viewportRef.current?.focus({ preventScroll: true });
+    // Only on mount: the image it replaced took its focus away with it.
+  }, []);
 
   // Follow the stage when the window or the panels around it resize.
   useEffect(() => {
@@ -267,6 +333,7 @@ const ZoomableImage = ({
 
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
+      if (locked) return;
       const { change, floor } = latest.current;
       const unit =
         event.deltaMode === WheelEvent.DOM_DELTA_LINE
@@ -303,6 +370,7 @@ const ZoomableImage = ({
     };
     const onGestureChange = (event: Event) => {
       event.preventDefault();
+      if (locked) return;
       // On touch screens the pointer handlers already follow the pinch.
       if (pointers.current.size > 0) return;
       const { scale, clientX, clientY } = event as GestureLikeEvent;
@@ -321,7 +389,7 @@ const ZoomableImage = ({
       viewport.removeEventListener('gesturestart', onGestureStart);
       viewport.removeEventListener('gesturechange', onGestureChange);
     };
-  }, [box, isPhoto]);
+  }, [box, isPhoto, locked]);
 
   /** Zooms in around the point, or back to fitted when already zoomed in. */
   const toggleZoom = (point: Point) =>
@@ -334,10 +402,16 @@ const ZoomableImage = ({
     }, true);
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    if (locked || (event.pointerType === 'mouse' && event.button !== 0)) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     const point = toLocal(event.clientX, event.clientY);
     pointers.current.set(event.pointerId, point);
+    if (pointers.current.size === 1) {
+      wasPinch.current = false;
+      motion.current = undefined;
+    } else {
+      wasPinch.current = true;
+    }
     // A second finger makes it a pinch, never a tap.
     press.current =
       pointers.current.size === 1
@@ -356,6 +430,13 @@ const ZoomableImage = ({
     }
 
     if (!other) {
+      const last = motion.current;
+      const elapsed = last ? event.timeStamp - last.time : 0;
+      motion.current = {
+        x: point.x,
+        time: event.timeStamp,
+        speed: last && elapsed > 0 ? (point.x - last.x) / elapsed : 0,
+      };
       change((current) => ({
         ...current,
         x: current.x + point.x - previous.x,
@@ -375,11 +456,29 @@ const ZoomableImage = ({
     });
   };
 
+  /** A photo pulled well past its side edge, or flicked past it, goes to the next one. */
+  const swipe = (time: number) => {
+    const raw = pulled.current;
+    if (!onSwipe || !raw || wasPinch.current) return;
+    const held = clampFor(raw, viewportSize());
+    const overX = raw.x - held.x;
+    if (Math.abs(overX) <= Math.abs(raw.y - held.y)) return;
+    const last = motion.current;
+    const speed = last && time - last.time < 100 ? last.speed : 0;
+    const isFlick = Math.sign(speed) === Math.sign(overX) && Math.abs(speed) > FLICK_SPEED;
+    if (Math.abs(overX) >= (isFlick ? FLICK_DISTANCE : SWIPE_DISTANCE)) {
+      onSwipe(overX < 0 ? 1 : -1);
+    }
+  };
+
   const onPointerUp = (event: PointerEvent<HTMLDivElement>) => {
     const wasPressed = pointers.current.delete(event.pointerId);
     const tap = press.current;
     press.current = undefined;
-    if (pointers.current.size === 0) settle();
+    if (pointers.current.size === 0) {
+      swipe(event.timeStamp);
+      settle();
+    }
     // A long press is not a tap, nor half of a double tap.
     if (!wasPressed || !tap?.isTap || pointers.current.size > 0) return;
     if (event.timeStamp - tap.time > DOUBLE_TAP_MS) {
@@ -416,7 +515,13 @@ const ZoomableImage = ({
     }, ease);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (locked || event.metaKey || event.ctrlKey || event.altKey) return;
+    // With the whole width in view, left and right go to the other images.
+    if (onSwipe && (event.key === 'ArrowLeft' || event.key === 'ArrowRight') && showsWholeWidth()) {
+      event.preventDefault();
+      onSwipe(event.key === 'ArrowLeft' ? -1 : 1);
+      return;
+    }
     const pan = 64;
     const keys: Record<string, () => void> = {
       '+': () => zoomBy(1, false),
@@ -447,7 +552,17 @@ const ZoomableImage = ({
     actualSize: () => zoomTo(1, true),
     fit: () => fit(true),
     fill: () => fill(true),
+    contentRect:
+      view && viewBox
+        ? {
+            x: view.x,
+            y: view.y,
+            width: viewBox.width * view.scale,
+            height: viewBox.height * view.scale,
+          }
+        : undefined,
   };
+  const isCropped = Boolean(crop) && (boxWidth !== fullWidth || boxHeight !== fullHeight);
 
   const easing = 'duration-200 ease-[var(--ease-out)] motion-reduce:transition-none';
 
@@ -462,7 +577,9 @@ const ZoomableImage = ({
         // On the viewport only, so arrow keys on the zoom buttons stay theirs.
         onKeyDown={onKeyDown}
         className={cn(
-          'relative min-h-0 flex-1 cursor-grab touch-none overflow-hidden outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset active:cursor-grabbing',
+          'relative min-h-0 flex-1 touch-none overflow-hidden outline-none select-none focus-visible:ring-2 focus-visible:ring-inset',
+          isPhoto ? 'focus-visible:ring-white/80' : 'focus-visible:ring-ring',
+          !locked && 'cursor-grab active:cursor-grabbing',
           viewportClassName
         )}
         onPointerDown={onPointerDown}
@@ -483,26 +600,48 @@ const ZoomableImage = ({
                 }
               : { visibility: 'hidden' }
           }>
-          <img
-            src={src}
-            alt={alt}
-            width={content?.width}
-            height={content?.height}
-            draggable={false}
-            onLoad={(event) => {
-              const { naturalWidth, naturalHeight } = event.currentTarget;
-              if (!naturalWidth || !naturalHeight) return;
-              if (!content) setContent({ width: naturalWidth, height: naturalHeight });
-              onLoad?.({ width: naturalWidth, height: naturalHeight });
-            }}
-            onError={onError}
-            // Turns and flips happen around the center point, so they ease on their own.
-            className={cn('absolute top-0 left-0 max-w-none transition-transform', easing)}
-            style={{
-              transform: `translate(-50%, -50%) rotate(${rotation}deg) scale(${flipX ? -1 : 1}, ${flipY ? -1 : 1})`,
-              filter,
-            }}
-          />
+          {/*
+            Clips to a crop, centered on the point. Only then: unclipped, a turning image would
+            lose its corners mid-turn.
+          */}
+          <div
+            className={cn('absolute', isCropped && 'overflow-hidden')}
+            style={
+              viewBox
+                ? {
+                    width: viewBox.width,
+                    height: viewBox.height,
+                    left: -viewBox.width / 2,
+                    top: -viewBox.height / 2,
+                  }
+                : undefined
+            }>
+            <img
+              src={src}
+              alt={alt}
+              width={content?.width}
+              height={content?.height}
+              draggable={false}
+              onLoad={(event) => {
+                const { naturalWidth, naturalHeight } = event.currentTarget;
+                if (!naturalWidth || !naturalHeight) return;
+                if (!content) setContent({ width: naturalWidth, height: naturalHeight });
+                onLoad?.({ width: naturalWidth, height: naturalHeight });
+              }}
+              onError={onError}
+              // Turns and flips happen around the center point, so they ease on their own.
+              // Not with a crop: the clip moves at once, so an easing turn would show the wrong part.
+              className={cn('absolute max-w-none', !isCropped && `transition-transform ${easing}`)}
+              style={{
+                // The whole image's center, inside the part shown.
+                left: fullWidth * (0.5 - (crop?.x ?? 0)),
+                top: fullHeight * (0.5 - (crop?.y ?? 0)),
+                transform: `translate(-50%, -50%) rotate(${rotation}deg) scale(${flipX ? -1 : 1}, ${flipY ? -1 : 1})`,
+                filter,
+                imageRendering: isPhoto && scale >= PIXEL_ZOOM ? 'pixelated' : undefined,
+              }}
+            />
+          </div>
         </div>
       </div>
       {children?.(controls)}

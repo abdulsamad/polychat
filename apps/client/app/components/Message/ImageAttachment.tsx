@@ -8,6 +8,8 @@ interface ImageAttachmentProps {
   attachment: ImageAttachmentData;
   compact?: boolean;
   onRemove?: () => void;
+  /** Opens the picture in the full screen viewer. */
+  onOpen?: () => void;
 }
 
 const formatBytes = (bytes: number) => {
@@ -15,13 +17,33 @@ const formatBytes = (bytes: number) => {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 };
 
-const ImageAttachment = ({ attachment, compact = false, onRemove }: ImageAttachmentProps) => {
+const ImageAttachment = ({
+  attachment,
+  compact = false,
+  onRemove,
+  onOpen,
+}: ImageAttachmentProps) => {
   const isImage = attachment.mediaType.startsWith('image/');
   const [imageError, setImageError] = useState(!attachment.dataUrl);
 
   useEffect(() => {
     setImageError(!attachment.dataUrl);
   }, [attachment.dataUrl]);
+
+  const picture = (
+    <img
+      src={attachment.dataUrl}
+      alt={attachment.name}
+      className={
+        compact
+          ? 'size-14 shrink-0 rounded-lg object-cover'
+          : 'block max-h-80 w-full object-contain'
+      }
+      loading="lazy"
+      draggable={!compact}
+      onError={() => setImageError(true)}
+    />
+  );
 
   return (
     <figure
@@ -45,19 +67,20 @@ const ImageAttachment = ({ attachment, compact = false, onRemove }: ImageAttachm
           aria-label={`Image unavailable: ${attachment.name}`}>
           <ImageOffIcon className={compact ? 'size-5' : 'size-8'} aria-hidden="true" />
         </div>
-      ) : (
-        <img
-          src={attachment.dataUrl}
-          alt={attachment.name}
+      ) : onOpen ? (
+        <button
+          type="button"
+          onClick={onOpen}
+          aria-label={`View ${attachment.name} full screen`}
           className={
             compact
-              ? 'size-14 shrink-0 rounded-lg object-cover'
-              : 'block max-h-80 w-full object-contain'
-          }
-          loading="lazy"
-          draggable={!compact}
-          onError={() => setImageError(true)}
-        />
+              ? 'block shrink-0 overflow-hidden rounded-lg transition-[scale] duration-150 ease-[var(--ease-out)] active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:active:scale-100'
+              : 'block w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset'
+          }>
+          {picture}
+        </button>
+      ) : (
+        picture
       )}
       <figcaption
         className={
