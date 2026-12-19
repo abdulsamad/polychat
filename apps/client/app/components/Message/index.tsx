@@ -76,6 +76,8 @@ interface ExtraProps extends IMessageCommons {
   /** Set only on the latest user message whose request failed or was interrupted. */
   onRetry?: () => void;
   canRetry?: boolean;
+  /** Prompts never sent after this one, which go out after it. */
+  retryFollowers?: number;
   /** The newest assistant reply keeps its actions visible; older ones show them on hover. */
   isLatest?: boolean;
   /** Set on the user's messages: sends this message again with new text. */
@@ -133,6 +135,7 @@ const MessageContent = ({
   role,
   metadata,
   onRetry,
+  retryFollowers = 0,
   canRetry = true,
   isLatest = false,
   onEdit,
@@ -763,9 +766,16 @@ const MessageContent = ({
                     Response failed
                   </span>
                 )}
-                {isUser && requestState === 'interrupted' && (
-                  <span className="inline-flex items-center rounded-full border border-muted-foreground/20 bg-muted/50 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                    Interrupted
+                {isUser && (requestState === 'interrupted' || requestState === 'unsent') && (
+                  <span
+                    title={
+                      requestState === 'unsent'
+                        ? 'The page closed before this went out'
+                        : 'The page closed while the reply was coming in'
+                    }
+                    className="inline-flex items-center rounded-full border border-muted-foreground/20 bg-muted/50 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                    {/* Not sent: it waited behind a reply when its page closed, and never went out. */}
+                    {requestState === 'unsent' ? 'Not sent' : 'Interrupted'}
                   </span>
                 )}
                 {isUser && queued && (
@@ -820,11 +830,30 @@ const MessageContent = ({
                     type="button"
                     variant="ghost"
                     size="sm"
-                    className="h-7 gap-1 rounded-full px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                    className="h-7 gap-1 rounded-full px-2 text-[11px] text-muted-foreground hover:text-foreground pointer-coarse:h-11 pointer-coarse:px-3"
                     disabled={!canRetry}
-                    onClick={onRetry}>
-                    <RotateCcwIcon className="size-3" />
-                    Retry
+                    aria-label={
+                      retryFollowers
+                        ? `${requestState === 'unsent' ? 'Send' : 'Retry'} this and the ${
+                            retryFollowers === 1 ? 'prompt' : `${retryFollowers} prompts`
+                          } after it`
+                        : undefined
+                    }
+                    onClick={(event) => {
+                      onRetry();
+                      // This button goes once it's sent; from the keyboard, focus goes on to
+                      // the composer.
+                      if (event.detail === 0) {
+                        document.querySelector<HTMLElement>('.composer-editor')?.focus();
+                      }
+                    }}>
+                    {requestState === 'unsent' ? (
+                      <SendHorizonalIcon className="size-3" />
+                    ) : (
+                      <RotateCcwIcon className="size-3" />
+                    )}
+                    {requestState === 'unsent' ? 'Send' : 'Retry'}
+                    {retryFollowers ? ' all' : ''}
                   </Button>
                 )}
               </div>

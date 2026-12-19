@@ -18,6 +18,8 @@ import {
   pauseChatQueueAtom,
   pausedChatQueuesAtom,
   queuedChatJobsAtom,
+  interruptPendingRequests,
+  resetChatQueueAtom,
   resumeChatQueueAtom,
   threadAtom,
   threadChatErrorsAtom,
@@ -249,4 +251,66 @@ test('cancelling the first prompt passes its role to the next one waiting', () =
   store.set(cancelQueuedChatJobAtom, 'second' as ChatJob['id']);
   assert.equal(store.get(threadAtom)?.metadata.name, defaultName);
   assert.equal(store.get(threadAtom)?.metadata.nameSource, 'default');
+});
+
+test('prompts never sent go back in place and in order, ahead of newer ones', () => {
+  const store = createStore();
+  const thread = getDefaultThread();
+  const busy = getDefaultThread();
+  store.set(enqueueChatJobAtom, job(busy, 'busy'));
+  store.set(dequeueNextChatJobAtom);
+  // Sent after the closed page's prompts, while another chat replies.
+  store.set(enqueueChatJobAtom, job(thread, 'new'));
+
+  const again = (id: string) =>
+    ({ ...job(thread, `${id}-again`), userMessageId: id }) as unknown as ChatJob;
+  store.set(enqueueChatJobAtom, again('a'), { ahead: true });
+  store.set(enqueueChatJobAtom, again('b'), { ahead: true, afterPrompt: 'a' as ChatJob['id'] });
+  store.set(enqueueChatJobAtom, again('c'), { ahead: true, afterPrompt: 'b' as ChatJob['id'] });
+  assert.deepEqual(
+    store.get(queuedChatJobsAtom).map(({ id }) => id),
+    ['a-again', 'b-again', 'c-again', 'new']
+  );
+});
+
+test('a closed page leaves waiting prompts not sent and a streaming reply interrupted', () => {
+  const store = createStore();
+  const thread = getDefaultThread();
+  store.set(enqueueChatJobAtom, job(thread, 'a'));
+  store.set(dequeueNextChatJobAtom);
+  store.set(enqueueChatJobAtom, job(thread, 'b'));
+  const states = () =>
+    store.get(threadMessagesAtom)[thread.id].map(({ id, metadata }) => [id, metadata.requestState]);
+  assert.deepEqual(states(), [
+    ['a', 'streaming'],
+    ['b', 'queued'],
+  ]);
+
+  assert.deepEqual(
+    interruptPendingRequests(store.get(threadMessagesAtom))[thread.id].map(
+      ({ metadata }) => metadata.requestState
+    ),
+    ['interrupted', 'unsent']
+  );
+  store.set(resetChatQueueAtom);
+  assert.deepEqual(states(), [
+    ['a', 'interrupted'],
+    ['b', 'unsent'],
+  ]);
+});
+
+test('prompts never sent stay out of the history a later prompt goes with', () => {
+  const store = createStore();
+  const thread = getDefaultThread();
+  const unsent = {
+    id: 'u',
+    role: 'user',
+    type: 'text',
+    content: 'never sent',
+    metadata: { model: thread.settings.model, profile: null, timestamp: 1, requestState: 'unsent' },
+  } as unknown as IMessage;
+  store.set(threadMessagesAtom, { [thread.id]: [unsent] });
+  store.set(enqueueChatJobAtom, job(thread, 'next'));
+  store.set(dequeueNextChatJobAtom);
+  assert.deepEqual(store.get(activeChatJobAtom)?.messages, []);
 });

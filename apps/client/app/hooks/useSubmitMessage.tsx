@@ -24,6 +24,7 @@ import type { ImageAttachment } from 'utils';
 import { abortThreadStream } from '@/utils/chat-stream-registry';
 import { getProviderKey, getProviderKeyStatus } from '@/utils/byok-vault';
 import { providerForModel } from '@/utils/byok-providers';
+import { getRetryRun } from '@/utils/retry-run';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
 import { getNameFromPrompt } from '@/utils/thread-forks';
 import { textToEditorHtml } from '@/utils/editor-html';
@@ -54,7 +55,8 @@ const useSubmitMessage = () => {
    * Validates and queues a prompt; `history` is the conversation the request continues.
    * `isNewPrompt` is false when an earlier question is sent again unchanged, which must not name
    * a fork: regenerating in a fresh fork would give it the question it was copied with.
-   * `retryOf` sends a failed prompt again in place, ahead of the prompts waiting after it.
+   * `retry` sends a prompt again in place, reusing its message: ahead of the prompts waiting after
+   * it, or right after the prompt sent again just before it (`after`).
    */
   const enqueuePrompt = useCallback(
     (
@@ -62,7 +64,7 @@ const useSubmitMessage = () => {
       imageAttachments: ImageAttachment[],
       history: IMessage[],
       isNewPrompt: boolean,
-      retryOf?: IMessage['id']
+      retry?: { of: IMessage['id']; after?: IMessage['id'] }
     ) => {
       const prompt = rawPrompt.trim();
 
@@ -137,7 +139,7 @@ const useSubmitMessage = () => {
           threadId: thread.id,
           prompt,
           imageAttachments,
-          userMessageId: retryOf ?? id,
+          userMessageId: retry?.of ?? id,
           assistantMessageId,
           thread,
           messages: history,
@@ -147,7 +149,7 @@ const useSubmitMessage = () => {
           // An edited first message also has no history, but its chat had content before.
           isFirstPrompt: isNewPrompt && !history.length && !messages.length,
         },
-        { ahead: Boolean(retryOf) }
+        { ahead: Boolean(retry), afterPrompt: retry?.after }
       );
 
       if (accepted) {
@@ -178,12 +180,6 @@ const useSubmitMessage = () => {
     ]
   );
 
-  const submitMessage = useCallback(
-    (rawPrompt: string, imageAttachments: ImageAttachment[] = []) =>
-      enqueuePrompt(rawPrompt, imageAttachments, messages, true),
-    [enqueuePrompt, messages]
-  );
-
   /** Unlocks the thread model's saved key when it is locked; false if it stays locked. */
   const unlockThreadKey = useCallback(
     () =>
@@ -193,18 +189,11 @@ const useSubmitMessage = () => {
     [thread, unlockProviders]
   );
 
-  /**
-   * The latest sent user message, when its request failed or was interrupted by a reload. Prompts
-   * still waiting in the queue come after it and don't count.
-   */
-  const retryableMessage = useMemo(() => {
-    const queuedIds = new Set<string>(queuedJobs.map(({ id }) => id));
-    const lastUserMessage = messages
-      .filter(({ role, metadata }) => role === 'user' && !queuedIds.has(metadata.requestId ?? ''))
-      .at(-1);
-    const state = lastUserMessage?.metadata.requestState;
-    return state === 'failed' || state === 'interrupted' ? lastUserMessage : undefined;
-  }, [messages, queuedJobs]);
+  /** Where Retry (or Send, for prompts never sent) starts, and the prompts that follow it. */
+  const { retryableMessage, unsentAfter } = useMemo(
+    () => getRetryRun(messages, new Set<string>(queuedJobs.map(({ id }) => id))),
+    [messages, queuedJobs]
+  );
 
   /**
    * Sends a user message again, as written or with `content` in its place, with the thread's
@@ -246,6 +235,8 @@ const useSubmitMessage = () => {
         return false;
       }
       const question = messages.slice(0, index).findLast(({ role }) => role === 'user');
+      // A prompt never sent goes with Send, after the ones before it, not on its own.
+      if (question?.metadata.requestState === 'unsent') return false;
       return question ? resendFrom(question.id) : false;
     },
     [messages, resendFrom]
@@ -253,39 +244,110 @@ const useSubmitMessage = () => {
 
   /**
    * Sends the failed prompt again. With prompts waiting after it, it goes in place, ahead of them,
-   * and they follow once it has an answer.
+   * and they follow once it has an answer. Prompts a closed page never sent go the same way, in
+   * place and in order, so none of them is lost.
    */
-  const retryMessage = useCallback(() => {
-    if (!retryableMessage || !thread) return false;
-    if (!queuedJobs.length) return resendFrom(retryableMessage.id);
-    if (isChatLoading || !isQueuePaused) return false;
+  /**
+   * Sends `run` again in place and in order, each prompt reusing its message and the first
+   * with `content` if given. One that can't go (its files, say) stops the rest, so none goes out
+   * of order; it says why. Returns how many went.
+   */
+  const sendInPlace = useCallback(
+    (run: readonly IMessage[], content?: string) => {
+      if (!thread) return 0;
+      let previous: IMessage['id'] | undefined;
+      for (const [position, message] of run.entries()) {
+        const index = messages.findIndex(({ id }) => id === message.id);
+        // An earlier attempt's reply (or a video's placeholder) sits between it and the next prompt.
+        const nextPrompt = messages.findIndex((other, i) => i > index && other.role === 'user');
+        const staleReplies = messages.slice(index + 1, nextPrompt === -1 ? undefined : nextPrompt);
+        const accepted = enqueuePrompt(
+          position === 0 && content !== undefined ? content : message.content,
+          message.imageAttachments ?? [],
+          messages.slice(0, index),
+          false,
+          { of: message.id, after: previous }
+        );
+        if (!accepted) {
+          if (position > 0) {
+            toast.info(
+              `Sent ${position} of ${run.length}. The rest wait here - press Send again once the next one can go.`
+            );
+          }
+          return position;
+        }
+        staleReplies.forEach(({ id }) => removeThreadMessage({ threadId: thread.id, id }));
+        previous = message.id;
+      }
+      return run.length;
+    },
+    [enqueuePrompt, messages, removeThreadMessage, thread]
+  );
 
-    const index = messages.findIndex(({ id }) => id === retryableMessage.id);
-    // The failed attempt's reply, if any, sits between this prompt and the next one.
-    const nextPrompt = messages.findIndex((message, i) => i > index && message.role === 'user');
-    const staleReplies = messages.slice(index + 1, nextPrompt === -1 ? undefined : nextPrompt);
-    const accepted = enqueuePrompt(
-      retryableMessage.content,
-      retryableMessage.imageAttachments ?? [],
-      messages.slice(0, index),
-      false,
-      retryableMessage.id
-    );
-    if (accepted) {
-      staleReplies.forEach(({ id }) => removeThreadMessage({ threadId: thread.id, id }));
-    }
-    return accepted;
-  }, [
-    enqueuePrompt,
-    isChatLoading,
-    isQueuePaused,
-    messages,
-    queuedJobs.length,
-    removeThreadMessage,
-    resendFrom,
-    retryableMessage,
-    thread,
-  ]);
+  const retryMessage = useCallback(
+    /** `content` sends the first one edited. */
+    (content?: string) => {
+      if (!retryableMessage || !thread || isChatLoading) return false;
+      const inPlace =
+        queuedJobs.length > 0 ||
+        unsentAfter.length > 0 ||
+        retryableMessage.metadata.requestState === 'unsent';
+      if (!inPlace) return resendFrom(retryableMessage.id);
+      if (queuedJobs.length && !isQueuePaused) return false;
+      return sendInPlace([retryableMessage, ...unsentAfter], content) > 0;
+    },
+    [
+      isChatLoading,
+      isQueuePaused,
+      queuedJobs.length,
+      resendFrom,
+      retryableMessage,
+      sendInPlace,
+      thread,
+      unsentAfter,
+    ]
+  );
+
+  /**
+   * Prompts a closed page never sent, oldest first. Unlike Retry, a failed or cut-off prompt
+   * before them isn't sent again by a new prompt, as with a live queue after a failure.
+   */
+  const unsentRun = useMemo(
+    () =>
+      retryableMessage?.metadata.requestState === 'unsent'
+        ? [retryableMessage, ...unsentAfter]
+        : unsentAfter,
+    [retryableMessage, unsentAfter]
+  );
+  const hasUnsentRun = unsentRun.length > 0;
+
+  const submitMessage = useCallback(
+    (rawPrompt: string, imageAttachments: ImageAttachment[] = []) => {
+      // As with prompts on hold, a new prompt sends the ones not sent first, so they are
+      // answered in order rather than reaching the model as questions without answers. If they
+      // can't all go, neither does this one: the composer keeps it.
+      if (unsentRun.length && sendInPlace(unsentRun) < unsentRun.length) {
+        toast.info(
+          "Earlier prompts that weren't sent go first, and one can't go yet. Send or delete it, then send this again."
+        );
+        return false;
+      }
+      return enqueuePrompt(rawPrompt, imageAttachments, messages, true);
+    },
+    [enqueuePrompt, messages, sendInPlace, unsentRun]
+  );
+
+  /**
+   * Edits a sent prompt. The first of a run never sent goes in place with the rest following;
+   * any other prompt is sent again with what came after it replaced.
+   */
+  const editMessage = useCallback(
+    (userMessageId: string, content: string) =>
+      hasUnsentRun && userMessageId === retryableMessage?.id
+        ? retryMessage(content)
+        : resendFrom(userMessageId, content),
+    [hasUnsentRun, resendFrom, retryMessage, retryableMessage?.id]
+  );
 
   const stopChat = useCallback(() => {
     if (thread) abortThreadStream(thread.id);
@@ -345,7 +407,12 @@ const useSubmitMessage = () => {
     // With prompts waiting, only once the queue has paused for the failure.
     canRetry: Boolean(retryableMessage) && !isChatLoading && (!queuedJob || isQueuePaused),
     retryableMessageId: retryableMessage?.id,
+    /** Prompts never sent after the retryable one, which go out after it. */
+    retryFollowers: unsentAfter.length,
+    /** The prompts never sent after the retryable one; they can't be edited on their own. */
+    unsentFollowerIds: unsentAfter.map(({ id }) => id),
     retryMessage,
+    editMessage,
     /** Whether an edit or regeneration can be sent now: nothing is running or queued. */
     canResend: !isChatLoading && !queuedJob,
     resendFrom,

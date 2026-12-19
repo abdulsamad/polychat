@@ -10,11 +10,13 @@ const modelNames = new Map<string, string>(supportedModels.map(({ name, text }) 
 
 /**
  * A chat as Markdown text, for the share sheet, the clipboard or an export. Media is named, never
- * embedded, and a prompt or reply that failed is left out, as it was never part of the exchange.
+ * embedded, and a prompt or reply that failed or was never sent is left out, as it was never part
+ * of the exchange.
  */
 export const formatThreadForSharing = (name: string, messages: readonly IMessage[]) => {
   const turns = messages.flatMap((message) => {
-    if (message.metadata.requestState === 'failed') return [];
+    const { requestState } = message.metadata;
+    if (requestState === 'failed' || requestState === 'unsent') return [];
     const body =
       message.type === 'image_url'
         ? `[Image${message.image_url.alt ? `: ${message.image_url.alt}` : ''}]`
