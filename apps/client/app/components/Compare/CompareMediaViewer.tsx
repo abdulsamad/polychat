@@ -140,7 +140,8 @@ const CompareMediaViewer = ({
       .forEach((video) => video.pause());
   }, [scroller, isGrid, activeIndex]);
 
-  // The editor has no trigger to return to, and arrow keys need focus back inside the viewer.
+  // Arrow keys need focus back inside the viewer. The editor returns focus to its Edit button
+  // itself, but when the image failed that button is gone, and this is where focus lands.
   useEffect(() => {
     if (!editingColumnId && wasEditingRef.current) contentRef.current?.focus();
     wasEditingRef.current = Boolean(editingColumnId);

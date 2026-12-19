@@ -9,12 +9,14 @@ interface AttachmentViewerProps {
   onClose: () => void;
 }
 
-/** One attached picture full screen, as the composers open it before it is sent. */
+/** One attached picture full screen, to look at before it is sent. */
 const AttachmentViewer = ({ attachment, onClose }: AttachmentViewerProps) => (
   <ImageEditorDialog
     images={attachment ? [attachmentToViewerImage(attachment)] : []}
     index={0}
     open={Boolean(attachment)}
+    // Not sent yet, so it is only looked at: no edits, crop or export.
+    viewOnly
     onOpenChange={(open) => {
       if (!open) onClose();
     }}

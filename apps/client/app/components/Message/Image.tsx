@@ -12,6 +12,7 @@ import {
   AccordionTrigger,
 } from '@/components/ui/accordion';
 import {
+  VIEWER_IMAGE_ATTRIBUTE,
   ImageMetadata,
   renderImageBlob,
   saveImageBlob,
@@ -22,9 +23,11 @@ interface ImageProps {
   model: string;
   /** Opens the full screen viewer: the chat's, or the compare viewer. */
   onOpen: () => void;
+  /** The picture's id in the viewer, so closing it can return focus here. */
+  viewerId?: string;
 }
 
-const Image = ({ image, model, onOpen }: ImageProps) => {
+const Image = ({ image, model, onOpen, viewerId }: ImageProps) => {
   const { url, alt, size } = image;
   const [naturalDimensions, setNaturalDimensions] = useState<[number, number]>([0, 0]);
   const [isDownloading, setIsDownloading] = useState(false);
@@ -80,6 +83,7 @@ const Image = ({ image, model, onOpen }: ImageProps) => {
         <button
           type="button"
           onClick={onOpen}
+          {...(viewerId ? { [VIEWER_IMAGE_ATTRIBUTE]: viewerId } : {})}
           className="block w-full overflow-hidden rounded-2xl transition-[scale,box-shadow] duration-200 ease-[var(--ease-out)] hover:shadow-lg active:scale-[0.985] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           aria-label="View image fullscreen">
           <img

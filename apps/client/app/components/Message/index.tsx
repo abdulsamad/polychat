@@ -574,6 +574,7 @@ const MessageContent = ({
                     image={image}
                     model={displayModel}
                     onOpen={() => openChatImage?.(chatImageId(id))}
+                    viewerId={chatImageId(id)}
                   />
                 ) : isVideo && video ? (
                   <Video
@@ -656,6 +657,7 @@ const MessageContent = ({
                         attachment={attachment}
                         compact
                         onOpen={openAttachment(attachment)}
+                        viewerId={chatImageId(id, attachment.id)}
                       />
                     ))}
                     {fileAttachments?.map((attachment) => (
@@ -663,6 +665,7 @@ const MessageContent = ({
                         key={attachment.id}
                         attachment={attachment}
                         onOpen={openAttachment(attachment)}
+                        viewerId={chatImageId(id, attachment.id)}
                         // Pictures the assistant made are the answer, so show them full size.
                         compact={isUser || !attachment.mediaType.startsWith('image/')}
                       />

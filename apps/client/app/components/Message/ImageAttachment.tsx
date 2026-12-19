@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 
 import type { ImageAttachment as ImageAttachmentData } from 'utils';
 import { Button } from '@/components/ui/button';
+import { VIEWER_IMAGE_ATTRIBUTE } from '@/components/Message/ImageEditorDialog';
 
 interface ImageAttachmentProps {
   attachment: ImageAttachmentData;
@@ -10,6 +11,8 @@ interface ImageAttachmentProps {
   onRemove?: () => void;
   /** Opens the picture in the full screen viewer. */
   onOpen?: () => void;
+  /** The picture's id in the viewer, so closing it can return focus here. */
+  viewerId?: string;
 }
 
 const formatBytes = (bytes: number) => {
@@ -22,6 +25,7 @@ const ImageAttachment = ({
   compact = false,
   onRemove,
   onOpen,
+  viewerId,
 }: ImageAttachmentProps) => {
   const isImage = attachment.mediaType.startsWith('image/');
   const [imageError, setImageError] = useState(!attachment.dataUrl);
@@ -71,6 +75,7 @@ const ImageAttachment = ({
         <button
           type="button"
           onClick={onOpen}
+          {...(viewerId ? { [VIEWER_IMAGE_ATTRIBUTE]: viewerId } : {})}
           aria-label={`View ${attachment.name} full screen`}
           className={
             compact
