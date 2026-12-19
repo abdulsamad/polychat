@@ -70,7 +70,9 @@ const ChatQueueProvider = () => {
           return;
         }
         const { wasOpen } = await store.set(reloadChatFromStorageAtom, threadId);
-        if (wasOpen) toast('Updated from the other tab.', { duration: 2500 });
+        // One notice per chat: a tab giving a chat up saves it once more, so it can reload twice.
+        if (wasOpen)
+          toast('Updated from the other tab.', { id: `updated-${threadId}`, duration: 2500 });
         // It may have been taken again while loading.
         const busyAgain = await getChatsBusyElsewhere(accountId);
         if (busyAgain.includes(threadId)) watch(threadId);
