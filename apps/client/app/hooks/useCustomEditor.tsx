@@ -27,13 +27,21 @@ import useFileDrop, {
 
 import useSubmitMessage from './useSubmitMessage';
 
+// The placeholder reads this on every repaint: during a reply, it says a prompt will wait for it.
+const placeholderState = { isReplying: false };
+
 const extensions = [
   StarterKit.configure({
     undoRedo: false,
     heading: { levels: [1, 2, 3, 4, 5, 6], HTMLAttributes: { class: 'heading' } },
     paragraph: { HTMLAttributes: { class: 'paragraph' } },
   }),
-  Placeholder.configure({ placeholder: 'Ask anything...' }),
+  Placeholder.configure({
+    placeholder: () =>
+      placeholderState.isReplying
+        ? 'Add a follow-up - it sends after this reply'
+        : 'Ask anything...',
+  }),
 ];
 
 // Screenshots and files copied in Finder or Explorer both arrive as file items.
@@ -57,8 +65,7 @@ const useCustomEditor = () => {
   const accountId = user?.id ?? getAnonymousWorkspaceAccount();
   const { models, findModel } = useByokModelAvailability();
   const [imageAttachments, setImageAttachments] = useState<ImageAttachment[]>([]);
-  const { isChatLoading, isQueued, submitMessage, unlockThreadKey, stopChat, cancelQueuedMessage } =
-    useSubmitMessage();
+  const { isChatLoading, submitMessage, unlockThreadKey, stopChat } = useSubmitMessage();
 
   const selectedModel = thread ? findModel(thread.settings.model) : undefined;
   const canAttachImages = Boolean(
@@ -221,6 +228,7 @@ const useCustomEditor = () => {
         'aria-label': 'Message',
         'aria-describedby': 'composer-help',
         'aria-multiline': 'true',
+        enterkeyhint: 'send',
         class: 'composer-editor',
         role: 'textbox',
       },
@@ -248,7 +256,8 @@ const useCustomEditor = () => {
 
           event.preventDefault();
 
-          if (!isChatLoading) void handleSubmit();
+          // During a reply too: the prompt waits in the chat's queue and goes out after it.
+          void handleSubmit();
 
           return true;
         },
@@ -278,29 +287,11 @@ const useCustomEditor = () => {
     return true;
   }, [editor, imageAttachments, setEditorState, submitMessage, unlockThreadKey]);
 
-  const cancelQueued = useCallback(() => {
-    const prompt = cancelQueuedMessage();
-    if (!prompt || !editor) return;
-
-    const promptContent = prompt.split('\n').map((line) => ({
-      type: 'paragraph',
-      ...(line ? { content: [{ type: 'text', text: line }] } : {}),
-    }));
-    const draftContent = editor.isEmpty ? [] : editor.getJSON().content || [];
-
-    editor.commands.setContent(
-      {
-        type: 'doc',
-        content: [
-          ...promptContent,
-          ...(draftContent.length ? [{ type: 'paragraph' }, ...draftContent] : []),
-        ],
-      },
-      { emitUpdate: false }
-    );
-    setEditorState(editor.getHTML());
-    editor.commands.focus('end');
-  }, [cancelQueuedMessage, editor, setEditorState]);
+  useEffect(() => {
+    placeholderState.isReplying = isChatLoading;
+    // An empty transaction repaints the placeholder; nothing in the document changes.
+    if (editor && !editor.isDestroyed) editor.view.dispatch(editor.state.tr);
+  }, [editor, isChatLoading]);
 
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
@@ -325,9 +316,7 @@ const useCustomEditor = () => {
     selectedModel,
     handleSubmit,
     isChatLoading,
-    isQueued,
     stopChat,
-    cancelQueued,
     imageAttachments,
     canAttachImages,
     canAttachVideos,

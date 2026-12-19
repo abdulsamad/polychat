@@ -16,9 +16,11 @@ import {
 import { toast } from 'sonner';
 
 import {
+  cancelQueuedChatJobAtom,
   clearSelectedMessagesAtom,
   type IMessage,
   messagesAtom,
+  queuedChatJobsAtom,
   removeThreadMessagesByIdAtom,
   selectedMessageIdsAtom,
   textSelectionMessageIdAtom,
@@ -114,6 +116,8 @@ const MessageSelectionBar = () => {
   const thread = useAtomValue(threadAtom);
   const clearSelection = useSetAtom(clearSelectedMessagesAtom);
   const removeMessages = useSetAtom(removeThreadMessagesByIdAtom);
+  const queuedJobs = useAtomValue(queuedChatJobsAtom);
+  const cancelQueuedJob = useSetAtom(cancelQueuedChatJobAtom);
   const setTextSelectionMessageId = useSetAtom(textSelectionMessageIdAtom);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [isCopyMenuOpen, setIsCopyMenuOpen] = useState(false);
@@ -210,6 +214,13 @@ const MessageSelectionBar = () => {
 
   const deleteSelected = () => {
     if (!thread) return;
+    // A prompt still waiting is cancelled too, or it would still go out after its bubble is gone.
+    const selectedRequestIds = new Set<string>(
+      selectedMessages.flatMap(({ metadata }) => (metadata.requestId ? [metadata.requestId] : []))
+    );
+    queuedJobs
+      .filter(({ id }) => selectedRequestIds.has(id))
+      .forEach(({ id }) => cancelQueuedJob(id));
     removeMessages({ threadId: thread.id, ids: selectedIds });
     setIsDeleteDialogOpen(false);
     toast.success(

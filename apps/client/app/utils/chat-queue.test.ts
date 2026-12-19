@@ -1,0 +1,252 @@
+// Bundle with esbuild, swapping localforage for an in-memory store, then run node's test runner:
+//   esbuild apps/client/app/utils/chat-queue.test.ts --bundle --platform=node --format=esm \
+//     --tsconfig=apps/client/tsconfig.json '--external:node:*' \
+//     --alias:localforage=./apps/client/app/utils/localforage.test-stub.ts \
+//     --outfile=/tmp/chat-queue.test.mjs
+//   node --test /tmp/chat-queue.test.mjs
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createStore } from 'jotai';
+
+import {
+  activeChatJobAtom,
+  cancelQueuedChatJobAtom,
+  defaultConfig,
+  dequeueNextChatJobAtom,
+  enqueueChatJobAtom,
+  getDefaultThread,
+  pauseChatQueueAtom,
+  pausedChatQueuesAtom,
+  queuedChatJobsAtom,
+  resumeChatQueueAtom,
+  threadAtom,
+  threadChatErrorsAtom,
+  threadChatStateAtom,
+  threadMessagesAtom,
+  upsertThreadMessageAtom,
+  type ChatJob,
+  type IMessage,
+} from '@/store';
+
+const job = (thread: ReturnType<typeof getDefaultThread>, id: string, messages: IMessage[] = []) =>
+  ({
+    id,
+    accountId: 'account',
+    threadId: thread.id,
+    prompt: `prompt ${id}`,
+    imageAttachments: [],
+    userMessageId: id,
+    assistantMessageId: `${id}-reply`,
+    thread,
+    messages,
+    config: defaultConfig,
+    createdAt: 1,
+  }) as unknown as ChatJob;
+
+const reply = (store: ReturnType<typeof createStore>, of: ChatJob) =>
+  store.set(upsertThreadMessageAtom, {
+    threadId: of.threadId,
+    message: {
+      id: of.assistantMessageId,
+      role: 'assistant',
+      type: 'text',
+      content: `reply to ${of.id}`,
+      metadata: { model: of.thread.settings.model, profile: null, timestamp: 2, requestId: of.id },
+    },
+  });
+
+/** What the queue runner does when a reply ends: the active job clears. */
+const finish = (store: ReturnType<typeof createStore>) => store.set(activeChatJobAtom, null);
+
+test('a chat queues follow-ups behind its own reply, and each starts with the replies before it', () => {
+  const store = createStore();
+  const thread = getDefaultThread();
+  const first = job(thread, 'q1');
+
+  assert.equal(store.set(enqueueChatJobAtom, first), true);
+  store.set(dequeueNextChatJobAtom);
+  assert.equal(store.get(activeChatJobAtom)?.id, 'q1');
+
+  // Written while the first reply streams: it waits, marked queued.
+  const followUp = job(thread, 'q2', store.get(threadMessagesAtom)[thread.id]);
+  assert.equal(store.set(enqueueChatJobAtom, followUp), true);
+  const waiting = store.get(threadMessagesAtom)[thread.id].find(({ id }) => id === followUp.id);
+  assert.equal(waiting?.metadata.requestState, 'queued');
+
+  // The reply lands between the two prompts.
+  reply(store, first);
+  assert.deepEqual(
+    store.get(threadMessagesAtom)[thread.id].map(({ id }) => id),
+    ['q1', 'q1-reply', 'q2']
+  );
+
+  finish(store);
+  store.set(dequeueNextChatJobAtom);
+  const active = store.get(activeChatJobAtom);
+  assert.equal(active?.id, 'q2');
+  // Sent with the reply it was queued behind, not the copy taken when it was queued.
+  assert.deepEqual(
+    active?.messages.map(({ id }) => id),
+    ['q1', 'q1-reply']
+  );
+});
+
+test("a paused chat's prompts wait while other chats go ahead, until resumed", () => {
+  const store = createStore();
+  const paused = getDefaultThread();
+  const other = getDefaultThread();
+
+  store.set(enqueueChatJobAtom, job(paused, 'p1'));
+  store.set(dequeueNextChatJobAtom);
+  store.set(enqueueChatJobAtom, job(paused, 'p2'));
+  store.set(enqueueChatJobAtom, job(other, 'o1'));
+
+  // The reply was stopped or failed.
+  store.set(pauseChatQueueAtom, paused.id, 'stopped');
+  finish(store);
+  assert.equal(store.get(threadChatStateAtom)[paused.id]?.paused, true);
+
+  store.set(dequeueNextChatJobAtom);
+  assert.equal(store.get(activeChatJobAtom)?.id, 'o1');
+  finish(store);
+  store.set(dequeueNextChatJobAtom);
+  assert.equal(store.get(activeChatJobAtom), null);
+
+  store.set(resumeChatQueueAtom, paused.id);
+  store.set(dequeueNextChatJobAtom);
+  assert.equal(store.get(activeChatJobAtom)?.id, 'p2');
+});
+
+test('sending another prompt resumes a paused chat, its waiting prompts first', () => {
+  const store = createStore();
+  const thread = getDefaultThread();
+
+  store.set(enqueueChatJobAtom, job(thread, 'a'));
+  store.set(dequeueNextChatJobAtom);
+  store.set(enqueueChatJobAtom, job(thread, 'b'));
+  store.set(pauseChatQueueAtom, thread.id, 'stopped');
+  finish(store);
+
+  store.set(enqueueChatJobAtom, job(thread, 'c'));
+  assert.deepEqual(store.get(pausedChatQueuesAtom), {});
+  store.set(dequeueNextChatJobAtom);
+  assert.equal(store.get(activeChatJobAtom)?.id, 'b');
+});
+
+test('pausing needs something waiting, and cancelling the last waiting prompt ends the pause', () => {
+  const store = createStore();
+  const thread = getDefaultThread();
+
+  store.set(pauseChatQueueAtom, thread.id, 'stopped');
+  assert.deepEqual(store.get(pausedChatQueuesAtom), {});
+
+  store.set(enqueueChatJobAtom, job(thread, 'x'));
+  store.set(dequeueNextChatJobAtom);
+  store.set(enqueueChatJobAtom, job(thread, 'y'));
+  store.set(enqueueChatJobAtom, job(thread, 'z'));
+  store.set(pauseChatQueueAtom, thread.id, 'stopped');
+  finish(store);
+
+  // Cancelled by id, so the later prompt can go while an earlier one stays.
+  assert.equal(store.set(cancelQueuedChatJobAtom, 'z' as ChatJob['id'])?.prompt, 'prompt z');
+  assert.deepEqual(
+    store.get(queuedChatJobsAtom).map(({ id }) => id),
+    ['y']
+  );
+  assert.equal(
+    store.get(threadMessagesAtom)[thread.id].some(({ id }) => id === ('z' as string)),
+    false
+  );
+  assert.equal(store.get(pausedChatQueuesAtom)[thread.id], 'stopped');
+
+  store.set(cancelQueuedChatJobAtom, 'y' as ChatJob['id']);
+  assert.deepEqual(store.get(pausedChatQueuesAtom), {});
+  assert.equal(store.set(cancelQueuedChatJobAtom, 'y' as ChatJob['id']), null);
+});
+
+test('a failed prompt sent again goes in place, ahead of the prompts waiting after it', () => {
+  const store = createStore();
+  const thread = getDefaultThread();
+  const other = getDefaultThread();
+
+  store.set(enqueueChatJobAtom, job(thread, 'failed'));
+  store.set(dequeueNextChatJobAtom);
+  store.set(enqueueChatJobAtom, job(other, 'elsewhere'));
+  store.set(enqueueChatJobAtom, job(thread, 'next'));
+  store.set(pauseChatQueueAtom, thread.id, 'stopped');
+  finish(store);
+
+  // Retry reuses the failed prompt's message, with a new request.
+  const retry = {
+    ...job(thread, 'retry'),
+    userMessageId: 'failed' as ChatJob['userMessageId'],
+  } as ChatJob;
+  store.set(enqueueChatJobAtom, retry, { ahead: true });
+  assert.deepEqual(
+    store.get(queuedChatJobsAtom).map(({ id }) => id),
+    ['elsewhere', 'retry', 'next']
+  );
+  assert.deepEqual(
+    store.get(threadMessagesAtom)[thread.id].map(({ id }) => id),
+    ['failed', 'next']
+  );
+
+  store.set(dequeueNextChatJobAtom);
+  finish(store);
+  store.set(dequeueNextChatJobAtom);
+  assert.equal(store.get(activeChatJobAtom)?.id, 'retry');
+  assert.deepEqual(store.get(activeChatJobAtom)?.messages, []);
+});
+
+test('a prompt leaving the queue clears the error an earlier reply left', () => {
+  const store = createStore();
+  const thread = getDefaultThread();
+
+  store.set(enqueueChatJobAtom, job(thread, 'f1'));
+  store.set(dequeueNextChatJobAtom);
+  store.set(enqueueChatJobAtom, job(thread, 'f2'));
+  store.set(threadChatErrorsAtom, { [thread.id]: { message: 'Rate limited' } });
+  store.set(pauseChatQueueAtom, thread.id, 'failed');
+  finish(store);
+
+  // "Send now".
+  store.set(resumeChatQueueAtom, thread.id);
+  store.set(dequeueNextChatJobAtom);
+  assert.equal(store.get(activeChatJobAtom)?.id, 'f2');
+  assert.equal(store.get(threadChatErrorsAtom)[thread.id], undefined);
+});
+
+test('cancelling the first prompt passes its role to the next one waiting', () => {
+  const store = createStore();
+  const busy = getDefaultThread();
+  const base = getDefaultThread();
+  const defaultName = base.metadata.name;
+  // Another chat is replying, so this new chat's prompts both wait.
+  store.set(enqueueChatJobAtom, job(busy, 'busy'));
+  store.set(dequeueNextChatJobAtom);
+
+  const named = {
+    ...base,
+    metadata: { ...base.metadata, name: 'First question', nameSource: 'prompt' as const },
+  };
+  store.set(threadAtom, named);
+  store.set(enqueueChatJobAtom, {
+    ...job(named, 'first'),
+    prompt: 'First question',
+    isFirstPrompt: true,
+    rename: { from: defaultName, to: 'First question' },
+  });
+  store.set(enqueueChatJobAtom, { ...job(named, 'second'), prompt: 'Second question\nmore' });
+
+  store.set(cancelQueuedChatJobAtom, 'first' as ChatJob['id']);
+  const next = store.get(queuedChatJobsAtom).find(({ id }) => id === ('second' as string));
+  assert.equal(next?.isFirstPrompt, true);
+  assert.deepEqual(next?.rename, { from: defaultName, to: 'Second question' });
+  assert.equal(store.get(threadAtom)?.metadata.name, 'Second question');
+  assert.equal(store.get(threadAtom)?.metadata.nameSource, 'prompt');
+
+  // Cancelled too, the chat goes back to its default name.
+  store.set(cancelQueuedChatJobAtom, 'second' as ChatJob['id']);
+  assert.equal(store.get(threadAtom)?.metadata.name, defaultName);
+  assert.equal(store.get(threadAtom)?.metadata.nameSource, 'default');
+});

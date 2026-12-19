@@ -1,12 +1,12 @@
 import { useEffect, useRef } from 'react';
 import { EditorContent, useEditorState } from '@tiptap/react';
-import { ImagePlus, SendHorizonal, Square, VolumeX, XIcon } from 'lucide-react';
+import { ImagePlus, SendHorizonal, Square, VolumeX } from 'lucide-react';
 import { useAtomValue } from 'jotai';
-import { motion, useReducedMotion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 
 import useCustomTiptapEditor from '@/hooks/useCustomEditor';
 import { ATTACHMENT_TYPES, IS_SPEECH_RECOGNITION_SUPPORTED } from '@/utils';
-import { speechPlaybackAtom, threadAtom } from '@/store';
+import { speechPlaybackAtom, threadAtom, threadQueuePausedAtom } from '@/store';
 import { providerForModel } from '@/utils/byok-providers';
 import useSpeechSynthesis from '@/hooks/useSpeechSynthesis';
 import Voice from '@/components/Input/Voice';
@@ -23,9 +23,7 @@ const Text = () => {
     selectedModel,
     handleSubmit,
     isChatLoading,
-    isQueued,
     stopChat,
-    cancelQueued,
     imageAttachments,
     canAttachImages,
     canAttachVideos,
@@ -44,13 +42,28 @@ const Text = () => {
     selector: ({ editor: currentEditor }) => Boolean(currentEditor?.getText().trim()),
   });
   const reducedMotion = useReducedMotion();
-  // The action button morphs between voice, send and stop, but not on first paint.
+  // The action buttons animate in and out, but not on first paint.
   const hasMountedRef = useRef(false);
   useEffect(() => {
     hasMountedRef.current = true;
   }, []);
-  const showVoice = !hasText && imageAttachments.length === 0 && IS_SPEECH_RECOGNITION_SUPPORTED();
-  const actionKey = isChatLoading ? 'stop' : isQueued ? 'queued' : showVoice ? 'voice' : 'send';
+  const hasDraft = hasText || imageAttachments.length > 0;
+  const showVoice = !hasDraft && IS_SPEECH_RECOGNITION_SUPPORTED();
+  const isQueuePaused = useAtomValue(threadQueuePausedAtom);
+  const sendLabel = isChatLoading
+    ? 'Send after this reply'
+    : isQueuePaused
+      ? 'Send - prompts on hold go first'
+      : 'Send message';
+  const actionMotion = {
+    initial: hasMountedRef.current
+      ? reducedMotion
+        ? { opacity: 0 }
+        : { opacity: 0, scale: 0.6, filter: 'blur(4px)' }
+      : false,
+    animate: { opacity: 1, scale: 1, filter: 'blur(0px)' },
+    transition: { duration: 0.18, ease: [0.23, 1, 0.32, 1] },
+  } as const;
   const acceptedTypes = [
     ...(canAttachImages ? ATTACHMENT_TYPES.image : []),
     ...(canAttachVideos ? ATTACHMENT_TYPES.video : []),
@@ -113,7 +126,7 @@ const Text = () => {
             providers={[providerForModel(thread.settings.model, thread.settings.modelProvider)]}
           />
         )}
-        <div className="ml-auto flex shrink-0 items-center">
+        <div className="ml-auto flex shrink-0 items-center gap-2">
           {isSpeaking && (
             <Button
               type="button"
@@ -126,66 +139,61 @@ const Text = () => {
               <span className="hidden text-xs sm:inline">Stop speaking</span>
             </Button>
           )}
-          {/* Keyed so Stop never becomes the Send element mid-click and submits a typed draft. */}
-          <motion.span
-            key={actionKey}
-            className="flex"
-            initial={
-              hasMountedRef.current
-                ? reducedMotion
-                  ? { opacity: 0 }
-                  : { opacity: 0, scale: 0.6, filter: 'blur(4px)' }
-                : false
-            }
-            animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
-            transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}>
-            {isChatLoading ? (
-              // Cancels the active frontend AbortController and closes the frontend stream while
-              // keeping any partial response visible. The Pages proxy can close its upstream
-              // fetch, but AWS Lambda/provider work may continue because disconnects do not
-              // cancel Lambda. This is a current limitation to revisit when cooperative
-              // server-side cancellation is added.
-              <Button
-                id="text-stop-btn"
-                type="button"
-                title="Stop generating"
-                aria-label="Stop generating"
-                className="size-10 rounded-full border border-destructive/30 bg-destructive/15 p-0 text-destructive shadow-sm hover:bg-destructive/25 focus-visible:ring-destructive/30 sm:size-11"
-                onClick={stopChat}>
-                <Square className="size-4 fill-current" />
-                <span className="sr-only">Stop generating</span>
-              </Button>
-            ) : isQueued ? (
-              <Button
-                type="button"
-                title="Cancel queued message"
-                aria-label="Cancel queued message"
-                className="size-10 rounded-full border border-muted-foreground/30 bg-muted p-0 sm:size-11"
-                onClick={(event) => {
-                  event.preventDefault();
-                  cancelQueued();
+          {/* Stop comes and goes on the left; the send slot never moves, so a reply ending
+              under the pointer can't swap what a tap lands on. */}
+          <AnimatePresence initial={false} mode="popLayout">
+            {isChatLoading && (
+              <motion.span
+                key="stop"
+                className="flex"
+                {...actionMotion}
+                // Leaves faster than it came, so the send slot settles at once.
+                exit={{
+                  opacity: 0,
+                  ...(reducedMotion ? {} : { scale: 0.9 }),
+                  transition: { duration: 0.12, ease: [0.23, 1, 0.32, 1] },
                 }}>
-                <XIcon className="size-4" />
-                <span className="sr-only">Cancel queued message</span>
-              </Button>
-            ) : showVoice ? (
+                {/* Cancels the active frontend AbortController and closes the frontend stream
+                    while keeping any partial response visible. The Pages proxy can close its
+                    upstream fetch, but AWS Lambda/provider work may continue because disconnects
+                    do not cancel Lambda. This is a current limitation to revisit when cooperative
+                    server-side cancellation is added. */}
+                <Button
+                  id="text-stop-btn"
+                  type="button"
+                  title="Stop generating"
+                  aria-label="Stop generating"
+                  className="size-10 rounded-full border border-destructive/30 bg-destructive/15 p-0 text-destructive shadow-sm hover:bg-destructive/25 focus-visible:ring-destructive/30 sm:size-11"
+                  onClick={stopChat}>
+                  <Square className="size-4 fill-current" />
+                  <span className="sr-only">Stop generating</span>
+                </Button>
+              </motion.span>
+            )}
+          </AnimatePresence>
+          {/* Keyed apart from Stop, so a Stop click can never become a submit. During a reply,
+              Send queues the prompt to go out after it. */}
+          <motion.span key={showVoice ? 'voice' : 'send'} className="flex" {...actionMotion}>
+            {showVoice ? (
               <Voice />
             ) : (
               <Button
                 id="text-submit-btn"
                 type="submit"
-                title="Send message"
+                title={sendLabel}
                 className="size-10 rounded-full bg-primary p-0 text-primary-foreground shadow-sm hover:bg-primary/90 hover:text-primary-foreground hover:shadow-lg sm:size-11"
-                disabled={!hasText && imageAttachments.length === 0}>
+                disabled={!hasDraft}>
                 <SendHorizonal className="size-4" />
-                <span className="sr-only">Send message</span>
+                <span className="sr-only">{sendLabel}</span>
               </Button>
             )}
           </motion.span>
         </div>
       </div>
       <p id="composer-help" className="sr-only">
-        Press Enter to send. Press Shift and Enter for a new line.
+        {isChatLoading
+          ? 'Press Enter to send after this reply. Press Shift and Enter for a new line.'
+          : 'Press Enter to send. Press Shift and Enter for a new line.'}
       </p>
       <FileDropOverlay state={fileDrop} />
     </form>

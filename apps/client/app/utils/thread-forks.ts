@@ -1,6 +1,7 @@
 import type { enabledModelsType } from 'utils';
 
 import { getDefaultThread, type IMessage, type IThread, type ThreadId } from '@/store';
+import { getPromptName } from '@/utils/prompt-name';
 
 type Thread = IThread<enabledModelsType>;
 
@@ -8,7 +9,6 @@ type Thread = IThread<enabledModelsType>;
 export const MAX_FORK_DEPTH = 3;
 
 const NUMBERED_FORK_NAME = /^Fork (\d+) of /;
-const PROMPT_NAME_LENGTH = 48;
 
 /**
  * The name a chat takes from the first prompt sent in it (`history` is what the prompt follows),
@@ -23,11 +23,7 @@ export const getNameFromPrompt = (thread: Thread, history: IMessage[], prompt: s
     ? history.at(-1)?.id === fork.messageId
     : !history.some(({ role }) => role === 'user');
   if (!isFirstPrompt) return null;
-  const line = prompt.trim().split('\n')[0].replace(/\s+/g, ' ');
-  if (!line) return null;
-  return line.length > PROMPT_NAME_LENGTH
-    ? `${line.slice(0, PROMPT_NAME_LENGTH - 1).trimEnd()}…`
-    : line;
+  return getPromptName(prompt);
 };
 
 /**

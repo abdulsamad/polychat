@@ -8,20 +8,25 @@ import {
   cancelQueuedChatJobAtom,
   clearThreadChatErrorAtom,
   configAtom,
+  editorAtom,
   enqueueChatJobAtom,
   messagesAtom,
   removeThreadMessageAtom,
+  resumeChatQueueAtom,
   threadAtom,
   threadLoadingAtom,
   threadQueuedJobAtom,
+  threadQueuedJobsAtom,
+  threadQueuePausedAtom,
 } from '@/store';
-import type { IMessage } from '@/store';
+import type { ChatJob, IMessage } from '@/store';
 import type { ImageAttachment } from 'utils';
 import { abortThreadStream } from '@/utils/chat-stream-registry';
 import { getProviderKey, getProviderKeyStatus } from '@/utils/byok-vault';
 import { providerForModel } from '@/utils/byok-providers';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
 import { getNameFromPrompt } from '@/utils/thread-forks';
+import { textToEditorHtml } from '@/utils/editor-html';
 import { useByokModelAvailability } from './useByokModelAvailability';
 import { useVaultUnlock } from './useVaultUnlock';
 
@@ -31,8 +36,12 @@ const useSubmitMessage = () => {
   const config = useAtomValue(configAtom);
   const isChatLoading = useAtomValue(threadLoadingAtom);
   const queuedJob = useAtomValue(threadQueuedJobAtom);
+  const queuedJobs = useAtomValue(threadQueuedJobsAtom);
+  const isQueuePaused = useAtomValue(threadQueuePausedAtom);
   const enqueueChatJob = useSetAtom(enqueueChatJobAtom);
   const cancelQueuedChatJob = useSetAtom(cancelQueuedChatJobAtom);
+  const resumeChatQueue = useSetAtom(resumeChatQueueAtom);
+  const setEditorState = useSetAtom(editorAtom);
   const clearThreadChatError = useSetAtom(clearThreadChatErrorAtom);
   const removeThreadMessage = useSetAtom(removeThreadMessageAtom);
   const setThread = useSetAtom(threadAtom);
@@ -45,13 +54,15 @@ const useSubmitMessage = () => {
    * Validates and queues a prompt; `history` is the conversation the request continues.
    * `isNewPrompt` is false when an earlier question is sent again unchanged, which must not name
    * a fork: regenerating in a fresh fork would give it the question it was copied with.
+   * `retryOf` sends a failed prompt again in place, ahead of the prompts waiting after it.
    */
   const enqueuePrompt = useCallback(
     (
       rawPrompt: string,
       imageAttachments: ImageAttachment[],
       history: IMessage[],
-      isNewPrompt: boolean
+      isNewPrompt: boolean,
+      retryOf?: IMessage['id']
     ) => {
       const prompt = rawPrompt.trim();
 
@@ -119,22 +130,25 @@ const useSubmitMessage = () => {
       const id = crypto.randomUUID();
       const assistantMessageId = crypto.randomUUID();
       const createdAt = getTime(new Date());
-      const accepted = enqueueChatJob({
-        id,
-        accountId,
-        threadId: thread.id,
-        prompt,
-        imageAttachments,
-        userMessageId: id,
-        assistantMessageId,
-        thread,
-        messages: history,
-        config,
-        createdAt,
-        rename: promptName ? { from: thread.metadata.name, to: promptName } : undefined,
-        // An edited first message also has no history, but its chat had content before.
-        isFirstPrompt: isNewPrompt && !history.length && !messages.length,
-      });
+      const accepted = enqueueChatJob(
+        {
+          id,
+          accountId,
+          threadId: thread.id,
+          prompt,
+          imageAttachments,
+          userMessageId: retryOf ?? id,
+          assistantMessageId,
+          thread,
+          messages: history,
+          config,
+          createdAt,
+          rename: promptName ? { from: thread.metadata.name, to: promptName } : undefined,
+          // An edited first message also has no history, but its chat had content before.
+          isFirstPrompt: isNewPrompt && !history.length && !messages.length,
+        },
+        { ahead: Boolean(retryOf) }
+      );
 
       if (accepted) {
         if (promptName) {
@@ -179,12 +193,18 @@ const useSubmitMessage = () => {
     [thread, unlockProviders]
   );
 
-  /** The latest user message, when its request failed or was interrupted by a reload. */
+  /**
+   * The latest sent user message, when its request failed or was interrupted by a reload. Prompts
+   * still waiting in the queue come after it and don't count.
+   */
   const retryableMessage = useMemo(() => {
-    const lastUserMessage = messages.filter(({ role }) => role === 'user').at(-1);
+    const queuedIds = new Set<string>(queuedJobs.map(({ id }) => id));
+    const lastUserMessage = messages
+      .filter(({ role, metadata }) => role === 'user' && !queuedIds.has(metadata.requestId ?? ''))
+      .at(-1);
     const state = lastUserMessage?.metadata.requestState;
     return state === 'failed' || state === 'interrupted' ? lastUserMessage : undefined;
-  }, [messages]);
+  }, [messages, queuedJobs]);
 
   /**
    * Sends a user message again, as written or with `content` in its place, with the thread's
@@ -193,7 +213,8 @@ const useSubmitMessage = () => {
    */
   const resendFrom = useCallback(
     (userMessageId: string, content?: string) => {
-      if (!thread) return false;
+      // Replacing the conversation under a running or waiting request would cut it from its reply.
+      if (!thread || isChatLoading || queuedJob) return false;
 
       const index = messages.findIndex(({ id }) => id === userMessageId);
       const userMessage = messages[index];
@@ -211,7 +232,7 @@ const useSubmitMessage = () => {
       }
       return accepted;
     },
-    [enqueuePrompt, messages, removeThreadMessage, thread]
+    [enqueuePrompt, isChatLoading, messages, queuedJob, removeThreadMessage, thread]
   );
 
   /**
@@ -230,27 +251,83 @@ const useSubmitMessage = () => {
     [messages, resendFrom]
   );
 
-  /** Sends the failed prompt again. */
-  const retryMessage = useCallback(
-    () => (retryableMessage ? resendFrom(retryableMessage.id) : false),
-    [resendFrom, retryableMessage]
-  );
+  /**
+   * Sends the failed prompt again. With prompts waiting after it, it goes in place, ahead of them,
+   * and they follow once it has an answer.
+   */
+  const retryMessage = useCallback(() => {
+    if (!retryableMessage || !thread) return false;
+    if (!queuedJobs.length) return resendFrom(retryableMessage.id);
+    if (isChatLoading || !isQueuePaused) return false;
+
+    const index = messages.findIndex(({ id }) => id === retryableMessage.id);
+    // The failed attempt's reply, if any, sits between this prompt and the next one.
+    const nextPrompt = messages.findIndex((message, i) => i > index && message.role === 'user');
+    const staleReplies = messages.slice(index + 1, nextPrompt === -1 ? undefined : nextPrompt);
+    const accepted = enqueuePrompt(
+      retryableMessage.content,
+      retryableMessage.imageAttachments ?? [],
+      messages.slice(0, index),
+      false,
+      retryableMessage.id
+    );
+    if (accepted) {
+      staleReplies.forEach(({ id }) => removeThreadMessage({ threadId: thread.id, id }));
+    }
+    return accepted;
+  }, [
+    enqueuePrompt,
+    isChatLoading,
+    isQueuePaused,
+    messages,
+    queuedJobs.length,
+    removeThreadMessage,
+    resendFrom,
+    retryableMessage,
+    thread,
+  ]);
 
   const stopChat = useCallback(() => {
     if (thread) abortThreadStream(thread.id);
   }, [thread]);
 
-  const cancelQueuedMessage = useCallback(() => {
-    if (!thread) return null;
-    return cancelQueuedChatJob(thread.id);
-  }, [cancelQueuedChatJob, thread]);
+  /**
+   * Takes back a prompt that hasn't gone out yet and puts its text back in the composer.
+   */
+  const cancelQueuedMessage = useCallback(
+    (jobId: ChatJob['id']) => {
+      const job = cancelQueuedChatJob(jobId);
+      if (!job) return false;
+      const { prompt } = job;
+      if (prompt) {
+        // After any draft, so the caret lands at its end in view, and prompts taken back one by
+        // one keep the order they were sent in.
+        const promptHtml = textToEditorHtml(prompt);
+        setEditorState((draft) =>
+          draft.trim() && draft !== '<p></p>' ? `${draft}<p></p>${promptHtml}` : promptHtml
+        );
+      }
+      if (job.imageAttachments.length) {
+        toast.info("Its attachments weren't kept. Add them again to send them.");
+      }
+      return true;
+    },
+    [cancelQueuedChatJob, setEditorState]
+  );
+
+  /** Lets a paused chat's waiting prompts go out, oldest first. */
+  const resumeQueue = useCallback(() => {
+    if (thread) resumeChatQueue(thread.id);
+  }, [resumeChatQueue, thread]);
 
   return {
     isChatLoading,
     isQueued: Boolean(queuedJob),
+    resumeQueue,
     submitMessage,
     unlockThreadKey,
-    canRetry: Boolean(retryableMessage) && !isChatLoading && !queuedJob,
+    // With prompts waiting, only once the queue has paused for the failure.
+    canRetry: Boolean(retryableMessage) && !isChatLoading && (!queuedJob || isQueuePaused),
     retryableMessageId: retryableMessage?.id,
     retryMessage,
     /** Whether an edit or regeneration can be sent now: nothing is running or queued. */

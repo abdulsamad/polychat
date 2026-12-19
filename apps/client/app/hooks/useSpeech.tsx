@@ -3,20 +3,7 @@ import { useAtom, useAtomValue } from 'jotai';
 
 import { configAtom, editorAtom } from '@/store';
 import { speechLog, speechGrammer, IS_SPEECH_RECOGNITION_SUPPORTED } from '@/utils';
-
-const escapeHtml = (text: string) =>
-  text.replace(
-    /[&<>'"]|`/g,
-    (character) =>
-      ({
-        '&': '&amp;',
-        '<': '&lt;',
-        '>': '&gt;',
-        "'": '&#39;',
-        '"': '&quot;',
-        '`': '&#96;',
-      })[character] || character
-  );
+import { escapeHtml } from '@/utils/editor-html';
 
 const useSpeech = () => {
   const { language } = useAtomValue(configAtom);
@@ -97,8 +84,7 @@ const useSpeech = () => {
   useEffect(() => {
     if (!IS_SPEECH_RECOGNITION_SUPPORTED()) return;
 
-    const SpeechRecognitionConstructor =
-      window.webkitSpeechRecognition || window.SpeechRecognition;
+    const SpeechRecognitionConstructor = window.webkitSpeechRecognition || window.SpeechRecognition;
 
     if (!SpeechRecognitionConstructor) return;
 
@@ -107,8 +93,7 @@ const useSpeech = () => {
     recognition.current = speechRecognition;
 
     // Add speech grammar
-    const SpeechGrammarListConstructor =
-      window.webkitSpeechGrammarList || window.SpeechGrammarList;
+    const SpeechGrammarListConstructor = window.webkitSpeechGrammarList || window.SpeechGrammarList;
 
     if (SpeechGrammarListConstructor) {
       const speechRecognitionList = new SpeechGrammarListConstructor();

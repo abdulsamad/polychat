@@ -20,6 +20,7 @@ import {
   DownloadIcon,
   GitBranchIcon,
   HatGlassesIcon,
+  PauseIcon,
   PencilIcon,
   PinIcon,
   PinOffIcon,
@@ -513,12 +514,19 @@ const ThreadsList = () => {
                         className="size-1.5 shrink-0 rounded-full bg-sidebar-primary motion-safe:animate-pulse"
                       />
                     )}
-                    {activity?.state === 'queued' && (
-                      <Clock3Icon
-                        aria-label={`Queued, position ${activity.position}`}
-                        className="size-3.5 shrink-0 text-sidebar-primary"
-                      />
-                    )}
+                    {/* On hold reads apart from a queue that will move on its own. */}
+                    {activity?.state === 'queued' &&
+                      (activity.paused ? (
+                        <PauseIcon
+                          aria-label="Prompts on hold"
+                          className="size-3.5 shrink-0 text-muted-foreground"
+                        />
+                      ) : (
+                        <Clock3Icon
+                          aria-label={`Queued, position ${activity.position}`}
+                          className="size-3.5 shrink-0 text-sidebar-primary"
+                        />
+                      ))}
                     {!activity && error && (
                       <AlertCircleIcon aria-label="Response failed" className="size-3.5 shrink-0 text-destructive" />
                     )}
