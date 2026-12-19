@@ -164,7 +164,7 @@ test('attachments too big for the tab are taken from the saved message, or repor
   );
 
   const restored = restoreQueuedMessages(
-    { [thread.id]: [message('b', 'user', 'interrupted', { imageAttachments: [picture] })] } as Record<
+    { [thread.id]: [message('b', 'user', 'unsent', { imageAttachments: [picture] })] } as Record<
       ThreadId,
       IMessage[]
     >,

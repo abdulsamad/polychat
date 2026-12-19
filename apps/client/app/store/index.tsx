@@ -89,7 +89,11 @@ export interface IMessageCommons {
     responseModelId?: string;
     responseTimestamp?: string;
     requestId?: string;
-    requestState?: 'queued' | 'streaming' | 'failed' | 'interrupted';
+    /**
+     * `interrupted`: cut off while it streamed. `unsent`: still waiting in the queue when the page
+     * that queued it closed, so it never went out.
+     */
+    requestState?: 'queued' | 'streaming' | 'failed' | 'interrupted' | 'unsent';
     emptyResponse?: boolean;
     reasoningComplete?: boolean;
     /**
@@ -553,7 +557,20 @@ export const byokHintAtom = atom<{ threadId: ThreadId; messageId: string } | nul
  */
 export const enqueueChatJobAtom = atom(
   null,
-  (get, set, job: ChatJob, { ahead = false }: { ahead?: boolean } = {}) => {
+  (
+    get,
+    set,
+    job: ChatJob,
+    {
+      ahead = false,
+      afterPrompt,
+    }: {
+      /** Before the chat's waiting prompts. */
+      ahead?: boolean;
+      /** Right after the waiting prompt with this message, when there is one. */
+      afterPrompt?: IMessage['id'];
+    } = {}
+  ) => {
     const activeJob = get(activeChatJobAtom);
     const queuedJobs = get(queuedChatJobsAtom);
 
@@ -600,14 +617,18 @@ export const enqueueChatJobAtom = atom(
         },
       });
     }
-    const firstOfChat = ahead
-      ? queuedJobs.findIndex(({ threadId }) => threadId === job.threadId)
+    const previous = afterPrompt
+      ? queuedJobs.findIndex(({ userMessageId }) => userMessageId === afterPrompt)
       : -1;
+    const at =
+      previous !== -1
+        ? previous + 1
+        : ahead
+          ? queuedJobs.findIndex(({ threadId }) => threadId === job.threadId)
+          : -1;
     set(
       queuedChatJobsAtom,
-      firstOfChat === -1
-        ? [...queuedJobs, job]
-        : [...queuedJobs.slice(0, firstOfChat), job, ...queuedJobs.slice(firstOfChat)]
+      at === -1 ? [...queuedJobs, job] : [...queuedJobs.slice(0, at), job, ...queuedJobs.slice(at)]
     );
     return true;
   }
@@ -717,7 +738,15 @@ export const dequeueNextChatJobAtom = atom(null, (get, set) => {
   const index = threadMessages.findIndex(({ id }) => id === nextJob.userMessageId);
   set(
     activeChatJobAtom,
-    index === -1 ? nextJob : { ...nextJob, messages: threadMessages.slice(0, index) }
+    index === -1
+      ? nextJob
+      : {
+          ...nextJob,
+          // Prompts never sent have no answers yet; they go to the model once they are sent.
+          messages: threadMessages
+            .slice(0, index)
+            .filter(({ metadata }) => metadata.requestState !== 'unsent'),
+        }
   );
 });
 
@@ -749,19 +778,25 @@ export const restoreChatQueueAtom = atom(null, (get, set, jobs: ChatJob[]) => {
   });
 });
 
-/** Stored queued or streaming requests cannot resume after a reload, so mark them interrupted. */
+/** What a request left pending becomes once its page is gone: cut off, or never sent. */
+const endPendingRequest = (message: IMessage): IMessage => {
+  const { requestState } = message.metadata;
+  if (requestState !== 'queued' && requestState !== 'streaming') return message;
+  return {
+    ...message,
+    metadata: {
+      ...message.metadata,
+      requestState: requestState === 'queued' ? 'unsent' : 'interrupted',
+    },
+  };
+};
+
+/** Stored queued or streaming requests cannot resume after a reload, so they end here. */
 export const interruptPendingRequests = (messagesByThread: Record<ThreadId, IMessage[]>) =>
   Object.fromEntries(
     Object.entries(messagesByThread).map(([id, threadMessages]) => [
       id,
-      threadMessages.map((message) =>
-        message.metadata.requestState === 'queued' || message.metadata.requestState === 'streaming'
-          ? {
-              ...message,
-              metadata: { ...message.metadata, requestState: 'interrupted' as const },
-            }
-          : message
-      ),
+      threadMessages.map(endPendingRequest),
     ])
   ) as Record<ThreadId, IMessage[]>;
 
@@ -772,18 +807,9 @@ export const resetChatQueueAtom = atom(null, (get, set) => {
     Object.entries(currentMessages).map(([threadId, messages]) => [
       threadId,
       messages.map((message) => {
-        if (
-          message.metadata.requestState !== 'queued' &&
-          message.metadata.requestState !== 'streaming'
-        ) {
-          return message;
-        }
-
-        didInterruptMessage = true;
-        return {
-          ...message,
-          metadata: { ...message.metadata, requestState: 'interrupted' as const },
-        };
+        const ended = endPendingRequest(message);
+        if (ended !== message) didInterruptMessage = true;
+        return ended;
       }),
     ])
   );

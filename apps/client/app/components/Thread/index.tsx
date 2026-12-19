@@ -80,6 +80,9 @@ const Thread = ({ className, findModel }: ThreadProps) => {
   const {
     canRetry,
     retryableMessageId,
+    retryFollowers,
+    unsentFollowerIds,
+    editMessage: editFrom,
     retryMessage,
     canResend,
     resendFrom,
@@ -88,12 +91,14 @@ const Thread = ({ className, findModel }: ThreadProps) => {
     resumeQueue,
   } = useSubmitMessage();
   // Messages are memoized; stable callbacks keep a streaming reply from re-rendering them all.
-  const resendActions = useRef({ resendFrom, regenerateReply });
-  resendActions.current = { resendFrom, regenerateReply };
+  const resendActions = useRef({ editFrom, regenerateReply });
+  resendActions.current = { editFrom, regenerateReply };
   const editMessage = useCallback(
-    (id: string, content: string) => resendActions.current.resendFrom(id, content),
+    (id: string, content: string) => resendActions.current.editFrom(id, content),
     []
   );
+  // Called with no arguments: a click event would read as edited text.
+  const retryRun = useCallback(() => void retryMessage(), [retryMessage]);
   const regenerate = useCallback((id: string) => resendActions.current.regenerateReply(id), []);
   const { forkThread } = useThreadForks();
   const forkAction = useRef(forkThread);
@@ -388,7 +393,12 @@ const Thread = ({ className, findModel }: ThreadProps) => {
   const canEditMessages = Boolean(thread) && !thread?.metadata.isDemo;
   // Only the last message can be regenerated: a prompt still waiting after the latest reply,
   // say one that failed, would be replaced along with it.
-  const regenerableId = messages.at(-1)?.role === 'assistant' ? latestAssistantId : undefined;
+  // A video prompt never sent leaves a placeholder reply; it goes with Send, not Regenerate.
+  const regenerableId =
+    messages.at(-1)?.role === 'assistant' &&
+    messages.findLast(({ role }) => role === 'user')?.metadata.requestState !== 'unsent'
+      ? latestAssistantId
+      : undefined;
   const isImageModel =
     thread?.settings.modelType === 'image' ||
     supportedImageModels.some(({ name }) => name === thread?.settings.model);
@@ -429,6 +439,30 @@ const Thread = ({ className, findModel }: ThreadProps) => {
             ? 'Send it now or cancel it - a new prompt sends it first.'
             : 'Send them now or cancel any - a new prompt sends them first.'
         }`;
+
+  // Prompts a closed page never sent: one press sends them, in order, after any reply cut off
+  // before them. Said here too, since the button on the message may be out of view.
+  const unsentFollowerSet = useMemo(() => new Set<string>(unsentFollowerIds), [unsentFollowerIds]);
+  const retryIndex = messages.findIndex(({ id }) => id === retryableMessageId);
+  const retryState = messages[retryIndex]?.metadata.requestState;
+  const notSentCount = unsentFollowerIds.length + (retryState === 'unsent' ? 1 : 0);
+  const hasUnsentRun = notSentCount > 0;
+  const nextPromptIndex = messages.findIndex(
+    ({ role }, index) => index > retryIndex && role === 'user'
+  );
+  const cutOffReplies =
+    retryIndex === -1
+      ? 0
+      : (nextPromptIndex === -1 ? messages.length : nextPromptIndex) - retryIndex - 1;
+  const notSentPrompts = notSentCount === 1 ? 'prompt' : `${notSentCount} prompts`;
+  const showNotSent = hasUnsentRun && !queuedJob && !chatError && !isChatResponseLoading;
+  const notSentText = !showNotSent
+    ? ''
+    : retryState === 'unsent'
+      ? `${notSentCount === 1 ? "A prompt wasn't" : `${notSentCount} prompts weren't`} sent before the page closed. A new prompt sends ${notSentCount === 1 ? 'it' : 'them'} first.`
+      : `A reply ${retryState === 'failed' ? 'failed' : 'was cut off'}, and the ${notSentPrompts} after it ${notSentCount === 1 ? "wasn't" : "weren't"} sent. Retry it - ${notSentCount === 1 ? 'the prompt follows' : 'they follow'} in order.`;
+  const notSentAction =
+    retryState === 'unsent' ? (notSentCount === 1 ? 'Send it' : 'Send them') : 'Retry';
   // The typing dots and any error belong to the request they report on, not below the prompts
   // still waiting after it: after the running request's last message, otherwise after the last
   // message that has gone out.
@@ -442,7 +476,7 @@ const Thread = ({ className, findModel }: ThreadProps) => {
         (isImageModel ? (
           <ImageGenerating
             error={isChatResponseLoading ? undefined : chatError?.message}
-            onRetry={retryableMessageId ? retryMessage : undefined}
+            onRetry={retryableMessageId ? retryRun : undefined}
             canRetry={canRetry}
             size={
               thread?.settings.modelConfig &&
@@ -475,7 +509,7 @@ const Thread = ({ className, findModel }: ThreadProps) => {
                   size="sm"
                   className="h-9 border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
                   disabled={!canRetry}
-                  onClick={() => void retryMessage()}>
+                  onClick={retryRun}>
                   <RotateCcwIcon />
                   Retry
                 </Button>
@@ -528,13 +562,21 @@ const Thread = ({ className, findModel }: ThreadProps) => {
                       {...userInfo(metadata.profile)[role]}
                       {...chat}
                       modelOption={role === 'assistant' ? findModel?.(metadata.model) : undefined}
-                      {...(isRetryTarget ? { onRetry: retryMessage, canRetry } : {})}
+                      {...(isRetryTarget ? { onRetry: retryRun, canRetry, retryFollowers } : {})}
                       {...(chat.id === latestAssistantId ? { isLatest: true } : {})}
                       {...(queued ? { queued } : {})}
-                      {...(canEditMessages && role === 'user' && !queued
+                      {...(canEditMessages &&
+                      role === 'user' &&
+                      !queued &&
+                      // Edited, the first prompt not sent takes the rest along.
+                      !unsentFollowerSet.has(chat.id)
                         ? {
                             onEdit: editMessage,
-                            messagesAfter: messages.length - index - 1,
+                            // The first of a run not sent replaces only its own cut-off reply.
+                            messagesAfter:
+                              hasUnsentRun && chat.id === retryableMessageId
+                                ? cutOffReplies
+                                : messages.length - index - 1,
                             canResend,
                           }
                         : {})}
@@ -559,6 +601,25 @@ const Thread = ({ className, findModel }: ThreadProps) => {
                 );
               })}
               {statusAnchorIndex === -1 && requestStatus}
+              {notSentText && (
+                <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 px-2 py-3 text-center text-sm text-muted-foreground">
+                  <span>{notSentText}</span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8 rounded-full pointer-coarse:h-11"
+                    disabled={!canRetry}
+                    onClick={(event) => {
+                      retryRun();
+                      if (event.detail === 0) {
+                        document.querySelector<HTMLElement>('.composer-editor')?.focus();
+                      }
+                    }}>
+                    {notSentAction}
+                  </Button>
+                </div>
+              )}
               {/* A text model's failure says so in its alert. This covers a stopped reply, a
                   failure whose alert was dismissed or shows as an image, and another chat's turn. */}
               {queuedJob &&
@@ -571,7 +632,9 @@ const Thread = ({ className, findModel }: ThreadProps) => {
               {/* Always mounted, so a change to the queue is announced. */}
               <p role="status" className="sr-only">
                 {waitingCount === 0
-                  ? ''
+                  ? notSentText
+                    ? `${notSentText} ${notSentAction}.`
+                    : ''
                   : isQueuePaused
                     ? `${waitingCount} ${promptsWord} on hold.`
                     : `${waitingCount} ${promptsWord} queued. ${waitingCount === 1 ? 'It sends' : 'They send'} after the current reply.`}

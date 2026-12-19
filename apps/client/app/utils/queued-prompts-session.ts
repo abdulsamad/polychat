@@ -127,7 +127,7 @@ export const readQueuedPrompts = (accountId: string): SavedJob[] => {
 };
 
 /**
- * Puts restored prompts back as waiting in the loaded messages, which the load marked interrupted,
+ * Puts restored prompts back as waiting in the loaded messages, which the load marked not sent,
  * and adds back any the last message save didn't reach. Attachments left out of the tab's copy
  * come from the saved message; `missingAttachments` says some couldn't.
  */
@@ -143,7 +143,7 @@ export const restoreQueuedMessages = (
     const index = threadMessages.findIndex(({ id }) => id === saved.userMessageId);
     const stored = threadMessages[index];
     // A saved message that isn't pending any more went out after the tab last saved its queue.
-    if (stored && stored.metadata.requestState !== 'interrupted') return [];
+    if (stored && stored.metadata.requestState !== 'unsent') return [];
     const imageAttachments = attachmentsLeftOut
       ? stored?.imageAttachments || []
       : saved.imageAttachments;
