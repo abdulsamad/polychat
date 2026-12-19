@@ -8,9 +8,13 @@ import { test } from 'node:test';
 import {
   MAX_ZOOM,
   MIN_ZOOM,
+  clampToEdges,
   clampView,
+  doubleTapScale,
+  fillView,
   fitView,
   lowestZoom,
+  rubberband,
   stepZoom,
   wheelZoomFactor,
   zoomAround,
@@ -88,4 +92,63 @@ test('a diagram wider than 25% allows can still be seen whole', () => {
   assert.equal(zoomAround(fitted, 0.01, { x: 0, y: 0 }, fitted.scale).scale, fitted.scale);
   assert.equal(stepZoom(0.25, -1, fitted.scale), fitted.scale);
   assert.equal(stepZoom(fitted.scale, 1, fitted.scale), 0.25);
+});
+
+test('fill covers the viewport, centered, cropping the overflowing sides', () => {
+  const wide = fillView({ width: 1600, height: 400 }, viewport);
+  assert.equal(wide.scale, 1.5);
+  assert.equal(wide.y, 0);
+  assert.equal(wide.x, (800 - 1600 * 1.5) / 2);
+
+  // A small image is scaled up past its own size to fill.
+  const small = fillView({ width: 200, height: 100 }, viewport);
+  assert.deepEqual(small, { scale: 6, x: -200, y: 0 });
+});
+
+test('a double tap goes to actual size, or twice the fitted size when that is near it', () => {
+  assert.equal(doubleTapScale(0.3), 1);
+  assert.equal(doubleTapScale(0.9), 1.8);
+  assert.equal(doubleTapScale(1), 2);
+  assert.equal(doubleTapScale(6), MAX_ZOOM);
+});
+
+test('a photo smaller than its area stays centered in it, however it is pushed', () => {
+  const photo = { width: 400, height: 300 };
+  const area = { width: 800, height: 540 };
+  assert.deepEqual(clampToEdges({ x: -300, y: 400, scale: 1 }, photo, viewport, area), {
+    scale: 1,
+    x: 200,
+    y: 120,
+  });
+});
+
+test('a zoomed photo can be moved only until an edge meets the viewport', () => {
+  const photo = { width: 1000, height: 1000 };
+  assert.deepEqual(clampToEdges({ x: 50, y: -900, scale: 1 }, photo, viewport), {
+    scale: 1,
+    x: 0,
+    y: 600 - 1000,
+  });
+  assert.deepEqual(clampToEdges({ x: -100, y: -200, scale: 1 }, photo, viewport), {
+    scale: 1,
+    x: -100,
+    y: -200,
+  });
+});
+
+test('between the area and the viewport, a photo stays inside the viewport', () => {
+  // 560 tall: taller than the 540 area, shorter than the 600 viewport.
+  const photo = { width: 400, height: 560 };
+  const area = { width: 800, height: 540 };
+  assert.equal(clampToEdges({ x: 0, y: 100, scale: 1 }, photo, viewport, area).y, 40);
+  assert.equal(clampToEdges({ x: 0, y: -10, scale: 1 }, photo, viewport, area).y, 0);
+});
+
+test('pulling past an edge gives less and less, and never as much as the pull', () => {
+  assert.equal(rubberband(0, 800), 0);
+  const small = rubberband(40, 800);
+  const big = rubberband(400, 800);
+  assert.ok(small > 0 && small < 40);
+  assert.ok(big > small && big < 400);
+  assert.equal(rubberband(-40, 800), -small);
 });

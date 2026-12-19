@@ -39,6 +39,38 @@ export const clampView = (view: ZoomView, content: Size, viewport: Size): ZoomVi
   y: clampAxis(view.y, content.height * view.scale, viewport.height),
 });
 
+/**
+ * One axis of a photo that never shows the stage past its edges: centered in the fitting area
+ * while it fits there, kept inside the viewport while it fits that, otherwise covering it.
+ */
+const edgeAxis = (offset: number, size: number, viewportSize: number, areaSize: number) =>
+  size <= areaSize
+    ? (areaSize - size) / 2
+    : Math.min(
+        Math.max(0, viewportSize - size),
+        Math.max(Math.min(0, viewportSize - size), offset)
+      );
+
+/** Keeps a photo against its edges. `area` is the part of the viewport it is fitted into. */
+export const clampToEdges = (
+  view: ZoomView,
+  content: Size,
+  viewport: Size,
+  area: Size = viewport
+): ZoomView => ({
+  scale: view.scale,
+  x: edgeAxis(view.x, content.width * view.scale, viewport.width, area.width),
+  y: edgeAxis(view.y, content.height * view.scale, viewport.height, area.height),
+});
+
+/** Resistance past an edge, as on iOS: the further it is pulled, the less it follows. */
+export const rubberband = (overshoot: number, dimension: number, constant = 0.55) =>
+  dimension > 0
+    ? Math.sign(overshoot) *
+      (1 - 1 / ((Math.abs(overshoot) * constant) / dimension + 1)) *
+      dimension
+    : 0;
+
 /** Changes the scale while the given point, in viewport pixels, stays over the same content. */
 export const zoomAround = (
   view: ZoomView,
@@ -72,9 +104,25 @@ export const fitView = (content: Size, viewport: Size, padding = 24): ZoomView =
   };
 };
 
+/** The content covering the whole viewport, centered; the edges that overflow are cut off. */
+export const fillView = (content: Size, viewport: Size): ZoomView => {
+  const scale = clampScale(
+    Math.max(viewport.width / content.width, viewport.height / content.height),
+    0.01
+  );
+  return {
+    scale,
+    x: (viewport.width - content.width * scale) / 2,
+    y: (viewport.height - content.height * scale) / 2,
+  };
+};
+
 /** How far out zoom goes: 25%, or further when that is what it takes to see it all. */
-export const lowestZoom = (content: Size, viewport: Size) =>
-  Math.min(MIN_ZOOM, fitView(content, viewport).scale);
+export const lowestZoom = (content: Size, viewport: Size, padding?: number) =>
+  Math.min(MIN_ZOOM, fitView(content, viewport, padding).scale);
+
+/** Where a double tap on fitted content zooms to: twice the fitted size, and at least 100%. */
+export const doubleTapScale = (fitScale: number) => clampScale(Math.max(1, fitScale * 2));
 
 /** The next round stop above or below the current scale. */
 export const stepZoom = (scale: number, direction: 1 | -1, minScale = MIN_ZOOM) =>
