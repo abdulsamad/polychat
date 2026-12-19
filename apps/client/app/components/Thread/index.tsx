@@ -479,7 +479,7 @@ const Thread = ({ className, findModel }: ThreadProps) => {
   const notSentText = !showNotSent
     ? ''
     : retryState === 'unsent'
-      ? `${notSentCount === 1 ? "A prompt wasn't" : `${notSentCount} prompts weren't`} sent before the page closed. A new prompt sends ${notSentCount === 1 ? 'it' : 'them'} first.`
+      ? `${notSentCount === 1 ? "A prompt wasn't" : `${notSentCount} prompts weren't`} sent. A new prompt sends ${notSentCount === 1 ? 'it' : 'them'} first.`
       : `A reply ${retryState === 'failed' ? 'failed' : 'was cut off'}, and the ${notSentPrompts} after it ${notSentCount === 1 ? "wasn't" : "weren't"} sent. Retry it - ${notSentCount === 1 ? 'the prompt follows' : 'they follow'} in order.`;
   const notSentAction =
     retryState === 'unsent' ? (notSentCount === 1 ? 'Send it' : 'Send them') : 'Retry';

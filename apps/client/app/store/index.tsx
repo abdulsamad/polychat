@@ -1228,9 +1228,6 @@ export const chatTabLocksEffect = atomEffect((get) => {
   });
 });
 
-/** Prompts each chat stopped here for another tab, by message id. */
-const givenUpPrompts = new Map<ThreadId, Set<string>>();
-
 /**
  * Another tab uses the chat now (it took it over, or was sending in it first): this one stops
  * its reply there and drops the prompts still waiting, which stay as Not sent for the tab using
@@ -1257,9 +1254,7 @@ export const giveUpChatAtom = atom(null, (get, set, threadId: ThreadId) => {
   const stoppedIds = new Set<string>(
     stopped.flatMap(({ userMessageId, assistantMessageId }) => [userMessageId, assistantMessageId])
   );
-  // The other tab saves its own copy of the chat, which may not have them: the reload puts back
-  // the ones it lacks.
-  givenUpPrompts.set(threadId, new Set<string>(stopped.map(({ userMessageId }) => userMessageId)));
+  // The other tab saves its own copy of the chat, which may not have them: the reload keeps them.
   set(threadMessagesAtom, {
     ...get(threadMessagesAtom),
     [threadId]: (get(threadMessagesAtom)[threadId] || []).map((message) =>
@@ -1285,15 +1280,12 @@ export const reloadChatFromStorageAtom = atom(null, async (get, set, threadId: T
       return { wasOpen: false };
     }
     const messages = stored?.[threadId];
-    // Prompts this tab stopped for the other one and that its copy lacks come back last, as Not
-    // sent, so their text isn't lost.
-    const givenUp = givenUpPrompts.get(threadId);
-    givenUpPrompts.delete(threadId);
+    // The other tab saved its own copy, which lacks prompts this one never sent (stopped for it,
+    // or left Not sent before): they stay, last, so their text isn't lost.
     const storedIds = new Set<string>((messages || []).map(({ id }) => id));
-    const kept = (get(threadMessagesAtom)[threadId] || []).flatMap((message) =>
-      givenUp?.has(message.id) && !storedIds.has(message.id)
-        ? [{ ...message, metadata: { ...message.metadata, requestState: 'unsent' as const } }]
-        : []
+    const kept = (get(threadMessagesAtom)[threadId] || []).filter(
+      ({ id, role, metadata }) =>
+        role === 'user' && metadata.requestState === 'unsent' && !storedIds.has(id)
     );
     if (messages || kept.length) {
       const loaded = interruptPendingRequests({ [threadId]: messages || [] })[threadId];

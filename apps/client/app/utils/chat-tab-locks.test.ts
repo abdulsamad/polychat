@@ -186,4 +186,21 @@ test('prompts given up to another tab come back as not sent if its copy lacks th
       ['y', 'unsent'],
     ]
   );
+
+  // The other tab sends again later, saving its copy without them: they still stay here.
+  await setMessages({
+    [thread.id]: [
+      message('a', 'user'),
+      message('a1', 'assistant'),
+      message('b', 'user'),
+      message('b1', 'assistant'),
+      message('c', 'user'),
+    ],
+  });
+  store.set(chatsBusyElsewhereAtom, { [thread.id]: true });
+  await store.set(reloadChatFromStorageAtom, thread.id);
+  assert.deepEqual(
+    store.get(threadMessagesAtom)[thread.id].map(({ id }) => id),
+    ['a', 'a1', 'b', 'b1', 'c', 'x', 'y']
+  );
 });
