@@ -1,4 +1,4 @@
-import { type SyntheticEvent, useMemo, useState } from 'react';
+import { useMemo, useState, type ComponentProps } from 'react';
 import {
   CopyIcon,
   DownloadIcon,
@@ -7,6 +7,9 @@ import {
   RotateCcwIcon,
   RotateCwIcon,
   ShareIcon,
+  XIcon,
+  ZoomInIcon,
+  ZoomOutIcon,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { imageDimensions } from 'utils';
@@ -19,8 +22,17 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from '@/components/ui/accordion';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Slider } from '@/components/ui/slider';
+import { Separator } from '@/components/ui/separator';
+import { cn } from '@/utils';
+import ZoomableImage from '@/components/Message/ZoomableImage';
 
 type EditorImage = IImageMessage['image_url'];
 
@@ -125,6 +137,27 @@ interface ImageControlsOptions {
 const imageActionClassName =
   'transition-[translate,scale,background-color,border-color,color] duration-150 ease-[var(--ease-out)] hover:-translate-y-0.5 active:scale-[0.95] motion-reduce:hover:translate-y-0 motion-reduce:active:scale-100';
 
+/** Glass over the black stage, the same in both themes. */
+const stageGlass =
+  'border border-white/10 bg-black/60 shadow-lg backdrop-blur-md [@media(prefers-reduced-transparency:reduce)]:bg-black/90 [@media(prefers-reduced-transparency:reduce)]:backdrop-blur-none';
+
+/** A button over the black stage: 44px for a finger, smaller under a mouse. */
+const StageButton = ({ className, ...props }: ComponentProps<typeof Button>) => (
+  <Button
+    type="button"
+    variant="ghost"
+    size="sm"
+    className={cn(
+      'h-11 min-w-11 shrink-0 rounded-full px-2.5 text-xs text-white/90 hover:bg-white/15 hover:text-white focus-visible:ring-white/80 focus-visible:ring-offset-0 pointer-fine:h-8 pointer-fine:min-w-8',
+      className
+    )}
+    {...props}
+  />
+);
+
+/** Fitted images keep this much free under them, so the zoom bar never covers them. */
+const ZOOM_BAR_SPACE = 64;
+
 interface ImageEditorDialogProps {
   image: EditorImage;
   open: boolean;
@@ -134,7 +167,7 @@ interface ImageEditorDialogProps {
 
 /** The full image viewer with edits, shared by chat images and the compare viewer. */
 const ImageEditorDialog = ({ image, open, onOpenChange, onImageError }: ImageEditorDialogProps) => {
-  const { url, alt, size } = image;
+  const { url, alt } = image;
   const [rotation, setRotation] = useState(0);
   const [flipX, setFlipX] = useState(false);
   const [flipY, setFlipY] = useState(false);
@@ -144,17 +177,11 @@ const ImageEditorDialog = ({ image, open, onOpenChange, onImageError }: ImageEdi
   const [naturalDimensions, setNaturalDimensions] = useState<[number, number]>([0, 0]);
   const [isDownloading, setIsDownloading] = useState(false);
 
-  const [width, height] = useMemo(() => imageDimensions(size), [size]);
-  const transform = `rotate(${rotation}deg) scaleX(${flipX ? -1 : 1}) scaleY(${flipY ? -1 : 1})`;
   const filter = `brightness(${brightness}%) contrast(${contrast}%) blur(${blur}px)`;
 
-  const handleImageLoad = (event: SyntheticEvent<HTMLImageElement>) => {
-    const { naturalWidth, naturalHeight } = event.currentTarget;
-    if (naturalWidth && naturalHeight) setNaturalDimensions([naturalWidth, naturalHeight]);
-  };
-
   const resetTransformations = () => {
-    setRotation(0);
+    // Back to upright by the nearest way round, so the turn eases without spinning in circles.
+    setRotation((value) => Math.round(value / 360) * 360);
     setFlipX(false);
     setFlipY(false);
     setBrightness(100);
@@ -208,7 +235,8 @@ const ImageEditorDialog = ({ image, open, onOpenChange, onImageError }: ImageEdi
     }
   };
 
-  const rotateImage = () => setRotation((value) => (value + 90) % 360);
+  // Kept unwrapped so each turn eases forward; rendering normalizes it.
+  const rotateImage = () => setRotation((value) => value + 90);
   const flipImageX = () => setFlipX((value) => !value);
   const flipImageY = () => setFlipY((value) => !value);
 
@@ -341,23 +369,89 @@ const ImageEditorDialog = ({ image, open, onOpenChange, onImageError }: ImageEdi
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="flex h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] max-w-none flex-col gap-0 overflow-hidden border-border/70 bg-background p-3 text-foreground sm:h-[calc(100dvh-2rem)] sm:w-[calc(100vw-2rem)] sm:p-5">
+      {/* The built-in close button is hidden for one that shows on the black stage. */}
+      <DialogContent className="flex h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] max-w-none flex-col gap-0 overflow-hidden border-border/70 bg-background p-3 text-foreground sm:h-[calc(100dvh-2rem)] sm:w-[calc(100vw-2rem)] sm:p-5 [&>button:last-child]:hidden">
         <DialogTitle className="sr-only">{alt || 'Generated image'}</DialogTitle>
         <DialogDescription className="sr-only">
-          Fullscreen image viewer with image editing, download, copy, and share controls.
+          Fullscreen image viewer with zoom, image editing, download, copy, and share controls. Drag
+          or use the arrow keys to move. Pinch, Ctrl and scroll, or the plus and minus keys zoom;
+          double-click zooms in and back, 0 fits the image to the screen and 1 shows it at 100%.
         </DialogDescription>
-        <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-xl bg-black/95 p-2 sm:p-4">
-          <img
-            src={url}
-            alt={alt || 'Generated image'}
-            width={width}
-            height={height}
-            className="block max-h-full max-w-full object-contain"
-            style={{ transform, filter }}
-            onLoad={handleImageLoad}
-            onError={onImageError}
-          />
-        </div>
+        <ZoomableImage
+          src={url}
+          alt={alt || 'Generated image'}
+          rotation={rotation}
+          flipX={flipX}
+          flipY={flipY}
+          filter={filter}
+          padding={12}
+          reserveBottom={ZOOM_BAR_SPACE}
+          bounds="edges"
+          label="Image. Arrow keys move it; plus, minus and 0 zoom."
+          className="overflow-hidden rounded-xl"
+          viewportClassName="bg-black/95"
+          onLoad={({ width, height }) => setNaturalDimensions([width, height])}
+          onError={onImageError}>
+          {(zoom) => (
+            <>
+              <DialogClose asChild>
+                <StageButton
+                  aria-label="Close"
+                  title="Close"
+                  className={cn('absolute top-3 right-3 px-0', stageGlass)}>
+                  <XIcon />
+                </StageButton>
+              </DialogClose>
+              <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center px-3">
+                <div
+                  role="toolbar"
+                  aria-label="Zoom"
+                  className={cn(
+                    'pointer-events-auto flex items-center gap-0.5 rounded-full p-1',
+                    stageGlass
+                  )}>
+                  <StageButton
+                    onClick={zoom.zoomOut}
+                    disabled={!zoom.canZoomOut}
+                    aria-label="Zoom out"
+                    title="Zoom out">
+                    <ZoomOutIcon />
+                  </StageButton>
+                  <StageButton
+                    onClick={zoom.actualSize}
+                    disabled={!zoom.isReady}
+                    aria-label={`Zoom ${zoom.percent}%. Show at 100%`}
+                    title="Show at 100%"
+                    className="w-14 justify-center font-mono tabular-nums [font-variant-ligatures:none]">
+                    {zoom.percent}%
+                  </StageButton>
+                  <StageButton
+                    onClick={zoom.zoomIn}
+                    disabled={!zoom.canZoomIn}
+                    aria-label="Zoom in"
+                    title="Zoom in">
+                    <ZoomInIcon />
+                  </StageButton>
+                  <Separator orientation="vertical" className="mx-0.5 h-4 bg-white/20" />
+                  <StageButton
+                    onClick={zoom.fit}
+                    disabled={!zoom.isReady}
+                    aria-label="Fit to screen"
+                    title="Fit the whole image">
+                    Fit
+                  </StageButton>
+                  <StageButton
+                    onClick={zoom.fill}
+                    disabled={!zoom.isReady}
+                    aria-label="Fill the screen"
+                    title="Fill the screen, cropping the edges">
+                    Fill
+                  </StageButton>
+                </div>
+              </div>
+            </>
+          )}
+        </ZoomableImage>
         <Accordion type="single" className="mx-auto mt-3 w-full max-w-2xl" collapsible>
           <AccordionItem value="adjustments">
             <AccordionTrigger>Adjustments</AccordionTrigger>
