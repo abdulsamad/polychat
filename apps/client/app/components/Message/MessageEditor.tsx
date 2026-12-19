@@ -9,6 +9,8 @@ interface MessageEditorProps {
   messagesAfter: number;
   /** False while a reply is running or queued. */
   canSend: boolean;
+  /** Why sending waits, when it does. */
+  waitHint?: string;
   onCancel: () => void;
   /** Returns whether the edit was accepted, so the editor stays open if it was not. */
   onSend: (content: string) => boolean;
@@ -24,6 +26,7 @@ const MessageEditor = ({
   initialValue,
   messagesAfter,
   canSend,
+  waitHint = 'Wait for the current reply to finish',
   onCancel,
   onSend,
 }: MessageEditorProps) => {
@@ -85,7 +88,7 @@ const MessageEditor = ({
             type="submit"
             size="sm"
             disabled={!isSendable}
-            title={canSend ? undefined : 'Wait for the current reply to finish'}>
+            title={canSend ? undefined : waitHint}>
             Send
           </Button>
         </div>

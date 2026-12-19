@@ -1,12 +1,19 @@
 import { useEffect, useRef } from 'react';
 import { EditorContent, useEditorState } from '@tiptap/react';
-import { ImagePlus, SendHorizonal, Square, VolumeX } from 'lucide-react';
-import { useAtomValue } from 'jotai';
+import { AppWindowIcon, ImagePlus, SendHorizonal, Square, VolumeX } from 'lucide-react';
+import { useAtomValue, useStore } from 'jotai';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 
 import useCustomTiptapEditor from '@/hooks/useCustomEditor';
 import { ATTACHMENT_TYPES, IS_SPEECH_RECOGNITION_SUPPORTED } from '@/utils';
-import { speechPlaybackAtom, threadAtom, threadQueuePausedAtom } from '@/store';
+import {
+  activeChatJobAtom,
+  speechPlaybackAtom,
+  threadAtom,
+  threadBusyElsewhereAtom,
+  threadQueuePausedAtom,
+} from '@/store';
+import clsx from 'clsx';
 import { providerForModel } from '@/utils/byok-providers';
 import useSpeechSynthesis from '@/hooks/useSpeechSynthesis';
 import Voice from '@/components/Input/Voice';
@@ -17,6 +24,12 @@ import FileDropOverlay from '@/components/Input/FileDropOverlay';
 import VaultLockedChip from '@/components/Vault/VaultLockedChip';
 
 const Text = () => {
+  const store = useStore();
+  /**
+   * The reply a Stop press began on: if another started by the click, the press is dropped. Only
+   * for a moment, so a press that was cancelled can't hold back a later keyboard Stop.
+   */
+  const aimedJobRef = useRef<{ jobId?: string; at: number } | undefined>(undefined);
   const {
     editor,
     models,
@@ -50,11 +63,14 @@ const Text = () => {
   const hasDraft = hasText || imageAttachments.length > 0;
   const showVoice = !hasDraft && IS_SPEECH_RECOGNITION_SUPPORTED();
   const isQueuePaused = useAtomValue(threadQueuePausedAtom);
-  const sendLabel = isChatLoading
-    ? 'Send after this reply'
-    : isQueuePaused
-      ? 'Send - prompts on hold go first'
-      : 'Send message';
+  const isBusyElsewhere = useAtomValue(threadBusyElsewhereAtom);
+  const sendLabel = isBusyElsewhere
+    ? 'In use in another tab'
+    : isChatLoading
+      ? 'Send after this reply'
+      : isQueuePaused
+        ? 'Send - prompts on hold go first'
+        : 'Send message';
   const actionMotion = {
     initial: hasMountedRef.current
       ? reducedMotion
@@ -121,6 +137,16 @@ const Text = () => {
           </>
         )}
         <ModelPicker models={models} selectedModel={selectedModel} />
+        {/* Said before typing a long prompt, not only once Send is refused. */}
+        {isBusyElsewhere && (
+          <span
+            title="This chat is in use in another tab. It updates here when that tab is done."
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-medium text-muted-foreground">
+            <AppWindowIcon aria-hidden="true" className="size-4" />
+            <span className="hidden sm:inline">In another tab</span>
+            <span className="sr-only sm:hidden">In use in another tab</span>
+          </span>
+        )}
         {thread && (
           <VaultLockedChip
             providers={[providerForModel(thread.settings.model, thread.settings.modelProvider)]}
@@ -164,7 +190,26 @@ const Text = () => {
                   title="Stop generating"
                   aria-label="Stop generating"
                   className="size-10 rounded-full border border-destructive/30 bg-destructive/15 p-0 text-destructive shadow-sm hover:bg-destructive/25 focus-visible:ring-destructive/30 sm:size-11"
-                  onClick={stopChat}>
+                  onPointerDown={() => {
+                    aimedJobRef.current = {
+                      jobId: store.get(activeChatJobAtom)?.id,
+                      at: performance.now(),
+                    };
+                  }}
+                  onClick={() => {
+                    // A reply that ends under the finger lets the next queued one start; the tap
+                    // was meant for the one that ended, so it doesn't stop the new one.
+                    const aimed = aimedJobRef.current;
+                    aimedJobRef.current = undefined;
+                    if (
+                      aimed?.jobId &&
+                      performance.now() - aimed.at < 1000 &&
+                      aimed.jobId !== store.get(activeChatJobAtom)?.id
+                    ) {
+                      return;
+                    }
+                    stopChat();
+                  }}>
                   <Square className="size-4 fill-current" />
                   <span className="sr-only">Stop generating</span>
                 </Button>
@@ -181,7 +226,11 @@ const Text = () => {
                 id="text-submit-btn"
                 type="submit"
                 title={sendLabel}
-                className="size-10 rounded-full bg-primary p-0 text-primary-foreground shadow-sm hover:bg-primary/90 hover:text-primary-foreground hover:shadow-lg sm:size-11"
+                className={clsx(
+                  'size-10 rounded-full bg-primary p-0 text-primary-foreground shadow-sm hover:bg-primary/90 hover:text-primary-foreground hover:shadow-lg sm:size-11',
+                  // Looks unavailable but still presses, so the refusal can say why.
+                  isBusyElsewhere && 'opacity-50'
+                )}
                 disabled={!hasDraft}>
                 <SendHorizonal className="size-4" />
                 <span className="sr-only">{sendLabel}</span>

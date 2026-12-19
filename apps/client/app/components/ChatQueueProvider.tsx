@@ -1,18 +1,33 @@
 import { useEffect, useRef } from 'react';
-import { useAtom, useAtomValue, useSetAtom } from 'jotai';
+import { useAtom, useAtomValue, useSetAtom, useStore } from 'jotai';
 
 import {
   activeChatJobAtom,
+  chatTabLocksEffect,
+  chatsBusyElsewhereAtom,
   dequeueNextChatJobAtom,
+  messageSaveEffect,
+  giveUpChatAtom,
   pauseChatQueueAtom,
   pausedChatQueuesAtom,
   queuedChatJobsAtom,
   queuedPromptsSessionEffect,
+  reloadChatFromStorageAtom,
   resetChatQueueAtom,
   threadChatErrorsAtom,
   upsertThreadMessageAtom,
+  workspaceReadyAtom,
   type ChatJob,
 } from '@/store';
+import {
+  getChatsBusyElsewhere,
+  onChatBusyElsewhere,
+  onChatLockLost,
+  type ChatLockLoss,
+  waitUntilChatFree,
+} from '@/utils/chat-tab-locks';
+import { toast } from 'sonner';
+import { getActiveWorkspaceAccount } from '@/utils/lforage';
 import {
   abortAllStreams,
   clearActiveStream,
@@ -25,8 +40,67 @@ const ChatQueueProvider = () => {
   const [activeJob, setActiveJob] = useAtom(activeChatJobAtom);
   const queuedJobs = useAtomValue(queuedChatJobsAtom);
   const pausedQueues = useAtomValue(pausedChatQueuesAtom);
+  const busyElsewhere = useAtomValue(chatsBusyElsewhereAtom);
   // The queue runs on every page, so it is kept from every page.
   useAtomValue(queuedPromptsSessionEffect);
+  useAtomValue(chatTabLocksEffect);
+  // Saved from every page: a reply that ends on another page is kept, and its chat's lock is let
+  // go only once it is.
+  useAtomValue(messageSaveEffect);
+  const store = useStore();
+  const workspaceReady = useAtomValue(workspaceReadyAtom);
+
+  // Chats another tab is sending in wait here until it's done, then load again from storage.
+  useEffect(() => {
+    const accountId = getActiveWorkspaceAccount();
+    if (!workspaceReady || !accountId) return;
+    const controller = new AbortController();
+    const watching = new Set<string>();
+    const clearBusy = (threadId: string) =>
+      store.set(chatsBusyElsewhereAtom, ({ [threadId]: _done, ...rest }) => rest);
+    const watch = (threadId: string) => {
+      if (watching.has(threadId) || controller.signal.aborted) return;
+      watching.add(threadId);
+      store.set(chatsBusyElsewhereAtom, (busy) => ({ ...busy, [threadId]: true }));
+      void waitUntilChatFree(accountId, threadId, controller.signal).then(async (free) => {
+        watching.delete(threadId);
+        if (controller.signal.aborted) return;
+        if (!free) {
+          clearBusy(threadId);
+          return;
+        }
+        const { wasOpen } = await store.set(reloadChatFromStorageAtom, threadId);
+        if (wasOpen) toast('Updated from the other tab.', { duration: 2500 });
+        // It may have been taken again while loading.
+        const busyAgain = await getChatsBusyElsewhere(accountId);
+        if (busyAgain.includes(threadId)) watch(threadId);
+      });
+    };
+    // Another tab is sending in it: prompts this tab had there stop, so none goes out twice.
+    const inUseElsewhere = (threadId: string, reason: ChatLockLoss = 'in-use') => {
+      if (store.set(giveUpChatAtom, threadId)) {
+        toast.info(
+          reason === 'taken-over'
+            ? 'This chat was opened in another tab, so it stopped here.'
+            : 'Another tab is sending in this chat, so it stopped here.'
+        );
+      }
+      watch(threadId);
+    };
+    void getChatsBusyElsewhere(accountId).then((threadIds) =>
+      threadIds.forEach((threadId) => inUseElsewhere(threadId))
+    );
+    const stopListening = onChatBusyElsewhere(accountId, (threadId) => inUseElsewhere(threadId));
+    const stopLost = onChatLockLost((lockAccountId, threadId, reason) => {
+      if (lockAccountId === accountId) inUseElsewhere(threadId, reason);
+    });
+    return () => {
+      controller.abort();
+      stopListening();
+      stopLost();
+      store.set(chatsBusyElsewhereAtom, {});
+    };
+  }, [store, workspaceReady]);
   const dequeueNextChatJob = useSetAtom(dequeueNextChatJobAtom);
   const pauseChatQueue = useSetAtom(pauseChatQueueAtom);
   const resetChatQueue = useSetAtom(resetChatQueueAtom);
@@ -42,7 +116,7 @@ const ChatQueueProvider = () => {
   useEffect(() => {
     if (activeJob || !queuedJobs.length) return;
     dequeueNextChatJob();
-  }, [activeJob, dequeueNextChatJob, queuedJobs.length, pausedQueues]);
+  }, [activeJob, dequeueNextChatJob, queuedJobs.length, pausedQueues, busyElsewhere]);
 
   useEffect(() => {
     if (!activeJob) return;

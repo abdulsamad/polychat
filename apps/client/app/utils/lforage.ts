@@ -195,6 +195,27 @@ export const setMessages = async (messages: Record<string, IMessage[]>) => {
   if (key) await lforage.setItem(key, messages);
 };
 
+/**
+ * Reads, changes and writes the account's messages as one step. Every chat's messages share one
+ * record, so two tabs writing it at once would each undo the other's chats: other tabs wait for
+ * this one (a Web Lock), and `change` is given what is stored now, not what was read earlier.
+ */
+export const updateMessages = async (
+  change: (messages: Record<string, IMessage[]>) => Record<string, IMessage[]>
+) => {
+  const key = scopedKey(messagesKey);
+  if (!key) return;
+  const run = async () => {
+    const stored = ((await lforage.getItem(key)) as Record<string, IMessage[]> | null) || {};
+    await lforage.setItem(key, change(stored));
+  };
+  if (typeof navigator !== 'undefined' && navigator.locks) {
+    await navigator.locks.request(`polychat-messages:${key}`, run);
+  } else {
+    await run();
+  }
+};
+
 export const markStartedToastAsSeen = async (accountId: string | null = activeWorkspaceAccount) => {
   const key = accountId ? `${startedToastKey}:${accountId}` : null;
   if (!key) return false;
@@ -233,7 +254,7 @@ export const markEmptyChatsCleared = async () => {
 };
 
 export const removeDemoThreads = async () => {
-  const [threads, messages] = await Promise.all([getThreads(), getMessages()]);
+  const threads = await getThreads();
   const demoIds = new Set<string>(
     (threads || []).filter((thread) => thread.metadata.isDemo).map(({ id }) => id)
   );
@@ -241,8 +262,8 @@ export const removeDemoThreads = async () => {
 
   await Promise.all([
     setThreads((threads || []).filter(({ id }) => !demoIds.has(id))),
-    setMessages(
-      Object.fromEntries(Object.entries(messages || {}).filter(([id]) => !demoIds.has(id)))
+    updateMessages((stored) =>
+      Object.fromEntries(Object.entries(stored).filter(([id]) => !demoIds.has(id)))
     ),
   ]);
   await dismissDemoThreads();
@@ -579,7 +600,9 @@ const isMovieKeyOf = (key: string, accountId: string) =>
 const recordIdsFor = (keys: readonly string[], key: string) => {
   const prefix = recordPrefix(key);
   return prefix
-    ? keys.filter((stored) => stored.startsWith(prefix)).map((stored) => stored.slice(prefix.length))
+    ? keys
+        .filter((stored) => stored.startsWith(prefix))
+        .map((stored) => stored.slice(prefix.length))
     : [];
 };
 
@@ -637,7 +660,10 @@ export const getMovieStories = async (universeId: string): Promise<MovieStoriesD
   return { stories: arrayOrEmpty(stored?.stories), scenes: arrayOrEmpty(stored?.scenes) };
 };
 
-export const saveMovieStories = async (universeId: string, { stories, scenes }: MovieStoriesData) => {
+export const saveMovieStories = async (
+  universeId: string,
+  { stories, scenes }: MovieStoriesData
+) => {
   const key = recordKey(movieStoriesKey, universeId);
   if (!key) throw new Error('No workspace is active.');
   await lforage.setItem(key, { v: MOVIE_SCHEMA_VERSION, stories, scenes });
@@ -730,8 +756,6 @@ export const sweepMovieStorage = async () => {
     if (!usedBlobs.has(blobKey)) removals.push(recordKey(movieBlobKey, blobKey));
 
   await Promise.all(
-    removals
-      .filter((key): key is string => Boolean(key))
-      .map((key) => lforage.removeItem(key))
+    removals.filter((key): key is string => Boolean(key)).map((key) => lforage.removeItem(key))
   );
 };

@@ -14,6 +14,7 @@ import {
   XIcon,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { BUSY_ELSEWHERE_REFUSAL } from '@/utils/chat-tab-locks';
 
 import {
   cancelQueuedChatJobAtom,
@@ -22,6 +23,7 @@ import {
   messagesAtom,
   queuedChatJobsAtom,
   removeThreadMessagesByIdAtom,
+  threadBusyElsewhereAtom,
   selectedMessageIdsAtom,
   textSelectionMessageIdAtom,
   threadAtom,
@@ -118,6 +120,7 @@ const MessageSelectionBar = () => {
   const removeMessages = useSetAtom(removeThreadMessagesByIdAtom);
   const queuedJobs = useAtomValue(queuedChatJobsAtom);
   const cancelQueuedJob = useSetAtom(cancelQueuedChatJobAtom);
+  const busyElsewhere = useAtomValue(threadBusyElsewhereAtom);
   const setTextSelectionMessageId = useSetAtom(textSelectionMessageIdAtom);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [isCopyMenuOpen, setIsCopyMenuOpen] = useState(false);
@@ -214,6 +217,10 @@ const MessageSelectionBar = () => {
 
   const deleteSelected = () => {
     if (!thread) return;
+    if (busyElsewhere) {
+      toast.info(BUSY_ELSEWHERE_REFUSAL);
+      return;
+    }
     // A prompt still waiting is cancelled too, or it would still go out after its bubble is gone.
     const selectedRequestIds = new Set<string>(
       selectedMessages.flatMap(({ metadata }) => (metadata.requestId ? [metadata.requestId] : []))
