@@ -114,7 +114,7 @@ test('a double tap goes to actual size, or twice the fitted size when that is ne
 
 test('a photo smaller than its area stays centered in it, however it is pushed', () => {
   const photo = { width: 400, height: 300 };
-  const area = { width: 800, height: 540 };
+  const area = { x: 0, y: 0, width: 800, height: 540 };
   assert.deepEqual(clampToEdges({ x: -300, y: 400, scale: 1 }, photo, viewport, area), {
     scale: 1,
     x: 200,
@@ -139,7 +139,7 @@ test('a zoomed photo can be moved only until an edge meets the viewport', () => 
 test('between the area and the viewport, a photo stays inside the viewport', () => {
   // 560 tall: taller than the 540 area, shorter than the 600 viewport.
   const photo = { width: 400, height: 560 };
-  const area = { width: 800, height: 540 };
+  const area = { x: 0, y: 0, width: 800, height: 540 };
   assert.equal(clampToEdges({ x: 0, y: 100, scale: 1 }, photo, viewport, area).y, 40);
   assert.equal(clampToEdges({ x: 0, y: -10, scale: 1 }, photo, viewport, area).y, 0);
 });
@@ -151,4 +151,10 @@ test('pulling past an edge gives less and less, and never as much as the pull', 
   assert.ok(small > 0 && small < 40);
   assert.ok(big > small && big < 400);
   assert.equal(rubberband(-40, 800), -small);
+});
+
+test('an area below a top inset centers the photo inside it', () => {
+  const area = { x: 0, y: 60, width: 800, height: 480 };
+  const photo = { width: 400, height: 300 };
+  assert.equal(clampToEdges({ x: 0, y: 0, scale: 1 }, photo, viewport, area).y, 150);
 });

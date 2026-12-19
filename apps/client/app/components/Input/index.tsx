@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { ImageAttachment as ImageAttachmentData } from 'utils';
 import { EditorContent, useEditorState } from '@tiptap/react';
 import { AppWindowIcon, ImagePlus, SendHorizonal, Square, VolumeX } from 'lucide-react';
 import { useAtomValue, useStore } from 'jotai';
@@ -19,6 +20,7 @@ import useSpeechSynthesis from '@/hooks/useSpeechSynthesis';
 import Voice from '@/components/Input/Voice';
 import { Button } from '@/components/ui/button';
 import ImageAttachment from '@/components/Message/ImageAttachment';
+import AttachmentViewer from '@/components/Message/AttachmentViewer';
 import ModelPicker from '@/components/Input/ModelPicker';
 import FileDropOverlay from '@/components/Input/FileDropOverlay';
 import VaultLockedChip from '@/components/Vault/VaultLockedChip';
@@ -47,6 +49,7 @@ const Text = () => {
     fileDrop,
   } = useCustomTiptapEditor();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [previewAttachment, setPreviewAttachment] = useState<ImageAttachmentData>();
   const isSpeaking = useAtomValue(speechPlaybackAtom);
   const thread = useAtomValue(threadAtom);
   const { cancel } = useSpeechSynthesis();
@@ -87,165 +90,172 @@ const Text = () => {
   ].join(',');
 
   return (
-    <form
-      ref={dropTargetRef}
-      data-file-drop={fileDrop ? (fileDrop.refused ? 'refuse' : 'accept') : undefined}
-      className="composer-shell file-drop-target relative flex min-w-0 flex-col gap-1 rounded-[1.4rem] border border-input bg-card/95 p-1.5 shadow-[0_12px_36px_hsl(var(--foreground)/0.08)] focus-within:border-ring focus-within:shadow-[0_0_0_3px_hsl(var(--ring)/0.18)] sm:p-2"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void handleSubmit();
-      }}>
-      <EditorContent editor={editor} className="min-w-0" />
-      {imageAttachments.length > 0 && (
-        <ul className="flex min-w-0 flex-wrap gap-2 px-1 pb-0.5" aria-label="Attached images">
-          {imageAttachments.map((attachment) => (
-            <li key={attachment.id} className="composer-attachment-entry min-w-0 max-w-full">
-              <ImageAttachment
-                attachment={attachment}
-                compact
-                onRemove={() => removeImageAttachment(attachment.id)}
+    <>
+      <form
+        ref={dropTargetRef}
+        data-file-drop={fileDrop ? (fileDrop.refused ? 'refuse' : 'accept') : undefined}
+        className="composer-shell file-drop-target relative flex min-w-0 flex-col gap-1 rounded-[1.4rem] border border-input bg-card/95 p-1.5 shadow-[0_12px_36px_hsl(var(--foreground)/0.08)] focus-within:border-ring focus-within:shadow-[0_0_0_3px_hsl(var(--ring)/0.18)] sm:p-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void handleSubmit();
+        }}>
+        <EditorContent editor={editor} className="min-w-0" />
+        {imageAttachments.length > 0 && (
+          <ul className="flex min-w-0 flex-wrap gap-2 px-1 pb-0.5" aria-label="Attached images">
+            {imageAttachments.map((attachment) => (
+              <li key={attachment.id} className="composer-attachment-entry min-w-0 max-w-full">
+                <ImageAttachment
+                  attachment={attachment}
+                  compact
+                  onOpen={() => setPreviewAttachment(attachment)}
+                  onRemove={() => removeImageAttachment(attachment.id)}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="flex min-w-0 items-center gap-1">
+          {(canAttachImages || canAttachVideos || canAttachFiles) && (
+            <>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept={acceptedTypes}
+                multiple
+                className="sr-only"
+                tabIndex={-1}
+                aria-hidden="true"
+                onChange={(event) => {
+                  if (event.target.files) void addImageFiles(event.target.files);
+                  event.target.value = '';
+                }}
               />
-            </li>
-          ))}
-        </ul>
-      )}
-      <div className="flex min-w-0 items-center gap-1">
-        {(canAttachImages || canAttachVideos || canAttachFiles) && (
-          <>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept={acceptedTypes}
-              multiple
-              className="sr-only"
-              tabIndex={-1}
-              aria-hidden="true"
-              onChange={(event) => {
-                if (event.target.files) void addImageFiles(event.target.files);
-                event.target.value = '';
-              }}
-            />
-            <Button
-              type="button"
-              variant="ghost"
-              title="Attach files"
-              aria-label="Attach files"
-              className="size-9 shrink-0 rounded-full p-0 text-muted-foreground hover:text-foreground active:scale-[0.97]"
-              onClick={() => fileInputRef.current?.click()}>
-              <ImagePlus className="size-5" />
-            </Button>
-          </>
-        )}
-        <ModelPicker models={models} selectedModel={selectedModel} />
-        {/* Said before typing a long prompt, not only once Send is refused. */}
-        {isBusyElsewhere && (
-          <span
-            title="This chat is in use in another tab. It updates here when that tab is done."
-            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-medium text-muted-foreground">
-            <AppWindowIcon aria-hidden="true" className="size-4" />
-            <span className="hidden sm:inline">In another tab</span>
-            <span className="sr-only sm:hidden">In use in another tab</span>
-          </span>
-        )}
-        {thread && (
-          <VaultLockedChip
-            providers={[providerForModel(thread.settings.model, thread.settings.modelProvider)]}
-          />
-        )}
-        <div className="ml-auto flex shrink-0 items-center gap-2">
-          {isSpeaking && (
-            <Button
-              type="button"
-              variant="secondary"
-              title="Stop speaking"
-              aria-label="Stop speaking"
-              className="mr-1 h-10 rounded-full px-3 sm:h-11"
-              onClick={cancel}>
-              <VolumeX className="size-4 sm:mr-1.5" />
-              <span className="hidden text-xs sm:inline">Stop speaking</span>
-            </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                title="Attach files"
+                aria-label="Attach files"
+                className="size-9 shrink-0 rounded-full p-0 text-muted-foreground hover:text-foreground active:scale-[0.97]"
+                onClick={() => fileInputRef.current?.click()}>
+                <ImagePlus className="size-5" />
+              </Button>
+            </>
           )}
-          {/* Stop comes and goes on the left; the send slot never moves, so a reply ending
+          <ModelPicker models={models} selectedModel={selectedModel} />
+          {/* Said before typing a long prompt, not only once Send is refused. */}
+          {isBusyElsewhere && (
+            <span
+              title="This chat is in use in another tab. It updates here when that tab is done."
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-medium text-muted-foreground">
+              <AppWindowIcon aria-hidden="true" className="size-4" />
+              <span className="hidden sm:inline">In another tab</span>
+              <span className="sr-only sm:hidden">In use in another tab</span>
+            </span>
+          )}
+          {thread && (
+            <VaultLockedChip
+              providers={[providerForModel(thread.settings.model, thread.settings.modelProvider)]}
+            />
+          )}
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            {isSpeaking && (
+              <Button
+                type="button"
+                variant="secondary"
+                title="Stop speaking"
+                aria-label="Stop speaking"
+                className="mr-1 h-10 rounded-full px-3 sm:h-11"
+                onClick={cancel}>
+                <VolumeX className="size-4 sm:mr-1.5" />
+                <span className="hidden text-xs sm:inline">Stop speaking</span>
+              </Button>
+            )}
+            {/* Stop comes and goes on the left; the send slot never moves, so a reply ending
               under the pointer can't swap what a tap lands on. */}
-          <AnimatePresence initial={false} mode="popLayout">
-            {isChatLoading && (
-              <motion.span
-                key="stop"
-                className="flex"
-                {...actionMotion}
-                // Leaves faster than it came, so the send slot settles at once.
-                exit={{
-                  opacity: 0,
-                  ...(reducedMotion ? {} : { scale: 0.9 }),
-                  transition: { duration: 0.12, ease: [0.23, 1, 0.32, 1] },
-                }}>
-                {/* Cancels the active frontend AbortController and closes the frontend stream
+            <AnimatePresence initial={false} mode="popLayout">
+              {isChatLoading && (
+                <motion.span
+                  key="stop"
+                  className="flex"
+                  {...actionMotion}
+                  // Leaves faster than it came, so the send slot settles at once.
+                  exit={{
+                    opacity: 0,
+                    ...(reducedMotion ? {} : { scale: 0.9 }),
+                    transition: { duration: 0.12, ease: [0.23, 1, 0.32, 1] },
+                  }}>
+                  {/* Cancels the active frontend AbortController and closes the frontend stream
                     while keeping any partial response visible. The Pages proxy can close its
                     upstream fetch, but AWS Lambda/provider work may continue because disconnects
                     do not cancel Lambda. This is a current limitation to revisit when cooperative
                     server-side cancellation is added. */}
-                <Button
-                  id="text-stop-btn"
-                  type="button"
-                  title="Stop generating"
-                  aria-label="Stop generating"
-                  className="size-10 rounded-full border border-destructive/30 bg-destructive/15 p-0 text-destructive shadow-sm hover:bg-destructive/25 focus-visible:ring-destructive/30 sm:size-11"
-                  onPointerDown={() => {
-                    aimedJobRef.current = {
-                      jobId: store.get(activeChatJobAtom)?.id,
-                      at: performance.now(),
-                    };
-                  }}
-                  onClick={() => {
-                    // A reply that ends under the finger lets the next queued one start; the tap
-                    // was meant for the one that ended, so it doesn't stop the new one.
-                    const aimed = aimedJobRef.current;
-                    aimedJobRef.current = undefined;
-                    if (
-                      aimed?.jobId &&
-                      performance.now() - aimed.at < 1000 &&
-                      aimed.jobId !== store.get(activeChatJobAtom)?.id
-                    ) {
-                      return;
-                    }
-                    stopChat();
-                  }}>
-                  <Square className="size-4 fill-current" />
-                  <span className="sr-only">Stop generating</span>
-                </Button>
-              </motion.span>
-            )}
-          </AnimatePresence>
-          {/* Keyed apart from Stop, so a Stop click can never become a submit. During a reply,
+                  <Button
+                    id="text-stop-btn"
+                    type="button"
+                    title="Stop generating"
+                    aria-label="Stop generating"
+                    className="size-10 rounded-full border border-destructive/30 bg-destructive/15 p-0 text-destructive shadow-sm hover:bg-destructive/25 focus-visible:ring-destructive/30 sm:size-11"
+                    onPointerDown={() => {
+                      aimedJobRef.current = {
+                        jobId: store.get(activeChatJobAtom)?.id,
+                        at: performance.now(),
+                      };
+                    }}
+                    onClick={() => {
+                      // A reply that ends under the finger lets the next queued one start; the tap
+                      // was meant for the one that ended, so it doesn't stop the new one.
+                      const aimed = aimedJobRef.current;
+                      aimedJobRef.current = undefined;
+                      if (
+                        aimed?.jobId &&
+                        performance.now() - aimed.at < 1000 &&
+                        aimed.jobId !== store.get(activeChatJobAtom)?.id
+                      ) {
+                        return;
+                      }
+                      stopChat();
+                    }}>
+                    <Square className="size-4 fill-current" />
+                    <span className="sr-only">Stop generating</span>
+                  </Button>
+                </motion.span>
+              )}
+            </AnimatePresence>
+            {/* Keyed apart from Stop, so a Stop click can never become a submit. During a reply,
               Send queues the prompt to go out after it. */}
-          <motion.span key={showVoice ? 'voice' : 'send'} className="flex" {...actionMotion}>
-            {showVoice ? (
-              <Voice />
-            ) : (
-              <Button
-                id="text-submit-btn"
-                type="submit"
-                title={sendLabel}
-                className={clsx(
-                  'size-10 rounded-full bg-primary p-0 text-primary-foreground shadow-sm hover:bg-primary/90 hover:text-primary-foreground hover:shadow-lg sm:size-11',
-                  // Looks unavailable but still presses, so the refusal can say why.
-                  isBusyElsewhere && 'opacity-50'
-                )}
-                disabled={!hasDraft}>
-                <SendHorizonal className="size-4" />
-                <span className="sr-only">{sendLabel}</span>
-              </Button>
-            )}
-          </motion.span>
+            <motion.span key={showVoice ? 'voice' : 'send'} className="flex" {...actionMotion}>
+              {showVoice ? (
+                <Voice />
+              ) : (
+                <Button
+                  id="text-submit-btn"
+                  type="submit"
+                  title={sendLabel}
+                  className={clsx(
+                    'size-10 rounded-full bg-primary p-0 text-primary-foreground shadow-sm hover:bg-primary/90 hover:text-primary-foreground hover:shadow-lg sm:size-11',
+                    // Looks unavailable but still presses, so the refusal can say why.
+                    isBusyElsewhere && 'opacity-50'
+                  )}
+                  disabled={!hasDraft}>
+                  <SendHorizonal className="size-4" />
+                  <span className="sr-only">{sendLabel}</span>
+                </Button>
+              )}
+            </motion.span>
+          </div>
         </div>
-      </div>
-      <p id="composer-help" className="sr-only">
-        {isChatLoading
-          ? 'Press Enter to send after this reply. Press Shift and Enter for a new line.'
-          : 'Press Enter to send. Press Shift and Enter for a new line.'}
-      </p>
-      <FileDropOverlay state={fileDrop} />
-    </form>
+        <p id="composer-help" className="sr-only">
+          {isChatLoading
+            ? 'Press Enter to send after this reply. Press Shift and Enter for a new line.'
+            : 'Press Enter to send. Press Shift and Enter for a new line.'}
+        </p>
+        <FileDropOverlay state={fileDrop} />
+      </form>
+      <AttachmentViewer
+        attachment={previewAttachment}
+        onClose={() => setPreviewAttachment(undefined)}
+      />
+    </>
   );
 };
 

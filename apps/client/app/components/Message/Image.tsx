@@ -11,7 +11,7 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from '@/components/ui/accordion';
-import ImageEditorDialog, {
+import {
   ImageMetadata,
   renderImageBlob,
   saveImageBlob,
@@ -20,14 +20,13 @@ import ImageEditorDialog, {
 interface ImageProps {
   image: IImageMessage['image_url'];
   model: string;
-  /** Replaces the built-in editor when tapping the image, as the compare viewer does. */
-  onOpen?: () => void;
+  /** Opens the full screen viewer: the chat's, or the compare viewer. */
+  onOpen: () => void;
 }
 
 const Image = ({ image, model, onOpen }: ImageProps) => {
   const { url, alt, size } = image;
   const [naturalDimensions, setNaturalDimensions] = useState<[number, number]>([0, 0]);
-  const [isFullscreen, setIsFullscreen] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
   const [imageError, setImageError] = useState(!url);
 
@@ -38,10 +37,7 @@ const Image = ({ image, model, onOpen }: ImageProps) => {
   const [width, height] = useMemo(() => imageDimensions(size), [size]);
   const imageUnavailable = !url || imageError;
 
-  const markImageUnavailable = () => {
-    setImageError(true);
-    setIsFullscreen(false);
-  };
+  const markImageUnavailable = () => setImageError(true);
 
   const handleImageLoad = (event: SyntheticEvent<HTMLImageElement>) => {
     const { naturalWidth, naturalHeight } = event.currentTarget;
@@ -79,66 +75,55 @@ const Image = ({ image, model, onOpen }: ImageProps) => {
   }
 
   return (
-    <>
-      <div className="group w-full min-w-0 max-w-[400px]">
-        <figure className="relative min-w-0">
-          <button
-            type="button"
-            onClick={() => (onOpen ? onOpen() : setIsFullscreen(true))}
-            className="block w-full overflow-hidden rounded-2xl transition-[scale,box-shadow] duration-200 ease-[var(--ease-out)] hover:shadow-lg active:scale-[0.985] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            aria-label="View image fullscreen">
-            <img
-              src={url}
-              alt={alt || 'Generated image'}
-              width={width}
-              height={height}
-              className="block h-auto w-full rounded-2xl object-contain shadow-xl"
-              onLoad={handleImageLoad}
-              onError={markImageUnavailable}
-              loading="lazy"
-            />
-          </button>
-          <Button
-            variant="outline"
-            size="icon"
-            className="absolute right-2 top-2 bg-background/85 shadow-sm backdrop-blur-sm"
-            disabled={isDownloading}
-            onClick={() => void downloadImage()}
-            title="Download image"
-            aria-label="Download image">
-            <DownloadIcon />
-          </Button>
-          <p className="mt-2 text-xs text-muted-foreground">Model: {model}</p>
-          <Accordion type="single" className="w-full" collapsible>
-            <AccordionItem value="prompt">
-              <AccordionTrigger>Prompt</AccordionTrigger>
-              <AccordionContent>
-                {alt ? (
-                  <figcaption>{alt}</figcaption>
-                ) : (
-                  <p>This model did not provide a revised prompt.</p>
-                )}
-              </AccordionContent>
-            </AccordionItem>
-            <AccordionItem value="metadata">
-              <AccordionTrigger>Image details</AccordionTrigger>
-              <AccordionContent>
-                <ImageMetadata image={image} naturalDimensions={naturalDimensions} />
-              </AccordionContent>
-            </AccordionItem>
-          </Accordion>
-        </figure>
-      </div>
-
-      {!onOpen && (
-        <ImageEditorDialog
-          image={image}
-          open={isFullscreen}
-          onOpenChange={setIsFullscreen}
-          onImageError={markImageUnavailable}
-        />
-      )}
-    </>
+    <div className="group w-full min-w-0 max-w-[400px]">
+      <figure className="relative min-w-0">
+        <button
+          type="button"
+          onClick={onOpen}
+          className="block w-full overflow-hidden rounded-2xl transition-[scale,box-shadow] duration-200 ease-[var(--ease-out)] hover:shadow-lg active:scale-[0.985] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          aria-label="View image fullscreen">
+          <img
+            src={url}
+            alt={alt || 'Generated image'}
+            width={width}
+            height={height}
+            className="block h-auto w-full rounded-2xl object-contain shadow-xl"
+            onLoad={handleImageLoad}
+            onError={markImageUnavailable}
+            loading="lazy"
+          />
+        </button>
+        <Button
+          variant="outline"
+          size="icon"
+          className="absolute right-2 top-2 bg-background/85 shadow-sm backdrop-blur-sm"
+          disabled={isDownloading}
+          onClick={() => void downloadImage()}
+          title="Download image"
+          aria-label="Download image">
+          <DownloadIcon />
+        </Button>
+        <p className="mt-2 text-xs text-muted-foreground">Model: {model}</p>
+        <Accordion type="single" className="w-full" collapsible>
+          <AccordionItem value="prompt">
+            <AccordionTrigger>Prompt</AccordionTrigger>
+            <AccordionContent>
+              {alt ? (
+                <figcaption>{alt}</figcaption>
+              ) : (
+                <p>This model did not provide a revised prompt.</p>
+              )}
+            </AccordionContent>
+          </AccordionItem>
+          <AccordionItem value="metadata">
+            <AccordionTrigger>Image details</AccordionTrigger>
+            <AccordionContent>
+              <ImageMetadata image={image} naturalDimensions={naturalDimensions} />
+            </AccordionContent>
+          </AccordionItem>
+        </Accordion>
+      </figure>
+    </div>
   );
 };
 

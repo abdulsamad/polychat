@@ -15,6 +15,9 @@ export interface Point {
   y: number;
 }
 
+/** A rectangle in viewport pixels. */
+export interface Box extends Point, Size {}
+
 export const MIN_ZOOM = 0.25;
 export const MAX_ZOOM = 8;
 
@@ -43,9 +46,15 @@ export const clampView = (view: ZoomView, content: Size, viewport: Size): ZoomVi
  * One axis of a photo that never shows the stage past its edges: centered in the fitting area
  * while it fits there, kept inside the viewport while it fits that, otherwise covering it.
  */
-const edgeAxis = (offset: number, size: number, viewportSize: number, areaSize: number) =>
+const edgeAxis = (
+  offset: number,
+  size: number,
+  viewportSize: number,
+  areaStart: number,
+  areaSize: number
+) =>
   size <= areaSize
-    ? (areaSize - size) / 2
+    ? areaStart + (areaSize - size) / 2
     : Math.min(
         Math.max(0, viewportSize - size),
         Math.max(Math.min(0, viewportSize - size), offset)
@@ -56,11 +65,11 @@ export const clampToEdges = (
   view: ZoomView,
   content: Size,
   viewport: Size,
-  area: Size = viewport
+  area: Box = { x: 0, y: 0, ...viewport }
 ): ZoomView => ({
   scale: view.scale,
-  x: edgeAxis(view.x, content.width * view.scale, viewport.width, area.width),
-  y: edgeAxis(view.y, content.height * view.scale, viewport.height, area.height),
+  x: edgeAxis(view.x, content.width * view.scale, viewport.width, area.x, area.width),
+  y: edgeAxis(view.y, content.height * view.scale, viewport.height, area.y, area.height),
 });
 
 /** Resistance past an edge, as on iOS: the further it is pulled, the less it follows. */
