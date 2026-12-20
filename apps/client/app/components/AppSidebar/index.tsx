@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { flushSync } from 'react-dom';
 import { NavLink, useMatch, useNavigate } from 'react-router';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
@@ -10,7 +10,6 @@ import {
   ArrowUpRightIcon,
   ChevronDown,
   Columns3Icon,
-  ImportIcon,
   SettingsIcon,
 } from 'lucide-react';
 import { useClerk, useAuth, useUser } from '@clerk/react-router';
@@ -111,6 +110,19 @@ const AppSidebar = () => {
   const importThreads = useThreadImport({ onDone: () => setOpenMobile(false) });
   const importInputRef = useRef<HTMLInputElement>(null);
   const openImport = useCallback(() => importInputRef.current?.click(), []);
+  // Files chosen from Settings, imported once it has closed.
+  const pendingImportRef = useRef<File[] | null>(null);
+  const importAfterSettings = useCallback(() => {
+    const files = pendingImportRef.current;
+    if (!files) return;
+    pendingImportRef.current = null;
+    void importThreads(files);
+  }, [importThreads]);
+  // Settings reopened during its exit animation stays mounted, so its close never completes:
+  // the files chosen are dropped rather than imported on some later close.
+  useEffect(() => {
+    if (isUserSettingsOpen) pendingImportRef.current = null;
+  }, [isUserSettingsOpen]);
   const panelRef = useRef<HTMLDivElement>(null);
   // Files dropped on the sidebar import; anywhere else they attach to the composer.
   const importDrag = useFileDrop(panelRef, {
@@ -127,7 +139,12 @@ const AppSidebar = () => {
 
   return (
     <aside>
-      <UserSettingsDialog open={isUserSettingsOpen} onOpenChange={setIsUserSettingsOpen} />
+      <UserSettingsDialog
+        open={isUserSettingsOpen}
+        onOpenChange={setIsUserSettingsOpen}
+        onImportChats={openImport}
+        onContentUnmount={importAfterSettings}
+      />
       <input
         ref={importInputRef}
         type="file"
@@ -138,6 +155,16 @@ const AppSidebar = () => {
           const files = Array.from(event.currentTarget.files ?? []);
           // Cleared, so choosing the same file again still imports it.
           event.currentTarget.value = '';
+          if (!files.length) return;
+          if (isUserSettingsOpen) {
+            // Chosen from Settings: the import waits until it has closed, or its modal layer
+            // would hide the toasts from screen readers, leave their Open action unpressable, and
+            // keep the opened chat's composer from taking focus.
+            pendingImportRef.current = files;
+            setIsUserSettingsOpen(false);
+            return;
+          }
+          // Only if Settings closed while the picker was open.
           void importThreads(files);
         }}
       />
@@ -231,10 +258,6 @@ const AppSidebar = () => {
                     </DropdownMenuLabel>
                     <DropdownMenuSeparator />
                     <DropdownMenuGroup>
-                      <DropdownMenuItem className="cursor-pointer" onClick={openImport}>
-                        <ImportIcon className="mr-2 size-4" />
-                        Import chats
-                      </DropdownMenuItem>
                       <DropdownMenuItem className="cursor-pointer" onClick={openSettings}>
                         <SettingsIcon className="mr-2 size-4" />
                         Settings
@@ -268,12 +291,6 @@ const AppSidebar = () => {
               </SidebarMenuItem>
             ) : (
               <>
-                <SidebarMenuItem>
-                  <SidebarMenuButton onClick={openImport}>
-                    <ImportIcon />
-                    <span>Import chats</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
                 <SidebarMenuItem>
                   <SidebarMenuButton onClick={openSettings}>
                     <SettingsIcon />

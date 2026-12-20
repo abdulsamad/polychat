@@ -19,6 +19,7 @@ import { useIsMobile } from '@/hooks/use-mobile';
 import { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
 import AppearanceSection from '@/components/AppSidebar/UserSettings/AppearanceSection';
 import ByokKeysSection from '@/components/AppSidebar/UserSettings/ByokKeysSection';
+import ChatsSection from '@/components/AppSidebar/UserSettings/ChatsSection';
 import ConfirmActionDialog from '@/components/AppSidebar/UserSettings/ConfirmActionDialog';
 import CustomInstructionsSection from '@/components/AppSidebar/UserSettings/CustomInstructionsSection';
 import DangerZoneSection from '@/components/AppSidebar/UserSettings/DangerZoneSection';
@@ -32,9 +33,21 @@ import { useThreadDefaults } from '@/components/AppSidebar/UserSettings/useThrea
 interface UserSettingsDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Opens the chat import file picker. */
+  onImportChats: () => void;
+  /**
+   * Runs when the content unmounts: once it has closed and animated out, or when the dialog is
+   * swapped for the drawer (and on open in development, where StrictMode runs effects twice).
+   */
+  onContentUnmount?: () => void;
 }
 
-const UserSettingsDialog = ({ open, onOpenChange }: UserSettingsDialogProps) => {
+const UserSettingsDialog = ({
+  open,
+  onOpenChange,
+  onImportChats,
+  onContentUnmount,
+}: UserSettingsDialogProps) => {
   const [scrollTarget, setScrollTarget] = useAtom(userSettingsScrollTargetAtom);
   const setByokProviderRequest = useSetAtom(byokProviderRequestAtom);
   const { user } = useUser();
@@ -135,6 +148,7 @@ const UserSettingsDialog = ({ open, onOpenChange }: UserSettingsDialogProps) => 
           setScrollTarget('byok');
         }}
       />
+      <ChatsSection onImport={onImportChats} />
       <DangerZoneSection isPending={isDangerActionPending} onRequestAction={setDangerAction} />
       <ConfirmActionDialog confirm={confirm} onConfirm={handleConfirmAction} />
     </div>
@@ -148,6 +162,7 @@ const UserSettingsDialog = ({ open, onOpenChange }: UserSettingsDialogProps) => 
         <DrawerContent
           className="max-h-[92dvh] rounded-t-2xl border-t border-border/70 bg-background p-0 shadow-[0_-12px_32px_hsl(var(--foreground)/0.08)] [&>div:first-child]:mb-3"
           onCloseAutoFocus={() => {
+            onContentUnmount?.();
             // Opened from the sidebar sheet, which closed first: focus has nowhere to return, so
             // the sidebar toggle that opens the sheet again takes it.
             requestAnimationFrame(() => {
@@ -177,7 +192,9 @@ const UserSettingsDialog = ({ open, onOpenChange }: UserSettingsDialogProps) => 
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[min(46rem,calc(100dvh-2rem))] max-w-2xl flex-col gap-0 overflow-hidden rounded-2xl border-border/70 p-0">
+      <DialogContent
+        className="flex max-h-[min(46rem,calc(100dvh-2rem))] max-w-2xl flex-col gap-0 overflow-hidden rounded-2xl border-border/70 p-0"
+        onCloseAutoFocus={() => onContentUnmount?.()}>
         {/* Room for the dialog's own close button, top right. */}
         {settingsHeader(<span className="size-6 shrink-0" aria-hidden="true" />)}
         <div className="min-h-0 flex-1 overflow-y-auto">{settingsSections}</div>
