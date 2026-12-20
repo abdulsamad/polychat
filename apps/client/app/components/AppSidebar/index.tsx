@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import { flushSync } from 'react-dom';
 import { NavLink, useMatch, useNavigate } from 'react-router';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
@@ -10,6 +10,7 @@ import {
   ArrowUpRightIcon,
   ChevronDown,
   Columns3Icon,
+  ImportIcon,
   SettingsIcon,
 } from 'lucide-react';
 import { useClerk, useAuth, useUser } from '@clerk/react-router';
@@ -24,6 +25,8 @@ import {
 import { getName } from '@/utils';
 import { setActiveAccount } from '@/utils/byok-vault';
 import { abortAllStreams } from '@/utils/chat-stream-registry';
+import useFileDrop, { describeFiles, type FileDrag, type FileDropState } from '@/hooks/useFileDrop';
+import { useThreadImport } from '@/hooks/useThreadImport';
 import { Button } from '@/components/ui/button';
 import {
   Sidebar,
@@ -46,8 +49,34 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 
+import FileDropOverlay from '@/components/Input/FileDropOverlay';
+
 import ThreadsList from './ThreadsList';
 import UserSettingsDialog from './UserSettingsDialog';
+
+const JSON_TYPE = 'application/json';
+
+/** What the sidebar says while files are dragged over it. Only JSON chat exports import. */
+const getImportDropState = ({ mediaTypes }: FileDrag): FileDropState => {
+  const others = mediaTypes?.filter((type) => type !== JSON_TYPE) ?? [];
+  const count = mediaTypes ? mediaTypes.length - others.length : 0;
+  if (mediaTypes && !count) {
+    return {
+      refused: true,
+      title: 'Only chat exports',
+      detail: 'Drop a .json file exported from PolyChat.',
+    };
+  }
+  return {
+    refused: false,
+    title: count > 1 ? `Drop to import ${count} chats` : 'Drop to import',
+    detail: others.length
+      ? `Skipping ${describeFiles(others)}`
+      : count > 1
+        ? 'Each one becomes a new chat.'
+        : 'Adds it as a new chat.',
+  };
+};
 
 const AppSidebar = () => {
   const hasMessages = useAtomValue(hasMessagesAtom);
@@ -78,6 +107,18 @@ const AppSidebar = () => {
     navigate('/');
   }, [isInNewChat, isMobile, navigate, setOpenMobile]);
 
+  // The sheet closes first on phones, so the toast after an import can be read and pressed.
+  const importThreads = useThreadImport({ onDone: () => setOpenMobile(false) });
+  const importInputRef = useRef<HTMLInputElement>(null);
+  const openImport = useCallback(() => importInputRef.current?.click(), []);
+  const panelRef = useRef<HTMLDivElement>(null);
+  // Files dropped on the sidebar import; anywhere else they attach to the composer.
+  const importDrag = useFileDrop(panelRef, {
+    scope: 'area',
+    canDrop: (drag) => !getImportDropState(drag).refused,
+    onDrop: (files) => void importThreads(files),
+  });
+
   // On phones the sidebar sheet closes first, so Settings never opens on top of it.
   const openSettings = useCallback(() => {
     setOpenMobile(false);
@@ -87,7 +128,21 @@ const AppSidebar = () => {
   return (
     <aside>
       <UserSettingsDialog open={isUserSettingsOpen} onOpenChange={setIsUserSettingsOpen} />
-      <Sidebar>
+      <input
+        ref={importInputRef}
+        type="file"
+        accept=".json,application/json"
+        multiple
+        hidden
+        onChange={(event) => {
+          const files = Array.from(event.currentTarget.files ?? []);
+          // Cleared, so choosing the same file again still imports it.
+          event.currentTarget.value = '';
+          void importThreads(files);
+        }}
+      />
+      <Sidebar panelRef={panelRef}>
+        <FileDropOverlay className="z-20" state={importDrag && getImportDropState(importDrag)} />
         <SidebarHeader>
           <SidebarMenu>
             <SidebarMenuItem>
@@ -124,7 +179,7 @@ const AppSidebar = () => {
           </SidebarMenu>
         </SidebarHeader>
         <SidebarContent>
-          <div className="h-full w-full flex flex-col justify-between overflow-x-hidden overflow-y-auto box-border">
+          <div className="flex h-full min-h-0 w-full flex-col overflow-x-hidden">
             <ThreadsList />
           </div>
         </SidebarContent>
@@ -176,6 +231,10 @@ const AppSidebar = () => {
                     </DropdownMenuLabel>
                     <DropdownMenuSeparator />
                     <DropdownMenuGroup>
+                      <DropdownMenuItem className="cursor-pointer" onClick={openImport}>
+                        <ImportIcon className="mr-2 size-4" />
+                        Import chats
+                      </DropdownMenuItem>
                       <DropdownMenuItem className="cursor-pointer" onClick={openSettings}>
                         <SettingsIcon className="mr-2 size-4" />
                         Settings
@@ -209,6 +268,12 @@ const AppSidebar = () => {
               </SidebarMenuItem>
             ) : (
               <>
+                <SidebarMenuItem>
+                  <SidebarMenuButton onClick={openImport}>
+                    <ImportIcon />
+                    <span>Import chats</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
                 <SidebarMenuItem>
                   <SidebarMenuButton onClick={openSettings}>
                     <SettingsIcon />

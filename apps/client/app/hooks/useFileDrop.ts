@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useState, type RefObject } from 'react';
 
 import { getAttachmentKind } from '@/utils';
+import { pickDropTarget, type DropTargetCandidate } from '@/utils/file-drop-target';
 
 /**
  * A file drag in progress. Browsers reveal each file's media type mid-drag, never its contents;
@@ -64,104 +65,182 @@ export const summarizeDrop = (
   return { usable, skipped, detail: parts.join(', ') };
 };
 
+interface DropTarget {
+  ref: RefObject<HTMLElement | null>;
+  scope: DropTargetCandidate['scope'];
+  canDrop: (drag: FileDrag) => boolean;
+  onDrop: (files: File[]) => void;
+  show: (drag: FileDrag | null) => void;
+}
+
 /**
- * Lets files dropped anywhere on the page land in `targetRef`'s composer. Returns the drag in
- * progress, or null. `canDrop` decides the cursor and whether a drop is handed to `onDrop`.
+ * One owner for every file drag on the page, shared by all drop targets. While files are dragged,
+ * a clear shield covers the page and is the only thing under the pointer, so the drop always
+ * reaches the window: never an iframe, or an element a re-render has since removed (a drop aimed
+ * at one never reaches the window, and the browser opens the file instead). The shield is not
+ * React state, so nothing a render does can take it away mid-drag. Every file drag is cancelled,
+ * even where no target takes it, so a dropped file never replaces the app.
+ */
+const fileDrags = (() => {
+  const targets: DropTarget[] = [];
+  let listening = false;
+  let shield: HTMLDivElement | null = null;
+  let current: FileDrag | null = null;
+  let active: DropTarget | null = null;
+  let lastDragEventAt = 0;
+
+  const pick = (point: { x: number; y: number }, drag: FileDrag) => {
+    // What the pointer is over, under the shield.
+    const under = document
+      .elementsFromPoint(point.x, point.y)
+      .find((element) => element !== shield);
+    const index = pickDropTarget(
+      targets.map(({ ref, scope, canDrop }) => {
+        const element = ref.current;
+        return {
+          scope,
+          available: Boolean(element?.isConnected) && !isObscured(element),
+          under: Boolean(element && under && element.contains(under)),
+          accepts: scope === 'page' || canDrop(drag),
+        };
+      })
+    );
+    return index < 0 ? null : targets[index];
+  };
+
+  const setActive = (target: DropTarget | null) => {
+    if (target === active) return;
+    active?.show(null);
+    active = target;
+    if (target && current) target.show(current);
+  };
+
+  const end = () => {
+    shield?.remove();
+    shield = null;
+    current = null;
+    setActive(null);
+  };
+
+  const begin = (dataTransfer: DataTransfer) => {
+    current = { mediaTypes: readMediaTypes(dataTransfer) };
+    shield = document.createElement('div');
+    shield.setAttribute('aria-hidden', 'true');
+    // Above everything, and taking the pointer even when a modal turned it off on the body.
+    shield.style.cssText = 'position:fixed;inset:0;z-index:2147483647;pointer-events:auto;';
+    document.body.append(shield);
+  };
+
+  // Owns file drags, so the editor never inserts them or draws its drop cursor.
+  const handleDrag = (event: DragEvent) => {
+    if (!hasFiles(event) || !event.dataTransfer) return;
+    event.preventDefault();
+    event.stopPropagation();
+    lastDragEventAt = event.timeStamp;
+    if (!current || !shield?.isConnected) begin(event.dataTransfer);
+    const target = pick({ x: event.clientX, y: event.clientY }, current!);
+    setActive(target);
+    event.dataTransfer.dropEffect = target?.canDrop(current!) ? 'copy' : 'none';
+  };
+
+  // With the shield up, leaving it means leaving the window: where the browser names what the
+  // drag moved onto, it is something above the shield (a full screen video), not outside. Leaves
+  // from the page underneath only happen as the shield first appears.
+  const handleDragLeave = (event: DragEvent) => {
+    if (shield && event.target === shield && !event.relatedTarget) end();
+  };
+
+  const handleDrop = (event: DragEvent) => {
+    if (!hasFiles(event) || !event.dataTransfer) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const drag = current ?? { mediaTypes: readMediaTypes(event.dataTransfer) };
+    const target = pick({ x: event.clientX, y: event.clientY }, drag);
+    // Copied now: the browser empties the file list once this event finishes.
+    const files = Array.from(event.dataTransfer.files);
+    end();
+    if (target && files.length && target.canDrop(drag)) target.onDrop(files);
+  };
+
+  // Browsers fire no pointer events during a drag, and dragover at least every 350 ms (give or
+  // take 200) while it holds still. A primary pointer event well after the last drag event means
+  // the drag ended out of sight. A second finger on a tablet can touch down mid-drag.
+  const handlePointer = (event: PointerEvent) => {
+    if (current && event.isPrimary && event.timeStamp - lastDragEventAt > 600) end();
+  };
+
+  const listeners = [
+    ['dragenter', handleDrag],
+    ['dragover', handleDrag],
+    ['dragleave', handleDragLeave],
+    ['drop', handleDrop],
+    ['dragend', end],
+    ['pointermove', handlePointer],
+    ['pointerdown', handlePointer],
+  ] as const;
+
+  const listen = () => {
+    if (listening) return;
+    listening = true;
+    for (const [type, listener] of listeners) {
+      window.addEventListener(type, listener as EventListener, { capture: true, passive: false });
+    }
+  };
+
+  // A hot reload in development replaces this module: the old copy lets go of the page.
+  import.meta.hot?.dispose(() => {
+    end();
+    for (const [type, listener] of listeners) {
+      window.removeEventListener(type, listener as EventListener, { capture: true });
+    }
+  });
+
+  return {
+    /** Adds a target; the listeners stay once added, so no page ever opens a dropped file. */
+    add(target: DropTarget) {
+      listen();
+      targets.push(target);
+      return () => {
+        targets.splice(targets.indexOf(target), 1);
+        if (active === target) active = null;
+      };
+    },
+  };
+})();
+
+/**
+ * Lets files dropped on the page land in `targetRef`. A `page` target (a composer) takes files
+ * dropped anywhere on the page; an `area` target (the sidebar) only those dropped on it, and wins
+ * there. Returns the drag while it is this target's, or null. `canDrop` decides the cursor and
+ * whether a drop is handed to `onDrop`.
  */
 const useFileDrop = (
   targetRef: RefObject<HTMLElement | null>,
   {
     canDrop,
     onDrop,
+    scope = 'page',
   }: {
     canDrop: (drag: FileDrag) => boolean;
     onDrop: (files: File[]) => void;
+    scope?: DropTargetCandidate['scope'];
   }
 ) => {
   const [drag, setDrag] = useState<FileDrag | null>(null);
   const isDroppable = useEffectEvent(canDrop);
   const dropFiles = useEffectEvent(onDrop);
 
-  useEffect(() => {
-    // The elements the drag is over. A set, not a counter: a re-render can remove the element
-    // under the pointer (a streaming reply, say), and a removed element never fires dragleave.
-    const targets = new Set<EventTarget>();
-    let current: FileDrag | null = null;
-
-    const end = () => {
-      targets.clear();
-      current = null;
-      setDrag(null);
-    };
-
-    // Owns file drags on the page, so the editor never inserts them or draws its drop cursor,
-    // and the browser never navigates away to open the file.
-    const claim = (event: DragEvent): event is DragEvent & { dataTransfer: DataTransfer } => {
-      if (!hasFiles(event) || isObscured(targetRef.current)) return false;
-      event.preventDefault();
-      event.stopPropagation();
-      if (!current) {
-        current = { mediaTypes: readMediaTypes(event.dataTransfer!) };
-        setDrag(current);
-      }
-      return true;
-    };
-
-    const handleDragEnter = (event: DragEvent) => {
-      if (claim(event) && event.target) targets.add(event.target);
-    };
-
-    const handleDragOver = (event: DragEvent) => {
-      if (!claim(event) || !current) return;
-      event.dataTransfer.dropEffect = isDroppable(current) ? 'copy' : 'none';
-    };
-
-    const handleDragLeave = (event: DragEvent) => {
-      if (!current) return;
-      if (event.target) targets.delete(event.target);
-      for (const target of targets) {
-        if (target instanceof Node && !target.isConnected) targets.delete(target);
-      }
-      if (!targets.size) end();
-    };
-
-    const handleDrop = (event: DragEvent) => {
-      if (!claim(event) || !current) return;
-      const droppedDrag = current;
-      // Copied now: the browser empties the file list once this event finishes.
-      const files = Array.from(event.dataTransfer.files);
-      end();
-      if (files.length && isDroppable(droppedDrag)) dropFiles(files);
-    };
-
-    // No pointer events fire during a drag, so one arriving means the drag is over even if its
-    // last event never reached the window.
-    const handlePointer = () => {
-      if (current) end();
-    };
-
-    const listeners = [
-      ['dragenter', handleDragEnter],
-      ['dragover', handleDragOver],
-      ['dragleave', handleDragLeave],
-      ['drop', handleDrop],
-    ] as const;
-    const pointerEvents = ['pointermove', 'pointerdown'] as const;
-    for (const [type, listener] of listeners) {
-      window.addEventListener(type, listener, { capture: true });
-    }
-    for (const type of pointerEvents) {
-      window.addEventListener(type, handlePointer, { capture: true, passive: true });
-    }
-    return () => {
-      for (const [type, listener] of listeners) {
-        window.removeEventListener(type, listener, { capture: true });
-      }
-      for (const type of pointerEvents) {
-        window.removeEventListener(type, handlePointer, { capture: true });
-      }
-    };
-  }, [targetRef]);
+  useEffect(
+    () =>
+      fileDrags.add({
+        ref: targetRef,
+        scope,
+        canDrop: (next) => isDroppable(next),
+        onDrop: (files) => dropFiles(files),
+        show: setDrag,
+      }),
+    [scope, targetRef]
+  );
 
   return drag;
 };
