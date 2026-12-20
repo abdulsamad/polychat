@@ -138,3 +138,33 @@ test('a reply without citations renders unchanged', () => {
   assert.equal(placeCitationMarks(text, [], numberOf), text);
   assert.equal(render(text, []), '<p>Plain <strong>bold</strong> text.</p>');
 });
+
+test('text after a marker keeps its own place in the source', () => {
+  const text = 'Rain fell. Then sun.';
+  const source = placeCitationMarks(text, [cite(A, text, 'Rain fell.')], numberOf);
+  const offsets: Array<[string, number | undefined]> = [];
+  renderToStaticMarkup(
+    createElement(Markdown, {
+      remarkPlugins: [[remarkCitations, { targets }]],
+      rehypePlugins: [
+        () => (tree: { children?: unknown[] }) => {
+          const visit = (node: {
+            type: string;
+            value?: string;
+            children?: unknown[];
+            position?: { start: { offset?: number } };
+          }) => {
+            if (node.type === 'text' && node.value?.trim())
+              offsets.push([node.value, node.position?.start.offset]);
+            (node.children as (typeof node)[] | undefined)?.forEach(visit);
+          };
+          visit(tree as Parameters<typeof visit>[0]);
+        },
+      ],
+      children: source,
+    })
+  );
+  const after = offsets.find(([value]) => value.includes('Then'));
+  assert.ok(after);
+  assert.equal(source.slice(after[1]).trimStart().startsWith('Then'), true);
+});

@@ -330,16 +330,19 @@ const CompareColumn = ({
   // Up to eight columns stream at once; deferring lets React skip Markdown renders it cannot fit
   // in a frame, while the latest text still lands once the stream settles.
   const deferredContent = useDeferredValue(content);
+  // The column can finish before its deferred text first shows; that text still counts as streamed.
+  const isAnswerStreaming = status === 'streaming' || deferredContent !== content;
   const answer = useMemo(
     () =>
       deferredContent.trim() ? (
         <Text
           isUser={false}
           message={deferredContent}
-          messageClassNames="!border-0 !bg-transparent !shadow-none"
+          messageClassNames="stream-fade-plain !border-0 !bg-transparent !shadow-none"
+          isStreaming={isAnswerStreaming}
         />
       ) : null,
-    [deferredContent]
+    [deferredContent, isAnswerStreaming]
   );
   // The image editor keeps its own transform state, so it is keyed by the image it shows. A
   // pruned run has no media left to load, only the note below.

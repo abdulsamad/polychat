@@ -104,7 +104,29 @@ interface MarkdownNode {
     /** What the node renders as, which remark-math fills in with the formula's text. */
     hChildren?: MarkdownNode[];
   };
+  position?: { start: Point; end: Point };
 }
+
+interface Point {
+  line: number;
+  column: number;
+  offset?: number;
+}
+
+/**
+ * A piece of a text node, from `start` to `end` in its value, with its own source offsets (the
+ * streaming fade reads them). Line and column stay the node's, which nothing reads.
+ */
+const textPiece = (node: MarkdownNode, value: string, start: number, end: number): MarkdownNode => {
+  const at = (index: number): Point | undefined => {
+    const point = node.position?.start;
+    if (point?.offset === undefined) return undefined;
+    return { ...point, offset: point.offset + index };
+  };
+  const from = at(start);
+  const to = at(end);
+  return { ...node, value, position: from && to ? { start: from, end: to } : undefined };
+};
 
 const stripMarks = (value: string) => value.replace(strayMarks, '');
 
@@ -171,12 +193,12 @@ export const remarkCitations =
           let last = 0;
           for (const match of child.value.matchAll(markPattern)) {
             const text = stripMarks(child.value.slice(last, match.index));
-            if (text) children.push({ ...child, value: text });
+            if (text) children.push(textPiece(child, text, last, match.index));
             children.push(...marker(Number(match[1])));
             last = match.index + match[0].length;
           }
           const rest = stripMarks(child.value.slice(last));
-          if (rest) children.push({ ...child, value: rest });
+          if (rest) children.push(textPiece(child, rest, last, child.value.length));
         } else if (isLink(child)) {
           children.push(child, ...takeMarks(child, []).flatMap(marker));
         } else if (isLiteral(child)) {

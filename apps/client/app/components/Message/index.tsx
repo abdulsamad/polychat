@@ -642,6 +642,7 @@ const MessageContent = ({
                           isSelectable={isSelectingText}
                           sources={sources}
                           citations={citations}
+                          isStreaming={!isUser && requestState === 'streaming'}
                         />
                       ))}
                     {/* Below any text so far: the model often writes a line, then searches. */}
