@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 
 import type { ImageAttachment as ImageAttachmentData } from 'utils';
 import { Button } from '@/components/ui/button';
+import { useIsStaticExport } from './static-export';
 import { VIEWER_IMAGE_ATTRIBUTE } from '@/components/Message/ImageEditorDialog';
 
 interface ImageAttachmentProps {
@@ -28,6 +29,7 @@ const ImageAttachment = ({
   viewerId,
 }: ImageAttachmentProps) => {
   const isImage = attachment.mediaType.startsWith('image/');
+  const isStaticExport = useIsStaticExport();
   const [imageError, setImageError] = useState(!attachment.dataUrl);
 
   useEffect(() => {
@@ -99,7 +101,8 @@ const ImageAttachment = ({
         <span className="shrink-0 text-xs text-muted-foreground">
           {formatBytes(attachment.size)}
         </span>
-        {attachment.dataUrl && (
+        {/* An exported picture is already in the page, so only a file gets the link there. */}
+        {attachment.dataUrl && !(isStaticExport && isImage) && (
           <a
             href={attachment.dataUrl}
             download={attachment.name}

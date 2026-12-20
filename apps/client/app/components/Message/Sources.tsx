@@ -3,8 +3,10 @@ import { AlertCircleIcon } from 'lucide-react';
 import type { ChatSource, WebActivity } from 'utils';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { cn } from '@/utils';
 import { Spinner } from '@/components/ui/spinner';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { useIsStaticExport } from './static-export';
 
 /** How many sources show before "more", so a long search does not bury the reply. */
 const VISIBLE_SOURCES = 4;
@@ -90,28 +92,41 @@ export const CitationMarker = (source: {
   href: string;
   label: string;
   host?: string;
-}) => (
-  <Tooltip>
-    <TooltipTrigger asChild>
-      <a
-        href={source.href}
-        target="_blank"
-        rel="noopener noreferrer"
-        referrerPolicy="no-referrer"
-        aria-label={`Source ${source.number}: ${source.label}`}
-        data-source-number={source.number}
-        {...highlightHandlers}
-        // The marker is small, so a coarse pointer gets a larger invisible hit area around it.
-        className="relative mx-0.5 inline-flex h-[1.35em] min-w-[1.35em] -translate-y-[0.1em] items-center justify-center rounded-full border border-border/70 bg-muted px-1 align-middle text-[0.7em] leading-none font-medium tabular-nums text-muted-foreground no-underline transition-colors [-webkit-touch-callout:default] hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 data-[highlighted]:border-primary/60 data-[highlighted]:bg-primary/15 data-[highlighted]:text-foreground pointer-coarse:after:absolute pointer-coarse:after:-inset-2.5 pointer-coarse:after:content-['']">
-        {source.number}
-      </a>
-    </TooltipTrigger>
-    <TooltipContent side="top" className="max-w-xs">
-      <span className="block truncate font-medium">{source.label}</span>
-      {source.host && <span className="block truncate opacity-75">{source.host}</span>}
-    </TooltipContent>
-  </Tooltip>
-);
+}) => {
+  const isStaticExport = useIsStaticExport();
+  const marker = (
+    <a
+      href={source.href}
+      target="_blank"
+      rel="noopener noreferrer"
+      referrerPolicy="no-referrer"
+      aria-label={`Source ${source.number}: ${source.label}`}
+      // An exported file has no script for the tooltip, so the browser's own title names it.
+      title={
+        isStaticExport
+          ? source.host
+            ? `${source.label} (${source.host})`
+            : source.label
+          : undefined
+      }
+      data-source-number={source.number}
+      {...highlightHandlers}
+      // The marker is small, so a coarse pointer gets a larger invisible hit area around it.
+      className="relative mx-0.5 inline-flex h-[1.35em] min-w-[1.35em] -translate-y-[0.1em] items-center justify-center rounded-full border border-border/70 bg-muted px-1 align-middle text-[0.7em] leading-none font-medium tabular-nums text-muted-foreground no-underline transition-colors [-webkit-touch-callout:default] hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 data-[highlighted]:border-primary/60 data-[highlighted]:bg-primary/15 data-[highlighted]:text-foreground pointer-coarse:after:absolute pointer-coarse:after:-inset-2.5 pointer-coarse:after:content-['']">
+      {source.number}
+    </a>
+  );
+  if (isStaticExport) return marker;
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{marker}</TooltipTrigger>
+      <TooltipContent side="top" className="max-w-xs">
+        <span className="block truncate font-medium">{source.label}</span>
+        {source.host && <span className="block truncate opacity-75">{source.host}</span>}
+      </TooltipContent>
+    </Tooltip>
+  );
+};
 
 /** Long search queries are cut so the status stays on one line. */
 const shortQuery = (query: string) => (query.length > 60 ? `${query.slice(0, 57)}...` : query);
@@ -121,13 +136,17 @@ const quoteQueries = (queries: string[]) => queries.map((query) => `"${query}"`)
 /** What the reply searched for, and the web pages it drew on, as links under it. */
 export const Sources = ({ sources, queries }: { sources: ChatSource[]; queries: string[] }) => {
   const [expanded, setExpanded] = useState(false);
+  const isStaticExport = useIsStaticExport();
   const listId = useId();
   const links = describeSources(sources);
   if (!links.length && !queries.length) return null;
   // A button that would reveal a single source is not worth the click: show it instead.
-  const collapsible = links.length > VISIBLE_SOURCES + 1;
+  // An exported file has no script for the toggle, so it lists them all.
+  const collapsible = !isStaticExport && links.length > VISIBLE_SOURCES + 1;
   const shown = collapsible && !expanded ? links.slice(0, VISIBLE_SOURCES) : links;
-  const unnamedQueries = queries.length - NAMED_QUERIES;
+  // An exported file has no title tooltip on touch, so it names every query.
+  const namedQueries = isStaticExport ? queries.length : NAMED_QUERIES;
+  const unnamedQueries = queries.length - namedQueries;
 
   return (
     <section aria-label="Sources" className="w-full max-w-[48rem]">
@@ -140,8 +159,11 @@ export const Sources = ({ sources, queries }: { sources: ChatSource[]; queries: 
         <p
           className="mb-1.5 flex min-w-0 gap-1 text-xs text-muted-foreground"
           title={quoteQueries(queries)}>
-          <span aria-hidden="true" className="min-w-0 truncate">
-            Searched for {quoteQueries(queries.slice(0, NAMED_QUERIES).map(shortQuery))}
+          <span aria-hidden="true" className={cn('min-w-0', !isStaticExport && 'truncate')}>
+            Searched for{' '}
+            {quoteQueries(
+              isStaticExport ? queries : queries.slice(0, namedQueries).map(shortQuery)
+            )}
           </span>
           {unnamedQueries > 0 && (
             <span aria-hidden="true" className="shrink-0">

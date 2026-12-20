@@ -56,6 +56,7 @@ import {
 } from '@/store';
 import { searchThreads, type SearchSnippet } from '@/utils/thread-search';
 import {
+  exportThreadHtml,
   exportThreadJson,
   exportThreadMarkdown,
   formatThreadForSharing,
@@ -673,6 +674,27 @@ const ThreadsList = () => {
                   )
                 }>
                 JSON (full chat)
+              </ContextMenuItem>
+              <ContextMenuItem
+                onSelect={() =>
+                  // Pictures are fetched and code colored first, which can take a moment.
+                  toast.promise(
+                    exportThreadHtml(
+                      displayName,
+                      thread?.id === id ? thread : item,
+                      store.get(threadMessagesAtom)[id] || []
+                    ).catch((error: unknown) => {
+                      console.error('Failed to export the chat as HTML:', error);
+                      throw error;
+                    }),
+                    {
+                      loading: 'Preparing the HTML file...',
+                      success: 'HTML file saved',
+                      error: "Couldn't export this chat",
+                    }
+                  )
+                }>
+                HTML (readable page)
               </ContextMenuItem>
             </ContextMenuSubContent>
           </ContextMenuSub>

@@ -26,6 +26,7 @@ import { hasClosingFence } from '@/utils/code-preview';
 import { splitWebLinks } from '@/utils/web-links';
 import { placeCitationMarks, remarkCitations, type CitationTarget } from '@/utils/citations';
 import { CitationMarker, describeSources } from './Sources';
+import { useIsStaticExport } from './static-export';
 
 interface IText {
   isUser: boolean;
@@ -194,12 +195,15 @@ const markdownComponents: Components = {
   li: ({ children }) => (
     <li className="min-w-0 pl-1 leading-7 [overflow-wrap:anywhere]">{children}</li>
   ),
-  blockquote: ({ children }) => {
+  blockquote: function Blockquote({ children }) {
+    const isStaticExport = useIsStaticExport();
     const quoteText = getTextContent(children).trim();
+    // An exported file runs no script, so it has no copy button.
+    const canCopy = Boolean(quoteText) && !isStaticExport;
 
     return (
       <blockquote className="relative my-4 min-w-0 border-l-2 border-primary/70 bg-muted/60 py-2 pr-12 pl-4 text-muted-foreground italic [overflow-wrap:anywhere]">
-        {quoteText && (
+        {canCopy && (
           <span className="absolute top-1 right-1 not-italic">
             <CopyButton text={quoteText} label="Quote" />
           </span>
