@@ -1,0 +1,200 @@
+// The client has no test runner, and node cannot resolve the `@/` alias or extensionless imports,
+// so bundle first (esbuild reads the alias from the tsconfig), then run with node's test runner:
+//   esbuild apps/client/app/utils/thread-import.test.ts --bundle --platform=node --format=esm \
+//     --tsconfig=apps/client/tsconfig.json '--external:node:*' --outfile=/tmp/thread-import.test.mjs
+//   node --test /tmp/thread-import.test.mjs
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { defaultModel } from 'utils';
+import { createDemoWorkspace } from './demo-threads';
+import { isJsonFile, parseThreadExport } from './thread-import';
+
+const prompt = {
+  id: 'p1',
+  role: 'user',
+  type: 'text',
+  content: 'Hi',
+  metadata: { profile: null, timestamp: 1, model: 'claude-x' },
+};
+const reply = {
+  id: 'r1',
+  role: 'assistant',
+  type: 'text',
+  content: 'Hello [1]',
+  sources: [
+    { url: 'https://example.com', title: 'Example' },
+    { url: 'javascript:alert(1)', title: 'Bad' },
+  ],
+  citations: [
+    { url: 'https://example.com', start: 0, end: 5 },
+    { url: 'javascript:alert(1)', start: 6, end: 9 },
+  ],
+  unreadLinks: ['https://example.org', 'javascript:alert(2)'],
+  webActivity: { activity: 'search' },
+  metadata: { profile: null, timestamp: 2, model: 'claude-x', requestState: 'streaming' },
+};
+const exported = (overrides: Record<string, unknown> = {}, messages: unknown[] = [prompt, reply]) =>
+  JSON.stringify({
+    thread: {
+      id: 'old',
+      settings: {
+        model: 'claude-x',
+        modelProvider: 'anthropic',
+        profile: 'normal',
+        conversationContextMode: 'multi-turn',
+        contextMessageLimit: 50,
+        isTextToSpeechEnabled: false,
+        showDetailedUsage: true,
+        modelConfig: { temperature: 0.7 },
+        ...overrides,
+      },
+      metadata: {
+        name: 'Trip plan',
+        version: 3,
+        pinned: true,
+        incognito: true,
+        fork: { rootId: 'a', parentId: 'a', sourceId: 'a', messageId: 'r0', depth: 1 },
+      },
+    },
+    messages,
+  });
+
+let counter = 0;
+const newId = () => `id-${(counter += 1)}`;
+
+test('reads an export into a standalone chat with new message ids', () => {
+  const result = parseThreadExport(exported(), newId);
+  assert.ok(result.ok);
+  const { chat } = result;
+  assert.equal(chat.name, 'Trip plan');
+  assert.equal(chat.version, 3);
+  assert.deepEqual(chat.settings, {
+    profile: 'normal',
+    conversationContextMode: 'multi-turn',
+    contextMessageLimit: 50,
+    isTextToSpeechEnabled: false,
+    showDetailedUsage: true,
+    model: 'claude-x',
+    modelProvider: 'anthropic',
+    modelConfig: { temperature: 0.7 },
+  });
+  assert.equal(chat.messages.length, 2);
+  assert.notEqual(chat.messages[0].id, 'p1');
+  assert.notEqual(chat.messages[0].id, chat.messages[1].id);
+});
+
+test('drops links that could run script, and the citations that pointed at them', () => {
+  const result = parseThreadExport(exported(), newId);
+  assert.ok(result.ok);
+  const answer = result.chat.messages[1];
+  assert.deepEqual(answer.sources, [{ url: 'https://example.com', title: 'Example' }]);
+  assert.deepEqual(answer.citations, [{ url: 'https://example.com', start: 0, end: 5 }]);
+  assert.deepEqual(answer.unreadLinks, ['https://example.org']);
+});
+
+test('a reply still streaming at export comes back interrupted, without live fields', () => {
+  const result = parseThreadExport(exported(), newId);
+  assert.ok(result.ok);
+  const answer = result.chat.messages[1];
+  assert.equal(answer.metadata.requestState, 'interrupted');
+  assert.equal('webActivity' in answer, false);
+});
+
+test('an unknown model, or one with no known provider, starts on the default model', () => {
+  for (const overrides of [{ modelProvider: 'acme' }, { modelProvider: undefined }, { model: 7 }]) {
+    const result = parseThreadExport(exported(overrides), newId);
+    assert.ok(result.ok);
+    assert.equal(result.chat.settings.model, defaultModel);
+    assert.equal(result.chat.settings.modelProvider, undefined);
+    assert.equal(result.chat.settings.modelConfig, undefined);
+  }
+});
+
+test('settings this version does not know fall back to defaults instead of failing', () => {
+  const result = parseThreadExport(
+    exported({ contextMessageLimit: 7, conversationContextMode: 'telepathy' }),
+    newId
+  );
+  assert.ok(result.ok);
+  assert.equal(result.chat.settings.contextMessageLimit, undefined);
+  assert.equal(result.chat.settings.conversationContextMode, undefined);
+});
+
+test('refuses files that are not chat exports, with a reason', () => {
+  assert.deepEqual(parseThreadExport('{oops', newId), { ok: false, reason: "isn't valid JSON" });
+  assert.deepEqual(parseThreadExport('{"name":"x"}', newId), {
+    ok: false,
+    reason: "isn't a PolyChat chat export",
+  });
+  assert.deepEqual(parseThreadExport(exported({}, []), newId), {
+    ok: false,
+    reason: 'has no messages',
+  });
+});
+
+test('refuses media whose link could run script, and drops such attachments', () => {
+  const picture = {
+    ...reply,
+    type: 'image_url',
+    image_url: { url: 'javascript:alert(1)', alt: '', size: '' },
+  };
+  const result = parseThreadExport(exported({}, [prompt, picture]), newId);
+  assert.equal(result.ok, false);
+  const attachment = {
+    ...prompt,
+    imageAttachments: [
+      { id: 'a', name: 'x.png', mediaType: 'image/png', size: 3, dataUrl: 'javascript:1' },
+    ],
+  };
+  const withAttachment = parseThreadExport(exported({}, [attachment]), newId);
+  assert.ok(withAttachment.ok);
+  assert.equal('imageAttachments' in withAttachment.chat.messages[0], false);
+});
+
+test('knows a JSON file by its type or name', () => {
+  assert.equal(isJsonFile({ name: 'chat.json', type: '' }), true);
+  assert.equal(isJsonFile({ name: 'chat', type: 'application/json' }), true);
+  assert.equal(isJsonFile({ name: 'chat.md', type: 'text/markdown' }), false);
+});
+
+test('every example chat, exported, imports again', () => {
+  const { threads, messages } = createDemoWorkspace();
+  for (const thread of threads) {
+    const result = parseThreadExport(
+      JSON.stringify({ thread, messages: messages[thread.id] ?? [] }),
+      newId
+    );
+    assert.ok(result.ok, `${thread.metadata.name}: ${!result.ok && result.reason}`);
+  }
+});
+
+test('a field that does not fit is dropped, so it cannot break the chat', () => {
+  const crafted = {
+    ...reply,
+    searchQueries: 'x',
+    reasoning: 42,
+    unknown: { anything: true },
+    metadata: { ...reply.metadata, usage: { inputTokens: 'lots' }, timing: 'slow' },
+  };
+  const result = parseThreadExport(exported({}, [prompt, crafted]), newId);
+  assert.ok(result.ok);
+  const answer = result.chat.messages[1];
+  assert.equal('searchQueries' in answer, false);
+  assert.equal('reasoning' in answer, false);
+  assert.equal('unknown' in answer, false);
+  assert.deepEqual(answer.metadata.usage, {});
+  assert.equal('timing' in answer.metadata, false);
+});
+
+test('a picture message without its picture is refused', () => {
+  const picture = { ...reply, type: 'image_url' };
+  assert.equal(parseThreadExport(exported({}, [prompt, picture]), newId).ok, false);
+});
+
+test('importing an imported chat again does not stack the suffix', () => {
+  const json = JSON.parse(exported());
+  json.thread.metadata.name = 'Trip plan (imported)';
+  const result = parseThreadExport(JSON.stringify(json), newId);
+  assert.ok(result.ok);
+  assert.equal(result.chat.name, 'Trip plan');
+});

@@ -180,11 +180,14 @@ function Sidebar({
   collapsible = 'offcanvas',
   className,
   children,
+  panelRef,
   ...props
 }: React.ComponentProps<'div'> & {
   side?: 'left' | 'right';
   variant?: 'sidebar' | 'floating' | 'inset';
   collapsible?: 'offcanvas' | 'icon' | 'none';
+  /** The panel holding the sidebar's content, on phones and desktop alike. */
+  panelRef?: React.Ref<HTMLDivElement>;
 }) {
   const { isMobile, state, openMobile, setOpenMobile } = useSidebar();
   const mobileTouchStart = React.useRef<{ x: number; y: number } | null>(null);
@@ -217,6 +220,7 @@ function Sidebar({
   if (collapsible === 'none') {
     return (
       <div
+        ref={panelRef}
         data-slot="sidebar"
         className={cn(
           'bg-sidebar text-sidebar-foreground flex h-full w-(--sidebar-width) flex-col',
@@ -232,6 +236,7 @@ function Sidebar({
     return (
       <Sheet open={openMobile} onOpenChange={setOpenMobile} {...props}>
         <SheetContent
+          ref={panelRef}
           data-sidebar="sidebar"
           data-slot="sidebar"
           data-mobile="true"
@@ -288,6 +293,7 @@ function Sidebar({
         )}
         {...props}>
         <div
+          ref={panelRef}
           data-sidebar="sidebar"
           className="bg-sidebar group-data-[variant=floating]:border-sidebar-border flex h-full w-full flex-col group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:border group-data-[variant=floating]:shadow-sm">
           {children}

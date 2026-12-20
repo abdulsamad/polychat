@@ -736,7 +736,7 @@ const ThreadsList = () => {
   }
 
   return (
-    <ScrollArea ref={listRef} className="threads-scroll h-[calc(100svh-210px)] overflow-hidden">
+    <ScrollArea ref={listRef} className="threads-scroll min-h-0 flex-1 overflow-hidden">
       {SHOW_SEARCH && (
         <div className="sticky top-0 z-10 bg-sidebar px-4 pt-2 pb-1">
           <div className="relative">

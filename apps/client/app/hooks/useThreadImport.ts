@@ -1,0 +1,176 @@
+import { useCallback } from 'react';
+import { useNavigate } from 'react-router';
+import { useStore } from 'jotai';
+import { toast } from 'sonner';
+
+import {
+  enqueuePersistence,
+  getDefaultThread,
+  refreshThreadsAtom,
+  removeThreadMessagesAtom,
+  threadMessagesAtom,
+  waitForPersistence,
+  workspaceReadyAtom,
+  type IMessage,
+  type IThreads,
+} from '@/store';
+import { formatList } from '@/hooks/useFileDrop';
+import {
+  getActiveWorkspaceAccount,
+  getMessages,
+  getThreads,
+  setThreads,
+  THREAD_VERSION,
+  updateMessages,
+} from '@/utils/lforage';
+import {
+  isJsonFile,
+  MAX_IMPORT_FILE_BYTES,
+  parseThreadExport,
+  type ThreadImportResult,
+} from '@/utils/thread-import';
+
+type Imported = { name: string; thread: IThreads[number]; messages: IMessage[] };
+
+const MAX_LISTED_SKIPS = 2;
+
+/** "a.json isn't valid JSON, b.txt isn't a JSON file and 3 more." */
+const describeSkipped = (skipped: readonly string[]) => {
+  const listed = skipped.slice(0, MAX_LISTED_SKIPS);
+  const more = skipped.length - listed.length;
+  return `${formatList(more ? [...listed, `${more} more`] : listed)}.`;
+};
+
+/** A chat name short enough for a toast button. */
+const shortName = (name: string) => (name.length > 24 ? `${name.slice(0, 23).trimEnd()}…` : name);
+
+const readFile = async (file: File): Promise<ThreadImportResult> => {
+  if (!isJsonFile(file)) return { ok: false, reason: "isn't a JSON file" };
+  if (file.size > MAX_IMPORT_FILE_BYTES) return { ok: false, reason: 'is larger than 50 MB' };
+  try {
+    return parseThreadExport(await file.text());
+  } catch {
+    return { ok: false, reason: "couldn't be read" };
+  }
+};
+
+/**
+ * Imports chats exported as JSON, each as a new chat of its own: never merged with or replacing
+ * one already here, and without the fork links, pin or incognito it had. One chat opens; several
+ * offer to open the first. A toast says what came in and what was skipped, and why. `onDone` runs
+ * before that toast, so whatever started the import (the phone's sidebar sheet) can close first.
+ */
+export const useThreadImport = ({ onDone }: { onDone?: () => void } = {}) => {
+  const store = useStore();
+  const navigate = useNavigate();
+
+  return useCallback(
+    async (files: readonly File[]) => {
+      if (!files.length) return;
+      // Chats load with the chat page: on a page opened straight to Compare they aren't there yet.
+      if (!store.get(workspaceReadyAtom)) {
+        onDone?.();
+        toast.error("Chats can't be imported here yet", {
+          description: 'Open a chat, then try again.',
+        });
+        return;
+      }
+      const accountId = getActiveWorkspaceAccount();
+      const isStale = () => getActiveWorkspaceAccount() !== accountId;
+      // One at a time, so several large files are never all in memory at once.
+      const results: ThreadImportResult[] = [];
+      for (const file of files) results.push(await readFile(file));
+      if (isStale()) return;
+
+      const imported: Imported[] = [];
+      const skipped: string[] = [];
+      results.forEach((result, index) => {
+        if (!result.ok) {
+          skipped.push(`${files[index].name} ${result.reason}`);
+          return;
+        }
+        const { name, settings, version, messages } = result.chat;
+        const base = getDefaultThread(settings);
+        imported.push({
+          name,
+          thread: {
+            ...base,
+            metadata: {
+              ...base.metadata,
+              name: `${name} (imported)`,
+              nameSource: 'custom',
+              // Read back through getThreads, which migrates an older export's settings.
+              version: Math.min(version ?? THREAD_VERSION, THREAD_VERSION),
+            },
+          },
+          messages,
+        });
+      });
+
+      if (imported.length) {
+        const ids = new Set<string>(imported.map(({ thread }) => thread.id));
+        try {
+          store.set(threadMessagesAtom, (current) => ({
+            ...current,
+            ...Object.fromEntries(imported.map(({ thread, messages }) => [thread.id, messages])),
+          }));
+          await enqueuePersistence(async () => {
+            const threads = (await getThreads()) || [];
+            await setThreads([...imported.map(({ thread }) => thread), ...threads]);
+          });
+          // Messages on disk too, so the chat opens from storage like any other. The message save
+          // reports no failure of its own (a full disk, say), so what is stored is checked.
+          await waitForPersistence();
+          const stored = (await getMessages()) || {};
+          if (![...ids].every((id) => stored[id]?.length)) throw new Error('Messages not saved');
+        } catch (error) {
+          console.error('Failed to import chats', error);
+          // Nothing half-imported is kept: no record without its messages, nor the reverse.
+          for (const id of ids) store.set(removeThreadMessagesAtom, id);
+          await enqueuePersistence(async () => {
+            const threads = (await getThreads()) || [];
+            await setThreads(threads.filter(({ id }) => !ids.has(id)));
+            await updateMessages((messages) =>
+              Object.fromEntries(Object.entries(messages).filter(([id]) => !ids.has(id)))
+            );
+          }).catch((cleanupError) => console.error('Failed to undo an import', cleanupError));
+          if (!isStale()) {
+            onDone?.();
+            toast.error(
+              imported.length === 1 ? "Couldn't import the chat" : "Couldn't import the chats"
+            );
+          }
+          return;
+        } finally {
+          store.set(refreshThreadsAtom);
+        }
+        // Signed out or switched account meanwhile: the chats are that account's, not this one's.
+        if (isStale()) return;
+      }
+
+      onDone?.();
+      const open = (thread: IThreads[number]) => {
+        if (!isStale()) navigate(`/${thread.id}`);
+      };
+      const skippedDetail = skipped.length ? `Skipped: ${describeSkipped(skipped)}` : undefined;
+
+      if (!imported.length) {
+        toast.error(files.length === 1 ? "Couldn't import the file" : "Couldn't import the files", {
+          description: describeSkipped(skipped),
+        });
+      } else if (imported.length === 1) {
+        open(imported[0].thread);
+        toast.success(`Imported "${imported[0].name}"`, { description: skippedDetail });
+      } else {
+        toast.success(`Imported ${imported.length} chats`, {
+          description: skippedDetail,
+          action: {
+            label: `Open "${shortName(imported[0].name)}"`,
+            onClick: () => open(imported[0].thread),
+          },
+        });
+      }
+    },
+    [navigate, onDone, store]
+  );
+};
