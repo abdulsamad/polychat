@@ -1,4 +1,13 @@
-import { isValidElement, useMemo, type HTMLAttributes, type ReactNode } from 'react';
+import {
+  isValidElement,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  type HTMLAttributes,
+  type ReactNode,
+} from 'react';
+import { useReducedMotion } from 'motion/react';
 import { TerminalIcon } from 'lucide-react';
 import Markdown, { type Components, type Options } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -25,6 +34,7 @@ import { normalizeMath } from '@/utils/markdown-math';
 import { hasClosingFence } from '@/utils/code-preview';
 import { splitWebLinks } from '@/utils/web-links';
 import { placeCitationMarks, remarkCitations, type CitationTarget } from '@/utils/citations';
+import { STREAM_FADE_MS, createFadeTracker, rehypeStreamFade } from '@/utils/stream-fade';
 import { CitationMarker, describeSources } from './Sources';
 import { useIsStaticExport } from './static-export';
 
@@ -37,6 +47,8 @@ interface IText {
   /** The reply's sources and where it cites them, shown as numbered markers in the text. */
   sources?: ChatSource[];
   citations?: ChatCitation[];
+  /** A reply still arriving: its new words fade in. */
+  isStreaming?: boolean;
 }
 
 interface MarkdownNode {
@@ -51,6 +63,12 @@ interface MarkdownNode {
   type: string;
   value?: string;
 }
+
+/**
+ * A reply first shown while streaming fades in whole only while this short: a first update, not
+ * a long reply opened mid-stream.
+ */
+const MOUNT_FADE_MAX_CHARS = 600;
 
 const filenamePattern = /^(?:[\w@.-]+[\\/])*[\w@.-]+\.[a-z0-9]{1,12}$/i;
 
@@ -321,6 +339,7 @@ const Text = ({
   isSelectable = false,
   sources,
   citations,
+  isStreaming = false,
 }: IText) => {
   // Citations become marks in the text before it is parsed, and markers once it is.
   const citationMarks = useMemo(() => {
@@ -343,6 +362,36 @@ const Text = ({
         : text
     );
   }, [isUser, message, citations, citationMarks]);
+  // Only a reply that starts streaming here fades in from its first words; one opened mid-reply
+  // keeps what it has (the message fades in as a whole) and fades only what arrives next.
+  const [fadeTracker] = useState(() =>
+    createFadeTracker(isStreaming && markdown.length <= MOUNT_FADE_MAX_CHARS ? 0 : markdown.length)
+  );
+  // Once a reply has streamed here it keeps fading after it finishes: the last text lands in the
+  // same update that ends the stream, and words still fading finish instead of snapping in.
+  const [hasStreamed, setHasStreamed] = useState(isStreaming);
+  if (isStreaming && !hasStreamed) setHasStreamed(true);
+  // Renders once more after the stream ends and the last fade is over, so the last block goes
+  // back to plain text.
+  const [settledRender, setSettledRender] = useState(0);
+  useEffect(() => {
+    if (isStreaming || !hasStreamed) return;
+    const timeout = setTimeout(() => setSettledRender((count) => count + 1), STREAM_FADE_MS);
+    return () => clearTimeout(timeout);
+  }, [isStreaming, hasStreamed]);
+  // Read once, on mount (motion does not follow the setting live); app.css also stops the
+  // animation, so turning it on mid-reply still takes effect.
+  const reduceMotion = useReducedMotion();
+  const rehypePlugins = useMemo<Options['rehypePlugins']>(() => {
+    if (!hasStreamed || reduceMotion) return [];
+    // settledRender only asks for this read again.
+    void settledRender;
+    return [[rehypeStreamFade, { entries: fadeTracker.read(markdown.length, performance.now()) }]];
+  }, [hasStreamed, reduceMotion, markdown, fadeTracker, settledRender]);
+  // Arrival is recorded once the text is on screen, so a render React drops records nothing.
+  useLayoutEffect(() => {
+    if (hasStreamed) fadeTracker.record(markdown.length, performance.now());
+  }, [hasStreamed, markdown, fadeTracker]);
   // The user's text is shown as typed, never as markdown; only its web links become links.
   const userParts = useMemo(() => (isUser ? splitWebLinks(message || '') : []), [isUser, message]);
 
@@ -370,6 +419,7 @@ const Text = ({
         <ErrorBoundary fallbackRender={fallbackRender}>
           <Markdown
             remarkPlugins={citationMarks?.plugins ?? remarkPlugins}
+            rehypePlugins={rehypePlugins}
             components={markdownComponents}>
             {markdown}
           </Markdown>

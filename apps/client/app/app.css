@@ -345,6 +345,38 @@
   }
 }
 
+/*
+ * New words in a streaming reply settle in, without moving while read. Opacity alone is cheap
+ * everywhere; desktop adds a slight blur, except in Compare, where up to eight replies stream.
+ * Backwards fill keeps a word hidden through its delay.
+ */
+.stream-fade {
+  animation: stream-fade 240ms var(--ease-out) backwards;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .stream-fade {
+    animation-name: stream-fade-blur;
+  }
+}
+
+.stream-fade-plain .stream-fade {
+  animation-name: stream-fade;
+}
+
+@keyframes stream-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes stream-fade-blur {
+  from {
+    opacity: 0;
+    filter: blur(1.5px);
+  }
+}
+
 @keyframes chat-message-fade {
   from {
     opacity: 0;
@@ -431,7 +463,9 @@
 
 @media (prefers-reduced-motion: reduce) {
   .reasoning-content[data-state='open'],
-  .reasoning-content[data-state='closed'] {
+  .reasoning-content[data-state='closed'],
+  .stream-fade,
+  .stream-fade-plain .stream-fade {
     animation: none;
   }
 }
