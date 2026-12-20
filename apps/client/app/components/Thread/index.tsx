@@ -37,6 +37,7 @@ import { providerForModel } from '@/utils/byok-providers';
 import { profiles, type profilesType } from 'utils';
 import { supportedImageModels } from 'utils';
 
+import { MESSAGE_CLASS_NAMES } from './message-class-names';
 import Empty from './Empty';
 import Typing from './Typing';
 import UsageStatus from './UsageStatus';
@@ -376,15 +377,12 @@ const Thread = ({ className, findModel }: ThreadProps) => {
         user: {
           name: getName(user),
           avatarImageSrc: user?.imageUrl || '/user.svg',
-          messageClassNames:
-            'border-primary bg-primary text-primary-foreground shadow-[0_10px_28px_hsl(var(--primary)/0.18)]',
+          messageClassNames: MESSAGE_CLASS_NAMES.user,
         },
         assistant: {
           name: known?.text || 'Assistant',
           assistantProfile: thread?.metadata.isDemo || !known ? 'normal' : known.code,
-          // Replies read as the page itself, not a card, so they get the full column width.
-          messageClassNames:
-            'text-foreground !rounded-none !border-0 !bg-transparent !px-0 !py-0.5 !shadow-none',
+          messageClassNames: MESSAGE_CLASS_NAMES.assistant,
         },
       };
     },

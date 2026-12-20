@@ -1,27 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 
-type Katex = (typeof import('katex'))['default'];
-
-let katexModule: Katex | undefined;
-let katexLoader: Promise<Katex> | undefined;
-
-/** KaTeX and its stylesheet load the first time a reply contains math. */
-const loadKatex = () =>
-  (katexLoader ??= Promise.all([import('katex'), import('katex/dist/katex.min.css')]).then(
-    ([module]) => (katexModule = module.default),
-    (error: unknown) => {
-      katexLoader = undefined;
-      throw error;
-    }
-  ));
+import { getLoadedKatex, loadKatex } from '@/utils/katex';
+import { useIsStaticExport } from './static-export';
 
 /**
  * Renders a formula with KaTeX. Its untrusted-input settings: no \href, \url or HTML extensions
  * (trust is off by default) and capped sizes and macro expansion, so a reply cannot plant links or
  * blow up the layout. Errors show the source in red instead of throwing.
  */
-const renderOptions = (displayMode: boolean) => ({
+const renderOptions = (displayMode: boolean, isStaticExport: boolean) => ({
   displayMode,
+  // An exported file has no KaTeX stylesheet or fonts; browsers draw MathML on their own.
+  output: isStaticExport ? ('mathml' as const) : ('htmlAndMathml' as const),
   throwOnError: false,
   strict: 'ignore' as const,
   // In ems: real formulas stay well under this; \rule{1000em}{1000em} does not cover the reply.
@@ -31,7 +21,8 @@ const renderOptions = (displayMode: boolean) => ({
 
 /** A formula from a reply. Until KaTeX has loaded, or if it cannot, the TeX source shows. */
 const MathFormula = ({ tex, display }: { tex: string; display: boolean }) => {
-  const [katex, setKatex] = useState(() => katexModule);
+  const [katex, setKatex] = useState(getLoadedKatex);
+  const isStaticExport = useIsStaticExport();
 
   useEffect(() => {
     if (katex) return;
@@ -48,13 +39,13 @@ const MathFormula = ({ tex, display }: { tex: string; display: boolean }) => {
 
   const html = useMemo(() => {
     try {
-      return katex?.renderToString(tex, renderOptions(display));
+      return katex?.renderToString(tex, renderOptions(display, isStaticExport));
     } catch {
       // throwOnError covers bad syntax only; a formula nested too deep still throws. Show its
       // source rather than letting the error take down the whole reply.
       return undefined;
     }
-  }, [katex, tex, display]);
+  }, [katex, tex, display, isStaticExport]);
 
   if (display) {
     return html ? (

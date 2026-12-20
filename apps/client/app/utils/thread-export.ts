@@ -69,3 +69,20 @@ export const exportThreadJson = (
     }),
     getExportFileName(name, 'json')
   );
+
+/**
+ * The chat as one HTML file that reads like the chat, thinking and sources included, with its
+ * pictures inside. The renderer loads only when asked, so the chat never downloads it.
+ */
+export const exportThreadHtml = async (
+  name: string,
+  thread: IThreads[number],
+  messages: readonly IMessage[]
+) => {
+  const { renderThreadHtml } = await import('@/components/ThreadExport');
+  const html = await renderThreadHtml({ name, thread, messages });
+  downloadBlob(
+    new Blob([html], { type: 'text/html;charset=utf-8' }),
+    getExportFileName(name, 'html')
+  );
+};

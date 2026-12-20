@@ -18,6 +18,7 @@ import { cn, downloadBlob } from '@/utils';
 import { getPreviewKind } from '@/utils/code-preview';
 import CodePreview from './CodePreview';
 import CopyButton from './CopyButton';
+import { useIsStaticExport } from './static-export';
 
 // Demo chats exist to show what a reply can become, so their previews open first.
 const isDemoThreadAtom = atom((get) => Boolean(get(threadAtom)?.metadata.isDemo));
@@ -109,9 +110,11 @@ const CodeBlock = ({
     (/^[a-z0-9]{1,12}$/.test(normalizedLanguage) ? normalizedLanguage : 'txt');
   const downloadName = safeFilename(filename || '') || `snippet-${index}.${extension}`;
   const { resolvedTheme } = useTheme();
+  const isStaticExport = useIsStaticExport();
   // Dark is the default until the resolved theme is known.
   const codeTheme = resolvedTheme === 'light' ? oneLight : oneDark;
-  const previewKind = getPreviewKind(normalizedLanguage);
+  // An exported file runs no script, so it shows the code without a preview.
+  const previewKind = isStaticExport ? undefined : getPreviewKind(normalizedLanguage);
   const isDemoThread = useAtomValue(isDemoThreadAtom);
   const [view, setView] = useState<View>(isDemoThread ? 'preview' : 'code');
   // Panels fade in only after a switch, not when the reply first appears.
@@ -177,6 +180,8 @@ const CodeBlock = ({
           }}
           codeTagProps={{ className: 'font-mono text-[0.8125rem] leading-6' }}
           language={normalizedLanguage}
+          // An export colors its tokens from a stylesheet, so they follow the reader's theme.
+          useInlineStyles={!isStaticExport}
           style={codeTheme}>
           {code}
         </SyntaxHighlighter>
@@ -184,7 +189,11 @@ const CodeBlock = ({
     );
 
   return (
-    <figure className="my-4 block w-full min-w-0 max-w-full overflow-hidden rounded-xl border border-code-foreground/10 bg-code text-code-foreground shadow-sm">
+    <figure
+      className={cn(
+        'my-4 block w-full min-w-0 max-w-full overflow-hidden rounded-xl border border-code-foreground/10 bg-code text-code-foreground shadow-sm',
+        isStaticExport && 'export-code'
+      )}>
       <figcaption className="flex min-h-10 items-center justify-between gap-3 border-b border-code-foreground/10 bg-code-header px-2.5 py-1.5 sm:px-3">
         <div className="flex min-w-0 items-center gap-2 font-mono text-xs">
           <span className="truncate text-code-foreground" title={downloadName}>
@@ -194,58 +203,61 @@ const CodeBlock = ({
             {normalizedLanguage}
           </span>
         </div>
-        <div className="flex shrink-0 items-center gap-1">
-          {previewKind && (
-            <div
-              role="tablist"
-              aria-label="Show code or preview"
-              className="mr-1 flex items-center rounded-md border border-code-foreground/10 p-0.5">
-              {views.map((tab) => {
-                const Icon = viewIcons[tab];
-                const isSelected = selectedView === tab;
-                const isWaiting = tab === 'preview' && !isComplete;
+        {/* An exported file runs no script, so it has no buttons. */}
+        {!isStaticExport && (
+          <div className="flex shrink-0 items-center gap-1">
+            {previewKind && (
+              <div
+                role="tablist"
+                aria-label="Show code or preview"
+                className="mr-1 flex items-center rounded-md border border-code-foreground/10 p-0.5">
+                {views.map((tab) => {
+                  const Icon = viewIcons[tab];
+                  const isSelected = selectedView === tab;
+                  const isWaiting = tab === 'preview' && !isComplete;
 
-                return (
-                  <button
-                    key={tab}
-                    id={tabId(tab)}
-                    type="button"
-                    role="tab"
-                    aria-selected={isSelected}
-                    aria-controls={panelId}
-                    tabIndex={isSelected ? 0 : -1}
-                    disabled={isWaiting}
-                    title={isWaiting ? 'Preview opens once the code finishes' : undefined}
-                    onClick={() => switchTo(tab)}
-                    onKeyDown={onTabKeyDown}
-                    className={cn(
-                      'flex h-6 items-center gap-1 rounded-[0.3rem] px-1.5 font-sans text-xs text-code-foreground/70 transition-colors duration-150 hover:text-code-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50 sm:px-2',
-                      isSelected && 'bg-code-foreground/10 text-code-foreground'
-                    )}>
-                    <Icon className="size-3.5" aria-hidden="true" />
-                    {viewLabels[tab]}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-          <CopyButton
-            text={code}
-            label="Code"
-            className="text-code-foreground hover:bg-code-foreground/10 hover:text-code-foreground"
-          />
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            title={`Download ${downloadName}`}
-            aria-label={`Download ${downloadName}`}
-            onClick={downloadCode}
-            className="h-8 px-2 text-code-foreground transition-[translate,scale,background-color,color] duration-150 ease-[var(--ease-out)] hover:-translate-y-0.5 hover:bg-code-foreground/10 hover:text-code-foreground active:scale-[0.95] motion-reduce:hover:translate-y-0 motion-reduce:active:scale-100">
-            <DownloadIcon className="size-3.5" />
-            <span className="hidden sm:inline">Download</span>
-          </Button>
-        </div>
+                  return (
+                    <button
+                      key={tab}
+                      id={tabId(tab)}
+                      type="button"
+                      role="tab"
+                      aria-selected={isSelected}
+                      aria-controls={panelId}
+                      tabIndex={isSelected ? 0 : -1}
+                      disabled={isWaiting}
+                      title={isWaiting ? 'Preview opens once the code finishes' : undefined}
+                      onClick={() => switchTo(tab)}
+                      onKeyDown={onTabKeyDown}
+                      className={cn(
+                        'flex h-6 items-center gap-1 rounded-[0.3rem] px-1.5 font-sans text-xs text-code-foreground/70 transition-colors duration-150 hover:text-code-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50 sm:px-2',
+                        isSelected && 'bg-code-foreground/10 text-code-foreground'
+                      )}>
+                      <Icon className="size-3.5" aria-hidden="true" />
+                      {viewLabels[tab]}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            <CopyButton
+              text={code}
+              label="Code"
+              className="text-code-foreground hover:bg-code-foreground/10 hover:text-code-foreground"
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              title={`Download ${downloadName}`}
+              aria-label={`Download ${downloadName}`}
+              onClick={downloadCode}
+              className="h-8 px-2 text-code-foreground transition-[translate,scale,background-color,color] duration-150 ease-[var(--ease-out)] hover:-translate-y-0.5 hover:bg-code-foreground/10 hover:text-code-foreground active:scale-[0.95] motion-reduce:hover:translate-y-0 motion-reduce:active:scale-100">
+              <DownloadIcon className="size-3.5" />
+              <span className="hidden sm:inline">Download</span>
+            </Button>
+          </div>
+        )}
       </figcaption>
       {previewKind ? <SmoothHeight enabled={isComplete}>{panels}</SmoothHeight> : panels}
     </figure>
