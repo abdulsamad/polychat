@@ -107,7 +107,20 @@ const VaultUnlockPanel = ({
   const isStuck = methods !== null && !hasPassphrase && (!hasPasskey || passkeyDead);
 
   useEffect(() => {
-    if (showPassphraseField) passphraseRef.current?.focus();
+    const field = passphraseRef.current;
+    if (!showPassphraseField || !field) return;
+    // Waits for the dialog or drawer to finish opening: a keyboard that opens while a drawer
+    // slides up makes vaul size the drawer from its mid-slide position, so it stops short.
+    const surface = field.closest<HTMLElement>('[role="dialog"]');
+    const opening = surface?.getAnimations().map((animation) => animation.finished) ?? [];
+    let cancelled = false;
+    void Promise.allSettled(opening).then(() => {
+      if (cancelled || !field.isConnected || surface?.dataset.state === 'closed') return;
+      field.focus();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [showPassphraseField]);
 
   const finish = (afterPasskeyFailure: boolean) => {
