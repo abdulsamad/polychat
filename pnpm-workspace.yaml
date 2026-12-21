@@ -55,5 +55,8 @@ overrides:
   terser@5: '>=5.51.3 <6'
   minimatch@11: '>=11.0.10 <12'
   katex@0.16: '>=0.18.2 <0.19'
+  # Dependabot alerts 321 and 323 (ReDoS in range parsing).
+  semver@6: '>=6.3.2 <7'
+  semver@7: '>=7.8.6 <8'
 
 # apps/** packages/** means "all subdirectories" resulting in next error. Once an app has built, your workspace declaration is picking up apps/docs/.next as a workspace.
