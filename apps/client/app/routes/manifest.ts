@@ -1,5 +1,7 @@
 import { POLYCHAT_APP_DESCRIPTION, POLYCHAT_APP_NAME } from 'utils';
 
+import { THEME_COLORS } from '@/components/ThemeProvider';
+
 const icon = (file: string, size: number, purpose: 'any' | 'maskable' = 'any') => ({
   src: `/${file}`,
   sizes: `${size}x${size}`,
@@ -17,8 +19,8 @@ export const loader = () =>
       description: POLYCHAT_APP_DESCRIPTION,
       start_url: '/',
       display: 'standalone',
-      background_color: '#f5f5f5',
-      theme_color: '#AD46FF',
+      background_color: THEME_COLORS.light,
+      theme_color: THEME_COLORS.light,
       icons: [
         ...[32, 48, 96, 144, 192, 512].map((size) => icon(`${size}x${size}.png`, size)),
         ...[192, 512].map((size) => icon(`maskable-${size}x${size}.png`, size, 'maskable')),

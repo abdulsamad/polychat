@@ -27,6 +27,23 @@ const SIDEBAR_WIDTH_MOBILE = '18rem';
 const SIDEBAR_WIDTH_ICON = '3rem';
 const SIDEBAR_KEYBOARD_SHORTCUT = 'b';
 
+// Where a swipe that opens the phone sidebar starts. Clear of the screen edge, which belongs to
+// the back gesture on Android and iOS.
+const OPEN_SWIPE_START = 28;
+const OPEN_SWIPE_END = 96;
+
+/** Whether the touch is on something that scrolls sideways itself, such as code or a table. */
+const scrollsSideways = (target: Element) => {
+  for (let element: Element | null = target; element; element = element.parentElement) {
+    if (
+      element.scrollWidth > element.clientWidth &&
+      /auto|scroll/.test(getComputedStyle(element).overflowX)
+    )
+      return true;
+  }
+  return false;
+};
+
 type SidebarContext = {
   state: 'expanded' | 'collapsed';
   open: boolean;
@@ -91,10 +108,15 @@ function SidebarProvider({
 
   const handleMobileEdgeTouchStart = React.useCallback(
     (event: React.TouchEvent<HTMLDivElement>) => {
+      mobileTouchStart.current = null;
       if (!isMobile || openMobile || event.touches.length !== 1) return;
 
+      const target = event.target as Element;
+      // Touches in a dialog bubble here through React, though they are not on the page itself.
+      if (!event.currentTarget.contains(target) || scrollsSideways(target)) return;
+
       const touch = event.touches[0];
-      if (touch.clientX <= 24) {
+      if (touch.clientX >= OPEN_SWIPE_START && touch.clientX <= OPEN_SWIPE_END) {
         mobileTouchStart.current = { x: touch.clientX, y: touch.clientY };
       }
     },
