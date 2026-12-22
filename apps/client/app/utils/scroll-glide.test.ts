@@ -61,12 +61,17 @@ test('it catches up faster from further behind', () => {
 });
 
 test('a long way skips to half a viewport from the end', () => {
-  assert.ok(glideStep(startGlide(0, 10_000), 10_000, 16, VIEWPORT).position >= 10_000 - VIEWPORT / 2);
+  assert.ok(
+    glideStep(startGlide(0, 10_000), 10_000, 16, VIEWPORT).position >= 10_000 - VIEWPORT / 2
+  );
   assert.ok(settle(10_000, 16) < 1500);
 });
 
 test('a stalled frame does not leap', () => {
-  assert.deepEqual(glideStep(startGlide(0, 100), 100, 5000, VIEWPORT), glideStep(startGlide(0, 100), 100, 64, VIEWPORT));
+  assert.deepEqual(
+    glideStep(startGlide(0, 100), 100, 5000, VIEWPORT),
+    glideStep(startGlide(0, 100), 100, 64, VIEWPORT)
+  );
 });
 
 test('content that got shorter ends the glide at the new end', () => {

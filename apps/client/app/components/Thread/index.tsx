@@ -30,6 +30,7 @@ import {
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useSidebar } from '@/components/ui/sidebar';
 import Message from '@/components/Message';
+import RegenerateWith from '@/components/Message/RegenerateWith';
 import { Button } from '@/components/ui/button';
 import useFollowLatest from '@/hooks/useFollowLatest';
 import useSubmitMessage from '@/hooks/useSubmitMessage';
@@ -107,6 +108,7 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
     unsentFollowerIds,
     editMessage: editFrom,
     retryMessage,
+    retryMessageWith,
     canResend,
     resendFrom,
     regenerateReply,
@@ -121,14 +123,21 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
     (id: string, content: string) => resendActions.current.editFrom(id, content),
     []
   );
-  // Called with no arguments: a click event would read as edited text.
-  const retryRun = useCallback(() => void retryMessage(), [retryMessage]);
   // What the last press did to the answer, for screen readers.
   const [replyNotice, setReplyNotice] = useState('');
   // It ends with the request it reported, so the same words are announced again next time.
   useEffect(() => {
     if (!isChatResponseLoading) setReplyNotice('');
   }, [isChatResponseLoading, thread?.id]);
+  // Called with no arguments: a click event would read as edited text.
+  const retryRun = useCallback(() => {
+    const isUnsent =
+      messages.find(({ id }) => id === retryableMessageId)?.metadata.requestState === 'unsent';
+    if (!retryMessage()) return;
+    setReplyNotice(isUnsent ? 'Sending' : 'Trying again');
+    // Its button goes with the error.
+    requestAnimationFrame(focusComposerWithMouse);
+  }, [messages, retryMessage, retryableMessageId]);
   const regenerate = useCallback((id: string) => {
     const sent = resendActions.current.regenerateReply(id);
     if (sent) {
@@ -144,6 +153,14 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
       focusComposerWithMouse();
     });
   }, []);
+  // The failed prompt whose model picker is open.
+  const [tryingId, setTryingId] = useState<string | null>(null);
+  const retryWith = (id: string, model: ModelOption) => {
+    void retryMessageWith(id, model).then((sent) => {
+      if (sent) setReplyNotice(`Trying again with ${getDisplayName(model)}`);
+      focusComposerWithMouse();
+    });
+  };
   const previousReply = useAtomValue(threadPreviousReplyAtom);
   const showPreviousReply = useSetAtom(showPreviousReplyAtom);
   const previousReplyRef = useRef<HTMLButtonElement>(null);
@@ -306,6 +323,32 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
     ? messages.findLastIndex(({ metadata }) => metadata.requestId === activeJob?.id)
     : messages.findLastIndex(({ metadata }) => !queuedProps.has(metadata.requestId ?? ''));
 
+  // As when regenerating, videos offer no choice of model.
+  const tryAnotherModel = thread &&
+    models &&
+    chatError &&
+    retryableMessageId &&
+    thread.settings.modelType !== 'video' && (
+      <RegenerateWith
+        messageId={retryableMessageId}
+        type={isImageModel ? 'image' : 'text'}
+        value={thread.settings.model}
+        models={models}
+        open={tryingId === retryableMessageId}
+        onOpenChange={(open) => setTryingId(open ? retryableMessageId : null)}
+        followerIds={unsentFollowerIds}
+        onPick={retryWith}
+        canResend={canRetry}
+        trigger="failure"
+      />
+    );
+
+  // Gone with its error, the picker must not open by itself when the next one comes.
+  const canTryAnotherModel = Boolean(tryAnotherModel);
+  useEffect(() => {
+    if (!canTryAnotherModel) setTryingId(null);
+  }, [canTryAnotherModel]);
+
   const requestStatus = (
     <>
       {(isChatResponseLoading || (isImageModel && Boolean(chatError))) &&
@@ -314,6 +357,7 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
             error={isChatResponseLoading ? undefined : chatError?.message}
             onRetry={retryableMessageId ? retryRun : undefined}
             canRetry={canRetry}
+            retryAlternative={tryAnotherModel}
             size={
               thread?.settings.modelConfig &&
               'size' in thread.settings.modelConfig &&
@@ -343,19 +387,20 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="h-9 border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                  className="h-9 text-foreground pointer-coarse:h-11"
                   disabled={!canRetry}
                   onClick={retryRun}>
                   <RotateCcwIcon />
                   Retry
                 </Button>
               )}
+              {tryAnotherModel}
               {chatError.sharedServer && (
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="h-9"
+                  className="h-9 text-foreground pointer-coarse:h-11"
                   onClick={openByokSettings}>
                   <KeyRoundIcon />
                   Use your own key

@@ -495,7 +495,7 @@ const MessageContent = ({
       onOpenChange={setIsPickingModel}
       onPick={onRegenerateWith}
       canResend={canResend}
-      isTriggerHidden={isImage}
+      trigger={isImage ? 'menus' : 'arrow'}
     />
   );
   const actionButtons = (showActions || showRegenerate) && (

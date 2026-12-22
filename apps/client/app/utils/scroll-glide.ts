@@ -56,8 +56,7 @@ export const glideStep = (
   const distance = target - start;
   const urgency = Math.min(1, Math.max(0, distance - NEAR_PX) / (FAR_PX - NEAR_PX));
   const grown = Math.min(MAX_COUNTED_GROWTH_PX, Math.max(0, target - end));
-  const speed =
-    endSpeed * Math.exp(-elapsed / END_SPEED_WINDOW_MS) + grown / END_SPEED_WINDOW_MS;
+  const speed = endSpeed * Math.exp(-elapsed / END_SPEED_WINDOW_MS) + grown / END_SPEED_WINDOW_MS;
   const timeConstant = Math.min(
     GLIDE_TIME_CONSTANT_MS - (GLIDE_TIME_CONSTANT_MS - CATCH_UP_TIME_CONSTANT_MS) * urgency,
     Math.max(SHORTEST_TIME_CONSTANT_MS, TRAIL_PX / (2 * speed))
