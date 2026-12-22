@@ -173,3 +173,30 @@ test('All sends the whole chat with your own key; free models still stop at the 
   assert.equal(sent(true), HOSTED_CONTEXT_MESSAGES);
   assert.equal(getContextMessageLimit('all'), 'all');
 });
+
+test('a reply of found pictures alone is carried as what was searched, without addresses', () => {
+  const found = (query: string) => ({ query, url: 'https://img.example/a.jpg' });
+  const context = buildContextMessages(
+    [
+      { role: 'user', content: 'Show me cats' },
+      {
+        role: 'assistant',
+        content: '',
+        foundImages: [found('cat'), found('cat'), found('kitten')],
+      },
+      { role: 'user', content: 'And dogs' },
+      { role: 'assistant', content: 'Here are dogs.', foundImages: [found('dog')] },
+    ],
+    'Which is bigger?'
+  );
+  assert.deepEqual(
+    context.map(({ content }) => content),
+    [
+      'Show me cats',
+      '[Showed pictures found for: cat, kitten]',
+      'And dogs',
+      'Here are dogs.',
+      'Which is bigger?',
+    ]
+  );
+});

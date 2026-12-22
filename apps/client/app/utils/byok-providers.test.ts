@@ -1178,6 +1178,7 @@ test('Firecrawl works, and stops, in browsers without AbortSignal.any', async ()
         apiKey: 'fc-not-a-real-key',
         linkedUrls: [],
         maxSearches: 1,
+        maxImageSearches: 1,
         maxPageReads: 1,
         signal: stop.signal,
       });
@@ -1226,7 +1227,113 @@ test("Firecrawl replaces Claude's own web tools rather than joining them", async
   const tools = calls[0].body.tools as { name: string; input_schema?: object }[];
   assert.deepEqual(
     tools.map(({ name }) => name),
-    ['web_search', 'web_fetch']
+    ['web_search', 'image_search', 'web_fetch']
   );
   assert.ok(tools.every(({ input_schema }) => input_schema));
+});
+
+const pictures = (...items: object[]) =>
+  Response.json({ success: true, creditsUsed: 2, data: { images: items } });
+const picture = (name: string) => ({
+  imageUrl: `https://img.example/${name}.jpg`,
+  url: `https://pages.example/${name}`,
+  title: `A ${name}`,
+});
+
+test('an image search shows its pictures, and the model never gets their addresses', async () => {
+  const { modelCalls, webCalls, of } = await firecrawlChat(
+    'Show me a cat',
+    (_, step) =>
+      step === 0 ? toolCalls([['image_search', { query: 'cat' }]]) : textReply('Here are some.'),
+    () =>
+      pictures(
+        picture('cat'),
+        picture('cat'),
+        { ...picture('plain'), imageUrl: 'http://img.example/plain.jpg' },
+        { ...picture('script'), url: 'javascript:alert(1)' },
+        { title: 'No address' }
+      )
+  );
+  assert.deepEqual(webCalls[0].body.sources, ['images']);
+  assert.equal(webCalls[0].body.safe, true);
+  assert.deepEqual(of('found-images'), [
+    {
+      type: 'found-images',
+      images: [
+        {
+          url: 'https://img.example/cat.jpg',
+          pageUrl: 'https://pages.example/cat',
+          title: 'A cat',
+          query: 'cat',
+        },
+      ],
+    },
+  ]);
+  assert.deepEqual(of('web-activity')[0], {
+    type: 'web-activity',
+    activity: 'images',
+    detail: 'cat',
+  });
+  assert.equal(of('source').length, 0);
+  const told = JSON.stringify(modelCalls[1].body.messages);
+  assert.match(told, /pages\.example\/cat/);
+  assert.doesNotMatch(told, /img\.example/);
+});
+
+test('image searches stop at three, and count as searches', async () => {
+  const { modelCalls, webCalls } = await firecrawlChat(
+    'Show me everything',
+    ({ body }, step) =>
+      body.tool_choice === 'none'
+        ? textReply('Done.')
+        : toolCalls([[step < 5 ? 'image_search' : 'web_search', { query: `q${step}` }]]),
+    ({ body }) => (body.sources ? pictures(picture('cat')) : found('https://a.example/'))
+  );
+  assert.equal(webCalls.filter(({ body }) => body.sources).length, 3);
+  assert.equal(webCalls.length, 5);
+  assert.match(JSON.stringify(modelCalls.at(-1)!.body.messages), /No image searches left/);
+});
+
+test('an image search that finds nothing, or fails, tells the model', async () => {
+  const told = async (firecrawl: () => Response) => {
+    const { modelCalls, of } = await firecrawlChat(
+      'Show me a cat',
+      (_, step) =>
+        step === 0 ? toolCalls([['image_search', { query: 'cat' }]]) : textReply('None, sorry.'),
+      firecrawl
+    );
+    assert.equal(of('found-images').length, 0);
+    return { model: JSON.stringify(modelCalls[1].body.messages), problems: of('web-problem') };
+  };
+  assert.match((await told(() => pictures())).model, /No pictures were found/);
+  const broke = await told(() => Response.json({ success: false, error: 'Pay' }, { status: 402 }));
+  assert.match(broke.model, /Pay/);
+  assert.deepEqual(broke.problems, [{ type: 'web-problem', problem: 'no-credits' }]);
+});
+
+test('Firecrawl credits are counted for every call that reports them', async () => {
+  const { of } = await firecrawlChat(
+    'Read https://a.example/gone',
+    (_, step) =>
+      step === 0
+        ? toolCalls([
+            ['web_search', { query: 'news' }],
+            ['web_fetch', { url: 'https://a.example/gone' }],
+          ])
+        : textReply('Done.'),
+    ({ url }) =>
+      url.endsWith('/search')
+        ? Response.json({ success: true, creditsUsed: 2, data: { web: [] } })
+        : // An error page is still a page read.
+          Response.json({
+            success: true,
+            data: { markdown: 'Not found', metadata: { statusCode: 404, creditsUsed: 1 } },
+          })
+  );
+  assert.deepEqual(
+    of('web-credits')
+      .map((part) => (part.type === 'web-credits' ? part.credits : 0))
+      .sort(),
+    [1, 2]
+  );
 });

@@ -13,6 +13,7 @@ import {
   CopyIcon,
   CropIcon,
   DownloadIcon,
+  ExternalLinkIcon,
   FlipHorizontal2Icon,
   FlipVertical2Icon,
   ImageOffIcon,
@@ -42,6 +43,7 @@ import {
 } from '@/components/ui/dialog';
 import { Slider } from '@/components/ui/slider';
 import { Separator } from '@/components/ui/separator';
+import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/utils';
 import type { ViewerImage } from '@/utils/chat-images';
 import {
@@ -53,6 +55,7 @@ import {
   quarterTurns,
   type CropRect,
 } from '@/utils/crop-rect';
+import { hostOf } from '@/components/Message/Sources';
 import CropFrame from '@/components/Message/CropFrame';
 import ZoomableImage from '@/components/Message/ZoomableImage';
 
@@ -249,9 +252,12 @@ const ImageEditor = ({
   enterFocus,
   escapeRef,
   onImageError,
-  viewOnly = false,
+  viewOnly: isPreview = false,
 }: ImageEditorProps) => {
-  const { url, alt } = image;
+  const { url, alt, pageUrl } = image;
+  // Another site's picture can be shown but not read, so edits and export would fail.
+  const viewOnly = isPreview || Boolean(pageUrl);
+  const label = alt || (pageUrl ? 'Image from the web' : 'Generated image');
   const [rotation, setRotation] = useState(0);
   const [flipX, setFlipX] = useState(false);
   const [flipY, setFlipY] = useState(false);
@@ -445,11 +451,13 @@ const ImageEditor = ({
 
   return (
     <>
-      <DialogTitle className="sr-only">{alt || 'Generated image'}</DialogTitle>
+      <DialogTitle className="sr-only">{label}</DialogTitle>
       <DialogDescription className="sr-only">
-        {viewOnly
-          ? 'Preview of an attached image, not sent yet. Zoom and pan only.'
-          : 'Fullscreen image viewer with zoom, crop, image editing, download, copy, and share controls.'}{' '}
+        {pageUrl
+          ? 'Image from the web. Zoom and pan only, with a link to its page.'
+          : viewOnly
+            ? 'Preview of an attached image, not sent yet. Zoom and pan only.'
+            : 'Fullscreen image viewer with zoom, crop, image editing, download, copy, and share controls.'}{' '}
         Drag or use the arrow keys to move. Pinch, Ctrl and scroll, or the plus and minus keys zoom;
         double-click zooms in and back, 0 fits the image to the screen and 1 shows it at 100%.
         {hasMany &&
@@ -457,7 +465,7 @@ const ImageEditor = ({
       </DialogDescription>
       <ZoomableImage
         src={url}
-        alt={alt || 'Generated image'}
+        alt={label}
         rotation={rotation}
         flipX={flipX}
         flipY={flipY}
@@ -473,6 +481,8 @@ const ImageEditor = ({
         canSwipe={(direction) => index + direction >= 0 && index + direction < total}
         label="Image. Arrow keys move it; plus, minus and 0 zoom."
         className="overflow-hidden rounded-xl bg-black/95"
+        // White in both themes: dark logos and diagrams often have a clear background.
+        imageClassName={pageUrl ? 'bg-white' : undefined}
         viewportClassName={cn(
           enterFrom && 'animate-in fade-in-0 duration-200 ease-[var(--ease-out)]',
           // Reduced motion keeps the fade and drops the slide.
@@ -490,7 +500,21 @@ const ImageEditor = ({
               <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 px-6 text-center text-white/70">
                 <ImageOffIcon className="size-10" aria-hidden="true" />
                 <p className="text-sm font-medium text-white">Image unavailable</p>
-                <p className="text-xs">This image is no longer available.</p>
+                <p className="text-xs">
+                  {pageUrl
+                    ? "This image can't be shown here. Open its page below."
+                    : 'This image is no longer available.'}
+                </p>
+              </div>
+            )}
+
+            {/* From another site, so it may take a while. */}
+            {pageUrl && !zoom.isReady && !hasFailed && (
+              <div
+                role="status"
+                className="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 text-sm text-white/70">
+                <Spinner aria-hidden="true" />
+                Loading image
               </div>
             )}
 
@@ -647,6 +671,20 @@ const ImageEditor = ({
           </>
         )}
       </ZoomableImage>
+      {pageUrl && (
+        <a
+          href={pageUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          referrerPolicy="no-referrer"
+          className="mx-auto mt-3 flex min-h-11 max-w-full items-center gap-2 rounded-md px-3 py-1 text-sm hover:bg-accent/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <span className="flex min-w-0 flex-col">
+            <span className="truncate">{label}</span>
+            <span className="truncate text-xs text-muted-foreground">{hostOf(pageUrl)}</span>
+          </span>
+          <ExternalLinkIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+        </a>
+      )}
       {/* While cropping these are locked, so the stage takes their room. A preview has none. */}
       {!viewOnly && (
         <Accordion

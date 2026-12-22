@@ -52,3 +52,19 @@ test('a generated image with no picture left is skipped', () => {
   } as Partial<IMessage>);
   assert.deepEqual(getChatImages([gone]), []);
 });
+
+test('pictures found on the web come last in their message, with their page', () => {
+  const found = message('m1', {
+    role: 'assistant',
+    fileAttachments: [attachment('made')],
+    foundImages: [
+      { url: 'https://img.example/a.jpg', pageUrl: 'https://a.example/', title: 'A', query: 'q' },
+    ],
+  });
+  assert.deepEqual(getChatImages([found])[1], {
+    id: 'm1:found-0',
+    url: 'https://img.example/a.jpg',
+    alt: 'A',
+    pageUrl: 'https://a.example/',
+  });
+});

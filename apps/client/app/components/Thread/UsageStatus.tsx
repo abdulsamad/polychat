@@ -107,7 +107,12 @@ const UsageStatus = () => {
         <PopoverTrigger className="inline-flex max-w-full items-center gap-2 rounded-full border border-border/70 bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground shadow-sm transition-[transform,background-color] duration-150 ease-[var(--ease-out)] hover:bg-muted active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none">
           <span className="font-semibold text-foreground">Chat usage</span>
           <span aria-hidden="true">·</span>
-          <span className="font-mono tabular-nums">{formatTokens(stats.totalTokens)} tokens</span>
+          <span className="font-mono tabular-nums">
+            {/* Replies stopped after a search have credits but no tokens. */}
+            {stats.totalTokens > 0
+              ? `${formatTokens(stats.totalTokens)} tokens`
+              : `${formatTokens(stats.firecrawlCredits)} Firecrawl credits`}
+          </span>
           {speed !== undefined && (
             <>
               <span aria-hidden="true">·</span>
@@ -127,6 +132,14 @@ const UsageStatus = () => {
             speedNote="Average"
             ttftNote="Typical wait"
           />
+          {stats.firecrawlCredits > 0 && (
+            <p className="flex items-baseline justify-between gap-3 border-t border-border/70 px-4 py-3 text-xs text-muted-foreground">
+              Firecrawl credits, stopped replies included
+              <span className="font-mono text-sm font-semibold text-foreground tabular-nums">
+                {formatTokens(stats.firecrawlCredits)}
+              </span>
+            </p>
+          )}
         </PopoverContent>
       </Popover>
     </aside>
