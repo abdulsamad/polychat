@@ -35,6 +35,16 @@ export interface ChatSource {
   title?: string;
 }
 
+/** A picture an image search found. It stays on its own site, so it can stop loading later. */
+export interface FoundImage {
+  url: string;
+  /** The page it is on. */
+  pageUrl: string;
+  title?: string;
+  /** What was searched for, to group a reply's pictures. */
+  query: string;
+}
+
 /**
  * A stretch of the reply that a web page backs up. `start` and `end` are positions in the reply
  * text (JavaScript string offsets, end exclusive), and `url` is one of the reply's sources.
@@ -46,7 +56,7 @@ export interface ChatCitation {
 }
 
 /** What the provider is doing on the web for the reply, while it does it. */
-export type WebActivity = 'search' | 'read';
+export type WebActivity = 'search' | 'images' | 'read';
 
 /**
  * Why a reply went without some or all of its web search, when that is down to the search
@@ -71,6 +81,8 @@ export type ChatStreamPart =
   /** How many pictures the reply is still generating, sent whenever that number changes. */
   | { type: 'image-progress'; pending: number }
   | { type: 'source'; source: ChatSource }
+  /** Pictures from one image search. */
+  | { type: 'found-images'; images: FoundImage[] }
   /**
    * Sent when a web search or page read starts, and with no activity when it ends. The detail is
    * the search query or the page address, when the provider says.
@@ -84,5 +96,7 @@ export type ChatStreamPart =
   | { type: 'unread-link'; url: string }
   /** The web search service failed, so the reply may lack web results. */
   | { type: 'web-problem'; problem: WebProblem }
+  /** Credits one search or page read used, as the search service reports them. */
+  | { type: 'web-credits'; credits: number }
   | { type: 'metadata'; metadata: ChatResponseMetadata }
   | { type: 'error'; error: string };

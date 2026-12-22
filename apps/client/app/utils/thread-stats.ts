@@ -13,6 +13,7 @@ export interface StatsMessage {
     };
     timing?: { ttftMs?: number; totalMs: number };
     cancelled?: boolean;
+    firecrawlCredits?: number;
   };
 }
 
@@ -29,6 +30,8 @@ export interface ThreadStats {
   averageTokensPerSecond?: number;
   /** The typical wait for a reply's first answer token. */
   medianTtftMs?: number;
+  /** Across every reply, stopped and failed ones included: their searches were billed too. */
+  firecrawlCredits: number;
 }
 
 /** Totals for a chat's replies. */
@@ -65,6 +68,10 @@ export const getThreadStats = (messages: StatsMessage[]): ThreadStats => {
     reasoningTokens: sum(({ reasoningTokens }) => reasoningTokens),
     averageTokensPerSecond: streamingMs > 0 ? answerTokens / (streamingMs / 1000) : undefined,
     medianTtftMs: median(ttfts),
+    firecrawlCredits: messages.reduce(
+      (total, { metadata }) => total + (metadata.firecrawlCredits ?? 0),
+      0
+    ),
   };
 };
 

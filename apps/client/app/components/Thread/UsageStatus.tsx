@@ -127,6 +127,14 @@ const UsageStatus = () => {
             speedNote="Average"
             ttftNote="Typical wait"
           />
+          {stats.firecrawlCredits > 0 && (
+            <p className="flex items-baseline justify-between border-t border-border/70 px-4 py-3 text-xs text-muted-foreground">
+              Firecrawl credits
+              <span className="font-mono text-sm font-semibold text-foreground tabular-nums">
+                {formatTokens(stats.firecrawlCredits)}
+              </span>
+            </p>
+          )}
         </PopoverContent>
       </Popover>
     </aside>

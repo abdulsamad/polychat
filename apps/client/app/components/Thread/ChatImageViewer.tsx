@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 
 import type { IMessage } from '@/store/index';
 import { getChatImages } from '@/utils/chat-images';
+import { unavailableImages } from '@/components/Message/FoundImages';
 import ImageEditorDialog from '@/components/Message/ImageEditorDialog';
 
 const OpenChatImageContext = createContext<((id: string) => void) | undefined>(undefined);
@@ -21,7 +22,10 @@ interface ChatImageViewerProps {
 export const ChatImageViewer = ({ messages, children }: ChatImageViewerProps) => {
   const [openId, setOpenId] = useState<string>();
   // Listed only while open: the chat changes on every streamed token.
-  const images = openId ? getChatImages(messages) : [];
+  // Found pictures whose site refused them are not in the chat, so they are skipped here too.
+  const images = openId
+    ? getChatImages(messages).filter(({ id, url }) => id === openId || !unavailableImages.has(url))
+    : [];
   const index = images.findIndex(({ id }) => id === openId);
 
   // A picture deleted while it is shown closes the viewer.

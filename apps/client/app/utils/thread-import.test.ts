@@ -198,3 +198,20 @@ test('importing an imported chat again does not stack the suffix', () => {
   assert.ok(result.ok);
   assert.equal(result.chat.name, 'Trip plan');
 });
+
+test('found pictures keep only https images with a web page', () => {
+  const image = { url: 'https://img.example/a.jpg', pageUrl: 'https://a.example/', query: 'a' };
+  const crafted = {
+    ...reply,
+    foundImages: [
+      image,
+      { ...image, url: 'http://img.example/a.jpg' },
+      { ...image, pageUrl: 'javascript:alert(1)' },
+    ],
+    metadata: { ...reply.metadata, firecrawlCredits: -4 },
+  };
+  const result = parseThreadExport(exported({}, [prompt, crafted]), newId);
+  assert.ok(result.ok);
+  assert.deepEqual(result.chat.messages[1].foundImages, [image]);
+  assert.equal(result.chat.messages[1].metadata.firecrawlCredits, undefined);
+});

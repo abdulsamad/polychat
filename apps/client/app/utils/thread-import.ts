@@ -58,6 +58,16 @@ const message = z
     imageAttachments: optional(z.array(attachment)),
     fileAttachments: optional(z.array(attachment)),
     sources: optional(z.array(z.object({ url: z.string(), title: optional(z.string()) }))),
+    foundImages: optional(
+      z.array(
+        z.object({
+          url: z.string(),
+          pageUrl: z.string(),
+          title: optional(z.string()),
+          query: z.string().catch(''),
+        })
+      )
+    ),
     searchQueries: optional(z.array(z.string())),
     citations: optional(z.array(z.object({ url: z.string(), start: z.number(), end: z.number() }))),
     unreadLinks: optional(z.array(z.string())),
@@ -97,6 +107,7 @@ const message = z
         })
       ),
       imageUsageUnreported: optional(z.boolean()),
+      firecrawlCredits: count,
       finishReason: optional(z.string()),
       cancelled: optional(z.boolean()),
       responseId: optional(z.string()),
@@ -184,6 +195,9 @@ const readMessage = (exported: z.infer<typeof message>, newId: () => string): IM
     sources,
     citations: rest.citations?.filter(({ url }) => sourceUrls.has(url)),
     unreadLinks: rest.unreadLinks?.filter(isWebUrl),
+    foundImages: rest.foundImages
+      ?.filter(({ url, pageUrl }) => /^https:\/\//i.test(url) && isWebUrl(pageUrl))
+      .map(compact),
     metadata: compact({
       ...metadata,
       usage: metadata.usage && compact(metadata.usage),
