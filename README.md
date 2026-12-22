@@ -13,7 +13,7 @@ PolyChat is a model evaluation app for focused conversations and creative work.
 - **Tune each thread** - Choose a supported model, assistant profile, response language, and whether to send previous messages as multi-turn context, and how many: 10, 20, 50, 100, or all on your own keys (20 by default), while free models remember the last 10.
 - **Use focused profiles** - Switch between Normal, Developer, Snarky Bot, Grammar Corrector, Doctor, Teacher, Historian, Chef, Data Scientist, Legal Advisor, and Custom profiles.
 - **Personalize responses** - Save up to 4,000 characters of custom instructions locally and use them with the Custom profile.
-- **Inspect usage** - Turn on detailed usage to see each reply's model and its input, output, thinking, and cached tokens. From the second reply on, a chat summary adds up the tokens and shows the average speed and the typical wait for the first token.
+- **Inspect usage** - Turn on detailed usage to see each reply's model and its input, output, thinking, and cached tokens. Replies that used Firecrawl also show the credits it reported. From the second reply on, a chat summary adds up the tokens and credits and shows the average speed and the typical wait for the first token.
 - **Keep your work close** - Store threads, messages, generated images, preferences, and custom instructions locally in your browser.
 - **Manage local data** - Rename or delete individual threads, delete all chats, or reset all local data from Settings.
 - **Bring your own keys** - Use Google Gemini, OpenAI, Anthropic, Mistral, DeepSeek, or OpenRouter keys through a browser-local session key or encrypted vault, with no account needed. Adding a key discovers the models available to it from that provider. Your key is kept only in your browser and requests go straight to the provider: it never reaches PolyChat's servers, whether you are signed in or not.
@@ -255,17 +255,29 @@ model still answers and a notice says what was missing.
    keys share the vault above, so the same passkey or passphrase unlocks them.
 3. Turn on **Web search** in a chat.
 
-Searches and page reads use your Firecrawl credits. Each reply is limited to 5 searches and 3
-page reads, and PDFs are read up to 10 pages. Firecrawl receives the search text the model
+Searches, image searches and page reads use your Firecrawl credits. Each reply is limited to 5
+searches, of which 3 can be for images, and 3 page reads. PDFs are read up to 10 pages. Turn on
+**Detailed usage** to see the credits each reply used. Firecrawl receives the search text the model
 writes and the addresses of the pages it opens, not the rest of your chat.
+
+### Images from the web
+
+In a chat that searches with Firecrawl, ask to see photos of something and the reply shows a grid
+of pictures, each with a link to its page. Select one to view it full screen. Explicit results are
+filtered out.
+
+The pictures load from the sites they are on, so those sites can see your IP address, as when you
+visit them. They aren't copied into the chat: one that its site blocks or removes is left out, and
+exported chats list links to the pages instead.
 
 ### Protection from untrusted pages
 
 A web page can contain text written to trick a model into leaking your chat, so:
 
 - With Firecrawl, the model can open only pages you linked or a search found.
-- Images from other sites in a reply load only when you press **Load image**, which shows the
-  full address first. Exported chats show a link instead.
+- An image the model links to on another site loads only when you press **Load image**, which shows the
+  full address first. Exported chats show a link instead. Image search results load right away,
+  because their addresses come from Firecrawl and the model can't change them.
 
 ## Browser support
 

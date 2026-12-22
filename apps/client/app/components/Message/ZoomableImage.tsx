@@ -619,6 +619,7 @@ const ZoomableImage = ({
             <img
               src={src}
               alt={alt}
+              referrerPolicy="no-referrer"
               width={content?.width}
               height={content?.height}
               draggable={false}

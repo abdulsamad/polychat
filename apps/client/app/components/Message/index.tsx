@@ -49,6 +49,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import ImageGenerating from '@/components/Thread/ImageGenerating';
+import FoundImages from './FoundImages';
 import { Sources, UnreadLinks, WebActivityStatus, WebProblemNotice } from './Sources';
 
 import CopyButton from './CopyButton';
@@ -136,6 +137,7 @@ const MessageContent = ({
   fileAttachments,
   pendingImages = 0,
   sources,
+  foundImages,
   searchQueries,
   citations,
   unreadLinks,
@@ -168,6 +170,7 @@ const MessageContent = ({
     model,
     usage,
     imageUsageUnreported,
+    firecrawlCredits,
     finishReason,
     cancelled,
     requestState,
@@ -678,6 +681,9 @@ const MessageContent = ({
                       Array.from({ length: pendingImages }, (_, index) => (
                         <ImageGenerating key={index} />
                       ))}
+                    {!isUser && foundImages?.length ? (
+                      <FoundImages messageId={id} images={foundImages} />
+                    ) : null}
                     {!isUser && (sources?.length || searchQueries?.length) ? (
                       <Sources
                         sources={sources ?? []}
@@ -791,6 +797,14 @@ const MessageContent = ({
                   ) : (
                     <span>Finish: {finishReason}</span>
                   ))}
+                {!isUser && showDetailedUsage && firecrawlCredits ? (
+                  <span
+                    title="What this reply's searches and page reads cost, as Firecrawl reports it."
+                    className="inline-flex items-center rounded-full border border-border/70 bg-background/70 px-2.5 py-1 font-medium shadow-sm">
+                    Firecrawl: {firecrawlCredits.toLocaleString()}{' '}
+                    {firecrawlCredits === 1 ? 'credit' : 'credits'}
+                  </span>
+                ) : null}
                 {!isUser && usage && imageUsageUnreported && (
                   <span title="The image model did not report its usage, so the total covers the text only.">
                     (image not counted)

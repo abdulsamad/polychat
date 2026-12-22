@@ -13,6 +13,7 @@ import {
   CopyIcon,
   CropIcon,
   DownloadIcon,
+  ExternalLinkIcon,
   FlipHorizontal2Icon,
   FlipVertical2Icon,
   ImageOffIcon,
@@ -53,6 +54,7 @@ import {
   quarterTurns,
   type CropRect,
 } from '@/utils/crop-rect';
+import { hostOf } from '@/components/Message/Sources';
 import CropFrame from '@/components/Message/CropFrame';
 import ZoomableImage from '@/components/Message/ZoomableImage';
 
@@ -249,9 +251,12 @@ const ImageEditor = ({
   enterFocus,
   escapeRef,
   onImageError,
-  viewOnly = false,
+  viewOnly: isPreview = false,
 }: ImageEditorProps) => {
-  const { url, alt } = image;
+  const { url, alt, pageUrl } = image;
+  // Another site's picture can be shown but not read, so edits and export would fail.
+  const viewOnly = isPreview || Boolean(pageUrl);
+  const label = alt || (pageUrl ? 'Image from the web' : 'Generated image');
   const [rotation, setRotation] = useState(0);
   const [flipX, setFlipX] = useState(false);
   const [flipY, setFlipY] = useState(false);
@@ -445,11 +450,13 @@ const ImageEditor = ({
 
   return (
     <>
-      <DialogTitle className="sr-only">{alt || 'Generated image'}</DialogTitle>
+      <DialogTitle className="sr-only">{label}</DialogTitle>
       <DialogDescription className="sr-only">
-        {viewOnly
-          ? 'Preview of an attached image, not sent yet. Zoom and pan only.'
-          : 'Fullscreen image viewer with zoom, crop, image editing, download, copy, and share controls.'}{' '}
+        {pageUrl
+          ? 'Image from the web. Zoom and pan only, with a link to its page.'
+          : viewOnly
+            ? 'Preview of an attached image, not sent yet. Zoom and pan only.'
+            : 'Fullscreen image viewer with zoom, crop, image editing, download, copy, and share controls.'}{' '}
         Drag or use the arrow keys to move. Pinch, Ctrl and scroll, or the plus and minus keys zoom;
         double-click zooms in and back, 0 fits the image to the screen and 1 shows it at 100%.
         {hasMany &&
@@ -457,7 +464,7 @@ const ImageEditor = ({
       </DialogDescription>
       <ZoomableImage
         src={url}
-        alt={alt || 'Generated image'}
+        alt={label}
         rotation={rotation}
         flipX={flipX}
         flipY={flipY}
@@ -647,6 +654,18 @@ const ImageEditor = ({
           </>
         )}
       </ZoomableImage>
+      {pageUrl && (
+        <a
+          href={pageUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          referrerPolicy="no-referrer"
+          className="mx-auto mt-3 flex min-h-11 max-w-full items-center gap-2 rounded-md px-3 text-sm hover:bg-accent/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <span className="truncate">{label}</span>
+          <span className="shrink-0 text-muted-foreground">{hostOf(pageUrl)}</span>
+          <ExternalLinkIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+        </a>
+      )}
       {/* While cropping these are locked, so the stage takes their room. A preview has none. */}
       {!viewOnly && (
         <Accordion

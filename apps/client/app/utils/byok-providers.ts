@@ -108,6 +108,8 @@ const languageModel = (
 /** How many searches or page reads one reply may make, to bound what it costs the key. */
 const MAX_WEB_SEARCHES = 5;
 const MAX_PAGE_READS = 3;
+/** Out of the searches above, so a reply about a few subjects can show each. */
+const MAX_IMAGE_SEARCHES = 3;
 /** Room for each search and page read in a step of its own, a picture, and the reply. */
 const MAX_STEPS = MAX_WEB_SEARCHES + MAX_PAGE_READS + 2;
 
@@ -262,7 +264,7 @@ const toolInput = (input: unknown): { query?: string; url?: string } => {
   };
 };
 
-const webSearchToolNames = new Set(['web_search', 'google_search']);
+const webSearchToolNames = new Set(['web_search', 'google_search', 'image_search']);
 const pageReadToolNames = new Set(['web_fetch', 'url_context']);
 
 /** Turns a provider failure into a message that says what to fix. */
@@ -386,14 +388,14 @@ export const streamByokText = async ({
         .filter(({ role }) => role === 'user')
         .flatMap(({ content }) => splitWebLinks(content).flatMap(({ href }) => href ?? [])),
       maxSearches: MAX_WEB_SEARCHES,
+      maxImageSearches: MAX_IMAGE_SEARCHES,
       maxPageReads: MAX_PAGE_READS,
       signal,
     });
   const useResponsesApi = Boolean(webTools && webAccess?.searchUsesResponsesApi);
   const imageTools = imageTool && {
     generate_image: tool({
-      description:
-        'Generate an image from a text description. Use it only when the user asks for an image, drawing or picture. The image is shown to the user automatically, so do not repeat it as a link, SVG or base64.',
+      description: `Generate an image from a text description. Use it only when the user asks for an image, drawing or picture. The image is shown to the user automatically, so do not repeat it as a link, SVG or base64.${firecrawlTools ? ' To show existing photos of real things, use image_search instead.' : ''}`,
       inputSchema: z.object({
         prompt: z.string().describe('A detailed description of the image to generate.'),
       }),
@@ -512,12 +514,16 @@ export const streamByokText = async ({
       const sendFirecrawlOutput = ({
         query,
         results,
+        images,
         page,
+        credits,
         problem,
         failedUrl,
       }: FirecrawlOutput) => {
+        if (credits) controller.enqueue({ type: 'web-credits', credits });
         sendSearchQuery(query);
         for (const { url, title } of results ?? []) sendSource(url, title);
+        if (images?.length) send({ type: 'found-images', images });
         if (page) {
           readPages.add(page.url);
           sendSource(page.url, page.title);
@@ -650,7 +656,7 @@ export const streamByokText = async ({
             if (isSearch && !firecrawlTools) sendSearchQuery(input.query);
             controller.enqueue({
               type: 'web-activity',
-              activity: isSearch ? 'search' : 'read',
+              activity: part.toolName === 'image_search' ? 'images' : isSearch ? 'search' : 'read',
               ...(detail && { detail }),
             });
           } else if (
