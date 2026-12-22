@@ -5,7 +5,7 @@ import { useUser } from '@clerk/react-router';
 
 import { byokProviderRequestAtom, userSettingsScrollTargetAtom } from '@/store';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
-import type { ByokProvider } from '@/utils/byok-vault';
+import type { VaultKeyId } from '@/utils/byok-vault';
 import {
   Dialog,
   DialogContent,
@@ -25,6 +25,7 @@ import CustomInstructionsSection from '@/components/AppSidebar/UserSettings/Cust
 import DangerZoneSection from '@/components/AppSidebar/UserSettings/DangerZoneSection';
 import LanguageSection from '@/components/AppSidebar/UserSettings/LanguageSection';
 import ThreadDefaultsSection from '@/components/AppSidebar/UserSettings/ThreadDefaultsSection';
+import ToolsSection from '@/components/AppSidebar/UserSettings/ToolsSection';
 import type { ConfirmState, DangerAction } from '@/components/AppSidebar/UserSettings/shared';
 import { useByokSettings } from '@/components/AppSidebar/UserSettings/useByokSettings';
 import { useDangerActions } from '@/components/AppSidebar/UserSettings/useDangerActions';
@@ -55,9 +56,10 @@ const UserSettingsDialog = ({
   const isMobile = useIsMobile();
   const customInstructionsRef = useRef<HTMLElement>(null);
   const byokRef = useRef<HTMLElement>(null);
+  const toolsRef = useRef<HTMLElement>(null);
   const [customInstructionsDraft, setCustomInstructionsDraft] = useState('');
   const [dangerAction, setDangerAction] = useState<DangerAction | null>(null);
-  const [providerToRemove, setProviderToRemove] = useState<ByokProvider | null>(null);
+  const [providerToRemove, setProviderToRemove] = useState<VaultKeyId | null>(null);
   const [isDangerActionPending, setIsDangerActionPending] = useState(false);
   const confirm: ConfirmState = {
     dangerAction,
@@ -69,22 +71,30 @@ const UserSettingsDialog = ({
   };
   const availability = useByokModelAvailability();
 
-  useEffect(() => {
-    if (!open || !scrollTarget) return;
-
-    const frame = requestAnimationFrame(() => {
-      const target = scrollTarget === 'custom-instructions' ? customInstructionsRef : byokRef;
-      target.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      setScrollTarget(null);
-    });
-
-    return () => cancelAnimationFrame(frame);
-  }, [open, scrollTarget, setScrollTarget]);
-
   // Form state lives in this shell rather than in the sections: Radix unmounts the
   // dialog content on close, and the original single-component dialog kept these
   // values across close, reopen and mobile/desktop switches.
   const byok = useByokSettings({ open, accountId, confirm });
+  const { toolKeyInputRef } = byok;
+
+  useEffect(() => {
+    if (!open || !scrollTarget) return;
+
+    const frame = requestAnimationFrame(() => {
+      const target = {
+        'custom-instructions': customInstructionsRef,
+        byok: byokRef,
+        tools: toolsRef,
+      }[scrollTarget];
+      target.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      // Only "Add a Firecrawl key" leads here, so its field is ready to paste into.
+      if (scrollTarget === 'tools') toolKeyInputRef.current?.focus({ preventScroll: true });
+      setScrollTarget(null);
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [open, scrollTarget, setScrollTarget, toolKeyInputRef]);
+
   const { threadSettings, setThreadSettings, isLoading, unavailableModel } = useThreadDefaults({
     open,
     availability,
@@ -105,7 +115,20 @@ const UserSettingsDialog = ({
     else void danger.handleDangerAction();
   };
 
-  const keysSection = <ByokKeysSection sectionRef={byokRef} byok={byok} />;
+  /** Tool keys unlock with the provider keys, in their section. */
+  const goToUnlock = () => {
+    byokRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    byokRef.current
+      ?.querySelector<HTMLElement>('[data-unlock-panel] :is(input, button)')
+      ?.focus({ preventScroll: true });
+  };
+
+  const keysSection = (
+    <>
+      <ByokKeysSection sectionRef={byokRef} byok={byok} />
+      <ToolsSection sectionRef={toolsRef} byok={byok} onUnlock={goToUnlock} />
+    </>
+  );
 
   // The header stays put while the sections scroll, so closing is always within reach.
   const settingsHeader = (close?: ReactNode) => (

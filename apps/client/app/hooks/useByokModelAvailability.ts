@@ -479,7 +479,7 @@ export const useByokModelAvailability = () => {
 
   useEffect(() => {
     const controller = new AbortController();
-    const providers = getVaultSnapshot(accountId).providers as ByokProvider[];
+    const providers = getVaultSnapshot(accountId).providers;
 
     setDiscoveredModels([]);
     void Promise.all(

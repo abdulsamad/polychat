@@ -70,6 +70,8 @@ interface IGetGeneratedTextBase {
   maxOutputTokens?: number;
   /** What the model can do on the web, for own-key requests. */
   webAccess?: WebAccess;
+  /** Searches and reads links with Firecrawl instead of the provider's own web tools. */
+  firecrawlKey?: string;
   language?: string;
   getToken: (options?: GetTokenOptions) => Promise<string | null>;
   apiKey?: string;
@@ -110,6 +112,7 @@ export const getGeneratedText = async ({
   imageTool,
   maxOutputTokens,
   webAccess,
+  firecrawlKey,
   maxRetries,
   signal,
 }: IGetGeneratedText): Promise<ReadableStream<ChatStreamPart> | ErrorType> => {
@@ -146,6 +149,7 @@ export const getGeneratedText = async ({
         apiKey,
         maxOutputTokens,
         webAccess,
+        firecrawlKey,
         maxRetries,
         signal,
       });

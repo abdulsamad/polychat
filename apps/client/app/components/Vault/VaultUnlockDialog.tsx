@@ -58,7 +58,7 @@ const VaultUnlockDialog = () => {
 
   const title = 'Unlock your keys';
   // The panel's first line already says what to do, so this is for screen readers only.
-  const description = 'Unlock the provider keys saved in this browser.';
+  const description = 'Unlock the keys saved in this browser.';
   const panel = shown ? (
     <VaultUnlockPanel
       // Each request starts from its own error, not the last one's state.

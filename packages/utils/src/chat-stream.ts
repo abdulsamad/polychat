@@ -48,6 +48,20 @@ export interface ChatCitation {
 /** What the provider is doing on the web for the reply, while it does it. */
 export type WebActivity = 'search' | 'read';
 
+/**
+ * Why a reply went without some or all of its web search, when that is down to the search
+ * service, its key or the model rather than to one page.
+ */
+export const webProblems = [
+  'no-credits',
+  'key-rejected',
+  'rate-limited',
+  'unreachable',
+  'locked',
+  'no-tools',
+] as const;
+export type WebProblem = (typeof webProblems)[number];
+
 export type ChatStreamPart =
   | { type: 'text'; text: string }
   | { type: 'reasoning'; text: string }
@@ -67,5 +81,7 @@ export type ChatStreamPart =
   | { type: 'citation'; citation: ChatCitation }
   /** A linked page the provider could not open, so the reply is not based on it. */
   | { type: 'unread-link'; url: string }
+  /** The web search service failed, so the reply may lack web results. */
+  | { type: 'web-problem'; problem: WebProblem }
   | { type: 'metadata'; metadata: ChatResponseMetadata }
   | { type: 'error'; error: string };
