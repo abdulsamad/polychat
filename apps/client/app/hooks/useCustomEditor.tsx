@@ -324,6 +324,9 @@ const useCustomEditor = () => {
     if (currentContent === editorState) return;
 
     editor.commands.setContent(editorState, { emitUpdate: false });
+    // A draft is restored when the composer mounts again, which Edit in the selection bar causes:
+    // focus stays in the message being edited.
+    if (document.activeElement?.matches('input, textarea')) return;
     editor.commands.focus('end');
   }, [editor, editorState]);
 
