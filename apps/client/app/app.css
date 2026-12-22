@@ -546,6 +546,17 @@
   display: block !important;
 }
 
+/* Keeps a row focused with the keyboard out from under the sticky search bar. */
+.threads-scroll [data-slot='scroll-area-viewport'] {
+  scroll-padding-top: 3.25rem;
+}
+
+@media (pointer: coarse) {
+  .threads-scroll [data-slot='scroll-area-viewport'] {
+    scroll-padding-top: 3.75rem;
+  }
+}
+
 /* The thread follows new content itself, so browser scroll anchoring would only fight it. */
 .thread-scroll [data-slot='scroll-area-viewport'] {
   overflow-anchor: none;
