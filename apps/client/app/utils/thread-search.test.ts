@@ -5,7 +5,7 @@
 //   node --test /tmp/thread-search.test.mjs
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { searchThreads, toSearchTerms } from './thread-search';
+import { searchThreads, splitByTerms, toSearchTerms } from './thread-search';
 
 const threads = [
   { id: 'a', name: 'Trip to Lisbon' },
@@ -113,4 +113,120 @@ test('a message that grows while streaming is searched as it is now', () => {
 
   reply.content = 'Thinking about the answer';
   assert.equal(searchThreads([{ id: 'x', name: 'Chat' }], streaming, 'answer').length, 1);
+});
+
+// U+0130 would lowercase to two code units and shift every offset after it.
+const snippetOf = (content: string, query: string) =>
+  searchThreads([{ id: 'x', name: 'Chat' }], { x: [{ content }] }, query)[0]?.snippet;
+
+test('a match after a Turkish dotted I is highlighted in place', () => {
+  assert.deepEqual(snippetOf('\u0130\u0130\u0130 visit Ankara today', 'ankara'), {
+    before: '\u0130\u0130\u0130 visit ',
+    match: 'Ankara',
+    after: ' today',
+  });
+});
+
+test('a match holding such characters starts and ends where it does in the text', () => {
+  const content = 'Fly to D\u0130YARBAKIR soon';
+  assert.deepEqual(snippetOf(content, 'd\u0130yarbakir'), {
+    before: 'Fly to ',
+    match: 'D\u0130YARBAKIR',
+    after: ' soon',
+  });
+  assert.equal(
+    snippetOf('\u0130\u0130 and \u0130ZM\u0130R', '\u0130zm\u0130r')?.match,
+    '\u0130ZM\u0130R'
+  );
+});
+
+test('Turkish and Greek words are found however they are typed', () => {
+  assert.equal(snippetOf('Flights to \u0130stanbul', 'istanbul')?.match, '\u0130stanbul');
+  const greek = '\u039f\u0394\u039f\u03a3';
+  assert.equal(snippetOf(greek, '\u03bf\u03b4\u03bf\u03c3')?.match, greek);
+  assert.equal(snippetOf(greek, '\u03bf\u03b4\u03bf\u03c2')?.match, greek);
+});
+
+test('an accent matches whether or not it is a separate character', () => {
+  assert.equal(snippetOf('a cafe\u0301 nearby', 'caf\u00e9')?.match, 'caf\u00e9');
+  assert.equal(searchThreads([{ id: 'x', name: 'Cafe\u0301' }], {}, 'caf\u00e9').length, 1);
+});
+
+test('a snippet never cuts an emoji in half', () => {
+  const emoji = '\u{1f600}'.repeat(80);
+  for (const pad of ['', 'x']) {
+    const snippet = snippetOf(`${emoji}${pad}needle${pad}${emoji}`, 'needle');
+    assert.ok(snippet);
+    assert.ok((snippet.before + snippet.match + snippet.after).isWellFormed());
+  }
+});
+
+test('marks inside a word stay, and a title made of them is found by its own name', () => {
+  assert.equal(snippetOf('so 2**10 is 1024', '2**10')?.match, '2**10');
+  assert.equal(snippetOf('**bold** move', 'bold')?.match, 'bold');
+  assert.equal(searchThreads([{ id: 'x', name: 'my_func_()' }], {}, 'my_func_()').length, 1);
+});
+
+test('the snippet shows the words the title lacks, together when it can', () => {
+  const find = (name: string, contents: string[], query: string) => {
+    const snippet = searchThreads(
+      [{ id: 'x', name }],
+      { x: contents.map((content) => ({ content })) },
+      query
+    )[0]?.snippet;
+    return snippet && snippet.before + snippet.match + snippet.after;
+  };
+  assert.equal(
+    find('Lisbon trip', ['Lisbon is sunny', 'Take the tram'], 'lisbon tram'),
+    'Take the tram'
+  );
+  assert.equal(
+    find('Chat', ['a common thing', 'a common phrase'], 'common phrase'),
+    'a common phrase'
+  );
+  assert.match(
+    find('Chat', [`common ${'x '.repeat(90)}common phrase`], 'common phrase')!,
+    /common phrase/
+  );
+});
+
+test('a fork shows its own message before one it copied', () => {
+  const messages = {
+    f: [
+      { id: '1', content: 'budget one' },
+      { id: '2', content: 'budget two' },
+    ],
+  };
+  const [result] = searchThreads([{ id: 'f', name: 'Fork', copiedUpTo: '1' }], messages, 'budget');
+  assert.equal(result.snippet?.after, ' two');
+});
+
+test('long text with such characters is trimmed around the right place', () => {
+  const content = `${'\u0130 '.repeat(100)}needle ${'b '.repeat(100)}`;
+  const snippet = snippetOf(content, 'needle');
+  assert.equal(snippet?.match, 'needle');
+  assert.equal(snippet?.before, `...${'\u0130 '.repeat(11)}`);
+});
+
+const marked = (text: string, query: string) =>
+  splitByTerms(text, toSearchTerms(query))
+    .map((part) => (part.isMatch ? `[${part.text}]` : part.text))
+    .join('');
+
+test('every query word is marked in a title, wherever it appears', () => {
+  assert.equal(marked('Trip to Lisbon, a trip', 'lisbon trip'), '[Trip] to [Lisbon], a [trip]');
+  assert.equal(marked('Groceries', 'milk'), 'Groceries');
+  assert.equal(marked('', 'milk'), '');
+});
+
+test('overlapping words never repeat text', () => {
+  assert.equal(marked('notebook', 'note ebo'), '[note][bo]ok');
+  assert.equal(marked('notebook', 'note ot'), '[note]book');
+});
+
+test('title marks stay in place after a Turkish dotted I', () => {
+  assert.equal(
+    marked('\u0130\u0130 Ankara \u0130zmir', 'ankara \u0130zmir'),
+    '\u0130\u0130 [Ankara] [\u0130zmir]'
+  );
 });

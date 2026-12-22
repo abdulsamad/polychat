@@ -35,6 +35,8 @@ export const getListedForkName = (name: string) => {
   return match ? `Fork ${match[1]}` : name;
 };
 
+export const isNumberedForkName = (name: string) => NUMBERED_FORK_NAME.test(name);
+
 /** "Fork 3 of Trip plan": the number keeps forks of one chat apart, even when names truncate. */
 export const getForkName = (rootName: string, family: readonly Thread[]) => {
   const numbers = family.map(({ metadata }) => {
