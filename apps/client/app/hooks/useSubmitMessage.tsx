@@ -15,6 +15,7 @@ import {
   enqueueChatJobAtom,
   forgetPreviousReplyAtom,
   getSettingsForModel,
+  moveWaitingPromptsAtom,
   previousRepliesAtom,
   messagesAtom,
   removeThreadMessageAtom,
@@ -325,44 +326,6 @@ const useSubmitMessage = () => {
     [messages, resendFrom]
   );
 
-  // Unlocking can take a while: what is sent after it is the chat as it is by then.
-  const latest = useRef(regenerateReply);
-  latest.current = regenerateReply;
-  const isMounted = useRef(false);
-  useEffect(() => {
-    isMounted.current = true;
-    return () => {
-      isMounted.current = false;
-    };
-  }, []);
-
-  /**
-   * Asks another model for a reply, and moves the chat to it. A locked key is unlocked first and
-   * the request then goes out; refused or cancelled, nothing changes. Resolves true once queued.
-   */
-  const regenerateReplyWith = useCallback(
-    async (assistantMessageId: string, option: ModelOption) => {
-      if (!thread) return false;
-      if (isBusyElsewhere) {
-        toast.info(BUSY_ELSEWHERE_REFUSAL);
-        return false;
-      }
-      const settingsFor = (settings: IThreadSettings<enabledModelsType>) =>
-        // The chat's own model keeps the settings chosen for it.
-        settings.model === option.name
-          ? settings
-          : getSettingsForModel(settings, option.name, option);
-      const keys = getRequestKeys(accountId, settingsFor(thread.settings), option.supportsTools);
-      if (!(await unlockProviders(keys))) return false;
-      // Another page, chat or account may have opened meanwhile; the request was not for it.
-      const open = store.get(threadAtom);
-      if (!isMounted.current || open?.id !== thread.id) return false;
-      if (getActiveWorkspaceAccount() !== accountId) return false;
-      return latest.current(assistantMessageId, { option, settings: settingsFor(open.settings) });
-    },
-    [accountId, isBusyElsewhere, store, thread, unlockProviders]
-  );
-
   /**
    * Sends the failed prompt again. With prompts waiting after it, it goes in place, ahead of them,
    * and they follow once it has an answer. Prompts a closed page never sent go the same way, in
@@ -374,7 +337,7 @@ const useSubmitMessage = () => {
    * of order; it says why. Returns how many went.
    */
   const sendInPlace = useCallback(
-    (run: readonly IMessage[], content?: string) => {
+    (run: readonly IMessage[], content?: string, switchTo?: ModelSwitch) => {
       if (!thread) return 0;
       let previous: IMessage['id'] | undefined;
       for (const [position, message] of run.entries()) {
@@ -387,7 +350,7 @@ const useSubmitMessage = () => {
           message.imageAttachments ?? [],
           messages.slice(0, index),
           false,
-          { retry: { of: message.id, after: previous } }
+          { retry: { of: message.id, after: previous }, switchTo }
         );
         if (!accepted) {
           if (position > 0) {
@@ -406,16 +369,16 @@ const useSubmitMessage = () => {
   );
 
   const retryMessage = useCallback(
-    /** `content` sends the first one edited. */
-    (content?: string) => {
+    /** `content` sends the first one edited; `switchTo` asks another model. */
+    (content?: string, switchTo?: ModelSwitch) => {
       if (!retryableMessage || !thread || isChatLoading) return false;
       const inPlace =
         queuedJobs.length > 0 ||
         unsentAfter.length > 0 ||
         retryableMessage.metadata.requestState === 'unsent';
-      if (!inPlace) return resendFrom(retryableMessage.id);
+      if (!inPlace) return resendFrom(retryableMessage.id, undefined, switchTo);
       if (queuedJobs.length && !isQueuePaused) return false;
-      return sendInPlace([retryableMessage, ...unsentAfter], content) > 0;
+      return sendInPlace([retryableMessage, ...unsentAfter], content, switchTo) > 0;
     },
     [
       isChatLoading,
@@ -427,6 +390,71 @@ const useSubmitMessage = () => {
       thread,
       unsentAfter,
     ]
+  );
+
+  // Unlocking can take a while: what is sent after it is the chat as it is by then.
+  const latest = useRef({ regenerateReply, retryMessage, retryableId: retryableMessage?.id });
+  latest.current = { regenerateReply, retryMessage, retryableId: retryableMessage?.id };
+  const isMounted = useRef(false);
+  useEffect(() => {
+    isMounted.current = true;
+    return () => {
+      isMounted.current = false;
+    };
+  }, []);
+
+  /**
+   * Moves the chat to another model as `send` asks it. A locked key is unlocked first and the
+   * request then goes out; refused or cancelled, nothing changes. Resolves true once queued.
+   */
+  const sendWithModel = useCallback(
+    async (option: ModelOption, send: (switchTo: ModelSwitch) => boolean) => {
+      if (!thread) return false;
+      if (isBusyElsewhere) {
+        toast.info(BUSY_ELSEWHERE_REFUSAL);
+        return false;
+      }
+      const settingsFor = (settings: IThreadSettings<enabledModelsType>) =>
+        // The chat's own model keeps the settings chosen for it.
+        settings.model === option.name
+          ? settings
+          : getSettingsForModel(settings, option.name, option);
+      const keys = getRequestKeys(accountId, settingsFor(thread.settings), option.supportsTools);
+      if (!(await unlockProviders(keys))) return false;
+      // Another page, chat or account may have opened meanwhile; the request was not for it.
+      const open = store.get(threadAtom);
+      if (!isMounted.current || open?.id !== thread.id) return false;
+      if (getActiveWorkspaceAccount() !== accountId) return false;
+      return send({ option, settings: settingsFor(open.settings) });
+    },
+    [accountId, isBusyElsewhere, store, thread, unlockProviders]
+  );
+
+  /** Asks another model for a reply. */
+  const regenerateReplyWith = useCallback(
+    (assistantMessageId: string, option: ModelOption) =>
+      sendWithModel(option, (switchTo) =>
+        latest.current.regenerateReply(assistantMessageId, switchTo)
+      ),
+    [sendWithModel]
+  );
+
+  /** Sends the failed prompt to another model, and those waiting for the failed model with it. */
+  const retryMessageWith = useCallback(
+    (promptId: string, option: ModelOption) =>
+      sendWithModel(option, (switchTo) => {
+        const { retryMessage: retry, retryableId } = latest.current;
+        // Another prompt may have failed while a key was being unlocked.
+        const from = store.get(threadAtom);
+        if (!from || retryableId !== promptId || !retry(undefined, switchTo)) return false;
+        store.set(moveWaitingPromptsAtom, {
+          threadId: from.id,
+          from: from.settings.model,
+          ...switchTo,
+        });
+        return true;
+      }),
+    [sendWithModel, store]
   );
 
   /**
@@ -564,6 +592,7 @@ const useSubmitMessage = () => {
     /** The prompts never sent after the retryable one; they can't be edited on their own. */
     unsentFollowerIds: unsentAfter.map(({ id }) => id),
     retryMessage,
+    retryMessageWith,
     editMessage,
     /** Whether an edit or regeneration can be sent now: nothing is running or queued. */
     canResend: !isChatLoading && !queuedJob && !isBusyElsewhere,
