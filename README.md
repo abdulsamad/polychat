@@ -270,6 +270,9 @@ The pictures load from the sites they are on, so those sites can see your IP add
 visit them. They aren't copied into the chat: one that its site blocks or removes is skipped, and
 exported or shared chats list links to the pages instead.
 
+Built-in search gives the model pages but no pictures, so there it's asked to reply with
+links to pages likely to have them.
+
 ### Protection from untrusted pages
 
 A web page can contain text written to trick a model into leaking your chat, so:
