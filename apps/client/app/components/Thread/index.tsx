@@ -169,7 +169,6 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
     setReplyNotice(
       previousReply.isNewer ? 'Showing the newer reply' : 'Showing the previous reply'
     );
-    // The other version may be longer: a reader at the end stays there, by the button.
     if (!isDetached) jumpToLatest();
     // The button stays to swap back, unless the version put away had no reply.
     requestAnimationFrame(() => {

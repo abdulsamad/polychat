@@ -88,7 +88,6 @@ const el = (tagName: string, children: Node[], start?: number, end?: number): No
 /** A top-level block holding one text node at `offset`. */
 const block = (tagName: string, value: string, offset = 0) =>
   el(tagName, [text(value, offset)], offset, offset + value.length);
-/** When `arrival` lands. */
 const ARRIVED = 1000;
 const runAt = (now: number, entries: FadeEntry[], ...blocks: Node[]) => {
   rehypeStreamFade({ entries, now })(el('root', blocks));
@@ -196,7 +195,6 @@ test('fast updates appear in order: each is spread over no longer than the gap b
 test('a word already fading starts before now, by as long as it has been fading', () => {
   const entries = arrival(0, 9);
   const [p] = run(entries, block('p', 'some word'));
-  // Bold closed around it 200ms later: new elements, same words.
   const [later] = runAt(
     ARRIVED + 200,
     entries,

@@ -58,21 +58,15 @@ export const createFadeTracker = (initialLength: number) => {
   };
 };
 
-/**
- * When the word at `offset` starts to fade, in ms from `now`: after its place in the arrival it
- * came in, and before now if it is already fading.
- */
+/** When the word at `offset` starts to fade, in ms from `now`. */
 const getFadeStart = (entries: FadeEntry[], offset: number, now: number) => {
   for (let index = 1; index < entries.length; index += 1) {
     const start = entries[index - 1].length;
     const end = entries[index].length;
     if (offset < end) {
       const size = end - start;
-      // No longer than the gap before it, which is about when the next update comes: any longer and
-      // a fast reply's words would appear before the ones they follow.
+      // Longer than the gap before it, and a fast reply's words would appear out of order.
       const gap = entries[index].time - entries[index - 1].time;
-      // About 4ms a character, so the two or three words of one update follow each other until the
-      // next update brings more, and a sentence takes the full spread.
       const spread = Math.min(size * 4, gap, STREAM_FADE_SPREAD_MS);
       return Math.round(entries[index].time - now + ((offset - start) / size) * spread);
     }
@@ -100,11 +94,7 @@ const WORD = new RegExp(
   'gu'
 );
 
-/**
- * Rehype plugin: wraps each word of the blocks still fading in a span. Words at or after the
- * settled offset (the first entry) get the fade class and their start as `data-start`, which the
- * element drawn for them keeps from when it appears; with no entries, nothing is split.
- */
+/** Rehype plugin: wraps each word of the blocks still fading in a span. */
 export const rehypeStreamFade =
   ({ entries, now }: { entries: FadeEntry[]; now: number }) =>
   (tree: HastNode) => {
