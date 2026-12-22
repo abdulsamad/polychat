@@ -213,6 +213,13 @@ export const isTextSelectionMessageAtom = atomFamily((id: string) =>
   atom((get) => get(textSelectionMessageIdAtom) === id)
 );
 
+/** The message "Edit" in the selection bar asks to open for editing, until it has. */
+export const editRequestMessageIdAtom = atom<string | null>(null);
+
+export const isEditRequestedAtom = atomFamily((id: string) =>
+  atom((get) => get(editRequestMessageIdAtom) === id)
+);
+
 /** Replace messages when the active route/thread changes. */
 export const replaceMessagesAtom = atom(null, (get, set, messages: IMessage[]) => {
   const thread = get(threadAtom);
@@ -944,6 +951,15 @@ export const threadQueuePausedAtom = atom((get) => {
   const thread = get(threadAtom);
   return Boolean(thread && get(pausedChatQueuesAtom)[thread.id]);
 });
+
+/** Why an edit or a regeneration in the open chat has to wait, for when it does. */
+export const resendWaitHintAtom = atom((get) =>
+  get(threadBusyElsewhereAtom)
+    ? 'Wait for the other tab to finish'
+    : get(threadQueuePausedAtom)
+      ? 'Send or cancel the prompts on hold first'
+      : 'Wait for the current reply to finish'
+);
 
 /** Why the open chat's queue paused: its reply was stopped, or failed. */
 export const threadQueuePauseReasonAtom = atom((get) => {
