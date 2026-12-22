@@ -32,7 +32,7 @@ const parseWebUrl = (url: string) => {
 };
 
 /** A page's host without "www.", or the address itself when it is not a web link. */
-const hostOf = (url: string) => parseWebUrl(url)?.hostname.replace(/^www\./, '') ?? url;
+export const hostOf = (url: string) => parseWebUrl(url)?.hostname.replace(/^www\./, '') ?? url;
 
 const describeSource = ({ url, title }: ChatSource) => {
   const parsed = parseWebUrl(url);
@@ -239,6 +239,9 @@ const noticeClassName =
 const describeActivity = (activity: WebActivity, detail?: string) => {
   if (activity === 'search') {
     return detail ? `Searching the web for "${shortQuery(detail)}"` : 'Searching the web';
+  }
+  if (activity === 'images') {
+    return detail ? `Finding images of "${shortQuery(detail)}"` : 'Finding images';
   }
   return detail ? `Reading ${hostOf(detail)}` : 'Reading the linked page';
 };

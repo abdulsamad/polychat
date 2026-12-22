@@ -14,6 +14,7 @@ import type {
   ChatCitation,
   WebProblem,
   ChatSource,
+  FoundImage,
   WebActivity,
 } from 'utils';
 
@@ -75,6 +76,8 @@ export interface IMessageCommons {
   pendingImages?: number;
   /** Web pages the reply drew on, from a web search or a link the model read. */
   sources?: ChatSource[];
+  /** Pictures an image search found, shown from their own sites. */
+  foundImages?: FoundImage[];
   /** What the reply searched the web for, in the order it searched. */
   searchQueries?: string[];
   /** Where the reply cites its sources, as positions in `content`. */
@@ -94,6 +97,8 @@ export interface IMessageCommons {
     usage?: IMessageUsage;
     /** A picture in the reply came back without usage, so `usage` leaves it out. */
     imageUsageUnreported?: boolean;
+    /** Firecrawl credits the reply's searches and page reads used, as Firecrawl reports them. */
+    firecrawlCredits?: number;
     finishReason?: string;
     cancelled?: boolean;
     responseId?: string;

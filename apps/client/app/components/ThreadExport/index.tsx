@@ -21,6 +21,7 @@ import { MESSAGE_CLASS_NAMES } from '@/components/Thread/message-class-names';
 import Text from '@/components/Message/Text';
 import ImageAttachment from '@/components/Message/ImageAttachment';
 import { loadKatex } from '@/utils/katex';
+import FoundImages from '@/components/Message/FoundImages';
 import { Sources, UnreadLinks, WebProblemNotice } from '@/components/Message/Sources';
 import { StaticExportContext } from '@/components/Message/static-export';
 import {
@@ -124,7 +125,8 @@ const MessageFooter = ({ message, modelLabel }: { message: IMessage; modelLabel?
   // Pictures and videos have no avatar column to line up with.
   const hasAvatar = message.type === 'text';
   const isUser = message.role === 'user';
-  const { usage, timing, timestamp, cancelled, imageUsageUnreported } = message.metadata;
+  const { usage, timing, timestamp, cancelled, imageUsageUnreported, firecrawlCredits } =
+    message.metadata;
   const answerMs = timing && timing.totalMs - (timing.ttftMs ?? 0);
   const speed =
     usage?.outputTokens && answerMs && answerMs > 0
@@ -141,6 +143,8 @@ const MessageFooter = ({ message, modelLabel }: { message: IMessage; modelLabel?
         usage?.cachedInputTokens !== undefined &&
           `${usage.cachedInputTokens.toLocaleString()} cached`,
         imageUsageUnreported && 'image not counted',
+        firecrawlCredits &&
+          `${firecrawlCredits.toLocaleString()} Firecrawl ${firecrawlCredits === 1 ? 'credit' : 'credits'}`,
         timing?.ttftMs !== undefined && `first token ${formatDuration(timing.ttftMs)}`,
         timing && `took ${formatDuration(timing.totalMs)}`,
         speed !== undefined && formatSpeed(speed),
@@ -190,6 +194,7 @@ const ExportMessage = ({ message, thread }: { message: IMessage; thread: Thread 
     imageAttachments,
     fileAttachments,
     sources,
+    foundImages,
     searchQueries,
     citations,
     unreadLinks,
@@ -265,6 +270,9 @@ const ExportMessage = ({ message, thread }: { message: IMessage; thread: Thread 
                   : 'w-full'
               )}>
               {!isUser && reasoning && <Thinking reasoning={reasoning} />}
+              {!isUser && foundImages?.length ? (
+                <FoundImages messageId={message.id} images={foundImages} />
+              ) : null}
               {content && (
                 <Text
                   isUser={isUser}
@@ -331,7 +339,9 @@ const ExportHeader = ({ name, messages }: { name: string; messages: IMessage[] }
       </p>
       {stats.replies > 0 && (
         <p className="mt-3 flex flex-wrap gap-1.5 text-xs text-muted-foreground">
-          <span className={chip}>{formatTokens(stats.totalTokens)} tokens</span>
+          {stats.totalTokens > 0 && (
+            <span className={chip}>{formatTokens(stats.totalTokens)} tokens</span>
+          )}
           {stats.reasoningTokens > 0 && (
             <span className={chip}>{formatTokens(stats.reasoningTokens)} thinking</span>
           )}

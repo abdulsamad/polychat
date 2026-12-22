@@ -339,6 +339,8 @@ const useHandleChatResponse = () => {
         let fileAttachments: NonNullable<IMessage['fileAttachments']> = [];
         let pendingImages = 0;
         let sources: NonNullable<IMessage['sources']> = [];
+        let firecrawlCredits = 0;
+        let foundImages: NonNullable<IMessage['foundImages']> = [];
         let searchQueries: string[] = [];
         let citations: NonNullable<IMessage['citations']> = [];
         let unreadLinks: string[] = [];
@@ -364,6 +366,7 @@ const useHandleChatResponse = () => {
           const emptyResponse =
             !content.trim() &&
             !fileAttachments.length &&
+            !foundImages.length &&
             Boolean(responseMetadata) &&
             !cancelled &&
             finishReason !== 'error';
@@ -376,6 +379,7 @@ const useHandleChatResponse = () => {
               ...(reasoning ? { reasoning } : {}),
               ...(fileAttachments.length ? { fileAttachments } : {}),
               ...(sources.length ? { sources } : {}),
+              ...(foundImages.length ? { foundImages } : {}),
               ...(searchQueries.length ? { searchQueries } : {}),
               ...(citations.length ? { citations } : {}),
               ...(unreadLinks.length ? { unreadLinks } : {}),
@@ -399,6 +403,7 @@ const useHandleChatResponse = () => {
                       responseTimestamp: responseMetadata.metadata.timestamp,
                     }
                   : {}),
+                ...(firecrawlCredits ? { firecrawlCredits } : {}),
                 ...(reasoning ? { reasoningComplete } : {}),
                 ...(finishReason ? { finishReason } : {}),
                 ...(cancelled ? { cancelled: true } : {}),
@@ -426,6 +431,7 @@ const useHandleChatResponse = () => {
                 ...(fileAttachments.length ? { fileAttachments } : {}),
                 ...(pendingImages ? { pendingImages } : {}),
                 ...(sources.length ? { sources } : {}),
+                ...(foundImages.length ? { foundImages } : {}),
                 ...(searchQueries.length ? { searchQueries } : {}),
                 ...(citations.length ? { citations } : {}),
                 ...(unreadLinks.length ? { unreadLinks } : {}),
@@ -438,6 +444,8 @@ const useHandleChatResponse = () => {
                   profile: thread.settings.profile,
                   requestId: job.id,
                   requestState: 'streaming',
+                  // Kept if the page closes before the reply ends.
+                  ...(firecrawlCredits ? { firecrawlCredits } : {}),
                   ...(reasoning ? { reasoningComplete } : {}),
                 },
                 role: 'assistant',
@@ -458,7 +466,15 @@ const useHandleChatResponse = () => {
         // A reply stopped or failed before producing anything (say, while its picture was still
         // generating) leaves no empty streaming bubble behind.
         const saveOrDiscard = (finishReason: string, cancelled = false) => {
-          if (content || reasoning || fileAttachments.length || responseMetadata)
+          if (
+            content ||
+            reasoning ||
+            fileAttachments.length ||
+            foundImages.length ||
+            // Its searches were billed, so the reply stays to show it.
+            firecrawlCredits ||
+            responseMetadata
+          )
             saveAssistantMessage(finishReason, cancelled);
           else if (wroteStreamingMessage && !isDiscardedStream(signal))
             removeThreadMessage({ threadId: thread.id, id: job.assistantMessageId });
@@ -544,6 +560,14 @@ const useHandleChatResponse = () => {
               scheduleMessageUpdate();
             } else if (part.type === 'source') {
               sources = [...sources, part.source];
+              scheduleMessageUpdate();
+            } else if (part.type === 'found-images') {
+              // Two searches can find the same picture; show it once.
+              const known = new Set(foundImages.map(({ url }) => url));
+              foundImages = [...foundImages, ...part.images.filter(({ url }) => !known.has(url))];
+              scheduleMessageUpdate();
+            } else if (part.type === 'web-credits') {
+              firecrawlCredits += part.credits;
               scheduleMessageUpdate();
             } else if (part.type === 'web-activity') {
               webActivity = part.activity && { activity: part.activity, detail: part.detail };

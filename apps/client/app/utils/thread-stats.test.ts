@@ -65,3 +65,22 @@ test('numbers read cleanly at a glance', () => {
   assert.equal(formatDuration(850), '850ms');
   assert.equal(formatDuration(1240), '1.2s');
 });
+
+test('Firecrawl credits count stopped replies too', () => {
+  const stats = getThreadStats([
+    reply({ usage: { outputTokens: 10 }, firecrawlCredits: 3 }),
+    reply({ cancelled: true, firecrawlCredits: 2 }),
+    question,
+  ]);
+  assert.equal(stats.firecrawlCredits, 5);
+  assert.equal(getThreadStats([question]).firecrawlCredits, 0);
+});
+
+test('a reply with only Firecrawl credits counts as a reply, without adding tokens', () => {
+  const stats = getThreadStats([
+    { role: 'assistant', metadata: { usage: { totalTokens: 100 } } },
+    { role: 'assistant', metadata: { cancelled: true, firecrawlCredits: 2 } },
+    { role: 'assistant', metadata: { cancelled: true } },
+  ]);
+  assert.deepEqual([stats.replies, stats.totalTokens, stats.firecrawlCredits], [2, 100, 2]);
+});

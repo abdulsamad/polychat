@@ -49,6 +49,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import ImageGenerating from '@/components/Thread/ImageGenerating';
+import FoundImages from './FoundImages';
 import { Sources, UnreadLinks, WebActivityStatus, WebProblemNotice } from './Sources';
 
 import CopyButton from './CopyButton';
@@ -136,6 +137,7 @@ const MessageContent = ({
   fileAttachments,
   pendingImages = 0,
   sources,
+  foundImages,
   searchQueries,
   citations,
   unreadLinks,
@@ -168,6 +170,7 @@ const MessageContent = ({
     model,
     usage,
     imageUsageUnreported,
+    firecrawlCredits,
     finishReason,
     cancelled,
     requestState,
@@ -207,6 +210,13 @@ const MessageContent = ({
       : 'Example'
     : model;
   // The mark sits beside the name it stands for, so it is decorative. Examples name no model.
+  const creditsChip = firecrawlCredits ? (
+    <span
+      title="What this reply's searches and page reads cost, as Firecrawl reports it."
+      className="inline-flex items-center rounded-full border border-border/70 bg-background/70 px-2.5 py-1 font-medium shadow-sm">
+      Firecrawl: {firecrawlCredits.toLocaleString()} {firecrawlCredits === 1 ? 'credit' : 'credits'}
+    </span>
+  ) : null;
   const modelLabel = displayModel && (
     <span className="inline-flex min-w-0 max-w-full items-center gap-1">
       {modelOption && !thread?.metadata.isDemo && (
@@ -614,6 +624,14 @@ const MessageContent = ({
                         reasoningComplete={reasoningComplete}
                       />
                     )}
+                    {/* Above the answer, which is written after them: the thread follows its end. */}
+                    {!isUser && foundImages?.length ? (
+                      <FoundImages
+                        messageId={id}
+                        images={foundImages}
+                        eager={isLatest || requestState === 'streaming'}
+                      />
+                    ) : null}
                     {content &&
                       (isEditing && onEdit ? (
                         <MessageEditor
@@ -784,6 +802,7 @@ const MessageContent = ({
                         {usage.cachedInputTokens !== undefined && (
                           <span>Cached: {usage.cachedInputTokens.toLocaleString()}</span>
                         )}
+                        {creditsChip}
                       </span>
                     ) : (
                       <span>Total: {usage.totalTokens ?? 'Unknown'} tokens</span>
@@ -791,6 +810,7 @@ const MessageContent = ({
                   ) : (
                     <span>Finish: {finishReason}</span>
                   ))}
+                {!isUser && showDetailedUsage && !usage && creditsChip}
                 {!isUser && usage && imageUsageUnreported && (
                   <span title="The image model did not report its usage, so the total covers the text only.">
                     (image not counted)
