@@ -7,6 +7,7 @@ import {
   useTransition,
   useRef,
   useDeferredValue,
+  useLayoutEffect,
   useMemo,
 } from 'react';
 import { flushSync } from 'react-dom';
@@ -56,14 +57,24 @@ import {
   waitForPersistence,
   workspaceReadyAtom,
 } from '@/store';
-import { searchThreads, type SearchSnippet } from '@/utils/thread-search';
+import {
+  searchThreads,
+  splitByTerms,
+  toSearchTerms,
+  type SearchSnippet,
+} from '@/utils/thread-search';
 import {
   exportThreadHtml,
   exportThreadJson,
   exportThreadMarkdown,
   formatThreadForSharing,
 } from '@/utils/thread-export';
-import { getListedForkName, groupThreadsByRoot, type ThreadGroup } from '@/utils/thread-forks';
+import {
+  getListedForkName,
+  groupThreadsByRoot,
+  isNumberedForkName,
+  type ThreadGroup,
+} from '@/utils/thread-forks';
 import { useBackDismiss } from '@/hooks/useBackDismiss';
 import { useThreadForks } from '@/hooks/useThreadForks';
 import {
@@ -109,10 +120,6 @@ import {
 } from '@/components/ui/sidebar';
 
 import DeleteAlert from './DeleteAlert';
-
-// Search is built but hidden for now. Without the box the query stays empty, so nothing else
-// runs: no messages load and the list shows every chat. Set to true to bring it back.
-const SHOW_SEARCH = false;
 
 // A chat's actions open from a right click or long press on its row, and from its More button.
 const contextMenuParts = {
@@ -177,6 +184,10 @@ const getMoreButton = (threadId: string | undefined) =>
       )
     : null;
 
+const Match = ({ children }: { children: ReactNode }) => (
+  <mark className="rounded-sm bg-primary/25 text-foreground dark:bg-primary/45">{children}</mark>
+);
+
 const noMessagesAtom = atom<Record<string, IMessage[]>>({});
 
 const ThreadsList = () => {
@@ -229,7 +240,16 @@ const ThreadsList = () => {
   const [query, setQuery] = useState('');
   const deferredQuery = useDeferredValue(query);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const isSearching = deferredQuery.trim().length > 0;
+  const searchTerms = useMemo(() => toSearchTerms(deferredQuery), [deferredQuery]);
+  const isSearching = searchTerms.length > 0;
+  // On phones back clears the search before it closes the sidebar. The desktop sidebar is part of
+  // the page, where a layer would let an Escape pressed anywhere clear it.
+  useBackDismiss(() => changeQuery(''), isMobile && query !== '');
+  // The bar is reachable from anywhere in the list, and the best matches are at its top.
+  useLayoutEffect(() => {
+    const viewport = listRef.current?.querySelector('[data-slot="scroll-area-viewport"]');
+    if (viewport) viewport.scrollTop = 0;
+  }, [deferredQuery]);
   // Every chat's messages are already in memory, but they change on each streamed token, so
   // the list follows them only while a search needs them.
   const messagesByThread = useAtomValue(isSearching ? threadMessagesAtom : noMessagesAtom);
@@ -273,7 +293,11 @@ const ThreadsList = () => {
   const searchResults = useMemo(() => {
     if (!isSearching) return null;
     return searchThreads(
-      threads.map(({ id, metadata }) => ({ id, name: metadata.name || '' })),
+      threads.map(({ id, metadata }) => ({
+        id,
+        name: metadata.name || '',
+        copiedUpTo: metadata.fork?.messageId,
+      })),
       messagesByThread,
       deferredQuery
     );
@@ -305,10 +329,38 @@ const ThreadsList = () => {
   // focus goes back to the chat they were for.
   const renamedIdRef = useRef<string | null>(null);
   const returnFocusIdRef = useRef<string | undefined>(undefined);
+  // A chat whose new name may take it out of the results, once the list has loaded again.
+  const renamedResultRef = useRef<string | null>(null);
+  // Not on phones, where it would open the keyboard.
+  const focusSearch = () => {
+    if (!isMobile && query) searchInputRef.current?.focus({ preventScroll: true });
+  };
+  const changeQuery = (value: string) => {
+    // A rename left open would come back with its row and take focus from the search box.
+    renamedIdRef.current = null;
+    renamedResultRef.current = null;
+    setThreadToRename(null);
+    setQuery(value);
+  };
+  const clearSearch = () => {
+    changeQuery('');
+    searchInputRef.current?.focus();
+  };
+  useEffect(() => {
+    const renamedId = renamedResultRef.current;
+    if (!renamedId || searchResults?.some(({ id }) => id === renamedId)) return;
+    renamedResultRef.current = null;
+    if (document.activeElement === document.body) focusSearch();
+  }, [searchResults]);
   useEffect(() => {
     if (!threadToRename) {
-      if (renamedIdRef.current) getMoreButton(renamedIdRef.current)?.focus();
+      const renamedId = renamedIdRef.current;
       renamedIdRef.current = null;
+      if (!renamedId) return;
+      const button = getMoreButton(renamedId);
+      if (button) button.focus();
+      else focusSearch();
+      if (isSearching) renamedResultRef.current = renamedId;
       return;
     }
     renamedIdRef.current = threadToRename;
@@ -523,13 +575,19 @@ const ThreadsList = () => {
     const snippet = snippets.get(id);
     const activity = threadChatState[id];
     const error = threadChatErrors[id];
+    // Not `isFork`: search lists a fork on its own row, and it still can't be pinned.
+    const rootId = item.metadata.fork?.rootId;
+    const root = threads.find((other) => other.id === rootId && !other.metadata.isDemo);
+    const isListedFork = Boolean(searchResults && item.metadata.fork);
+    // A numbered fork's name already says so.
+    const forkOf = isListedFork && root && !isNumberedForkName(name) ? root.metadata.name : null;
 
     const renderMenuItems = (Menu: MenuParts) => (
       <>
         {/* Changes to the chat, then ways to send it out, then Delete on its own. */}
         {/* Forks stay under their chat, examples in their own group, and an incognito chat's pin
               would not outlive it, so only saved chats pin. */}
-        {!isFork && !isDemo && !incognito && (
+        {!root && !isDemo && !incognito && (
           <Menu.Item className="gap-2" onSelect={() => void togglePinned(id, !pinned)}>
             {pinned ? <PinOffIcon className="size-3.5" /> : <PinIcon className="size-3.5" />}
             {pinned ? 'Unpin' : 'Pin'}
@@ -679,14 +737,16 @@ const ThreadsList = () => {
                     // The row a menu is open for, so it's clear which chat it acts on.
                     'group-data-[state=open]/menu-item:bg-sidebar-accent group-data-[state=open]/menu-item:shadow-[inset_0_0_0_1px_hsl(var(--sidebar-ring)/0.4)]',
                     'group-has-[button[data-state=open]]/chat:bg-sidebar-accent group-has-[button[data-state=open]]/chat:shadow-[inset_0_0_0_1px_hsl(var(--sidebar-ring)/0.4)]',
-                    // A search snippet adds a second line, more than the menu's fixed row height.
-                    snippet && 'h-auto pointer-coarse:h-auto'
+                    // A search result adds lines, more than the menu's fixed row height. It always
+                    // leaves room for the More button, so they don't wrap anew when it shows.
+                    (snippet || forkOf) && 'h-auto items-start py-2 pr-9 pointer-coarse:h-auto'
                   )}>
                   <NavLink
                     to={`/${id}`}
                     onClick={(ev) => {
                       if (isSelected) {
                         ev.preventDefault();
+                        setOpenMobile(false);
                         return;
                       }
 
@@ -751,7 +811,7 @@ const ThreadsList = () => {
                             <TooltipContent side="right">Incognito - not saved</TooltipContent>
                           </Tooltip>
                         ) : (
-                          isFork && (
+                          (isFork || isListedFork) && (
                             <GitBranchIcon
                               aria-label="Fork"
                               className="size-3.5 shrink-0 text-muted-foreground"
@@ -761,7 +821,11 @@ const ThreadsList = () => {
                         <p
                           className="min-w-0 flex-1 truncate text-left text-sm"
                           title={displayName}>
-                          {name && isFork ? getListedForkName(name) : displayName}
+                          {searchResults && name
+                            ? markTerms(displayName)
+                            : name && isFork
+                              ? getListedForkName(name)
+                              : displayName}
                         </p>
                         {/* Outside search, the Examples group already says so. */}
                         {isDemo && searchResults && (
@@ -772,13 +836,15 @@ const ThreadsList = () => {
                           </Badge>
                         )}
                       </span>
+                      {forkOf && (
+                        <span className="truncate text-left text-xs/4 font-normal text-muted-foreground">
+                          Fork of {forkOf}
+                        </span>
+                      )}
                       {snippet && (
-                        <span className="truncate text-left text-xs font-normal text-muted-foreground">
-                          {snippet.before}
-                          <mark className="rounded-sm bg-primary/20 px-0.5 text-foreground">
-                            {snippet.match}
-                          </mark>
-                          {snippet.after}
+                        // Two lines, so the match stays in view in a narrow sidebar.
+                        <span className="line-clamp-2 text-left text-xs/4 font-normal wrap-anywhere whitespace-normal text-muted-foreground">
+                          {markTerms(snippet.before + snippet.match + snippet.after)}
                         </span>
                       )}
                     </span>
@@ -811,6 +877,11 @@ const ThreadsList = () => {
     );
   };
 
+  const markTerms = (text: string) =>
+    splitByTerms(text, searchTerms).map((part, index) =>
+      part.isMatch ? <Match key={index}>{part.text}</Match> : part.text
+    );
+
   const renderGroup = ({ thread: item, forks }: ThreadGroup) => {
     const isExpanded = expandedRoots[item.id] ?? forks.some(({ id }) => id === params.threadId);
     return (
@@ -836,51 +907,58 @@ const ThreadsList = () => {
 
   return (
     <ScrollArea ref={listRef} className="threads-scroll min-h-0 flex-1 overflow-hidden">
-      {SHOW_SEARCH && (
-        <div className="sticky top-0 z-10 bg-sidebar px-4 pt-2 pb-1">
-          <div className="relative">
-            <SearchIcon
-              aria-hidden="true"
-              className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-            />
-            <Input
-              ref={searchInputRef}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Escape' && query) {
-                  event.preventDefault();
-                  setQuery('');
-                }
-              }}
-              placeholder="Search chats"
-              aria-label="Search chats"
-              enterKeyHint="search"
-              autoComplete="off"
-              spellCheck={false}
-              className="h-8 bg-background pr-8 pl-8 text-sm"
-            />
-            {query && (
-              <Button
-                size="icon"
-                variant="ghost"
-                aria-label="Clear search"
-                onClick={() => {
-                  setQuery('');
-                  searchInputRef.current?.focus();
-                }}
-                className="absolute top-1/2 right-0.5 size-7 -translate-y-1/2 text-muted-foreground">
-                <XIcon className="size-3.5" />
-              </Button>
-            )}
-          </div>
-          {/* Always present, so screen readers announce the count when it first appears. */}
-          <p role="status" className="sr-only">
-            {searchResults &&
-              (searchResults.length === 1 ? '1 chat found' : `${searchResults.length} chats found`)}
-          </p>
+      {/* Its height is the list's scroll padding in app.css. The fade under it softens rows as
+          they scroll away. */}
+      <div className="sticky top-0 z-10 h-13 bg-sidebar px-2 py-2 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-2 after:bg-linear-to-b after:from-sidebar after:to-transparent pointer-coarse:h-15">
+        <div
+          className="relative"
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && query && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              clearSearch();
+            }
+          }}>
+          <SearchIcon
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            ref={searchInputRef}
+            value={query}
+            onChange={(event) => changeQuery(event.target.value)}
+            // Tells the phone sidebar's sheet to stay open for this Escape.
+            data-escape-clears={query ? '' : undefined}
+            onKeyDown={(event) => {
+              // Results show as you type, so on phones Enter puts the keyboard away.
+              if (event.key === 'Enter' && isMobile && !event.nativeEvent.isComposing) {
+                event.currentTarget.blur();
+              }
+            }}
+            placeholder="Search chats"
+            aria-label="Search chats"
+            enterKeyHint="search"
+            autoComplete="off"
+            spellCheck={false}
+            className="h-9 rounded-lg border-transparent bg-sidebar-accent pr-9 pl-9 text-sm shadow-none pointer-coarse:h-11 pointer-coarse:pr-11"
+          />
+          {query && (
+            <Button
+              size="icon"
+              variant="ghost"
+              aria-label="Clear search"
+              data-escape-clears=""
+              onClick={clearSearch}
+              className="absolute top-1/2 right-1 size-7 -translate-y-1/2 rounded-full text-muted-foreground pointer-coarse:right-0 pointer-coarse:size-11">
+              <XIcon className="size-4" />
+            </Button>
+          )}
         </div>
-      )}
+        {/* Always present, so screen readers announce the count when it first appears. */}
+        <p role="status" className="sr-only">
+          {searchResults &&
+            (searchResults.length === 1 ? '1 chat found' : `${searchResults.length} chats found`)}
+        </p>
+      </div>
       {pinnedGroups.length > 0 && (
         <SidebarGroup>
           <SidebarGroupLabel>Pinned</SidebarGroupLabel>
@@ -892,7 +970,14 @@ const ThreadsList = () => {
       <SidebarGroup>
         {/* A first visit has only the examples, so "Chats" waits for the first chat. */}
         {(chatGroups.length > 0 || searchResults || !hasLoaded) && (
-          <SidebarGroupLabel>{searchResults ? 'Results' : 'Chats'}</SidebarGroupLabel>
+          <SidebarGroupLabel className="justify-between">
+            {searchResults ? 'Results' : 'Chats'}
+            {searchResults && searchResults.length > 0 && (
+              <span aria-hidden="true" className="tabular-nums">
+                {searchResults.length}
+              </span>
+            )}
+          </SidebarGroupLabel>
         )}
         <SidebarGroupContent>
           <SidebarMenu>
@@ -910,9 +995,19 @@ const ThreadsList = () => {
               : chatGroups.map(renderGroup)}
           </SidebarMenu>
           {searchResults && !searchResults.length && (
-            <p className="px-4 py-6 text-center text-sm text-muted-foreground">
-              No chats match &ldquo;{query.trim()}&rdquo;
-            </p>
+            <div className="flex flex-col items-center gap-2 px-4 py-8 text-center">
+              <SearchIcon aria-hidden="true" className="size-6 text-muted-foreground/60" />
+              <p className="line-clamp-3 max-w-full text-sm wrap-anywhere text-muted-foreground">
+                No chats match &ldquo;{query.trim()}&rdquo;
+              </p>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="pointer-coarse:h-11"
+                onClick={clearSearch}>
+                Clear search
+              </Button>
+            </div>
           )}
           <DeleteAlert
             open={threadToDelete !== null}
@@ -929,9 +1024,10 @@ const ThreadsList = () => {
             name={threads.find(({ id }) => id === threadToDelete)?.metadata.name}
             onCloseAutoFocus={(event) => {
               const button = getMoreButton(returnFocusIdRef.current);
-              if (!button) return;
+              if (!button && !query) return;
               event.preventDefault();
-              button.focus({ preventScroll: true });
+              if (button) button.focus({ preventScroll: true });
+              else focusSearch();
             }}
             onDelete={(deleteAllDemo) => {
               // This chat's row goes, so focus moves to the one after it, or before.
