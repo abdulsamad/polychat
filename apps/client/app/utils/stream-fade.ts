@@ -9,9 +9,9 @@
  * reads word by word.
  */
 
-/** `.stream-fade` in app.css runs 240ms. */
-const FADE_DURATION_MS = 240;
-export const STREAM_FADE_SPREAD_MS = 120;
+/** `.stream-fade` in app.css runs 450ms. */
+const FADE_DURATION_MS = 450;
+export const STREAM_FADE_SPREAD_MS = 180;
 /** How long a word keeps its fade class: its delay, its fade, and some slack. */
 export const STREAM_FADE_MS = FADE_DURATION_MS + STREAM_FADE_SPREAD_MS + 40;
 export const STREAM_FADE_CLASS = 'stream-fade';
@@ -58,16 +58,17 @@ export const createFadeTracker = (initialLength: number) => {
   };
 };
 
-/** The fade delay of a word at `offset`, spread across the arrival it came in. */
-const getDelay = (entries: FadeEntry[], offset: number) => {
+/** When the word at `offset` starts to fade, in ms from `now`. */
+const getFadeStart = (entries: FadeEntry[], offset: number, now: number) => {
   for (let index = 1; index < entries.length; index += 1) {
     const start = entries[index - 1].length;
     const end = entries[index].length;
     if (offset < end) {
       const size = end - start;
-      // About 1.5ms a character, so a few words barely stagger and a sentence takes the full spread.
-      const spread = Math.min(size * 1.5, STREAM_FADE_SPREAD_MS);
-      return Math.round(((offset - start) / size) * spread);
+      // Longer than the gap before it, and a fast reply's words would appear out of order.
+      const gap = entries[index].time - entries[index - 1].time;
+      const spread = Math.min(size * 4, gap, STREAM_FADE_SPREAD_MS);
+      return Math.round(entries[index].time - now + ((offset - start) / size) * spread);
     }
   }
   return 0;
@@ -93,13 +94,9 @@ const WORD = new RegExp(
   'gu'
 );
 
-/**
- * Rehype plugin: wraps each word of the blocks still fading in a span. Words at or after the
- * settled offset (the first entry) get the fade class and their delay; with no entries, nothing
- * is split.
- */
+/** Rehype plugin: wraps each word of the blocks still fading in a span. */
 export const rehypeStreamFade =
-  ({ entries }: { entries: FadeEntry[] }) =>
+  ({ entries, now }: { entries: FadeEntry[]; now: number }) =>
   (tree: HastNode) => {
     if (!entries.length) return;
     const from = entries[0].length;
@@ -121,17 +118,16 @@ export const rehypeStreamFade =
           // which only decides whether and when a settled word would fade. Text the parser made
           // up has no offset and never fades.
           const offset = end === undefined ? -1 : end - (value.length - match.index);
-          const delay = offset >= from ? getDelay(entries, offset) : -1;
           return {
             type: 'element',
             tagName: 'span',
             properties:
-              delay < 0
-                ? {}
-                : {
+              offset >= from
+                ? {
                     className: [STREAM_FADE_CLASS],
-                    ...(delay ? { style: `animation-delay:${delay}ms` } : {}),
-                  },
+                    dataStart: getFadeStart(entries, offset, now),
+                  }
+                : {},
             children: [{ type: 'text', value: match[0] }],
           };
         });
