@@ -450,6 +450,7 @@ const KeyRow = ({
       ) : (
         <CircleDashedIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
       )}
+      <BrandLogo brand={providerId} />
       <span className="truncate">{label}</span>
       {saved ? null : <span className="shrink-0 text-xs text-muted-foreground">Not saved</span>}
     </span>
@@ -659,7 +660,10 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
                 key={item.id}
                 value={item.id}
                 disabled={configuredProviderIds.includes(item.id)}>
-                {item.label}
+                <span className="flex items-center gap-2">
+                  <BrandLogo brand={item.id} />
+                  {item.label}
+                </span>
               </SelectItem>
             ))}
           </SelectContent>
