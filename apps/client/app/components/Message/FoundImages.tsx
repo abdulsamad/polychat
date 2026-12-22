@@ -1,6 +1,9 @@
-import { useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
+import { flushSync } from 'react-dom';
 import type { FoundImage } from 'utils';
 
+import { Button } from '@/components/ui/button';
+import { cn } from '@/utils';
 import { foundImageId } from '@/utils/chat-images';
 import { useOpenChatImage } from '@/components/Thread/ChatImageViewer';
 import { VIEWER_IMAGE_ATTRIBUTE } from '@/components/Message/ImageEditorDialog';
@@ -25,82 +28,209 @@ const PageLink = ({ image }: { image: FoundImage }) => (
   </a>
 );
 
+/** Shown at first when one search found pictures, and for each search when several did. */
+const VISIBLE_IMAGES = 8;
+const VISIBLE_IMAGES_PER_SEARCH = 4;
+
+const ImageTile = ({
+  image,
+  id,
+  eager,
+  onFail,
+}: {
+  image: NumberedImage;
+  id: string;
+  eager: boolean;
+  onFail: (url: string) => void;
+}) => {
+  const openChatImage = useOpenChatImage();
+  const imageRef = useRef<HTMLImageElement>(null);
+  const [isLoaded, setIsLoaded] = useState(false);
+
+  // A cached picture can be there before React listens for it, and should not fade in again.
+  useLayoutEffect(() => {
+    if (imageRef.current?.complete && imageRef.current.naturalWidth) setIsLoaded(true);
+  }, []);
+
+  return (
+    <li className="min-w-0">
+      <button
+        type="button"
+        aria-label={`Open image: ${image.title || hostOf(image.pageUrl)}`}
+        onClick={() => openChatImage?.(id)}
+        {...{ [VIEWER_IMAGE_ATTRIBUTE]: id }}
+        className={cn(
+          'block aspect-[4/3] w-full cursor-zoom-in overflow-hidden rounded-lg border border-border/70 bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          !isLoaded && 'motion-safe:animate-pulse'
+        )}>
+        <img
+          ref={imageRef}
+          src={image.url}
+          alt=""
+          loading={eager ? 'eager' : 'lazy'}
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onLoad={() => {
+            unavailableImages.delete(image.url);
+            setIsLoaded(true);
+          }}
+          onError={() => onFail(image.url)}
+          className={cn(
+            // White in both themes: dark logos and diagrams often have a clear background.
+            // Cropped from nearer the top, where faces are.
+            'size-full bg-white object-cover object-[50%_25%] transition-opacity duration-200 motion-reduce:transition-none',
+            !isLoaded && 'opacity-0'
+          )}
+        />
+      </button>
+      <PageLink image={image} />
+    </li>
+  );
+};
+
+const PageLinks = ({ images }: { images: NumberedImage[] }) => (
+  <ul className="grid gap-x-3 sm:grid-cols-2">
+    {images.map((image) => (
+      <li key={image.url} className="min-w-0">
+        <PageLink image={image} />
+      </li>
+    ))}
+  </ul>
+);
+
+/** The pictures of one search. */
+const ImageGroup = ({
+  messageId,
+  images,
+  heading,
+  limit,
+  eager,
+}: {
+  messageId: string;
+  images: NumberedImage[];
+  heading?: string;
+  limit: number;
+  eager: boolean;
+}) => {
+  const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
+  const [expanded, setExpanded] = useState(false);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const contentId = useId();
+
+  const working = images.filter(({ url }) => !failed.has(url));
+  const listed = working.length ? working : images;
+  // A button that would reveal a single picture is not worth the press: show it instead.
+  const collapsible = listed.length > limit + 1;
+  // One that doesn't load is replaced by the next spare, so the grid mostly keeps its height.
+  const shown = collapsible && !expanded ? listed.slice(0, limit) : listed;
+
+  const toggle = (event: MouseEvent<HTMLButtonElement>) => {
+    const button = event.currentTarget;
+    flushSync(() => setExpanded(!expanded));
+    if (expanded) button.scrollIntoView({ block: 'nearest' });
+    else {
+      contentRef.current
+        ?.querySelectorAll('li')
+        [limit]?.querySelector<HTMLElement>('button, a')
+        ?.focus();
+    }
+  };
+
+  return (
+    <figure className="min-w-0">
+      {heading && (
+        <figcaption className="mb-1.5 line-clamp-2 text-xs font-medium break-words text-muted-foreground">
+          {heading}
+        </figcaption>
+      )}
+      <div id={contentId} ref={contentRef}>
+        {working.length ? (
+          <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {shown.map((image) => (
+              <ImageTile
+                key={image.url}
+                image={image}
+                id={foundImageId(messageId, image.index)}
+                eager={eager}
+                onFail={(url) => {
+                  unavailableImages.add(url);
+                  setFailed((urls) => new Set(urls).add(url));
+                }}
+              />
+            ))}
+          </ul>
+        ) : (
+          <>
+            <p className="mb-1 text-xs font-medium text-muted-foreground">
+              These images couldn&apos;t be shown here. See them on their pages:
+            </p>
+            <PageLinks images={shown} />
+          </>
+        )}
+      </div>
+      {collapsible && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-expanded={expanded}
+          aria-controls={contentId}
+          onClick={toggle}
+          className="mt-1 h-7 px-2 text-xs text-muted-foreground pointer-coarse:min-h-11">
+          {expanded
+            ? 'Show fewer'
+            : `Show all ${listed.length} ${working.length ? 'images' : 'links'}`}
+        </Button>
+      )}
+    </figure>
+  );
+};
+
 /**
  * Pictures an image search found. They load without asking, unlike an image the model links to
  * (MessageImage): their addresses come from the search service, so they can't carry chat text.
- * Each stays on its own site, so the link to its page always shows, and one that doesn't load is
- * left out. An exported file must not contact those sites, so it lists the pages instead.
+ * Each stays on its own site, so the link to its page always shows. One that doesn't load gives
+ * its place to the next, and a search with none left lists its pages. An exported file must not
+ * contact those sites, so it only lists the pages.
  */
-const FoundImages = ({ messageId, images }: { messageId: string; images: FoundImage[] }) => {
-  const openChatImage = useOpenChatImage();
+const FoundImages = ({
+  messageId,
+  images,
+  eager = false,
+}: {
+  messageId: string;
+  images: FoundImage[];
+  /** For the reply being read now: pictures that don't load drop out before they are reached. */
+  eager?: boolean;
+}) => {
   const isStaticExport = useIsStaticExport();
-  const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
-
   const numbered: NumberedImage[] = images.map((image, index) => ({ ...image, index }));
-  const shown = isStaticExport ? [] : numbered.filter(({ url }) => !failed.has(url));
 
-  if (!shown.length) {
+  if (isStaticExport) {
     return (
       <section aria-label="Images" className="w-full max-w-[48rem]">
         <p className="mb-1 text-xs font-medium text-muted-foreground">
-          {isStaticExport
-            ? `Images found (${images.length})`
-            : "These images couldn't be shown here. See them on their pages:"}
+          Images found ({images.length})
         </p>
-        <ul className="grid gap-x-3 sm:grid-cols-2">
-          {numbered.map((image) => (
-            <li key={image.url} className="min-w-0">
-              <PageLink image={image} />
-            </li>
-          ))}
-        </ul>
+        <PageLinks images={numbered} />
       </section>
     );
   }
 
-  const groups = [...new Set(shown.map(({ query }) => query))].map((query) => ({
-    query,
-    images: shown.filter((image) => image.query === query),
-  }));
+  const queries = [...new Set(images.map(({ query }) => query))];
 
   return (
     <section aria-label="Images" className="flex w-full max-w-[48rem] flex-col gap-3">
-      {groups.map((group) => (
-        <figure key={group.query} className="min-w-0">
-          {/* One search needs no heading: the reply says what it is about. */}
-          {groups.length > 1 && (
-            <figcaption className="mb-1.5 truncate text-xs font-medium text-muted-foreground">
-              {group.query}
-            </figcaption>
-          )}
-          <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {group.images.map((image) => (
-              <li key={image.url} className="min-w-0">
-                <button
-                  type="button"
-                  aria-label={`Open image: ${image.title || hostOf(image.pageUrl)}`}
-                  onClick={() => openChatImage?.(foundImageId(messageId, image.index))}
-                  {...{ [VIEWER_IMAGE_ATTRIBUTE]: foundImageId(messageId, image.index) }}
-                  className="block aspect-[4/3] w-full cursor-zoom-in overflow-hidden rounded-lg border border-border/70 bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                  <img
-                    src={image.url}
-                    alt=""
-                    loading="lazy"
-                    decoding="async"
-                    referrerPolicy="no-referrer"
-                    onLoad={() => unavailableImages.delete(image.url)}
-                    onError={() => {
-                      unavailableImages.add(image.url);
-                      setFailed((urls) => new Set(urls).add(image.url));
-                    }}
-                    className="size-full object-cover"
-                  />
-                </button>
-                <PageLink image={image} />
-              </li>
-            ))}
-          </ul>
-        </figure>
+      {queries.map((query) => (
+        <ImageGroup
+          key={query}
+          messageId={messageId}
+          images={numbered.filter((image) => image.query === query)}
+          // One search needs no heading: the reply says what it is about.
+          heading={queries.length > 1 ? query : undefined}
+          limit={queries.length > 1 ? VISIBLE_IMAGES_PER_SEARCH : VISIBLE_IMAGES}
+          eager={eager}
+        />
       ))}
     </section>
   );

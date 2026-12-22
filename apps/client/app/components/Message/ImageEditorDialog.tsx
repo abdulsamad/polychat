@@ -43,6 +43,7 @@ import {
 } from '@/components/ui/dialog';
 import { Slider } from '@/components/ui/slider';
 import { Separator } from '@/components/ui/separator';
+import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/utils';
 import type { ViewerImage } from '@/utils/chat-images';
 import {
@@ -480,6 +481,8 @@ const ImageEditor = ({
         canSwipe={(direction) => index + direction >= 0 && index + direction < total}
         label="Image. Arrow keys move it; plus, minus and 0 zoom."
         className="overflow-hidden rounded-xl bg-black/95"
+        // White in both themes: dark logos and diagrams often have a clear background.
+        imageClassName={pageUrl ? 'bg-white' : undefined}
         viewportClassName={cn(
           enterFrom && 'animate-in fade-in-0 duration-200 ease-[var(--ease-out)]',
           // Reduced motion keeps the fade and drops the slide.
@@ -497,7 +500,21 @@ const ImageEditor = ({
               <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 px-6 text-center text-white/70">
                 <ImageOffIcon className="size-10" aria-hidden="true" />
                 <p className="text-sm font-medium text-white">Image unavailable</p>
-                <p className="text-xs">This image is no longer available.</p>
+                <p className="text-xs">
+                  {pageUrl
+                    ? "This image can't be shown here. Open its page below."
+                    : 'This image is no longer available.'}
+                </p>
+              </div>
+            )}
+
+            {/* From another site, so it may take a while. */}
+            {pageUrl && !zoom.isReady && !hasFailed && (
+              <div
+                role="status"
+                className="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 text-sm text-white/70">
+                <Spinner aria-hidden="true" />
+                Loading image
               </div>
             )}
 
@@ -660,9 +677,11 @@ const ImageEditor = ({
           target="_blank"
           rel="noopener noreferrer"
           referrerPolicy="no-referrer"
-          className="mx-auto mt-3 flex min-h-11 max-w-full items-center gap-2 rounded-md px-3 text-sm hover:bg-accent/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          <span className="truncate">{label}</span>
-          <span className="shrink-0 text-muted-foreground">{hostOf(pageUrl)}</span>
+          className="mx-auto mt-3 flex min-h-11 max-w-full items-center gap-2 rounded-md px-3 py-1 text-sm hover:bg-accent/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <span className="flex min-w-0 flex-col">
+            <span className="truncate">{label}</span>
+            <span className="truncate text-xs text-muted-foreground">{hostOf(pageUrl)}</span>
+          </span>
           <ExternalLinkIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
         </a>
       )}

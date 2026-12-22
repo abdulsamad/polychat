@@ -525,7 +525,7 @@ const ThreadSettingsFields = ({
                     ? "This model can't search the web."
                     : usesFirecrawl
                       ? hasFirecrawlKey
-                        ? 'Searches and opens links with Firecrawl, using your Firecrawl credits.'
+                        ? 'Searches the web, finds images and opens links with Firecrawl, using your Firecrawl credits.'
                         : webAccess.search
                           ? 'Firecrawl needs your key to search.'
                           : 'This model has no web search of its own. Firecrawl can search for it.'
@@ -644,7 +644,7 @@ const ThreadSettingsFields = ({
               {toggleRow(
                 'usage',
                 'Detailed usage',
-                'Show token and credit counts in messages and the chat',
+                'Show token counts and Firecrawl credits in messages and the chat',
                 showDetailedUsage,
                 (checked) => onChange({ showDetailedUsage: checked })
               )}

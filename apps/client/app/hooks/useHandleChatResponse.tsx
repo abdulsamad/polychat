@@ -469,6 +469,8 @@ const useHandleChatResponse = () => {
             reasoning ||
             fileAttachments.length ||
             foundImages.length ||
+            // Its searches were billed, so the reply stays to show it.
+            firecrawlCredits ||
             responseMetadata
           )
             saveAssistantMessage(finishReason, cancelled);
