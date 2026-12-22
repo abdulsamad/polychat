@@ -5,11 +5,7 @@ import { useSetAtom } from 'jotai';
 import { toast } from 'sonner';
 
 import { POLYCHAT_APP_NAME } from 'utils';
-import {
-  byokProviderRequestAtom,
-  userSettingsOpenAtom,
-  userSettingsScrollTargetAtom,
-} from '@/store';
+import { byokProviderRequestAtom, userSettingsScrollTargetAtom } from '@/store';
 import {
   isVaultUnlocked,
   saveProviderKey,
@@ -22,6 +18,7 @@ import { noindexMeta } from '@/utils/seo';
 import { BrandLogo } from '@/components/BrandLogo';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
+import { withPanel } from '@/utils/url-panels';
 
 export const meta = () => noindexMeta(`Connecting OpenRouter | ${POLYCHAT_APP_NAME}`);
 
@@ -34,7 +31,6 @@ const ConnectOpenRouter = () => {
   const { isLoaded, user } = useUser();
   const setProviderRequest = useSetAtom(byokProviderRequestAtom);
   const setScrollTarget = useSetAtom(userSettingsScrollTargetAtom);
-  const setSettingsOpen = useSetAtom(userSettingsOpenAtom);
   const [failure, setFailure] = useState<{ error: string; returnTo: string } | null>(null);
   const [isRetrying, setIsRetrying] = useState(false);
   const hasStarted = useRef(false);
@@ -44,8 +40,7 @@ const ConnectOpenRouter = () => {
   const returnToSettings = (returnTo: string) => {
     setProviderRequest('openrouter');
     setScrollTarget('byok');
-    setSettingsOpen(true);
-    void navigate(returnTo, { replace: true });
+    void navigate(withPanel(returnTo, 'settings', 'byok'), { replace: true });
   };
 
   useEffect(() => {

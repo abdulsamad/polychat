@@ -192,7 +192,7 @@ const CompareTrack = ({
     setIsOverviewOpen(false);
     setIsOverviewClosing(true);
   }, []);
-  useBackDismiss(closeOverview, isOverviewOpen);
+  useBackDismiss(closeOverview, isOverviewOpen, true);
   // The overview only exists while the row overflows.
   useEffect(() => {
     if (!isOverflowing) setIsOverviewOpen(false);

@@ -1,16 +1,11 @@
 import { useAtomValue, useSetAtom } from 'jotai';
 import { ChevronDownIcon } from 'lucide-react';
 
-import {
-  byokProviderRequestAtom,
-  selectThreadModelAtom,
-  threadAtom,
-  userSettingsOpenAtom,
-  userSettingsScrollTargetAtom,
-} from '@/store';
+import { byokProviderRequestAtom, selectThreadModelAtom, threadAtom } from '@/store';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import { ModelCombobox, ModelLogo, getDisplayName } from '@/components/ModelCombobox';
 import { Button } from '@/components/ui/button';
+import { useSettingsPanel } from '@/hooks/useUrlPanel';
 
 interface ModelPickerProps {
   models: readonly ModelOption[];
@@ -24,8 +19,7 @@ interface ModelPickerProps {
 const ModelPicker = ({ models, selectedModel }: ModelPickerProps) => {
   const thread = useAtomValue(threadAtom);
   const selectThreadModel = useSetAtom(selectThreadModelAtom);
-  const setUserSettingsOpen = useSetAtom(userSettingsOpenAtom);
-  const setUserSettingsScrollTarget = useSetAtom(userSettingsScrollTargetAtom);
+  const { openSettings } = useSettingsPanel();
   const setByokProviderRequest = useSetAtom(byokProviderRequestAtom);
 
   if (!thread) return null;
@@ -42,8 +36,7 @@ const ModelPicker = ({ models, selectedModel }: ModelPickerProps) => {
       }
       onAddProviderKey={(provider) => {
         setByokProviderRequest(provider);
-        setUserSettingsScrollTarget('byok');
-        setUserSettingsOpen(true);
+        openSettings('byok');
       }}
       align="start"
       trigger={

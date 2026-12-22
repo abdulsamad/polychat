@@ -12,7 +12,6 @@ import {
   resetChatQueueAtom,
   threadAtom,
   threadSettingsOpenAtom,
-  userSettingsOpenAtom,
   waitForPersistence,
   workspaceReadyAtom,
 } from '@/store';
@@ -24,6 +23,7 @@ import {
   getMessages,
   setActiveWorkspaceAccount,
 } from '@/utils/lforage';
+import { useSettingsPanel } from '@/hooks/useUrlPanel';
 
 /**
  * The home route owns the full workspace load. When /compare is opened directly,
@@ -44,7 +44,7 @@ const useCompareWorkspace = () => {
   const clearSelectedMessages = useSetAtom(clearSelectedMessagesAtom);
   const resetChatQueue = useSetAtom(resetChatQueueAtom);
   const setThreadSettingsOpen = useSetAtom(threadSettingsOpenAtom);
-  const setUserSettingsOpen = useSetAtom(userSettingsOpenAtom);
+  const { closeSettings } = useSettingsPanel();
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   // Ready means the shared workspace flag is set for this exact account, whoever loaded it.
@@ -68,7 +68,7 @@ const useCompareWorkspace = () => {
         abortAllStreams();
         resetChatQueue();
         setThreadSettingsOpen(false);
-        setUserSettingsOpen(false);
+        closeSettings();
         setThread(null);
         clearSelectedMessages();
         clearThreadMessages();
@@ -102,13 +102,13 @@ const useCompareWorkspace = () => {
     accountId,
     clearSelectedMessages,
     clearThreadMessages,
+    closeSettings,
     hydrateThreadMessages,
     isLoaded,
     resetChatQueue,
     setConfig,
     setThread,
     setThreadSettingsOpen,
-    setUserSettingsOpen,
     setWorkspaceReady,
     workspaceReady,
     attempt,

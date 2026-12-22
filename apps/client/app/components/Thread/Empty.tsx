@@ -6,14 +6,9 @@ import { HatGlassesIcon } from 'lucide-react';
 import { profiles } from 'utils';
 
 import useSubmitMessage from '@/hooks/useSubmitMessage';
-import {
-  byokProviderRequestAtom,
-  threadAtom,
-  threadSettingsOpenAtom,
-  userSettingsOpenAtom,
-  userSettingsScrollTargetAtom,
-} from '@/store';
+import { byokProviderRequestAtom, threadAtom, threadSettingsOpenAtom } from '@/store';
 import { Button } from '@/components/ui/button';
+import { useSettingsPanel } from '@/hooks/useUrlPanel';
 import DemoCards from './DemoCards';
 
 interface IEmpty {
@@ -67,8 +62,7 @@ const Empty = ({ name, showHints }: IEmpty) => {
   const thread = useAtomValue(threadAtom);
   const profile = thread?.settings.profile;
   const setThreadSettingsOpen = useSetAtom(threadSettingsOpenAtom);
-  const setUserSettingsOpen = useSetAtom(userSettingsOpenAtom);
-  const setUserSettingsScrollTarget = useSetAtom(userSettingsScrollTargetAtom);
+  const { openSettings } = useSettingsPanel();
   const setByokProviderRequest = useSetAtom(byokProviderRequestAtom);
 
   const { isChatLoading, isQueued, submitMessage } = useSubmitMessage();
@@ -192,8 +186,7 @@ const Empty = ({ name, showHints }: IEmpty) => {
 
               // The tip is about pasting a key, so Settings opens at the key field.
               setByokProviderRequest('any');
-              setUserSettingsScrollTarget('byok');
-              setUserSettingsOpen(true);
+              openSettings('byok');
             }}>
             {tip.link}
           </Button>

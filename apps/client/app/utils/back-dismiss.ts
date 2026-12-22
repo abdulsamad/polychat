@@ -16,6 +16,7 @@ type WatcherConstructor = new () => Watcher;
 
 interface Layer {
   dismiss: () => void;
+  isPage: boolean;
 }
 
 const layers: Layer[] = [];
@@ -45,10 +46,15 @@ const syncWatcher = () => {
   watcher = next;
 };
 
-/** Puts a layer on top of the stack. Returns the function that takes it off. */
-export const addBackLayer = (dismiss: () => void) => {
-  const layer: Layer = { dismiss };
-  layers.push(layer);
+/**
+ * Puts a layer on top of the stack. Returns the function that takes it off. A page layer is part of
+ * the page itself and can open by itself under a dialog or menu, so it goes below those.
+ */
+export const addBackLayer = (dismiss: () => void, isPage = false) => {
+  const layer: Layer = { dismiss, isPage };
+  const firstOverlay = layers.findIndex((other) => !other.isPage);
+  if (isPage && firstOverlay !== -1) layers.splice(firstOverlay, 0, layer);
+  else layers.push(layer);
   syncWatcher();
 
   return () => {
