@@ -263,8 +263,8 @@ writes and the addresses of the pages it opens, not the rest of your chat.
 ### Images from the web
 
 In a chat that searches with Firecrawl, ask to see photos of something and the reply shows a grid
-of pictures, each with a link to its page. Select one to view it full screen. Explicit results are
-filtered out.
+of pictures, each with a link to its page. Select one to view it full screen, open the
+original image or copy the link to its page. Explicit results are filtered out.
 
 The pictures load from the sites they are on, so those sites can see your IP address, as when you
 visit them. They aren't copied into the chat: one that its site blocks or removes is skipped, and
