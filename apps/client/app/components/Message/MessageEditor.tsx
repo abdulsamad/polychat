@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 
+import { toast } from 'sonner';
+
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 
@@ -33,7 +35,6 @@ const MessageEditor = ({
   const [draft, setDraft] = useState(initialValue);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const warningId = useId();
-  const isSendable = Boolean(draft.trim()) && canSend;
 
   // Open with the caret at the end, ready to keep typing.
   useEffect(() => {
@@ -44,7 +45,9 @@ const MessageEditor = ({
   }, []);
 
   const send = () => {
-    if (isSendable) onSend(draft);
+    if (!draft.trim()) return;
+    if (canSend) onSend(draft);
+    else toast.info(waitHint);
   };
 
   return (
@@ -81,13 +84,21 @@ const MessageEditor = ({
           </p>
         )}
         <div className="ml-auto flex gap-2">
-          <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="pointer-coarse:h-11"
+            onClick={onCancel}>
             Cancel
           </Button>
           <Button
             type="submit"
             size="sm"
-            disabled={!isSendable}
+            className="aria-disabled:opacity-50 pointer-coarse:h-11"
+            disabled={!draft.trim()}
+            // Pressable while it waits, to say why: a title never shows on touch.
+            aria-disabled={!canSend}
             title={canSend ? undefined : waitHint}>
             Send
           </Button>
