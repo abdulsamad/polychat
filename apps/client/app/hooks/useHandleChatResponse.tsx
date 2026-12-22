@@ -194,7 +194,7 @@ const useHandleChatResponse = () => {
               },
             },
           });
-          navigator.vibrate(100);
+          navigator.vibrate?.(100);
           play();
         });
         return { status: 'completed' as const };
@@ -251,7 +251,7 @@ const useHandleChatResponse = () => {
             },
           });
           // Haptic feedback and sound
-          navigator.vibrate(100);
+          navigator.vibrate?.(100);
           play();
         });
 
@@ -510,7 +510,7 @@ const useHandleChatResponse = () => {
               saveAssistantMessage();
 
               // Feedback
-              navigator.vibrate(100);
+              navigator.vibrate?.(100);
               play();
               console.log('%cDONE', 'font-size:12px;font-weight:bold;color:aqua');
               if (thread.settings.isTextToSpeechEnabled) {

@@ -2,8 +2,19 @@ import { useEffect, useId, useRef, useState } from 'react';
 
 import { toast } from 'sonner';
 
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
+import { useBackDismiss } from '@/hooks/useBackDismiss';
 
 interface MessageEditorProps {
   initialValue: string;
@@ -33,6 +44,9 @@ const MessageEditor = ({
   onSend,
 }: MessageEditorProps) => {
   const [draft, setDraft] = useState(initialValue);
+  const [isConfirmingDiscard, setIsConfirmingDiscard] = useState(false);
+  // The back button is easy to press by accident, so it never drops typed text unasked.
+  useBackDismiss(() => (draft === initialValue ? onCancel() : setIsConfirmingDiscard(true)), true);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const warningId = useId();
 
@@ -104,6 +118,22 @@ const MessageEditor = ({
           </Button>
         </div>
       </div>
+      <AlertDialog open={isConfirmingDiscard} onOpenChange={setIsConfirmingDiscard}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Discard your changes?</AlertDialogTitle>
+            <AlertDialogDescription>The message stays as it was.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep editing</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={onCancel}>
+              Discard
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </form>
   );
 };
