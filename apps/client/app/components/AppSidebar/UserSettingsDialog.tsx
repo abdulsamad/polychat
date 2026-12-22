@@ -3,7 +3,11 @@ import { useAtom, useSetAtom } from 'jotai';
 import { SlidersHorizontalIcon, XIcon } from 'lucide-react';
 import { useUser } from '@clerk/react-router';
 
-import { byokProviderRequestAtom, userSettingsScrollTargetAtom } from '@/store';
+import {
+  byokProviderRequestAtom,
+  userSettingsScrollTargetAtom,
+  userSettingsScrollTargets,
+} from '@/store';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
 import type { VaultKeyId } from '@/utils/byok-vault';
 import {
@@ -30,6 +34,7 @@ import type { ConfirmState, DangerAction } from '@/components/AppSidebar/UserSet
 import { useByokSettings } from '@/components/AppSidebar/UserSettings/useByokSettings';
 import { useDangerActions } from '@/components/AppSidebar/UserSettings/useDangerActions';
 import { useThreadDefaults } from '@/components/AppSidebar/UserSettings/useThreadDefaults';
+import { useSettingsPanel } from '@/hooks/useUrlPanel';
 
 interface UserSettingsDialogProps {
   open: boolean;
@@ -82,6 +87,14 @@ const UserSettingsDialog = ({
   const lastProviderToRemove = useRef(providerToRemove);
   if (providerToRemove) lastProviderToRemove.current = providerToRemove;
   else if (dangerAction) lastProviderToRemove.current = null;
+
+  // Opened by its address, such as after a reload, it starts at the section named there.
+  const { section } = useSettingsPanel();
+  useEffect(() => {
+    const target = userSettingsScrollTargets.find((name) => name === section);
+    if (target) setScrollTarget(target);
+    // The first load only: presses set the target themselves.
+  }, []);
 
   useEffect(() => {
     if (!open || !scrollTarget) return;

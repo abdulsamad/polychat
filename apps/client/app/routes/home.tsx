@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, Suspense } from 'react';
 import { useAtomValue, useSetAtom, useStore } from 'jotai';
 import { useAuth, useClerk, useUser } from '@clerk/react-router';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 
 import {
@@ -32,8 +32,6 @@ import {
   threadMessagesAtom,
   threadSettingsOpenAtom,
   threadSaveEffect,
-  userSettingsOpenAtom,
-  userSettingsScrollTargetAtom,
   waitForPersistence,
   waitForQueuedWrites,
   workspaceReadyAtom,
@@ -82,6 +80,7 @@ import Thread from '@/components/Thread';
 import Loading from '@/loading';
 import { Button } from '@/components/ui/button';
 import { canToggleIncognitoAtom, useThreadForks } from '@/hooks/useThreadForks';
+import { useSettingsPanel } from '@/hooks/useUrlPanel';
 import { toast } from 'sonner';
 import { ArrowRightIcon, HatGlassesIcon, KeyRoundIcon, SparklesIcon } from 'lucide-react';
 
@@ -102,7 +101,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
   const resetChatQueue = useSetAtom(resetChatQueueAtom);
   const restoreChatQueue = useSetAtom(restoreChatQueueAtom);
   const setThreadSettingsOpen = useSetAtom(threadSettingsOpenAtom);
-  const setUserSettingsOpen = useSetAtom(userSettingsOpenAtom);
+  const { openSettings, closeSettings } = useSettingsPanel();
   const setWorkspaceReady = useSetAtom(workspaceReadyAtom);
   const [isWorkspaceLoaded, setIsWorkspaceLoaded] = useState(false);
   const shouldReduceMotion = useReducedMotion();
@@ -122,7 +121,6 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
   const { canChat, hasByokKey } = useCanChat();
   const { textModels, findModel } = useByokModelAvailability();
   const selectThreadModel = useSetAtom(selectThreadModelAtom);
-  const setUserSettingsScrollTarget = useSetAtom(userSettingsScrollTargetAtom);
   const setByokProviderRequest = useSetAtom(byokProviderRequestAtom);
 
   // Signed out, a thread only runs on a model whose provider has a key, and new threads start on
@@ -142,8 +140,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
 
   const openKeySettings = (provider: modelProviderType | 'any' = 'any') => {
     setByokProviderRequest(provider);
-    setUserSettingsScrollTarget('byok');
-    setUserSettingsOpen(true);
+    openSettings('byok');
   };
 
   // Subscribe to thread, message side effects to save changes locally
@@ -153,6 +150,9 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
   useAtomValue(configSaveEffect);
 
   const navigate = useNavigate();
+  const location = useLocation();
+  const locationRef = useRef(location);
+  locationRef.current = location;
 
   // The new chat stays in memory until its first message, like any other.
   const startFromDemo = async () => {
@@ -164,6 +164,11 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
 
   useEffect(() => {
     let cancelled = false;
+    /** Corrects the address, keeping what it has open (Settings). */
+    const moveTo = (pathname: string) => {
+      const { search, state } = locationRef.current;
+      void navigate({ pathname, search }, { replace: true, state });
+    };
 
     if (!isLoaded) {
       const previousAccountId = getActiveWorkspaceAccount();
@@ -171,7 +176,8 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
       abortAllStreams();
       resetChatQueue();
       setThreadSettingsOpen(false);
-      setUserSettingsOpen(false);
+      // On the first load there is no previous account, and the address may have Settings open.
+      if (previousAccountId !== null) closeSettings();
       setConfig(defaultConfig);
       setThread(null);
       clearSelectedMessages();
@@ -213,7 +219,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
         setThreadSettingsOpen(false);
         // Settings opened for the previous account close. On the first load there was none, and
         // Settings may have been opened on purpose, such as after connecting OpenRouter.
-        if (previousAccountId !== null) setUserSettingsOpen(false);
+        if (previousAccountId !== null) closeSettings();
         clearThreadMessages();
         setConfig(defaultConfig);
 
@@ -378,7 +384,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
               "That chat isn't here. Incognito chats end when this tab closes or reloads."
             );
           }
-          navigate('/', { replace: true });
+          moveTo('/');
           return;
         }
 
@@ -473,7 +479,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
         setWorkspaceReady(true);
         setIsWorkspaceLoaded(true);
 
-        if (!threadId) navigate(`/${threadData.id}`, { replace: true });
+        if (!threadId) moveTo(`/${threadData.id}`);
       } catch {
         if (cancelled) return;
 
@@ -484,7 +490,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
         replaceMessages([]);
         setWorkspaceReady(true);
         setIsWorkspaceLoaded(true);
-        navigate(`/${threadData.id}`, { replace: true });
+        moveTo(`/${threadData.id}`);
       }
     };
 
@@ -498,6 +504,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
     navigate,
     clearThreadMessages,
     clearSelectedMessages,
+    closeSettings,
     hydrateThreadMessages,
     replaceMessages,
     resetChatQueue,
@@ -505,7 +512,6 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
     setConfig,
     setThread,
     setThreadSettingsOpen,
-    setUserSettingsOpen,
     setWorkspaceReady,
     isWorkspaceLoaded,
     store,

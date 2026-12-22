@@ -47,9 +47,9 @@ export const composerAttachmentsAtom = atom<ImageAttachment[]>([]);
 // Chats
 
 export const speechPlaybackAtom = atom(false);
-export const userSettingsOpenAtom = atom(false);
 export const threadSettingsOpenAtom = atom(false);
-export type UserSettingsScrollTarget = 'custom-instructions' | 'byok' | 'tools';
+export const userSettingsScrollTargets = ['custom-instructions', 'byok', 'tools'] as const;
+export type UserSettingsScrollTarget = (typeof userSettingsScrollTargets)[number];
 export const userSettingsScrollTargetAtom = atom<UserSettingsScrollTarget | null>(null);
 // The provider whose key to add next, picked in Settings when it opens at the keys. 'any' readies
 // the key field for whichever provider the person picks.

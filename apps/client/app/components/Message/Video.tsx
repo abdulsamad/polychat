@@ -5,17 +5,14 @@ import { useSetAtom } from 'jotai';
 import { fetchVideoApi, VideoApiError } from 'utils';
 
 import type { IVideoMessage } from '@/store';
-import {
-  byokProviderRequestAtom,
-  userSettingsOpenAtom,
-  userSettingsScrollTargetAtom,
-} from '@/store';
+import { byokProviderRequestAtom } from '@/store';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
 import { getProviderKey, subscribeVault } from '@/utils/byok-vault';
 import { finishVideoJob, isVideoJobActive } from '@/utils/video-jobs';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Spinner } from '@/components/ui/spinner';
+import { useSettingsPanel } from '@/hooks/useUrlPanel';
 
 interface VideoProps {
   /** The message or compare column the video belongs to. */
@@ -38,8 +35,7 @@ const Video = ({ id, video, onChange: save, onPlaybackUrlChange, isPaused }: Vid
     () => getProviderKey(accountId, 'openrouter') || '',
     () => ''
   );
-  const setSettingsOpen = useSetAtom(userSettingsOpenAtom);
-  const setSettingsTarget = useSetAtom(userSettingsScrollTargetAtom);
+  const { openSettings: openSettingsAt } = useSettingsPanel();
   const setProviderRequest = useSetAtom(byokProviderRequestAtom);
   const [playbackUrl, setPlaybackUrl] = useState<string | null>(null);
   const [error, setError] = useState<string>();
@@ -50,8 +46,7 @@ const Video = ({ id, video, onChange: save, onPlaybackUrlChange, isPaused }: Vid
 
   const openSettings = () => {
     setProviderRequest('openrouter');
-    setSettingsTarget('byok');
-    setSettingsOpen(true);
+    openSettingsAt('byok');
   };
 
   useEffect(() => () => resumeController.current?.abort(), [accountId, id]);
