@@ -9,7 +9,6 @@ import { glideStep, startGlide } from './scroll-glide';
 
 const VIEWPORT = 600;
 
-/** Time to settle, checking that every frame moves forward and none passes the target. */
 const settle = (distance: number, frame: number) => {
   let glide = startGlide(0, distance);
   let time = 0;

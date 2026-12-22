@@ -351,7 +351,6 @@
  * Backwards fill keeps a word hidden through its delay.
  */
 .stream-fade {
-  /* Gentler than --ease-out, which shows most of a word in its first few frames. */
   animation: stream-fade 450ms ease-out backwards;
 }
 

@@ -146,11 +146,8 @@ const getTextContent = (content: ReactNode): string => {
   return '';
 };
 
-/**
- * A word of a streaming reply. Its fade start is kept from when the element appears, so later
- * updates never shift a running fade, and a word whose element is replaced (bold or a list closing
- * around it) carries on from where its fade was instead of blinking out.
- */
+// Keeps its first start, so later updates don't shift a running fade, and a word moved into bold or
+// a list carries on instead of blinking out.
 const Word = ({
   'data-start': start,
   node: _node,
