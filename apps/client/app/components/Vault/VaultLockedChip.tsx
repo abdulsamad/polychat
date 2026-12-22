@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { LockKeyholeIcon } from 'lucide-react';
 
-import type { ByokProvider } from '@/utils/byok-vault';
+import type { VaultKeyId } from '@/utils/byok-vault';
 import { useProviderKeyStatus } from '@/hooks/useProviderKeyStatus';
 import { useVaultUnlock } from '@/hooks/useVaultUnlock';
 import { Button } from '@/components/ui/button';
 
 /** Shown in a composer while a model it will send to has a saved key that is still locked. */
-const VaultLockedChip = ({ providers }: { providers: readonly ByokProvider[] }) => {
+const VaultLockedChip = ({ providers }: { providers: readonly VaultKeyId[] }) => {
   const getKeyStatus = useProviderKeyStatus();
   const { requestUnlock } = useVaultUnlock();
   const [isUnlocking, setIsUnlocking] = useState(false);

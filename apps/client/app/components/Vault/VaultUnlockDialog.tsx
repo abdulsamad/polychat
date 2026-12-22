@@ -9,6 +9,7 @@ import {
 } from '@/store';
 import { cancelPasskeyPrompt } from '@/utils/byok-vault';
 import { useIsMobile } from '@/hooks/use-mobile';
+import { useReturnFocus } from '@/hooks/useReturnFocus';
 import {
   Dialog,
   DialogContent,
@@ -34,6 +35,9 @@ const VaultUnlockDialog = () => {
   const setSettingsOpen = useSetAtom(userSettingsOpenAtom);
   const setSettingsScrollTarget = useSetAtom(userSettingsScrollTargetAtom);
   const isMobile = useIsMobile();
+  const returnFocus = useReturnFocus(() =>
+    document.querySelector<HTMLElement>('.composer-shell .tiptap')
+  );
   // Keeps the content in place while the dialog animates out.
   const lastRequest = useRef<VaultUnlockRequest | null>(null);
   if (request) lastRequest.current = request;
@@ -58,7 +62,9 @@ const VaultUnlockDialog = () => {
 
   const title = 'Unlock your keys';
   // The panel's first line already says what to do, so this is for screen readers only.
-  const description = 'Unlock the provider keys saved in this browser.';
+  // Unless something other than the model needs them.
+  const description = shown?.reason ?? 'Unlock the keys saved in this browser.';
+  const descriptionClassName = shown?.reason ? undefined : 'sr-only';
   const panel = shown ? (
     <VaultUnlockPanel
       // Each request starts from its own error, not the last one's state.
@@ -73,10 +79,10 @@ const VaultUnlockDialog = () => {
   if (isMobile) {
     return (
       <Drawer open={Boolean(request)} onOpenChange={(open) => !open && finish(false)}>
-        <DrawerContent>
+        <DrawerContent {...returnFocus}>
           <DrawerHeader className="text-left">
             <DrawerTitle>{title}</DrawerTitle>
-            <DrawerDescription className="sr-only">{description}</DrawerDescription>
+            <DrawerDescription className={descriptionClassName}>{description}</DrawerDescription>
           </DrawerHeader>
           <div className="px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">{panel}</div>
         </DrawerContent>
@@ -86,10 +92,10 @@ const VaultUnlockDialog = () => {
 
   return (
     <Dialog open={Boolean(request)} onOpenChange={(open) => !open && finish(false)}>
-      <DialogContent className="max-w-sm gap-5 rounded-2xl">
+      <DialogContent className="max-w-sm gap-5 rounded-2xl" {...returnFocus}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
-          <DialogDescription className="sr-only">{description}</DialogDescription>
+          <DialogDescription className={descriptionClassName}>{description}</DialogDescription>
         </DialogHeader>
         {panel}
       </DialogContent>

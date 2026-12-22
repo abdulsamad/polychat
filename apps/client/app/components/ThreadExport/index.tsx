@@ -21,7 +21,7 @@ import { MESSAGE_CLASS_NAMES } from '@/components/Thread/message-class-names';
 import Text from '@/components/Message/Text';
 import ImageAttachment from '@/components/Message/ImageAttachment';
 import { loadKatex } from '@/utils/katex';
-import { Sources, UnreadLinks } from '@/components/Message/Sources';
+import { Sources, UnreadLinks, WebProblemNotice } from '@/components/Message/Sources';
 import { StaticExportContext } from '@/components/Message/static-export';
 import {
   DARK_MEDIA,
@@ -193,6 +193,8 @@ const ExportMessage = ({ message, thread }: { message: IMessage; thread: Thread 
     searchQueries,
     citations,
     unreadLinks,
+    searchService,
+    webProblem,
   } = message;
   const { model, profile, finishReason, emptyResponse } = message.metadata;
   const known = profiles.find((item) => item.code === profile);
@@ -282,9 +284,16 @@ const ExportMessage = ({ message, thread }: { message: IMessage; thread: Thread 
                 />
               ))}
               {!isUser && (sources?.length || searchQueries?.length) ? (
-                <Sources sources={sources ?? []} queries={searchQueries ?? []} />
+                <Sources
+                  sources={sources ?? []}
+                  queries={searchQueries ?? []}
+                  service={searchService}
+                />
               ) : null}
-              {!isUser && unreadLinks?.length ? <UnreadLinks urls={unreadLinks} /> : null}
+              {!isUser && unreadLinks?.length ? (
+                <UnreadLinks urls={unreadLinks} sources={sources} />
+              ) : null}
+              {!isUser && webProblem ? <WebProblemNotice problem={webProblem} /> : null}
               {!isUser && finishReason === 'length' && (
                 <Notice>Reply stopped at the reply limit.</Notice>
               )}
