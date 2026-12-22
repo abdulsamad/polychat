@@ -13,14 +13,12 @@ export type UrlPanel = (typeof urlPanels)[number];
 type PanelLocation = Pick<Location, 'pathname' | 'search' | 'hash' | 'state'>;
 type Navigation = { to: To; options: NavigateOptions };
 
-/** Tells an entry added since this page loaded from one that a reload brought back. */
+/** Tells a panel opened since this page loaded from one that a reload brought back. */
 const pageId = Math.random().toString(36).slice(2);
-
-const getPanelEntry = (location: Pick<Location, 'state'>): unknown => location.state?.panelEntry;
 
 /** Whether the panel was opened by a press on this page, rather than by its address. */
 export const wasOpenedHere = (location: Pick<Location, 'state'>) =>
-  getPanelEntry(location) === pageId;
+  location.state?.panelOpenedOn === pageId;
 
 export const readPanel = (search: string, panel: UrlPanel) =>
   new URLSearchParams(search).get(panel);
@@ -42,11 +40,12 @@ export const openPanel = (location: PanelLocation, panel: UrlPanel, value: strin
   const params = new URLSearchParams(location.search);
   const isAnyOpen = urlPanels.some((name) => params.has(name));
   params.set(panel, value);
+  const state = { ...location.state, panelOpenedOn: pageId };
   return {
     to: withSearch(location, params),
     options: isAnyOpen
-      ? { replace: true, state: location.state, preventScrollReset: true }
-      : { state: { ...location.state, panelEntry: pageId }, preventScrollReset: true },
+      ? { replace: true, state, preventScrollReset: true }
+      : { state: { ...state, hasPanelEntry: true }, preventScrollReset: true },
   };
 };
 
@@ -59,7 +58,7 @@ export const closePanel = (
   if (!params.has(panel)) return null;
   params.delete(panel);
   const isAnotherOpen = urlPanels.some((name) => params.has(name));
-  if (getPanelEntry(location) && !isAnotherOpen) return 'back';
+  if (location.state?.hasPanelEntry && !isAnotherOpen) return 'back';
   return {
     to: withSearch(location, params),
     options: { replace: true, state: location.state, preventScrollReset: true },

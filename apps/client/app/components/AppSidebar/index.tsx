@@ -14,7 +14,13 @@ import {
 } from 'lucide-react';
 import { useClerk, useAuth, useUser } from '@clerk/react-router';
 
-import { hasMessagesAtom, resetChatQueueAtom, threadAtom, waitForPersistence } from '@/store';
+import {
+  hasMessagesAtom,
+  resetChatQueueAtom,
+  threadAtom,
+  threadSettingsOpenAtom,
+  waitForPersistence,
+} from '@/store';
 import { getName } from '@/utils';
 import { setActiveAccount } from '@/utils/byok-vault';
 import { abortAllStreams } from '@/utils/chat-stream-registry';
@@ -80,6 +86,7 @@ const AppSidebar = () => {
     closeSettings,
   } = useSettingsPanel();
   const resetChatQueue = useSetAtom(resetChatQueueAtom);
+  const setThreadSettingsOpen = useSetAtom(threadSettingsOpenAtom);
   const isIncognito = Boolean(useAtomValue(threadAtom)?.metadata.incognito);
 
   const navigate = useNavigate();
@@ -90,12 +97,15 @@ const AppSidebar = () => {
   const isCompareRoute = Boolean(useMatch('/compare'));
   const isMovieRoute = Boolean(useMatch('/movie/*'));
 
-  // Back or forward (iPhone's edge swipe) changes the page under an open phone sidebar: show it.
+  // Back or forward (iPhone's edge swipe) changes the page under an open phone sidebar or chat
+  // settings: show it.
   const { key: locationKey } = useLocation();
   const navigationType = useNavigationType();
   useEffect(() => {
-    if (navigationType === 'POP') setOpenMobile(false);
-  }, [locationKey, navigationType, setOpenMobile]);
+    if (navigationType !== 'POP') return;
+    setOpenMobile(false);
+    setThreadSettingsOpen(false);
+  }, [locationKey, navigationType, setOpenMobile, setThreadSettingsOpen]);
 
   // Already in a new chat: it isn't listed until its first message, so New Chat stands for it.
   const isInNewChat = !hasMessages && !isIncognito && !isCompareRoute && !isMovieRoute;

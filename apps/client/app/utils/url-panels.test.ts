@@ -37,7 +37,10 @@ test('opened by a link, closing drops the param and stays on the page', () => {
 });
 
 test('after a reload the entry is still stepped out of, but not taken for a press', () => {
-  const reloaded = at('/chat', '?settings=byok', { panelEntry: 'an earlier page load' });
+  const reloaded = at('/chat', '?settings=byok', {
+    hasPanelEntry: true,
+    panelOpenedOn: 'an earlier page load',
+  });
   assert.equal(closePanel(reloaded, 'settings'), 'back');
   assert.equal(wasOpenedHere(reloaded), false);
 });
@@ -51,6 +54,13 @@ test('two panels share an entry, so closing either never reopens the other', () 
   const { search } = step.to as { search: string };
   assert.equal(search, 'suite=run-1');
   assert.equal(closePanel(at('/compare', `?${search}`, step.options.state), 'suite'), 'back');
+});
+
+test('pressing open again after a reload counts as a press, without a second entry', () => {
+  const linked = open(at('/missing', '?settings=byok'), 'settings', 'general');
+  assert.equal(linked.added, false);
+  assert.ok(wasOpenedHere(linked.location));
+  assert.notEqual(closePanel(linked.location, 'settings'), 'back');
 });
 
 test('closing a panel that is not open does nothing', () => {

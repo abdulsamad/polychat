@@ -89,7 +89,7 @@ const SuiteReport = ({
         ) : (
           <div className="m-auto flex max-w-sm flex-col items-center gap-3 text-center">
             <p className="text-sm text-muted-foreground">
-              These suite results are no longer in History.
+              These suite results aren't saved on this device.
             </p>
             <Button type="button" variant="outline" size="sm" onClick={onClose}>
               Close

@@ -74,6 +74,13 @@ const UserSettingsDialog = ({
     isPending: isDangerActionPending,
     setIsPending: setIsDangerActionPending,
   };
+  // Going back in the browser closes Settings with a question still open, which must not be there
+  // the next time.
+  useEffect(() => {
+    if (open || isDangerActionPending) return;
+    setDangerAction(null);
+    setProviderToRemove(null);
+  }, [isDangerActionPending, open]);
   const availability = useByokModelAvailability();
 
   // Form state lives in this shell rather than in the sections: Radix unmounts the

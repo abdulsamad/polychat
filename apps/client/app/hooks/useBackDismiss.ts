@@ -2,8 +2,11 @@ import { useCallback, useEffect, useRef, type Ref } from 'react';
 
 import { addBackLayer } from '@/utils/back-dismiss';
 
-/** Lets the phone's back button close something of our own, such as message selection. */
-export const useBackDismiss = (onDismiss: () => void, isOpen: boolean) => {
+/**
+ * Lets the phone's back button close something of our own, such as message selection. `isPage` is
+ * for a part of the page that dialogs open over.
+ */
+export const useBackDismiss = (onDismiss: () => void, isOpen: boolean, isPage = false) => {
   const dismissRef = useRef(onDismiss);
 
   useEffect(() => {
@@ -11,8 +14,8 @@ export const useBackDismiss = (onDismiss: () => void, isOpen: boolean) => {
   }, [onDismiss]);
 
   useEffect(() => {
-    if (isOpen) return addBackLayer(() => dismissRef.current());
-  }, [isOpen]);
+    if (isOpen) return addBackLayer(() => dismissRef.current(), isPage);
+  }, [isOpen, isPage]);
 };
 
 /**
