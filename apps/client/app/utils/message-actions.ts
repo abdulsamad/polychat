@@ -1,4 +1,22 @@
+import type { ImageAttachment } from 'utils';
+
+import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import type { IMessage } from '@/store';
+
+/** Whether a model can take every one of these files with a prompt. */
+export const canModelReadFiles = (
+  model: ModelOption | undefined,
+  files: readonly Pick<ImageAttachment, 'mediaType'>[]
+) =>
+  files.every(({ mediaType }) =>
+    mediaType.startsWith('image/')
+      ? model?.type === 'text'
+        ? model.supportsVision
+        : model?.supportsImageReferences
+      : mediaType.startsWith('video/')
+        ? model?.type === 'video' && model.supportsVideoReferences
+        : model?.type === 'text' && model.supportsFiles
+  );
 
 /**
  * The reply Regenerate can replace: the newest one, and only while it is the chat's last message.

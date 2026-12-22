@@ -1,6 +1,6 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { getTime } from 'date-fns';
-import { useAtomValue, useSetAtom } from 'jotai';
+import { useAtomValue, useSetAtom, useStore } from 'jotai';
 import { useUser } from '@clerk/react-router';
 import { toast } from 'sonner';
 import { BUSY_ELSEWHERE_REFUSAL } from '@/utils/chat-tab-locks';
@@ -13,6 +13,9 @@ import {
   editorAtom,
   threadBusyElsewhereAtom,
   enqueueChatJobAtom,
+  forgetPreviousReplyAtom,
+  getSettingsForModel,
+  previousRepliesAtom,
   messagesAtom,
   removeThreadMessageAtom,
   resumeChatQueueAtom,
@@ -22,18 +25,26 @@ import {
   threadQueuedJobsAtom,
   threadQueuePausedAtom,
 } from '@/store';
-import type { ChatJob, IMessage } from '@/store';
-import type { ImageAttachment } from 'utils';
+import type { ChatJob, IMessage, IThreadSettings } from '@/store';
+import type { enabledModelsType, ImageAttachment } from 'utils';
 import { abortThreadStream } from '@/utils/chat-stream-registry';
 import { getProviderKey } from '@/utils/byok-vault';
 import { getRequestKeys, hasLockedRequestKey } from '@/utils/request-keys';
 import { getRetryRun } from '@/utils/retry-run';
-import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
+import { canModelReadFiles } from '@/utils/message-actions';
+import { keepReplacedReply, toReplySettings, type ReplacedAnswer } from '@/utils/previous-reply';
+import { getActiveWorkspaceAccount, getAnonymousWorkspaceAccount } from '@/utils/lforage';
 import { getNameFromPrompt } from '@/utils/thread-forks';
 import { textToEditorHtml } from '@/utils/editor-html';
 import { MAX_IMAGE_ATTACHMENTS } from '@/utils';
-import { useByokModelAvailability } from './useByokModelAvailability';
+import { useByokModelAvailability, type ModelOption } from './useByokModelAvailability';
 import { useVaultUnlock } from './useVaultUnlock';
+
+/** Another model to answer with, and the chat's settings on it. */
+interface ModelSwitch {
+  option: ModelOption;
+  settings: IThreadSettings<enabledModelsType>;
+}
 
 const useSubmitMessage = () => {
   const thread = useAtomValue(threadAtom);
@@ -52,6 +63,9 @@ const useSubmitMessage = () => {
   const clearThreadChatError = useSetAtom(clearThreadChatErrorAtom);
   const removeThreadMessage = useSetAtom(removeThreadMessageAtom);
   const setThread = useSetAtom(threadAtom);
+  const setPreviousReplies = useSetAtom(previousRepliesAtom);
+  const forgetPreviousReply = useSetAtom(forgetPreviousReplyAtom);
+  const store = useStore();
   const { user } = useUser();
   const accountId = user?.id ?? getAnonymousWorkspaceAccount();
   const { findModel } = useByokModelAvailability();
@@ -63,6 +77,8 @@ const useSubmitMessage = () => {
    * a fork: regenerating in a fresh fork would give it the question it was copied with.
    * `retry` sends a prompt again in place, reusing its message: ahead of the prompts waiting after
    * it, or right after the prompt sent again just before it (`after`).
+   * `switchTo` answers with another model, which the chat moves to once the prompt is queued.
+   * Returns the prompt's message id, or null when it can't be sent.
    */
   const enqueuePrompt = useCallback(
     (
@@ -70,38 +86,48 @@ const useSubmitMessage = () => {
       imageAttachments: ImageAttachment[],
       history: IMessage[],
       isNewPrompt: boolean,
-      retry?: { of: IMessage['id']; after?: IMessage['id'] }
-    ) => {
+      {
+        retry,
+        switchTo,
+        replaces,
+      }: {
+        retry?: { of: IMessage['id']; after?: IMessage['id'] };
+        switchTo?: ModelSwitch;
+        /** The answer this asks for again, put back if the request is cancelled while it waits. */
+        replaces?: ReplacedAnswer;
+      } = {}
+    ): IMessage['id'] | null => {
       const prompt = rawPrompt.trim();
 
       if (!thread) {
         toast.error('This chat is still loading. Try again in a moment.');
-        return false;
+        return null;
       }
 
-      if (!prompt && imageAttachments.length === 0) return false;
+      if (!prompt && imageAttachments.length === 0) return null;
 
       // Two tabs sending in one chat would each save over the other's replies.
       if (isBusyElsewhere) {
         toast.info(BUSY_ELSEWHERE_REFUSAL);
-        return false;
+        return null;
       }
 
       // A saved key that is still locked: this press opens the unlock prompt instead. The
       // composer unlocks before it gets here, so this covers resend, regenerate and retry.
-      const model = findModel(thread.settings.model);
-      if (hasLockedRequestKey(accountId, thread.settings, model?.supportsTools)) {
-        void unlockProviders(getRequestKeys(accountId, thread.settings, model?.supportsTools));
-        return false;
+      const requestSettings = switchTo?.settings ?? thread.settings;
+      const model = switchTo?.option ?? findModel(requestSettings.model);
+      if (hasLockedRequestKey(accountId, requestSettings, model?.supportsTools)) {
+        void unlockProviders(getRequestKeys(accountId, requestSettings, model?.supportsTools));
+        return null;
       }
 
       if (model?.type === 'video' && !getProviderKey(accountId, 'openrouter')) {
         toast.error('Video generation needs your own OpenRouter key.');
-        return false;
+        return null;
       }
       if (model?.type === 'video' && model.videoCapabilities) {
         const capabilities = model.videoCapabilities;
-        const settings = thread.settings.modelConfig;
+        const settings = requestSettings.modelConfig;
         const unsupported =
           (settings.duration !== undefined &&
             capabilities.durations?.length &&
@@ -117,23 +143,14 @@ const useSubmitMessage = () => {
           toast.error(
             "This video model can't use these settings. Change duration, resolution, aspect ratio or audio in chat settings."
           );
-          return false;
+          return null;
         }
       }
-      const hasUnsupportedAttachment = imageAttachments.some((attachment) =>
-        attachment.mediaType.startsWith('image/')
-          ? model?.type === 'text'
-            ? !model.supportsVision
-            : !model?.supportsImageReferences
-          : attachment.mediaType.startsWith('video/')
-            ? model?.type !== 'video' || !model.supportsVideoReferences
-            : model?.type !== 'text' || !model.supportsFiles
-      );
-      if (hasUnsupportedAttachment) {
+      if (!canModelReadFiles(model, imageAttachments)) {
         toast.error(
           "This model can't read some of these files. Remove them or pick a model that can."
         );
-        return false;
+        return null;
       }
 
       clearThreadChatError(thread.id);
@@ -152,10 +169,11 @@ const useSubmitMessage = () => {
           imageAttachments,
           userMessageId: retry?.of ?? id,
           assistantMessageId,
-          thread,
+          thread: switchTo ? { ...thread, settings: requestSettings } : thread,
           messages: history,
           config,
           createdAt,
+          replaces,
           rename: promptName ? { from: thread.metadata.name, to: promptName } : undefined,
           // An edited first message also has no history, but its chat had content before. One
           // sent again in place (`retry`) with nothing before it is still the first thing asked,
@@ -166,6 +184,11 @@ const useSubmitMessage = () => {
       );
 
       if (accepted) {
+        if (switchTo) {
+          setThread((current) =>
+            current?.id === thread.id ? { ...current, settings: requestSettings } : current
+          );
+        }
         if (promptName) {
           // Checked again on the latest thread, so a rename by hand that just happened wins.
           setThread((current) =>
@@ -178,7 +201,7 @@ const useSubmitMessage = () => {
           );
         }
       }
-      return accepted;
+      return accepted ? (retry?.of ?? id) : null;
     },
     [
       accountId,
@@ -225,7 +248,7 @@ const useSubmitMessage = () => {
    * queued, so a rejected resend keeps the conversation as it was.
    */
   const resendFrom = useCallback(
-    (userMessageId: string, content?: string) => {
+    (userMessageId: string, content?: string, switchTo?: ModelSwitch) => {
       // Replacing the conversation under a running or waiting request would cut it from its reply.
       if (!thread || isChatLoading || queuedJob) return false;
 
@@ -234,26 +257,62 @@ const useSubmitMessage = () => {
       if (!userMessage || userMessage.role !== 'user') return false;
 
       const staleMessages = messages.slice(index);
-      const accepted = enqueuePrompt(
+      const isEdited = content !== undefined && content.trim() !== userMessage.content.trim();
+      // The same question asked again keeps the answer it replaces, unless later prompts went too.
+      const keepsAnswer = !isEdited && !staleMessages.slice(1).some(({ role }) => role === 'user');
+      const sentId = enqueuePrompt(
         content ?? userMessage.content,
         userMessage.imageAttachments ?? [],
         messages.slice(0, index),
-        content !== undefined && content.trim() !== userMessage.content.trim()
+        isEdited,
+        {
+          switchTo,
+          replaces: keepsAnswer
+            ? {
+                messages: staleMessages,
+                settings: toReplySettings(thread.settings),
+                previous: store.get(previousRepliesAtom)[thread.id],
+              }
+            : undefined,
+        }
       );
-      if (accepted) {
-        staleMessages.forEach(({ id }) => removeThreadMessage({ threadId: thread.id, id }));
+      if (!sentId) return false;
+
+      staleMessages.forEach(({ id }) => removeThreadMessage({ threadId: thread.id, id }));
+      if (!keepsAnswer) forgetPreviousReply(thread.id);
+      else {
+        setPreviousReplies((current) => ({
+          ...current,
+          [thread.id]: keepReplacedReply(
+            current[thread.id],
+            staleMessages,
+            toReplySettings(thread.settings),
+            sentId,
+            toReplySettings(switchTo?.settings ?? thread.settings)
+          ),
+        }));
       }
-      return accepted;
+      return true;
     },
-    [enqueuePrompt, isChatLoading, messages, queuedJob, removeThreadMessage, thread]
+    [
+      enqueuePrompt,
+      forgetPreviousReply,
+      isChatLoading,
+      messages,
+      queuedJob,
+      removeThreadMessage,
+      setPreviousReplies,
+      store,
+      thread,
+    ]
   );
 
   /**
    * Asks again for a reply, by resending the user message it answered. Only for the chat's last
-   * reply: a message sent after it would be replaced too.
+   * reply: a message sent after it would be replaced too. `switchTo` asks another model.
    */
   const regenerateReply = useCallback(
-    (assistantMessageId: string) => {
+    (assistantMessageId: string, switchTo?: ModelSwitch) => {
       const index = messages.findIndex(({ id }) => id === assistantMessageId);
       if (index === -1 || messages.slice(index + 1).some(({ role }) => role === 'user')) {
         return false;
@@ -261,9 +320,47 @@ const useSubmitMessage = () => {
       const question = messages.slice(0, index).findLast(({ role }) => role === 'user');
       // A prompt never sent goes with Send, after the ones before it, not on its own.
       if (question?.metadata.requestState === 'unsent') return false;
-      return question ? resendFrom(question.id) : false;
+      return question ? resendFrom(question.id, undefined, switchTo) : false;
     },
     [messages, resendFrom]
+  );
+
+  // Unlocking can take a while: what is sent after it is the chat as it is by then.
+  const latest = useRef(regenerateReply);
+  latest.current = regenerateReply;
+  const isMounted = useRef(false);
+  useEffect(() => {
+    isMounted.current = true;
+    return () => {
+      isMounted.current = false;
+    };
+  }, []);
+
+  /**
+   * Asks another model for a reply, and moves the chat to it. A locked key is unlocked first and
+   * the request then goes out; refused or cancelled, nothing changes. Resolves true once queued.
+   */
+  const regenerateReplyWith = useCallback(
+    async (assistantMessageId: string, option: ModelOption) => {
+      if (!thread) return false;
+      if (isBusyElsewhere) {
+        toast.info(BUSY_ELSEWHERE_REFUSAL);
+        return false;
+      }
+      const settingsFor = (settings: IThreadSettings<enabledModelsType>) =>
+        // The chat's own model keeps the settings chosen for it.
+        settings.model === option.name
+          ? settings
+          : getSettingsForModel(settings, option.name, option);
+      const keys = getRequestKeys(accountId, settingsFor(thread.settings), option.supportsTools);
+      if (!(await unlockProviders(keys))) return false;
+      // Another page, chat or account may have opened meanwhile; the request was not for it.
+      const open = store.get(threadAtom);
+      if (!isMounted.current || open?.id !== thread.id) return false;
+      if (getActiveWorkspaceAccount() !== accountId) return false;
+      return latest.current(assistantMessageId, { option, settings: settingsFor(open.settings) });
+    },
+    [accountId, isBusyElsewhere, store, thread, unlockProviders]
   );
 
   /**
@@ -290,7 +387,7 @@ const useSubmitMessage = () => {
           message.imageAttachments ?? [],
           messages.slice(0, index),
           false,
-          { of: message.id, after: previous }
+          { retry: { of: message.id, after: previous } }
         );
         if (!accepted) {
           if (position > 0) {
@@ -356,9 +453,11 @@ const useSubmitMessage = () => {
         );
         return false;
       }
-      return enqueuePrompt(rawPrompt, imageAttachments, messages, true);
+      if (!enqueuePrompt(rawPrompt, imageAttachments, messages, true)) return false;
+      if (thread) forgetPreviousReply(thread.id);
+      return true;
     },
-    [enqueuePrompt, messages, sendInPlace, unsentRun]
+    [enqueuePrompt, forgetPreviousReply, messages, sendInPlace, thread, unsentRun]
   );
 
   /**
@@ -384,6 +483,8 @@ const useSubmitMessage = () => {
     (jobId: ChatJob['id']) => {
       const job = cancelQueuedChatJob(jobId);
       if (!job) return false;
+      // A regeneration taken back leaves the chat as it was, so its prompt isn't a draft.
+      if (job.replaces) return true;
       const { prompt } = job;
       if (prompt) {
         // After any draft, so the caret lands at its end in view, and prompts taken back one by
@@ -469,6 +570,7 @@ const useSubmitMessage = () => {
     isBusyElsewhere,
     resendFrom,
     regenerateReply,
+    regenerateReplyWith,
     stopChat,
     cancelQueuedMessage,
   };

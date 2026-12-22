@@ -33,6 +33,13 @@ import {
 import type { ContextMessageLimit } from '@/utils/chat-context';
 import { forgetNewChat, rememberNewChat } from '@/utils/new-chat-session';
 import { getPromptName } from '@/utils/prompt-name';
+import {
+  isPreviousReplyCurrent,
+  isSameSettings,
+  swapPreviousReply,
+  type PreviousReply,
+  type ReplacedAnswer,
+} from '@/utils/previous-reply';
 import { saveQueuedPrompts } from '@/utils/queued-prompts-session';
 import { holdChatLock, releaseChatLock } from '@/utils/chat-tab-locks';
 import { discardThreadStream } from '@/utils/chat-stream-registry';
@@ -220,6 +227,52 @@ export const isEditRequestedAtom = atomFamily((id: string) =>
   atom((get) => get(editRequestMessageIdAtom) === id)
 );
 
+/** The reply "Regenerate with" in the selection bar asks to pick a model for, until it opens. */
+export const regenerateWithMessageIdAtom = atom<string | null>(null);
+
+export const isRegenerateWithRequestedAtom = atomFamily((id: string) =>
+  atom((get) => get(regenerateWithMessageIdAtom) === id)
+);
+
+/**
+ * Each chat's other version of its last answer, so regenerating never loses one. In memory only:
+ * it goes with the next prompt, edit, delete or reload.
+ */
+export const previousRepliesAtom = atom<Partial<Record<ThreadId, PreviousReply>>>({});
+
+export const forgetPreviousReplyAtom = atom(null, (get, set, threadId: ThreadId) => {
+  const { [threadId]: forgotten, ...rest } = get(previousRepliesAtom);
+  if (forgotten) set(previousRepliesAtom, rest);
+});
+
+/** The open chat's other version of its last answer, while nothing is being sent there. */
+export const threadPreviousReplyAtom = atom((get) => {
+  const thread = get(threadAtom);
+  if (!thread || get(threadLoadingAtom) || get(threadQueuedJobAtom)) return undefined;
+  if (get(threadBusyElsewhereAtom)) return undefined;
+  const previous = get(previousRepliesAtom)[thread.id];
+  return isPreviousReplyCurrent(previous, get(messagesAtom)) ? previous : undefined;
+});
+
+/** Swaps the open chat's last answer with its other version. Says whether it did. */
+export const showPreviousReplyAtom = atom(null, (get, set) => {
+  const thread = get(threadAtom);
+  const kept = get(threadPreviousReplyAtom);
+  if (!thread || !kept) return false;
+  const { messages, settings, previous } = swapPreviousReply(
+    kept,
+    get(messagesAtom),
+    thread.settings
+  );
+  set(threadMessagesAtom, { ...get(threadMessagesAtom), [thread.id]: messages });
+  set(previousRepliesAtom, { ...get(previousRepliesAtom), [thread.id]: previous });
+  if (settings !== thread.settings) set(threadAtom, { ...thread, settings });
+  // An error, or a selection, belonged to the version put away.
+  set(clearThreadChatErrorAtom, thread.id);
+  set(selectedMessageIdsAtom, []);
+  return true;
+});
+
 /** Replace messages when the active route/thread changes. */
 export const replaceMessagesAtom = atom(null, (get, set, messages: IMessage[]) => {
   const thread = get(threadAtom);
@@ -259,11 +312,13 @@ export const clearThreadMessagesAtom = atom(null, (_get, set) => {
   // A save still pending compares against what was stored, so that is kept.
   set(composerAttachmentsAtom, []);
   set(threadMessagesAtom, {});
+  set(previousRepliesAtom, {});
   set(incognitoThreadsAtom, []);
   set(leftEmptyChatsAtom, []);
 });
 
 export const removeThreadMessagesAtom = atom(null, (get, set, threadId: ThreadId) => {
+  set(forgetPreviousReplyAtom, threadId);
   const current = get(threadMessagesAtom);
   if (!(threadId in current)) return;
 
@@ -354,6 +409,7 @@ export const removeThreadMessagesByIdAtom = atom(
     if (get(chatsBusyElsewhereAtom)[update.threadId]) return;
     const messages = get(threadMessagesAtom)[update.threadId] || [];
     const ids = new Set(update.ids);
+    set(forgetPreviousReplyAtom, update.threadId);
     set(threadMessagesAtom, {
       ...get(threadMessagesAtom),
       [update.threadId]: messages.filter((message) => !ids.has(message.id)),
@@ -575,6 +631,8 @@ export interface ChatJob {
   rename?: { from: string; to: string };
   /** The first prompt of a chat with nothing in it yet (not an edit or resend of one). */
   isFirstPrompt?: boolean;
+  /** Set when the last question is asked again: the answer it replaces. In memory only. */
+  replaces?: ReplacedAnswer;
 }
 
 export const activeChatJobAtom = atom<ChatJob | null>(null);
@@ -725,9 +783,26 @@ export const cancelQueuedChatJobAtom = atom(null, (get, set, jobId: ChatJob['id'
   if (!remainingJobs.some((queuedJob) => queuedJob.threadId === threadId)) {
     set(resumeChatQueueAtom, threadId);
   }
+  const waitingAt = (get(threadMessagesAtom)[threadId] || []).findIndex(
+    ({ id }) => id === job.userMessageId
+  );
   set(removeThreadMessageAtom, { threadId, id: job.userMessageId });
   // A video request also placed its reply's placeholder, which would otherwise stay "generating".
   set(removeThreadMessageAtom, { threadId, id: job.assistantMessageId });
+  // A regeneration that never went out leaves the chat as it was before it.
+  if (job.replaces && waitingAt !== -1) {
+    const { messages: replaced, settings, previous } = job.replaces;
+    const current = get(threadMessagesAtom)[threadId] || [];
+    set(threadMessagesAtom, {
+      ...get(threadMessagesAtom),
+      [threadId]: [...current.slice(0, waitingAt), ...replaced, ...current.slice(waitingAt)],
+    });
+    set(previousRepliesAtom, { ...get(previousRepliesAtom), [threadId]: previous });
+    const open = get(threadAtom);
+    if (open?.id === threadId && isSameSettings(open.settings, job.thread.settings)) {
+      set(threadAtom, { ...open, settings: { ...open.settings, ...settings } });
+    }
+  }
   // A prompt that never went out shouldn't keep naming the chat, unless it was renamed since.
   const thread = get(threadAtom);
   if (
@@ -990,30 +1065,32 @@ export const updateThreadSettingsAtom = atom(
   }
 );
 
+type SelectableModel = Pick<
+  ModelOption,
+  'provider' | 'type' | 'imageCapabilities' | 'videoCapabilities'
+>;
+
+/** A chat's settings on another model: that model's defaults, and the rest as it was. */
+export const getSettingsForModel = (
+  settings: IThreadSettings<enabledModelsType>,
+  name: string,
+  option?: SelectableModel
+) =>
+  ({
+    ...settings,
+    model: name,
+    modelProvider: option?.provider,
+    modelType: option?.type,
+    modelConfig: getDefaultModelConfig(name, option?.imageCapabilities, option?.videoCapabilities),
+  }) as IThreadSettings<enabledModelsType>;
+
 /** Switches the thread's model and resets its settings to that model's defaults. */
 export const selectThreadModelAtom = atom(
   null,
-  (
-    _get,
-    set,
-    {
-      name,
-      option,
-    }: {
-      name: string;
-      option?: Pick<ModelOption, 'provider' | 'type' | 'imageCapabilities' | 'videoCapabilities'>;
-    }
-  ) => {
-    set(updateThreadSettingsAtom, {
-      model: name,
-      modelProvider: option?.provider,
-      modelType: option?.type,
-      modelConfig: getDefaultModelConfig(
-        name,
-        option?.imageCapabilities,
-        option?.videoCapabilities
-      ),
-    } as Partial<IThreadSettings<enabledModelsType>>);
+  (get, set, { name, option }: { name: string; option?: SelectableModel }) => {
+    const thread = get(threadAtom);
+    if (!thread) return;
+    set(threadAtom, { ...thread, settings: getSettingsForModel(thread.settings, name, option) });
   }
 );
 
@@ -1321,6 +1398,8 @@ export const reloadChatFromStorageAtom = atom(null, async (get, set, threadId: T
       const loaded = interruptPendingRequests({ [threadId]: messages || [] })[threadId];
       // As stored: the next save leaves it be unless it changes here (the prompts put back do).
       if (messages) syncedMessagesFor(accountId).set(threadId, loaded);
+      // It was the other version of messages this replaces, which may hold it already.
+      set(forgetPreviousReplyAtom, threadId);
       set(threadMessagesAtom, { ...get(threadMessagesAtom), [threadId]: [...loaded, ...kept] });
     }
     const record = threads?.find(({ id }) => id === threadId);

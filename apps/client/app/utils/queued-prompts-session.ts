@@ -54,7 +54,7 @@ export const claimSavedQueue = () =>
     }
   })());
 
-type SavedJob = Omit<ChatJob, 'messages'> & {
+type SavedJob = Omit<ChatJob, 'messages' | 'replaces'> & {
   /** Its attachments didn't fit in the tab's storage; the saved message may still have them. */
   attachmentsLeftOut?: boolean;
 };
@@ -72,7 +72,7 @@ export const saveQueuedPrompts = (accountId: string | null, jobs: readonly ChatJ
       sessionStorage.removeItem(KEY);
       return;
     }
-    const saved = jobs.map(({ messages: _history, ...job }): SavedJob => job);
+    const saved = jobs.map(({ messages: _history, replaces: _replaced, ...job }): SavedJob => job);
     const withoutFiles = () =>
       saved.map((job) =>
         job.imageAttachments.length
