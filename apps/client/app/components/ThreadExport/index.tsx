@@ -290,7 +290,9 @@ const ExportMessage = ({ message, thread }: { message: IMessage; thread: Thread 
                   service={searchService}
                 />
               ) : null}
-              {!isUser && unreadLinks?.length ? <UnreadLinks urls={unreadLinks} /> : null}
+              {!isUser && unreadLinks?.length ? (
+                <UnreadLinks urls={unreadLinks} sources={sources} />
+              ) : null}
               {!isUser && webProblem ? <WebProblemNotice problem={webProblem} /> : null}
               {!isUser && finishReason === 'length' && (
                 <Notice>Reply stopped at the reply limit.</Notice>

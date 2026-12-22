@@ -66,7 +66,7 @@ const UnlockMethods = ({ byok }: { byok: ByokSettings }) => {
   const isAddingPasskey = passkeyStep.status === 'pending' && passkeyStep.forVault === 'existing';
 
   return (
-    <div className="mb-4 grid gap-2 rounded-lg border border-border/60 bg-background/60 p-3">
+    <div className="mb-4 grid grid-cols-[minmax(0,1fr)] gap-2 rounded-lg border border-border/60 bg-background/60 p-3">
       <p className="text-xs font-medium text-foreground">Unlock with</p>
       {passkeys.map(({ id, label, createdAt, canRemove }) => (
         <div
@@ -463,7 +463,10 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
                 key={item.id}
                 value={item.id}
                 disabled={configuredProviderIds.includes(item.id)}>
-                {item.label}
+                <span className="flex items-center gap-2">
+                  <BrandLogo brand={item.id} />
+                  {item.label}
+                </span>
               </SelectItem>
             ))}
           </SelectContent>

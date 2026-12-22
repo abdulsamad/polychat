@@ -514,6 +514,7 @@ export const createVault = async (
     await vaultStore.setItem(metadataKey(accountId), Object.keys(keys));
     // Keys used without saving stay when they belong to this account, as on unlock.
     if (activeAccount !== accountId) sessionKeys = {};
+    delete sessionKeys[provider];
     activeAccount = accountId;
     activeKey = vaultKey;
     activeKeyRaw = vaultKeyRaw;
@@ -633,6 +634,9 @@ export const saveProviderKey = async (accountId: string, provider: VaultKeyId, v
     requireUnlocked(accountId);
     const envelope = await requireEnvelope(accountId);
     await saveKeys(accountId, envelope, { ...activeKeys, [provider]: value.trim() });
+    // The saved key replaces one used without saving, which would outlive locking and be used
+    // ahead of it.
+    forgetSessionProviderKey(accountId, provider);
   });
 };
 export const removeProviderKey = (accountId: string, provider: VaultKeyId) =>

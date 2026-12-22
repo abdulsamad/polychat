@@ -48,6 +48,9 @@ const ToolsSection = ({ sectionRef, byok, onUnlock }: ToolsSectionProps) => {
     setToolKey,
     isFirecrawlSaved,
     isFirecrawlUsable,
+    isReplacingToolKey,
+    setIsReplacingToolKey,
+    handleCancelReplace,
     toolListRef,
     toolKeyInputRef,
     keyNotice,
@@ -64,6 +67,7 @@ const ToolsSection = ({ sectionRef, byok, onUnlock }: ToolsSectionProps) => {
     handlePasteApiKey,
   } = byok;
   const isLocked = vaultExists && !vaultUnlocked;
+  const isReplacing = isFirecrawlSaved && isReplacingToolKey && vaultUnlocked;
   const isBusy = passkeyStep.status === 'pending';
   // The setup steps are shared with the provider keys; this shows them for this key only.
   const isSettingUp = saveSource === 'tool' && !vaultExists;
@@ -92,8 +96,8 @@ const ToolsSection = ({ sectionRef, byok, onUnlock }: ToolsSectionProps) => {
           <div className="min-w-0 flex-1 basis-56">
             <h3 className="text-sm font-medium">Firecrawl</h3>
             <p className="text-xs text-muted-foreground">
-              Lets models search the web and read links. Works with your own provider keys; turn on
-              Web search in a chat to use it.
+              Lets models search the web and read links. Use it with your own provider keys: turn on
+              Web search in chat settings.
             </p>
           </div>
           <Button asChild variant="link" className="h-auto p-0 text-xs pointer-coarse:min-h-11">
@@ -115,7 +119,22 @@ const ToolsSection = ({ sectionRef, byok, onUnlock }: ToolsSectionProps) => {
 
         {isFirecrawlSaved || isFirecrawlUsable ? (
           <div ref={toolListRef} className="mb-3 grid gap-2">
-            <KeyRow providerId="firecrawl" label="Firecrawl key" saved={isFirecrawlSaved}>
+            <KeyRow
+              providerId="firecrawl"
+              label="Firecrawl key"
+              saved={isFirecrawlSaved}
+              rejected={keyNotice?.provider === 'firecrawl' && keyNotice.tone === 'warning'}>
+              {isFirecrawlSaved && vaultUnlocked && !isReplacing ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2 pointer-coarse:h-11"
+                  aria-label="Replace Firecrawl key"
+                  onClick={() => setIsReplacingToolKey(true)}>
+                  Replace
+                </Button>
+              ) : null}
               {isFirecrawlSaved && isLocked ? (
                 <Button
                   type="button"
@@ -165,12 +184,12 @@ const ToolsSection = ({ sectionRef, byok, onUnlock }: ToolsSectionProps) => {
           </div>
         ) : null}
 
-        {/* A saved key is replaced by removing it first, as with provider keys. */}
-        {isFirecrawlSaved ? null : (
+        {isFirecrawlSaved && !isReplacing ? null : (
           <>
             <div className="relative">
               <Input
                 ref={toolKeyInputRef}
+                autoFocus={isReplacing}
                 type="password"
                 value={toolKey}
                 onChange={(event) => setToolKey(event.target.value)}
@@ -178,7 +197,7 @@ const ToolsSection = ({ sectionRef, byok, onUnlock }: ToolsSectionProps) => {
                 aria-label="Firecrawl API key"
                 autoComplete="off"
                 spellCheck={false}
-                className="pr-11"
+                className="pr-11 pointer-coarse:h-11 pointer-coarse:pr-12"
               />
               <Button
                 type="button"
@@ -186,7 +205,7 @@ const ToolsSection = ({ sectionRef, byok, onUnlock }: ToolsSectionProps) => {
                 size="icon"
                 aria-label="Paste Firecrawl API key"
                 title="Paste from clipboard"
-                className="absolute right-1 top-1/2 size-7 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                className="absolute right-1 top-1/2 size-7 -translate-y-1/2 text-muted-foreground hover:text-foreground pointer-coarse:right-0 pointer-coarse:size-11"
                 onClick={() => void handlePasteApiKey('tool')}>
                 <ClipboardPasteIcon className="size-4" />
               </Button>
@@ -202,21 +221,27 @@ const ToolsSection = ({ sectionRef, byok, onUnlock }: ToolsSectionProps) => {
               </div>
             ) : null}
 
-            {toolKey.trim() ? (
-              <div className="mt-3 grid gap-2 sm:flex sm:flex-wrap">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={isBusy}
-                  onClick={() => void handleUseForSession('tool')}>
-                  Use without saving
-                </Button>
+            {toolKey.trim() || isReplacing ? (
+              <div className="mt-3 grid gap-2 pointer-coarse:[&>button]:min-h-11 sm:flex sm:flex-wrap">
+                {isReplacing ? (
+                  <Button type="button" variant="secondary" onClick={handleCancelReplace}>
+                    Cancel
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={isBusy}
+                    onClick={() => void handleUseForSession('tool')}>
+                    Use without saving
+                  </Button>
+                )}
                 {vaultUnlocked ? (
                   <Button
                     type="button"
-                    disabled={isBusy}
+                    disabled={isBusy || !toolKey.trim()}
                     onClick={() => void handleSaveToVault('tool')}>
-                    Save to this device
+                    {isReplacing ? 'Replace key' : 'Save to this device'}
                   </Button>
                 ) : null}
                 {!vaultExists && !showPassphraseForm && !showPasskeyConfirm ? (

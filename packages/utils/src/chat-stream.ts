@@ -58,6 +58,7 @@ export const webProblems = [
   'rate-limited',
   'unreachable',
   'locked',
+  'no-key',
   'no-tools',
 ] as const;
 export type WebProblem = (typeof webProblems)[number];
