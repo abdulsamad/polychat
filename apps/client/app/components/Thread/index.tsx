@@ -342,11 +342,9 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
       />
     );
 
-  // Gone with its error, the picker must not open by itself when the next one comes.
+  // Gone with its error or its chat, the picker must not open by itself when one comes back.
   const canTryAnotherModel = Boolean(tryAnotherModel);
-  useEffect(() => {
-    if (!canTryAnotherModel) setTryingId(null);
-  }, [canTryAnotherModel]);
+  useEffect(() => () => setTryingId(null), [canTryAnotherModel, retryableMessageId]);
 
   const requestStatus = (
     <>

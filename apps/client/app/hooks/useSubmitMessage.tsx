@@ -393,8 +393,8 @@ const useSubmitMessage = () => {
   );
 
   // Unlocking can take a while: what is sent after it is the chat as it is by then.
-  const latest = useRef({ regenerateReply, retryMessage, retryableId: retryableMessage?.id });
-  latest.current = { regenerateReply, retryMessage, retryableId: retryableMessage?.id };
+  const latest = useRef({ regenerateReply, retryMessage, retryableMessage });
+  latest.current = { regenerateReply, retryMessage, retryableMessage };
   const isMounted = useRef(false);
   useEffect(() => {
     isMounted.current = true;
@@ -443,18 +443,18 @@ const useSubmitMessage = () => {
   const retryMessageWith = useCallback(
     (promptId: string, option: ModelOption) =>
       sendWithModel(option, (switchTo) => {
-        const { retryMessage: retry, retryableId } = latest.current;
+        const { retryMessage: retry, retryableMessage: failed } = latest.current;
         // Another prompt may have failed while a key was being unlocked.
-        const from = store.get(threadAtom);
-        if (!from || retryableId !== promptId || !retry(undefined, switchTo)) return false;
-        store.set(moveWaitingPromptsAtom, {
-          threadId: from.id,
-          from: from.settings.model,
-          ...switchTo,
-        });
+        if (!thread || failed?.id !== promptId || !retry(undefined, switchTo)) return false;
+        // The model that failed, which the composer may have moved on from since.
+        const from = failed.metadata.model;
+        // Picked again, it leaves the waiting prompts with the settings they were sent with.
+        if (from && from !== option.name) {
+          store.set(moveWaitingPromptsAtom, { threadId: thread.id, from, ...switchTo });
+        }
         return true;
       }),
-    [sendWithModel, store]
+    [sendWithModel, store, thread]
   );
 
   /**
