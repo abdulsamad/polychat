@@ -92,6 +92,12 @@ interface ModelComboboxProps {
    * connected, at the end of the list.
    */
   onAddProviderKey?: (provider: ByokProvider) => void;
+  /** Says what picking a model does, when it is more than choosing one. Shown above the list. */
+  title?: string;
+  /** The one type of model listed, so the search and the key rows are about it even when empty. */
+  onlyType?: ModelOption['type'];
+  /** Once the picker has closed and left the page. Prevent the event to keep focus where it is. */
+  onClosed?: (event: Event) => void;
 }
 
 type ModelTab = 'all' | ModelOption['type'];
@@ -342,6 +348,17 @@ const ModelRow = ({
   /** Runs on the shared server: free, within the limits it shares with everyone. */
   isFree: boolean;
 }) => {
+  if (model.disabledReason) {
+    return (
+      <span className="flex w-full min-w-0 max-w-full items-center gap-2">
+        <span className="min-w-0 flex-1 line-clamp-2 whitespace-normal break-words leading-snug opacity-50">
+          {getDisplayName(model)}
+        </span>
+        <span className="shrink-0 text-xs text-muted-foreground">{model.disabledReason}</span>
+      </span>
+    );
+  }
+
   const capabilities = getCapabilities(model);
   const capabilityLabel = capabilities.map(({ label }) => label).join(', ');
   const typeLabel =
@@ -442,7 +459,8 @@ const ModelOptionContent = ({
             value={`${label} ${model.text}`}
             disabled={model.disabled}
             aria-checked={selectedValues ? selectedValues.has(model.name) : undefined}
-            className="min-w-0"
+            // The reason stays readable; only the name fades.
+            className={cn('min-w-0', model.disabledReason && 'data-[disabled=true]:opacity-100')}
             onSelect={() => onSelect?.(model.name)}>
             {selectedValues ? (
               <CheckboxMark checked={selectedValues.has(model.name)} />
@@ -611,6 +629,7 @@ const ModelPickerPanel = ({
   value,
   selectedValues,
   showTabs,
+  initialTab = 'all',
   onSelect,
   onAddProviderKey,
   className,
@@ -620,13 +639,14 @@ const ModelPickerPanel = ({
   value?: string;
   selectedValues?: ReadonlySet<string>;
   showTabs: boolean;
+  initialTab?: ModelTab;
   onSelect: (value: string) => void;
   onAddProviderKey?: (provider: ByokProvider) => void;
   className?: string;
   listClassName?: string;
 }) => {
-  // Mounted with the popover or sheet, so every open starts on All with an empty search.
-  const [tab, setTab] = useState<ModelTab>('all');
+  // Mounted with the popover or sheet, so every open starts afresh with an empty search.
+  const [tab, setTab] = useState<ModelTab>(initialTab);
   const idPrefix = useId();
   const getKeyStatus = useProviderKeyStatus();
   const activeTab = modelTabs.find(({ id }) => id === tab) ?? modelTabs[0];
@@ -701,6 +721,7 @@ interface PickerShellProps {
   showTitle?: boolean;
   align: 'start' | 'center' | 'end';
   popoverClassName?: string;
+  onClosed?: (event: Event) => void;
   /** The picker itself, told whether it sits in the phone sheet. */
   children: (isSheet: boolean) => ReactNode;
 }
@@ -736,6 +757,7 @@ const PickerShell = ({
   showTitle = false,
   align,
   popoverClassName,
+  onClosed,
   children,
 }: PickerShellProps) => {
   const [isNestedSheet, setIsNestedSheet] = useState(false);
@@ -761,6 +783,7 @@ const PickerShell = ({
         </DrawerTrigger>
         <DrawerContent
           data-model-combobox-popover
+          onCloseAutoFocus={onClosed}
           className="h-[min(85dvh,40rem)] rounded-t-2xl pb-[env(safe-area-inset-bottom)]">
           <DrawerHeader className="flex items-center gap-2 px-4 pt-3 pb-2 text-left">
             <DrawerTitle className="min-w-0 flex-1 text-base">{title}</DrawerTitle>
@@ -787,6 +810,8 @@ const PickerShell = ({
         )}
         data-vaul-no-drag
         data-model-combobox-popover
+        onCloseAutoFocus={onClosed}
+        collisionPadding={8}
         align={align}>
         {showTitle && (
           <div className="flex min-w-0 shrink-0 items-center gap-2 border-b px-3 py-2.5">
@@ -819,6 +844,9 @@ export const ModelCombobox = ({
   contentClassName,
   align = 'start',
   onAddProviderKey,
+  title,
+  onlyType,
+  onClosed,
 }: ModelComboboxProps) => {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
   const isControlled = controlledOpen !== undefined;
@@ -887,7 +915,9 @@ export const ModelCombobox = ({
       open={open}
       onOpenChange={setOpen}
       trigger={trigger}
-      title="Choose a model"
+      title={title ?? 'Choose a model'}
+      showTitle={Boolean(title)}
+      onClosed={onClosed}
       description="Search models, or filter them by what they create."
       align={align}
       popoverClassName={cn(
@@ -902,6 +932,7 @@ export const ModelCombobox = ({
           models={models}
           value={value}
           showTabs={showTabs}
+          initialTab={onlyType}
           onSelect={selectModel}
           onAddProviderKey={addProviderKey}
           className={

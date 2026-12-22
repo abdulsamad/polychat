@@ -7,11 +7,11 @@ import {
   useState,
   type HTMLAttributes,
 } from 'react';
-import { useAtomValue } from 'jotai';
+import { useAtomValue, useSetAtom } from 'jotai';
 import { useUser } from '@clerk/react-router';
 import clsx from 'clsx';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { ArrowDownIcon, KeyRoundIcon, RotateCcwIcon } from 'lucide-react';
+import { ArrowDownIcon, HistoryIcon, KeyRoundIcon, RotateCcwIcon } from 'lucide-react';
 
 import {
   activeChatJobAtom,
@@ -20,6 +20,8 @@ import {
   threadChatErrorsAtom,
   threadLoadingAtom,
   messagesAtom,
+  showPreviousReplyAtom,
+  threadPreviousReplyAtom,
   threadQueuedJobAtom,
   threadQueuedJobsAtom,
   threadQueuePausedAtom,
@@ -53,6 +55,7 @@ import { BUSY_ELSEWHERE_TEXT, takeOverChat } from '@/utils/chat-tab-locks';
 import { getActiveWorkspaceAccount } from '@/utils/lforage';
 import ForkDivider from './ForkDivider';
 import { ChatImageViewer } from './ChatImageViewer';
+import { getDisplayName } from '@/components/ModelCombobox';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
 
 type Participant = {
@@ -69,9 +72,21 @@ interface ThreadProps {
   className?: HTMLAttributes<HTMLDivElement>['className'];
   /** Looks up a reply's model in the listed models, so the reply can show its maker's mark. */
   findModel?: (modelName: string) => ModelOption | undefined;
+  /** Every listed model, for asking another one for the last reply. */
+  models?: readonly ModelOption[];
 }
 
-const Thread = ({ className, findModel }: ThreadProps) => {
+/**
+ * After an action that removed the button it came from. Only with a mouse: on touch screens this
+ * would open the keyboard unasked.
+ */
+const focusComposerWithMouse = () => {
+  if (document.activeElement && document.activeElement !== document.body) return;
+  if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+  document.querySelector<HTMLElement>('.composer-editor')?.focus({ preventScroll: true });
+};
+
+const Thread = ({ className, findModel, models }: ThreadProps) => {
   const messages = useAtomValue(messagesAtom);
   const thread = useAtomValue(threadAtom);
   const isChatResponseLoading = useAtomValue(threadLoadingAtom);
@@ -94,19 +109,53 @@ const Thread = ({ className, findModel }: ThreadProps) => {
     canResend,
     resendFrom,
     regenerateReply,
+    regenerateReplyWith,
     cancelQueuedMessage,
     resumeQueue,
   } = useSubmitMessage();
   // Messages are memoized; stable callbacks keep a streaming reply from re-rendering them all.
-  const resendActions = useRef({ editFrom, regenerateReply });
-  resendActions.current = { editFrom, regenerateReply };
+  const resendActions = useRef({ editFrom, regenerateReply, regenerateReplyWith });
+  resendActions.current = { editFrom, regenerateReply, regenerateReplyWith };
   const editMessage = useCallback(
     (id: string, content: string) => resendActions.current.editFrom(id, content),
     []
   );
   // Called with no arguments: a click event would read as edited text.
   const retryRun = useCallback(() => void retryMessage(), [retryMessage]);
-  const regenerate = useCallback((id: string) => resendActions.current.regenerateReply(id), []);
+  // What the last press did to the answer, for screen readers.
+  const [replyNotice, setReplyNotice] = useState('');
+  // It ends with the request it reported, so the same words are announced again next time.
+  useEffect(() => {
+    if (!isChatResponseLoading) setReplyNotice('');
+  }, [isChatResponseLoading, thread?.id]);
+  const regenerate = useCallback((id: string) => {
+    const sent = resendActions.current.regenerateReply(id);
+    if (sent) {
+      setReplyNotice('Regenerating the reply');
+      // Its button goes with the reply it replaces.
+      requestAnimationFrame(focusComposerWithMouse);
+    }
+    return sent;
+  }, []);
+  const regenerateWith = useCallback((id: string, model: ModelOption) => {
+    void resendActions.current.regenerateReplyWith(id, model).then((sent) => {
+      if (sent) setReplyNotice(`Regenerating with ${getDisplayName(model)}`);
+      focusComposerWithMouse();
+    });
+  }, []);
+  const previousReply = useAtomValue(threadPreviousReplyAtom);
+  const showPreviousReply = useSetAtom(showPreviousReplyAtom);
+  const previousReplyRef = useRef<HTMLButtonElement>(null);
+  const swapReply = () => {
+    if (!previousReply || !showPreviousReply()) return;
+    setReplyNotice(
+      previousReply.isNewer ? 'Showing the newer reply' : 'Showing the previous reply'
+    );
+    // The button stays to swap back, unless the version put away had no reply.
+    requestAnimationFrame(() => {
+      if (!previousReplyRef.current) focusComposerWithMouse();
+    });
+  };
   const { forkThread } = useThreadForks();
   const forkAction = useRef(forkThread);
   forkAction.current = forkThread;
@@ -598,7 +647,12 @@ const Thread = ({ className, findModel }: ThreadProps) => {
                             }
                           : {})}
                         {...(canEditMessages && chat.id === regenerableId
-                          ? { onRegenerate: regenerate, canResend }
+                          ? {
+                              onRegenerate: regenerate,
+                              onRegenerateWith: regenerateWith,
+                              regenerateModels: models,
+                              canResend,
+                            }
                           : {})}
                         {...(canEditMessages && canForkMessage(chat)
                           ? { onFork: fork, canForkIncognito: !thread?.metadata.incognito }
@@ -618,6 +672,21 @@ const Thread = ({ className, findModel }: ThreadProps) => {
                   );
                 })}
                 {statusAnchorIndex === -1 && requestStatus}
+                {previousReply && canEditMessages && (
+                  <Button
+                    ref={previousReplyRef}
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-8 rounded-full text-muted-foreground hover:text-foreground active:scale-[0.97] sm:ml-14 pointer-coarse:h-11"
+                    onClick={swapReply}>
+                    <HistoryIcon className="size-3.5" />
+                    {previousReply.isNewer ? 'Newer reply' : 'Previous reply'}
+                  </Button>
+                )}
+                <p role="status" className="sr-only">
+                  {replyNotice}
+                </p>
                 {isBusyElsewhere && (
                   <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 px-2 py-3 text-center text-sm text-muted-foreground">
                     <span>{BUSY_ELSEWHERE_TEXT}</span>

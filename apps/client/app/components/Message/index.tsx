@@ -1,4 +1,12 @@
-import { memo, useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
+import {
+  memo,
+  useEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+  type PointerEvent,
+  type SyntheticEvent,
+} from 'react';
 import clsx from 'clsx';
 import type { ImageAttachment as ImageAttachmentData } from 'utils';
 import {
@@ -8,6 +16,7 @@ import {
   HatGlassesIcon,
   PencilIcon,
   RefreshCwIcon,
+  ReplaceIcon,
   RotateCcwIcon,
   SendHorizonalIcon,
   ShareIcon,
@@ -27,6 +36,7 @@ import {
   IImageMessage,
   IVideoMessage,
   isTextSelectionMessageAtom,
+  forgetPreviousReplyAtom,
   removeThreadMessageAtom,
   chatsBusyElsewhereAtom,
   resendWaitHintAtom,
@@ -36,6 +46,8 @@ import {
   selectionModeAtom,
   editRequestMessageIdAtom,
   isEditRequestedAtom,
+  isRegenerateWithRequestedAtom,
+  regenerateWithMessageIdAtom,
   textSelectionMessageIdAtom,
   toggleSelectedMessageAtom,
   threadAtom,
@@ -64,6 +76,7 @@ import { chatImageId, isViewableAttachment } from '@/utils/chat-images';
 import MessageEditor from './MessageEditor';
 import ReasoningCollapsible from './ReasoningCollapsible';
 import ForkVersions from './ForkVersions';
+import RegenerateWith from './RegenerateWith';
 import ProfileAvatar from '@/components/ProfileAvatar';
 import { ModelLogo } from '@/components/ModelCombobox';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
@@ -98,6 +111,9 @@ interface ExtraProps extends IMessageCommons {
   messagesAfter?: number;
   /** Set on the newest reply: asks for it again. */
   onRegenerate?: (id: string) => boolean;
+  /** Set with `onRegenerate`: asks another of `regenerateModels` for it. */
+  onRegenerateWith?: (id: string, model: ModelOption) => void;
+  regenerateModels?: readonly ModelOption[];
   /** False while a reply is running or queued. */
   canResend?: boolean;
   /** Set on finished replies: copies the chat up to this reply into a new chat. */
@@ -157,6 +173,8 @@ const MessageContent = ({
   onEdit,
   messagesAfter = 0,
   onRegenerate,
+  onRegenerateWith,
+  regenerateModels,
   canResend = true,
   onFork,
   canForkIncognito = false,
@@ -182,6 +200,7 @@ const MessageContent = ({
   } = metadata;
   const thread = useAtomValue(threadAtom);
   const removeThreadMessage = useSetAtom(removeThreadMessageAtom);
+  const forgetPreviousReply = useSetAtom(forgetPreviousReplyAtom);
   const store = useStore();
   const restoreThreadMessage = useSetAtom(restoreThreadMessageAtom);
   const upsertThreadMessage = useSetAtom(upsertThreadMessageAtom);
@@ -193,6 +212,11 @@ const MessageContent = ({
   const setTextSelectionMessageId = useSetAtom(textSelectionMessageIdAtom);
   const isEditRequested = useAtomValue(isEditRequestedAtom(id));
   const setEditRequestMessageId = useSetAtom(editRequestMessageIdAtom);
+  const isRegenerateWithRequested = useAtomValue(isRegenerateWithRequestedAtom(id));
+  const setRegenerateWithMessageId = useSetAtom(regenerateWithMessageIdAtom);
+  const [isPickingModel, setIsPickingModel] = useState(false);
+  // As with Edit, the picker opens once the menu it was chosen from has closed.
+  const pickModelWhenMenuCloses = useRef(false);
   const articleRef = useRef<HTMLElement>(null);
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suppressNextClick = useRef(false);
@@ -252,6 +276,13 @@ const MessageContent = ({
     setEditRequestMessageId(null);
     if (canEdit) setIsEditing(true);
   }, [canEdit, isEditRequested, setEditRequestMessageId]);
+  // Videos offer no choice of model yet: each one's lengths and sizes differ too much to carry over.
+  const canPickModel = Boolean(onRegenerateWith && regenerateModels) && !isVideo;
+  useEffect(() => {
+    if (!isRegenerateWithRequested) return;
+    setRegenerateWithMessageId(null);
+    if (canPickModel) setIsPickingModel(true);
+  }, [canPickModel, isRegenerateWithRequested, setRegenerateWithMessageId]);
   useEffect(() => {
     if (isEditing || !returnFocusToEdit.current) return;
     returnFocusToEdit.current = false;
@@ -364,6 +395,8 @@ const MessageContent = ({
     }
     const removed = removeThreadMessage({ threadId, id });
     if (!removed) return;
+    // Swapping versions after this would leave Undo putting the message back in the wrong one.
+    forgetPreviousReply(threadId);
 
     toast('Message deleted', {
       action: { label: 'Undo', onClick: () => restoreThreadMessage({ threadId, ...removed }) },
@@ -383,7 +416,15 @@ const MessageContent = ({
     selectMessage(id);
   };
 
+  /**
+   * The model picker opens elsewhere on the page, but React still sends its presses up through the
+   * message. They are left alone rather than stopped, or a press outside would not close it.
+   */
+  const isOutside = ({ currentTarget, target }: SyntheticEvent<HTMLElement>) =>
+    !(target instanceof Node && currentTarget.contains(target));
+
   const handlePointerDown = (event: PointerEvent<HTMLElement>) => {
+    if (isOutside(event)) return;
     isTouchInteraction.current = event.pointerType !== 'mouse';
     // Not every browser follows a long press with a click, so one never swallows the next tap.
     suppressNextClick.current = false;
@@ -409,7 +450,7 @@ const MessageContent = ({
   };
 
   const handleSelectionClickCapture = (event: MouseEvent<HTMLElement>) => {
-    if (!isSelectionMode || isEditing) return;
+    if (!isSelectionMode || isEditing || isOutside(event)) return;
 
     event.preventDefault();
     event.stopPropagation();
@@ -423,6 +464,7 @@ const MessageContent = ({
   };
 
   const handleClick = (event: MouseEvent<HTMLElement>) => {
+    if (isOutside(event)) return;
     if (suppressNextClick.current) {
       suppressNextClick.current = false;
       return;
@@ -443,6 +485,19 @@ const MessageContent = ({
     }
   };
 
+  const modelPicker = canPickModel && onRegenerateWith && regenerateModels && (
+    <RegenerateWith
+      messageId={id}
+      type={isImage ? 'image' : 'text'}
+      value={model}
+      models={regenerateModels}
+      open={isPickingModel}
+      onOpenChange={setIsPickingModel}
+      onPick={onRegenerateWith}
+      canResend={canResend}
+      isTriggerHidden={isImage}
+    />
+  );
   const actionButtons = (showActions || showRegenerate) && (
     <span
       className={clsx(
@@ -480,12 +535,16 @@ const MessageContent = ({
           title={resendHint ?? 'Regenerate reply'}
           // Pressable while it waits, to say why: a title never shows on touch.
           aria-disabled={!canResend}
-          className="size-7 text-muted-foreground hover:text-foreground active:scale-[0.95] aria-disabled:opacity-50 pointer-coarse:size-9"
+          className={clsx(
+            'size-7 text-muted-foreground hover:text-foreground active:scale-[0.95] aria-disabled:opacity-50 pointer-coarse:size-9',
+            modelPicker && 'rounded-r-none'
+          )}
           onClick={() => (canResend ? onRegenerate(id) : toast.info(waitHint))}>
           <RefreshCwIcon className="size-3.5" />
           <span className="sr-only">Regenerate reply</span>
         </Button>
       )}
+      {showRegenerate && modelPicker}
       {/* The least familiar icon here, so its name shows at once rather than after the
           browser's title delay. */}
       {onFork && (
@@ -512,7 +571,9 @@ const MessageContent = ({
       <ContextMenu>
         {/* While editing, right-click and long press open the field's own menu, with Paste. Once a
             long press has selected the message, holding on must not open this menu as well. */}
-        <ContextMenuTrigger asChild disabled={isEditing || isSelectingText || isSelectionMode}>
+        <ContextMenuTrigger
+          asChild
+          disabled={isEditing || isSelectingText || isSelectionMode || isPickingModel}>
           <article
             ref={articleRef}
             className={clsx(
@@ -533,6 +594,7 @@ const MessageContent = ({
             // (Copy, Open in new tab). Stopping it here, before the menu trigger's own handler,
             // leaves that menu closed.
             onContextMenuCapture={(event) => {
+              if (isOutside(event)) return;
               if (
                 (pressedOnSelection.current || isOnLink(event.target)) &&
                 !isSelectionMode &&
@@ -544,7 +606,7 @@ const MessageContent = ({
             }}
             onContextMenu={(event) => {
               // Android raises this on a long press; letting it through keeps the text's own menu.
-              if (isSelectingText) return;
+              if (isSelectingText || isOutside(event)) return;
               if (!isEditing && (isSelectionMode || isTouchInteraction.current)) {
                 event.preventDefault();
                 event.stopPropagation();
@@ -756,6 +818,7 @@ const MessageContent = ({
                   isUser ? 'justify-end' : 'justify-start',
                   !isImage && (isUser ? 'sm:pr-[4.25rem]' : 'sm:pl-[4.25rem]')
                 )}>
+                {isImage && modelPicker}
                 {canEdit && !isEditing && (
                   <span
                     className={clsx(
@@ -948,6 +1011,12 @@ const MessageContent = ({
         </ContextMenuTrigger>
         <ContextMenuContent
           onCloseAutoFocus={(event) => {
+            if (pickModelWhenMenuCloses.current) {
+              pickModelWhenMenuCloses.current = false;
+              event.preventDefault();
+              setIsPickingModel(true);
+              return;
+            }
             if (!editWhenMenuCloses.current) return;
             editWhenMenuCloses.current = false;
             event.preventDefault();
@@ -985,6 +1054,17 @@ const MessageContent = ({
               onSelect={() => onRegenerate(id)}>
               <RefreshCwIcon />
               Regenerate reply
+            </ContextMenuItem>
+          )}
+          {canPickModel && (
+            <ContextMenuItem
+              className="gap-2 [&>svg]:size-3.5 [&>svg]:shrink-0"
+              disabled={!canResend}
+              onSelect={() => {
+                pickModelWhenMenuCloses.current = true;
+              }}>
+              <ReplaceIcon />
+              Regenerate with...
             </ContextMenuItem>
           )}
           {onFork && (
