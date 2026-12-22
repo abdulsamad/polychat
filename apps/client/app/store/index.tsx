@@ -634,6 +634,8 @@ export interface ChatJob {
   isFirstPrompt?: boolean;
   /** Set when the last question is asked again: the answer it replaces. In memory only. */
   replaces?: ReplacedAnswer;
+  /** Set on a retry that ended the chat's pause: why it was paused. In memory only. */
+  endedPause?: ChatQueuePauseReason;
 }
 
 export const activeChatJobAtom = atom<ChatJob | null>(null);
@@ -693,6 +695,15 @@ export const enqueueChatJobAtom = atom(
     const queuedJobs = get(queuedChatJobsAtom);
 
     // Sending another prompt is the go-ahead: a paused chat's waiting prompts go first, then this one.
+    // A retry is one only once it goes out, so it keeps the pause it ended in case it's cancelled.
+    const endedPause = ahead ? get(pausedChatQueuesAtom)[job.threadId] : undefined;
+    const waitingJobs = ahead
+      ? queuedJobs
+      : queuedJobs.map((queued) =>
+          queued.threadId === job.threadId && queued.endedPause
+            ? { ...queued, endedPause: undefined }
+            : queued
+        );
     set(resumeChatQueueAtom, job.threadId);
     set(upsertThreadMessageAtom, {
       threadId: job.threadId,
@@ -744,9 +755,12 @@ export const enqueueChatJobAtom = atom(
         : ahead
           ? queuedJobs.findIndex(({ threadId }) => threadId === job.threadId)
           : -1;
+    const added = endedPause ? { ...job, endedPause } : job;
     set(
       queuedChatJobsAtom,
-      at === -1 ? [...queuedJobs, job] : [...queuedJobs.slice(0, at), job, ...queuedJobs.slice(at)]
+      at === -1
+        ? [...waitingJobs, added]
+        : [...waitingJobs.slice(0, at), added, ...waitingJobs.slice(at)]
     );
     return true;
   }
@@ -818,6 +832,9 @@ export const cancelQueuedChatJobAtom = atom(null, (get, set, jobId: ChatJob['id'
   // Nothing left to wait, so nothing stays paused.
   if (!remainingJobs.some((queuedJob) => queuedJob.threadId === threadId)) {
     set(resumeChatQueueAtom, threadId);
+  } else if (job.endedPause) {
+    // The retry they were to follow never went out, so they wait for the go-ahead again.
+    set(pauseChatQueueAtom, threadId, job.endedPause);
   }
   const waitingAt = (get(threadMessagesAtom)[threadId] || []).findIndex(
     ({ id }) => id === job.userMessageId
