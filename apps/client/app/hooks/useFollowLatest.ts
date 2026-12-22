@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObje
 import { useReducedMotion } from 'motion/react';
 
 import { glideStep, startGlide } from '@/utils/scroll-glide';
+import { trackPress } from '@/utils/track-press';
 
 const NEAR_END_PX = 24;
 /** Lets the scroll a wheel or key press causes show its direction before the glide resumes. */
@@ -177,28 +178,6 @@ const useFollowLatest = ({
       if (deltaY < 0) hold();
       else readerChangedContentRef.current = true;
     };
-    const release = () => {
-      isPressedRef.current = false;
-    };
-    // A touch's pointer is cancelled as soon as it scrolls, with the finger still down.
-    const handlePointerEnd = ({ pointerType }: PointerEvent) => {
-      if (pointerType !== 'touch') release();
-    };
-    const handlePointerDown = ({ pointerType, button, ctrlKey }: PointerEvent) => {
-      hold();
-      // Other buttons may open the browser's menu, which can swallow the release.
-      if (pointerType !== 'touch' && button === 0 && !ctrlKey) isPressedRef.current = true;
-    };
-    const handleTouchEnd = ({ touches }: TouchEvent) => {
-      if (!touches.length) release();
-    };
-    const handleTouchStart = ({ target }: TouchEvent) => {
-      hold();
-      isPressedRef.current = true;
-      // Not on the window: a streaming reply may replace the element, and its events stop there.
-      target?.addEventListener('touchend', handleTouchEnd as EventListener, { once: true });
-      target?.addEventListener('touchcancel', handleTouchEnd as EventListener, { once: true });
-    };
 
     const handleScroll = () => {
       if (!isPlacedRef.current) return;
@@ -253,14 +232,14 @@ const useFollowLatest = ({
       glideToEnd();
     });
 
-    root.addEventListener('pointerdown', handlePointerDown);
-    root.addEventListener('touchstart', handleTouchStart, { passive: true });
+    const stopTrackingPress = trackPress(root, (isPressed) => {
+      isPressedRef.current = isPressed;
+    });
+    root.addEventListener('pointerdown', hold);
+    root.addEventListener('touchstart', hold, { passive: true });
     root.addEventListener('wheel', handleWheel, { passive: true });
     root.addEventListener('keydown', hold);
     viewport.addEventListener('scroll', handleScroll, { passive: true });
-    window.addEventListener('pointerup', handlePointerEnd);
-    window.addEventListener('pointercancel', handlePointerEnd);
-    window.addEventListener('blur', release);
     document.addEventListener('visibilitychange', handleVisibility);
     resizeObserver.observe(content);
     resizeObserver.observe(viewport);
@@ -268,14 +247,12 @@ const useFollowLatest = ({
     return () => {
       stopGlide();
       resizeObserver.disconnect();
-      root.removeEventListener('pointerdown', handlePointerDown);
-      root.removeEventListener('touchstart', handleTouchStart);
+      stopTrackingPress();
+      root.removeEventListener('pointerdown', hold);
+      root.removeEventListener('touchstart', hold);
       root.removeEventListener('wheel', handleWheel);
       root.removeEventListener('keydown', hold);
       viewport.removeEventListener('scroll', handleScroll);
-      window.removeEventListener('pointerup', handlePointerEnd);
-      window.removeEventListener('pointercancel', handlePointerEnd);
-      window.removeEventListener('blur', release);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [

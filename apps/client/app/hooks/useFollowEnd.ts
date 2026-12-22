@@ -2,6 +2,7 @@ import { useEffect, useRef, type RefObject } from 'react';
 import { useReducedMotion } from 'motion/react';
 
 import { glideStep, startGlide } from '@/utils/scroll-glide';
+import { trackPress } from '@/utils/track-press';
 
 /** This close to the end counts as being there. */
 const NEAR_END_PX = 24;
@@ -52,12 +53,14 @@ const useFollowEnd = (
     };
 
     const handleScroll = () => {
+      // Rewrapped text can shorten the box, and the browser then scrolls it back to its new end.
+      end = getEnd();
       // iOS bounces past the end and back up.
       const position = Math.min(box.scrollTop, end);
       const moved = position - glide.position;
       if (Math.abs(moved) <= 1) return;
       glide = { ...glide, position };
-      if (moved < 0) isFollowing = false;
+      if (moved < 0 && end - position > 1) isFollowing = false;
       else if (end - position <= NEAR_END_PX) isFollowing = true;
     };
     const stop = () => {
@@ -68,27 +71,6 @@ const useFollowEnd = (
     };
     const handleKeyDown = ({ key }: KeyboardEvent) => {
       if (['ArrowUp', 'PageUp', 'Home'].includes(key)) stop();
-    };
-    const release = () => {
-      isPressed = false;
-      follow();
-    };
-    const handlePointerDown = ({ pointerType, button, ctrlKey, target }: PointerEvent) => {
-      // On the box itself it is the scrollbar, whose release may never be reported.
-      if (pointerType !== 'touch' && button === 0 && !ctrlKey && target !== box) isPressed = true;
-    };
-    const handlePointerEnd = ({ pointerType }: PointerEvent) => {
-      // A touch's pointer is cancelled as soon as it scrolls, with the finger still down.
-      if (pointerType !== 'touch') release();
-    };
-    const handleTouchEnd = ({ touches }: TouchEvent) => {
-      if (!touches.length) release();
-    };
-    const handleTouchStart = ({ target }: TouchEvent) => {
-      isPressed = true;
-      // Not on the box: a streamed word may be replaced, and its events stop there.
-      target?.addEventListener('touchend', handleTouchEnd as EventListener, { once: true });
-      target?.addEventListener('touchcancel', handleTouchEnd as EventListener, { once: true });
     };
 
     const observer = new ResizeObserver(() => {
@@ -102,16 +84,16 @@ const useFollowEnd = (
     box.addEventListener('scroll', handleScroll, options);
     box.addEventListener('wheel', handleWheel, options);
     box.addEventListener('keydown', handleKeyDown, options);
-    box.addEventListener('pointerdown', handlePointerDown, options);
-    box.addEventListener('touchstart', handleTouchStart, options);
-    window.addEventListener('pointerup', handlePointerEnd, options);
-    window.addEventListener('pointercancel', handlePointerEnd, options);
-    window.addEventListener('blur', release, options);
+    const stopTrackingPress = trackPress(box, (pressed) => {
+      isPressed = pressed;
+      if (!pressed) follow();
+    });
 
     return () => {
       if (frame !== null) cancelAnimationFrame(frame);
       observer.disconnect();
       listeners.abort();
+      stopTrackingPress();
     };
   }, [boxRef, contentRef, reducedMotion]);
 };
