@@ -1,5 +1,6 @@
 import {
   Fragment,
+  type ReactNode,
   useState,
   useEffect,
   useCallback,
@@ -18,6 +19,7 @@ import {
   ChevronRightIcon,
   Clock3Icon,
   DownloadIcon,
+  EllipsisIcon,
   GitBranchIcon,
   AppWindowIcon,
   HatGlassesIcon,
@@ -83,6 +85,16 @@ import {
   ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import {
@@ -100,6 +112,69 @@ import DeleteAlert from './DeleteAlert';
 // Search is built but hidden for now. Without the box the query stays empty, so nothing else
 // runs: no messages load and the list shows every chat. Set to true to bring it back.
 const SHOW_SEARCH = false;
+
+// A chat's actions open from a right click or long press on its row, and from its More button.
+const contextMenuParts = {
+  Item: ContextMenuItem,
+  Separator: ContextMenuSeparator,
+  Sub: ContextMenuSub,
+  SubContent: ContextMenuSubContent,
+  SubTrigger: ContextMenuSubTrigger,
+};
+const dropdownMenuParts = {
+  Item: DropdownMenuItem,
+  Separator: DropdownMenuSeparator,
+  Sub: DropdownMenuSub,
+  SubContent: DropdownMenuSubContent,
+  SubTrigger: DropdownMenuSubTrigger,
+};
+type MenuParts = typeof contextMenuParts | typeof dropdownMenuParts;
+
+const MoreMenu = ({ name, children }: { name: string; children: ReactNode }) => {
+  const [isOpen, setIsOpen] = useState(false);
+
+  return (
+    <DropdownMenu open={isOpen} onOpenChange={setIsOpen}>
+      <DropdownMenuTrigger asChild>
+        <Button
+          size="icon"
+          variant="ghost"
+          data-more-button=""
+          aria-label={`More options for ${name}`}
+          title="More options"
+          // The menu opens as soon as it is pressed, which on touch is how a scroll starts. There
+          // it waits for the tap instead.
+          onPointerDown={(event) => {
+            if (event.pointerType !== 'mouse') event.preventDefault();
+          }}
+          onClick={(event) => {
+            const { pointerType } = event.nativeEvent as PointerEvent;
+            if (pointerType === 'touch' || pointerType === 'pen') setIsOpen(true);
+          }}
+          className="absolute top-1/2 right-1 size-7 -translate-y-1/2 text-muted-foreground opacity-0 group-hover/chat:opacity-100 group-has-[:focus-visible]/chat:opacity-100 data-[state=open]:opacity-100 pointer-coarse:right-0 pointer-coarse:size-11 pointer-coarse:opacity-100">
+          <EllipsisIcon className="size-4" />
+        </Button>
+      </DropdownMenuTrigger>
+      {/* Starts at the button, which leaves room beside it for Export's submenu on a phone. React
+          passes presses here up to the row, whose own menu would open too: it skips a press that
+          is already handled. Stopping the press instead would hide it from the menu's own check
+          for presses outside. */}
+      <DropdownMenuContent
+        align="start"
+        onPointerDown={(event) => event.preventDefault()}
+        onContextMenu={(event) => event.stopPropagation()}>
+        {children}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+};
+
+const getMoreButton = (threadId: string | undefined) =>
+  threadId
+    ? document.querySelector<HTMLElement>(
+        `[data-thread-id="${CSS.escape(threadId)}"] [data-more-button]`
+      )
+    : null;
 
 const noMessagesAtom = atom<Record<string, IMessage[]>>({});
 
@@ -223,8 +298,17 @@ const ThreadsList = () => {
     }
   }, [open, fetchThreads, workspaceReady]);
 
+  // The rename field and the delete dialog take the focused control with them when they close, so
+  // focus goes back to the chat they were for.
+  const renamedIdRef = useRef<string | null>(null);
+  const returnFocusIdRef = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (!threadToRename) return;
+    if (!threadToRename) {
+      if (renamedIdRef.current) getMoreButton(renamedIdRef.current)?.focus();
+      renamedIdRef.current = null;
+      return;
+    }
+    renamedIdRef.current = threadToRename;
 
     const frame = requestAnimationFrame(() => {
       renameInputRef.current?.focus();
@@ -437,6 +521,96 @@ const ThreadsList = () => {
     const activity = threadChatState[id];
     const error = threadChatErrors[id];
 
+    const renderMenuItems = (Menu: MenuParts) => (
+      <>
+        {/* Changes to the chat, then ways to send it out, then Delete on its own. */}
+        {/* Forks stay under their chat, examples in their own group, and an incognito chat's pin
+              would not outlive it, so only saved chats pin. */}
+        {!isFork && !isDemo && !incognito && (
+          <Menu.Item className="gap-2" onSelect={() => void togglePinned(id, !pinned)}>
+            {pinned ? <PinOffIcon className="size-3.5" /> : <PinIcon className="size-3.5" />}
+            {pinned ? 'Unpin' : 'Pin'}
+          </Menu.Item>
+        )}
+        <Menu.Item
+          className="gap-2"
+          onSelect={() => {
+            setRenameValue(name || '');
+            setThreadToRename(id);
+          }}>
+          <PencilIcon className="size-3.5" />
+          Rename
+        </Menu.Item>
+        {incognito && (
+          <Menu.Item className="gap-2" onSelect={() => void keepChat(id)}>
+            <SaveIcon className="size-3.5" />
+            Save chat
+          </Menu.Item>
+        )}
+        <Menu.Separator />
+        <Menu.Item className="gap-2" onSelect={() => void shareThread(id, displayName)}>
+          <ShareIcon className="size-3.5" />
+          Share
+        </Menu.Item>
+        <Menu.Sub>
+          <Menu.SubTrigger className="gap-2">
+            <DownloadIcon className="size-3.5" />
+            Export
+          </Menu.SubTrigger>
+          <Menu.SubContent>
+            <Menu.Item
+              onSelect={() =>
+                exportThreadMarkdown(displayName, store.get(threadMessagesAtom)[id] || [])
+              }>
+              Markdown
+            </Menu.Item>
+            <Menu.Item
+              onSelect={() =>
+                // The open chat's own record: the list does not reload on settings changes.
+                exportThreadJson(
+                  displayName,
+                  thread?.id === id ? thread : item,
+                  store.get(threadMessagesAtom)[id] || []
+                )
+              }>
+              JSON (full chat)
+            </Menu.Item>
+            <Menu.Item
+              onSelect={() =>
+                // Pictures are fetched and code colored first, which can take a moment.
+                toast.promise(
+                  exportThreadHtml(
+                    displayName,
+                    thread?.id === id ? thread : item,
+                    store.get(threadMessagesAtom)[id] || []
+                  ).catch((error: unknown) => {
+                    console.error('Failed to export the chat as HTML:', error);
+                    throw error;
+                  }),
+                  {
+                    loading: 'Preparing the HTML file...',
+                    success: 'HTML file saved',
+                    error: "Couldn't export this chat",
+                  }
+                )
+              }>
+              HTML (readable page)
+            </Menu.Item>
+          </Menu.SubContent>
+        </Menu.Sub>
+        <Menu.Separator />
+        <Menu.Item
+          className="gap-2 text-destructive focus:bg-destructive/10 focus:text-destructive dark:text-red-400 dark:focus:text-red-400"
+          onSelect={() => {
+            returnFocusIdRef.current = id;
+            setThreadToDelete(id);
+          }}>
+          <Trash2Icon className="size-3.5" />
+          Delete
+        </Menu.Item>
+      </>
+    );
+
     return (
       <ContextMenu key={id}>
         <ContextMenuTrigger asChild>
@@ -485,121 +659,130 @@ const ThreadsList = () => {
                 </Button>
               </div>
             ) : (
-              <SidebarMenuButton
-                asChild
-                className={clsx(
-                  // The row a context menu is open for, so it's clear which chat it acts on.
-                  'group-data-[state=open]/menu-item:bg-sidebar-accent group-data-[state=open]/menu-item:shadow-[inset_0_0_0_1px_hsl(var(--sidebar-ring)/0.4)]',
-                  // A search snippet adds a second line, more than the menu's fixed row height.
-                  snippet && 'h-auto'
-                )}>
-                <NavLink
-                  to={`/${id}`}
-                  onClick={(ev) => {
-                    if (isSelected) {
-                      ev.preventDefault();
-                      return;
-                    }
+              <div className="group/chat relative flex min-w-0 flex-1">
+                <SidebarMenuButton
+                  asChild
+                  // All here, not on the link: the wrapper joins the two as plain text, so a function
+                  // there would reach the page as its source, and clashing classes would not merge.
+                  className={clsx(
+                    'relative w-0 min-w-0 flex-1 justify-between rounded-lg text-sidebar-foreground pointer-coarse:h-11',
+                    // NavLink adds this class while the chat loads.
+                    '[&.pending]:bg-primary/20',
+                    isSelected &&
+                      'bg-sidebar-accent font-medium shadow-[inset_0_0_0_1px_hsl(var(--sidebar-primary)/0.3)]',
+                    // Room for the More button while it shows, and always on touch.
+                    'group-hover/chat:pr-9 group-has-[:focus-visible]/chat:pr-9 group-has-[button[data-state=open]]/chat:pr-9',
+                    'pointer-coarse:pr-11 pointer-coarse:group-has-[:focus-visible]/chat:pr-11 pointer-coarse:group-has-[button[data-state=open]]/chat:pr-11',
+                    // The row a menu is open for, so it's clear which chat it acts on.
+                    'group-data-[state=open]/menu-item:bg-sidebar-accent group-data-[state=open]/menu-item:shadow-[inset_0_0_0_1px_hsl(var(--sidebar-ring)/0.4)]',
+                    'group-has-[button[data-state=open]]/chat:bg-sidebar-accent group-has-[button[data-state=open]]/chat:shadow-[inset_0_0_0_1px_hsl(var(--sidebar-ring)/0.4)]',
+                    // A search snippet adds a second line, more than the menu's fixed row height.
+                    snippet && 'h-auto pointer-coarse:h-auto'
+                  )}>
+                  <NavLink
+                    to={`/${id}`}
+                    onClick={(ev) => {
+                      if (isSelected) {
+                        ev.preventDefault();
+                        return;
+                      }
 
-                    clearThreadChatError(id);
-                    if (isMobile) {
-                      flushSync(() => setOpenMobile(false));
-                    } else {
-                      setOpenMobile(false);
-                    }
-                  }}
-                  preventScrollReset
-                  className={({ isActive, isPending, isTransitioning }) =>
-                    [
-                      'relative flex w-0 min-w-0 flex-1 items-center justify-between gap-2 overflow-hidden rounded-lg p-2',
-                      isPending ? 'bg-primary/20' : '',
-                      isActive
-                        ? 'bg-sidebar-accent font-medium text-sidebar-foreground shadow-[inset_0_0_0_1px_hsl(var(--sidebar-primary)/0.3)]'
-                        : 'text-sidebar-foreground',
-                      isTransitioning ? 'transitioning' : '',
-                    ].join(' ')
-                  }
-                  viewTransition>
-                  {isSelected && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute inset-y-1.5 left-0 w-1 rounded-full bg-sidebar-primary"
-                    />
-                  )}
-                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="flex w-full min-w-0 items-center gap-2 overflow-hidden">
-                    {!activity && busyElsewhere[id] && (
-                      <AppWindowIcon
-                        aria-label="In use in another tab"
-                        className="size-3.5 shrink-0 text-muted-foreground"
-                      />
-                    )}
-                    {activity?.state === 'streaming' && (
+                      clearThreadChatError(id);
+                      if (isMobile) {
+                        flushSync(() => setOpenMobile(false));
+                      } else {
+                        setOpenMobile(false);
+                      }
+                    }}
+                    preventScrollReset
+                    viewTransition>
+                    {isSelected && (
                       <span
-                        aria-label="Generating response"
-                        className="size-1.5 shrink-0 rounded-full bg-sidebar-primary motion-safe:animate-pulse"
+                        aria-hidden="true"
+                        className="absolute inset-y-1.5 left-0 w-1 rounded-full bg-sidebar-primary"
                       />
                     )}
-                    {/* On hold reads apart from a queue that will move on its own. */}
-                    {activity?.state === 'queued' &&
-                      (activity.paused ? (
-                        <PauseIcon
-                          aria-label="Prompts on hold"
-                          className="size-3.5 shrink-0 text-muted-foreground"
-                        />
-                      ) : (
-                        <Clock3Icon
-                          aria-label={`Queued, position ${activity.position}`}
-                          className="size-3.5 shrink-0 text-sidebar-primary"
-                        />
-                      ))}
-                    {!activity && error && (
-                      <AlertCircleIcon aria-label="Response failed" className="size-3.5 shrink-0 text-destructive" />
-                    )}
-                    {/* One mark per row: the mask says incognito, which also covers a fork's. */}
-                    {incognito ? (
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <HatGlassesIcon
-                            role="img"
-                            aria-label="Incognito, not saved"
+                    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <span className="flex w-full min-w-0 items-center gap-2 overflow-hidden">
+                        {!activity && busyElsewhere[id] && (
+                          <AppWindowIcon
+                            aria-label="In use in another tab"
                             className="size-3.5 shrink-0 text-muted-foreground"
                           />
-                        </TooltipTrigger>
-                        <TooltipContent side="right">Incognito - not saved</TooltipContent>
-                      </Tooltip>
-                    ) : (
-                      isFork && (
-                        <GitBranchIcon
-                          aria-label="Fork"
-                          className="size-3.5 shrink-0 text-muted-foreground"
-                        />
-                      )
-                    )}
-                    <p className="min-w-0 flex-1 truncate text-left text-sm" title={displayName}>
-                      {name && isFork ? getListedForkName(name) : displayName}
-                    </p>
-                    {/* Outside search, the Examples group already says so. */}
-                    {isDemo && searchResults && (
-                      <Badge
-                        variant="secondary"
-                        className="shrink-0 whitespace-nowrap px-1.5 py-0 text-[10px]">
-                        Demo
-                      </Badge>
-                    )}
-                  </span>
-                  {snippet && (
-                    <span className="truncate text-left text-xs font-normal text-muted-foreground">
-                      {snippet.before}
-                      <mark className="rounded-sm bg-primary/20 px-0.5 text-foreground">
-                        {snippet.match}
-                      </mark>
-                      {snippet.after}
+                        )}
+                        {activity?.state === 'streaming' && (
+                          <span
+                            aria-label="Generating response"
+                            className="size-1.5 shrink-0 rounded-full bg-sidebar-primary motion-safe:animate-pulse"
+                          />
+                        )}
+                        {/* On hold reads apart from a queue that will move on its own. */}
+                        {activity?.state === 'queued' &&
+                          (activity.paused ? (
+                            <PauseIcon
+                              aria-label="Prompts on hold"
+                              className="size-3.5 shrink-0 text-muted-foreground"
+                            />
+                          ) : (
+                            <Clock3Icon
+                              aria-label={`Queued, position ${activity.position}`}
+                              className="size-3.5 shrink-0 text-sidebar-primary"
+                            />
+                          ))}
+                        {!activity && error && (
+                          <AlertCircleIcon
+                            aria-label="Response failed"
+                            className="size-3.5 shrink-0 text-destructive"
+                          />
+                        )}
+                        {/* One mark per row: the mask says incognito, which also covers a fork's. */}
+                        {incognito ? (
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <HatGlassesIcon
+                                role="img"
+                                aria-label="Incognito, not saved"
+                                className="size-3.5 shrink-0 text-muted-foreground"
+                              />
+                            </TooltipTrigger>
+                            <TooltipContent side="right">Incognito - not saved</TooltipContent>
+                          </Tooltip>
+                        ) : (
+                          isFork && (
+                            <GitBranchIcon
+                              aria-label="Fork"
+                              className="size-3.5 shrink-0 text-muted-foreground"
+                            />
+                          )
+                        )}
+                        <p
+                          className="min-w-0 flex-1 truncate text-left text-sm"
+                          title={displayName}>
+                          {name && isFork ? getListedForkName(name) : displayName}
+                        </p>
+                        {/* Outside search, the Examples group already says so. */}
+                        {isDemo && searchResults && (
+                          <Badge
+                            variant="secondary"
+                            className="shrink-0 whitespace-nowrap px-1.5 py-0 text-[10px]">
+                            Demo
+                          </Badge>
+                        )}
+                      </span>
+                      {snippet && (
+                        <span className="truncate text-left text-xs font-normal text-muted-foreground">
+                          {snippet.before}
+                          <mark className="rounded-sm bg-primary/20 px-0.5 text-foreground">
+                            {snippet.match}
+                          </mark>
+                          {snippet.after}
+                        </span>
+                      )}
                     </span>
-                  )}
-                  </span>
-                </NavLink>
-              </SidebarMenuButton>
+                  </NavLink>
+                </SidebarMenuButton>
+                <MoreMenu name={displayName}>{renderMenuItems(dropdownMenuParts)}</MoreMenu>
+              </div>
             )}
             {forkCount > 0 && threadToRename !== id && (
               <Button
@@ -620,94 +803,7 @@ const ThreadsList = () => {
             )}
           </SidebarMenuItem>
         </ContextMenuTrigger>
-        <ContextMenuContent>
-          {/* Changes to the chat, then ways to send it out, then Delete on its own. */}
-          {/* Forks stay under their chat, examples in their own group, and an incognito chat's pin
-              would not outlive it, so only saved chats pin. */}
-          {!isFork && !isDemo && !incognito && (
-            <ContextMenuItem className="gap-2" onSelect={() => void togglePinned(id, !pinned)}>
-              {pinned ? <PinOffIcon className="size-3.5" /> : <PinIcon className="size-3.5" />}
-              {pinned ? 'Unpin' : 'Pin'}
-            </ContextMenuItem>
-          )}
-          <ContextMenuItem
-            className="gap-2"
-            onSelect={() => {
-              setRenameValue(name || '');
-              setThreadToRename(id);
-            }}>
-            <PencilIcon className="size-3.5" />
-            Rename
-          </ContextMenuItem>
-          {incognito && (
-            <ContextMenuItem className="gap-2" onSelect={() => void keepChat(id)}>
-              <SaveIcon className="size-3.5" />
-              Save chat
-            </ContextMenuItem>
-          )}
-          <ContextMenuSeparator />
-          <ContextMenuItem
-            className="gap-2"
-            onSelect={() => void shareThread(id, displayName)}>
-            <ShareIcon className="size-3.5" />
-            Share
-          </ContextMenuItem>
-          <ContextMenuSub>
-            <ContextMenuSubTrigger className="gap-2">
-              <DownloadIcon className="size-3.5" />
-              Export
-            </ContextMenuSubTrigger>
-            <ContextMenuSubContent>
-              <ContextMenuItem
-                onSelect={() =>
-                  exportThreadMarkdown(displayName, store.get(threadMessagesAtom)[id] || [])
-                }>
-                Markdown
-              </ContextMenuItem>
-              <ContextMenuItem
-                onSelect={() =>
-                  // The open chat's own record: the list does not reload on settings changes.
-                  exportThreadJson(
-                    displayName,
-                    thread?.id === id ? thread : item,
-                    store.get(threadMessagesAtom)[id] || []
-                  )
-                }>
-                JSON (full chat)
-              </ContextMenuItem>
-              <ContextMenuItem
-                onSelect={() =>
-                  // Pictures are fetched and code colored first, which can take a moment.
-                  toast.promise(
-                    exportThreadHtml(
-                      displayName,
-                      thread?.id === id ? thread : item,
-                      store.get(threadMessagesAtom)[id] || []
-                    ).catch((error: unknown) => {
-                      console.error('Failed to export the chat as HTML:', error);
-                      throw error;
-                    }),
-                    {
-                      loading: 'Preparing the HTML file...',
-                      success: 'HTML file saved',
-                      error: "Couldn't export this chat",
-                    }
-                  )
-                }>
-                HTML (readable page)
-              </ContextMenuItem>
-            </ContextMenuSubContent>
-          </ContextMenuSub>
-          <ContextMenuSeparator />
-          <ContextMenuItem
-            className="gap-2 text-destructive focus:bg-destructive/10 focus:text-destructive"
-            onSelect={() => {
-              setThreadToDelete(id);
-            }}>
-            <Trash2Icon className="size-3.5" />
-            Delete
-          </ContextMenuItem>
-        </ContextMenuContent>
+        <ContextMenuContent>{renderMenuItems(contextMenuParts)}</ContextMenuContent>
       </ContextMenu>
     );
   };
@@ -800,14 +896,14 @@ const ThreadsList = () => {
             {/* Placeholders only until the first load; a reload keeps the current list. */}
             {isPending && !hasLoaded
               ? Array.from({ length: 5 }).map((_, i) => (
-                <SidebarMenuItem key={i} className="flex w-full px-4">
-                  <div className="w-full animate-pulse flex items-center gap-3 p-2 rounded-lg bg-muted">
-                    <div className="flex-1">
-                      <div className="h-3 w-full rounded-md bg-muted-foreground/10 dark:bg-muted-foreground/20"></div>
+                  <SidebarMenuItem key={i} className="flex w-full px-4">
+                    <div className="w-full animate-pulse flex items-center gap-3 p-2 rounded-lg bg-muted">
+                      <div className="flex-1">
+                        <div className="h-3 w-full rounded-md bg-muted-foreground/10 dark:bg-muted-foreground/20"></div>
+                      </div>
                     </div>
-                  </div>
-                </SidebarMenuItem>
-              ))
+                  </SidebarMenuItem>
+                ))
               : chatGroups.map(renderGroup)}
           </SidebarMenu>
           {searchResults && !searchResults.length && (
@@ -827,7 +923,18 @@ const ThreadsList = () => {
             onOpenChange={(open) => {
               if (!open) setThreadToDelete(null);
             }}
+            name={threads.find(({ id }) => id === threadToDelete)?.metadata.name}
+            onCloseAutoFocus={(event) => {
+              const button = getMoreButton(returnFocusIdRef.current);
+              if (!button) return;
+              event.preventDefault();
+              button.focus({ preventScroll: true });
+            }}
             onDelete={(deleteAllDemo) => {
+              // This chat's row goes, so focus moves to the one after it, or before.
+              const rows = [...document.querySelectorAll<HTMLElement>('[data-thread-id]')];
+              const index = rows.findIndex((row) => row.dataset.threadId === threadToDelete);
+              returnFocusIdRef.current = (rows[index + 1] ?? rows[index - 1])?.dataset.threadId;
               if (threadToDelete) void deleteChats(threadToDelete, deleteAllDemo);
               setThreadToDelete(null);
             }}
