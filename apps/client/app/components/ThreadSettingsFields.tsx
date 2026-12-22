@@ -14,8 +14,10 @@ import {
   getThinkingLevels,
   getThinkingUnavailable,
   getWebAccess,
+  getWebSearchService,
 } from '@/utils/model-capabilities';
 import { getVideoSettingOptions } from '@/utils/video-settings';
+import { useProviderKeyStatus } from '@/hooks/useProviderKeyStatus';
 import type { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -128,11 +130,26 @@ const ThreadSettingsFields = ({
       supportedParameters: selectedModel?.supportedParameters,
     })
     : {};
-  // Web search and link reading run on the provider's own tools, billed to the user's key.
+  // Web search and link reading run on the provider's own tools or on Firecrawl, billed to the
+  // user's key for whichever one it is.
   const webAccess = modelProvider
     ? getWebAccess(modelProvider, model, selectedModel?.supportsTools)
     : { search: false, links: false };
-  const canSearch = isByokModelAvailable && webAccess.search;
+  const searchService = getWebSearchService(
+    webAccess,
+    modelConfig.searchWith,
+    selectedModel?.supportsTools
+  );
+  const hasFirecrawlKey = useProviderKeyStatus()('firecrawl') !== 'missing';
+  const usesFirecrawl = isByokModelAvailable && searchService === 'firecrawl';
+  const canSearch =
+    isByokModelAvailable && (searchService === 'built-in' || (usesFirecrawl && hasFirecrawlKey));
+  // Stays while Firecrawl is picked, so the chat can go back after its key is removed.
+  const canPickSearchService =
+    isByokModelAvailable &&
+    webAccess.search &&
+    selectedModel?.supportsTools !== false &&
+    (hasFirecrawlKey || modelConfig.searchWith === 'firecrawl');
   const maxOutputTokens = modelProvider
     ? getMaxOutputTokens(modelProvider, model, selectedModel?.maxOutputTokens)
     : undefined;
@@ -493,7 +510,7 @@ const ThreadSettingsFields = ({
           </li>
         )}
 
-        {isTextModelSelected && webAccess.search && (
+        {isTextModelSelected && (
           <li className="@md:col-span-2">
             <div className={cn('grid gap-2 px-3 py-2.5', card)}>
               {toggleRow(
@@ -501,9 +518,17 @@ const ThreadSettingsFields = ({
                 'Web search',
                 !isByokModelAvailable
                   ? "Free models answer from what they already know and can't open links."
-                  : webAccess.mayLackSources
-                    ? 'Finds current information. The provider may charge for each search.'
-                    : 'Finds current information and lists its sources. The provider may charge for each search.',
+                  : !searchService
+                    ? "This model can't search the web."
+                    : usesFirecrawl
+                      ? hasFirecrawlKey
+                        ? 'Searches and opens links with Firecrawl, using your Firecrawl credits.'
+                        : webAccess.search
+                          ? 'Firecrawl needs your key to search.'
+                          : 'This model has no web search of its own. Firecrawl can search for it.'
+                      : webAccess.mayLackSources
+                        ? 'Finds current information. The provider may charge for each search.'
+                        : 'Finds current information and lists its sources. The provider may charge for each search.',
                 canSearch && modelConfig.webSearch === true,
                 (checked) => updateModelConfig({ webSearch: checked }),
                 !canSearch
@@ -517,17 +542,57 @@ const ThreadSettingsFields = ({
                   Add your own key to search the web
                 </Button>
               )}
-              {canSearch && webAccess.links && (
+              {usesFirecrawl && !hasFirecrawlKey && (
+                <Button
+                  type="button"
+                  variant="link"
+                  className="h-auto justify-start p-0 text-xs"
+                  onClick={() => onOpenSettings('tools')}>
+                  Add a Firecrawl key
+                </Button>
+              )}
+              {canPickSearchService && (
+                <div className="flex items-center justify-between gap-3">
+                  <span id={id('search-with')} className="text-xs text-muted-foreground">
+                    Search with
+                  </span>
+                  <Select
+                    value={modelConfig.searchWith ?? 'built-in'}
+                    onValueChange={(value) =>
+                      updateModelConfig({
+                        searchWith: value === 'firecrawl' ? value : undefined,
+                      })
+                    }>
+                    <SelectTrigger
+                      aria-labelledby={id('search-with')}
+                      className={cn('h-9 w-36 pointer-coarse:h-11', fieldClassName)}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="built-in">Built-in</SelectItem>
+                      <SelectItem value="firecrawl">Firecrawl</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+              {canSearch && usesFirecrawl && (
+                <p className="text-xs text-muted-foreground">
+                  {webAccess.links
+                    ? 'With search off, the provider still opens links in your message.'
+                    : 'Links in your message are opened only with search on.'}
+                </p>
+              )}
+              {canSearch && !usesFirecrawl && webAccess.links && (
                 <p className="text-xs text-muted-foreground">
                   Links in your message are opened even with search off.
                 </p>
               )}
-              {canSearch && webAccess.searchOpensLinks && (
+              {canSearch && !usesFirecrawl && webAccess.searchOpensLinks && (
                 <p className="text-xs text-muted-foreground">
                   On this model, links in your message are opened only with search on.
                 </p>
               )}
-              {canSearch && webAccess.replacesImageTool && (
+              {canSearch && !usesFirecrawl && webAccess.replacesImageTool && (
                 <p className="text-xs text-muted-foreground">
                   On this model, replies that search the web or open a link can&apos;t make
                   pictures.

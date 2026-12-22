@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { defaultModel, modelProviders, supportedModels } from 'utils';
+import { defaultModel, modelProviders, supportedModels, webProblems } from 'utils';
 
 import type { IMessage, IThreadSettings } from '@/store';
 import { CONTEXT_MESSAGE_LIMITS } from '@/utils/chat-context';
@@ -61,6 +61,8 @@ const message = z
     searchQueries: optional(z.array(z.string())),
     citations: optional(z.array(z.object({ url: z.string(), start: z.number(), end: z.number() }))),
     unreadLinks: optional(z.array(z.string())),
+    searchService: optional(z.literal('firecrawl')),
+    webProblem: optional(z.enum(webProblems)),
     image_url: z
       .object({ url: mediaUrl, alt: z.string().catch(''), size: z.string().catch('') })
       .optional(),

@@ -10,7 +10,7 @@ import {
   isVaultUnlocked,
   unlockWithPasskey,
   VaultError,
-  type ByokProvider,
+  type VaultKeyId,
 } from '@/utils/byok-vault';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
 import useOpenByokSettings from '@/hooks/useOpenByokSettings';
@@ -64,7 +64,7 @@ export const useVaultUnlock = () => {
 
   /** True when none of these providers has a locked key, or once the keys are unlocked. */
   const unlockProviders = useCallback(
-    (providers: ByokProvider[]) =>
+    (providers: VaultKeyId[]) =>
       providers.some((provider) => getProviderKeyStatus(accountId, provider) === 'locked')
         ? requestUnlock()
         : Promise.resolve(true),

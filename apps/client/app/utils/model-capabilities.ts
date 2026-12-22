@@ -283,6 +283,20 @@ export const getWebAccess = (
   return noWebAccess;
 };
 
+/**
+ * Who searches the web for a chat. The provider's own search is the default; Firecrawl searches
+ * for models without one, or when the chat picks it. Nothing falls back from one to the other,
+ * since that would change who sees the query and who bills for it.
+ */
+export const getWebSearchService = (
+  webAccess: WebAccess,
+  searchWith: 'firecrawl' | undefined,
+  supportsTools?: boolean
+): 'built-in' | 'firecrawl' | undefined => {
+  if (webAccess.search && searchWith !== 'firecrawl') return 'built-in';
+  return supportsTools === false ? undefined : 'firecrawl';
+};
+
 /** Claude 4.6 and later take the newer web tools, which filter results before reading them. */
 export const usesLatestClaudeWebTools = (modelId: string) => {
   const version = claudeVersion(modelId);

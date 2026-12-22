@@ -12,6 +12,7 @@ import type {
   ImageAttachment,
   ReasoningLevel,
   ChatCitation,
+  WebProblem,
   ChatSource,
   WebActivity,
 } from 'utils';
@@ -47,7 +48,7 @@ export const composerAttachmentsAtom = atom<ImageAttachment[]>([]);
 export const speechPlaybackAtom = atom(false);
 export const userSettingsOpenAtom = atom(false);
 export const threadSettingsOpenAtom = atom(false);
-export type UserSettingsScrollTarget = 'custom-instructions' | 'byok';
+export type UserSettingsScrollTarget = 'custom-instructions' | 'byok' | 'tools';
 export const userSettingsScrollTargetAtom = atom<UserSettingsScrollTarget | null>(null);
 // The provider whose key to add next, picked in Settings when it opens at the keys. 'any' readies
 // the key field for whichever provider the person picks.
@@ -80,6 +81,10 @@ export interface IMessageCommons {
   webActivity?: { activity: WebActivity; detail?: string };
   /** Linked pages the provider could not open, so the reply is not based on them. */
   unreadLinks?: string[];
+  /** The service that searched, when it was not the model's own provider. */
+  searchService?: 'firecrawl';
+  /** Why the reply may lack web results: its search service failed. */
+  webProblem?: WebProblem;
   metadata: {
     profile: null | profilesType; // null is for self
     timestamp: number;
@@ -355,6 +360,8 @@ export interface IBaseModelConfig {
   reasoning?: ReasoningLevel;
   /** Search the web for the reply, on models that can. Off unless turned on. */
   webSearch?: boolean;
+  /** Search with Firecrawl on a model that has its own search. Unset uses the model's own. */
+  searchWith?: 'firecrawl';
   duration?: number;
   resolution?: string;
   aspectRatio?: string;

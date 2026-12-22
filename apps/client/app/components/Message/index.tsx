@@ -49,7 +49,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import ImageGenerating from '@/components/Thread/ImageGenerating';
-import { Sources, UnreadLinks, WebActivityStatus } from './Sources';
+import { Sources, UnreadLinks, WebActivityStatus, WebProblemNotice } from './Sources';
 
 import CopyButton from './CopyButton';
 import Image from './Image';
@@ -139,6 +139,8 @@ const MessageContent = ({
   searchQueries,
   citations,
   unreadLinks,
+  searchService,
+  webProblem,
   webActivity,
   role,
   metadata,
@@ -677,9 +679,14 @@ const MessageContent = ({
                         <ImageGenerating key={index} />
                       ))}
                     {!isUser && (sources?.length || searchQueries?.length) ? (
-                      <Sources sources={sources ?? []} queries={searchQueries ?? []} />
+                      <Sources
+                        sources={sources ?? []}
+                        queries={searchQueries ?? []}
+                        service={searchService}
+                      />
                     ) : null}
                     {!isUser && unreadLinks?.length ? <UnreadLinks urls={unreadLinks} /> : null}
+                    {!isUser && webProblem ? <WebProblemNotice problem={webProblem} /> : null}
                     {!isUser && finishReason === 'length' && (
                       <Alert className="w-full max-w-[40rem] border-border/70 bg-muted/40 px-3 py-2 text-xs text-muted-foreground [&>svg]:left-3 [&>svg]:top-2.5 [&>svg]:size-3.5 [&>svg~*]:pl-5">
                         <AlertCircleIcon aria-hidden="true" />

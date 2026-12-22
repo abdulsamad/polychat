@@ -1,6 +1,6 @@
 import { useId, useState, type FocusEvent, type PointerEvent } from 'react';
 import { AlertCircleIcon } from 'lucide-react';
-import type { ChatSource, WebActivity } from 'utils';
+import type { ChatSource, WebActivity, WebProblem } from 'utils';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { cn } from '@/utils';
@@ -134,7 +134,17 @@ const shortQuery = (query: string) => (query.length > 60 ? `${query.slice(0, 57)
 const quoteQueries = (queries: string[]) => queries.map((query) => `"${query}"`).join(', ');
 
 /** What the reply searched for, and the web pages it drew on, as links under it. */
-export const Sources = ({ sources, queries }: { sources: ChatSource[]; queries: string[] }) => {
+export const Sources = ({
+  sources,
+  queries,
+  service,
+}: {
+  sources: ChatSource[];
+  queries: string[];
+  /** Named when the search ran somewhere other than the model's own provider. */
+  service?: 'firecrawl';
+}) => {
+  const searchedFor = service ? 'Searched with Firecrawl for' : 'Searched for';
   const [expanded, setExpanded] = useState(false);
   const isStaticExport = useIsStaticExport();
   const listId = useId();
@@ -160,7 +170,7 @@ export const Sources = ({ sources, queries }: { sources: ChatSource[]; queries: 
           className="mb-1.5 flex min-w-0 gap-1 text-xs text-muted-foreground"
           title={quoteQueries(queries)}>
           <span aria-hidden="true" className={cn('min-w-0', !isStaticExport && 'truncate')}>
-            Searched for{' '}
+            {searchedFor}{' '}
             {quoteQueries(
               isStaticExport ? queries : queries.slice(0, namedQueries).map(shortQuery)
             )}
@@ -170,7 +180,9 @@ export const Sources = ({ sources, queries }: { sources: ChatSource[]; queries: 
               +{unnamedQueries} more
             </span>
           )}
-          <span className="sr-only">Searched for {quoteQueries(queries)}</span>
+          <span className="sr-only">
+            {searchedFor} {quoteQueries(queries)}
+          </span>
         </p>
       )}
       {links.length > 0 && (
@@ -218,6 +230,9 @@ export const Sources = ({ sources, queries }: { sources: ChatSource[]; queries: 
   );
 };
 
+const noticeClassName =
+  'w-full max-w-[40rem] border-border/70 bg-muted/40 px-3 py-2 text-xs text-muted-foreground [&>svg]:left-3 [&>svg]:top-2.5 [&>svg]:size-3.5 [&>svg~*]:pl-5';
+
 const describeActivity = (activity: WebActivity, detail?: string) => {
   if (activity === 'search') {
     return detail ? `Searching the web for "${shortQuery(detail)}"` : 'Searching the web';
@@ -239,12 +254,31 @@ export const WebActivityStatus = ({
   </p>
 );
 
+const problemText: Record<WebProblem, string> = {
+  'no-credits': "Firecrawl is out of credits. This reply didn't finish searching the web.",
+  'key-rejected':
+    "Firecrawl didn't accept your key. Check it in Settings. This reply may be missing web results.",
+  'rate-limited':
+    'Firecrawl is limiting requests. Wait a minute before searching again. This reply may be missing web results.',
+  unreachable: "Couldn't reach Firecrawl. This reply may be missing web results.",
+  locked: "Your Firecrawl key was locked, so this reply didn't search the web.",
+  'no-tools': "This model can't use Firecrawl, so this reply didn't search the web.",
+};
+
+/** The search service failed, so the reply may not have what the web would have added. */
+export const WebProblemNotice = ({ problem }: { problem: WebProblem }) => (
+  <Alert className={noticeClassName}>
+    <AlertCircleIcon aria-hidden="true" />
+    <AlertDescription>{problemText[problem]}</AlertDescription>
+  </Alert>
+);
+
 /** Linked pages the provider could not open, so the reply cannot be taken as based on them. */
 export const UnreadLinks = ({ urls }: { urls: string[] }) => {
   const hosts = [...new Set(urls.map(hostOf))];
   const named = hosts.length === 1 ? hosts[0] : `${hosts.length} linked pages`;
   return (
-    <Alert className="w-full max-w-[40rem] border-border/70 bg-muted/40 px-3 py-2 text-xs text-muted-foreground [&>svg]:left-3 [&>svg]:top-2.5 [&>svg]:size-3.5 [&>svg~*]:pl-5">
+    <Alert className={noticeClassName}>
       <AlertCircleIcon aria-hidden="true" />
       <AlertDescription>
         {`Couldn't open ${named}. This reply isn't based on ${hosts.length === 1 ? 'that page' : 'them'}.`}

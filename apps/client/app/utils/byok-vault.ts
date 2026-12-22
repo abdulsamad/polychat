@@ -22,7 +22,13 @@ export {
 } from './byok-passkey';
 
 export type ByokProvider = modelProviderType;
-export type ProviderKeys = Partial<Record<ByokProvider, string>>;
+/** Services models use as tools. Their keys sit in the same vault, but they offer no models. */
+export type ToolKeyId = 'firecrawl';
+export type VaultKeyId = ByokProvider | ToolKeyId;
+export type ProviderKeys = Partial<Record<VaultKeyId, string>>;
+
+const toolKeyIds: ReadonlySet<string> = new Set<ToolKeyId>(['firecrawl']);
+export const isToolKey = (id: VaultKeyId): id is ToolKeyId => toolKeyIds.has(id);
 
 type Sealed = { iv: string; ciphertext: string };
 
@@ -116,7 +122,7 @@ let sessionKeys: ProviderKeys = {};
 // Restoring this tab's unlock after a reload. Unlocking clears session keys, so code that adds one
 // on page load waits for this first.
 let sessionRestore: Promise<void> = Promise.resolve();
-const configuredProviders = new Map<string, Set<ByokProvider>>();
+const configuredProviders = new Map<string, Set<VaultKeyId>>();
 const listeners = new Set<() => void>();
 
 const notify = () => listeners.forEach((listener) => listener());
@@ -335,7 +341,7 @@ const saveKeys = async (accountId: string, envelope: VaultEnvelope, keys: Provid
     'payload'
   );
   await writeEnvelope(accountId, { ...envelope, cipher: { name: 'AES-GCM', ...cipher } });
-  configuredProviders.set(accountId, new Set(Object.keys(keys) as ByokProvider[]));
+  configuredProviders.set(accountId, new Set(Object.keys(keys) as VaultKeyId[]));
   await vaultStore.setItem(metadataKey(accountId), Object.keys(keys));
   // Locked while saving: the keys are saved, but stay out of memory.
   if (activeKey === key) activeKeys = keys;
@@ -370,7 +376,7 @@ export const setActiveAccount = (accountId: string | null) => {
   lockVault();
   activeAccount = accountId;
   if (accountId) {
-    void vaultStore.getItem<ByokProvider[]>(metadataKey(accountId)).then((providers) => {
+    void vaultStore.getItem<VaultKeyId[]>(metadataKey(accountId)).then((providers) => {
       configuredProviders.set(accountId, new Set(providers || []));
       notify();
     });
@@ -397,16 +403,17 @@ export const lockVault = () => {
 export const hasVault = async (accountId: string) => {
   const exists = Boolean(await vaultStore.getItem<StoredEnvelope>(storageKey(accountId)));
   if (exists && !configuredProviders.has(accountId)) {
-    const providers = await vaultStore.getItem<ByokProvider[]>(metadataKey(accountId));
+    const providers = await vaultStore.getItem<VaultKeyId[]>(metadataKey(accountId));
     configuredProviders.set(accountId, new Set(providers || []));
   }
   return exists;
 };
 export const isVaultUnlocked = (accountId: string) =>
   activeAccount === accountId && activeKey !== null;
-/** Keys are saved for this account but still locked in this tab. */
+/** Provider keys are saved for this account but still locked in this tab. */
 export const hasLockedKeys = (accountId: string) =>
-  !isVaultUnlocked(accountId) && Boolean(configuredProviders.get(accountId)?.size);
+  !isVaultUnlocked(accountId) &&
+  [...(configuredProviders.get(accountId) ?? [])].some((id) => !isToolKey(id));
 /** How this vault can be unlocked, or null when there is no vault. */
 export const getVaultUnlockMethods = async (
   accountId: string
@@ -469,7 +476,7 @@ export const confirmPasskeyDraft = async (draft: PasskeyDraft): Promise<ReadyPas
 
 export const createVault = async (
   accountId: string,
-  provider: ByokProvider,
+  provider: VaultKeyId,
   value: string,
   unlock: { passphrase: string } | { passkey: ReadyPasskeyDraft }
 ) => {
@@ -503,7 +510,7 @@ export const createVault = async (
             recovery: await sealPassphrase(accountId, vaultKeyRaw, unlock.passphrase),
           };
     await writeEnvelope(accountId, envelope);
-    configuredProviders.set(accountId, new Set(Object.keys(keys) as ByokProvider[]));
+    configuredProviders.set(accountId, new Set(Object.keys(keys) as VaultKeyId[]));
     await vaultStore.setItem(metadataKey(accountId), Object.keys(keys));
     // Keys used without saving stay when they belong to this account, as on unlock.
     if (activeAccount !== accountId) sessionKeys = {};
@@ -620,7 +627,7 @@ export const removePassphrase = (accountId: string) =>
     notify();
   });
 
-export const saveProviderKey = async (accountId: string, provider: ByokProvider, value: string) => {
+export const saveProviderKey = async (accountId: string, provider: VaultKeyId, value: string) => {
   if (!value.trim()) throw new VaultError('failed', 'API key is required');
   await inOrder(async () => {
     requireUnlocked(accountId);
@@ -628,7 +635,7 @@ export const saveProviderKey = async (accountId: string, provider: ByokProvider,
     await saveKeys(accountId, envelope, { ...activeKeys, [provider]: value.trim() });
   });
 };
-export const removeProviderKey = (accountId: string, provider: ByokProvider) =>
+export const removeProviderKey = (accountId: string, provider: VaultKeyId) =>
   inOrder(async () => {
     requireUnlocked(accountId);
     const envelope = await requireEnvelope(accountId);
@@ -637,7 +644,7 @@ export const removeProviderKey = (accountId: string, provider: ByokProvider) =>
     delete sessionKeys[provider];
     await saveKeys(accountId, envelope, nextKeys);
   });
-export const setSessionProviderKey = (accountId: string, provider: ByokProvider, value: string) => {
+export const setSessionProviderKey = (accountId: string, provider: VaultKeyId, value: string) => {
   if (activeAccount !== accountId) {
     lockVault();
     activeAccount = accountId;
@@ -646,29 +653,26 @@ export const setSessionProviderKey = (accountId: string, provider: ByokProvider,
   notify();
 };
 /** Stops using a key added for this session. Saved keys are untouched. */
-export const forgetSessionProviderKey = (accountId: string, provider: ByokProvider) => {
+export const forgetSessionProviderKey = (accountId: string, provider: VaultKeyId) => {
   if (activeAccount !== accountId || !sessionKeys[provider]) return;
   const { [provider]: _forgotten, ...rest } = sessionKeys;
   sessionKeys = rest;
   notify();
 };
-export const getProviderKey = (accountId: string, provider: ByokProvider) =>
+export const getProviderKey = (accountId: string, provider: VaultKeyId) =>
   activeAccount === accountId ? sessionKeys[provider] || activeKeys[provider] : undefined;
-export const isProviderConfigured = async (accountId: string, provider: ByokProvider) => {
+export const isProviderConfigured = async (accountId: string, provider: VaultKeyId) => {
   if (!configuredProviders.has(accountId)) {
-    const providers = await vaultStore.getItem<ByokProvider[]>(metadataKey(accountId));
+    const providers = await vaultStore.getItem<VaultKeyId[]>(metadataKey(accountId));
     configuredProviders.set(accountId, new Set(providers || []));
   }
   return configuredProviders.get(accountId)?.has(provider) ?? false;
 };
-export const isProviderConfiguredSync = (accountId: string, provider: ByokProvider) =>
+export const isProviderConfiguredSync = (accountId: string, provider: VaultKeyId) =>
   configuredProviders.get(accountId)?.has(provider) ?? false;
 export type ProviderKeyStatus = 'ready' | 'locked' | 'missing';
 /** Ready to use now, saved in a vault that is still locked, or never added. */
-export const getProviderKeyStatus = (
-  accountId: string,
-  provider: ByokProvider
-): ProviderKeyStatus =>
+export const getProviderKeyStatus = (accountId: string, provider: VaultKeyId): ProviderKeyStatus =>
   getProviderKey(accountId, provider)
     ? 'ready'
     : isProviderConfiguredSync(accountId, provider) && !isVaultUnlocked(accountId)
@@ -677,7 +681,12 @@ export const getProviderKeyStatus = (
 export const getVaultSnapshot = (accountId: string) => ({
   hasVault: activeAccount === accountId,
   unlocked: isVaultUnlocked(accountId),
-  providers: activeAccount === accountId ? Object.keys({ ...activeKeys, ...sessionKeys }) : [],
+  providers:
+    activeAccount === accountId
+      ? (Object.keys({ ...activeKeys, ...sessionKeys }) as VaultKeyId[]).filter(
+          (id): id is ByokProvider => !isToolKey(id)
+        )
+      : [],
 });
 /** Deletes the saved keys and hides their passkeys, which can no longer unlock anything. */
 export const resetVault = (accountId: string) =>

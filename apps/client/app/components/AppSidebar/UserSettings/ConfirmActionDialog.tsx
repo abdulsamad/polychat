@@ -36,7 +36,9 @@ const ConfirmActionDialog = ({ confirm, onConfirm }: ConfirmActionDialogProps) =
             {providerToRemove === 'openrouter'
               ? 'Remove OpenRouter?'
               : providerToRemove
-                ? 'Remove this provider key?'
+                ? providerToRemove === 'firecrawl'
+                  ? 'Remove your Firecrawl key?'
+                  : 'Remove this provider key?'
                 : dangerAction === 'remove-keys'
                   ? 'Remove your saved keys?'
                   : dangerAction === 'delete-chats'
@@ -47,12 +49,12 @@ const ConfirmActionDialog = ({ confirm, onConfirm }: ConfirmActionDialogProps) =
             {providerToRemove === 'openrouter'
               ? 'OpenRouter is removed from this browser. Its key stays in your OpenRouter account.'
               : providerToRemove
-                ? 'This provider key will be permanently deleted from this browser.'
+                ? 'This key will be permanently deleted from this browser.'
                 : dangerAction === 'remove-keys'
-                  ? 'Every saved provider key is deleted from this browser. You can add them again from the provider.'
+                  ? 'Every saved key, including Firecrawl, is deleted from this browser. You can add them again later.'
                   : dangerAction === 'delete-chats'
                     ? 'Every chat and message will be permanently deleted from this browser.'
-                    : 'Every chat, saved setting, theme preference, and your own provider keys will be permanently deleted from this browser.'}
+                    : 'Every chat, saved setting, theme preference, and your own keys will be permanently deleted from this browser.'}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

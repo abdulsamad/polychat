@@ -25,8 +25,8 @@ import {
 import type { ChatJob, IMessage } from '@/store';
 import type { ImageAttachment } from 'utils';
 import { abortThreadStream } from '@/utils/chat-stream-registry';
-import { getProviderKey, getProviderKeyStatus } from '@/utils/byok-vault';
-import { providerForModel } from '@/utils/byok-providers';
+import { getProviderKey } from '@/utils/byok-vault';
+import { getRequestKeys, hasLockedRequestKey } from '@/utils/request-keys';
 import { getRetryRun } from '@/utils/retry-run';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
 import { getNameFromPrompt } from '@/utils/thread-forks';
@@ -89,13 +89,12 @@ const useSubmitMessage = () => {
 
       // A saved key that is still locked: this press opens the unlock prompt instead. The
       // composer unlocks before it gets here, so this covers resend, regenerate and retry.
-      const provider = providerForModel(thread.settings.model, thread.settings.modelProvider);
-      if (getProviderKeyStatus(accountId, provider) === 'locked') {
+      const model = findModel(thread.settings.model);
+      if (hasLockedRequestKey(accountId, thread.settings, model?.supportsTools)) {
         void requestUnlock();
         return false;
       }
 
-      const model = findModel(thread.settings.model);
       if (model?.type === 'video' && !getProviderKey(accountId, 'openrouter')) {
         toast.error('Video generation needs your own OpenRouter key.');
         return false;
@@ -195,13 +194,19 @@ const useSubmitMessage = () => {
     ]
   );
 
-  /** Unlocks the thread model's saved key when it is locked; false if it stays locked. */
+  /** Unlocks the saved keys the thread's request uses when locked; false if they stay locked. */
   const unlockThreadKey = useCallback(
     () =>
       thread
-        ? unlockProviders([providerForModel(thread.settings.model, thread.settings.modelProvider)])
+        ? unlockProviders(
+            getRequestKeys(
+              accountId,
+              thread.settings,
+              findModel(thread.settings.model)?.supportsTools
+            )
+          )
         : Promise.resolve(true),
-    [thread, unlockProviders]
+    [accountId, findModel, thread, unlockProviders]
   );
 
   /** Where Retry (or Send, for prompts never sent) starts, and the prompts that follow it. */
@@ -429,8 +434,8 @@ const useSubmitMessage = () => {
     // The prompt goes out with the settings it was sent with. A saved key locked since then (the
     // Lock button, say) asks to unlock from this press, rather than
     // failing once sent.
-    const { model, modelProvider } = next.thread.settings;
-    if (getProviderKeyStatus(accountId, providerForModel(model, modelProvider)) === 'locked') {
+    const { settings } = next.thread;
+    if (hasLockedRequestKey(accountId, settings, findModel(settings.model)?.supportsTools)) {
       const threadId = thread.id;
       requestUnlock().then(
         (unlocked) => unlocked && resumeChatQueue(threadId),
@@ -441,7 +446,7 @@ const useSubmitMessage = () => {
       return;
     }
     resumeChatQueue(thread.id);
-  }, [accountId, queuedJobs, requestUnlock, resumeChatQueue, thread]);
+  }, [accountId, findModel, queuedJobs, requestUnlock, resumeChatQueue, thread]);
 
   return {
     isChatLoading,
