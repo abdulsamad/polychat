@@ -80,6 +80,22 @@ test('a layer closed another way leaves nothing behind, whatever the order', () 
   assert.equal(pressBack(), false);
 });
 
+test('a page layer that opens under a dialog waits for it to close', () => {
+  const closed: string[] = [];
+  const open = (name: string, isPage?: boolean) => {
+    const remove = addBackLayer(() => {
+      closed.push(name);
+      remove();
+    }, isPage);
+  };
+  open('overview', true);
+  open('settings');
+  open('menu');
+  open('suite results', true);
+  while (pressBack());
+  assert.deepEqual(closed, ['menu', 'settings', 'suite results', 'overview']);
+});
+
 test('does nothing where the browser has no CloseWatcher', () => {
   Object.assign(globalThis, { CloseWatcher: undefined });
   const remove = addBackLayer(() => assert.fail('never pressed'));

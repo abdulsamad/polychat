@@ -3,14 +3,11 @@ import { useUser } from '@clerk/react-router';
 import { useSetAtom } from 'jotai';
 import type { MovieImageEndpoints } from 'utils';
 
-import {
-  byokProviderRequestAtom,
-  userSettingsOpenAtom,
-  userSettingsScrollTargetAtom,
-} from '@/store';
+import { byokProviderRequestAtom } from '@/store';
 import { getProviderKey, subscribeVault } from '@/utils/byok-vault';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
 import { loadImageEndpoints } from '@/utils/movie-openrouter';
+import { useSettingsPanel } from '@/hooks/useUrlPanel';
 
 /** The unlocked OpenRouter key for this account, or an empty string. */
 export const useOpenRouterKey = () => {
@@ -27,13 +24,11 @@ export const useOpenRouterKey = () => {
 /** Opens Settings at the OpenRouter key: its field when none is saved, the unlock when one is. */
 export const useOpenOpenRouterKey = () => {
   const setProviderRequest = useSetAtom(byokProviderRequestAtom);
-  const setScrollTarget = useSetAtom(userSettingsScrollTargetAtom);
-  const setSettingsOpen = useSetAtom(userSettingsOpenAtom);
+  const { openSettings } = useSettingsPanel();
   return useCallback(() => {
     setProviderRequest('openrouter');
-    setScrollTarget('byok');
-    setSettingsOpen(true);
-  }, [setProviderRequest, setScrollTarget, setSettingsOpen]);
+    openSettings('byok');
+  }, [openSettings, setProviderRequest]);
 };
 
 /** Published prices and reference limit of an OpenRouter image model. */

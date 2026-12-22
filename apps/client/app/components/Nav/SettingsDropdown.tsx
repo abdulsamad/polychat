@@ -9,8 +9,6 @@ import {
   updateThreadSettingsAtom,
   selectThreadModelAtom,
   threadSettingsOpenAtom,
-  userSettingsOpenAtom,
-  userSettingsScrollTargetAtom,
   type UserSettingsScrollTarget,
 } from '@/store';
 import { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
@@ -26,6 +24,7 @@ import {
   DrawerTrigger,
 } from '@/components/ui/drawer';
 import ThreadSettingsFields from '@/components/ThreadSettingsFields';
+import { useSettingsPanel } from '@/hooks/useUrlPanel';
 
 const SettingsDropdown = () => {
   const config = useAtomValue(configAtom);
@@ -33,8 +32,7 @@ const SettingsDropdown = () => {
   const updateThreadSettings = useSetAtom(updateThreadSettingsAtom);
   const selectThreadModel = useSetAtom(selectThreadModelAtom);
   const [isThreadSettingsOpen, setThreadSettingsOpen] = useAtom(threadSettingsOpenAtom);
-  const setUserSettingsOpen = useSetAtom(userSettingsOpenAtom);
-  const setUserSettingsScrollTarget = useSetAtom(userSettingsScrollTargetAtom);
+  const { openSettings } = useSettingsPanel();
   const setByokProviderRequest = useSetAtom(byokProviderRequestAtom);
   const availability = useByokModelAvailability();
   const isMobile = useIsMobile();
@@ -55,18 +53,12 @@ const SettingsDropdown = () => {
     if (isThreadSettingsOpen || !pendingUserSettingsTarget) return;
 
     const frame = requestAnimationFrame(() => {
-      setUserSettingsScrollTarget(pendingUserSettingsTarget);
-      setUserSettingsOpen(true);
+      openSettings(pendingUserSettingsTarget);
       setPendingUserSettingsTarget(null);
     });
 
     return () => cancelAnimationFrame(frame);
-  }, [
-    isThreadSettingsOpen,
-    pendingUserSettingsTarget,
-    setUserSettingsOpen,
-    setUserSettingsScrollTarget,
-  ]);
+  }, [isThreadSettingsOpen, openSettings, pendingUserSettingsTarget]);
 
   if (!thread) return null;
 

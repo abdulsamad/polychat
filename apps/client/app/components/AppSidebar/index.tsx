@@ -18,7 +18,7 @@ import {
   hasMessagesAtom,
   resetChatQueueAtom,
   threadAtom,
-  userSettingsOpenAtom,
+  threadSettingsOpenAtom,
   waitForPersistence,
 } from '@/store';
 import { getName } from '@/utils';
@@ -49,6 +49,7 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 
 import FileDropOverlay from '@/components/Input/FileDropOverlay';
+import { useSettingsPanel } from '@/hooks/useUrlPanel';
 
 import ThreadsList from './ThreadsList';
 import UserSettingsDialog from './UserSettingsDialog';
@@ -79,8 +80,13 @@ const getImportDropState = ({ mediaTypes }: FileDrag): FileDropState => {
 
 const AppSidebar = () => {
   const hasMessages = useAtomValue(hasMessagesAtom);
-  const [isUserSettingsOpen, setIsUserSettingsOpen] = useAtom(userSettingsOpenAtom);
+  const {
+    isOpen: isUserSettingsOpen,
+    openSettings: openSettingsAt,
+    closeSettings,
+  } = useSettingsPanel();
   const resetChatQueue = useSetAtom(resetChatQueueAtom);
+  const setThreadSettingsOpen = useSetAtom(threadSettingsOpenAtom);
   const isIncognito = Boolean(useAtomValue(threadAtom)?.metadata.incognito);
 
   const navigate = useNavigate();
@@ -91,12 +97,15 @@ const AppSidebar = () => {
   const isCompareRoute = Boolean(useMatch('/compare'));
   const isMovieRoute = Boolean(useMatch('/movie/*'));
 
-  // Back or forward (iPhone's edge swipe) changes the page under an open phone sidebar: show it.
+  // Back or forward (iPhone's edge swipe) changes the page under an open phone sidebar or chat
+  // settings: show it.
   const { key: locationKey } = useLocation();
   const navigationType = useNavigationType();
   useEffect(() => {
-    if (navigationType === 'POP') setOpenMobile(false);
-  }, [locationKey, navigationType, setOpenMobile]);
+    if (navigationType !== 'POP') return;
+    setOpenMobile(false);
+    setThreadSettingsOpen(false);
+  }, [locationKey, navigationType, setOpenMobile, setThreadSettingsOpen]);
 
   // Already in a new chat: it isn't listed until its first message, so New Chat stands for it.
   const isInNewChat = !hasMessages && !isIncognito && !isCompareRoute && !isMovieRoute;
@@ -141,14 +150,14 @@ const AppSidebar = () => {
   // On phones the sidebar sheet closes first, so Settings never opens on top of it.
   const openSettings = useCallback(() => {
     setOpenMobile(false);
-    setIsUserSettingsOpen(true);
-  }, [setIsUserSettingsOpen, setOpenMobile]);
+    openSettingsAt();
+  }, [openSettingsAt, setOpenMobile]);
 
   return (
     <aside>
       <UserSettingsDialog
         open={isUserSettingsOpen}
-        onOpenChange={setIsUserSettingsOpen}
+        onOpenChange={(open) => !open && closeSettings()}
         onImportChats={openImport}
         onContentUnmount={importAfterSettings}
       />
@@ -168,7 +177,7 @@ const AppSidebar = () => {
             // would hide the toasts from screen readers, leave their Open action unpressable, and
             // keep the opened chat's composer from taking focus.
             pendingImportRef.current = files;
-            setIsUserSettingsOpen(false);
+            closeSettings();
             return;
           }
           // Only if Settings closed while the picker was open.
