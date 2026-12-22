@@ -356,7 +356,7 @@
  * Backwards fill keeps a word hidden through its delay.
  */
 .stream-fade {
-  animation: stream-fade 240ms var(--ease-out) backwards;
+  animation: stream-fade 450ms ease-out backwards;
 }
 
 @media (hover: hover) and (pointer: fine) {

@@ -32,6 +32,7 @@ import { useSidebar } from '@/components/ui/sidebar';
 import Message from '@/components/Message';
 import RegenerateWith from '@/components/Message/RegenerateWith';
 import { Button } from '@/components/ui/button';
+import useFollowLatest from '@/hooks/useFollowLatest';
 import useSubmitMessage from '@/hooks/useSubmitMessage';
 import { getName } from '@/utils';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
@@ -168,6 +169,7 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
     setReplyNotice(
       previousReply.isNewer ? 'Showing the newer reply' : 'Showing the previous reply'
     );
+    if (!isDetached) jumpToLatest();
     // The button stays to swap back, unless the version put away had no reply.
     requestAnimationFrame(() => {
       if (!previousReplyRef.current) focusComposerWithMouse();
@@ -192,255 +194,20 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
       ))
   );
   const hasMessages = messages.length > 0;
-  const shouldStickToBottom = useRef(true);
-  // Mirrors the ref for rendering: true once the reader scrolls away from the newest message.
-  const [isDetached, setIsDetached] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
-  const bottomSentinelRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
-  const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastScrollAtRef = useRef(0);
-  const pendingScrollRef = useRef(false);
-  const initialScrollThreadIdRef = useRef<string | null>(null);
-  const initialScrollReadyRef = useRef(false);
-  const autoScrollInProgressRef = useRef(false);
-  const autoScrollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Set once the reader clicks, taps, scrolls or types in the thread. From then until the next
-  // reply starts, content growth is theirs (a preview opening, thinking expanding), so the view
-  // stays where they are instead of following the bottom.
-  const readerChangedContentRef = useRef(false);
-  const isResponseLoadingRef = useRef(isChatResponseLoading);
-  useEffect(() => {
-    isResponseLoadingRef.current = isChatResponseLoading;
-  }, [isChatResponseLoading]);
   const reducedMotion = useReducedMotion();
   const { isMobile, openMobile } = useSidebar();
-
-  const setStickToBottom = useCallback((stick: boolean) => {
-    shouldStickToBottom.current = stick;
-    setIsDetached(!stick);
-  }, []);
-
-  // The reader's input always wins over a programmatic scroll. Whether to keep following is
-  // then decided by where they end up, so a tap at the bottom does not stop following.
-  const cancelAutoScroll = useCallback(() => {
-    autoScrollInProgressRef.current = false;
-    pendingScrollRef.current = false;
-    if (scrollTimerRef.current !== null) {
-      clearTimeout(scrollTimerRef.current);
-      scrollTimerRef.current = null;
-    }
-    if (autoScrollTimeoutRef.current !== null) {
-      clearTimeout(autoScrollTimeoutRef.current);
-      autoScrollTimeoutRef.current = null;
-    }
-  }, []);
-
-  /** Scrolls to the newest message, ignoring the scroll events it causes while it runs. */
-  const scrollToLatest = useCallback(
-    (behavior: ScrollBehavior) => {
-      const sentinel = bottomSentinelRef.current;
-      if (!sentinel) return;
-
-      autoScrollInProgressRef.current = true;
-      sentinel.scrollIntoView({ behavior, block: 'end' });
-      lastScrollAtRef.current = Date.now();
-      if (autoScrollTimeoutRef.current !== null) clearTimeout(autoScrollTimeoutRef.current);
-      autoScrollTimeoutRef.current = setTimeout(
-        () => {
-          autoScrollInProgressRef.current = false;
-          autoScrollTimeoutRef.current = null;
-          // A scroll event racing late layout can mark the view as away while it sits at the
-          // bottom; settle on where it actually ended up.
-          const viewport = rootRef.current?.querySelector<HTMLElement>(
-            '[data-slot="scroll-area-viewport"]'
-          );
-          if (
-            viewport &&
-            viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 24
-          ) {
-            setStickToBottom(true);
-          }
-        },
-        behavior === 'smooth' ? 650 : 100
-      );
-    },
-    [setStickToBottom]
-  );
-
-  const scheduleScrollToBottom = useCallback(
-    (behavior: ScrollBehavior = reducedMotion ? 'auto' : 'smooth') => {
-      if (!shouldStickToBottom.current || !bottomSentinelRef.current) return;
-      // While an earlier prompt is edited, a phone's keyboard shrinks the thread and a reply may
-      // stream: following the end would take the field being typed in out of view.
-      const isEditingPrompt = () =>
-        document.activeElement instanceof HTMLTextAreaElement &&
-        contentRef.current?.contains(document.activeElement);
-      if (isEditingPrompt()) return;
-
-      const elapsed = Date.now() - lastScrollAtRef.current;
-      const delay = Math.max(0, 110 - elapsed);
-      pendingScrollRef.current = true;
-
-      if (scrollTimerRef.current !== null) clearTimeout(scrollTimerRef.current);
-      scrollTimerRef.current = setTimeout(() => {
-        scrollTimerRef.current = null;
-        pendingScrollRef.current = false;
-        if (!shouldStickToBottom.current || isEditingPrompt()) return;
-
-        scrollToLatest(behavior);
-      }, delay);
-    },
-    [reducedMotion, scrollToLatest]
-  );
-
-  useEffect(() => {
-    const viewport = rootRef.current?.querySelector<HTMLElement>(
-      '[data-slot="scroll-area-viewport"]'
-    );
-    const sentinel = bottomSentinelRef.current;
-    const content = contentRef.current;
-    if (!viewport || !sentinel || !content) return;
-
-    const handleViewportInteraction = () => {
-      readerChangedContentRef.current = true;
-      cancelAutoScroll();
-    };
-
-    const handleViewportScroll = () => {
-      if (autoScrollInProgressRef.current) return;
-
-      const distanceFromBottom = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
-      if (distanceFromBottom <= 24) {
-        setStickToBottom(true);
-        return;
-      }
-
-      setStickToBottom(false);
-      pendingScrollRef.current = false;
-      if (scrollTimerRef.current !== null) {
-        clearTimeout(scrollTimerRef.current);
-        scrollTimerRef.current = null;
-      }
-    };
-
-    viewport.addEventListener('pointerdown', handleViewportInteraction);
-    viewport.addEventListener('touchstart', handleViewportInteraction, { passive: true });
-    viewport.addEventListener('wheel', handleViewportInteraction, { passive: true });
-    viewport.addEventListener('keydown', handleViewportInteraction);
-    viewport.addEventListener('scroll', handleViewportScroll, { passive: true });
-
-    const viewportBounds = viewport.getBoundingClientRect();
-    const sentinelBounds = sentinel.getBoundingClientRect();
-    setStickToBottom(
-      sentinelBounds.top < viewportBounds.bottom + 24 && sentinelBounds.bottom > viewportBounds.top
-    );
-
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          setStickToBottom(true);
-        } else if (!pendingScrollRef.current && !autoScrollInProgressRef.current) {
-          // New content pushes the sentinel out of view before the follow-up scroll lands;
-          // only a reader scrolling away should stop following.
-          setStickToBottom(false);
-          if (scrollTimerRef.current !== null) {
-            clearTimeout(scrollTimerRef.current);
-            scrollTimerRef.current = null;
-          }
-        }
-      },
-      { root: viewport, threshold: 0.8, rootMargin: '0px 0px 24px' }
-    );
-    observer.observe(sentinel);
-
-    // Content growing, or the viewport shrinking (a taller composer), keeps a following reader
-    // at the bottom. Resize callbacks run before intersection ones, so the pending scroll also
-    // stops the sentinel briefly leaving view from reading as the reader scrolling away.
-    const resizeObserver = new ResizeObserver((entries) => {
-      if (!initialScrollReadyRef.current) return;
-      const viewportResized = entries.some(({ target }) => target === viewport);
-      if (!viewportResized && readerChangedContentRef.current && !isResponseLoadingRef.current) {
-        return;
-      }
-      scheduleScrollToBottom('auto');
-    });
-    resizeObserver.observe(content);
-    resizeObserver.observe(viewport);
-
-    return () => {
-      observer.disconnect();
-      resizeObserver.disconnect();
-      viewport.removeEventListener('pointerdown', handleViewportInteraction);
-      viewport.removeEventListener('touchstart', handleViewportInteraction);
-      viewport.removeEventListener('wheel', handleViewportInteraction);
-      viewport.removeEventListener('keydown', handleViewportInteraction);
-      viewport.removeEventListener('scroll', handleViewportScroll);
-    };
-  }, [hasMessages, scheduleScrollToBottom, cancelAutoScroll, setStickToBottom]);
-
-  useEffect(() => {
-    return () => {
-      if (scrollTimerRef.current !== null) clearTimeout(scrollTimerRef.current);
-      if (autoScrollTimeoutRef.current !== null) clearTimeout(autoScrollTimeoutRef.current);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!thread || (isMobile && openMobile)) return;
-    if (initialScrollThreadIdRef.current === thread.id) return;
-
-    initialScrollReadyRef.current = false;
-    readerChangedContentRef.current = false;
-
-    const initialScrollTimer = setTimeout(() => {
-      initialScrollThreadIdRef.current = thread.id;
-      initialScrollReadyRef.current = true;
-      // An example chat is read from its question down, and nothing streams into it, so it opens
-      // at the top and a late preview or image doesn't pull it to the bottom.
-      if (thread.metadata.isDemo) {
-        readerChangedContentRef.current = true;
-        rootRef.current
-          ?.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]')
-          ?.scrollTo({ top: 0 });
-        return;
-      }
-      setStickToBottom(true);
-      scrollToLatest('auto');
-    }, 0);
-
-    return () => clearTimeout(initialScrollTimer);
-  }, [thread, isMobile, openMobile, setStickToBottom, scrollToLatest]);
-
-  // Starting a request (send, retry or a queued message) brings the reader back to the newest
-  // message, even from far up the thread. Runs before the scroll effect below.
-  useEffect(() => {
-    if (!isChatResponseLoading) return;
-    readerChangedContentRef.current = false;
-    setStickToBottom(true);
-  }, [isChatResponseLoading, setStickToBottom]);
-
-  // Queuing a prompt is consent to follow too: it lands at the bottom, maybe out of view.
-  const queuedCountRef = useRef(queuedJobs.length);
-  useEffect(() => {
-    if (queuedJobs.length > queuedCountRef.current) {
-      readerChangedContentRef.current = false;
-      setStickToBottom(true);
-    }
-    queuedCountRef.current = queuedJobs.length;
-  }, [queuedJobs.length, setStickToBottom]);
-
-  useEffect(() => {
-    if (thread && initialScrollThreadIdRef.current === thread.id) {
-      scheduleScrollToBottom();
-    }
-  }, [messages, thread, scheduleScrollToBottom]);
-
-  const jumpToLatest = () => {
-    readerChangedContentRef.current = false;
-    setStickToBottom(true);
-    scrollToLatest(reducedMotion ? 'auto' : 'smooth');
-  };
+  const { isDetached, jumpToLatest } = useFollowLatest({
+    rootRef,
+    contentRef,
+    threadId: thread?.id,
+    hasMessages,
+    isDemo: Boolean(thread?.metadata.isDemo),
+    isCovered: isMobile && openMobile,
+    isReplying: isChatResponseLoading,
+    queuedCount: queuedJobs.length,
+  });
 
   const userInfo = useCallback(
     (profile: profilesType | null | undefined): UserInfo => {
@@ -790,7 +557,6 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
                         : `${waitingCount} ${promptsWord} queued. ${waitingCount === 1 ? 'It sends' : 'They send'} after the current reply.`}
                 </p>
                 <UsageStatus />
-                <div ref={bottomSentinelRef} aria-hidden="true" className="h-1" />
               </>
             ) : (
               <Empty name={user ? getName(user) : ''} showHints={showHints} />
