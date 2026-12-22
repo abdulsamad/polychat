@@ -3,12 +3,24 @@ import { Drawer as DrawerPrimitive } from "vaul"
 
 import { cn } from "@/utils/../utils"
 
+// vaul resizes a drawer around the keyboard by comparing the page's height with the visible part.
+// Only iOS lays its keyboard over the page. Elsewhere the page itself shrinks (interactive-widget
+// in layout.tsx) and the drawer with it, and vaul would save that shrunken height and leave the
+// drawer half open once the keyboard closes.
+const isKeyboardOverPage =
+  typeof navigator !== "undefined" &&
+  (/^iP(hone|ad|od)/.test(navigator.platform) ||
+    // iPads report themselves as Macs.
+    (/^Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1))
+
 const Drawer = ({
   shouldScaleBackground = true,
+  repositionInputs = isKeyboardOverPage,
   ...props
 }: React.ComponentProps<typeof DrawerPrimitive.Root>) => (
   <DrawerPrimitive.Root
     shouldScaleBackground={shouldScaleBackground}
+    repositionInputs={repositionInputs}
     {...props}
   />
 )

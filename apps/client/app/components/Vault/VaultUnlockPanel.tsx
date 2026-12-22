@@ -7,6 +7,7 @@ import { cn } from '@/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
+import { focusOnceOpen } from '@/utils/focus-once-open';
 import {
   getVaultUnlockMethods,
   subscribeVault,
@@ -107,20 +108,7 @@ const VaultUnlockPanel = ({
   const isStuck = methods !== null && !hasPassphrase && (!hasPasskey || passkeyDead);
 
   useEffect(() => {
-    const field = passphraseRef.current;
-    if (!showPassphraseField || !field) return;
-    // Waits for the dialog or drawer to finish opening: a keyboard that opens while a drawer
-    // slides up makes vaul size the drawer from its mid-slide position, so it stops short.
-    const surface = field.closest<HTMLElement>('[role="dialog"]');
-    const opening = surface?.getAnimations().map((animation) => animation.finished) ?? [];
-    let cancelled = false;
-    void Promise.allSettled(opening).then(() => {
-      if (cancelled || !field.isConnected || surface?.dataset.state === 'closed') return;
-      field.focus();
-    });
-    return () => {
-      cancelled = true;
-    };
+    if (showPassphraseField) return focusOnceOpen(passphraseRef.current);
   }, [showPassphraseField]);
 
   const finish = (afterPasskeyFailure: boolean) => {
