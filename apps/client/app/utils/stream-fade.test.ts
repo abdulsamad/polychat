@@ -104,8 +104,7 @@ const words = (node: Node) =>
     ),
   }));
 
-const delays = (node: Node) =>
-  node.children!.map((child) => child.properties?.dataStart as number);
+const delays = (node: Node) => node.children!.map((child) => child.properties?.dataStart as number);
 
 /** Settled up to `from`, then one arrival up to `to`. */
 const arrival = (from: number, to: number): FadeEntry[] => [
@@ -198,7 +197,11 @@ test('a word already fading starts before now, by as long as it has been fading'
   const entries = arrival(0, 9);
   const [p] = run(entries, block('p', 'some word'));
   // Bold closed around it 200ms later: new elements, same words.
-  const [later] = runAt(ARRIVED + 200, entries, el('p', [el('strong', [text('some word', 0)])], 0, 9));
+  const [later] = runAt(
+    ARRIVED + 200,
+    entries,
+    el('p', [el('strong', [text('some word', 0)])], 0, 9)
+  );
   assert.deepEqual(
     delays(later.children![0]),
     delays(p).map((start) => start - 200)
