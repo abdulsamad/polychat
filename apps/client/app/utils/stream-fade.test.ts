@@ -12,6 +12,7 @@ import {
   STREAM_FADE_SPREAD_MS,
   createFadeTracker,
   rehypeStreamFade,
+  splitFadingText,
   type FadeEntry,
 } from './stream-fade';
 
@@ -220,4 +221,27 @@ test('Thai marks stay with their letter', () => {
   const pieces = words(p).map(({ word }) => word!);
   assert.equal(pieces.join(''), value);
   assert.ok(pieces.every((piece) => !/^\p{M}/u.test(piece)));
+});
+
+test('plain text splits into what settled and the words still fading', () => {
+  const { settled, words } = splitFadingText('Hello brave new', arrival(6, 15), ARRIVED);
+  assert.equal(settled, 'Hello ');
+  assert.deepEqual(
+    words.map(({ word, offset }) => [word, offset]),
+    [
+      ['brave ', 6],
+      ['new', 12],
+    ]
+  );
+  assert.ok(words[1].start > words[0].start);
+});
+
+test('plain text never loses a character, and a word cut by an update settles whole', () => {
+  const text = 'One  two\n\nthree 海洋是地球上 four';
+  for (let from = 0; from <= text.length; from += 1) {
+    const { settled, words } = splitFadingText(text, arrival(from, text.length), ARRIVED);
+    assert.equal(settled + words.map(({ word }) => word).join(''), text);
+    assert.ok(words.every(({ offset }) => offset >= from));
+  }
+  assert.equal(splitFadingText('streaming', arrival(6, 9), ARRIVED).settled, 'streaming');
 });
