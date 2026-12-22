@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import type { ChatStreamPart } from 'utils';
 import { streamByokText } from './byok-providers';
+import { getWebAccess } from './model-capabilities';
 
 // A 1x1 PNG, so the SDK detects image/png from the bytes.
 const PNG_BASE64 =
@@ -339,11 +340,12 @@ const webChat = (
     prompt = 'What changed this week?',
     webSearch = false,
     webAccess = { search: true, links: true },
+    ...rest
   }: {
     prompt?: string;
     webSearch?: boolean;
     webAccess?: Parameters<typeof streamByokText>[0]['webAccess'];
-  }
+  } & Pick<Partial<Parameters<typeof streamByokText>[0]>, 'profile' | 'imageTool'>
 ) =>
   streamByokText({
     model,
@@ -355,6 +357,7 @@ const webChat = (
     modelConfig: { webSearch },
     webAccess,
     maxRetries: 0,
+    ...rest,
   });
 
 const toolTypes = (body: Record<string, any>) =>
@@ -1336,4 +1339,74 @@ test('Firecrawl credits are counted for every call that reports them', async () 
       .sort(),
     [1, 2]
   );
+});
+
+test('built-in search tells the model to link pages when asked for photos', async () => {
+  const sent = async (
+    provider: Parameters<typeof webChat>[0],
+    model: string,
+    options: Parameters<typeof webChat>[2]
+  ) => {
+    const calls = stubFetch(() => new Response('{"error":{"message":"stop"}}', { status: 400 }));
+    await readAll(await webChat(provider, model, options)).catch(() => []);
+    return JSON.stringify(calls[0].body);
+  };
+  const note = /never answer with only a refusal/;
+  const listed = /listed as links under your reply/;
+  for (const [provider, model] of [
+    ['anthropic', 'claude-sonnet-4-6'],
+    ['google', 'gemini-2.5-flash-lite'],
+    ['openrouter', 'some/model'],
+    ['openai', 'gpt-5.2'],
+  ] as const) {
+    const webAccess = getWebAccess(provider, model);
+    const body = await sent(provider, model, { webSearch: true, webAccess });
+    assert.match(body, note, provider);
+    assert.match(body, listed, provider);
+    assert.doesNotMatch(await sent(provider, model, { webAccess }), note, `${provider}, off`);
+  }
+  // DeepSeek's searches may come back without pages to list.
+  const deepseek = await sent('deepseek', 'deepseek-flash', {
+    webSearch: true,
+    webAccess: getWebAccess('deepseek', 'deepseek-flash'),
+  });
+  assert.match(deepseek, note);
+  assert.doesNotMatch(deepseek, listed);
+
+  const openAi = { webSearch: true, webAccess: getWebAccess('openai', 'gpt-5.2') };
+  // The translator would search instead of translating the request.
+  const translator = await sent('openai', 'gpt-5.2', { ...openAi, profile: 'grammar-corrector' });
+  assert.doesNotMatch(translator, note);
+  // Real photos are searched for, not made.
+  const withImages = await sent('openai', 'gpt-5.2', {
+    ...openAi,
+    imageTool: { model: 'gpt-image-1' },
+  });
+  assert.match(withImages, /existing photos of real things, search the web instead/);
+  // With search off there is nothing to search with.
+  const searchOff = await sent('openai', 'gpt-5.2', {
+    webAccess: openAi.webAccess,
+    imageTool: { model: 'gpt-image-1' },
+  });
+  assert.match(searchOff, /generate_image/);
+  assert.doesNotMatch(searchOff, /search the web instead/);
+});
+
+test('Firecrawl chats are not told that photos cannot be shown', async () => {
+  const calls = stubFetch(() => textReply('Hi'));
+  await readAll(
+    await streamByokText({
+      model: 'mistral-large-latest',
+      provider: 'mistral',
+      apiKey: 'test-not-a-real-key',
+      firecrawlKey: 'fc-not-a-real-key',
+      profile: 'normal',
+      language: 'en-US',
+      prompt: 'Show me a cat',
+      modelConfig: { webSearch: true },
+      webAccess: { search: true, links: true },
+      maxRetries: 0,
+    })
+  );
+  assert.doesNotMatch(JSON.stringify(calls[0].body), /never answer with only a refusal/);
 });
