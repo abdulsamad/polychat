@@ -270,6 +270,13 @@ function Sidebar({
           }
           onTouchStart={handleMobileTouchStart}
           onTouchEnd={handleMobileTouchEnd}
+          // Radix sees Escape before the field does, so a field that clears on it says so.
+          onEscapeKeyDown={(event) => {
+            const { target } = event;
+            if (target instanceof Element && target.hasAttribute('data-escape-clears')) {
+              event.preventDefault();
+            }
+          }}
           side={side}>
           {/* Inside the sheet, so these names only exist while it is open. */}
           <SheetHeader className="sr-only">
