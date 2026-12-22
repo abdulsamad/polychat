@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { useReducedMotion } from 'motion/react';
 
-import { glideStep } from '@/utils/scroll-glide';
+import { glideStep, startGlide } from '@/utils/scroll-glide';
 
 /** This close to the end counts as being there. */
 const NEAR_END_PX = 24;
@@ -14,6 +14,8 @@ interface FollowLatestOptions {
   rootRef: RefObject<HTMLElement | null>;
   contentRef: RefObject<HTMLElement | null>;
   threadId?: string;
+  /** An empty chat stays at its top, where its greeting is. */
+  hasMessages: boolean;
   /** Opens at its top and stays there. */
   isDemo: boolean;
   /** The thread is behind the mobile sidebar: it is placed once that closes. */
@@ -35,6 +37,7 @@ const useFollowLatest = ({
   rootRef,
   contentRef,
   threadId,
+  hasMessages,
   isDemo,
   isCovered,
   isReplying,
@@ -48,8 +51,10 @@ const useFollowLatest = ({
   const readerChangedContentRef = useRef(false);
   const placedThreadIdRef = useRef<string | null>(null);
   const isPlacedRef = useRef(false);
+  /** `Infinity` while the page is hidden: the grace then starts once it is shown again. */
   const repliedAtRef = useRef(-Infinity);
   const isReplyingRef = useRef(false);
+  const hasMessagesRef = useRef(hasMessages);
   const reducedMotion = useReducedMotion();
   const reducedMotionRef = useRef(reducedMotion);
 
@@ -57,18 +62,22 @@ const useFollowLatest = ({
   const frameTimeRef = useRef(0);
   /** Where the view was last known to be. Kept here, as browsers may round `scrollTop`. */
   const positionRef = useRef(0);
-  const velocityRef = useRef(0);
+  const glideRef = useRef(startGlide(0, 0));
   const endRef = useRef(0);
   const heightRef = useRef(0);
+  const widthRef = useRef(0);
   const isPressedRef = useRef(false);
   const heldUntilRef = useRef(0);
 
   // Before resize callbacks, which decide by these whether to glide.
   useLayoutEffect(() => {
     reducedMotionRef.current = reducedMotion;
-    if (isReplyingRef.current && !isReplying) repliedAtRef.current = performance.now();
+    hasMessagesRef.current = hasMessages;
+    if (isReplyingRef.current && !isReplying) {
+      repliedAtRef.current = document.hidden ? Infinity : performance.now();
+    }
     isReplyingRef.current = isReplying;
-  }, [isReplying, reducedMotion]);
+  }, [hasMessages, isReplying, reducedMotion]);
 
   const getViewport = useCallback(
     () => rootRef.current?.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]'),
@@ -96,6 +105,7 @@ const useFollowLatest = ({
 
   const measure = useCallback((viewport: HTMLElement) => {
     heightRef.current = viewport.clientHeight;
+    widthRef.current = viewport.clientWidth;
     endRef.current = viewport.scrollHeight - viewport.clientHeight;
   }, []);
 
@@ -112,8 +122,14 @@ const useFollowLatest = ({
     moveTo(viewport, endRef.current);
   }, [getViewport, isEditingPrompt, measure, moveTo, stopGlide]);
 
+  /** Never moved under a finger, or before a scroll just asked for has shown its direction. */
+  const isHeld = useCallback(
+    () => isPressedRef.current || performance.now() < heldUntilRef.current,
+    []
+  );
+
   const glideToEnd = useCallback(() => {
-    if (reducedMotionRef.current) {
+    if (reducedMotionRef.current && !isHeld()) {
       placeAtEnd();
       return;
     }
@@ -123,7 +139,7 @@ const useFollowLatest = ({
     if (!viewport) return;
 
     positionRef.current = viewport.scrollTop;
-    velocityRef.current = 0;
+    glideRef.current = startGlide(viewport.scrollTop, endRef.current);
     // One frame back, so the first step already moves.
     frameTimeRef.current = performance.now() - 16;
 
@@ -133,25 +149,23 @@ const useFollowLatest = ({
 
       const elapsed = Math.max(0, now - frameTimeRef.current);
       frameTimeRef.current = now;
-      // Never moved under a finger, or before a scroll just asked for has shown its direction.
-      if (!isPressedRef.current && now >= heldUntilRef.current) {
-        const { position, velocity } = glideStep(
-          { position: positionRef.current, velocity: velocityRef.current },
-          endRef.current,
-          elapsed,
-          heightRef.current
-        );
-        velocityRef.current = velocity;
-        moveTo(viewport, position);
-        if (position === endRef.current) return;
-      } else {
+      if (isHeld()) {
         // The reader has the view: carry on softly from where they leave it.
-        velocityRef.current = 0;
+        glideRef.current = startGlide(positionRef.current, endRef.current);
+      } else if (reducedMotionRef.current) {
+        placeAtEnd();
+        return;
+      } else {
+        // Its own steps keep `positionRef`; a scroll or a resize since may have moved it.
+        const from = { ...glideRef.current, position: positionRef.current };
+        glideRef.current = glideStep(from, endRef.current, elapsed, heightRef.current);
+        moveTo(viewport, glideRef.current.position);
+        if (positionRef.current === endRef.current) return;
       }
       frameRef.current = requestAnimationFrame(step);
     };
     frameRef.current = requestAnimationFrame(step);
-  }, [getViewport, isEditingPrompt, moveTo, placeAtEnd]);
+  }, [getViewport, isEditingPrompt, isHeld, moveTo, placeAtEnd]);
 
   /** Back to the newest message, and following it from there. */
   const followAgain = useCallback(() => {
@@ -165,6 +179,12 @@ const useFollowLatest = ({
     glideToEnd();
   }, [getViewport, glideToEnd, measure, setFollowing]);
 
+  /** The jump button: asked for outright, so it takes the view off a prompt being edited. */
+  const jumpToLatest = useCallback(() => {
+    if (isEditingPrompt()) (document.activeElement as HTMLElement).blur();
+    followAgain();
+  }, [followAgain, isEditingPrompt]);
+
   useEffect(() => {
     const root = rootRef.current;
     const viewport = getViewport();
@@ -174,6 +194,8 @@ const useFollowLatest = ({
     const hold = () => {
       readerChangedContentRef.current = true;
       heldUntilRef.current = performance.now() + INPUT_HOLD_MS;
+      // What opens next is theirs, not the last of the reply.
+      if (!isReplyingRef.current) repliedAtRef.current = -Infinity;
     };
     const handleWheel = ({ deltaY }: WheelEvent) => {
       // Scrolling down goes where the glide is going; sideways is a table or code block.
@@ -183,18 +205,26 @@ const useFollowLatest = ({
     const release = () => {
       isPressedRef.current = false;
     };
-    const handlePointerDown = ({ pointerType }: PointerEvent) => {
+    // Touches have their own events below: their pointer is cancelled as soon as they scroll,
+    // with the finger still down.
+    const handlePointerEnd = ({ pointerType }: PointerEvent) => {
+      if (pointerType !== 'touch') release();
+    };
+    const handlePointerDown = ({ pointerType, button, ctrlKey }: PointerEvent) => {
       hold();
-      // Touches are handled below: their pointer is cancelled as soon as they scroll.
-      if (pointerType !== 'touch') isPressedRef.current = true;
+      // Any other button may open the browser's menu, which can swallow the release.
+      if (pointerType !== 'touch' && button === 0 && !ctrlKey) isPressedRef.current = true;
+    };
+    const handleTouchEnd = ({ touches }: TouchEvent) => {
+      if (!touches.length) release();
     };
     const handleTouchStart = ({ target }: TouchEvent) => {
       hold();
       isPressedRef.current = true;
       // On the touched element itself: a streaming reply may replace it, and the end of the touch
       // would then never reach the window.
-      target?.addEventListener('touchend', release, { once: true });
-      target?.addEventListener('touchcancel', release, { once: true });
+      target?.addEventListener('touchend', handleTouchEnd as EventListener, { once: true });
+      target?.addEventListener('touchcancel', handleTouchEnd as EventListener, { once: true });
     };
 
     const handleScroll = () => {
@@ -211,27 +241,42 @@ const useFollowLatest = ({
       else setFollowing(isFollowingRef.current || isNearEnd);
     };
 
+    // Nothing is measured or drawn while hidden, so all that arrived shows up on return.
+    const handleVisibility = () => {
+      if (document.hidden) return;
+      if (repliedAtRef.current === Infinity) repliedAtRef.current = performance.now();
+      else if (!isReplyingRef.current) return;
+      if (isPlacedRef.current && isFollowingRef.current) placeAtEnd();
+    };
+
     const resizeObserver = new ResizeObserver(() => {
       const shrunkBy = heightRef.current - viewport.clientHeight;
+      const isRewrapped = widthRef.current !== viewport.clientWidth;
       measure(viewport);
       if (!isPlacedRef.current) return;
+      if (!hasMessagesRef.current) {
+        positionRef.current = viewport.scrollTop;
+        return;
+      }
 
       const isReplyGrowth =
         isReplyingRef.current || performance.now() - repliedAtRef.current < REPLY_END_GRACE_MS;
-      const isReaderGrowth = shrunkBy === 0 && readerChangedContentRef.current && !isReplyGrowth;
+      const isReaderGrowth =
+        shrunkBy === 0 && !isRewrapped && readerChangedContentRef.current && !isReplyGrowth;
 
       if (!isFollowingRef.current || isReaderGrowth) {
         positionRef.current = viewport.scrollTop;
         setFollowing(endRef.current - positionRef.current <= 1);
         return;
       }
-      if (!isReplyGrowth) {
+      if (!isReplyGrowth || (isRewrapped && !isHeld())) {
         placeAtEnd();
         return;
       }
       if (shrunkBy !== 0 && !isEditingPrompt()) {
-        // The composer or keyboard moved the thread's edge: keep the text level with it.
-        const position = Math.max(0, viewport.scrollTop + shrunkBy);
+        // The composer or keyboard moved the thread's edge: keep the text level with it. From the
+        // last known position, as the browser may have already pulled `scrollTop` back to the end.
+        const position = Math.max(0, positionRef.current + shrunkBy);
         moveTo(viewport, Math.min(position, endRef.current));
       }
       glideToEnd();
@@ -242,8 +287,10 @@ const useFollowLatest = ({
     root.addEventListener('wheel', handleWheel, { passive: true });
     root.addEventListener('keydown', hold);
     viewport.addEventListener('scroll', handleScroll, { passive: true });
-    window.addEventListener('pointerup', release);
-    window.addEventListener('pointercancel', release);
+    window.addEventListener('pointerup', handlePointerEnd);
+    window.addEventListener('pointercancel', handlePointerEnd);
+    window.addEventListener('blur', release);
+    document.addEventListener('visibilitychange', handleVisibility);
     resizeObserver.observe(content);
     resizeObserver.observe(viewport);
 
@@ -255,14 +302,17 @@ const useFollowLatest = ({
       root.removeEventListener('wheel', handleWheel);
       root.removeEventListener('keydown', hold);
       viewport.removeEventListener('scroll', handleScroll);
-      window.removeEventListener('pointerup', release);
-      window.removeEventListener('pointercancel', release);
+      window.removeEventListener('pointerup', handlePointerEnd);
+      window.removeEventListener('pointercancel', handlePointerEnd);
+      window.removeEventListener('blur', release);
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [
     contentRef,
     getViewport,
     glideToEnd,
     isEditingPrompt,
+    isHeld,
     measure,
     moveTo,
     placeAtEnd,
@@ -277,6 +327,8 @@ const useFollowLatest = ({
 
     isPlacedRef.current = false;
     readerChangedContentRef.current = false;
+    // The chat left behind may have just had a reply; this one's late content isn't one.
+    if (!isReplyingRef.current) repliedAtRef.current = -Infinity;
     stopGlide();
 
     const timer = setTimeout(() => {
@@ -293,7 +345,8 @@ const useFollowLatest = ({
         setFollowing(endRef.current <= 1);
         return;
       }
-      placeAtEnd();
+      if (hasMessagesRef.current) placeAtEnd();
+      else moveTo(viewport, 0);
       setFollowing(true);
     }, 0);
 
@@ -323,7 +376,7 @@ const useFollowLatest = ({
     queuedCountRef.current = queuedCount;
   }, [queuedCount, followAgain]);
 
-  return { isDetached, jumpToLatest: followAgain };
+  return { isDetached, jumpToLatest };
 };
 
 export default useFollowLatest;
