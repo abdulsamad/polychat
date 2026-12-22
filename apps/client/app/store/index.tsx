@@ -32,6 +32,7 @@ import {
 } from '@/utils/lforage';
 import type { ContextMessageLimit } from '@/utils/chat-context';
 import { forgetNewChat, rememberNewChat } from '@/utils/new-chat-session';
+import { canModelReadFiles } from '@/utils/message-actions';
 import { getPromptName } from '@/utils/prompt-name';
 import {
   isPreviousReplyCurrent,
@@ -748,6 +749,41 @@ export const enqueueChatJobAtom = atom(
       at === -1 ? [...queuedJobs, job] : [...queuedJobs.slice(0, at), job, ...queuedJobs.slice(at)]
     );
     return true;
+  }
+);
+
+/**
+ * Moves a chat's prompts waiting for the model it just left to the one it moved to, so they don't
+ * fail as the prompt before them did. Those for another model, or with files the new one can't
+ * read, stay as they were sent.
+ */
+export const moveWaitingPromptsAtom = atom(
+  null,
+  (
+    get,
+    set,
+    {
+      threadId,
+      from,
+      option,
+      settings,
+    }: {
+      threadId: ThreadId;
+      from: string;
+      option: ModelOption;
+      settings: IThreadSettings<enabledModelsType>;
+    }
+  ) => {
+    set(
+      queuedChatJobsAtom,
+      get(queuedChatJobsAtom).map((job) =>
+        job.threadId === threadId &&
+        job.thread.settings.model === from &&
+        canModelReadFiles(option, job.imageAttachments)
+          ? { ...job, thread: { ...job.thread, settings } }
+          : job
+      )
+    );
   }
 );
 
