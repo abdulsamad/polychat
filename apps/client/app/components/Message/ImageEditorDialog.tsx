@@ -16,7 +16,9 @@ import {
   ExternalLinkIcon,
   FlipHorizontal2Icon,
   FlipVertical2Icon,
+  ImageIcon,
   ImageOffIcon,
+  LinkIcon,
   RotateCcwIcon,
   RotateCwIcon,
   ShareIcon,
@@ -394,6 +396,16 @@ const ImageEditor = ({
   const flipImageX = () => setFlipX((value) => !value);
   const flipImageY = () => setFlipY((value) => !value);
 
+  const copyPageLink = async (link: string) => {
+    try {
+      await navigator.clipboard.writeText(link);
+      toast.success('Link copied');
+    } catch (error) {
+      console.error('Failed to copy the link:', error);
+      toast.error("Couldn't copy the link");
+    }
+  };
+
   const isEditLocked = isCropping || hasFailed;
   const actions = [
     {
@@ -454,7 +466,7 @@ const ImageEditor = ({
       <DialogTitle className="sr-only">{label}</DialogTitle>
       <DialogDescription className="sr-only">
         {pageUrl
-          ? 'Image from the web. Zoom and pan only, with a link to its page.'
+          ? 'Image from the web. Zoom and pan only, with links to its page and the original image.'
           : viewOnly
             ? 'Preview of an attached image, not sent yet. Zoom and pan only.'
             : 'Fullscreen image viewer with zoom, crop, image editing, download, copy, and share controls.'}{' '}
@@ -672,18 +684,42 @@ const ImageEditor = ({
         )}
       </ZoomableImage>
       {pageUrl && (
-        <a
-          href={pageUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          referrerPolicy="no-referrer"
-          className="mx-auto mt-3 flex min-h-11 max-w-full items-center gap-2 rounded-md px-3 py-1 text-sm hover:bg-accent/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          <span className="flex min-w-0 flex-col">
-            <span className="truncate">{label}</span>
-            <span className="truncate text-xs text-muted-foreground">{hostOf(pageUrl)}</span>
-          </span>
-          <ExternalLinkIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-        </a>
+        <>
+          <a
+            href={pageUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            referrerPolicy="no-referrer"
+            className="mx-auto mt-3 flex min-h-11 max-w-full items-center gap-2 rounded-md px-3 py-1 text-sm hover:bg-accent/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <span className="flex min-w-0 flex-col">
+              <span className="truncate">{label}</span>
+              <span className="truncate text-xs text-muted-foreground">{hostOf(pageUrl)}</span>
+            </span>
+            <ExternalLinkIcon
+              aria-hidden="true"
+              className="size-4 shrink-0 text-muted-foreground"
+            />
+          </a>
+          {/* Its site keeps the file, so these link to it instead of saving or changing it. */}
+          <div className="flex shrink-0 flex-wrap justify-center gap-2 pt-2">
+            <Button asChild variant="outline" size="sm" className="pointer-coarse:min-h-11">
+              <a href={url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
+                <ImageIcon aria-hidden="true" />
+                Open original
+              </a>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              title="Copy the link to this image's page"
+              className="pointer-coarse:min-h-11"
+              onClick={() => void copyPageLink(pageUrl)}>
+              <LinkIcon aria-hidden="true" />
+              Copy link
+            </Button>
+          </div>
+        </>
       )}
       {/* While cropping these are locked, so the stage takes their room. A preview has none. */}
       {!viewOnly && (
