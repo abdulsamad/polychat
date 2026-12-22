@@ -102,6 +102,7 @@ interface ZoomableImageProps {
   label: string;
   className?: string;
   viewportClassName?: string;
+  imageClassName?: string;
   onLoad?: (size: Size) => void;
   onError?: () => void;
   /** The zoom buttons, drawn by each viewer in its own style, below or over the image. */
@@ -133,6 +134,7 @@ const ZoomableImage = ({
   label,
   className,
   viewportClassName,
+  imageClassName,
   onLoad,
   onError,
   children,
@@ -632,7 +634,11 @@ const ZoomableImage = ({
               onError={onError}
               // Turns and flips happen around the center point, so they ease on their own.
               // Not with a crop: the clip moves at once, so an easing turn would show the wrong part.
-              className={cn('absolute max-w-none', !isCropped && `transition-transform ${easing}`)}
+              className={cn(
+                'absolute max-w-none',
+                !isCropped && `transition-transform ${easing}`,
+                imageClassName
+              )}
               style={{
                 // The whole image's center, inside the part shown.
                 left: fullWidth * (0.5 - (crop?.x ?? 0)),

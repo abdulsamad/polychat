@@ -41,6 +41,10 @@ export const ChatImageViewer = ({ messages, children }: ChatImageViewerProps) =>
         index={Math.max(0, index)}
         onIndexChange={(next) => setOpenId(images[next]?.id)}
         open={index !== -1}
+        // A found picture the grid had not tried yet: left out from the next move on.
+        onImageError={({ url, pageUrl }) => {
+          if (pageUrl) unavailableImages.add(url);
+        }}
         onOpenChange={(open) => {
           if (!open) setOpenId(undefined);
         }}

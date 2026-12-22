@@ -270,6 +270,9 @@ const ExportMessage = ({ message, thread }: { message: IMessage; thread: Thread 
                   : 'w-full'
               )}>
               {!isUser && reasoning && <Thinking reasoning={reasoning} />}
+              {!isUser && foundImages?.length ? (
+                <FoundImages messageId={message.id} images={foundImages} />
+              ) : null}
               {content && (
                 <Text
                   isUser={isUser}
@@ -288,9 +291,6 @@ const ExportMessage = ({ message, thread }: { message: IMessage; thread: Thread 
                   compact={!attachment.mediaType.startsWith('image/')}
                 />
               ))}
-              {!isUser && foundImages?.length ? (
-                <FoundImages messageId={message.id} images={foundImages} />
-              ) : null}
               {!isUser && (sources?.length || searchQueries?.length) ? (
                 <Sources
                   sources={sources ?? []}

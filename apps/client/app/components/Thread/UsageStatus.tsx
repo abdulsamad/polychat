@@ -128,8 +128,8 @@ const UsageStatus = () => {
             ttftNote="Typical wait"
           />
           {stats.firecrawlCredits > 0 && (
-            <p className="flex items-baseline justify-between border-t border-border/70 px-4 py-3 text-xs text-muted-foreground">
-              Firecrawl credits
+            <p className="flex items-baseline justify-between gap-3 border-t border-border/70 px-4 py-3 text-xs text-muted-foreground">
+              Firecrawl credits, stopped replies included
               <span className="font-mono text-sm font-semibold text-foreground tabular-nums">
                 {formatTokens(stats.firecrawlCredits)}
               </span>

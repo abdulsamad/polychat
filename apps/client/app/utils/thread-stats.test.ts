@@ -75,3 +75,12 @@ test('Firecrawl credits count stopped replies too', () => {
   assert.equal(stats.firecrawlCredits, 5);
   assert.equal(getThreadStats([question]).firecrawlCredits, 0);
 });
+
+test('a reply with only Firecrawl credits counts as a reply, without adding tokens', () => {
+  const stats = getThreadStats([
+    { role: 'assistant', metadata: { usage: { totalTokens: 100 } } },
+    { role: 'assistant', metadata: { cancelled: true, firecrawlCredits: 2 } },
+    { role: 'assistant', metadata: { cancelled: true } },
+  ]);
+  assert.deepEqual([stats.replies, stats.totalTokens, stats.firecrawlCredits], [2, 100, 2]);
+});

@@ -18,7 +18,7 @@ export interface StatsMessage {
 }
 
 export interface ThreadStats {
-  /** Replies that reported usage. */
+  /** Replies that reported usage or used Firecrawl credits. */
   replies: number;
   /** As providers report it, or input plus output where they do not. */
   totalTokens: number;
@@ -57,7 +57,9 @@ export const getThreadStats = (messages: StatsMessage[]): ThreadStats => {
   }
 
   return {
-    replies: replies.length,
+    replies: messages.filter(
+      ({ role, metadata }) => role === 'assistant' && (metadata.usage || metadata.firecrawlCredits)
+    ).length,
     totalTokens: sum(
       ({ totalTokens, inputTokens, outputTokens }) =>
         totalTokens ?? (inputTokens ?? 0) + (outputTokens ?? 0)
