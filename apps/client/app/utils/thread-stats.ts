@@ -84,6 +84,15 @@ const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFra
 export const formatTokens = (tokens: number) =>
   tokens < 10_000 ? exact.format(tokens) : compact.format(tokens);
 
+/** A chat's tokens, or its credits when its replies were all stopped before using any tokens. */
+export const formatUsageTotal = ({
+  totalTokens,
+  firecrawlCredits,
+}: Pick<ThreadStats, 'totalTokens' | 'firecrawlCredits'>) =>
+  totalTokens > 0 || !firecrawlCredits
+    ? `${formatTokens(totalTokens)} tokens`
+    : `${formatTokens(firecrawlCredits)} Firecrawl ${firecrawlCredits === 1 ? 'credit' : 'credits'}`;
+
 /** Whole numbers, with one decimal below 10: 48 tok/s, 7.5 tok/s. */
 export const formatSpeed = (tokensPerSecond: number) =>
   `${tokensPerSecond < 10 ? tokensPerSecond.toFixed(1) : Math.round(tokensPerSecond)} tok/s`;

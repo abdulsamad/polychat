@@ -109,6 +109,9 @@ interface ZoomableImageProps {
   children?: (controls: ZoomControls) => ReactNode;
 }
 
+/** For an SVG that names no size, which some browsers report as 0: it scales to any box. */
+const UNSIZED_IMAGE: Size = { width: 1024, height: 1024 };
+
 /**
  * Pans and zooms one image. Gestures and keys move it at once, under the pointer; buttons, double
  * taps and turns ease, so they read as a change of scale instead of a jump.
@@ -627,9 +630,13 @@ const ZoomableImage = ({
               draggable={false}
               onLoad={(event) => {
                 const { naturalWidth, naturalHeight } = event.currentTarget;
-                if (!naturalWidth || !naturalHeight) return;
-                if (!content) setContent({ width: naturalWidth, height: naturalHeight });
-                onLoad?.({ width: naturalWidth, height: naturalHeight });
+                const hasSize = Boolean(naturalWidth && naturalHeight);
+                if (!hasSize && content) return;
+                const size = hasSize
+                  ? { width: naturalWidth, height: naturalHeight }
+                  : UNSIZED_IMAGE;
+                if (!content) setContent(size);
+                onLoad?.(size);
               }}
               onError={onError}
               // Turns and flips happen around the center point, so they ease on their own.
