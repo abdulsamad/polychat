@@ -7,7 +7,9 @@ import {
   GitBranchIcon,
   HatGlassesIcon,
   ImageIcon,
+  PencilIcon,
   QuoteIcon,
+  RefreshCwIcon,
   ShareIcon,
   TextSelectIcon,
   Trash2Icon,
@@ -19,10 +21,12 @@ import { BUSY_ELSEWHERE_REFUSAL } from '@/utils/chat-tab-locks';
 import {
   cancelQueuedChatJobAtom,
   clearSelectedMessagesAtom,
+  editRequestMessageIdAtom,
   type IMessage,
   messagesAtom,
   queuedChatJobsAtom,
   removeThreadMessagesByIdAtom,
+  resendWaitHintAtom,
   threadBusyElsewhereAtom,
   selectedMessageIdsAtom,
   textSelectionMessageIdAtom,
@@ -45,7 +49,10 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import useSubmitMessage from '@/hooks/useSubmitMessage';
 import { useThreadForks } from '@/hooks/useThreadForks';
+import { canEditPrompt, getRegenerableId } from '@/utils/message-actions';
+import { shareWithFiles } from '@/utils/share-message';
 import { canForkMessage } from '@/utils/thread-forks';
 
 type CopyableItem =
@@ -125,6 +132,9 @@ const MessageSelectionBar = () => {
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [isCopyMenuOpen, setIsCopyMenuOpen] = useState(false);
   const { forkThread } = useThreadForks();
+  const { canResend, regenerateReply, unsentFollowerIds } = useSubmitMessage();
+  const resendWaitHint = useAtomValue(resendWaitHintAtom);
+  const setEditRequestMessageId = useSetAtom(editRequestMessageIdAtom);
   const selectedMessages = useMemo(
     () => messages.filter((message) => selectedIds.includes(message.id)),
     [messages, selectedIds]
@@ -137,6 +147,14 @@ const MessageSelectionBar = () => {
     )
     .filter(Boolean)
     .join('\n\n');
+  const sharedFiles = selectedMessages.flatMap(({ imageAttachments, fileAttachments }) => [
+    ...(imageAttachments ?? []),
+    ...(fileAttachments ?? []),
+  ]);
+  // What is shared where files can't be: the text, then the files' names.
+  const shareSummary = [selectedText, ...sharedFiles.map(({ name }) => name)]
+    .filter(Boolean)
+    .join('\n');
   const copyableItems = useMemo(
     () => (selectedIds.length === 1 ? getCopyableItems(selectedMessages[0]) : []),
     [selectedIds.length, selectedMessages]
@@ -144,21 +162,26 @@ const MessageSelectionBar = () => {
 
   // A long press selects messages, so touch screens reach a message's text from here.
   const textSelectableId =
-    selectedIds.length === 1 &&
-    selectedMessages[0]?.type === 'text' &&
-    selectedMessages[0].content
+    selectedIds.length === 1 && selectedMessages[0]?.type === 'text' && selectedMessages[0].content
       ? selectedMessages[0].id
       : undefined;
   const hasCopyMenu = copyableItems.length > 0 || !!textSelectableId;
 
   if (!selectedIds.length) return null;
 
-  // Touch screens hide older replies' actions, so a single selected reply can be forked here. It
-  // carries a word, not just an icon: a title never shows on touch.
-  const forkableId =
-    selectedIds.length === 1 && !thread?.metadata.isDemo && canForkMessage(selectedMessages[0])
-      ? selectedMessages[0].id
-      : undefined;
+  // A long press is the touch screen's right click, so a single selected message offers what its
+  // context menu does. These carry words, not just icons: a title never shows on touch.
+  const only =
+    selectedIds.length === 1 && !thread?.metadata.isDemo ? selectedMessages[0] : undefined;
+  const forkableId = canForkMessage(only) ? only?.id : undefined;
+  const regenerableId = only && getRegenerableId(messages) === only.id ? only.id : undefined;
+  const editableId = canEditPrompt(
+    only,
+    new Set<string>(queuedJobs.map(({ id }) => id)),
+    new Set<string>(unsentFollowerIds)
+  )
+    ? only?.id
+    : undefined;
   const fork = (incognito = false) => {
     if (!forkableId) return;
     void forkThread(forkableId, { incognito }).then((forked) => {
@@ -177,11 +200,12 @@ const MessageSelectionBar = () => {
   };
 
   const shareSelected = async () => {
-    if (!selectedText) return;
+    if (!shareSummary) return;
     try {
-      if (navigator.share) await navigator.share({ text: selectedText });
+      if (typeof navigator.share === 'function')
+        await shareWithFiles(selectedText, sharedFiles, shareSummary);
       else {
-        await navigator.clipboard.writeText(selectedText);
+        await navigator.clipboard.writeText(shareSummary);
         toast.success('Messages copied');
       }
     } catch (error) {
@@ -249,8 +273,12 @@ const MessageSelectionBar = () => {
             onClick={clearSelection}>
             <XIcon />
           </Button>
-          <span className="truncate text-sm font-medium">
-            {selectedIds.length} {selectedIds.length === 1 ? 'message' : 'messages'} selected
+          {/* The actions leave no room for the words on a phone. */}
+          <span className="truncate text-sm font-medium tabular-nums">
+            {selectedIds.length}
+            <span className="max-sm:sr-only">
+              {selectedIds.length === 1 ? ' message' : ' messages'} selected
+            </span>
           </span>
         </div>
         <div className="flex shrink-0 items-center gap-1">
@@ -260,9 +288,7 @@ const MessageSelectionBar = () => {
               variant="ghost"
               size="icon"
               className={
-                hasCopyMenu
-                  ? 'size-10 rounded-l-full rounded-r-none'
-                  : 'size-10 rounded-full'
+                hasCopyMenu ? 'size-10 rounded-l-full rounded-r-none' : 'size-10 rounded-full'
               }
               aria-label="Copy selected messages"
               title="Copy"
@@ -316,41 +342,64 @@ const MessageSelectionBar = () => {
               </DropdownMenu>
             )}
           </div>
-          {forkableId &&
-            (thread?.metadata.incognito ? (
-              <Button
-                type="button"
-                variant="ghost"
-                className="h-10 gap-1.5 rounded-full px-3"
-                aria-label="Fork from this reply"
-                onClick={() => fork()}>
-                <GitBranchIcon />
-                Fork
-              </Button>
-            ) : (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    className="h-10 gap-1.5 rounded-full px-3"
-                    aria-label="Fork from this reply">
-                    <GitBranchIcon />
-                    Fork
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="min-w-44">
+          {editableId && (
+            <Button
+              type="button"
+              variant="ghost"
+              className="h-10 gap-1.5 rounded-full px-3 aria-disabled:opacity-50 max-[359px]:px-1.5"
+              // Pressable while it waits, to say why.
+              aria-disabled={!canResend}
+              onClick={() => {
+                if (!canResend) {
+                  toast.info(resendWaitHint);
+                  return;
+                }
+                setEditRequestMessageId(editableId);
+                clearSelection();
+              }}>
+              <PencilIcon />
+              Edit
+            </Button>
+          )}
+          {(regenerableId || forkableId) && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="h-10 rounded-full px-3 max-[359px]:px-1.5"
+                  aria-label="More actions for this reply">
+                  More
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="min-w-44">
+                {regenerableId && (
+                  <DropdownMenuItem
+                    aria-disabled={!canResend}
+                    className="aria-disabled:opacity-50"
+                    onSelect={() => {
+                      if (!canResend) toast.info(resendWaitHint);
+                      else if (regenerateReply(regenerableId)) clearSelection();
+                    }}>
+                    <RefreshCwIcon />
+                    Regenerate reply
+                  </DropdownMenuItem>
+                )}
+                {forkableId && (
                   <DropdownMenuItem onSelect={() => fork()}>
                     <GitBranchIcon />
                     Fork from here
                   </DropdownMenuItem>
+                )}
+                {forkableId && !thread?.metadata.incognito && (
                   <DropdownMenuItem onSelect={() => fork(true)}>
                     <HatGlassesIcon />
                     Fork incognito
                   </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            ))}
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
           <Button
             type="button"
             variant="ghost"
@@ -358,7 +407,7 @@ const MessageSelectionBar = () => {
             className="size-10 rounded-full"
             aria-label="Share selected messages"
             title="Share"
-            disabled={!selectedText}
+            disabled={!shareSummary}
             onClick={() => void shareSelected()}>
             <ShareIcon />
           </Button>

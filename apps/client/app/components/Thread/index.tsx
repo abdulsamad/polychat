@@ -47,6 +47,7 @@ import useOpenByokSettings from '@/hooks/useOpenByokSettings';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { useThreadFamily, useThreadForks } from '@/hooks/useThreadForks';
 import { canForkMessage } from '@/utils/thread-forks';
+import { canEditPrompt, getRegenerableId } from '@/utils/message-actions';
 import { getRetryRun } from '@/utils/retry-run';
 import { BUSY_ELSEWHERE_TEXT, takeOverChat } from '@/utils/chat-tab-locks';
 import { getActiveWorkspaceAccount } from '@/utils/lforage';
@@ -204,6 +205,12 @@ const Thread = ({ className, findModel }: ThreadProps) => {
   const scheduleScrollToBottom = useCallback(
     (behavior: ScrollBehavior = reducedMotion ? 'auto' : 'smooth') => {
       if (!shouldStickToBottom.current || !bottomSentinelRef.current) return;
+      // While an earlier prompt is edited, a phone's keyboard shrinks the thread and a reply may
+      // stream: following the end would take the field being typed in out of view.
+      const isEditingPrompt = () =>
+        document.activeElement instanceof HTMLTextAreaElement &&
+        contentRef.current?.contains(document.activeElement);
+      if (isEditingPrompt()) return;
 
       const elapsed = Date.now() - lastScrollAtRef.current;
       const delay = Math.max(0, 110 - elapsed);
@@ -213,7 +220,7 @@ const Thread = ({ className, findModel }: ThreadProps) => {
       scrollTimerRef.current = setTimeout(() => {
         scrollTimerRef.current = null;
         pendingScrollRef.current = false;
-        if (!shouldStickToBottom.current) return;
+        if (!shouldStickToBottom.current || isEditingPrompt()) return;
 
         scrollToLatest(behavior);
       }, delay);
@@ -394,14 +401,7 @@ const Thread = ({ className, findModel }: ThreadProps) => {
   );
   // Demo chats are read-only.
   const canEditMessages = Boolean(thread) && !thread?.metadata.isDemo;
-  // Only the last message can be regenerated: a prompt still waiting after the latest reply,
-  // say one that failed, would be replaced along with it.
-  // A video prompt never sent leaves a placeholder reply; it goes with Send, not Regenerate.
-  const regenerableId =
-    messages.at(-1)?.role === 'assistant' &&
-    messages.findLast(({ role }) => role === 'user')?.metadata.requestState !== 'unsent'
-      ? latestAssistantId
-      : undefined;
+  const regenerableId = getRegenerableId(messages);
   const isImageModel =
     thread?.settings.modelType === 'image' ||
     supportedImageModels.some(({ name }) => name === thread?.settings.model);
@@ -586,11 +586,7 @@ const Thread = ({ className, findModel }: ThreadProps) => {
                         {...(chat.id === latestAssistantId ? { isLatest: true } : {})}
                         {...(queued ? { queued } : {})}
                         {...(elsewhereIds.has(chat.id) ? { inAnotherTab: true } : {})}
-                        {...(canEditMessages &&
-                        role === 'user' &&
-                        !queued &&
-                        // Edited, the first prompt not sent takes the rest along.
-                        !unsentFollowerSet.has(chat.id)
+                        {...(canEditMessages && canEditPrompt(chat, queuedProps, unsentFollowerSet)
                           ? {
                               onEdit: editMessage,
                               // The first of a run not sent replaces only its own cut-off reply.

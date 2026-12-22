@@ -15,6 +15,7 @@ import {
   XIcon,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { shareWithFiles } from '@/utils/share-message';
 import { BUSY_ELSEWHERE_REFUSAL } from '@/utils/chat-tab-locks';
 import { ErrorBoundary, type FallbackProps } from 'react-error-boundary';
 
@@ -28,11 +29,13 @@ import {
   isTextSelectionMessageAtom,
   removeThreadMessageAtom,
   chatsBusyElsewhereAtom,
-  threadBusyElsewhereAtom,
+  resendWaitHintAtom,
   restoreThreadMessageAtom,
   selectMessageAtom,
   selectedMessageAtom,
   selectionModeAtom,
+  editRequestMessageIdAtom,
+  isEditRequestedAtom,
   textSelectionMessageIdAtom,
   toggleSelectedMessageAtom,
   threadAtom,
@@ -188,6 +191,8 @@ const MessageContent = ({
   const isSelected = useAtomValue(selectedMessageAtom(id));
   const isSelectingText = useAtomValue(isTextSelectionMessageAtom(id));
   const setTextSelectionMessageId = useSetAtom(textSelectionMessageIdAtom);
+  const isEditRequested = useAtomValue(isEditRequestedAtom(id));
+  const setEditRequestMessageId = useSetAtom(editRequestMessageIdAtom);
   const articleRef = useRef<HTMLElement>(null);
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suppressNextClick = useRef(false);
@@ -229,18 +234,24 @@ const MessageContent = ({
   );
   const showActions =
     !isUser && !isImage && !isVideo && requestState !== 'streaming' && Boolean(content.trim());
+  // An empty reply can be regenerated too. A picture or video keeps it in the menus: one stray tap
+  // here would replace the result and may be billed again.
+  const showRegenerate =
+    Boolean(onRegenerate) && !isImage && !isVideo && requestState !== 'streaming';
   // Touch screens have no hover, so a tap on an earlier reply shows its actions.
   const [revealedId, setRevealedId] = useAtom(revealedActionsAtom);
   const isRevealed = revealedId === id;
-  const canEdit = Boolean(onEdit) && isUser && type === 'text' && Boolean(content.trim());
-  const busyElsewhere = useAtomValue(threadBusyElsewhereAtom);
-  const waitHint = busyElsewhere
-    ? 'Wait for the other tab to finish'
-    : 'Wait for the current reply to finish';
+  const canEdit = Boolean(onEdit);
+  const waitHint = useAtomValue(resendWaitHintAtom);
   const resendHint = canResend ? undefined : waitHint;
   const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
   useEffect(() => clearLongPress, []);
+  useEffect(() => {
+    if (!isEditRequested) return;
+    setEditRequestMessageId(null);
+    if (canEdit) setIsEditing(true);
+  }, [canEdit, isEditRequested, setEditRequestMessageId]);
   useEffect(() => {
     if (isEditing || !returnFocusToEdit.current) return;
     returnFocusToEdit.current = false;
@@ -289,18 +300,6 @@ const MessageContent = ({
           .join('\n');
   const imageSource = isImage ? image?.url : imageAttachments?.[0]?.dataUrl;
 
-  const getAttachmentFiles = async () =>
-    Promise.all(
-      [...(imageAttachments || []), ...(fileAttachments || [])].map(
-        async ({ dataUrl, name, mediaType }) => {
-          const response = await fetch(dataUrl);
-          if (!response.ok) throw new Error(`Attachment request failed: ${response.status}`);
-          const blob = await response.blob();
-          return new File([blob], name, { type: mediaType || blob.type });
-        }
-      )
-    );
-
   const copyMessage = async () => {
     try {
       await navigator.clipboard.writeText(shareText);
@@ -314,16 +313,12 @@ const MessageContent = ({
   const shareMessage = async () => {
     if (!shareText) return;
 
-    if (navigator.share) {
+    if (typeof navigator.share === 'function') {
       try {
-        const files = isImage ? [] : await getAttachmentFiles();
-        const canShareFiles =
-          files.length > 0 &&
-          typeof navigator.canShare === 'function' &&
-          navigator.canShare({ files });
-
-        await navigator.share(
-          canShareFiles ? { text: content.trim() || undefined, files } : { text: shareText }
+        await shareWithFiles(
+          content,
+          isImage ? [] : [...(imageAttachments || []), ...(fileAttachments || [])],
+          shareText
         );
       } catch (error) {
         if (error instanceof DOMException && error.name === 'AbortError') return;
@@ -382,8 +377,16 @@ const MessageContent = ({
     }
   };
 
+  const selectFromLongPress = () => {
+    clearLongPress();
+    suppressNextClick.current = true;
+    selectMessage(id);
+  };
+
   const handlePointerDown = (event: PointerEvent<HTMLElement>) => {
     isTouchInteraction.current = event.pointerType !== 'mouse';
+    // Not every browser follows a long press with a click, so one never swallows the next tap.
+    suppressNextClick.current = false;
     // Read before the press moves the selection: a right click on an unselected word selects
     // it on macOS, which must not stand for text the reader chose.
     const selection = window.getSelection();
@@ -402,10 +405,7 @@ const MessageContent = ({
     // While editing, a long press belongs to the field: it is how touch users paste. While
     // selecting text, it belongs to the text.
     if (event.pointerType === 'mouse' || isSelectionMode || isEditing || isSelectingText) return;
-    longPressTimer.current = setTimeout(() => {
-      suppressNextClick.current = true;
-      selectMessage(id);
-    }, 500);
+    longPressTimer.current = setTimeout(selectFromLongPress, 500);
   };
 
   const handleSelectionClickCapture = (event: MouseEvent<HTMLElement>) => {
@@ -443,21 +443,24 @@ const MessageContent = ({
     }
   };
 
-  const actionButtons = showActions && (
+  const actionButtons = (showActions || showRegenerate) && (
     <span
       className={clsx(
         // After the model name, so buttons hidden until hover leave no gap before it.
         'ml-1 flex items-center',
+        isSelectionMode && 'invisible',
         !isLatest &&
           !isRevealed &&
           'hidden opacity-0 transition-opacity duration-150 group-hover/message:opacity-100 focus-within:opacity-100 [@media(hover:hover)]:flex'
       )}>
-      <CopyButton
-        text={content}
-        label="Message"
-        className="hover:text-foreground pointer-coarse:size-9"
-      />
-      {canShare && (
+      {showActions && (
+        <CopyButton
+          text={content}
+          label="Message"
+          className="hover:text-foreground pointer-coarse:size-9"
+        />
+      )}
+      {showActions && canShare && (
         <Button
           type="button"
           variant="ghost"
@@ -469,15 +472,16 @@ const MessageContent = ({
           <span className="sr-only">Share message</span>
         </Button>
       )}
-      {onRegenerate && (
+      {showRegenerate && onRegenerate && (
         <Button
           type="button"
           variant="ghost"
           size="icon"
           title={resendHint ?? 'Regenerate reply'}
-          disabled={!canResend}
-          className="size-7 text-muted-foreground hover:text-foreground active:scale-[0.95] pointer-coarse:size-9"
-          onClick={() => onRegenerate(id)}>
+          // Pressable while it waits, to say why: a title never shows on touch.
+          aria-disabled={!canResend}
+          className="size-7 text-muted-foreground hover:text-foreground active:scale-[0.95] aria-disabled:opacity-50 pointer-coarse:size-9"
+          onClick={() => (canResend ? onRegenerate(id) : toast.info(waitHint))}>
           <RefreshCwIcon className="size-3.5" />
           <span className="sr-only">Regenerate reply</span>
         </Button>
@@ -506,8 +510,9 @@ const MessageContent = ({
   return (
     <>
       <ContextMenu>
-        {/* While editing, right-click and long press open the field's own menu, with Paste. */}
-        <ContextMenuTrigger asChild disabled={isEditing || isSelectingText}>
+        {/* While editing, right-click and long press open the field's own menu, with Paste. Once a
+            long press has selected the message, holding on must not open this menu as well. */}
+        <ContextMenuTrigger asChild disabled={isEditing || isSelectingText || isSelectionMode}>
           <article
             ref={articleRef}
             className={clsx(
@@ -543,7 +548,8 @@ const MessageContent = ({
               if (!isEditing && (isSelectionMode || isTouchInteraction.current)) {
                 event.preventDefault();
                 event.stopPropagation();
-                clearLongPress();
+                // Android can raise this before the long press timer ends: same press, same result.
+                if (longPressTimer.current !== null) selectFromLongPress();
               }
             }}>
             <div
@@ -751,16 +757,22 @@ const MessageContent = ({
                   !isImage && (isUser ? 'sm:pr-[4.25rem]' : 'sm:pl-[4.25rem]')
                 )}>
                 {canEdit && !isEditing && (
-                  <span className="hidden opacity-0 transition-opacity duration-150 group-hover/message:opacity-100 focus-within:opacity-100 [@media(hover:hover)]:flex">
+                  <span
+                    className={clsx(
+                      // Always shown on touch screens, which have no hover.
+                      'flex transition-opacity duration-150 group-hover/message:opacity-100 focus-within:opacity-100 [@media(hover:hover)]:opacity-0',
+                      // While selecting, a tap on it would only select the message.
+                      isSelectionMode && 'invisible'
+                    )}>
                     <Button
                       ref={editButtonRef}
                       type="button"
                       variant="ghost"
                       size="icon"
                       title={resendHint ?? 'Edit message'}
-                      disabled={!canResend}
-                      className="size-7 text-muted-foreground hover:text-foreground active:scale-[0.95]"
-                      onClick={() => setIsEditing(true)}>
+                      aria-disabled={!canResend}
+                      className="size-7 text-muted-foreground hover:text-foreground active:scale-[0.95] aria-disabled:opacity-50 pointer-coarse:size-9"
+                      onClick={() => (canResend ? setIsEditing(true) : toast.info(waitHint))}>
                       <PencilIcon className="size-3.5" />
                       <span className="sr-only">Edit message</span>
                     </Button>
