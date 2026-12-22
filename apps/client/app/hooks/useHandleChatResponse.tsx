@@ -7,7 +7,7 @@ import useSound from 'use-sound';
 
 import { VideoApiError, type VideoJob, modelProviderLabels, supportedImageModels } from 'utils';
 import { providerForModel } from '@/utils/byok-providers';
-import { getProviderKey, isProviderConfigured } from '@/utils/byok-vault';
+import { getProviderKey, getProviderKeyStatus, isProviderConfigured } from '@/utils/byok-vault';
 
 import {
   byokHintAtom,
@@ -24,6 +24,7 @@ import {
 } from '@/utils/api-calls';
 import { buildContextMessages, getContextMessageLimit } from '@/utils/chat-context';
 import { getWebAccess } from '@/utils/model-capabilities';
+import { getRequestKeys } from '@/utils/request-keys';
 import { isDiscardedStream } from '@/utils/chat-stream-registry';
 import { readReplyPart, REPLY_IDLE_MESSAGE } from '@/utils/reply-stream';
 import { markStartedToastAsSeen } from '@/utils/lforage';
@@ -270,6 +271,16 @@ const useHandleChatResponse = () => {
             (model) => !referenceImages.length || model.supportsImageReferences
           ) ?? providerImageModels[0];
 
+        const supportsTools = findModel(thread.settings.model)?.supportsTools;
+        const searchesWithFirecrawl = getRequestKeys(
+          accountId,
+          thread.settings,
+          supportsTools
+        ).includes('firecrawl');
+        const firecrawlKey = searchesWithFirecrawl
+          ? getProviderKey(accountId, 'firecrawl')
+          : undefined;
+
         // Timing for speed stats, from the request to its first answer token and to its end.
         const requestStartedAt = performance.now();
         let ttftMs: number | undefined;
@@ -295,12 +306,13 @@ const useHandleChatResponse = () => {
           modelConfig,
           maxOutputTokens: findModel(thread.settings.model)?.maxOutputTokens,
           webAccess: apiKey
-            ? getWebAccess(
-                provider,
-                thread.settings.model,
-                findModel(thread.settings.model)?.supportsTools
-              )
+            ? {
+                ...getWebAccess(provider, thread.settings.model, supportsTools),
+                // The chat picked Firecrawl, so without its key nothing else searches instead.
+                ...(searchesWithFirecrawl && { search: false }),
+              }
             : undefined,
+          firecrawlKey,
           imageTool: imageToolModel && {
             model: imageToolModel.name,
             referenceImages:
@@ -330,6 +342,14 @@ const useHandleChatResponse = () => {
         let searchQueries: string[] = [];
         let citations: NonNullable<IMessage['citations']> = [];
         let unreadLinks: string[] = [];
+        // Sending asks for the unlock, so a locked key here was locked while the prompt waited.
+        let webProblem: IMessage['webProblem'] =
+          searchesWithFirecrawl && !firecrawlKey
+            ? getProviderKeyStatus(accountId, 'firecrawl') === 'locked'
+              ? 'locked'
+              : 'no-key'
+            : undefined;
+        const searchService = firecrawlKey ? ('firecrawl' as const) : undefined;
         let webActivity: IMessage['webActivity'];
         let wroteStreamingMessage = false;
         let reasoningComplete = false;
@@ -359,6 +379,8 @@ const useHandleChatResponse = () => {
               ...(searchQueries.length ? { searchQueries } : {}),
               ...(citations.length ? { citations } : {}),
               ...(unreadLinks.length ? { unreadLinks } : {}),
+              ...(searchService && searchQueries.length ? { searchService } : {}),
+              ...(webProblem ? { webProblem } : {}),
               metadata: {
                 model: thread.settings.model,
                 profile: thread.settings.profile,
@@ -407,6 +429,8 @@ const useHandleChatResponse = () => {
                 ...(searchQueries.length ? { searchQueries } : {}),
                 ...(citations.length ? { citations } : {}),
                 ...(unreadLinks.length ? { unreadLinks } : {}),
+                ...(searchService && searchQueries.length ? { searchService } : {}),
+                ...(webProblem ? { webProblem } : {}),
                 ...(webActivity ? { webActivity } : {}),
                 metadata: {
                   model: thread.settings.model,
@@ -533,6 +557,9 @@ const useHandleChatResponse = () => {
               scheduleMessageUpdate();
             } else if (part.type === 'unread-link') {
               if (!unreadLinks.includes(part.url)) unreadLinks = [...unreadLinks, part.url];
+              scheduleMessageUpdate();
+            } else if (part.type === 'web-problem') {
+              webProblem ??= part.problem;
               scheduleMessageUpdate();
             } else if (part.type === 'metadata') {
               responseMetadata = part;

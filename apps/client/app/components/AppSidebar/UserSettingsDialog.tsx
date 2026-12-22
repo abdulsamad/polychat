@@ -5,7 +5,7 @@ import { useUser } from '@clerk/react-router';
 
 import { byokProviderRequestAtom, userSettingsScrollTargetAtom } from '@/store';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
-import type { ByokProvider } from '@/utils/byok-vault';
+import type { VaultKeyId } from '@/utils/byok-vault';
 import {
   Dialog,
   DialogContent,
@@ -25,6 +25,7 @@ import CustomInstructionsSection from '@/components/AppSidebar/UserSettings/Cust
 import DangerZoneSection from '@/components/AppSidebar/UserSettings/DangerZoneSection';
 import LanguageSection from '@/components/AppSidebar/UserSettings/LanguageSection';
 import ThreadDefaultsSection from '@/components/AppSidebar/UserSettings/ThreadDefaultsSection';
+import ToolsSection from '@/components/AppSidebar/UserSettings/ToolsSection';
 import type { ConfirmState, DangerAction } from '@/components/AppSidebar/UserSettings/shared';
 import { useByokSettings } from '@/components/AppSidebar/UserSettings/useByokSettings';
 import { useDangerActions } from '@/components/AppSidebar/UserSettings/useDangerActions';
@@ -55,9 +56,10 @@ const UserSettingsDialog = ({
   const isMobile = useIsMobile();
   const customInstructionsRef = useRef<HTMLElement>(null);
   const byokRef = useRef<HTMLElement>(null);
+  const toolsRef = useRef<HTMLElement>(null);
   const [customInstructionsDraft, setCustomInstructionsDraft] = useState('');
   const [dangerAction, setDangerAction] = useState<DangerAction | null>(null);
-  const [providerToRemove, setProviderToRemove] = useState<ByokProvider | null>(null);
+  const [providerToRemove, setProviderToRemove] = useState<VaultKeyId | null>(null);
   const [isDangerActionPending, setIsDangerActionPending] = useState(false);
   const confirm: ConfirmState = {
     dangerAction,
@@ -69,22 +71,36 @@ const UserSettingsDialog = ({
   };
   const availability = useByokModelAvailability();
 
+  // Form state lives in this shell rather than in the sections: Radix unmounts the
+  // dialog content on close, and the original single-component dialog kept these
+  // values across close, reopen and mobile/desktop switches.
+  const byok = useByokSettings({ open, accountId, confirm });
+  const { focusFirecrawl } = byok;
+  const focusFirecrawlRef = useRef(focusFirecrawl);
+  focusFirecrawlRef.current = focusFirecrawl;
+  // The key whose removal was last asked for, to find its field once the row is gone.
+  const lastProviderToRemove = useRef(providerToRemove);
+  if (providerToRemove) lastProviderToRemove.current = providerToRemove;
+  else if (dangerAction) lastProviderToRemove.current = null;
+
   useEffect(() => {
     if (!open || !scrollTarget) return;
 
     const frame = requestAnimationFrame(() => {
-      const target = scrollTarget === 'custom-instructions' ? customInstructionsRef : byokRef;
+      const target = {
+        'custom-instructions': customInstructionsRef,
+        byok: byokRef,
+        tools: toolsRef,
+      }[scrollTarget];
       target.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      // Only links about the Firecrawl key lead here.
+      if (scrollTarget === 'tools') focusFirecrawlRef.current();
       setScrollTarget(null);
     });
 
     return () => cancelAnimationFrame(frame);
   }, [open, scrollTarget, setScrollTarget]);
 
-  // Form state lives in this shell rather than in the sections: Radix unmounts the
-  // dialog content on close, and the original single-component dialog kept these
-  // values across close, reopen and mobile/desktop switches.
-  const byok = useByokSettings({ open, accountId, confirm });
   const { threadSettings, setThreadSettings, isLoading, unavailableModel } = useThreadDefaults({
     open,
     availability,
@@ -105,7 +121,20 @@ const UserSettingsDialog = ({
     else void danger.handleDangerAction();
   };
 
-  const keysSection = <ByokKeysSection sectionRef={byokRef} byok={byok} />;
+  /** Tool keys unlock with the provider keys, in their section. */
+  const goToUnlock = () => {
+    byokRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    byokRef.current
+      ?.querySelector<HTMLElement>('[data-unlock-panel] :is(input, button)')
+      ?.focus({ preventScroll: true });
+  };
+
+  const keysSection = (
+    <>
+      <ByokKeysSection sectionRef={byokRef} byok={byok} />
+      <ToolsSection sectionRef={toolsRef} byok={byok} onUnlock={goToUnlock} />
+    </>
+  );
 
   // The header stays put while the sections scroll, so closing is always within reach.
   const settingsHeader = (close?: ReactNode) => (
@@ -124,7 +153,7 @@ const UserSettingsDialog = ({
   );
 
   const settingsSections = (
-    <div className="grid gap-5 p-6">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-5 p-6">
       {/* Signed out, keys are the way to start chatting, so they come first. */}
       {user ? null : keysSection}
       <AppearanceSection />
@@ -150,7 +179,16 @@ const UserSettingsDialog = ({
       />
       <ChatsSection onImport={onImportChats} />
       <DangerZoneSection isPending={isDangerActionPending} onRequestAction={setDangerAction} />
-      <ConfirmActionDialog confirm={confirm} onConfirm={handleConfirmAction} />
+      <ConfirmActionDialog
+        confirm={confirm}
+        onConfirm={handleConfirmAction}
+        getFallbackFocus={() =>
+          (lastProviderToRemove.current === 'firecrawl'
+            ? byok.toolKeyInputRef
+            : byok.apiKeyInputRef
+          ).current
+        }
+      />
     </div>
   );
 

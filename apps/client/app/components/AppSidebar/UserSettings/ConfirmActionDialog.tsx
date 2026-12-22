@@ -11,14 +11,22 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { useReturnFocus } from '@/hooks/useReturnFocus';
 import type { ConfirmState } from '@/components/AppSidebar/UserSettings/shared';
 
 interface ConfirmActionDialogProps {
   confirm: ConfirmState;
   onConfirm: () => void;
+  /** Takes focus when the confirmed action removed the button that asked. */
+  getFallbackFocus: () => HTMLElement | null;
 }
 
-const ConfirmActionDialog = ({ confirm, onConfirm }: ConfirmActionDialogProps) => {
+const ConfirmActionDialog = ({
+  confirm,
+  onConfirm,
+  getFallbackFocus,
+}: ConfirmActionDialogProps) => {
+  const returnFocus = useReturnFocus(getFallbackFocus);
   const { dangerAction, providerToRemove, isPending } = confirm;
 
   return (
@@ -30,13 +38,15 @@ const ConfirmActionDialog = ({ confirm, onConfirm }: ConfirmActionDialogProps) =
           confirm.setProviderToRemove(null);
         }
       }}>
-      <AlertDialogContent>
+      <AlertDialogContent {...returnFocus}>
         <AlertDialogHeader>
           <AlertDialogTitle>
             {providerToRemove === 'openrouter'
               ? 'Remove OpenRouter?'
               : providerToRemove
-                ? 'Remove this provider key?'
+                ? providerToRemove === 'firecrawl'
+                  ? 'Remove your Firecrawl key?'
+                  : 'Remove this provider key?'
                 : dangerAction === 'remove-keys'
                   ? 'Remove your saved keys?'
                   : dangerAction === 'delete-chats'
@@ -47,12 +57,12 @@ const ConfirmActionDialog = ({ confirm, onConfirm }: ConfirmActionDialogProps) =
             {providerToRemove === 'openrouter'
               ? 'OpenRouter is removed from this browser. Its key stays in your OpenRouter account.'
               : providerToRemove
-                ? 'This provider key will be permanently deleted from this browser.'
+                ? 'This key will be permanently deleted from this browser.'
                 : dangerAction === 'remove-keys'
-                  ? 'Every saved provider key is deleted from this browser. You can add them again from the provider.'
+                  ? 'Every saved key, including tool keys, is deleted from this browser. You can add them again later.'
                   : dangerAction === 'delete-chats'
                     ? 'Every chat and message will be permanently deleted from this browser.'
-                    : 'Every chat, saved setting, theme preference, and your own provider keys will be permanently deleted from this browser.'}
+                    : 'Every chat, saved setting, theme preference, and your own keys will be permanently deleted from this browser.'}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

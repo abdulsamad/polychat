@@ -1,19 +1,14 @@
-import { useId, type ReactNode, type RefObject } from 'react';
-import clsx from 'clsx';
+import { useId, type RefObject } from 'react';
 import {
-  AlertTriangleIcon,
   ArrowUpRightIcon,
   CheckCircle2Icon,
   ClipboardPasteIcon,
-  EyeIcon,
-  EyeOffIcon,
-  InfoIcon,
   KeyRoundIcon,
   LockKeyholeIcon,
   XIcon,
 } from 'lucide-react';
 
-import { getPasskeyFallback, unsupportedPasskeyTitle, type ByokProvider } from '@/utils/byok-vault';
+import { isToolKey, type ByokProvider } from '@/utils/byok-vault';
 import { DEFAULT_OLLAMA_URL, getOllamaOriginsCommand } from '@/utils/ollama';
 import { BrandLogo } from '@/components/BrandLogo';
 import { Button } from '@/components/ui/button';
@@ -29,10 +24,15 @@ import {
 } from '@/components/ui/select';
 import VaultUnlockPanel from '@/components/Vault/VaultUnlockPanel';
 import { byokProviders } from '@/components/AppSidebar/UserSettings/shared';
-import type {
-  ByokSettings,
-  SetupProblem,
-} from '@/components/AppSidebar/UserSettings/useByokSettings';
+import {
+  KeyNoticeBox,
+  KeyRow,
+  PassphraseForm,
+  PasskeyConfirm,
+  RemovedKeyRow,
+  SetupError,
+} from '@/components/AppSidebar/UserSettings/KeyControls';
+import type { ByokSettings } from '@/components/AppSidebar/UserSettings/useByokSettings';
 
 interface ByokKeysSectionProps {
   sectionRef: RefObject<HTMLElement | null>;
@@ -47,132 +47,6 @@ const addedOn = (createdAt: number) =>
         year: 'numeric',
       }).format(createdAt)}`
     : 'Added earlier';
-
-/** New passphrase and its confirmation, for the first saved key or the backup. */
-const PassphraseForm = ({ byok, submitLabel }: { byok: ByokSettings; submitLabel: string }) => {
-  const {
-    passphrase,
-    setPassphrase,
-    confirmPassphrase,
-    setConfirmPassphrase,
-    showConfirmPassphrase,
-    setShowConfirmPassphrase,
-    isSavingPassphrase,
-    handleSubmitPassphrase,
-    closePassphraseForm,
-  } = byok;
-
-  return (
-    <form
-      className="grid gap-3"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void handleSubmitPassphrase();
-      }}>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Input
-          type="password"
-          autoFocus
-          value={passphrase}
-          onChange={(event) => setPassphrase(event.target.value)}
-          placeholder="Passphrase"
-          aria-label="Passphrase"
-          autoComplete="new-password"
-          disabled={isSavingPassphrase}
-        />
-        <div className="relative">
-          <Input
-            type={showConfirmPassphrase ? 'text' : 'password'}
-            value={confirmPassphrase}
-            onChange={(event) => setConfirmPassphrase(event.target.value)}
-            placeholder="Confirm passphrase"
-            aria-label="Confirm passphrase"
-            autoComplete="new-password"
-            disabled={isSavingPassphrase}
-            className="pr-10"
-          />
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label={
-              showConfirmPassphrase
-                ? 'Hide confirmation passphrase'
-                : 'Show confirmation passphrase'
-            }
-            className="absolute right-1 top-1/2 size-7 -translate-y-1/2 text-muted-foreground"
-            onClick={() => setShowConfirmPassphrase((visible) => !visible)}>
-            {showConfirmPassphrase ? (
-              <EyeOffIcon className="size-4" />
-            ) : (
-              <EyeIcon className="size-4" />
-            )}
-          </Button>
-        </div>
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={isSavingPassphrase} className="active:scale-[0.97]">
-          {isSavingPassphrase ? <Spinner aria-hidden="true" /> : null}
-          {isSavingPassphrase ? 'Saving...' : submitLabel}
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          disabled={isSavingPassphrase}
-          onClick={closePassphraseForm}>
-          Cancel
-        </Button>
-      </div>
-    </form>
-  );
-};
-
-/** The second press for passkeys whose manager returns their secret only on sign-in. */
-const PasskeyConfirm = ({ byok }: { byok: ByokSettings }) => (
-  <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border/60 bg-background/60 p-3">
-    <p className="mr-auto text-sm">One more tap to finish.</p>
-    <Button
-      type="button"
-      className="active:scale-[0.97]"
-      onClick={() => void byok.handleConfirmPasskey()}>
-      <KeyRoundIcon aria-hidden="true" />
-      Finish with passkey
-    </Button>
-    <Button type="button" variant="ghost" onClick={byok.handleCancelPasskey}>
-      Cancel
-    </Button>
-  </div>
-);
-
-const SetupError = ({ problem }: { problem: SetupProblem | null }) => {
-  if (!problem) return null;
-  if (typeof problem === 'string') {
-    return (
-      <p role="alert" className="text-sm text-destructive">
-        {problem}
-      </p>
-    );
-  }
-  // Not an error on the person's side: their manager can't do this yet, so say which way works.
-  const fallback = getPasskeyFallback(problem.managerName);
-  return (
-    <div
-      role="alert"
-      className="flex gap-2.5 rounded-lg border border-border/60 bg-muted/40 p-3 text-sm">
-      <InfoIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-      <div className="grid gap-1">
-        <p className="font-medium text-foreground">
-          {unsupportedPasskeyTitle(problem.managerName)}
-        </p>
-        <p className="text-muted-foreground">
-          {fallback
-            ? `Save it with your device's fingerprint, face or screen lock instead. ${fallback}`
-            : "Save it with your device's fingerprint, face or screen lock instead, or use a passphrase."}
-        </p>
-      </div>
-    </div>
-  );
-};
 
 /** How unlocked saved keys can be unlocked next time, and the controls to change that. */
 const UnlockMethods = ({ byok }: { byok: ByokSettings }) => {
@@ -192,7 +66,7 @@ const UnlockMethods = ({ byok }: { byok: ByokSettings }) => {
   const isAddingPasskey = passkeyStep.status === 'pending' && passkeyStep.forVault === 'existing';
 
   return (
-    <div className="mb-4 grid gap-2 rounded-lg border border-border/60 bg-background/60 p-3">
+    <div className="mb-4 grid grid-cols-[minmax(0,1fr)] gap-2 rounded-lg border border-border/60 bg-background/60 p-3">
       <p className="text-xs font-medium text-foreground">Unlock with</p>
       {passkeys.map(({ id, label, createdAt, canRemove }) => (
         <div
@@ -421,34 +295,6 @@ const OpenRouterConnect = ({ byok }: { byok: ByokSettings }) => {
   );
 };
 
-/** One added key: saved on this device, or used without saving until the tab reloads. */
-const KeyRow = ({
-  providerId,
-  label,
-  saved,
-  children,
-}: {
-  providerId: ByokProvider;
-  label: string;
-  saved: boolean;
-  children: ReactNode;
-}) => (
-  // Takes focus after the key is added, since the button that added it may be gone.
-  <div
-    data-provider={providerId}
-    tabIndex={-1}
-    role="group"
-    aria-label={saved ? `${label}, saved` : `${label}, not saved`}
-    className="flex items-center justify-between gap-2 rounded-md border border-border/50 bg-muted/30 px-2.5 py-2 outline-none focus-visible:ring-2 focus-visible:ring-ring">
-    <span className="flex min-w-0 items-center gap-2 text-sm">
-      <BrandLogo brand={providerId} />
-      <span className="truncate">{label}</span>
-      {saved ? null : <span className="shrink-0 text-xs text-muted-foreground">Not saved</span>}
-    </span>
-    <span className="flex shrink-0 items-center gap-1">{children}</span>
-  </div>
-);
-
 const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
   const {
     accountId,
@@ -497,7 +343,6 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
   // Nothing to use or save until there is a key, or Ollama, whose blank URL means the default.
   const hasFieldValue = isOllama || apiKey.trim() !== '';
   const labelOf = (id: ByokProvider) => byokProviders.find((item) => item.id === id)?.label ?? id;
-  const removedNoticeId = useId();
 
   return (
     <section
@@ -571,7 +416,9 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
       ) : null}
 
       {vaultExists && !vaultUnlocked ? (
-        <div className="mb-4 rounded-lg border border-border/60 bg-background/60 p-3">
+        <div
+          data-unlock-panel
+          className="mb-4 rounded-lg border border-border/60 bg-background/60 p-3">
           <p className="mb-2 flex items-center gap-2 text-xs font-medium text-foreground">
             <LockKeyholeIcon aria-hidden="true" className="size-3.5" />
             Your saved keys are locked
@@ -582,53 +429,18 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
 
       {vaultExists && vaultUnlocked ? <UnlockMethods byok={byok} /> : null}
 
-      {/* What the provider said about the key just added, here rather than over the dialog. */}
-      {keyNotice ? (
-        <div
-          role="status"
-          className={clsx(
-            'mb-4 flex items-start gap-2 rounded-lg border px-3 py-2 text-sm',
-            keyNotice.tone === 'warning'
-              ? 'border-amber-500/40 bg-amber-500/10'
-              : 'border-border/60 bg-background/60'
-          )}>
-          {keyNotice.tone === 'warning' ? (
-            <AlertTriangleIcon
-              aria-hidden="true"
-              className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400"
-            />
-          ) : (
-            <CheckCircle2Icon
-              aria-hidden="true"
-              className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400"
-            />
-          )}
-          <span className="min-w-0 break-words">
-            <span className="block font-medium text-foreground">{keyNotice.title}</span>
-            <span className="block text-muted-foreground">{keyNotice.description}</span>
-          </span>
-        </div>
-      ) : null}
-
-      {/* Where the removed key was, until Settings closes. Focus moves to Undo. */}
-      {removedKey ? (
-        <div className="mb-4 flex items-center gap-3 rounded-lg border border-border/60 bg-background/60 py-2 pl-3 pr-2">
-          <p id={removedNoticeId} className="min-w-0 flex-1 text-sm text-muted-foreground">
-            {removedKey.provider === 'openrouter'
+      {/* A tool's key says this in the Tools section instead. */}
+      {keyNotice && !isToolKey(keyNotice.provider) ? <KeyNoticeBox notice={keyNotice} /> : null}
+      {removedKey && !isToolKey(removedKey.provider) ? (
+        <RemovedKeyRow
+          text={
+            removedKey.provider === 'openrouter'
               ? 'OpenRouter disconnected. Its key stays in your OpenRouter account.'
-              : `${labelOf(removedKey.provider)} key removed.`}
-          </p>
-          <Button
-            ref={undoRef}
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="shrink-0"
-            aria-describedby={removedNoticeId}
-            onClick={handleUndoRemove}>
-            Undo
-          </Button>
-        </div>
+              : `${labelOf(removedKey.provider)} key removed.`
+          }
+          undoRef={undoRef}
+          onUndo={handleUndoRemove}
+        />
       ) : null}
 
       <OpenRouterConnect byok={byok} />

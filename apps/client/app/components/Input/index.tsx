@@ -3,6 +3,7 @@ import type { ImageAttachment as ImageAttachmentData } from 'utils';
 import { EditorContent, useEditorState } from '@tiptap/react';
 import { AppWindowIcon, ImagePlus, SendHorizonal, Square, VolumeX } from 'lucide-react';
 import { useAtomValue, useStore } from 'jotai';
+import { useUser } from '@clerk/react-router';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 
 import useCustomTiptapEditor from '@/hooks/useCustomEditor';
@@ -15,7 +16,8 @@ import {
   threadQueuePausedAtom,
 } from '@/store';
 import clsx from 'clsx';
-import { providerForModel } from '@/utils/byok-providers';
+import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
+import { getRequestKeys } from '@/utils/request-keys';
 import useSpeechSynthesis from '@/hooks/useSpeechSynthesis';
 import Voice from '@/components/Input/Voice';
 import { Button } from '@/components/ui/button';
@@ -52,6 +54,8 @@ const Text = () => {
   const [previewAttachment, setPreviewAttachment] = useState<ImageAttachmentData>();
   const isSpeaking = useAtomValue(speechPlaybackAtom);
   const thread = useAtomValue(threadAtom);
+  const { user } = useUser();
+  const accountId = user?.id ?? getAnonymousWorkspaceAccount();
   const { cancel } = useSpeechSynthesis();
   const hasText = useEditorState({
     editor,
@@ -154,7 +158,7 @@ const Text = () => {
           )}
           {thread && (
             <VaultLockedChip
-              providers={[providerForModel(thread.settings.model, thread.settings.modelProvider)]}
+              providers={getRequestKeys(accountId, thread.settings, selectedModel?.supportsTools)}
             />
           )}
           <div className="ml-auto flex shrink-0 items-center gap-2">

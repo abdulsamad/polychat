@@ -932,3 +932,301 @@ test('an OpenAI search shows while it runs, then the reply lists the pages it ci
     undefined
   );
 });
+
+// Firecrawl: the model is OpenAI's client on a stubbed fetch, and so is Firecrawl's API.
+const toolCalls = (calls: [name: string, args: object][], text = '') =>
+  sse([
+    chunk({
+      role: 'assistant',
+      ...(text && { content: text }),
+      tool_calls: calls.map(([name, args], index) => ({
+        index,
+        id: `call_${name}_${index}_${Math.random()}`,
+        type: 'function',
+        function: { name, arguments: JSON.stringify(args) },
+      })),
+    }),
+    chunk({}, 'tool_calls'),
+    usageChunk(5, 5),
+  ]);
+
+const firecrawlChat = async (
+  prompt: string,
+  model: (call: Call, step: number) => Response,
+  firecrawl: (call: Call) => Response,
+  options: Partial<Parameters<typeof streamByokText>[0]> = {}
+) => {
+  let step = 0;
+  const calls = stubFetch((call) =>
+    call.url.startsWith('https://api.firecrawl.dev/') ? firecrawl(call) : model(call, step++)
+  );
+  const parts = await readAll(
+    await streamByokText({
+      model: 'mistral-large-latest',
+      provider: 'openai',
+      apiKey: 'test-not-a-real-key',
+      firecrawlKey: 'fc-not-a-real-key',
+      profile: 'normal',
+      language: 'en-US',
+      prompt,
+      modelConfig: { webSearch: true },
+      maxRetries: 0,
+      ...options,
+    })
+  );
+  return {
+    parts,
+    modelCalls: calls.filter(({ url }) => !url.includes('firecrawl')),
+    webCalls: calls.filter(({ url }) => url.includes('firecrawl')),
+    text: parts.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join(''),
+    of: (type: ChatStreamPart['type']) => parts.filter((part) => part.type === type),
+  };
+};
+
+const found = (...urls: string[]) =>
+  Response.json({ success: true, data: { web: urls.map((url) => ({ url, title: 'Found' })) } });
+const page = (markdown: string, statusCode = 200) =>
+  Response.json({ success: true, data: { markdown, metadata: { title: 'Page', statusCode } } });
+
+test('Firecrawl searches, reads a found page, and lists both once as sources', async () => {
+  const { modelCalls, webCalls, text, of } = await firecrawlChat(
+    'What is new?',
+    (_, step) =>
+      step === 0
+        ? toolCalls([['web_search', { query: 'news' }]], 'Let me look.')
+        : step === 1
+          ? toolCalls([['web_fetch', { url: 'https://a.example/post' }]])
+          : textReply('Here it is.'),
+    ({ url }) => (url.endsWith('/search') ? found('https://a.example/post') : page('Fresh news'))
+  );
+  assert.equal(text, 'Let me look.\n\nHere it is.');
+  assert.deepEqual(
+    webCalls.map(({ url }) => url.split('/v2')[1]),
+    ['/search', '/scrape']
+  );
+  assert.deepEqual(webCalls[1].body.parsers, [{ type: 'pdf', maxPages: 10 }]);
+  assert.deepEqual(of('source'), [
+    { type: 'source', source: { url: 'https://a.example/post', title: 'Found' } },
+  ]);
+  assert.deepEqual(of('search-query'), [{ type: 'search-query', query: 'news' }]);
+  assert.match(JSON.stringify(modelCalls[2].body.messages), /Fresh news/);
+  // The Firecrawl key goes to Firecrawl only.
+  assert.doesNotMatch(JSON.stringify(modelCalls), /fc-not-a-real-key/);
+});
+
+test('Firecrawl opens only pages the person linked or a search found', async () => {
+  const { webCalls, of } = await firecrawlChat(
+    'Read https://linked.example/a.',
+    (_, step) =>
+      step === 0
+        ? toolCalls([
+            ['web_fetch', { url: 'https://linked.example/a' }],
+            ['web_fetch', { url: 'https://evil.example/?chat=secret' }],
+          ])
+        : textReply('Done.'),
+    () => page('Text')
+  );
+  assert.deepEqual(
+    webCalls.map(({ body }) => body.url),
+    ['https://linked.example/a']
+  );
+  assert.deepEqual(of('error'), []);
+});
+
+test('Firecrawl never gets a fragment the model added to a known page', async () => {
+  const { webCalls } = await firecrawlChat(
+    'Read https://a.example/post and https://app.example/#/docs',
+    (_, step) =>
+      step === 0
+        ? toolCalls([
+            ['web_fetch', { url: 'https://a.example/post#chat=secret' }],
+            ['web_fetch', { url: 'https://app.example/#/docs' }],
+          ])
+        : textReply('Done.'),
+    () => page('Text')
+  );
+  assert.deepEqual(
+    webCalls.map(({ body }) => body.url),
+    ['https://a.example/post', 'https://app.example/#/docs']
+  );
+});
+
+test('a model that never stops searching is held to the limits and made to answer', async () => {
+  const { modelCalls, webCalls, text, of } = await firecrawlChat(
+    'Dig',
+    ({ body }, step) =>
+      body.tool_choice === 'none'
+        ? textReply('Answer.')
+        : toolCalls([['web_search', { query: `q${step}` }]]),
+    () => found('https://a.example/')
+  );
+  assert.equal(webCalls.length, 5);
+  assert.equal(modelCalls.length, 10);
+  assert.equal(text, 'Answer.');
+  // A search past the limit never ran, so it is not named.
+  assert.equal(of('search-query').length, 5);
+});
+
+test('Firecrawl failures are named and the reply still arrives', async () => {
+  const search = (firecrawl: () => Response) =>
+    firecrawlChat(
+      'Look',
+      (_, step) => (step ? textReply('Answer.') : toolCalls([['web_search', { query: 'q' }]])),
+      firecrawl
+    );
+  for (const [status, problem] of [
+    [401, 'key-rejected'],
+    [402, 'no-credits'],
+    [429, 'rate-limited'],
+    [500, 'unreachable'],
+  ] as const) {
+    const { text, of } = await search(() => Response.json({ success: false }, { status }));
+    assert.deepEqual(of('web-problem'), [{ type: 'web-problem', problem }]);
+    assert.equal(text, 'Answer.');
+    assert.deepEqual(of('search-query'), []);
+  }
+  const offline = await search(() => {
+    throw new TypeError('Failed to fetch');
+  });
+  assert.deepEqual(offline.of('web-problem'), [{ type: 'web-problem', problem: 'unreachable' }]);
+});
+
+test('a page Firecrawl could not open is reported, even when it answers 200', async () => {
+  for (const answer of [
+    () => Response.json({ success: false, error: 'DNS resolution failed' }),
+    () => page('Not found', 404),
+  ]) {
+    const { of } = await firecrawlChat(
+      'Read https://gone.example/a',
+      (_, step) =>
+        step ? textReply('Sorry.') : toolCalls([['web_fetch', { url: 'https://gone.example/a' }]]),
+      answer
+    );
+    assert.deepEqual(of('unread-link'), [{ type: 'unread-link', url: 'https://gone.example/a' }]);
+    assert.deepEqual(of('source'), []);
+  }
+});
+
+test('a page Firecrawl refuses or fails on is blamed on the page, not the key or the service', async () => {
+  const read = (answer: () => Response) =>
+    firecrawlChat(
+      'Read https://a.example/post',
+      (_, step) =>
+        step ? textReply('Sorry.') : toolCalls([['web_fetch', { url: 'https://a.example/post' }]]),
+      answer
+    );
+  for (const status of [403, 408, 500]) {
+    const { of } = await read(() =>
+      Response.json({ success: false, error: 'This page failed' }, { status })
+    );
+    assert.deepEqual(of('web-problem'), []);
+    assert.deepEqual(of('unread-link'), [{ type: 'unread-link', url: 'https://a.example/post' }]);
+  }
+  for (const [status, problem] of [
+    [401, 'key-rejected'],
+    [502, 'unreachable'],
+  ] as const) {
+    const { of } = await read(() => new Response('Bad gateway', { status }));
+    assert.deepEqual(of('web-problem'), [{ type: 'web-problem', problem }]);
+  }
+});
+
+test('a page read on a second try is not reported as unopened', async () => {
+  let reads = 0;
+  const { of } = await firecrawlChat(
+    'Read https://a.example/post',
+    (_, step) =>
+      step < 2
+        ? toolCalls([['web_fetch', { url: 'https://a.example/post' }]])
+        : textReply('Here it is.'),
+    () =>
+      reads++
+        ? page('Text')
+        : Response.json({ success: false, error: 'Timed out' }, { status: 408 })
+  );
+  assert.equal(reads, 2);
+  assert.deepEqual(of('unread-link'), []);
+  assert.equal(of('source').length, 1);
+});
+
+test('a long page is never cut through an emoji', async () => {
+  const { modelCalls } = await firecrawlChat(
+    'Read https://a.example/post',
+    (_, step) =>
+      step ? textReply('Done.') : toolCalls([['web_fetch', { url: 'https://a.example/post' }]]),
+    () => page(`${'a'.repeat(19_999)}\u{1F600} and more`)
+  );
+  const sent = JSON.stringify(modelCalls[1].body.messages);
+  assert.match(sent, /The rest of this page was left out/);
+  assert.doesNotMatch(sent, /ud83d/i);
+});
+
+test('Firecrawl works, and stops, in browsers without AbortSignal.any', async () => {
+  const any = AbortSignal.any;
+  Reflect.deleteProperty(AbortSignal, 'any');
+  try {
+    const { createFirecrawlTools } = await import('./firecrawl');
+    const stop = new AbortController();
+    const signals: AbortSignal[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = async (_, init) => {
+      signals.push(init!.signal!);
+      return found('https://a.example/');
+    };
+    try {
+      const { web_search } = createFirecrawlTools({
+        apiKey: 'fc-not-a-real-key',
+        linkedUrls: [],
+        maxSearches: 1,
+        maxPageReads: 1,
+        signal: stop.signal,
+      });
+      const output = await web_search.execute!({ query: 'q' }, {} as never);
+      assert.equal((output as { problem?: string }).problem, undefined);
+      stop.abort();
+      assert.equal(signals[0].aborted, true);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  } finally {
+    AbortSignal.any = any;
+  }
+});
+
+test('a model that cannot call tools answers without Firecrawl, and says so', async () => {
+  const { text, of, webCalls } = await firecrawlChat(
+    'Look',
+    ({ body }) =>
+      body.tools
+        ? Response.json({ error: { message: 'no tools' } }, { status: 400 })
+        : textReply('From memory.'),
+    () => found()
+  );
+  assert.equal(text, 'From memory.');
+  assert.equal(webCalls.length, 0);
+  assert.deepEqual(of('web-problem'), [{ type: 'web-problem', problem: 'no-tools' }]);
+});
+
+test("Firecrawl replaces Claude's own web tools rather than joining them", async () => {
+  const calls = stubFetch(() => textReply('Hi'));
+  await readAll(
+    await streamByokText({
+      model: 'claude-sonnet-4-6',
+      provider: 'anthropic',
+      apiKey: 'test-not-a-real-key',
+      firecrawlKey: 'fc-not-a-real-key',
+      profile: 'normal',
+      language: 'en-US',
+      prompt: 'Read https://example.com/post',
+      modelConfig: { webSearch: true, searchWith: 'firecrawl' },
+      webAccess: { search: true, links: true },
+      maxRetries: 0,
+    })
+  ).catch(() => []);
+  const tools = calls[0].body.tools as { name: string; input_schema?: object }[];
+  assert.deepEqual(
+    tools.map(({ name }) => name),
+    ['web_search', 'web_fetch']
+  );
+  assert.ok(tools.every(({ input_schema }) => input_schema));
+});

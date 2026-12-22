@@ -47,7 +47,8 @@ import {
   usesLatestClaudeWebTools,
   type WebAccess,
 } from './model-capabilities';
-import { hasWebLink } from './web-links';
+import { createFirecrawlTools, type FirecrawlOutput } from './firecrawl';
+import { hasWebLink, splitWebLinks } from './web-links';
 
 export const providerForModel = (
   model: availableModelsType,
@@ -107,6 +108,8 @@ const languageModel = (
 /** How many searches or page reads one reply may make, to bound what it costs the key. */
 const MAX_WEB_SEARCHES = 5;
 const MAX_PAGE_READS = 3;
+/** Room for each search and page read in a step of its own, a picture, and the reply. */
+const MAX_STEPS = MAX_WEB_SEARCHES + MAX_PAGE_READS + 2;
 
 /** The provider's own web tools, which run on the provider and bill the user's key. */
 const getWebTools = (
@@ -319,6 +322,7 @@ export const streamByokText = async ({
   modelConfig,
   maxOutputTokens,
   webAccess,
+  firecrawlKey,
   maxRetries,
   signal,
 }: {
@@ -345,6 +349,11 @@ export const streamByokText = async ({
    * also needs the chat's Web search setting. Unset sends no web tools.
    */
   webAccess?: WebAccess;
+  /**
+   * Set when the chat searches with Firecrawl: its tools take the place of the provider's own, for
+   * search and for links.
+   */
+  firecrawlKey?: string;
   /** Provider retries on transient errors; omitted keeps the AI SDK default. */
   maxRetries?: number;
   signal?: AbortSignal;
@@ -363,10 +372,23 @@ export const streamByokText = async ({
   const latestUserText = messages
     ? (messages.filter(({ role }) => role === 'user').at(-1)?.content ?? '')
     : prompt || '';
-  const webTools = getWebTools(providerName, model, client, {
-    search: Boolean(webAccess?.search && modelConfig?.webSearch),
-    links: Boolean(webAccess?.links && hasWebLink(latestUserText)),
-  });
+  const webTools = firecrawlKey
+    ? undefined
+    : getWebTools(providerName, model, client, {
+        search: Boolean(webAccess?.search && modelConfig?.webSearch),
+        links: Boolean(webAccess?.links && hasWebLink(latestUserText)),
+      });
+  const firecrawlTools =
+    firecrawlKey &&
+    createFirecrawlTools({
+      apiKey: firecrawlKey,
+      linkedUrls: (messages ?? [{ role: 'user', content: prompt || '' }])
+        .filter(({ role }) => role === 'user')
+        .flatMap(({ content }) => splitWebLinks(content).flatMap(({ href }) => href ?? [])),
+      maxSearches: MAX_WEB_SEARCHES,
+      maxPageReads: MAX_PAGE_READS,
+      signal,
+    });
   const useResponsesApi = Boolean(webTools && webAccess?.searchUsesResponsesApi);
   const imageTools = imageTool && {
     generate_image: tool({
@@ -395,7 +417,12 @@ export const streamByokText = async ({
       }),
     }),
   };
-  const startStream = (withImageTool: boolean) =>
+  // Tools this app runs itself, unlike the provider's web tools.
+  const ownTools = imageTools || firecrawlTools ? { ...imageTools, ...firecrawlTools } : undefined;
+  type Steps = { toolCalls: { toolName: string }[] }[];
+  const madeImage = (steps: Steps) =>
+    steps.some(({ toolCalls }) => toolCalls.some(({ toolName }) => toolName === 'generate_image'));
+  const startStream = (withOwnTools: boolean) =>
     streamText({
       model: languageModel(providerName, model, client, useResponsesApi),
       instructions: config.prompt,
@@ -404,9 +431,18 @@ export const streamByokText = async ({
       ],
       temperature: ignoredSampling.temperature ? undefined : config.temperature,
       seed: config.seed,
-      tools: { ...config.tools, ...(withImageTool && imageTools), ...webTools },
-      // One round of image generation, then the model writes its reply.
-      stopWhen: withImageTool ? isStepCount(2) : undefined,
+      tools: { ...config.tools, ...(withOwnTools && ownTools), ...webTools },
+      // One round of image generation, or as many as the web tools need, then the model writes its
+      // reply. Its last step asks for no more tools, so it ends with an answer; a model that
+      // ignores that is stopped.
+      stopWhen: withOwnTools
+        ? [isStepCount(MAX_STEPS), ({ steps }: { steps: Steps }) => madeImage(steps.slice(0, -1))]
+        : undefined,
+      prepareStep:
+        withOwnTools && firecrawlTools
+          ? ({ steps, stepNumber }: { steps: Steps; stepNumber: number }) =>
+              stepNumber === MAX_STEPS - 1 || madeImage(steps) ? { toolChoice: 'none' } : undefined
+          : undefined,
       toolChoice: config.toolChoice,
       maxOutputTokens: replyLimit,
       topP: ignoredSampling.topP ? undefined : config.topP,
@@ -470,6 +506,29 @@ export const streamByokText = async ({
         sentQueries.add(trimmed);
         controller.enqueue({ type: 'search-query', query: trimmed });
       };
+      // Held until the reply ends, since the model can try a page again and get it.
+      const unreadPages = new Set<string>();
+      const readPages = new Set<string>();
+      const sendFirecrawlOutput = ({
+        query,
+        results,
+        page,
+        problem,
+        failedUrl,
+      }: FirecrawlOutput) => {
+        sendSearchQuery(query);
+        for (const { url, title } of results ?? []) sendSource(url, title);
+        if (page) {
+          readPages.add(page.url);
+          sendSource(page.url, page.title);
+        }
+        // The service failing says more than the page it failed on.
+        if (problem) controller.enqueue({ type: 'web-problem', problem });
+        else if (failedUrl) unreadPages.add(failedUrl);
+      };
+      const sendUnreadPages = () => {
+        for (const url of unreadPages) if (!readPages.has(url)) send({ type: 'unread-link', url });
+      };
       // The reply so far, to place citations: providers give them as positions in a text block, in
       // a step's text, or as the cited sentence itself.
       let replyText = '';
@@ -497,8 +556,8 @@ export const streamByokText = async ({
       const withImageTokens = (chatTokens: number | undefined, imageTokens: number) =>
         chatTokens === undefined ? undefined : chatTokens + imageTokens;
 
-      const pump = async (withImageTool: boolean) => {
-        for await (const part of startStream(withImageTool).fullStream) {
+      const pump = async (withOwnTools: boolean) => {
+        for await (const part of startStream(withOwnTools).fullStream) {
           if (part.type === 'text-delta') {
             replyText += part.text;
             send({ type: 'text', text: part.text });
@@ -506,6 +565,12 @@ export const streamByokText = async ({
             stepStart = replyText.length;
             stepCitations = [];
           } else if (part.type === 'text-start') {
+            // What a model says before using a tool and its answer after are separate paragraphs.
+            if (withOwnTools && stepStart > 0 && replyText.length === stepStart) {
+              replyText += '\n\n';
+              stepStart = replyText.length;
+              send({ type: 'text', text: '\n\n' });
+            }
             textBlockStarts.set(part.id, replyText.length);
           } else if (part.type === 'text-end') {
             // Claude cites whole text blocks; OpenAI gives a range within the block.
@@ -581,7 +646,8 @@ export const streamByokText = async ({
             const isSearch = webSearchToolNames.has(part.toolName);
             const detail = isSearch ? input.query : input.url;
             if (!isSearch && input.url) pageReads.set(part.toolCallId, input.url);
-            if (isSearch) sendSearchQuery(input.query);
+            // Firecrawl's is named once it has run: a call past the reply's limit never does.
+            if (isSearch && !firecrawlTools) sendSearchQuery(input.query);
             controller.enqueue({
               type: 'web-activity',
               activity: isSearch ? 'search' : 'read',
@@ -592,6 +658,10 @@ export const streamByokText = async ({
             (webSearchToolNames.has(part.toolName) || pageReadToolNames.has(part.toolName))
           ) {
             controller.enqueue({ type: 'web-activity' });
+            if (firecrawlTools) {
+              if (part.type === 'tool-result') sendFirecrawlOutput(part.output as FirecrawlOutput);
+              continue;
+            }
             // A page Claude read comes back as a tool result, not a source.
             const page = part.type === 'tool-result' ? (part.output as PageReadOutput) : undefined;
             if (page?.type === 'web_fetch_result' && page.url) {
@@ -664,18 +734,21 @@ export const streamByokText = async ({
         }
       };
 
-      let withImageTool = Boolean(imageTools);
+      let withOwnTools = Boolean(ownTools);
       for (;;) {
         try {
-          await pump(withImageTool);
+          await pump(withOwnTools);
+          sendUnreadPages();
           break;
         } catch (error) {
-          // A model that cannot call tools still gets to answer, just without the image tool.
-          if (withImageTool && !hasOutput && !signal?.aborted && isToolRejection(error)) {
+          // A model that cannot call tools still gets to answer, just without our tools.
+          if (withOwnTools && !hasOutput && !signal?.aborted && isToolRejection(error)) {
             if (pendingImages) setPendingImages(0);
-            withImageTool = false;
+            withOwnTools = false;
+            if (firecrawlTools) controller.enqueue({ type: 'web-problem', problem: 'no-tools' });
             continue;
           }
+          sendUnreadPages();
           controller.enqueue({
             type: 'error',
             error: describeProviderError(providerName, apiKey, error),

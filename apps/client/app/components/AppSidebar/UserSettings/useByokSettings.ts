@@ -15,6 +15,7 @@ import {
   hasVault,
   isProviderConfigured,
   isProviderConfiguredSync,
+  isToolKey,
   isVaultUnlocked,
   lockSavedKeys,
   removePassphrase,
@@ -28,6 +29,7 @@ import {
   VaultError,
   type ByokProvider,
   type PasskeyDraft,
+  type VaultKeyId,
   type VaultUnlockMethods,
 } from '@/utils/byok-vault';
 import { byokHintAtom, byokProviderRequestAtom } from '@/store';
@@ -38,6 +40,7 @@ import {
   normalizeOllamaUrl,
   pingOllama,
 } from '@/utils/ollama';
+import { isFirecrawlKeyRejected } from '@/utils/firecrawl';
 import { markStartedToastAsSeen } from '@/utils/lforage';
 import { startOpenRouterSignIn } from '@/utils/openrouter-auth';
 import { byokProviders, type ConfirmState } from '@/components/AppSidebar/UserSettings/shared';
@@ -60,38 +63,50 @@ export type PasskeyStep =
 
 /**
  * Which key a save is for: the one typed in the field, or one already in use without being saved
- * (OpenRouter's from signing in, or a key used without saving).
+ * (OpenRouter's from signing in, or a key used without saving). 'tool' is the Firecrawl key typed
+ * in the Tools section.
  */
-export type KeySource = 'field' | 'connected';
+export type KeySource = 'field' | 'connected' | 'tool';
 
 interface KeyToSave {
-  provider: ByokProvider;
+  provider: VaultKeyId;
   value: string;
 }
 
 /** Where focus goes once a change has rendered. */
-type FocusTarget = 'card' | 'undo' | ByokProvider;
+type FocusTarget = 'card' | 'undo' | VaultKeyId;
 
 const untilReload = 'Works until you reload or close this tab.';
-const providerLabel = (id: ByokProvider) =>
-  byokProviders.find((item) => item.id === id)?.label ?? 'Provider';
+const keyLabel = (id: VaultKeyId) =>
+  id === 'firecrawl'
+    ? 'Firecrawl'
+    : (byokProviders.find((item) => item.id === id)?.label ?? 'Provider');
 
 /** What the provider said about a key just added, shown with the key list. */
 export interface KeyNotice {
-  provider: ByokProvider;
+  provider: VaultKeyId;
   tone: 'warning' | 'success';
   title: string;
   description: string;
 }
 
 /** A notice when the provider turns a pasted key down. Runs after saving, so nothing waits on it. */
-const checkPastedKey = async ({ provider, value }: KeyToSave): Promise<KeyNotice | null> =>
-  (await isProviderKeyRejected(provider, value))
+const checkPastedKey = async (
+  { provider, value }: KeyToSave,
+  persistent: boolean
+): Promise<KeyNotice | null> =>
+  (await (isToolKey(provider)
+    ? isFirecrawlKeyRejected(value)
+    : isProviderKeyRejected(provider, value)))
     ? {
         provider,
         tone: 'warning',
-        title: `${providerLabel(provider)} didn't accept this key`,
-        description: 'Check that it was copied in full, then add it again.',
+        title: `${keyLabel(provider)} didn't accept this key`,
+        // A saved tool key hides its field until Replace is pressed.
+        description:
+          persistent && isToolKey(provider)
+            ? 'Press Replace and paste the full key again.'
+            : 'Check that it was copied in full, then add it again.',
       }
     : null;
 
@@ -169,6 +184,10 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
   const [isSavingPassphrase, setIsSavingPassphrase] = useState(false);
   const [provider, setProvider] = useState<ByokProvider>('google');
   const [apiKey, setApiKey] = useState('');
+  const [toolKey, setToolKey] = useState('');
+  const [isFirecrawlSaved, setIsFirecrawlSaved] = useState(false);
+  // The key field, shown again while a saved Firecrawl key is being replaced.
+  const [isReplacingToolKey, setIsReplacingToolKey] = useState(false);
   const [passkeyOffered, setPasskeyOffered] = useState(false);
   const [passkeyStep, setPasskeyStep] = useState<PasskeyStep>({ status: 'idle' });
   const [setupError, setSetupError] = useState<SetupProblem | null>(null);
@@ -181,6 +200,11 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     subscribeVault,
     () => getProviderKey(accountId, 'openrouter') ?? '',
     () => ''
+  );
+  const isFirecrawlUsable = useSyncExternalStore(
+    subscribeVault,
+    () => Boolean(getProviderKey(accountId, 'firecrawl')),
+    () => false
   );
   // Providers with a key usable now, saved or not; joined so the snapshot stays stable.
   const usableProviders = useSyncExternalStore(
@@ -196,8 +220,10 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
   // The connected OpenRouter card, which takes focus on the way back from signing in.
   const connectedCardRef = useRef<HTMLDivElement>(null);
   const connectOpenRouterRef = useRef<HTMLButtonElement>(null);
-  // The list of added keys; each row is found by its data-provider.
+  // The lists of added keys; each row is found by its data-provider.
   const keyListRef = useRef<HTMLDivElement>(null);
+  const toolListRef = useRef<HTMLDivElement>(null);
+  const toolKeyInputRef = useRef<HTMLInputElement>(null);
   // Saving or removing a key removes the pressed button, so focus moves to what replaced it.
   const pendingFocus = useRef<FocusTarget | null>(null);
   // A key used without saving that was just removed. Settings offers Undo in its place: a toast
@@ -214,6 +240,7 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     const configured = await Promise.all(
       byokProviders.map(async ({ id }) => ((await isProviderConfigured(accountId, id)) ? id : null))
     );
+    setIsFirecrawlSaved(await isProviderConfigured(accountId, 'firecrawl'));
     setConfiguredProviderIds(configured.filter((id): id is ByokProvider => id !== null));
   };
 
@@ -236,6 +263,7 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     setSetupError(null);
     setRemovedKey(null);
     setKeyNotice(null);
+    setIsReplacingToolKey(false);
     pendingFocus.current = null;
   }, [open]);
 
@@ -254,11 +282,21 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
         ? undoRef.current
         : target === 'card'
           ? connectedCardRef.current
-          : keyListRef.current?.querySelector<HTMLElement>(`[data-provider="${target}"]`);
+          : (isToolKey(target) ? toolListRef : keyListRef).current?.querySelector<HTMLElement>(
+              `[data-provider="${target}"]`
+            );
     if (!element) return;
     pendingFocus.current = null;
     element.focus();
-  }, [configuredProviderIds, usableProviders, openRouterKey, removedKey]);
+  }, [
+    configuredProviderIds,
+    usableProviders,
+    openRouterKey,
+    isFirecrawlSaved,
+    isFirecrawlUsable,
+    isReplacingToolKey,
+    removedKey,
+  ]);
 
   // Arriving from a model picker's provider row: pick that provider and ready its key field.
   useEffect(() => {
@@ -308,7 +346,7 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
   };
 
   /** Stops using a key that was never saved, leaving Undo in its place. */
-  const forgetSessionKey = (forgotten: ByokProvider) => {
+  const forgetSessionKey = (forgotten: VaultKeyId) => {
     const value = getProviderKey(accountId, forgotten);
     forgetSessionProviderKey(accountId, forgotten);
     setKeyNotice((notice) => (notice?.provider === forgotten ? null : notice));
@@ -326,7 +364,7 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     forgetSessionKey('openrouter');
   };
 
-  const handleForgetSessionKey = (forgotten: ByokProvider) => forgetSessionKey(forgotten);
+  const handleForgetSessionKey = (forgotten: VaultKeyId) => forgetSessionKey(forgotten);
 
   const handleUndoRemove = () => {
     if (!removedKey) return;
@@ -339,6 +377,11 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
   const readKey = (source: KeySource): KeyToSave | null => {
     if (source === 'connected') {
       return openRouterKey ? { provider: 'openrouter', value: openRouterKey } : null;
+    }
+    if (source === 'tool') {
+      const value = toolKey.trim();
+      if (!value) toast.error('Paste your Firecrawl key first.');
+      return value ? { provider: 'firecrawl', value } : null;
     }
     const isOllama = provider === 'ollama';
     // Ollama stores its server URL; blank means the default local server.
@@ -359,9 +402,15 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     source: KeySource
   ) => {
     if (source === 'field') setApiKey('');
+    if (source === 'tool') {
+      setToolKey('');
+      setIsReplacingToolKey(false);
+    }
     // They have a provider now, so the "add a provider key" nudge no longer applies.
-    void markStartedToastAsSeen(accountId).catch(() => {});
-    setByokHint(null);
+    if (!isToolKey(savedProvider)) {
+      void markStartedToastAsSeen(accountId).catch(() => {});
+      setByokHint(null);
+    }
     // A newer key for the same provider must not be replaced by an Undo.
     setRemovedKey(null);
     setKeyNotice(null);
@@ -373,20 +422,21 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
       void checkOllama(value, persistent).then(report);
       return;
     }
-    const label = providerLabel(savedProvider);
+    const label = keyLabel(savedProvider);
     toast.success(
-      persistent ? `${label} saved on this device` : `${label} key ready`,
+      persistent ? `${label} key saved on this device` : `${label} key ready`,
       persistent ? undefined : { description: untilReload }
     );
     // Only a pasted key can be mistyped; the others came from the provider or were checked.
-    if (source === 'field') void checkPastedKey({ provider: savedProvider, value }).then(report);
+    if (source !== 'connected')
+      void checkPastedKey({ provider: savedProvider, value }, persistent).then(report);
   };
 
-  const handleUseForSession = async () => {
-    const key = readKey('field');
+  const handleUseForSession = async (source: KeySource = 'field') => {
+    const key = readKey(source);
     if (!key) return;
     setSessionProviderKey(accountId, key.provider, key.value);
-    await afterKeySaved(key, false, 'field');
+    await afterKeySaved(key, false, source);
   };
 
   const handleSaveToVault = async (source: KeySource = 'field') => {
@@ -396,19 +446,19 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
       await saveProviderKey(accountId, key.provider, key.value);
       await afterKeySaved(key, true, source);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Couldn't save this provider key.");
+      toast.error(error instanceof Error ? error.message : "Couldn't save this key.");
     }
   };
 
   /** Saves a key that was used without saving, once saved keys are unlocked. */
-  const handleSaveSessionKey = async (sessionProvider: ByokProvider) => {
+  const handleSaveSessionKey = async (sessionProvider: VaultKeyId) => {
     const value = getProviderKey(accountId, sessionProvider);
     if (!value) return;
     try {
       await saveProviderKey(accountId, sessionProvider, value);
       await afterKeySaved({ provider: sessionProvider, value }, true, 'connected');
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Couldn't save this provider key.");
+      toast.error(error instanceof Error ? error.message : "Couldn't save this key.");
     }
   };
 
@@ -534,7 +584,7 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     }
   };
 
-  const handleRemoveKey = (providerId: ByokProvider) => {
+  const handleRemoveKey = (providerId: VaultKeyId) => {
     if (!vaultUnlocked) return;
     confirm.setProviderToRemove(providerId);
   };
@@ -547,24 +597,42 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
       await removeProviderKey(accountId, providerToRemove);
       setKeyNotice((notice) => (notice?.provider === providerToRemove ? null : notice));
       await refreshVault();
-      toast.success('Provider key removed');
+      toast.success(`${keyLabel(providerToRemove)} key removed`);
     } catch {
-      toast.error("Couldn't remove this provider key.");
+      toast.error("Couldn't remove this key.");
     } finally {
       confirm.setIsPending(false);
       confirm.setProviderToRemove(null);
     }
   };
 
-  const handlePasteApiKey = async () => {
+  const handleCancelReplace = () => {
+    setToolKey('');
+    pendingFocus.current = 'firecrawl';
+    setIsReplacingToolKey(false);
+  };
+
+  /** Readies the Firecrawl key's field, or its row when a key is already saved. */
+  const focusFirecrawl = () => {
+    if (!isProviderConfiguredSync(accountId, 'firecrawl')) {
+      toolKeyInputRef.current?.focus({ preventScroll: true });
+      return;
+    }
+    const row = toolListRef.current?.querySelector<HTMLElement>('[data-provider="firecrawl"]');
+    // Right after opening, the row shows only once the saved keys have been read.
+    if (row) row.focus({ preventScroll: true });
+    else pendingFocus.current = 'firecrawl';
+  };
+
+  const handlePasteApiKey = async (source: 'field' | 'tool' = 'field') => {
     try {
       const clipboardValue = await navigator.clipboard.readText();
       if (!clipboardValue.trim()) {
         toast.error('Nothing to paste. Copy your key first.');
         return;
       }
-      setApiKey(clipboardValue.trim());
-      toast.success('Provider key pasted');
+      (source === 'tool' ? setToolKey : setApiKey)(clipboardValue.trim());
+      toast.success('Key pasted');
     } catch {
       toast.error("Couldn't read the clipboard. Paste the key into the field instead.");
     }
@@ -623,6 +691,16 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     openRouterKey,
     isConnectingOpenRouter,
     saveSource,
+    toolKey,
+    setToolKey,
+    isFirecrawlSaved,
+    isFirecrawlUsable,
+    isReplacingToolKey,
+    setIsReplacingToolKey,
+    handleCancelReplace,
+    focusFirecrawl,
+    toolListRef,
+    toolKeyInputRef,
     apiKeyInputRef,
     connectedCardRef,
     connectOpenRouterRef,
