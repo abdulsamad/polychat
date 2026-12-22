@@ -13,6 +13,9 @@ import { CONTEXT_MESSAGE_LIMITS } from '@/utils/chat-context';
 
 export const MAX_IMPORT_FILE_BYTES = 50 * 1024 * 1024;
 
+/** The most a reply can find itself: 3 searches of 10. They load as the chat opens. */
+const MAX_FOUND_IMAGES = 30;
+
 /** The chat a file holds, before it gets an id and a record of its own. */
 export interface ThreadImport {
   name: string;
@@ -196,7 +199,13 @@ const readMessage = (exported: z.infer<typeof message>, newId: () => string): IM
     citations: rest.citations?.filter(({ url }) => sourceUrls.has(url)),
     unreadLinks: rest.unreadLinks?.filter(isWebUrl),
     foundImages: rest.foundImages
-      ?.filter(({ url, pageUrl }) => /^https:\/\//i.test(url) && isWebUrl(pageUrl))
+      ?.filter(
+        ({ url, pageUrl }, index, images) =>
+          /^https:\/\//i.test(url) &&
+          isWebUrl(pageUrl) &&
+          images.findIndex((image) => image.url === url) === index
+      )
+      .slice(0, MAX_FOUND_IMAGES)
       .map(compact),
     metadata: compact({
       ...metadata,

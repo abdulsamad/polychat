@@ -444,6 +444,8 @@ const useHandleChatResponse = () => {
                   profile: thread.settings.profile,
                   requestId: job.id,
                   requestState: 'streaming',
+                  // Kept if the page closes before the reply ends.
+                  ...(firecrawlCredits ? { firecrawlCredits } : {}),
                   ...(reasoning ? { reasoningComplete } : {}),
                 },
                 role: 'assistant',
@@ -566,6 +568,7 @@ const useHandleChatResponse = () => {
               scheduleMessageUpdate();
             } else if (part.type === 'web-credits') {
               firecrawlCredits += part.credits;
+              scheduleMessageUpdate();
             } else if (part.type === 'web-activity') {
               webActivity = part.activity && { activity: part.activity, detail: part.detail };
               scheduleMessageUpdate();

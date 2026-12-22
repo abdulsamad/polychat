@@ -339,7 +339,9 @@ const ExportHeader = ({ name, messages }: { name: string; messages: IMessage[] }
       </p>
       {stats.replies > 0 && (
         <p className="mt-3 flex flex-wrap gap-1.5 text-xs text-muted-foreground">
-          <span className={chip}>{formatTokens(stats.totalTokens)} tokens</span>
+          {stats.totalTokens > 0 && (
+            <span className={chip}>{formatTokens(stats.totalTokens)} tokens</span>
+          )}
           {stats.reasoningTokens > 0 && (
             <span className={chip}>{formatTokens(stats.reasoningTokens)} thinking</span>
           )}
