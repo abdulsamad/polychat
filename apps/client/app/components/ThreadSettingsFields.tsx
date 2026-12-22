@@ -578,6 +578,24 @@ const ThreadSettingsFields = ({
                   </Select>
                 </div>
               )}
+              {isSearchOn &&
+                canSearch &&
+                !usesFirecrawl &&
+                selectedModel?.supportsTools !== false &&
+                (hasFirecrawlKey ? (
+                  <p className="text-xs text-muted-foreground">
+                    Built-in search finds pages, not photos. Choose Firecrawl to see photos in
+                    replies.
+                  </p>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="link"
+                    className="h-auto justify-start p-0 text-left text-xs whitespace-normal pointer-coarse:min-h-11"
+                    onClick={() => onOpenSettings('tools')}>
+                    Add a Firecrawl key to see photos in replies
+                  </Button>
+                ))}
               {canSearch && usesFirecrawl && (
                 <p className="text-xs text-muted-foreground">
                   {webAccess.links
