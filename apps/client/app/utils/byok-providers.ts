@@ -113,6 +113,22 @@ const MAX_IMAGE_SEARCHES = 3;
 /** Room for each search and page read in a step of its own, a picture, and the reply. */
 const MAX_STEPS = MAX_WEB_SEARCHES + MAX_PAGE_READS + 2;
 
+/**
+ * What to do when asked for photos on the provider's own search, which finds pages but gives the
+ * model no pictures. Unprompted, models refuse and leave it there, or make an address up.
+ */
+const getPhotoSearchNote = (listsSources: boolean) =>
+  [
+    'When the user asks you to find or show existing photos or images of something, search the web for pages likely to have them. This does not apply when they want a new image made.',
+    // The name comes before the link: a citation covering the whole link becomes a numbered marker.
+    'Say in one short sentence that the photos open on those pages, then list a few of the pages, and never answer with only a refusal. For each, write the page or site name as plain text, then what the page is about, then its link. You have not seen the photos, so do not describe them.',
+    'Use only the exact addresses a search gave you. Never guess one, and never write a Markdown image. Without an exact address, give the page and site name alone.',
+    listsSources &&
+      'Pages you cite from the search are also listed as links under your reply, so do not add a separate list of sources.',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
 /** The provider's own web tools, which run on the provider and bill the user's key. */
 const getWebTools = (
   provider: ByokProvider,
@@ -374,10 +390,11 @@ export const streamByokText = async ({
   const latestUserText = messages
     ? (messages.filter(({ role }) => role === 'user').at(-1)?.content ?? '')
     : prompt || '';
+  const usesBuiltInSearch = Boolean(!firecrawlKey && webAccess?.search && modelConfig?.webSearch);
   const webTools = firecrawlKey
     ? undefined
     : getWebTools(providerName, model, client, {
-        search: Boolean(webAccess?.search && modelConfig?.webSearch),
+        search: usesBuiltInSearch,
         links: Boolean(webAccess?.links && hasWebLink(latestUserText)),
       });
   const firecrawlTools =
@@ -395,7 +412,7 @@ export const streamByokText = async ({
   const useResponsesApi = Boolean(webTools && webAccess?.searchUsesResponsesApi);
   const imageTools = imageTool && {
     generate_image: tool({
-      description: `Generate an image from a text description. Use it only when the user asks for an image, drawing or picture. The image is shown to the user automatically, so do not repeat it as a link, SVG or base64.${firecrawlTools ? ' To show existing photos of real things, use image_search instead.' : ''}`,
+      description: `Generate an image from a text description. Use it only when the user asks for an image, drawing or picture. The image is shown to the user automatically, so do not repeat it as a link, SVG or base64.${firecrawlTools ? ' To show existing photos of real things, use image_search instead.' : usesBuiltInSearch ? ' When the user wants existing photos of real things, search the web instead.' : ''}`,
       inputSchema: z.object({
         prompt: z.string().describe('A detailed description of the image to generate.'),
       }),
@@ -424,10 +441,16 @@ export const streamByokText = async ({
   type Steps = { toolCalls: { toolName: string }[] }[];
   const madeImage = (steps: Steps) =>
     steps.some(({ toolCalls }) => toolCalls.some(({ toolName }) => toolName === 'generate_image'));
+  // First, so the person's own instructions and the reply language still have the last word. The
+  // translator returns only the revised text, so a request for photos is text to translate there.
+  const instructions =
+    usesBuiltInSearch && profile !== 'grammar-corrector'
+      ? `${getPhotoSearchNote(!webAccess?.mayLackSources)}\n\n${config.prompt}`
+      : config.prompt;
   const startStream = (withOwnTools: boolean) =>
     streamText({
       model: languageModel(providerName, model, client, useResponsesApi),
-      instructions: config.prompt,
+      instructions,
       messages: messages?.map(toModelMessage) || [
         { role: 'user', content: toModelContent(prompt || '', imageAttachments) },
       ],
