@@ -124,6 +124,18 @@ const ImageGroup = ({
   // One that doesn't load is replaced by the next spare, so the grid mostly keeps its height.
   const shown = collapsible && !expanded ? listed.slice(0, limit) : listed;
 
+  const replaceFailed = (url: string) => {
+    unavailableImages.add(url);
+    const items = () => contentRef.current?.querySelectorAll('li') ?? [];
+    const place = shown.findIndex((image) => image.url === url);
+    const hadFocus = items()[place]?.contains(document.activeElement);
+    flushSync(() => setFailed((urls) => new Set(urls).add(url)));
+    if (!hadFocus) return;
+    // Focus goes to what took its place, not back to the top of the page.
+    const next = items()[Math.min(place, items().length - 1)];
+    next?.querySelector<HTMLElement>('button, a')?.focus({ preventScroll: true });
+  };
+
   const toggle = (event: MouseEvent<HTMLButtonElement>) => {
     const button = event.currentTarget;
     flushSync(() => setExpanded(!expanded));
@@ -152,10 +164,7 @@ const ImageGroup = ({
                 image={image}
                 id={foundImageId(messageId, image.index)}
                 eager={eager}
-                onFail={(url) => {
-                  unavailableImages.add(url);
-                  setFailed((urls) => new Set(urls).add(url));
-                }}
+                onFail={replaceFailed}
               />
             ))}
           </ul>

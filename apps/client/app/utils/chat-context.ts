@@ -24,7 +24,15 @@ export interface ContextMessage {
   role: 'user' | 'assistant';
   content: string;
   imageAttachments?: ImageAttachment[];
+  /** Pictures an image search showed. Only the search is carried, never an address. */
+  foundImages?: { query: string }[];
 }
+
+/** A reply of pictures alone still answered, so it is not left looking unanswered. */
+const getContextText = ({ content, foundImages }: ContextMessage) =>
+  content.trim() || !foundImages?.length
+    ? content
+    : `[Showed pictures found for: ${[...new Set(foundImages.map(({ query }) => query))].join(', ')}]`;
 
 const cutShortNote = '\n\n[Cut short to fit the request limit]';
 
@@ -33,7 +41,9 @@ const cutShortNote = '\n\n[Cut short to fit the request limit]';
  * message sends its files. On hosted models it also stays within the server's per-message limit:
  * a long reply from a model with a higher output limit is cut short.
  */
-const toContextContent = ({ content, imageAttachments = [] }: ContextMessage, hosted: boolean) => {
+const toContextContent = (message: ContextMessage, hosted: boolean) => {
+  const { imageAttachments = [] } = message;
+  const content = getContextText(message);
   const attachmentNote = imageAttachments.length
     ? `\n\n[Attached earlier, not sent again: ${imageAttachments.map(({ name }) => name).join(', ')}]`
     : '';
@@ -80,7 +90,7 @@ export const buildContextMessages = (
     if (recent.length === messageLimit) break;
     const message = history[index];
     // A failed or cancelled reply leaves nothing to carry forward.
-    if (!message.content.trim() && !message.imageAttachments?.length) continue;
+    if (!getContextText(message).trim() && !message.imageAttachments?.length) continue;
     const content = toContextContent(message, hosted);
     if (content.length > budget) break;
     budget -= content.length;

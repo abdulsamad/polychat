@@ -215,3 +215,16 @@ test('found pictures keep only https images with a web page', () => {
   assert.deepEqual(result.chat.messages[1].foundImages, [image]);
   assert.equal(result.chat.messages[1].metadata.firecrawlCredits, undefined);
 });
+
+test('found pictures are kept once each, and no more than a reply can find', () => {
+  const foundImages = Array.from({ length: 80 }, (_, index) => ({
+    url: `https://img.example/${Math.floor(index / 2)}.jpg`,
+    pageUrl: 'https://a.example/',
+    query: `q${index}`,
+  }));
+  const result = parseThreadExport(exported({}, [prompt, { ...reply, foundImages }]), newId);
+  assert.ok(result.ok);
+  const urls = result.chat.messages[1].foundImages?.map(({ url }) => url) ?? [];
+  assert.equal(urls.length, 30);
+  assert.equal(new Set(urls).size, 30);
+});

@@ -267,8 +267,8 @@ of pictures, each with a link to its page. Select one to view it full screen. Ex
 filtered out.
 
 The pictures load from the sites they are on, so those sites can see your IP address, as when you
-visit them. They aren't copied into the chat: one that its site blocks or removes is left out, and
-exported chats list links to the pages instead.
+visit them. They aren't copied into the chat: one that its site blocks or removes is skipped, and
+exported or shared chats list links to the pages instead.
 
 ### Protection from untrusted pages
 

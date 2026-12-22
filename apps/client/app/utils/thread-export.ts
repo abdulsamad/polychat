@@ -8,6 +8,15 @@ import { downloadBlob } from '@/utils';
 // id, as the chat shows it: looking their names up would ask every provider for its model list.
 const modelNames = new Map<string, string>(supportedModels.map(({ name, text }) => [name, text]));
 
+/** A picture from an image search, as a link to its page: a Markdown viewer would load the picture. */
+const foundImageLink = ({ title, pageUrl }: NonNullable<IMessage['foundImages']>[number]) => {
+  const label = title?.replace(/\s+/g, ' ').replace(/[\\[\]]/g, '\\$&');
+  const address = pageUrl.replace(/[()<>\s]/g, (character) =>
+    character === '(' ? '%28' : character === ')' ? '%29' : encodeURIComponent(character)
+  );
+  return `- [${label ? `Image: ${label}` : 'Image'}](${address})`;
+};
+
 /**
  * A chat as Markdown text, for the share sheet, the clipboard or an export. Media is named, never
  * embedded, and a prompt or reply that failed or was never sent is left out, as it was never part
@@ -27,6 +36,7 @@ export const formatThreadForSharing = (name: string, messages: readonly IMessage
               ...[...(message.imageAttachments || []), ...(message.fileAttachments || [])].map(
                 ({ name }) => `[Attachment: ${name}]`
               ),
+              (message.foundImages || []).map(foundImageLink).join('\n'),
             ]
               .filter(Boolean)
               .join('\n\n');
