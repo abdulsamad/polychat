@@ -25,6 +25,8 @@ export type ModelOption = Omit<SupportedModel, 'name' | 'disabled'> & {
   isDiscovered?: boolean;
   /** A short line shown beside the name, such as a price. */
   note?: string;
+  /** Why the model can't be picked here. Shown in place of what it can do. */
+  disabledReason?: string;
   imageCapabilities?: ImageModelCapabilities;
   videoCapabilities?: VideoModelCapabilities;
   /** False only when the provider's model list says the model cannot call tools. */

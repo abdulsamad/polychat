@@ -8,6 +8,7 @@ import {
   incognitoThreadsAtom,
   refreshThreadsAtom,
   threadAtom,
+  previousRepliesAtom,
   threadMessagesAtom,
   threadsRefreshAtom,
   waitForPersistence,
@@ -30,6 +31,8 @@ import {
 export const canToggleIncognitoAtom = atom((get) => {
   const thread = get(threadAtom);
   if (!thread || !isUntouchedChat(thread, get(threadMessagesAtom)[thread.id] ?? [])) return false;
+  // Back on its copied reply, the fork still holds the one asked for since.
+  if (get(previousRepliesAtom)[thread.id]) return false;
   // A fork of an incognito chat holds that chat's messages, so only "Save chat" may save it.
   const sourceId = thread.metadata.fork?.sourceId;
   return !(sourceId && get(incognitoThreadsAtom).some(({ id }) => id === sourceId));
