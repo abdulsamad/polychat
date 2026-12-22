@@ -1,15 +1,4 @@
-import {
-  isValidElement,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ComponentProps,
-  type HTMLAttributes,
-  type ReactNode,
-} from 'react';
-import { useReducedMotion } from 'motion/react';
+import { isValidElement, useMemo, type HTMLAttributes, type ReactNode } from 'react';
 import { TerminalIcon } from 'lucide-react';
 import Markdown, { type Components, type Options } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -31,13 +20,15 @@ import {
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import CodeBlock from '@/components/Message/CodeBlock';
 import CopyButton from '@/components/Message/CopyButton';
+import FadeWord from '@/components/Message/FadeWord';
 import MathFormula from '@/components/Message/MathFormula';
 import MessageImage from '@/components/Message/MessageImage';
 import { normalizeMath } from '@/utils/markdown-math';
 import { hasClosingFence } from '@/utils/code-preview';
 import { splitWebLinks } from '@/utils/web-links';
 import { placeCitationMarks, remarkCitations, type CitationTarget } from '@/utils/citations';
-import { STREAM_FADE_MS, createFadeTracker, rehypeStreamFade } from '@/utils/stream-fade';
+import { rehypeStreamFade } from '@/utils/stream-fade';
+import useStreamFade from '@/hooks/useStreamFade';
 import { CitationMarker, describeSources } from './Sources';
 import { useIsStaticExport } from './static-export';
 
@@ -66,12 +57,6 @@ interface MarkdownNode {
   type: string;
   value?: string;
 }
-
-/**
- * A reply first shown while streaming fades in whole only while this short: a first update, not
- * a long reply opened mid-stream.
- */
-const MOUNT_FADE_MAX_CHARS = 600;
 
 const filenamePattern = /^(?:[\w@.-]+[\\/])*[\w@.-]+\.[a-z0-9]{1,12}$/i;
 
@@ -146,26 +131,8 @@ const getTextContent = (content: ReactNode): string => {
   return '';
 };
 
-// Keeps its first start, so later updates don't shift a running fade, and a word moved into bold or
-// a list carries on instead of blinking out.
-const Word = ({
-  'data-start': start,
-  node: _node,
-  ...rest
-}: ComponentProps<'span'> & { 'data-start'?: number; node?: unknown }) => {
-  const startRef = useRef<number | undefined>(undefined);
-  if (start === undefined) startRef.current = undefined;
-  else startRef.current ??= start;
-  return (
-    <span
-      {...rest}
-      {...(startRef.current ? { style: { animationDelay: `${startRef.current}ms` } } : {})}
-    />
-  );
-};
-
 const markdownComponents: Components = {
-  span: Word,
+  span: FadeWord,
   code(props) {
     const { children, className, node, ...rest } = props;
     // remark-math marks formulas as code with these classes.
@@ -364,37 +331,11 @@ const Text = ({
         : text
     );
   }, [isUser, message, citations, citationMarks]);
-  // Only a reply that starts streaming here fades in from its first words; one opened mid-reply
-  // keeps what it has (the message fades in as a whole) and fades only what arrives next.
-  const [fadeTracker] = useState(() =>
-    createFadeTracker(isStreaming && markdown.length <= MOUNT_FADE_MAX_CHARS ? 0 : markdown.length)
+  const fade = useStreamFade(markdown, isStreaming);
+  const rehypePlugins = useMemo<Options['rehypePlugins']>(
+    () => (fade ? [[rehypeStreamFade, fade]] : []),
+    [fade]
   );
-  // Once a reply has streamed here it keeps fading after it finishes: the last text lands in the
-  // same update that ends the stream, and words still fading finish instead of snapping in.
-  const [hasStreamed, setHasStreamed] = useState(isStreaming);
-  if (isStreaming && !hasStreamed) setHasStreamed(true);
-  // Renders once more after the stream ends and the last fade is over, so the last block goes
-  // back to plain text.
-  const [settledRender, setSettledRender] = useState(0);
-  useEffect(() => {
-    if (isStreaming || !hasStreamed) return;
-    const timeout = setTimeout(() => setSettledRender((count) => count + 1), STREAM_FADE_MS);
-    return () => clearTimeout(timeout);
-  }, [isStreaming, hasStreamed]);
-  // Read once, on mount (motion does not follow the setting live); app.css also stops the
-  // animation, so turning it on mid-reply still takes effect.
-  const reduceMotion = useReducedMotion();
-  const rehypePlugins = useMemo<Options['rehypePlugins']>(() => {
-    if (!hasStreamed || reduceMotion) return [];
-    // settledRender only asks for this read again.
-    void settledRender;
-    const now = performance.now();
-    return [[rehypeStreamFade, { entries: fadeTracker.read(markdown.length, now), now }]];
-  }, [hasStreamed, reduceMotion, markdown, fadeTracker, settledRender]);
-  // Arrival is recorded once the text is on screen, so a render React drops records nothing.
-  useLayoutEffect(() => {
-    if (hasStreamed) fadeTracker.record(markdown.length, performance.now());
-  }, [hasStreamed, markdown, fadeTracker]);
   // The user's text is shown as typed, never as markdown; only its web links become links.
   const userParts = useMemo(() => (isUser ? splitWebLinks(message || '') : []), [isUser, message]);
 

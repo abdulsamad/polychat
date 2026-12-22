@@ -139,3 +139,25 @@ export const rehypeStreamFade =
       if (block.type === 'element' && blockEnd !== undefined && blockEnd > from) split(block);
     }
   };
+
+/** Plain text split into what has settled and the words still fading, for text without markdown. */
+export const splitFadingText = (text: string, entries: FadeEntry[], now: number) => {
+  const from = entries[0].length;
+  if (from >= text.length) return { settled: text, words: [] };
+  // Back to the start of a word cut by an update, so it settles as a whole.
+  let begin = from;
+  while (begin > 0 && !/\s/.test(text[begin - 1])) begin -= 1;
+
+  const words = Array.from(text.slice(begin).matchAll(WORD), (match) => ({
+    word: match[0],
+    offset: begin + match.index,
+  }));
+  const first = words.findIndex(({ offset }) => offset >= from);
+  if (first === -1) return { settled: text, words: [] };
+  return {
+    settled: text.slice(0, words[first].offset),
+    words: words
+      .slice(first)
+      .map((word) => ({ ...word, start: getFadeStart(entries, word.offset, now) })),
+  };
+};
