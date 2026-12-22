@@ -3,7 +3,9 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
+  useRef,
   useState,
+  type ComponentProps,
   type HTMLAttributes,
   type ReactNode,
 } from 'react';
@@ -144,7 +146,29 @@ const getTextContent = (content: ReactNode): string => {
   return '';
 };
 
+/**
+ * A word of a streaming reply. Its fade start is kept from when the element appears, so later
+ * updates never shift a running fade, and a word whose element is replaced (bold or a list closing
+ * around it) carries on from where its fade was instead of blinking out.
+ */
+const Word = ({
+  'data-start': start,
+  node: _node,
+  ...rest
+}: ComponentProps<'span'> & { 'data-start'?: number; node?: unknown }) => {
+  const startRef = useRef<number | undefined>(undefined);
+  if (start === undefined) startRef.current = undefined;
+  else startRef.current ??= start;
+  return (
+    <span
+      {...rest}
+      {...(startRef.current ? { style: { animationDelay: `${startRef.current}ms` } } : {})}
+    />
+  );
+};
+
 const markdownComponents: Components = {
+  span: Word,
   code(props) {
     const { children, className, node, ...rest } = props;
     // remark-math marks formulas as code with these classes.
@@ -367,7 +391,8 @@ const Text = ({
     if (!hasStreamed || reduceMotion) return [];
     // settledRender only asks for this read again.
     void settledRender;
-    return [[rehypeStreamFade, { entries: fadeTracker.read(markdown.length, performance.now()) }]];
+    const now = performance.now();
+    return [[rehypeStreamFade, { entries: fadeTracker.read(markdown.length, now), now }]];
   }, [hasStreamed, reduceMotion, markdown, fadeTracker, settledRender]);
   // Arrival is recorded once the text is on screen, so a render React drops records nothing.
   useLayoutEffect(() => {

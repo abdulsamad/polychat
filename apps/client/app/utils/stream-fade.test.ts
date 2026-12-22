@@ -88,10 +88,13 @@ const el = (tagName: string, children: Node[], start?: number, end?: number): No
 /** A top-level block holding one text node at `offset`. */
 const block = (tagName: string, value: string, offset = 0) =>
   el(tagName, [text(value, offset)], offset, offset + value.length);
-const run = (entries: FadeEntry[], ...blocks: Node[]) => {
-  rehypeStreamFade({ entries })(el('root', blocks));
+/** When `arrival` lands. */
+const ARRIVED = 1000;
+const runAt = (now: number, entries: FadeEntry[], ...blocks: Node[]) => {
+  rehypeStreamFade({ entries, now })(el('root', blocks));
   return blocks;
 };
+const run = (entries: FadeEntry[], ...blocks: Node[]) => runAt(ARRIVED, entries, ...blocks);
 
 const words = (node: Node) =>
   node.children!.map((child) => ({
@@ -102,15 +105,12 @@ const words = (node: Node) =>
   }));
 
 const delays = (node: Node) =>
-  node.children!.map((child) => {
-    const match = /animation-delay:(\d+)ms/.exec(String(child.properties?.style ?? ''));
-    return match ? Number(match[1]) : 0;
-  });
+  node.children!.map((child) => child.properties?.dataStart as number);
 
 /** Settled up to `from`, then one arrival up to `to`. */
 const arrival = (from: number, to: number): FadeEntry[] => [
   { length: from, time: -Infinity },
-  { length: to, time: 1000 },
+  { length: to, time: ARRIVED },
 ];
 
 test('splits text into word spans and fades only words at or after the settled offset', () => {
@@ -181,6 +181,28 @@ test('words of one arrival are spread out, and keep their delay as more text arr
     block('p', `${value} fourteen`)
   );
   assert.deepEqual(delays(longer).slice(0, first.length), first);
+});
+
+test('fast updates appear in order: each is spread over no longer than the gap before it', () => {
+  const value = 'word '.repeat(27).trim();
+  const entries: FadeEntry[] = [0, 45, 90, 134].map((length, index) => ({
+    length,
+    time: ARRIVED + index * 60,
+  }));
+  const [p] = run(entries, block('p', value));
+  const starts = delays(p);
+  assert.ok(starts.every((start, index) => index === 0 || start >= starts[index - 1]));
+});
+
+test('a word already fading starts before now, by as long as it has been fading', () => {
+  const entries = arrival(0, 9);
+  const [p] = run(entries, block('p', 'some word'));
+  // Bold closed around it 200ms later: new elements, same words.
+  const [later] = runAt(ARRIVED + 200, entries, el('p', [el('strong', [text('some word', 0)])], 0, 9));
+  assert.deepEqual(
+    delays(later.children![0]),
+    delays(p).map((start) => start - 200)
+  );
 });
 
 test('text without spaces is split into short runs that only grow at the end', () => {
