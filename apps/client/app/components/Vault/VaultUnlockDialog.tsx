@@ -1,12 +1,7 @@
 import { useRef } from 'react';
 import { useAtom, useSetAtom } from 'jotai';
 
-import {
-  userSettingsOpenAtom,
-  userSettingsScrollTargetAtom,
-  vaultUnlockRequestAtom,
-  type VaultUnlockRequest,
-} from '@/store';
+import { vaultUnlockRequestAtom, type VaultUnlockRequest } from '@/store';
 import { cancelPasskeyPrompt } from '@/utils/byok-vault';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useReturnFocus } from '@/hooks/useReturnFocus';
@@ -25,6 +20,7 @@ import {
   DrawerTitle,
 } from '@/components/ui/drawer';
 import VaultUnlockPanel from '@/components/Vault/VaultUnlockPanel';
+import { useSettingsPanel } from '@/hooks/useUrlPanel';
 
 /**
  * The one place saved keys are unlocked outside Settings. It opens only when something needs
@@ -32,8 +28,7 @@ import VaultUnlockPanel from '@/components/Vault/VaultUnlockPanel';
  */
 const VaultUnlockDialog = () => {
   const [request, setRequest] = useAtom(vaultUnlockRequestAtom);
-  const setSettingsOpen = useSetAtom(userSettingsOpenAtom);
-  const setSettingsScrollTarget = useSetAtom(userSettingsScrollTargetAtom);
+  const { openSettings: openSettingsAt } = useSettingsPanel();
   const isMobile = useIsMobile();
   const returnFocus = useReturnFocus(() =>
     document.querySelector<HTMLElement>('.composer-shell .tiptap')
@@ -56,8 +51,7 @@ const VaultUnlockDialog = () => {
   };
   const openSettings = () => {
     finish(false);
-    setSettingsScrollTarget('byok');
-    setSettingsOpen(true);
+    openSettingsAt('byok');
   };
 
   const title = 'Unlock your keys';

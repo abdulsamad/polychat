@@ -21,11 +21,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { toast } from 'sonner';
 
 import { defaultModel, POLYCHAT_APP_NAME, type ImageAttachment } from 'utils';
-import {
-  byokProviderRequestAtom,
-  userSettingsOpenAtom,
-  userSettingsScrollTargetAtom,
-} from '@/store';
+import { byokProviderRequestAtom } from '@/store';
 import { getProviderKeyStatus, type ByokProvider } from '@/utils/byok-vault';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
 import { cn, MAX_HOSTED_FILE_BYTES, MAX_IMAGE_ATTACHMENTS, readFileAsDataUrl } from '@/utils';
@@ -103,6 +99,7 @@ import CompareTally from '@/components/Compare/CompareTally';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import Loading from '@/loading';
+import { useSettingsPanel, useUrlPanel } from '@/hooks/useUrlPanel';
 
 import type { Route } from './+types/compare';
 
@@ -167,8 +164,7 @@ const Compare = () => {
   const { isReady, error: workspaceError, retry: retryWorkspace } = useCompareWorkspace();
   const { isSignedIn, userId } = useAuth();
   const clerk = useClerk();
-  const setSettingsOpen = useSetAtom(userSettingsOpenAtom);
-  const setSettingsScrollTarget = useSetAtom(userSettingsScrollTargetAtom);
+  const { openSettings } = useSettingsPanel();
   const setByokProviderRequest = useSetAtom(byokProviderRequestAtom);
   const shouldReduceMotion = useReducedMotion();
   const { models, findModel, isModelAvailable, isProviderAvailable } = useByokModelAvailability();
@@ -204,9 +200,9 @@ const Compare = () => {
     onRunSaved: history.refresh,
   });
   const suites = useCompareSuites(isReady);
-  /** The suite execution whose results sheet is open, by suiteRunId. */
-  const [suiteView, setSuiteView] = useState<string | null>(null);
-  const { activeSuite, startSuite, stopSuite } = useSuiteRunner(run, isRunning, setSuiteView);
+  /** The suite execution whose results sheet is open, by suiteRunId; in the address as `suite`. */
+  const { value: suiteView, open: openSuiteView, close: closeSuiteView } = useUrlPanel('suite');
+  const { activeSuite, startSuite, stopSuite } = useSuiteRunner(run, isRunning, openSuiteView);
   const [slots, setSlots] = useState<CompareSlot[]>([]);
   const [prompt, setPrompt] = useState('');
   const [images, setImages] = useState<ImageAttachment[]>([]);
@@ -373,10 +369,9 @@ const Compare = () => {
   const openByokSettings = useCallback(
     (provider?: ByokProvider | 'any') => {
       setByokProviderRequest(provider ?? null);
-      setSettingsScrollTarget('byok');
-      setSettingsOpen(true);
+      openSettings('byok');
     },
-    [setByokProviderRequest, setSettingsOpen, setSettingsScrollTarget]
+    [openSettings, setByokProviderRequest]
   );
   const getColumnCost = useCallback(
     (column: ICompareRunColumn | CompareColumnState) =>
@@ -455,7 +450,7 @@ const Compare = () => {
   // run's slots are sorted, so the shuffled column order never shows in the slot order.
   const openRun = (stored: ICompareRun) => {
     stopSuite();
-    setSuiteView(null);
+    closeSuiteView();
     setIsFollowUpMode(false);
     setSlots(
       slotsFromColumns(stored.columns, { fixedOrder: Boolean(stored.blind && !stored.winner) })
@@ -487,7 +482,7 @@ const Compare = () => {
   };
   const openSuite = (suiteRunId: string) => {
     setIsFollowUpMode(false);
-    setSuiteView(suiteRunId);
+    openSuiteView(suiteRunId);
   };
   const submit = async () => {
     if (!canSubmit) return;
@@ -510,7 +505,7 @@ const Compare = () => {
   const runSuite = async (suite: ICompareSuite, suiteEntries = entries, blind = isBlind) => {
     // Like Send: a locked key opens the unlock prompt from this press, before any run starts.
     if (!(await unlockKeysFor(suiteEntries))) return;
-    setSuiteView(null);
+    closeSuiteView();
     setIsFollowUpMode(false);
     setImages([]);
     startSuite(suite, (suitePrompt, tag) =>
@@ -1419,7 +1414,7 @@ const Compare = () => {
           onClose={() => setViewerColumnId(null)}
         />
       )}
-      <SuiteReportPanel open={Boolean(suiteView)} onClose={() => setSuiteView(null)}>
+      <SuiteReportPanel open={Boolean(suiteView)} onClose={closeSuiteView}>
         <SuiteReport
           key={suiteView}
           report={suiteReport}
@@ -1430,7 +1425,7 @@ const Compare = () => {
           runAgainBlocker={runAgainBlocker}
           onRunAgain={runSuiteAgain}
           onOpenRun={openRun}
-          onClose={() => setSuiteView(null)}
+          onClose={closeSuiteView}
         />
       </SuiteReportPanel>
     </div>

@@ -14,13 +14,7 @@ import {
 } from 'lucide-react';
 import { useClerk, useAuth, useUser } from '@clerk/react-router';
 
-import {
-  hasMessagesAtom,
-  resetChatQueueAtom,
-  threadAtom,
-  userSettingsOpenAtom,
-  waitForPersistence,
-} from '@/store';
+import { hasMessagesAtom, resetChatQueueAtom, threadAtom, waitForPersistence } from '@/store';
 import { getName } from '@/utils';
 import { setActiveAccount } from '@/utils/byok-vault';
 import { abortAllStreams } from '@/utils/chat-stream-registry';
@@ -49,6 +43,7 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 
 import FileDropOverlay from '@/components/Input/FileDropOverlay';
+import { useSettingsPanel } from '@/hooks/useUrlPanel';
 
 import ThreadsList from './ThreadsList';
 import UserSettingsDialog from './UserSettingsDialog';
@@ -79,7 +74,11 @@ const getImportDropState = ({ mediaTypes }: FileDrag): FileDropState => {
 
 const AppSidebar = () => {
   const hasMessages = useAtomValue(hasMessagesAtom);
-  const [isUserSettingsOpen, setIsUserSettingsOpen] = useAtom(userSettingsOpenAtom);
+  const {
+    isOpen: isUserSettingsOpen,
+    openSettings: openSettingsAt,
+    closeSettings,
+  } = useSettingsPanel();
   const resetChatQueue = useSetAtom(resetChatQueueAtom);
   const isIncognito = Boolean(useAtomValue(threadAtom)?.metadata.incognito);
 
@@ -141,14 +140,14 @@ const AppSidebar = () => {
   // On phones the sidebar sheet closes first, so Settings never opens on top of it.
   const openSettings = useCallback(() => {
     setOpenMobile(false);
-    setIsUserSettingsOpen(true);
-  }, [setIsUserSettingsOpen, setOpenMobile]);
+    openSettingsAt();
+  }, [openSettingsAt, setOpenMobile]);
 
   return (
     <aside>
       <UserSettingsDialog
         open={isUserSettingsOpen}
-        onOpenChange={setIsUserSettingsOpen}
+        onOpenChange={(open) => !open && closeSettings()}
         onImportChats={openImport}
         onContentUnmount={importAfterSettings}
       />
@@ -168,7 +167,7 @@ const AppSidebar = () => {
             // would hide the toasts from screen readers, leave their Open action unpressable, and
             // keep the opened chat's composer from taking focus.
             pendingImportRef.current = files;
-            setIsUserSettingsOpen(false);
+            closeSettings();
             return;
           }
           // Only if Settings closed while the picker was open.
