@@ -342,3 +342,40 @@ test('prompts waiting for a failed model follow the chat to the new one, if it c
     ['new', thread.settings.model, 'picked-by-hand', other.settings.model]
   );
 });
+
+/** A chat whose reply failed with prompts waiting after it, while another chat streams. */
+const failedWithWaiting = () => {
+  const store = createStore();
+  const thread = getDefaultThread();
+  store.set(enqueueChatJobAtom, job(getDefaultThread(), 'other'));
+  store.set(dequeueNextChatJobAtom);
+  store.set(enqueueChatJobAtom, job(thread, 'waiting'));
+  store.set(pauseChatQueueAtom, thread.id, 'failed');
+  store.set(enqueueChatJobAtom, job(thread, 'retry'), { ahead: true });
+  assert.deepEqual(store.get(pausedChatQueuesAtom), {});
+  return { store, thread };
+};
+
+test('cancelling a retry that never went out holds the prompts after it again', () => {
+  const { store, thread } = failedWithWaiting();
+
+  store.set(cancelQueuedChatJobAtom, 'retry' as ChatJob['id']);
+  assert.equal(store.get(pausedChatQueuesAtom)[thread.id], 'failed');
+  finish(store);
+  store.set(dequeueNextChatJobAtom);
+  assert.equal(store.get(activeChatJobAtom), null);
+
+  store.set(cancelQueuedChatJobAtom, 'waiting' as ChatJob['id']);
+  assert.deepEqual(store.get(pausedChatQueuesAtom), {});
+});
+
+test('a prompt sent after the retry is a go-ahead that cancelling the retry keeps', () => {
+  const { store, thread } = failedWithWaiting();
+
+  store.set(enqueueChatJobAtom, job(thread, 'new'));
+  store.set(cancelQueuedChatJobAtom, 'retry' as ChatJob['id']);
+  assert.deepEqual(store.get(pausedChatQueuesAtom), {});
+  finish(store);
+  store.set(dequeueNextChatJobAtom);
+  assert.equal(store.get(activeChatJobAtom)?.id, 'waiting');
+});
