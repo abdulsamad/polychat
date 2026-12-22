@@ -36,6 +36,7 @@ import {
   DialogTitle,
   Dialog,
 } from '@/components/ui/dialog';
+import { useBackDismissRef } from '@/hooks/useBackDismiss';
 
 interface CompareMediaViewerProps {
   columns: CompareColumnState[];
@@ -93,6 +94,7 @@ const CompareMediaViewer = ({
   const [editingColumnId, setEditingColumnId] = useState<string>();
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const contentRef = useRef<HTMLDivElement>(null);
+  const backDismissRef = useBackDismissRef(contentRef);
   const wasEditingRef = useRef(false);
   const activeIndexRef = useRef(activeIndex);
   activeIndexRef.current = activeIndex;
@@ -231,7 +233,7 @@ const CompareMediaViewer = ({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogPortal>
         <DialogPrimitive.Content
-          ref={contentRef}
+          ref={backDismissRef}
           onKeyDown={handleKeyDown}
           // Focus starts on the viewer itself, so arrow keys work without a stray focus ring.
           onOpenAutoFocus={(event) => {

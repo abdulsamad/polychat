@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { flushSync } from 'react-dom';
-import { NavLink, useMatch, useNavigate } from 'react-router';
+import { NavLink, useLocation, useMatch, useNavigate, useNavigationType } from 'react-router';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import {
   LogInIcon,
@@ -90,6 +90,13 @@ const AppSidebar = () => {
   const { setOpenMobile, isMobile } = useSidebar();
   const isCompareRoute = Boolean(useMatch('/compare'));
   const isMovieRoute = Boolean(useMatch('/movie/*'));
+
+  // Back or forward (iPhone's edge swipe) changes the page under an open phone sidebar: show it.
+  const { key: locationKey } = useLocation();
+  const navigationType = useNavigationType();
+  useEffect(() => {
+    if (navigationType === 'POP') setOpenMobile(false);
+  }, [locationKey, navigationType, setOpenMobile]);
 
   // Already in a new chat: it isn't listed until its first message, so New Chat stands for it.
   const isInNewChat = !hasMessages && !isIncognito && !isCompareRoute && !isMovieRoute;

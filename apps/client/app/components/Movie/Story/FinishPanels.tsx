@@ -34,6 +34,7 @@ import { getMovieBlob } from '@/utils/lforage';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
+import { useBackDismissRef } from '@/hooks/useBackDismiss';
 import { EditorSheet, reportMovieError, ResponsiveSheet } from '../shared';
 import { AssistPanel } from './AssistPanel';
 import { tierLabels } from './TakeCard';
@@ -378,6 +379,7 @@ export const ExportViewer = ({
   const [media, setMedia] = useState<{ blob: Blob; url: string }>();
   const blobKey = asset?.blobKey;
   const shareFile = useShareableMovie(media?.blob, title);
+  const contentRef = useBackDismissRef<HTMLDivElement>();
 
   useEffect(() => {
     setMedia(undefined);
@@ -402,6 +404,7 @@ export const ExportViewer = ({
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0 motion-reduce:animate-none" />
         <DialogPrimitive.Content
+          ref={contentRef}
           className="fixed inset-0 z-50 flex flex-col bg-black text-white outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:duration-150 motion-reduce:animate-none"
           onOpenAutoFocus={(event) => event.preventDefault()}>
           <header className="flex items-center gap-3 px-4 pt-[calc(0.75rem+env(safe-area-inset-top,0px))] pb-3">
