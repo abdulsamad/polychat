@@ -29,6 +29,8 @@
 
     --destructive: 0 72% 54%;
     --destructive-foreground: 0 0% 100%;
+    /* Red words and icons: the fill above is too close to the page to read as text. */
+    --destructive-text: 0 72% 42%;
 
     --border: 218 25% 86%;
     --radius: 0.75rem;
@@ -83,6 +85,7 @@
 
     --destructive: 0 62% 42%;
     --destructive-foreground: 0 0% 100%;
+    --destructive-text: 0 90% 72%;
 
     --border: 219 29% 23%;
     --input: 220 27% 29%;
@@ -204,6 +207,8 @@
   --color-secondary-foreground: hsl(var(--secondary-foreground));
   --color-destructive: hsl(var(--destructive));
   --color-destructive-foreground: hsl(var(--destructive-foreground));
+  /* Only `text-destructive` takes this one; fills and borders keep `--color-destructive`. */
+  --text-color-destructive: hsl(var(--destructive-text));
   --color-muted: hsl(var(--muted));
   --color-muted-foreground: hsl(var(--muted-foreground));
   --color-accent: hsl(var(--accent));
