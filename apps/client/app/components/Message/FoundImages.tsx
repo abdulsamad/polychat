@@ -114,15 +114,19 @@ const ImageGroup = ({
 }) => {
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
   const [expanded, setExpanded] = useState(false);
+  // How many to keep for the one last focused: a second search lowers the limit mid-reply, which
+  // would otherwise take that picture, and the reader's place, away.
+  const [held, setHeld] = useState(0);
   const contentRef = useRef<HTMLDivElement>(null);
   const contentId = useId();
 
   const working = images.filter(({ url }) => !failed.has(url));
   const listed = working.length ? working : images;
   // A button that would reveal a single picture is not worth the press: show it instead.
-  const collapsible = listed.length > limit + 1;
+  const visible = Math.max(limit, held);
+  const collapsible = listed.length > (expanded ? limit : visible) + 1;
   // One that doesn't load is replaced by the next spare, so the grid mostly keeps its height.
-  const shown = collapsible && !expanded ? listed.slice(0, limit) : listed;
+  const shown = collapsible && !expanded ? listed.slice(0, visible) : listed;
 
   const replaceFailed = (url: string) => {
     unavailableImages.add(url);
@@ -138,12 +142,15 @@ const ImageGroup = ({
 
   const toggle = (event: MouseEvent<HTMLButtonElement>) => {
     const button = event.currentTarget;
-    flushSync(() => setExpanded(!expanded));
+    flushSync(() => {
+      setExpanded(!expanded);
+      setHeld(0);
+    });
     if (expanded) button.scrollIntoView({ block: 'nearest' });
     else {
       contentRef.current
         ?.querySelectorAll('li')
-        [limit]?.querySelector<HTMLElement>('button, a')
+        [visible]?.querySelector<HTMLElement>('button, a')
         ?.focus();
     }
   };
@@ -155,7 +162,13 @@ const ImageGroup = ({
           {heading}
         </figcaption>
       )}
-      <div id={contentId} ref={contentRef}>
+      <div
+        id={contentId}
+        ref={contentRef}
+        onFocus={({ target }) => {
+          const items = [...(contentRef.current?.querySelectorAll('li') ?? [])];
+          setHeld(items.findIndex((item) => item.contains(target)) + 1);
+        }}>
         {working.length ? (
           <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {shown.map((image) => (

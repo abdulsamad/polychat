@@ -9,6 +9,7 @@ import {
   formatDuration,
   formatSpeed,
   formatTokens,
+  formatUsageTotal,
   getThreadStats,
   type StatsMessage,
 } from './thread-stats';
@@ -83,4 +84,13 @@ test('a reply with only Firecrawl credits counts as a reply, without adding toke
     { role: 'assistant', metadata: { cancelled: true } },
   ]);
   assert.deepEqual([stats.replies, stats.totalTokens, stats.firecrawlCredits], [2, 100, 2]);
+});
+
+test('a chat with only Firecrawl credits names them instead of 0 tokens', () => {
+  const total = (totalTokens: number, firecrawlCredits: number) =>
+    formatUsageTotal({ totalTokens, firecrawlCredits });
+  assert.equal(total(1240, 4), '1,240 tokens');
+  assert.equal(total(0, 4), '4 Firecrawl credits');
+  assert.equal(total(0, 1), '1 Firecrawl credit');
+  assert.equal(total(0, 0), '0 tokens');
 });
