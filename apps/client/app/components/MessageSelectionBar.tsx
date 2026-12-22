@@ -54,6 +54,7 @@ import { useThreadForks } from '@/hooks/useThreadForks';
 import { canEditPrompt, getRegenerableId } from '@/utils/message-actions';
 import { shareWithFiles } from '@/utils/share-message';
 import { canForkMessage } from '@/utils/thread-forks';
+import { useBackDismiss } from '@/hooks/useBackDismiss';
 
 type CopyableItem =
   { type: 'text'; label: string; value: string } | { type: 'image'; label: string; value: string };
@@ -166,6 +167,8 @@ const MessageSelectionBar = () => {
       ? selectedMessages[0].id
       : undefined;
   const hasCopyMenu = copyableItems.length > 0 || !!textSelectableId;
+
+  useBackDismiss(clearSelection, selectedIds.length > 0);
 
   if (!selectedIds.length) return null;
 

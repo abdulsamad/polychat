@@ -21,6 +21,7 @@ import {
   PaneOverviewContext,
   paneFrameLayoutId,
 } from '@/components/Compare/pane-motion';
+import { useBackDismiss } from '@/hooks/useBackDismiss';
 
 /** Without `scrollend` (older iOS Safari), a scroll counts as settled after this much quiet. */
 const SCROLL_IDLE_MS = 120;
@@ -191,6 +192,7 @@ const CompareTrack = ({
     setIsOverviewOpen(false);
     setIsOverviewClosing(true);
   }, []);
+  useBackDismiss(closeOverview, isOverviewOpen);
   // The overview only exists while the row overflows.
   useEffect(() => {
     if (!isOverflowing) setIsOverviewOpen(false);
@@ -325,6 +327,8 @@ const CompareTrack = ({
                 className="absolute inset-0 z-20 overflow-hidden"
                 onKeyDown={(event) => {
                   if (event.key !== 'Escape') return;
+                  // Prevented too, or the back button's watcher would take the same key.
+                  event.preventDefault();
                   event.stopPropagation();
                   closeOverview();
                 }}

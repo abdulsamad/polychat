@@ -13,6 +13,7 @@ import type { MovieAsset, MovieScene, MovieTake } from 'utils';
 import { cn } from '@/utils';
 import { useMovieBlobUrls } from '@/hooks/useMovieBlobUrl';
 import { Button } from '@/components/ui/button';
+import { useBackDismissRef } from '@/hooks/useBackDismiss';
 import InsertCanvas from './InsertCanvas';
 import { TakeMedia, modelShortName, tierLabels } from './TakeCard';
 
@@ -91,6 +92,7 @@ export const StoryPlayer = ({
   const urls = mediaUrls ?? storedUrls;
   const url = current?.take?.mediaBlobKey ? urls.get(current.take.mediaBlobKey) : undefined;
   const videoRef = useRef<HTMLVideoElement>(null);
+  const contentRef = useBackDismissRef<HTMLDivElement>();
   const fillRef = useRef<HTMLSpanElement>(null);
   const missing = items.filter((item) => !playable.includes(item));
   const showsVideo = Boolean(current && !current.insert && url);
@@ -143,6 +145,7 @@ export const StoryPlayer = ({
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:duration-150 data-[state=open]:animate-in data-[state=open]:fade-in-0 motion-reduce:animate-none" />
         <DialogPrimitive.Content
+          ref={contentRef}
           className="fixed inset-0 z-50 flex flex-col bg-black text-white outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:duration-150 motion-reduce:animate-none"
           onOpenAutoFocus={(event) => event.preventDefault()}>
           <header className="flex items-center gap-3 px-4 pt-[calc(0.75rem+env(safe-area-inset-top,0px))] pb-3">
@@ -302,11 +305,14 @@ export const TakeComparison = ({
   onOpenChange: (open: boolean) => void;
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const contentRef = useBackDismissRef<HTMLDivElement>();
   return (
     <DialogPrimitive.Root open={Boolean(takes)} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-background/95 backdrop-blur-sm data-[state=open]:animate-in data-[state=open]:fade-in-0 motion-reduce:animate-none" />
-        <DialogPrimitive.Content className="fixed inset-0 z-50 flex flex-col outline-none">
+        <DialogPrimitive.Content
+          ref={contentRef}
+          className="fixed inset-0 z-50 flex flex-col outline-none">
           <header className="flex items-center gap-3 border-b border-border px-4 pt-[calc(0.75rem+env(safe-area-inset-top,0px))] pb-3">
             <DialogPrimitive.Title className="flex-1 text-sm font-semibold">
               Compare takes

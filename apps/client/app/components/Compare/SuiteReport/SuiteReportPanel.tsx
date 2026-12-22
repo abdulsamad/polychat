@@ -1,6 +1,8 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { AnimatePresence, motion, useDragControls, useReducedMotion } from 'motion/react';
 
+import { useBackDismiss } from '@/hooks/useBackDismiss';
+
 /** Drag distance (px) or release speed (px/s) that dismisses the sheet. */
 const DISMISS_OFFSET = 120;
 const DISMISS_VELOCITY = 500;
@@ -20,6 +22,7 @@ const SuiteReportPanel = ({ open, onClose, children }: SuiteReportPanelProps) =>
   const shouldReduceMotion = useReducedMotion();
   const dragControls = useDragControls();
   const panelRef = useRef<HTMLElement>(null);
+  useBackDismiss(onClose, open);
 
   // Focus moves into the sheet and returns to whatever opened it.
   useEffect(() => {
@@ -58,6 +61,8 @@ const SuiteReportPanel = ({ open, onClose, children }: SuiteReportPanelProps) =>
           }}
           onKeyDown={(event) => {
             if (event.key !== 'Escape') return;
+            // Prevented too, or the back button's watcher would take the same key.
+            event.preventDefault();
             event.stopPropagation();
             onClose();
           }}>
