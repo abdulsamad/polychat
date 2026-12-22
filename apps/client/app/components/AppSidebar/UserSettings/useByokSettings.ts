@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } fro
 import { useAtom, useSetAtom } from 'jotai';
 import { toast } from 'sonner';
 
+import { focusOnceOpen } from '@/utils/focus-once-open';
 import {
   addPasskey,
   canOfferPasskey,
@@ -305,7 +306,7 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     // Not cancelled on cleanup: clearing the request above re-runs this effect, and the frame
     // must outlive that. After the dialog's own first focus, so this target keeps it.
     const focusLater = (target: RefObject<HTMLElement | null>) =>
-      requestAnimationFrame(() => target.current?.focus({ preventScroll: true }));
+      requestAnimationFrame(() => focusOnceOpen(target.current, { preventScroll: true }));
     if (requestedProvider === 'any') {
       focusLater(apiKeyInputRef);
       return;
@@ -615,12 +616,12 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
   /** Readies the Firecrawl key's field, or its row when a key is already saved. */
   const focusFirecrawl = () => {
     if (!isProviderConfiguredSync(accountId, 'firecrawl')) {
-      toolKeyInputRef.current?.focus({ preventScroll: true });
+      focusOnceOpen(toolKeyInputRef.current, { preventScroll: true });
       return;
     }
     const row = toolListRef.current?.querySelector<HTMLElement>('[data-provider="firecrawl"]');
     // Right after opening, the row shows only once the saved keys have been read.
-    if (row) row.focus({ preventScroll: true });
+    if (row) focusOnceOpen(row, { preventScroll: true });
     else pendingFocus.current = 'firecrawl';
   };
 
