@@ -9,9 +9,9 @@
  * reads word by word.
  */
 
-/** `.stream-fade` in app.css runs 240ms. */
-const FADE_DURATION_MS = 240;
-export const STREAM_FADE_SPREAD_MS = 120;
+/** `.stream-fade` in app.css runs 450ms. */
+const FADE_DURATION_MS = 450;
+export const STREAM_FADE_SPREAD_MS = 180;
 /** How long a word keeps its fade class: its delay, its fade, and some slack. */
 export const STREAM_FADE_MS = FADE_DURATION_MS + STREAM_FADE_SPREAD_MS + 40;
 export const STREAM_FADE_CLASS = 'stream-fade';
@@ -65,8 +65,9 @@ const getDelay = (entries: FadeEntry[], offset: number) => {
     const end = entries[index].length;
     if (offset < end) {
       const size = end - start;
-      // About 1.5ms a character, so a few words barely stagger and a sentence takes the full spread.
-      const spread = Math.min(size * 1.5, STREAM_FADE_SPREAD_MS);
+      // About 4ms a character, so the two or three words of one update follow each other until the
+      // next update brings more, and a sentence takes the full spread.
+      const spread = Math.min(size * 4, STREAM_FADE_SPREAD_MS);
       return Math.round(((offset - start) / size) * spread);
     }
   }
