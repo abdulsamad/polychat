@@ -1,11 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { BrainCircuitIcon, ChevronDownIcon } from 'lucide-react';
 
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from '@/components/ui/collapsible';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import ThinkingText from './ThinkingText';
 
 interface ReasoningCollapsibleProps {
   messageId: string;
@@ -65,9 +62,7 @@ const ReasoningCollapsible = ({
       <CollapsibleContent
         data-reasoning-content
         className="reasoning-content overflow-hidden rounded-b-lg border-x border-b border-border/70 bg-muted/20 px-3 py-2.5 text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere]">
-        <div className="max-h-72 overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere]">
-          {reasoning}
-        </div>
+        <ThinkingText text={reasoning} isLive={isStreaming && !reasoningComplete} />
       </CollapsibleContent>
     </Collapsible>
   );
