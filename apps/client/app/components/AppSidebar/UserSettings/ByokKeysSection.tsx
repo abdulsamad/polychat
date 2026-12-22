@@ -4,7 +4,6 @@ import {
   AlertTriangleIcon,
   ArrowUpRightIcon,
   CheckCircle2Icon,
-  CircleDashedIcon,
   ClipboardPasteIcon,
   EyeIcon,
   EyeOffIcon,
@@ -442,14 +441,6 @@ const KeyRow = ({
     aria-label={saved ? `${label}, saved` : `${label}, not saved`}
     className="flex items-center justify-between gap-2 rounded-md border border-border/50 bg-muted/30 px-2.5 py-2 outline-none focus-visible:ring-2 focus-visible:ring-ring">
     <span className="flex min-w-0 items-center gap-2 text-sm">
-      {saved ? (
-        <CheckCircle2Icon
-          aria-hidden="true"
-          className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400"
-        />
-      ) : (
-        <CircleDashedIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-      )}
       <BrandLogo brand={providerId} />
       <span className="truncate">{label}</span>
       {saved ? null : <span className="shrink-0 text-xs text-muted-foreground">Not saved</span>}
