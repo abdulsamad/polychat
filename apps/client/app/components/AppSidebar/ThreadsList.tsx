@@ -64,6 +64,7 @@ import {
   formatThreadForSharing,
 } from '@/utils/thread-export';
 import { getListedForkName, groupThreadsByRoot, type ThreadGroup } from '@/utils/thread-forks';
+import { useBackDismiss } from '@/hooks/useBackDismiss';
 import { useThreadForks } from '@/hooks/useThreadForks';
 import {
   dismissDemoThreads,
@@ -200,6 +201,8 @@ const ThreadsList = () => {
   const [threadToRename, setThreadToRename] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const renameInputRef = useRef<HTMLInputElement>(null);
+  // Ends the rename, as its Cancel does, and leaves the sidebar open.
+  useBackDismiss(() => setThreadToRename(null), threadToRename !== null);
   const [isPending, startTransition] = useTransition();
   const params = useParams<Route.ClientLoaderArgs['params']>();
   // A group opened by visiting one of its forks stays open, so the list doesn't shift on leaving.

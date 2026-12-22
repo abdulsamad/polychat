@@ -119,7 +119,12 @@ const MessageEditor = ({
         </div>
       </div>
       <AlertDialog open={isConfirmingDiscard} onOpenChange={setIsConfirmingDiscard}>
-        <AlertDialogContent>
+        <AlertDialogContent
+          onCloseAutoFocus={(event) => {
+            // With no trigger to return to, focus would fall to the page.
+            event.preventDefault();
+            fieldRef.current?.focus({ preventScroll: true });
+          }}>
           <AlertDialogHeader>
             <AlertDialogTitle>Discard your changes?</AlertDialogTitle>
             <AlertDialogDescription>The message stays as it was.</AlertDialogDescription>

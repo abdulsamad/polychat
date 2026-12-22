@@ -3,6 +3,16 @@ import { ListChecksIcon, PencilIcon, PlayIcon, PlusIcon, Trash2Icon } from 'luci
 import { toast } from 'sonner';
 
 import { MAX_SUITE_PROMPTS, type ICompareSuite } from '@/utils/lforage';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -15,6 +25,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Textarea } from '@/components/ui/textarea';
+import { useReturnFocus } from '@/hooks/useReturnFocus';
 
 const MAX_SUITE_NAME = 80;
 /** Matches the prompt limit of a single comparison. */
@@ -33,6 +44,12 @@ interface CompareSuitesProps {
 }
 
 type Draft = { id?: string; name: string; prompts: string };
+
+const createDraft = (suite?: ICompareSuite): Draft => ({
+  id: suite?.id,
+  name: suite?.name ?? '',
+  prompts: suite?.prompts.join('\n') ?? '',
+});
 
 const parsePrompts = (text: string) =>
   text
@@ -55,6 +72,8 @@ const CompareSuites = ({
   const [draft, setDraft] = useState<Draft | null>(null);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [isConfirmingDiscard, setIsConfirmingDiscard] = useState(false);
+  const returnFocus = useReturnFocus();
   const nameId = useId();
   const promptsId = useId();
   const promptsHelpId = useId();
@@ -72,12 +91,21 @@ const CompareSuites = ({
             ? 'One of the prompts is too long.'
             : undefined;
 
+  const close = () => {
+    setOpen(false);
+    setDraft(null);
+    setPendingDeleteId(null);
+    setIsConfirmingDiscard(false);
+  };
+
+  // Back, Escape and a tap outside are easy to do by accident, so typed prompts are kept until the
+  // person says otherwise.
   const handleOpenChange = (nextOpen: boolean) => {
-    setOpen(nextOpen);
-    if (!nextOpen) {
-      setDraft(null);
-      setPendingDeleteId(null);
-    }
+    if (nextOpen) return setOpen(true);
+    const saved = createDraft(suites.find(({ id }) => id === draft?.id));
+    const isChanged = draft && (draft.name !== saved.name || draft.prompts !== saved.prompts);
+    if (isChanged && !isSaving) setIsConfirmingDiscard(true);
+    else close();
   };
 
   const save = async (event: FormEvent<HTMLFormElement>) => {
@@ -236,13 +264,7 @@ const CompareSuites = ({
                             size="icon"
                             className="size-9 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
                             aria-label={`Edit ${suite.name}`}
-                            onClick={() =>
-                              setDraft({
-                                id: suite.id,
-                                name: suite.name,
-                                prompts: suite.prompts.join('\n'),
-                              })
-                            }>
+                            onClick={() => setDraft(createDraft(suite))}>
                             <PencilIcon />
                           </Button>
                           <Button
@@ -262,7 +284,7 @@ const CompareSuites = ({
                             title={canRun ? undefined : runDisabledReason}
                             aria-label={`Run ${suite.name}`}
                             onClick={() => {
-                              handleOpenChange(false);
+                              close();
                               onRun(suite);
                             }}>
                             <PlayIcon className="fill-current" />
@@ -282,12 +304,30 @@ const CompareSuites = ({
               type="button"
               variant="outline"
               className="self-start rounded-full"
-              onClick={() => setDraft({ name: '', prompts: '' })}>
+              onClick={() => setDraft(createDraft())}>
               <PlusIcon />
               New suite
             </Button>
           </>
         )}
+        <AlertDialog open={isConfirmingDiscard} onOpenChange={setIsConfirmingDiscard}>
+          <AlertDialogContent {...returnFocus}>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Discard your changes?</AlertDialogTitle>
+              <AlertDialogDescription>
+                {draft?.id ? 'The suite stays as it was.' : "This suite isn't saved yet."}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Keep editing</AlertDialogCancel>
+              <AlertDialogAction
+                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                onClick={close}>
+                Discard
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </DialogContent>
     </Dialog>
   );

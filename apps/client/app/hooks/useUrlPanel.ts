@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react';
+import { useCallback } from 'react';
 import { useAtomValue, useSetAtom } from 'jotai';
 import { useLocation, useNavigate } from 'react-router';
 
@@ -12,23 +12,31 @@ import { closePanel, openPanel, readPanel, wasOpenedHere, type UrlPanel } from '
 // Going back takes a moment; a second close meanwhile would leave the page.
 let isGoingBack = false;
 
+/**
+ * The address as it is now. The rendered one can lag behind: React may still be drawing the last
+ * change, and a toast's action can outlive the page that made it. The router keeps an entry's
+ * state under `usr`.
+ */
+const getCurrentLocation = () => {
+  const { pathname, search, hash } = window.location;
+  return { pathname, search, hash, state: window.history.state?.usr ?? null };
+};
+
 /** A panel whose open state is in the address (see `utils/url-panels.ts`). */
 export const useUrlPanel = (panel: UrlPanel) => {
   const location = useLocation();
   const navigate = useNavigate();
-  const locationRef = useRef(location);
-  locationRef.current = location;
 
   const open = useCallback(
     (value: string) => {
-      const { to, options } = openPanel(locationRef.current, panel, value);
+      const { to, options } = openPanel(getCurrentLocation(), panel, value);
       void navigate(to, options);
     },
     [navigate, panel]
   );
 
   const close = useCallback(() => {
-    const step = closePanel(locationRef.current, panel);
+    const step = closePanel(getCurrentLocation(), panel);
     if (!step || isGoingBack) return;
     if (step !== 'back') {
       void navigate(step.to, step.options);

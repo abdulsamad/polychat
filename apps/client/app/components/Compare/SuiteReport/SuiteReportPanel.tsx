@@ -22,7 +22,8 @@ const SuiteReportPanel = ({ open, onClose, children }: SuiteReportPanelProps) =>
   const shouldReduceMotion = useReducedMotion();
   const dragControls = useDragControls();
   const panelRef = useRef<HTMLElement>(null);
-  useBackDismiss(onClose, open);
+  // It opens by itself when a suite finishes, which can be under an open dialog.
+  useBackDismiss(onClose, open, true);
 
   // Focus moves into the sheet and returns to whatever opened it.
   useEffect(() => {
