@@ -57,6 +57,8 @@ export const byokProviderRequestAtom = atom<modelProviderType | 'any' | null>(nu
 export interface VaultUnlockRequest {
   id: string;
   accountId: string;
+  /** What needs the keys, when that is not the chat's own model. */
+  reason?: string;
   error?: VaultError;
   resolve: (unlocked: boolean) => void;
 }

@@ -17,6 +17,7 @@ PolyChat is a model evaluation app for focused conversations and creative work.
 - **Keep your work close** - Store threads, messages, generated images, preferences, and custom instructions locally in your browser.
 - **Manage local data** - Rename or delete individual threads, delete all chats, or reset all local data from Settings.
 - **Bring your own keys** - Use Google Gemini, OpenAI, Anthropic, Mistral, DeepSeek, or OpenRouter keys through a browser-local session key or encrypted vault, with no account needed. Adding a key discovers the models available to it from that provider. Your key is kept only in your browser and requests go straight to the provider: it never reaches PolyChat's servers, whether you are signed in or not.
+- **Search the web** - Turn on Web search in a chat that uses your own key, and replies list the pages they drew on. Models with their own search use it; the others can search and read links with your [Firecrawl](https://www.firecrawl.dev) key, added under **Settings > Tools**. See [Web search and tools](#web-search-and-tools).
 - **Run local models** - Point PolyChat at an Ollama server (default `http://localhost:11434`) to chat fully offline with the models you have pulled, including thinking models. When PolyChat is served from anywhere other than localhost, start Ollama with `OLLAMA_ORIGINS=<PolyChat origin> ollama serve`; Settings shows the exact command.
 - **Keep chatting while answers stream** - Send messages in several threads; requests queue and keep streaming in the background while you switch between threads.
 - **Write and read naturally** - Use a responsive TipTap composer with the thread's model one tap away, voice input, and speech playback where your browser supports them.
@@ -36,6 +37,7 @@ PolyChat is a local-first React application backed by a small authenticated API:
 - Vercel AI SDK 7 with Google, OpenAI, Anthropic, Mistral, DeepSeek, OpenRouter, and OpenAI-compatible (Ollama) provider integrations. The shared server hosts only Gemini (through Google) and OpenRouter models; every other provider runs from the browser with your key
 - Hono, Node.js 22, and AWS Lambda for authenticated chat, image, and video requests
 - IndexedDB via localForage for local threads, images, compare votes, run history, suites, and the encrypted BYOK vault
+- Firecrawl's REST API, called from the browser with your own key, for web search and page reading (optional)
 
 ## Architecture
 
@@ -84,6 +86,8 @@ flowchart TD
     factory["Model factory<br/>[factory.ts]"]
     byok["BYOK direct streaming<br/>[byok-providers.ts]"]
     providers{{"AI providers"}}
+    firecrawl["Web search and page reading<br/>[firecrawl.ts]"]
+    firecrawlApi{{"Firecrawl"}}
   end
 
   user -->|opens workspace| route
@@ -121,6 +125,8 @@ flowchart TD
   genReq -->|sends request with account token| entry
   genReq -->|BYOK key present| byok
   byok -->|streams with the user key| providers
+  byok -->|runs the model's tool calls| firecrawl
+  firecrawl -->|searches with the user's Firecrawl key| firecrawlApi
   entry -->|dispatches request| controllers
   controllers -->|dispatches chat| text
   controllers -->|dispatches image| image
@@ -138,15 +144,15 @@ flowchart TD
   class route,composer,response,display,actions,avail,threads,submit,voice,speech ui
   class convState,jobState,vault,persist store
   class genReq,entry,controllers,text,image,video server
-  class catalog,factory,byok,providers model
+  class catalog,factory,byok,providers,firecrawl,firecrawlApi model
   class cRoute,cRun,cData feature
 ```
 
-The diagram covers the chat workspace, compare mode, local persistence, the generation API, and the model runtime. Compare mode (`/compare`) reuses the same generation requests but runs its streams independently of the chat queue and threads; only votes, run history, and prompt suites are persisted. With a BYOK key, requests stream from the browser straight to the provider instead of through the API.
+The diagram covers the chat workspace, compare mode, local persistence, the generation API, and the model runtime. Compare mode (`/compare`) reuses the same generation requests but runs its streams independently of the chat queue and threads; only votes, run history, and prompt suites are persisted. With a BYOK key, requests stream from the browser straight to the provider instead of through the API. When the chat searches with Firecrawl, the browser calls it directly too.
 
 ## BYOK vault and device unlock
 
-BYOK provider keys are managed in the browser. PolyChat does not store the vault or its
+BYOK provider keys, and the Firecrawl key, are managed in the browser. PolyChat does not store the vault or its
 passphrase on the server. The vault is persisted in IndexedDB through localForage and is
 scoped to the signed-in Clerk account, or to an anonymous browser workspace when you use
 PolyChat without signing in.
@@ -161,7 +167,9 @@ are signed in or not:
   video API.
 - The server has no route that accepts a provider key. It serves only the shared hosted
   models, using PolyChat's own Gemini and OpenRouter keys.
-- A key added with **Use this session** lives only in memory and is gone when you reload
+- Web searches and page reads with Firecrawl go from the browser straight to Firecrawl using
+  your Firecrawl key.
+- A key added with **Use without saving** lives only in memory and is gone when you reload
   or close the tab. A saved key is stored encrypted in the vault described below.
 - For Ollama, the stored value is your server address. Prompts go only to that server, so
   with a local Ollama your prompts never leave your machine.
@@ -172,7 +180,7 @@ The provider you choose still receives your prompts and bills your key as usual.
 
 The vault uses envelope encryption:
 
-1. Provider keys are encrypted with a randomly generated AES-GCM vault key.
+1. Provider and tool keys are encrypted with a randomly generated AES-GCM vault key.
 2. The vault key is wrapped once for each way to unlock:
    - each passkey, with a key derived (HKDF-SHA-256) from that passkey's WebAuthn PRF
      output, and
@@ -220,8 +228,44 @@ passkey is set up:
   PolyChat passkeys to the device. A manager on this list that starts reporting PRF is
   accepted.
 
-Losing every passkey and the backup passphrase makes the saved provider keys unrecoverable
-by design. They can be removed and added again from the provider.
+Losing every passkey and the backup passphrase makes the saved keys unrecoverable by design.
+They can be removed and added again from the provider or Firecrawl.
+
+## Web search and tools
+
+Web search works in text chats that use your own provider key. Free models answer from what
+they already know. Turn it on per chat in chat settings, or for new chats in Settings.
+
+### Who searches
+
+- **Built-in** - Models whose provider offers web search use that by default, billed by the
+  provider.
+- **Firecrawl** - Models without their own search use Firecrawl if they can call tools. Once
+  you add a Firecrawl key, chats on models with built-in search can switch to it with
+  **Search with**.
+
+PolyChat never switches from one to the other by itself, because that would change who sees
+your searches and who bills you. If Firecrawl fails, runs out of credits, or has no key, the
+model still answers and a notice says what was missing.
+
+### Adding a Firecrawl key
+
+1. Create a key in your [Firecrawl dashboard](https://www.firecrawl.dev/app/api-keys).
+2. Paste it under **Settings > Tools**, then save it or choose **Use without saving**. Saved
+   keys share the vault above, so the same passkey or passphrase unlocks them.
+3. Turn on **Web search** in a chat.
+
+Searches and page reads use your Firecrawl credits. Each reply is limited to 5 searches and 3
+page reads, and PDFs are read up to 10 pages. Firecrawl receives the search text the model
+writes and the addresses of the pages it opens, not the rest of your chat.
+
+### Protection from untrusted pages
+
+A web page can contain text written to trick a model into leaking your chat, so:
+
+- With Firecrawl, the model can open only pages you linked or a search found.
+- Images from other sites in a reply load only when you press **Load image**, which shows the
+  full address first. Exported chats show a link instead.
 
 ## Browser support
 

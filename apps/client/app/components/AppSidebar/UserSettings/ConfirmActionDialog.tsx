@@ -11,14 +11,22 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { useReturnFocus } from '@/hooks/useReturnFocus';
 import type { ConfirmState } from '@/components/AppSidebar/UserSettings/shared';
 
 interface ConfirmActionDialogProps {
   confirm: ConfirmState;
   onConfirm: () => void;
+  /** Takes focus when the confirmed action removed the button that asked. */
+  getFallbackFocus: () => HTMLElement | null;
 }
 
-const ConfirmActionDialog = ({ confirm, onConfirm }: ConfirmActionDialogProps) => {
+const ConfirmActionDialog = ({
+  confirm,
+  onConfirm,
+  getFallbackFocus,
+}: ConfirmActionDialogProps) => {
+  const returnFocus = useReturnFocus(getFallbackFocus);
   const { dangerAction, providerToRemove, isPending } = confirm;
 
   return (
@@ -30,7 +38,7 @@ const ConfirmActionDialog = ({ confirm, onConfirm }: ConfirmActionDialogProps) =
           confirm.setProviderToRemove(null);
         }
       }}>
-      <AlertDialogContent>
+      <AlertDialogContent {...returnFocus}>
         <AlertDialogHeader>
           <AlertDialogTitle>
             {providerToRemove === 'openrouter'
@@ -51,7 +59,7 @@ const ConfirmActionDialog = ({ confirm, onConfirm }: ConfirmActionDialogProps) =
               : providerToRemove
                 ? 'This key will be permanently deleted from this browser.'
                 : dangerAction === 'remove-keys'
-                  ? 'Every saved key, including Firecrawl, is deleted from this browser. You can add them again later.'
+                  ? 'Every saved key, including tool keys, is deleted from this browser. You can add them again later.'
                   : dangerAction === 'delete-chats'
                     ? 'Every chat and message will be permanently deleted from this browser.'
                     : 'Every chat, saved setting, theme preference, and your own keys will be permanently deleted from this browser.'}

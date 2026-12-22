@@ -557,6 +557,25 @@ test('keys used without saving stay through saving the first key, locking and re
   assert.equal(getProviderKey(accountId, 'openrouter'), undefined);
 });
 
+test('saving a key used without saving puts it under the lock', async () => {
+  for (const isFirstKey of [true, false]) {
+    const accountId = freshAccount();
+    lockVault();
+    if (!isFirstKey) {
+      await createVault(accountId, 'openai', 'sk-saved', { passphrase: 'correct horse' });
+    }
+    setSessionProviderKey(accountId, 'firecrawl', 'fc-old');
+    if (isFirstKey) {
+      await createVault(accountId, 'firecrawl', 'fc-new', { passphrase: 'correct horse' });
+    } else {
+      await saveProviderKey(accountId, 'firecrawl', 'fc-new');
+    }
+    assert.equal(getProviderKey(accountId, 'firecrawl'), 'fc-new');
+    lockSavedKeys();
+    assert.equal(getProviderKeyStatus(accountId, 'firecrawl'), 'locked');
+  }
+});
+
 test('a tool key shares the vault but never counts as a provider', async () => {
   const accountId = freshAccount();
   lockVault();

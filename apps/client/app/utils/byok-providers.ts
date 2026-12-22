@@ -506,6 +506,9 @@ export const streamByokText = async ({
         sentQueries.add(trimmed);
         controller.enqueue({ type: 'search-query', query: trimmed });
       };
+      // Held until the reply ends, since the model can try a page again and get it.
+      const unreadPages = new Set<string>();
+      const readPages = new Set<string>();
       const sendFirecrawlOutput = ({
         query,
         results,
@@ -515,10 +518,16 @@ export const streamByokText = async ({
       }: FirecrawlOutput) => {
         sendSearchQuery(query);
         for (const { url, title } of results ?? []) sendSource(url, title);
-        if (page) sendSource(page.url, page.title);
+        if (page) {
+          readPages.add(page.url);
+          sendSource(page.url, page.title);
+        }
         // The service failing says more than the page it failed on.
         if (problem) controller.enqueue({ type: 'web-problem', problem });
-        else if (failedUrl) send({ type: 'unread-link', url: failedUrl });
+        else if (failedUrl) unreadPages.add(failedUrl);
+      };
+      const sendUnreadPages = () => {
+        for (const url of unreadPages) if (!readPages.has(url)) send({ type: 'unread-link', url });
       };
       // The reply so far, to place citations: providers give them as positions in a text block, in
       // a step's text, or as the cited sentence itself.
@@ -729,6 +738,7 @@ export const streamByokText = async ({
       for (;;) {
         try {
           await pump(withOwnTools);
+          sendUnreadPages();
           break;
         } catch (error) {
           // A model that cannot call tools still gets to answer, just without our tools.
@@ -738,6 +748,7 @@ export const streamByokText = async ({
             if (firecrawlTools) controller.enqueue({ type: 'web-problem', problem: 'no-tools' });
             continue;
           }
+          sendUnreadPages();
           controller.enqueue({
             type: 'error',
             error: describeProviderError(providerName, apiKey, error),

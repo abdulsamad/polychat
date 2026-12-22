@@ -342,10 +342,12 @@ const useHandleChatResponse = () => {
         let searchQueries: string[] = [];
         let citations: NonNullable<IMessage['citations']> = [];
         let unreadLinks: string[] = [];
-        // Sending asks for the unlock, so this is a key locked while the prompt waited.
+        // Sending asks for the unlock, so a locked key here was locked while the prompt waited.
         let webProblem: IMessage['webProblem'] =
-          searchesWithFirecrawl && getProviderKeyStatus(accountId, 'firecrawl') === 'locked'
-            ? 'locked'
+          searchesWithFirecrawl && !firecrawlKey
+            ? getProviderKeyStatus(accountId, 'firecrawl') === 'locked'
+              ? 'locked'
+              : 'no-key'
             : undefined;
         const searchService = firecrawlKey ? ('firecrawl' as const) : undefined;
         let webActivity: IMessage['webActivity'];

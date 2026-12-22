@@ -91,7 +91,10 @@ export interface KeyNotice {
 }
 
 /** A notice when the provider turns a pasted key down. Runs after saving, so nothing waits on it. */
-const checkPastedKey = async ({ provider, value }: KeyToSave): Promise<KeyNotice | null> =>
+const checkPastedKey = async (
+  { provider, value }: KeyToSave,
+  persistent: boolean
+): Promise<KeyNotice | null> =>
   (await (isToolKey(provider)
     ? isFirecrawlKeyRejected(value)
     : isProviderKeyRejected(provider, value)))
@@ -99,7 +102,11 @@ const checkPastedKey = async ({ provider, value }: KeyToSave): Promise<KeyNotice
         provider,
         tone: 'warning',
         title: `${keyLabel(provider)} didn't accept this key`,
-        description: 'Check that it was copied in full, then add it again.',
+        // A saved tool key hides its field until Replace is pressed.
+        description:
+          persistent && isToolKey(provider)
+            ? 'Press Replace and paste the full key again.'
+            : 'Check that it was copied in full, then add it again.',
       }
     : null;
 
@@ -179,6 +186,8 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
   const [apiKey, setApiKey] = useState('');
   const [toolKey, setToolKey] = useState('');
   const [isFirecrawlSaved, setIsFirecrawlSaved] = useState(false);
+  // The key field, shown again while a saved Firecrawl key is being replaced.
+  const [isReplacingToolKey, setIsReplacingToolKey] = useState(false);
   const [passkeyOffered, setPasskeyOffered] = useState(false);
   const [passkeyStep, setPasskeyStep] = useState<PasskeyStep>({ status: 'idle' });
   const [setupError, setSetupError] = useState<SetupProblem | null>(null);
@@ -254,6 +263,7 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     setSetupError(null);
     setRemovedKey(null);
     setKeyNotice(null);
+    setIsReplacingToolKey(false);
     pendingFocus.current = null;
   }, [open]);
 
@@ -284,6 +294,7 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     openRouterKey,
     isFirecrawlSaved,
     isFirecrawlUsable,
+    isReplacingToolKey,
     removedKey,
   ]);
 
@@ -391,7 +402,10 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     source: KeySource
   ) => {
     if (source === 'field') setApiKey('');
-    if (source === 'tool') setToolKey('');
+    if (source === 'tool') {
+      setToolKey('');
+      setIsReplacingToolKey(false);
+    }
     // They have a provider now, so the "add a provider key" nudge no longer applies.
     if (!isToolKey(savedProvider)) {
       void markStartedToastAsSeen(accountId).catch(() => {});
@@ -410,12 +424,12 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     }
     const label = keyLabel(savedProvider);
     toast.success(
-      persistent ? `${label} saved on this device` : `${label} key ready`,
+      persistent ? `${label} key saved on this device` : `${label} key ready`,
       persistent ? undefined : { description: untilReload }
     );
     // Only a pasted key can be mistyped; the others came from the provider or were checked.
     if (source !== 'connected')
-      void checkPastedKey({ provider: savedProvider, value }).then(report);
+      void checkPastedKey({ provider: savedProvider, value }, persistent).then(report);
   };
 
   const handleUseForSession = async (source: KeySource = 'field') => {
@@ -592,6 +606,24 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     }
   };
 
+  const handleCancelReplace = () => {
+    setToolKey('');
+    pendingFocus.current = 'firecrawl';
+    setIsReplacingToolKey(false);
+  };
+
+  /** Readies the Firecrawl key's field, or its row when a key is already saved. */
+  const focusFirecrawl = () => {
+    if (!isProviderConfiguredSync(accountId, 'firecrawl')) {
+      toolKeyInputRef.current?.focus({ preventScroll: true });
+      return;
+    }
+    const row = toolListRef.current?.querySelector<HTMLElement>('[data-provider="firecrawl"]');
+    // Right after opening, the row shows only once the saved keys have been read.
+    if (row) row.focus({ preventScroll: true });
+    else pendingFocus.current = 'firecrawl';
+  };
+
   const handlePasteApiKey = async (source: 'field' | 'tool' = 'field') => {
     try {
       const clipboardValue = await navigator.clipboard.readText();
@@ -663,6 +695,10 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     setToolKey,
     isFirecrawlSaved,
     isFirecrawlUsable,
+    isReplacingToolKey,
+    setIsReplacingToolKey,
+    handleCancelReplace,
+    focusFirecrawl,
     toolListRef,
     toolKeyInputRef,
     apiKeyInputRef,

@@ -55,7 +55,7 @@ const useSubmitMessage = () => {
   const { user } = useUser();
   const accountId = user?.id ?? getAnonymousWorkspaceAccount();
   const { findModel } = useByokModelAvailability();
-  const { requestUnlock, unlockProviders } = useVaultUnlock();
+  const { unlockProviders } = useVaultUnlock();
 
   /**
    * Validates and queues a prompt; `history` is the conversation the request continues.
@@ -91,7 +91,7 @@ const useSubmitMessage = () => {
       // composer unlocks before it gets here, so this covers resend, regenerate and retry.
       const model = findModel(thread.settings.model);
       if (hasLockedRequestKey(accountId, thread.settings, model?.supportsTools)) {
-        void requestUnlock();
+        void unlockProviders(getRequestKeys(accountId, thread.settings, model?.supportsTools));
         return false;
       }
 
@@ -188,9 +188,9 @@ const useSubmitMessage = () => {
       findModel,
       isBusyElsewhere,
       messages,
-      requestUnlock,
       setThread,
       thread,
+      unlockProviders,
     ]
   );
 
@@ -435,9 +435,10 @@ const useSubmitMessage = () => {
     // Lock button, say) asks to unlock from this press, rather than
     // failing once sent.
     const { settings } = next.thread;
-    if (hasLockedRequestKey(accountId, settings, findModel(settings.model)?.supportsTools)) {
+    const supportsTools = findModel(settings.model)?.supportsTools;
+    if (hasLockedRequestKey(accountId, settings, supportsTools)) {
       const threadId = thread.id;
-      requestUnlock().then(
+      unlockProviders(getRequestKeys(accountId, settings, supportsTools)).then(
         (unlocked) => unlocked && resumeChatQueue(threadId),
         () => {
           // The unlock prompt reports its own problems.
@@ -446,7 +447,7 @@ const useSubmitMessage = () => {
       return;
     }
     resumeChatQueue(thread.id);
-  }, [accountId, findModel, queuedJobs, requestUnlock, resumeChatQueue, thread]);
+  }, [accountId, findModel, queuedJobs, resumeChatQueue, thread, unlockProviders]);
 
   return {
     isChatLoading,

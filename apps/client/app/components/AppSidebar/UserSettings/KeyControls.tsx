@@ -2,7 +2,6 @@ import { useId, type ReactNode, type RefObject } from 'react';
 import {
   AlertTriangleIcon,
   CheckCircle2Icon,
-  CircleDashedIcon,
   EyeIcon,
   EyeOffIcon,
   InfoIcon,
@@ -10,7 +9,13 @@ import {
 } from 'lucide-react';
 
 import { cn } from '@/utils';
-import { getPasskeyFallback, unsupportedPasskeyTitle, type VaultKeyId } from '@/utils/byok-vault';
+import {
+  getPasskeyFallback,
+  isToolKey,
+  unsupportedPasskeyTitle,
+  type VaultKeyId,
+} from '@/utils/byok-vault';
+import { BrandLogo } from '@/components/BrandLogo';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
@@ -159,11 +164,14 @@ export const KeyRow = ({
   providerId,
   label,
   saved,
+  rejected = false,
   children,
 }: {
   providerId: VaultKeyId;
   label: string;
   saved: boolean;
+  /** The service turned it down when it was added. */
+  rejected?: boolean;
   children: ReactNode;
 }) => (
   // Takes focus after the key is added, since the button that added it may be gone.
@@ -171,18 +179,21 @@ export const KeyRow = ({
     data-provider={providerId}
     tabIndex={-1}
     role="group"
-    aria-label={saved ? `${label}, saved` : `${label}, not saved`}
+    aria-label={`${label}, ${saved ? 'saved' : 'not saved'}${rejected ? ', not accepted' : ''}`}
     className="flex items-center justify-between gap-2 rounded-md border border-border/50 bg-muted/30 px-2.5 py-2 outline-none focus-visible:ring-2 focus-visible:ring-ring">
     <span className="flex min-w-0 items-center gap-2 text-sm">
-      {saved ? (
-        <CheckCircle2Icon
-          aria-hidden="true"
-          className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400"
-        />
+      {isToolKey(providerId) ? (
+        <KeyRoundIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
       ) : (
-        <CircleDashedIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+        <BrandLogo brand={providerId} />
       )}
       <span className="truncate">{label}</span>
+      {rejected ? (
+        <AlertTriangleIcon
+          aria-hidden="true"
+          className="size-4 shrink-0 text-amber-600 dark:text-amber-400"
+        />
+      ) : null}
       {saved ? null : <span className="shrink-0 text-xs text-muted-foreground">Not saved</span>}
     </span>
     <span className="flex shrink-0 items-center gap-1">{children}</span>

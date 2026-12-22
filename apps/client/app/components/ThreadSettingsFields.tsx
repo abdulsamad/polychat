@@ -145,11 +145,14 @@ const ThreadSettingsFields = ({
   const canSearch =
     isByokModelAvailable && (searchService === 'built-in' || (usesFirecrawl && hasFirecrawlKey));
   // Stays while Firecrawl is picked, so the chat can go back after its key is removed.
+  // Hidden while search is off, where picking a service would look like turning it on.
   const canPickSearchService =
     isByokModelAvailable &&
     webAccess.search &&
     selectedModel?.supportsTools !== false &&
-    (hasFirecrawlKey || modelConfig.searchWith === 'firecrawl');
+    (hasFirecrawlKey ? modelConfig.webSearch === true : modelConfig.searchWith === 'firecrawl');
+  // Still on after its key is gone, and each reply says so: it can be turned off here.
+  const isSearchOn = (canSearch || usesFirecrawl) && modelConfig.webSearch === true;
   const maxOutputTokens = modelProvider
     ? getMaxOutputTokens(modelProvider, model, selectedModel?.maxOutputTokens)
     : undefined;
@@ -529,15 +532,15 @@ const ThreadSettingsFields = ({
                       : webAccess.mayLackSources
                         ? 'Finds current information. The provider may charge for each search.'
                         : 'Finds current information and lists its sources. The provider may charge for each search.',
-                canSearch && modelConfig.webSearch === true,
+                isSearchOn,
                 (checked) => updateModelConfig({ webSearch: checked }),
-                !canSearch
+                !canSearch && !isSearchOn
               )}
               {!isByokModelAvailable && (
                 <Button
                   type="button"
                   variant="link"
-                  className="h-auto justify-start p-0 text-xs"
+                  className="h-auto justify-start p-0 text-xs pointer-coarse:min-h-11"
                   onClick={() => onOpenSettings('byok')}>
                   Add your own key to search the web
                 </Button>
@@ -546,7 +549,7 @@ const ThreadSettingsFields = ({
                 <Button
                   type="button"
                   variant="link"
-                  className="h-auto justify-start p-0 text-xs"
+                  className="h-auto justify-start p-0 text-xs pointer-coarse:min-h-11"
                   onClick={() => onOpenSettings('tools')}>
                   Add a Firecrawl key
                 </Button>

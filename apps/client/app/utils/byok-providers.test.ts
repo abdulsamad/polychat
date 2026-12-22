@@ -1033,6 +1033,24 @@ test('Firecrawl opens only pages the person linked or a search found', async () 
   assert.deepEqual(of('error'), []);
 });
 
+test('Firecrawl never gets a fragment the model added to a known page', async () => {
+  const { webCalls } = await firecrawlChat(
+    'Read https://a.example/post and https://app.example/#/docs',
+    (_, step) =>
+      step === 0
+        ? toolCalls([
+            ['web_fetch', { url: 'https://a.example/post#chat=secret' }],
+            ['web_fetch', { url: 'https://app.example/#/docs' }],
+          ])
+        : textReply('Done.'),
+    () => page('Text')
+  );
+  assert.deepEqual(
+    webCalls.map(({ body }) => body.url),
+    ['https://a.example/post', 'https://app.example/#/docs']
+  );
+});
+
 test('a model that never stops searching is held to the limits and made to answer', async () => {
   const { modelCalls, webCalls, text, of } = await firecrawlChat(
     'Dig',
@@ -1086,6 +1104,92 @@ test('a page Firecrawl could not open is reported, even when it answers 200', as
     );
     assert.deepEqual(of('unread-link'), [{ type: 'unread-link', url: 'https://gone.example/a' }]);
     assert.deepEqual(of('source'), []);
+  }
+});
+
+test('a page Firecrawl refuses or fails on is blamed on the page, not the key or the service', async () => {
+  const read = (answer: () => Response) =>
+    firecrawlChat(
+      'Read https://a.example/post',
+      (_, step) =>
+        step ? textReply('Sorry.') : toolCalls([['web_fetch', { url: 'https://a.example/post' }]]),
+      answer
+    );
+  for (const status of [403, 408, 500]) {
+    const { of } = await read(() =>
+      Response.json({ success: false, error: 'This page failed' }, { status })
+    );
+    assert.deepEqual(of('web-problem'), []);
+    assert.deepEqual(of('unread-link'), [{ type: 'unread-link', url: 'https://a.example/post' }]);
+  }
+  for (const [status, problem] of [
+    [401, 'key-rejected'],
+    [502, 'unreachable'],
+  ] as const) {
+    const { of } = await read(() => new Response('Bad gateway', { status }));
+    assert.deepEqual(of('web-problem'), [{ type: 'web-problem', problem }]);
+  }
+});
+
+test('a page read on a second try is not reported as unopened', async () => {
+  let reads = 0;
+  const { of } = await firecrawlChat(
+    'Read https://a.example/post',
+    (_, step) =>
+      step < 2
+        ? toolCalls([['web_fetch', { url: 'https://a.example/post' }]])
+        : textReply('Here it is.'),
+    () =>
+      reads++
+        ? page('Text')
+        : Response.json({ success: false, error: 'Timed out' }, { status: 408 })
+  );
+  assert.equal(reads, 2);
+  assert.deepEqual(of('unread-link'), []);
+  assert.equal(of('source').length, 1);
+});
+
+test('a long page is never cut through an emoji', async () => {
+  const { modelCalls } = await firecrawlChat(
+    'Read https://a.example/post',
+    (_, step) =>
+      step ? textReply('Done.') : toolCalls([['web_fetch', { url: 'https://a.example/post' }]]),
+    () => page(`${'a'.repeat(19_999)}\u{1F600} and more`)
+  );
+  const sent = JSON.stringify(modelCalls[1].body.messages);
+  assert.match(sent, /The rest of this page was left out/);
+  assert.doesNotMatch(sent, /ud83d/i);
+});
+
+test('Firecrawl works, and stops, in browsers without AbortSignal.any', async () => {
+  const any = AbortSignal.any;
+  Reflect.deleteProperty(AbortSignal, 'any');
+  try {
+    const { createFirecrawlTools } = await import('./firecrawl');
+    const stop = new AbortController();
+    const signals: AbortSignal[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = async (_, init) => {
+      signals.push(init!.signal!);
+      return found('https://a.example/');
+    };
+    try {
+      const { web_search } = createFirecrawlTools({
+        apiKey: 'fc-not-a-real-key',
+        linkedUrls: [],
+        maxSearches: 1,
+        maxPageReads: 1,
+        signal: stop.signal,
+      });
+      const output = await web_search.execute!({ query: 'q' }, {} as never);
+      assert.equal((output as { problem?: string }).problem, undefined);
+      stop.abort();
+      assert.equal(signals[0].aborted, true);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  } finally {
+    AbortSignal.any = any;
   }
 });
 

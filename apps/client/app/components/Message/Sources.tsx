@@ -4,6 +4,9 @@ import type { ChatSource, WebActivity, WebProblem } from 'utils';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { cn } from '@/utils';
+import { FIRECRAWL_BILLING_URL } from '@/utils/firecrawl';
+import useOpenByokSettings from '@/hooks/useOpenByokSettings';
+import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useIsStaticExport } from './static-export';
@@ -256,33 +259,96 @@ export const WebActivityStatus = ({
 
 const problemText: Record<WebProblem, string> = {
   'no-credits': "Firecrawl is out of credits. This reply didn't finish searching the web.",
-  'key-rejected':
-    "Firecrawl didn't accept your key. Check it in Settings. This reply may be missing web results.",
+  'key-rejected': "Firecrawl didn't accept your key. This reply may be missing web results.",
   'rate-limited':
     'Firecrawl is limiting requests. Wait a minute before searching again. This reply may be missing web results.',
   unreachable: "Couldn't reach Firecrawl. This reply may be missing web results.",
   locked: "Your Firecrawl key was locked, so this reply didn't search the web.",
+  'no-key': "Firecrawl needs your key, so this reply didn't search the web.",
   'no-tools': "This model can't use Firecrawl, so this reply didn't search the web.",
 };
 
-/** The search service failed, so the reply may not have what the web would have added. */
-export const WebProblemNotice = ({ problem }: { problem: WebProblem }) => (
-  <Alert className={noticeClassName}>
-    <AlertCircleIcon aria-hidden="true" />
-    <AlertDescription>{problemText[problem]}</AlertDescription>
-  </Alert>
-);
+const noticeActionClassName = 'h-auto p-0 text-xs pointer-coarse:min-h-11';
 
-/** Linked pages the provider could not open, so the reply cannot be taken as based on them. */
-export const UnreadLinks = ({ urls }: { urls: string[] }) => {
-  const hosts = [...new Set(urls.map(hostOf))];
-  const named = hosts.length === 1 ? hosts[0] : `${hosts.length} linked pages`;
+/** Where a problem the person can fix is fixed. */
+const WebProblemAction = ({ problem }: { problem: WebProblem }) => {
+  const openToolSettings = useOpenByokSettings('tools');
+
+  if (problem === 'no-credits') {
+    return (
+      <Button asChild variant="link" className={noticeActionClassName}>
+        <a href={FIRECRAWL_BILLING_URL} target="_blank" rel="noopener noreferrer">
+          Add credits
+        </a>
+      </Button>
+    );
+  }
+  if (problem === 'key-rejected' || problem === 'no-key') {
+    return (
+      <Button
+        type="button"
+        variant="link"
+        className={noticeActionClassName}
+        onClick={openToolSettings}>
+        {problem === 'no-key' ? 'Add a Firecrawl key' : 'Open Tools settings'}
+      </Button>
+    );
+  }
+  return null;
+};
+
+/** The search service failed, so the reply may not have what the web would have added. */
+export const WebProblemNotice = ({ problem }: { problem: WebProblem }) => {
+  // An exported file can't fix anything, so it only says what happened.
+  const isStaticExport = useIsStaticExport();
   return (
     <Alert className={noticeClassName}>
       <AlertCircleIcon aria-hidden="true" />
-      <AlertDescription>
-        {`Couldn't open ${named}. This reply isn't based on ${hosts.length === 1 ? 'that page' : 'them'}.`}
+      <AlertDescription className="flex flex-wrap items-center gap-x-2">
+        <span>{problemText[problem]}</span>
+        {isStaticExport ? null : <WebProblemAction problem={problem} />}
       </AlertDescription>
+    </Alert>
+  );
+};
+
+/** One page's address however it is written, to match a failed read with a search result. */
+const pageKey = (url: string) => {
+  const parsed = parseWebUrl(url);
+  if (!parsed) return url;
+  parsed.hash = '';
+  return parsed.href;
+};
+
+/**
+ * Pages that could not be opened. The reply cannot be taken as based on them, beyond the
+ * description a search gave of the ones it found, which are among the reply's sources.
+ */
+export const UnreadLinks = ({ urls, sources }: { urls: string[]; sources?: ChatSource[] }) => {
+  const found = new Set(sources?.map(({ url }) => pageKey(url)));
+  const describe = (group: string[], one: string, many: string) => {
+    const pages = [...new Set(group.map(pageKey))];
+    if (!pages.length) return undefined;
+    return pages.length === 1
+      ? `Couldn't open ${hostOf(pages[0])}. ${one}`
+      : `Couldn't open ${pages.length} pages. ${many}`;
+  };
+  const notes = [
+    describe(
+      urls.filter((url) => !found.has(pageKey(url))),
+      "This reply isn't based on that page.",
+      "This reply isn't based on them."
+    ),
+    describe(
+      urls.filter((url) => found.has(pageKey(url))),
+      'This reply uses only its search description.',
+      'This reply uses only their search descriptions.'
+    ),
+  ].filter(Boolean);
+  return (
+    <Alert className={noticeClassName}>
+      <AlertCircleIcon aria-hidden="true" />
+      <AlertDescription>{notes.join(' ')}</AlertDescription>
     </Alert>
   );
 };

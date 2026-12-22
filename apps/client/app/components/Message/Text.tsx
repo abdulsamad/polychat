@@ -30,6 +30,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import CodeBlock from '@/components/Message/CodeBlock';
 import CopyButton from '@/components/Message/CopyButton';
 import MathFormula from '@/components/Message/MathFormula';
+import MessageImage from '@/components/Message/MessageImage';
 import { normalizeMath } from '@/utils/markdown-math';
 import { hasClosingFence } from '@/utils/code-preview';
 import { splitWebLinks } from '@/utils/web-links';
@@ -246,27 +247,7 @@ const markdownComponents: Components = {
     }
     return <MessageLink href={href}>{children}</MessageLink>;
   },
-  img: ({ src, alt, title }) => {
-    if (!src) return null;
-
-    return (
-      <figure className="my-4 min-w-0 max-w-full overflow-hidden rounded-xl border border-border bg-muted/30">
-        <img
-          src={src}
-          alt={alt || 'Image from assistant response'}
-          title={title}
-          loading="lazy"
-          decoding="async"
-          className="block h-auto max-h-[36rem] max-w-full object-contain"
-        />
-        {alt && (
-          <figcaption className="border-t border-border px-3 py-2 text-xs text-muted-foreground">
-            {alt}
-          </figcaption>
-        )}
-      </figure>
-    );
-  },
+  img: ({ src, alt, title }) => (src ? <MessageImage src={src} alt={alt} title={title} /> : null),
   hr: () => <hr className="my-6 border-border" />,
   table: ({ children }) => (
     <Table className="my-4 min-w-[32rem] border-collapse overflow-hidden rounded-lg border border-border bg-card">

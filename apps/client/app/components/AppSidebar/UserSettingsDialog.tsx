@@ -75,7 +75,13 @@ const UserSettingsDialog = ({
   // dialog content on close, and the original single-component dialog kept these
   // values across close, reopen and mobile/desktop switches.
   const byok = useByokSettings({ open, accountId, confirm });
-  const { toolKeyInputRef } = byok;
+  const { focusFirecrawl } = byok;
+  const focusFirecrawlRef = useRef(focusFirecrawl);
+  focusFirecrawlRef.current = focusFirecrawl;
+  // The key whose removal was last asked for, to find its field once the row is gone.
+  const lastProviderToRemove = useRef(providerToRemove);
+  if (providerToRemove) lastProviderToRemove.current = providerToRemove;
+  else if (dangerAction) lastProviderToRemove.current = null;
 
   useEffect(() => {
     if (!open || !scrollTarget) return;
@@ -87,13 +93,13 @@ const UserSettingsDialog = ({
         tools: toolsRef,
       }[scrollTarget];
       target.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      // Only "Add a Firecrawl key" leads here, so its field is ready to paste into.
-      if (scrollTarget === 'tools') toolKeyInputRef.current?.focus({ preventScroll: true });
+      // Only links about the Firecrawl key lead here.
+      if (scrollTarget === 'tools') focusFirecrawlRef.current();
       setScrollTarget(null);
     });
 
     return () => cancelAnimationFrame(frame);
-  }, [open, scrollTarget, setScrollTarget, toolKeyInputRef]);
+  }, [open, scrollTarget, setScrollTarget]);
 
   const { threadSettings, setThreadSettings, isLoading, unavailableModel } = useThreadDefaults({
     open,
@@ -147,7 +153,7 @@ const UserSettingsDialog = ({
   );
 
   const settingsSections = (
-    <div className="grid gap-5 p-6">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-5 p-6">
       {/* Signed out, keys are the way to start chatting, so they come first. */}
       {user ? null : keysSection}
       <AppearanceSection />
@@ -173,7 +179,16 @@ const UserSettingsDialog = ({
       />
       <ChatsSection onImport={onImportChats} />
       <DangerZoneSection isPending={isDangerActionPending} onRequestAction={setDangerAction} />
-      <ConfirmActionDialog confirm={confirm} onConfirm={handleConfirmAction} />
+      <ConfirmActionDialog
+        confirm={confirm}
+        onConfirm={handleConfirmAction}
+        getFallbackFocus={() =>
+          (lastProviderToRemove.current === 'firecrawl'
+            ? byok.toolKeyInputRef
+            : byok.apiKeyInputRef
+          ).current
+        }
+      />
     </div>
   );
 
