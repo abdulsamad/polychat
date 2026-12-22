@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useAtomValue, useSetAtom } from 'jotai';
 import {
   ChevronDownIcon,
@@ -10,6 +10,7 @@ import {
   PencilIcon,
   QuoteIcon,
   RefreshCwIcon,
+  ReplaceIcon,
   ShareIcon,
   TextSelectIcon,
   Trash2Icon,
@@ -25,6 +26,7 @@ import {
   type IMessage,
   messagesAtom,
   queuedChatJobsAtom,
+  regenerateWithMessageIdAtom,
   removeThreadMessagesByIdAtom,
   resendWaitHintAtom,
   threadBusyElsewhereAtom,
@@ -136,6 +138,9 @@ const MessageSelectionBar = () => {
   const { canResend, regenerateReply, unsentFollowerIds } = useSubmitMessage();
   const resendWaitHint = useAtomValue(resendWaitHintAtom);
   const setEditRequestMessageId = useSetAtom(editRequestMessageIdAtom);
+  const setRegenerateWithMessageId = useSetAtom(regenerateWithMessageIdAtom);
+  // The model picker opens once this menu has closed, so the two never overlap.
+  const pickModelWhenMenuCloses = useRef(false);
   const selectedMessages = useMemo(
     () => messages.filter((message) => selectedIds.includes(message.id)),
     [messages, selectedIds]
@@ -178,6 +183,8 @@ const MessageSelectionBar = () => {
     selectedIds.length === 1 && !thread?.metadata.isDemo ? selectedMessages[0] : undefined;
   const forkableId = canForkMessage(only) ? only?.id : undefined;
   const regenerableId = only && getRegenerableId(messages) === only.id ? only.id : undefined;
+  // As in the message's own menu, videos offer no choice of model.
+  const canPickModel = Boolean(regenerableId) && only?.type !== 'video_url';
   const editableId = canEditPrompt(
     only,
     new Set<string>(queuedJobs.map(({ id }) => id)),
@@ -375,7 +382,17 @@ const MessageSelectionBar = () => {
                   More
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="min-w-44">
+              <DropdownMenuContent
+                align="end"
+                className="min-w-44"
+                onCloseAutoFocus={(event) => {
+                  if (!pickModelWhenMenuCloses.current) return;
+                  pickModelWhenMenuCloses.current = false;
+                  event.preventDefault();
+                  if (!regenerableId) return;
+                  setRegenerateWithMessageId(regenerableId);
+                  clearSelection();
+                }}>
                 {regenerableId && (
                   <DropdownMenuItem
                     aria-disabled={!canResend}
@@ -386,6 +403,18 @@ const MessageSelectionBar = () => {
                     }}>
                     <RefreshCwIcon />
                     Regenerate reply
+                  </DropdownMenuItem>
+                )}
+                {canPickModel && (
+                  <DropdownMenuItem
+                    aria-disabled={!canResend}
+                    className="aria-disabled:opacity-50"
+                    onSelect={() => {
+                      if (!canResend) toast.info(resendWaitHint);
+                      else pickModelWhenMenuCloses.current = true;
+                    }}>
+                    <ReplaceIcon />
+                    Regenerate with...
                   </DropdownMenuItem>
                 )}
                 {forkableId && (
