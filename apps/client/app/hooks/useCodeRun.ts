@@ -8,6 +8,13 @@ import type { PythonResult } from '@/utils/python/results';
 export interface CodeRunOutcome {
   result: PythonResult;
   fileNames: string[];
+  /** Names of the earlier blocks that ran first, in order. */
+  earlierNames: string[];
+}
+
+export interface PythonBlock {
+  name: string;
+  code: string;
 }
 
 export type CodeRunState =
@@ -18,7 +25,11 @@ export type CodeRunState =
   | { status: 'unavailable'; error: string };
 
 /** Runs a reply's Python when the person asks. Results live only as long as the block is shown. */
-const useCodeRun = (code: string, source: CodeRunSource | null) => {
+const useCodeRun = (
+  { name, code }: PythonBlock,
+  source: CodeRunSource | null,
+  earlier: readonly PythonBlock[] = []
+) => {
   const [state, setState] = useState<CodeRunState>({ status: 'idle' });
   const stopRef = useRef<(() => void) | undefined>(undefined);
 
@@ -42,13 +53,27 @@ const useCodeRun = (code: string, source: CodeRunSource | null) => {
       setState({ status: 'running', progress, previous });
     showProgress({ phase: 'starting' });
     try {
-      const result = await python.run(code, (progress) => {
-        if (!signal.aborted) showProgress(progress);
-      });
+      const result = await python.run(
+        code,
+        (progress) => {
+          if (!signal.aborted) showProgress(progress);
+        },
+        earlier.map((block) => block.code)
+      );
       if (!signal.aborted) {
+        const earlierNames = (result.earlier ?? []).flatMap((at) => earlier[at]?.name ?? []);
+        // Python numbers what it runs, which would read as the name of another block.
+        const ran = [...earlierNames, name];
+        const error = result.error?.replace(/"run-(\d+)\.py"/g, (whole, number) =>
+          ran[number - 1] ? `"${ran[number - 1]}"` : whole
+        );
         setState({
           status: 'done',
-          outcome: { result, fileNames: files.map(({ name }) => name) },
+          outcome: {
+            result: { ...result, ...(error && { error }) },
+            fileNames: files.map(({ name }) => name),
+            earlierNames,
+          },
         });
       }
     } catch (error) {

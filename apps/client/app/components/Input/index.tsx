@@ -17,7 +17,7 @@ import {
 } from '@/store';
 import clsx from 'clsx';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
-import { DATA_FILE_TYPES } from '@/utils/python/chat-files';
+import { DATA_FILE_ACCEPT } from '@/utils/python/chat-files';
 import { getRequestKeys } from '@/utils/request-keys';
 import useSpeechSynthesis from '@/hooks/useSpeechSynthesis';
 import FreeModelNotice from '@/components/FreeModelNotice';
@@ -49,6 +49,7 @@ const Text = () => {
     canAttachImages,
     canAttachVideos,
     canAttachFiles,
+    attachLabel,
     canAttachData,
     addImageFiles,
     removeImageAttachment,
@@ -95,9 +96,8 @@ const Text = () => {
   const acceptedTypes = [
     ...(canAttachImages ? ATTACHMENT_TYPES.image : []),
     ...(canAttachVideos ? ATTACHMENT_TYPES.video : []),
-    // By extension too: Windows with Excel lists CSV files under another type.
-    ...(canAttachFiles ? ATTACHMENT_TYPES.document : canAttachData ? DATA_FILE_TYPES : []),
-    ...(canAttachData ? ['.csv', '.json'] : []),
+    ...(canAttachFiles ? ATTACHMENT_TYPES.document : []),
+    ...(canAttachData ? DATA_FILE_ACCEPT : []),
   ].join(',');
 
   return (
@@ -112,7 +112,7 @@ const Text = () => {
         }}>
         <EditorContent editor={editor} className="min-w-0" />
         {imageAttachments.length > 0 && (
-          <ul className="flex min-w-0 flex-wrap gap-2 px-1 pb-0.5" aria-label="Attached images">
+          <ul className="flex min-w-0 flex-wrap gap-2 px-1 pb-0.5" aria-label="Attached files">
             {imageAttachments.map((attachment) => (
               <li key={attachment.id} className="composer-attachment-entry min-w-0 max-w-full">
                 <ImageAttachment
@@ -150,8 +150,8 @@ const Text = () => {
               <Button
                 type="button"
                 variant="ghost"
-                title="Attach files"
-                aria-label="Attach files"
+                title={attachLabel}
+                aria-label={attachLabel}
                 className="size-9 shrink-0 rounded-full p-0 text-muted-foreground hover:text-foreground active:scale-[0.97]"
                 onClick={() => fileInputRef.current?.click()}>
                 <ImagePlus className="size-5" />

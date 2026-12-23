@@ -1,0 +1,150 @@
+// Bundle with esbuild, then run node's test runner (see chat-context.test.ts for the command).
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { readSpreadsheet } from './spreadsheet';
+import { workbook, zip } from './workbook.test-helper';
+
+const styles =
+  '<numFmts><numFmt numFmtId="164" formatCode="[Red]&quot;day&quot; 0.0"/><numFmt numFmtId="165" formatCode="dd\\-mmm\\-yy"/><numFmt numFmtId="166" formatCode="[h]:mm"/></numFmts><cellStyleXfs><xf numFmtId="14"/></cellStyleXfs><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="164"/><xf numFmtId="165"/><xf numFmtId="166"/><xf numFmtId="20"/></cellXfs>';
+
+test('cells read as Excel shows them', async () => {
+  const bytes = workbook(
+    [
+      {
+        name: 'Q1 &amp; Q2',
+        data: `<row r="1"><c r="A1" t="s"><v>1</v></c><c r="C1" t="s"><v>0</v></c></row>
+<row r="4"><c r="A4" t="inlineStr"><is><t>x</t></is></c><c r="B4" s="1"><v>46027</v></c><c r="C4" s="3"><v>46027.5</v></c></row>
+<row r="5"><c r="A5" s="2"><v>0.30000000000000004</v></c><c r="B5" t="b"><v>1</v></c><c r="C5" t="e"><v>#DIV/0!</v></c></row>
+<row r="6"><c r="A6" s="4"><v>1.5</v></c><c r="B6" s="5"><v>0.75</v></c><c r="C6"><f>SUM(A1:A2)</f></c></row>
+<row r="7"><c r="A7" s="1"/></row>
+<row r="40"><c r="A40"><f>1+1</f><v>2</v></c></row>`,
+      },
+    ],
+    {
+      styles,
+      shared:
+        '<si><r><t>rich </t></r><r><t>&quot;text&quot;</t></r><rPh><t>no</t></rPh></si><si><t>a,b</t></si>',
+    }
+  );
+  const { text, isWhole } = await readSpreadsheet(bytes, 4_000);
+  assert.equal(
+    text,
+    `Sheet "Q1 & Q2" (A1:C9):
+"a,b",,"rich ""text"""
+
+
+x,2026-01-05,2026-01-05 12:00:00
+0.3,TRUE,#DIV/0!
+36:00:00,18:00:00,=SUM(A1:A2)
+[33 empty rows]
+2`
+  );
+  assert.ok(isWhole);
+});
+
+test('old Mac workbooks count days from 1904', async () => {
+  const data = '<row><c s="1"><v>1</v></c></row>';
+  const bytes = workbook([{ name: 'a', data }], {
+    styles,
+    settings: '<workbookPr date1904="1"/>',
+  });
+  assert.match((await readSpreadsheet(bytes, 500)).text, /1904-01-02/);
+});
+
+test('sheets share the room, and what is left out is said', async () => {
+  const data = Array.from({ length: 5_000 }, (_, at) => `<row><c><v>${at}</v></c></row>`).join('');
+  const bytes = workbook([
+    { name: 'Big', data },
+    { name: 'Second', data },
+    { name: 'None', data: '' },
+    { name: 'Secret', data: '<row><c><v>777</v></c></row>', state: 'hidden' },
+  ]);
+  const { text, isWhole } = await readSpreadsheet(bytes, 2_000);
+  assert.ok(text.length < 2_200 && !isWhole);
+  assert.match(text, /"Big"[^]*\[more rows\][^]*"Second"[^]*\[more rows\][^]*"None"[^]*\[empty\]/);
+  assert.match(text, /Hidden sheets, not shown: "Secret"$/);
+  assert.ok(!text.includes('777'));
+});
+
+test('a file that unpacks to far more than its size is read only at its start', async () => {
+  const bytes = workbook([
+    { name: 'a', data: `<row><c><v>1</v></c></row>${' '.repeat(300_000_000)}` },
+  ]);
+  assert.ok(bytes.length < 400_000);
+  const started = performance.now();
+  const { text, isWhole } = await readSpreadsheet(bytes, 4_000);
+  assert.ok(performance.now() - started < 1_000);
+  assert.match(text, /:\n1\n\[more rows\]$/);
+  assert.equal(isWhole, false);
+});
+
+test('odd addresses and unclosed tags cost nothing', async () => {
+  const data = `<row r="99999999"><c r="ZZZ1"><v>1</v></c><c r="A1"><v>2</v></c></row><row${'<c'.repeat(50_000)}`;
+  const { text } = await readSpreadsheet(workbook([{ name: 'a', data }]), 4_000);
+  assert.match(text, /\n2/);
+});
+
+test('what is not a workbook is refused', async () => {
+  for (const bytes of [
+    new Uint8Array(),
+    new Uint8Array(500),
+    new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, ...new Array(600).fill(0)]),
+    zip({ 'word/document.xml': '<a/>' }),
+    workbook([{ name: 'a', data: '' }]).slice(300),
+  ]) {
+    await assert.rejects(readSpreadsheet(bytes, 100));
+  }
+});
+
+test('crafted styles and unclosed sections are read quickly', async () => {
+  const started = performance.now();
+  const sheets = [
+    { name: 'a', data: `<row><c s="0"><v>5</v></c></row>${'<![CDATA['.repeat(100_000)}` },
+  ];
+  const formats = `<numFmts>${`<numFmt numFmtId="200" formatCode="${'['.repeat(100_000)}"/>`.repeat(10)}</numFmts><cellXfs><xf numFmtId="200"/></cellXfs>`;
+  await readSpreadsheet(workbook(sheets, { styles: formats }), 4_000);
+  await readSpreadsheet(workbook(sheets, { styles: '<![CDATA['.repeat(100_000) }), 4_000);
+  assert.ok(performance.now() - started < 1_000);
+});
+
+test('shared text is found deep in its file, and said to be missing when it is not there', async () => {
+  const shared = `${'<si><t>filler text</t></si>'.repeat(200_000)}<si><t>Deep_x000D_</t></si>`;
+  const at = (index: number) => [{ name: 'a', data: `<row><c t="s"><v>${index}</v></c></row>` }];
+  const found = await readSpreadsheet(workbook(at(200_000), { shared }), 4_000);
+  assert.match(found.text, /\n"Deep\r"$/);
+  assert.ok(found.isWhole);
+  const missing = await readSpreadsheet(workbook(at(9), { shared: '<si><t>x</t></si>' }), 4_000);
+  assert.match(missing.text, /\[text not shown\]\n\[more rows\]$/);
+  assert.equal(missing.isWhole, false);
+});
+
+test('an empty result stays empty, and a far cell does not fill the text with commas', async () => {
+  const data =
+    '<row><c r="A1"><f>IF(1,"")</f><v></v></c><c r="B1"><v>1</v></c><c r="XFD1"><v>2</v></c></row><row><c><v>3</v></c></row>';
+  const { text } = await readSpreadsheet(workbook([{ name: 'a', data }]), 4_000);
+  assert.match(text, /:\n,1,\[16381 empty columns\],2\n3$/);
+});
+
+test('the text never passes its limit, whatever the sheets are called', async () => {
+  const sheets = Array.from({ length: 45 }, (_, at) => ({
+    name: `${at} ${'n'.repeat(90)}`,
+    data: '<row><c><v>1</v></c></row>'.repeat(100),
+    state: at % 2 ? 'hidden' : 'visible',
+  }));
+  for (const limit of [200, 700, 4_000]) {
+    const { text } = await readSpreadsheet(workbook(sheets), limit);
+    assert.ok(text.length <= limit);
+  }
+});
+
+test('many large sheets do not hold up the page', async () => {
+  const data = Array.from(
+    { length: 60_000 },
+    (_, at) => `<row><c><v>${at}</v></c><c><v>1</v></c></row>`
+  );
+  const sheets = Array.from({ length: 10 }, (_, at) => ({ name: `${at}`, data: data.join('') }));
+  const bytes = workbook(sheets);
+  const started = performance.now();
+  await readSpreadsheet(bytes, 400_000);
+  assert.ok(performance.now() - started < 3_000, `${performance.now() - started} ms`);
+});

@@ -62,6 +62,8 @@ export const pythonOutputSchema = z.object({
   output: z.string().max(MAX_OUTPUT_CHARS),
   error: z.string().max(MAX_ERROR_CHARS).nullable(),
   charts: list(pythonChartSchema, MAX_CHARTS),
+  earlier: list(z.number().int().nonnegative(), 1_000),
+  earlierFailed: z.boolean().optional(),
 });
 
 export const sandboxMessageSchema = z.discriminatedUnion('type', [
@@ -81,6 +83,10 @@ export const sandboxMessageSchema = z.discriminatedUnion('type', [
 
 export interface PythonResult extends Pick<PythonRun, 'output' | 'error' | 'charts'> {
   files?: { name: string; mediaType: string; base64: string }[];
+  /** Which of the earlier blocks ran first, by their place in the request. */
+  earlier?: number[];
+  /** The last of them failed, so the code itself did not run. */
+  earlierFailed?: boolean;
 }
 
 const MAX_MODEL_OUTPUT_CHARS = 8_000;

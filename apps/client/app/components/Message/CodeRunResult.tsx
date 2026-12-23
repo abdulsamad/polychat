@@ -3,12 +3,29 @@ import { CheckIcon, MessageSquarePlusIcon } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import type { CodeRunOutcome, CodeRunState } from '@/hooks/useCodeRun';
+import { formatList } from '@/hooks/useFileDrop';
 import { isDrawableImage } from '@/utils';
 import { describeResult } from '@/utils/python/results';
 import { toFileAttachment } from '@/utils/reply-parts';
 import type { CodeRunSource } from './code-run';
 import ImageAttachment from './ImageAttachment';
 import { ChartFigure, describeProgress, Output, PythonStatus } from './PythonOutput';
+
+/** Named while that stays short: file names can be long, and there can be many. */
+const describeEarlier = (names: string[]) => {
+  const list = formatList(names);
+  return names.length <= 2 && list.length <= 60
+    ? `${list}, which it needs`
+    : `${names.length} earlier code ${names.length === 1 ? 'block' : 'blocks'} it needs`;
+};
+
+const describeOutcome = ({ result, earlierNames }: CodeRunOutcome) => {
+  if (result.earlierFailed) return `${earlierNames.at(-1)} failed, so this code didn't run.`;
+  if (result.error) return 'Python hit an error';
+  return earlierNames.length
+    ? `Ran in your browser, after ${describeEarlier(earlierNames)}.`
+    : 'Ran in your browser';
+};
 
 /** One line for the run's state, for the block's live region. */
 export const describeCodeRun = (state: CodeRunState) => {
@@ -18,7 +35,7 @@ export const describeCodeRun = (state: CodeRunState) => {
     case 'running':
       return describeProgress(state.progress);
     case 'done':
-      return state.outcome.result.error ? 'Python hit an error' : 'Ran in your browser';
+      return describeOutcome(state.outcome);
     case 'stopped':
       return 'Python was stopped.';
     case 'unavailable':
@@ -27,10 +44,12 @@ export const describeCodeRun = (state: CodeRunState) => {
 };
 
 const AddToMessage = ({
-  outcome: { result },
+  outcome: { result, earlierNames },
+  name,
   onAdd,
 }: {
   outcome: CodeRunOutcome;
+  name: string;
   onAdd: NonNullable<CodeRunSource['addToMessage']>;
 }) => {
   const [isAdded, setIsAdded] = useState(false);
@@ -52,9 +71,11 @@ const AddToMessage = ({
       className="h-8 shrink-0 gap-1.5 self-start px-2.5 text-xs pointer-coarse:h-11"
       onClick={() => {
         if (isAdded) return;
-        const intro = result.error
-          ? 'I ran your Python code and it failed. Please fix it.'
-          : 'I ran your Python code. Here is the result:';
+        const intro = result.earlierFailed
+          ? `I ran ${name}, but ${earlierNames.at(-1)}, which it needs, failed. Please fix it.`
+          : result.error
+            ? 'I ran your Python code and it failed. Please fix it.'
+            : 'I ran your Python code. Here is the result:';
         setIsAdded(onAdd(`${intro}\n\n${describeResult(result)}`));
       }}>
       <Icon className="size-3.5" aria-hidden="true" />
@@ -63,7 +84,15 @@ const AddToMessage = ({
   );
 };
 
-const Outcome = ({ outcome, source }: { outcome: CodeRunOutcome; source: CodeRunSource }) => {
+const Outcome = ({
+  outcome,
+  name,
+  source,
+}: {
+  outcome: CodeRunOutcome;
+  name: string;
+  source: CodeRunSource;
+}) => {
   const { result, fileNames } = outcome;
   const { output, error, charts, files } = result;
   const attachments = useMemo(() => files?.map(toFileAttachment), [files]);
@@ -82,7 +111,7 @@ const Outcome = ({ outcome, source }: { outcome: CodeRunOutcome; source: CodeRun
             ? `Files this code can open: ${fileNames.join(', ')}.`
             : source.areFilesGone
               ? "History doesn't keep attached files, so this code can't open them. Compare again with the file to run it."
-              : 'Python can open CSV and JSON files attached to this conversation. There are none yet.'}
+              : 'Python can open CSV, Excel and JSON files attached to this conversation. There are none yet.'}
         </p>
       )}
       {charts?.map((chart, at) => (
@@ -96,7 +125,9 @@ const Outcome = ({ outcome, source }: { outcome: CodeRunOutcome; source: CodeRun
         />
       ))}
       {!error && !output?.trim() && !charts?.length && !files?.length && <p>It printed nothing.</p>}
-      {source.addToMessage && <AddToMessage outcome={outcome} onAdd={source.addToMessage} />}
+      {source.addToMessage && (
+        <AddToMessage outcome={outcome} name={name} onAdd={source.addToMessage} />
+      )}
     </>
   );
 };
@@ -127,7 +158,9 @@ const CodeRunResult = ({
       ) : (
         <p
           className={
-            state.status === 'unavailable' ? 'text-destructive' : 'font-medium text-foreground/75'
+            state.status === 'unavailable'
+              ? 'text-destructive'
+              : 'font-medium text-foreground/75 [overflow-wrap:anywhere]'
           }>
           {describeCodeRun(state)}
         </p>
@@ -136,7 +169,7 @@ const CodeRunResult = ({
         <div
           inert={isRunning}
           className={`flex min-w-0 flex-col gap-3 transition-opacity duration-150 motion-reduce:transition-none ${isRunning ? 'opacity-50' : ''}`}>
-          <Outcome outcome={outcome} source={source} />
+          <Outcome outcome={outcome} name={name} source={source} />
         </div>
       )}
     </section>

@@ -21,7 +21,12 @@ import { Button } from '@/components/ui/button';
 import AttachmentViewer from '@/components/Message/AttachmentViewer';
 import { Textarea } from '@/components/ui/textarea';
 import FileDropOverlay from '@/components/Input/FileDropOverlay';
-import useFileDrop, { summarizeDrop, type FileDrag, type FileDropState } from '@/hooks/useFileDrop';
+import useFileDrop, {
+  getOtherSpreadsheetDrop,
+  summarizeDrop,
+  type FileDrag,
+  type FileDropState,
+} from '@/hooks/useFileDrop';
 import {
   ATTACHMENT_TYPES,
   cn,
@@ -29,7 +34,7 @@ import {
   isDrawableImage,
   MAX_IMAGE_ATTACHMENTS,
 } from '@/utils';
-import { DATA_FILE_TYPES, isDataFile } from '@/utils/python/chat-files';
+import { DATA_FILE_ACCEPT, isDataFile } from '@/utils/python/chat-files';
 
 /** Mirrors the server-side prompt limit in `chatRequestSchema`. */
 const MAX_PROMPT_LENGTH = 32_000;
@@ -83,7 +88,7 @@ const CompareComposer = ({
   const isFollowingUp = Boolean(followUp?.isActive);
 
   const canAttach = canAttachImages || canAttachData;
-  const acceptedNames = [canAttachImages && 'images', canAttachData && 'CSV or JSON files']
+  const acceptedNames = [canAttachImages && 'images', canAttachData && 'CSV, Excel or JSON files']
     .filter(Boolean)
     .join(', ');
   const getDropState = ({ mediaTypes }: FileDrag): FileDropState => {
@@ -108,6 +113,8 @@ const CompareComposer = ({
         (canAttachData && isDataFile({ mediaType })),
       room
     );
+    const otherSpreadsheet = canAttachData && getOtherSpreadsheetDrop(mediaTypes);
+    if (!usable.length && otherSpreadsheet) return otherSpreadsheet;
     return usable.length
       ? { refused: false, title: 'Drop to attach', detail }
       : {
@@ -251,8 +258,7 @@ const CompareComposer = ({
             type="file"
             accept={[
               ...(canAttachImages ? ATTACHMENT_TYPES.image : []),
-              // By extension too: Windows with Excel lists CSV files under another type.
-              ...(canAttachData ? [...DATA_FILE_TYPES, '.csv', '.json'] : []),
+              ...(canAttachData ? DATA_FILE_ACCEPT : []),
             ].join(',')}
             multiple
             hidden

@@ -54,7 +54,7 @@ import {
 } from './model-capabilities';
 import { createFirecrawlTools, type FirecrawlOutput } from './firecrawl';
 import { hasWebLink, splitWebLinks } from './web-links';
-import { describeDataFile, isDataFile, type PythonFiles } from './python/chat-files';
+import { describeDataFile, isDataFile, isSpreadsheet, type PythonFiles } from './python/chat-files';
 import { describeResult, MAX_CODE_CHARS, type PythonResult } from './python/results';
 
 export const providerForModel = (
@@ -124,7 +124,7 @@ const MAX_PYTHON_RUNS = 5;
 const getPythonToolDescription = (files: PythonFiles['files']) =>
   [
     "Run Python in the user's browser and get back what it prints. Use it whenever an answer needs calculation, data analysis, a chart or a file made from data, rather than working numbers out yourself. Do not use it for code the user only wants to read.",
-    'The standard library, numpy and pandas are available. There is no internet access and no other package, matplotlib included.',
+    'The standard library, numpy and pandas are available, and openpyxl for reading and writing Excel files. There is no internet access and no other package, matplotlib included.',
     'Print what you need to see. Variables stay between runs in the same reply.',
     'To show a chart, call show_chart(data, kind, x=None, y=None, title=None), which is already defined: data is a DataFrame, Series, dict or list, kind is "bar", "line", "area" or "scatter", x is a column name, and y is a column name or a list of them, one for each series. At most 1000 rows, so aggregate first. Charts appear in the reply on their own.',
     'To give the user a file, save it in /output. It appears in the reply as a download.',
@@ -524,14 +524,15 @@ export const streamByokText = async ({
     usesBuiltInSearch && profile !== 'grammar-corrector'
       ? `${getPhotoSearchNote(!webAccess?.mayLackSources)}\n\n${config.prompt}`
       : config.prompt;
-  const startStream = (withOwnTools: boolean) =>
+  const startStream = async (withOwnTools: boolean) =>
     streamText({
       model: languageModel(providerName, model, client, useResponsesApi),
       instructions,
-      messages: (
-        messages ?? [{ role: 'user' as const, content: prompt || '', imageAttachments }]
-      ).map((message) =>
-        toModelMessage(message, python, Boolean(withOwnTools && pythonTools), providerName)
+      messages: await Promise.all(
+        (messages ?? [{ role: 'user' as const, content: prompt || '', imageAttachments }]).map(
+          (message) =>
+            toModelMessage(message, python, Boolean(withOwnTools && pythonTools), providerName)
+        )
       ),
       temperature: ignoredSampling.temperature ? undefined : config.temperature,
       seed: config.seed,
@@ -677,7 +678,7 @@ export const streamByokText = async ({
         chatTokens === undefined ? undefined : chatTokens + imageTokens;
 
       const pump = async (withOwnTools: boolean) => {
-        for await (const part of startStream(withOwnTools).fullStream) {
+        for await (const part of (await startStream(withOwnTools)).fullStream) {
           if (part.type === 'text-delta') {
             replyText += part.text;
             send({ type: 'text', text: part.text });
@@ -996,7 +997,7 @@ const toModelContent = (text: string, imageAttachments: ImageAttachment[] = []) 
   ];
 };
 
-const toModelMessage = (
+const toModelMessage = async (
   {
     role,
     content,
@@ -1012,12 +1013,16 @@ const toModelMessage = (
   canRunCode: boolean,
   provider: modelProviderType
 ) => {
-  // Only Gemini takes a CSV as a file; the other SDKs refuse the request.
-  const dataFiles = python || provider !== 'google' ? imageAttachments.filter(isDataFile) : [];
+  // Only Gemini takes a CSV as a file; the other SDKs refuse the request. None take a spreadsheet.
+  const dataFiles = imageAttachments.filter(
+    python || provider !== 'google' ? isDataFile : isSpreadsheet
+  );
   const text = [
-    ...dataFiles.map((file) =>
-      describeDataFile(file, canRunCode ? python?.names.get(file.id) : undefined)
-    ),
+    ...(await Promise.all(
+      dataFiles.map((file) =>
+        describeDataFile(file, canRunCode ? python?.names.get(file.id) : undefined)
+      )
+    )),
     content,
     // Only here is it known whether the request has Python after all.
     earlierDataFiles.length > 0 &&

@@ -18,7 +18,7 @@ import {
   TableCell,
 } from '@/components/ui/table';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import CodeBlock from '@/components/Message/CodeBlock';
+import CodeBlock, { getCodeFilename, isPython } from '@/components/Message/CodeBlock';
 import CopyButton from '@/components/Message/CopyButton';
 import FadeWord from '@/components/Message/FadeWord';
 import MathFormula from '@/components/Message/MathFormula';
@@ -28,6 +28,7 @@ import { hasClosingFence } from '@/utils/code-preview';
 import { splitWebLinks } from '@/utils/web-links';
 import { placeCitationMarks, remarkCitations, type CitationTarget } from '@/utils/citations';
 import { rehypeStreamFade } from '@/utils/stream-fade';
+import type { PythonBlock } from '@/hooks/useCodeRun';
 import useStreamFade from '@/hooks/useStreamFade';
 import { CitationMarker, describeSources } from './Sources';
 import { useIsStaticExport } from './static-export';
@@ -86,11 +87,13 @@ const remarkCodeFilenames = () => (tree: MarkdownNode) => {
 
 /**
  * Numbers each code block in reading order and marks whether its closing fence has arrived, so a
- * preview never runs code that is still streaming in. Both land on the block's `code` element.
+ * preview never runs code that is still streaming in. Python blocks also get the ones before them,
+ * whose variables they may use. All of it lands on the block's `code` element.
  */
 const remarkCodeBlocks = () => (tree: MarkdownNode, file: { value?: unknown }) => {
   const source = String(file.value ?? '');
   let blockIndex = 0;
+  const python: PythonBlock[] = [];
 
   const visit = (node: MarkdownNode) => {
     if (node.type === 'code') {
@@ -104,8 +107,13 @@ const remarkCodeBlocks = () => (tree: MarkdownNode, file: { value?: unknown }) =
           dataBlockIndex: blockIndex,
           dataComplete:
             start !== undefined && end !== undefined && hasClosingFence(source.slice(start, end)),
+          ...(isPython(node.lang) && { dataEarlierPython: [...python] }),
         },
       };
+      if (isPython(node.lang)) {
+        const name = getCodeFilename(getFilename(node.meta ?? undefined), node.lang!, blockIndex);
+        python.push({ name, code: node.value ?? '' });
+      }
     }
     node.children?.forEach(visit);
   };
@@ -158,6 +166,7 @@ const markdownComponents: Components = {
           index={Number(node?.properties.dataBlockIndex) || 1}
           isComplete={node?.properties.dataComplete === true}
           isRunnable
+          earlierPython={node?.properties.dataEarlierPython as unknown as PythonBlock[] | undefined}
           language={match?.[1] || 'text'}
         />
       );

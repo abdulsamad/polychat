@@ -1,14 +1,17 @@
 // Bundle with esbuild, then run node's test runner (see chat-context.test.ts for the command).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isDrawableImage } from '@/utils';
+import { MAX_CHAT_CONTENT_CHARS, MAX_CHAT_MESSAGE_CHARS } from 'utils';
+import { isDrawableImage, XLSX_MEDIA_TYPE } from '@/utils';
 import {
   collectPythonFiles,
   describeDataFile,
   getRunnablePythonNote,
   safeName,
+  sendSpreadsheetsAsText,
 } from './chat-files';
 import { describeResult, pythonChartSchema, sandboxMessageSchema } from './results';
+import { workbook } from './workbook.test-helper';
 
 const file = (id: string, name: string, text: string, mediaType = 'text/csv') => ({
   id,
@@ -48,12 +51,12 @@ test('no file name can stand for a folder', () => {
   for (const { name } of files) assert.match(name, /[^./]/);
 });
 
-test('with Python the model sees how a file starts; without, all of it', () => {
+test('with Python the model sees how a file starts; without, all of it', async () => {
   const long = file('1', 'long.csv', `é${'x'.repeat(9_000)}END`);
-  const preview = describeDataFile(long, 'long-2.csv');
+  const preview = await describeDataFile(long, 'long-2.csv');
   assert.match(preview, /long-2\.csv.*Python can open it.*Only its first 4,000/s);
   assert.ok(preview.includes('é') && !preview.includes('END'));
-  assert.match(describeDataFile(long), /Its content:.*END/s);
+  assert.match(await describeDataFile(long), /Its content:.*END/s);
 });
 
 test('a chart must fit its series, and scatter needs numbers across', () => {
@@ -104,9 +107,9 @@ test('numbers that would freeze an axis are flattened or refused', () => {
   assert.equal(pythonChartSchema.safeParse({ ...chart, rows: [[1e308, 1]] }).success, false);
 });
 
-test('a damaged file and a disguised name do no harm', () => {
+test('a damaged file and a disguised name do no harm', async () => {
   const bad = { ...file('1', 'x.csv', ''), dataUrl: 'data:text/csv;base64,%%%' };
-  assert.match(describeDataFile(bad, 'x.csv'), /damaged/);
+  assert.match(await describeDataFile(bad, 'x.csv'), /damaged/);
   assert.equal(safeName('../a\u202efdp.exe'), '..-a-fdp.exe');
 });
 
@@ -135,4 +138,48 @@ test('the note for models that cannot run Python names the files as Run does', (
   assert.match(note, /has "sales\.csv", "sales-2\.csv"\./);
   assert.match(note, /The "sales\.csv" attached to this message is "sales-2\.csv" there/);
   assert.match(note, /show_chart\(data, kind/);
+});
+
+const sheet = (id: string, name = 'book.xlsx') => {
+  const bytes = workbook([{ name: 'Sales', data: '<row><c><v>42</v></c></row>'.repeat(3_000) }]);
+  return {
+    ...file(id, name, '', XLSX_MEDIA_TYPE),
+    size: bytes.length,
+    dataUrl: `data:${XLSX_MEDIA_TYPE};base64,${Buffer.from(bytes).toString('base64')}`,
+  };
+};
+
+test('a spreadsheet reaches models as text, by the name Python opens it by', async () => {
+  const text = await describeDataFile(sheet('1'), 'book-2.xlsx');
+  assert.match(text, /book-2\.xlsx.*Python can open it.*Only the start of its sheets/);
+  assert.match(text, /Sheet "Sales"[^]*42/);
+  assert.ok(text.length < 4_500);
+});
+
+test('free models get the start of a spreadsheet, never the file', async () => {
+  const csv = file('2', 'a.csv', 'a');
+  const [first] = (await sendSpreadsheetsAsText([
+    { role: 'user', content: 'Total?', imageAttachments: [sheet('1'), csv] },
+  ]))!;
+  assert.deepEqual(first.imageAttachments, [csv]);
+  assert.match(first.content, /book\.xlsx[^]*42[^]*\n\nTotal\?$/);
+});
+
+test('spreadsheet text stays within what the server takes', async () => {
+  const long = 'x'.repeat(MAX_CHAT_MESSAGE_CHARS - 2_000);
+  const attached = { role: 'user' as const, content: long, imageAttachments: [sheet('1')] };
+  const sent = (await sendSpreadsheetsAsText([
+    { role: 'user', content: long },
+    { role: 'assistant', content: 'yes' },
+    { role: 'user', content: 'x'.repeat(4_000) },
+    { role: 'assistant', content: 'ok' },
+    attached,
+  ]))!;
+  assert.ok(sent.every(({ content }) => content.length <= MAX_CHAT_MESSAGE_CHARS));
+  assert.ok(sent.reduce((sum, { content }) => sum + content.length, 0) <= MAX_CHAT_CONTENT_CHARS);
+  assert.equal(sent[0].role, 'user');
+  assert.equal(
+    await sendSpreadsheetsAsText([{ ...attached, content: 'x'.repeat(MAX_CHAT_MESSAGE_CHARS) }]),
+    undefined
+  );
 });

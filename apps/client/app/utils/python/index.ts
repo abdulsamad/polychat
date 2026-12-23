@@ -12,7 +12,11 @@ export const startPythonReply = (request: Pick<PythonRequest, 'threadId' | 'file
   const replyId = crypto.randomUUID();
   let isEnded = false;
   return {
-    run: async (code: string, onProgress: PythonRequest['onProgress']): Promise<PythonResult> => {
+    run: async (
+      code: string,
+      onProgress: PythonRequest['onProgress'],
+      earlier?: string[]
+    ): Promise<PythonResult> => {
       runner ??= import('./runner');
       const loaded = await runner.catch(() => {
         // Tried again next time. An app updated since this tab opened no longer has the old file.
@@ -21,7 +25,7 @@ export const startPythonReply = (request: Pick<PythonRequest, 'threadId' | 'file
       });
       if (isEnded) throw new Error('Python was closed.');
       loaded.setPythonChat(openThread);
-      return loaded.runPython({ ...request, replyId, code, onProgress });
+      return loaded.runPython({ ...request, replyId, code, earlier, onProgress });
     },
     end: () => {
       isEnded = true;

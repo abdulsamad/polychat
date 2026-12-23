@@ -19,7 +19,7 @@ import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { cn, downloadBlob } from '@/utils';
 import { getPreviewKind } from '@/utils/code-preview';
-import useCodeRun from '@/hooks/useCodeRun';
+import useCodeRun, { type PythonBlock } from '@/hooks/useCodeRun';
 import { CodeRunContext } from './code-run';
 import CodePreview from './CodePreview';
 import CodeRunResult, { describeCodeRun } from './CodeRunResult';
@@ -37,6 +37,8 @@ interface CodeBlockProps {
   isComplete?: boolean;
   /** Part of a reply's text, so its Python can be run. Code a model already ran is not. */
   isRunnable?: boolean;
+  /** The reply's Python before this block. What this one needs of it runs first. */
+  earlierPython?: PythonBlock[];
   language?: string;
 }
 
@@ -79,6 +81,16 @@ const safeFilename = (filename: string) => {
     .trim();
 };
 
+export const isPython = (language?: string | null) => /^(?:python3?|py)$/i.test(language ?? '');
+
+/** What a block is called on the page and when downloaded. */
+export const getCodeFilename = (filename: string | undefined, language: string, index: number) => {
+  const lowerCase = language.toLowerCase();
+  const extension =
+    extensionByLanguage[lowerCase] || (/^[a-z0-9]{1,12}$/.test(lowerCase) ? lowerCase : 'txt');
+  return safeFilename(filename || '') || `snippet-${index}.${extension}`;
+};
+
 /**
  * Eases the block's height to its content's, so switching between code and preview, a diagram
  * finishing, or a page resizing glides instead of jumping. Off while the code is still streaming
@@ -114,13 +126,11 @@ const CodeBlock = ({
   index,
   isComplete = true,
   isRunnable = false,
+  earlierPython,
   language = 'text',
 }: CodeBlockProps) => {
   const normalizedLanguage = language.toLowerCase();
-  const extension =
-    extensionByLanguage[normalizedLanguage] ||
-    (/^[a-z0-9]{1,12}$/.test(normalizedLanguage) ? normalizedLanguage : 'txt');
-  const downloadName = safeFilename(filename || '') || `snippet-${index}.${extension}`;
+  const downloadName = getCodeFilename(filename, language, index);
   const { resolvedTheme } = useTheme();
   const isStaticExport = useIsStaticExport();
   // Dark is the default until the resolved theme is known.
@@ -128,9 +138,12 @@ const CodeBlock = ({
   // An exported file runs no script, so it shows the code without a preview.
   const previewKind = isStaticExport ? undefined : getPreviewKind(normalizedLanguage);
   const codeRunSource = useContext(CodeRunContext);
-  const canRun =
-    isRunnable && Boolean(codeRunSource) && /^(?:python3?|py)$/.test(normalizedLanguage);
-  const { state: runState, run, stop } = useCodeRun(code, codeRunSource);
+  const canRun = isRunnable && Boolean(codeRunSource) && isPython(language);
+  const {
+    state: runState,
+    run,
+    stop,
+  } = useCodeRun({ name: downloadName, code }, codeRunSource, earlierPython);
   const isRunning = runState.status === 'running';
   const ranAtRef = useRef(0);
   const resultRef = useRef<HTMLElement>(null);
@@ -246,7 +259,9 @@ const CodeBlock = ({
           <span
             className={cn(
               'shrink-0 rounded-md border border-code-foreground/10 px-1.5 py-0.5 text-[0.6875rem] text-code-foreground/75',
-              !isStaticExport && 'hidden @xs:block'
+              !isStaticExport && 'hidden @xs:block',
+              // Makes room for the block's name, which results refer to.
+              isResultHidden && '@xs:hidden @lg:block'
             )}>
             {normalizedLanguage}
           </span>
