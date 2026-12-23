@@ -3,14 +3,13 @@ import { Link } from 'react-router';
 import { useAtomValue } from 'jotai';
 import {
   CalculatorIcon,
+  ChartColumnIcon,
   ChevronRightIcon,
   Columns3Icon,
   FileTextIcon,
+  GlobeIcon,
   ImageIcon,
-  KeyRoundIcon,
-  MapIcon,
   MessageSquareIcon,
-  WorkflowIcon,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -20,12 +19,11 @@ import { demoSummaries } from '@/utils/demo-threads';
 import { getThreads } from '@/utils/lforage';
 
 const demoIcons: Record<string, LucideIcon> = {
-  'demo-trip': MapIcon,
+  'demo-spreadsheet': ChartColumnIcon,
   'demo-tool': CalculatorIcon,
-  'demo-photo': ImageIcon,
   'demo-document': FileTextIcon,
-  'demo-diagram': WorkflowIcon,
-  'demo-search': KeyRoundIcon,
+  'demo-search': GlobeIcon,
+  'demo-image': ImageIcon,
 };
 
 interface DemoCard {
@@ -37,7 +35,7 @@ interface DemoCard {
 }
 
 // Compare is a page of its own, so its example is a saved run rather than a chat, and it can't be
-// deleted. It sits second so a phone visitor sees it after one swipe.
+// deleted. It comes first: answers from several models are what sets PolyChat apart.
 const compareCard: DemoCard = {
   id: 'demo-compare',
   name: 'Compare 3 models',
@@ -80,17 +78,19 @@ const DemoCards = () => {
 
   // Most first visits have demos, so hold their row on phones while storage loads; otherwise
   // the centered greeting jumps up when the cards arrive.
-  if (!hasLoaded) return <div aria-hidden="true" className="mt-6 min-h-[7.5rem] sm:hidden" />;
+  if (!hasLoaded) return <div aria-hidden="true" className="mt-6 min-h-[12rem] sm:hidden" />;
   if (!demos.length) return null;
 
-  const cards: DemoCard[] = demos.map(({ id, metadata: { name } }) => ({
-    id,
-    name,
-    href: `/${id}`,
-    summary: demoSummaries[id],
-    Icon: demoIcons[id] ?? MessageSquareIcon,
-  }));
-  cards.splice(1, 0, compareCard);
+  const cards: DemoCard[] = [
+    compareCard,
+    ...demos.map(({ id, metadata: { name } }) => ({
+      id,
+      name,
+      href: `/${id}`,
+      summary: demoSummaries[id],
+      Icon: demoIcons[id] ?? MessageSquareIcon,
+    })),
+  ];
 
   return (
     <section className="mt-6 w-full max-w-3xl" aria-labelledby="demo-cards-heading">
@@ -99,18 +99,18 @@ const DemoCards = () => {
         className="mb-2 text-left text-sm font-medium text-foreground sm:my-3 sm:text-center sm:text-base sm:font-semibold">
         Explore examples
       </h2>
-      {/* Phones scroll the cards sideways above the composer; wider screens wrap them in centered
-          rows. role="list" keeps Safari announcing a list once Tailwind removes the markers. */}
+      {/* Phones scroll two rows of cards sideways above the composer; wider screens wrap them in
+          centered rows. role="list" keeps Safari announcing a list once Tailwind removes the markers. */}
       <ul
         role="list"
-        className="-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-2 overflow-x-auto overscroll-x-contain px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:justify-center sm:overflow-visible sm:px-0 sm:pb-0 [&::-webkit-scrollbar]:hidden">
+        className="-mx-4 grid auto-cols-[15rem] grid-flow-col grid-rows-2 snap-x snap-mandatory scroll-px-4 gap-2 overflow-x-auto overscroll-x-contain px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex sm:flex-wrap sm:justify-center sm:overflow-visible sm:px-0 sm:pb-0 [&::-webkit-scrollbar]:hidden">
         {cards.map(({ id, name, href, summary, Icon }, index) => {
           const titleId = `${idPrefix}-${id}-title`;
           const summaryId = `${idPrefix}-${id}-summary`;
           return (
             <li
               key={id}
-              className="w-[15rem] shrink-0 snap-start sm:w-[calc(50%-0.25rem)] lg:w-[calc(33.333%-0.334rem)]">
+              className="min-w-0 shrink-0 snap-start sm:w-[calc(50%-0.25rem)] lg:w-[calc(33.333%-0.334rem)]">
               <Link
                 to={href}
                 aria-labelledby={titleId}
