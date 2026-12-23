@@ -22,6 +22,8 @@ export interface ThreadSearchResult {
   id: string;
   /** The message text that shows the most of the query; absent when only the title matched. */
   snippet?: SearchSnippet;
+  /** Nothing matched as typed; this title only comes close. */
+  isSimilar?: boolean;
 }
 
 const SNIPPET_BEFORE = 24;
@@ -150,9 +152,49 @@ const pickBest = <T>(items: T[], getScore: (item: T) => number) => {
   return best;
 };
 
+/** Typos forgiven in a word. Short words, numbers and code are too easily another one. */
+const getTypoLimit = (term: string) => {
+  if (term.length < 4 || !/^[\p{L}\p{M}]+$/u.test(term)) return 0;
+  return term.length < 8 ? 1 : 2;
+};
+
 /**
- * Threads whose title and messages together contain every word of the query, in the order
- * given, each with a snippet that shows as many of the words its title lacks as it can.
+ * Whether `term` is the start of `word` give or take its typos: a letter missing, added or
+ * wrong, or two swapped. The first letter must be right, which keeps unrelated words out.
+ */
+const isTypoOf = (term: string, word: string) => {
+  const limit = getTypoLimit(term);
+  if (!limit || term[0] !== word[0]) return false;
+  let beforeLast: number[] = [];
+  let last = Array.from({ length: word.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= term.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= word.length; j++) {
+      const isSame = term[i - 1] === word[j - 1];
+      row[j] = Math.min(last[j] + 1, row[j - 1] + 1, last[j - 1] + (isSame ? 0 : 1));
+      if (i > 1 && j > 1 && term[i - 1] === word[j - 2] && term[i - 2] === word[j - 1]) {
+        row[j] = Math.min(row[j], beforeLast[j - 2] + 1);
+      }
+    }
+    [beforeLast, last] = [last, row];
+  }
+  return Math.min(...last) <= limit;
+};
+
+const findSimilarTitles = (threads: SearchableThread[], terms: string[]): ThreadSearchResult[] =>
+  threads.flatMap(({ id, name }) => {
+    const title = fold(toPlainText(name));
+    const words = title.match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+    const isSimilar = terms.every(
+      (term) => title.includes(term) || words.some((word) => isTypoOf(term, word))
+    );
+    return isSimilar ? [{ id, isSimilar }] : [];
+  });
+
+/**
+ * Threads whose title and messages together contain every word of the query, each with a snippet
+ * that shows as many of the words its title lacks as it can. Those whose title has every word
+ * come first; otherwise the order given is kept. With no match at all, titles that come close.
  */
 export const searchThreads = (
   threads: SearchableThread[],
@@ -162,7 +204,9 @@ export const searchThreads = (
   const terms = toSearchTerms(query);
   if (!terms.length) return threads.map(({ id }) => ({ id }));
 
-  return threads.flatMap(({ id, name, copiedUpTo }) => {
+  const titleMatches: ThreadSearchResult[] = [];
+  const otherMatches: ThreadSearchResult[] = [];
+  threads.forEach(({ id, name, copiedUpTo }) => {
     // As shown, and as the query is cleaned, so `my_func_()` is found by its own name.
     const titles = [fold(name.normalize('NFC')), fold(toPlainText(name))];
     const messages = messagesByThread[id] || [];
@@ -175,7 +219,7 @@ export const searchThreads = (
     const inTitle = (term: string) => titles.some((title) => title.includes(term));
     const found = (term: string) =>
       inTitle(term) || texts.some(({ folded }) => folded.includes(term));
-    if (!terms.every(found)) return [];
+    if (!terms.every(found)) return;
 
     const missing = terms.filter((term) => !inTitle(term));
     const wanted = missing.length ? missing : terms;
@@ -184,6 +228,8 @@ export const searchThreads = (
     const snippet = pickBest(snippets, ({ before, match, after }) =>
       countTerms(fold(before + match + after), wanted)
     );
-    return [{ id, snippet }];
+    (missing.length ? otherMatches : titleMatches).push({ id, snippet });
   });
+  const matches = [...titleMatches, ...otherMatches];
+  return matches.length ? matches : findSimilarTitles(threads, terms);
 };
