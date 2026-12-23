@@ -178,7 +178,7 @@ const PythonChart = ({ kind, title, x, series, rows }: PythonChartData) => {
   const shared = {
     'aria-label': `${title || 'Chart'}, ${kind} chart. Use the arrow keys to read its values.`,
     data,
-    margin: { top: 8, right: 12, bottom: 0, left: 0 },
+    margin: { top: 8, right: 20, bottom: 0, left: 0 },
   };
   const still = { isAnimationActive: false };
   const color = (key: string) => `var(--color-${key})`;
