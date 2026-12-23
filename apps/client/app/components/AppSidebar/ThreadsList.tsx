@@ -107,6 +107,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import {
@@ -322,7 +323,9 @@ const ThreadsList = () => {
     : groupThreadsByRoot(threads.filter(({ metadata }) => !metadata.isDemo));
   // Pinned chats wait above the rest with their forks; search lists matches on their own.
   const pinnedGroups = searchResults ? [] : groups.filter(({ thread }) => thread.metadata.pinned);
-  const chatGroups = searchResults ? groups : groups.filter(({ thread }) => !thread.metadata.pinned);
+  const chatGroups = searchResults
+    ? groups
+    : groups.filter(({ thread }) => !thread.metadata.pinned);
   const isExamplesOpen = examplesOpen ?? exampleThreads.some(({ id }) => id === params.threadId);
   const snippets = new Map<string, SearchSnippet | undefined>(
     searchResults?.map(({ id, snippet }) => [id, snippet])
@@ -425,9 +428,10 @@ const ThreadsList = () => {
       const { remainingMessages, nextThreads } = await enqueuePersistence(async () => {
         const storedThreads = await getThreads();
         const targetThread = (storedThreads || []).find(({ id }) => id === threadId);
-        const deletedIds = targetThread?.metadata.isDemo && deleteAllDemo
-          ? (storedThreads || []).filter((thread) => thread.metadata.isDemo).map(({ id }) => id)
-          : [threadId];
+        const deletedIds =
+          targetThread?.metadata.isDemo && deleteAllDemo
+            ? (storedThreads || []).filter((thread) => thread.metadata.isDemo).map(({ id }) => id)
+            : [threadId];
         const deletedIdSet = new Set(deletedIds);
         const nextThreads = (storedThreads || []).filter(({ id }) => !deletedIdSet.has(id));
         let remainingMessages: Record<string, IMessage[]> = {};
@@ -909,7 +913,18 @@ const ThreadsList = () => {
           isExpanded,
           onToggle: () => setExpandedRoots((current) => ({ ...current, [item.id]: !isExpanded })),
         })}
-        {isExpanded && forks.map((fork) => renderThread(fork, { isFork: true }))}
+        {forks.length > 0 && (
+          <Collapsible open={isExpanded} asChild>
+            {/* The gap above the forks opens with them, and a closed group takes no room. */}
+            <li className="-mt-1 has-[>[hidden]]:hidden">
+              <CollapsibleContent className="pt-1">
+                <SidebarMenu>
+                  {forks.map((fork) => renderThread(fork, { isFork: true }))}
+                </SidebarMenu>
+              </CollapsibleContent>
+            </li>
+          </Collapsible>
+        )}
       </Fragment>
     );
   };
@@ -1081,29 +1096,27 @@ const ThreadsList = () => {
           </SidebarGroupContent>
         </SidebarGroup>
         {exampleThreads.length > 0 && (
-          <SidebarGroup className="px-1">
-            <SidebarGroupLabel asChild>
-              <button
-                type="button"
-                aria-expanded={isExamplesOpen}
-                onClick={() => setExamplesOpen(!isExamplesOpen)}
-                className="w-full justify-between hover:bg-sidebar-accent hover:text-sidebar-foreground pointer-coarse:h-11">
-                Examples
-                <ChevronRightIcon
-                  aria-hidden="true"
-                  className={clsx(
-                    'transition-transform duration-150 motion-reduce:transition-none',
-                    isExamplesOpen && 'rotate-90'
-                  )}
-                />
-              </button>
-            </SidebarGroupLabel>
-            {isExamplesOpen && (
-              <SidebarGroupContent>
-                <SidebarMenu>{exampleThreads.map((item) => renderThread(item))}</SidebarMenu>
-              </SidebarGroupContent>
-            )}
-          </SidebarGroup>
+          <Collapsible open={isExamplesOpen} onOpenChange={setExamplesOpen} asChild>
+            <SidebarGroup className="px-1">
+              <SidebarGroupLabel asChild>
+                <CollapsibleTrigger className="w-full justify-between hover:bg-sidebar-accent hover:text-sidebar-foreground pointer-coarse:h-11">
+                  Examples
+                  <ChevronRightIcon
+                    aria-hidden="true"
+                    className={clsx(
+                      'transition-transform duration-150 motion-reduce:transition-none',
+                      isExamplesOpen && 'rotate-90'
+                    )}
+                  />
+                </CollapsibleTrigger>
+              </SidebarGroupLabel>
+              <CollapsibleContent>
+                <SidebarGroupContent>
+                  <SidebarMenu>{exampleThreads.map((item) => renderThread(item))}</SidebarMenu>
+                </SidebarGroupContent>
+              </CollapsibleContent>
+            </SidebarGroup>
+          </Collapsible>
         )}
       </ScrollArea>
     </>

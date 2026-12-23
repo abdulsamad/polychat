@@ -236,8 +236,6 @@
 
   --animate-typing: typing 1.3s linear infinite;
   --animate-wave: wave 500ms var(--ease-out) 160ms both;
-  --animate-reasoning-down: reasoning-down 160ms ease-out;
-  --animate-reasoning-up: reasoning-up 160ms ease-out;
   --animate-brand-pulse: brand-pulse 1.6s ease-in-out infinite;
 
   @keyframes brand-pulse {
@@ -290,28 +288,6 @@
       transform: rotate(0deg);
     }
   }
-
-  @keyframes reasoning-down {
-    from {
-      height: 0;
-      opacity: 0;
-    }
-    to {
-      height: var(--radix-collapsible-content-height);
-      opacity: 1;
-    }
-  }
-
-  @keyframes reasoning-up {
-    from {
-      height: var(--radix-collapsible-content-height);
-      opacity: 1;
-    }
-    to {
-      height: 0;
-      opacity: 0;
-    }
-  }
 }
 
 @theme inline {
@@ -323,26 +299,6 @@
   --color-sidebar-accent-foreground: hsl(var(--sidebar-accent-foreground));
   --color-sidebar-border: hsl(var(--sidebar-border));
   --color-sidebar-ring: hsl(var(--sidebar-ring));
-  --animate-accordion-down: accordion-down 0.2s ease-out;
-  --animate-accordion-up: accordion-up 0.2s ease-out;
-
-  @keyframes accordion-down {
-    from {
-      height: 0;
-    }
-    to {
-      height: var(--radix-accordion-content-height);
-    }
-  }
-
-  @keyframes accordion-up {
-    from {
-      height: var(--radix-accordion-content-height);
-    }
-    to {
-      height: 0;
-    }
-  }
 }
 
 @custom-variant dark (&:is(.dark *));
@@ -401,12 +357,43 @@
   }
 }
 
-.reasoning-content[data-state='open'] {
-  animation: reasoning-down 160ms ease-out;
+/* Everything that expands and collapses. Overflow is cut only while moving, so an open one never
+   clips focus rings. */
+.collapse-content:not([hidden]) {
+  /* Keeps the content's margins inside the measured height. */
+  display: flow-root;
 }
 
-.reasoning-content[data-state='closed'] {
-  animation: reasoning-up 160ms ease-out;
+.collapse-content[data-state='open'] {
+  animation: collapse-open 200ms var(--ease-out);
+}
+
+.collapse-content[data-state='closed'] {
+  animation: collapse-close 160ms var(--ease-out);
+}
+
+@keyframes collapse-open {
+  from {
+    height: 0;
+    overflow: hidden;
+    opacity: 0;
+  }
+  to {
+    height: var(--radix-collapsible-content-height);
+    overflow: hidden;
+  }
+}
+
+@keyframes collapse-close {
+  from {
+    height: var(--radix-collapsible-content-height);
+    overflow: hidden;
+  }
+  to {
+    height: 0;
+    overflow: hidden;
+    opacity: 0;
+  }
 }
 
 /* Confirm asynchronously loaded media without delaying interaction. */
@@ -480,8 +467,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .reasoning-content[data-state='open'],
-  .reasoning-content[data-state='closed'],
+  .collapse-content[data-state='open'],
+  .collapse-content[data-state='closed'],
   .stream-fade,
   .stream-fade-plain .stream-fade {
     animation: none;
