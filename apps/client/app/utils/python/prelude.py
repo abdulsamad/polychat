@@ -1,8 +1,9 @@
 # Runs inside the sandbox, ahead of the model's code. worker.js calls reset() once a reply and
-# run() for each piece of code.
+# run() for each piece of code. It also sets AVAILABLE and LIBRARY_MODULES, from libraries.ts.
 import ast
 import builtins
 import datetime
+import importlib.util
 import io
 import json
 import os
@@ -103,6 +104,7 @@ def _is_numeric(values):
     )
 
 
+PLOTTING_MODULES = {"matplotlib", "seaborn", "plotly", "altair", "bokeh"}
 COORDINATE = re.compile(r"\b(year|quarter|month|week|day|date|hour|time)s?\b", re.IGNORECASE)
 
 
@@ -210,12 +212,38 @@ def _own_frames(error, seen=None):
     _own_frames(error.__context__, seen)
 
 
+def _missing_module(error):
+    while isinstance(error, ImportError):
+        if isinstance(error, ModuleNotFoundError) and error.name:
+            return error.name
+        # pandas raises an ImportError of its own over the one that names the module. One raised by
+        # the code itself is the real problem.
+        frames = traceback.extract_tb(error.__traceback__)
+        if not frames or frames[-1].filename.startswith("run-"):
+            return None
+        error = error.__cause__ or error.__context__
+        # Its traceback starts where it was caught. One the code caught itself is dealt with.
+        frames = traceback.extract_tb(error.__traceback__, limit=1) if error else None
+        if frames and frames[0].filename.startswith("run-"):
+            return None
+    return None
+
+
 def _describe(error):
-    if isinstance(error, ModuleNotFoundError):
+    missing = _missing_module(error)
+    if missing:
         # Pyodide's own message suggests installing packages, which can't work here.
+        said = f"ModuleNotFoundError: No module named {missing!r}."
+        module = missing.split(".")[0]
+        if "." in missing and (module in sys.modules or importlib.util.find_spec(module)):
+            return said
+        if module in LIBRARY_MODULES:
+            return f"{said} The code uses {module} without importing it: add \"import {module}\" at the top."
+        said += f" Only {AVAILABLE} are available."
+        if module not in PLOTTING_MODULES:
+            return said
         return (
-            f"ModuleNotFoundError: No module named {error.name!r}. Only the standard library, "
-            "numpy, pandas and openpyxl are available. For charts, use show_chart(data, kind, x, y, title), "
+            f"{said} For charts, use show_chart(data, kind, x, y, title), "
             "which is already defined, with kind \"bar\", \"line\", \"area\" or \"scatter\"."
         )
     summary = traceback.TracebackException.from_exception(error)
@@ -466,6 +494,30 @@ def _needs_earlier(code, earlier):
     return bool(needs.names & (bound | defined) or needs.called & defined)
 
 
+def needs_earlier(code, earlier):
+    blocks = json.loads(earlier)
+    return bool(blocks) and _needs_earlier(code, blocks)
+
+
+def import_libraries(code):
+    """Does a block's imports of the big libraries ahead of its run, so its time limit doesn't count them."""
+    tree = _parse(code)
+    for node in ast.walk(tree) if tree else []:
+        if isinstance(node, ast.Import):
+            wanted = [(alias.name, []) for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            wanted = [(node.module, [alias.name for alias in node.names if alias.name != "*"])]
+        else:
+            continue
+        for module, names in wanted:
+            if module.split(".")[0] in LIBRARY_MODULES:
+                try:
+                    __import__(module, fromlist=names)
+                except Exception:
+                    # The run itself will say what is wrong.
+                    pass
+
+
 def _output_files():
     found = {}
     for folder, _, names in os.walk(OUTPUT):
@@ -512,14 +564,13 @@ async def _execute(code):
 
 async def run(code, earlier="[]"):
     """
-    Runs code, after the earlier blocks if it builds on them. Their output, charts and files are
+    Runs code after the earlier blocks it builds on, if any. Their output, charts and files are
     dropped, and one that fails doesn't stop the rest: replies show errors on purpose too.
     """
     blocks = json.loads(earlier)
-    ran = len(blocks) if blocks and _needs_earlier(code, blocks) else 0
     failures = []
-    for at in range(ran):
-        _, error = await _execute(blocks[at])
+    for at, block in enumerate(blocks):
+        _, error = await _execute(block)
         if error:
             failures.append({"at": at, "error": error})
     before = _output_files()
@@ -535,7 +586,7 @@ async def run(code, earlier="[]"):
             "error": error,
             "charts": list(_charts),
             "files": files,
-            "earlier": ran,
+            "earlier": len(blocks),
             "earlierFailures": failures[:MAX_FAILURES],
         }
     )

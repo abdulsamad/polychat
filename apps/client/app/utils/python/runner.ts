@@ -3,9 +3,11 @@ import type { ImageAttachment, PythonProgress } from 'utils';
 import { XLSX_MEDIA_TYPE } from '@/utils';
 import manifest from './files.json';
 import { safeName } from './chat-files';
+import { describeLibraries, findPythonLibraries, type PythonLibrary } from './libraries';
 import {
   MAX_CREATED_BYTES,
   MAX_CREATED_FILES,
+  PythonLibraryError,
   pythonOutputSchema,
   sandboxMessageSchema,
   type PythonResult,
@@ -17,6 +19,13 @@ export const RUN_LIMIT_MS = 60_000;
 const START_LIMIT_MS = 4 * 60_000;
 const IDLE_LIMIT_MS = 10 * 60_000;
 const DOWNLOAD_STALL_MS = 30_000;
+/** Files the browser already has load sooner than this, and aren't called a download. */
+const CACHED_LOAD_MS = 400;
+/** The same for files this page already got, unless the browser has dropped them since. */
+const REFETCH_MS = 3_000;
+/** Smaller ones load at once, so they aren't worth naming. */
+const LARGE_LIBRARY_BYTES = 1e6;
+const CANNOT_START = "Python couldn't start in this browser.";
 
 export interface PythonRequest {
   /** The reply's chat. Compare's columns have none. */
@@ -34,8 +43,6 @@ export class PythonUnavailableError extends Error {}
 
 type HostedFile = Pick<(typeof manifest.files)[number], 'name' | 'size' | 'sha256'>;
 
-const usesExcel = (code: string) => /openpyxl|excel/i.test(code);
-
 const toHex = (bytes: ArrayBuffer) =>
   Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, '0')).join('');
 
@@ -45,14 +52,14 @@ const toHex = (bytes: ArrayBuffer) =>
  */
 const downloadPython = async (
   list: readonly HostedFile[],
-  signal: AbortSignal | undefined,
+  signals: readonly (AbortSignal | undefined)[],
   onProgress: PythonRequest['onProgress']
 ): Promise<Record<string, ArrayBuffer>> => {
   const totalBytes = list.reduce((total, { size }) => total + size, 0);
   // Ends every download on Stop, a stall or a failure (AbortSignal.any is too new to rely on).
   const downloads = new AbortController();
   const stop = () => downloads.abort();
-  signal?.addEventListener('abort', stop, { once: true });
+  signals.forEach((signal) => signal?.addEventListener('abort', stop, { once: true }));
   let stallTimer: ReturnType<typeof setTimeout> | undefined;
   let loaded = 0;
   let reportedAt = 0;
@@ -102,13 +109,13 @@ const downloadPython = async (
     return Object.fromEntries(files);
   } catch (error) {
     stop();
-    if (signal?.aborted) throw error;
+    if (signals.some((signal) => signal?.aborted)) throw error;
     throw new PythonUnavailableError(
       "Python couldn't be downloaded. Check your connection, or reload the page, and try again."
     );
   } finally {
     clearTimeout(stallTimer);
-    signal?.removeEventListener('abort', stop);
+    signals.forEach((signal) => signal?.removeEventListener('abort', stop));
   }
 };
 
@@ -162,8 +169,15 @@ const readInput = ({ name, dataUrl }: PythonRequest['files'][number]) => {
 
 interface Session {
   createdBytes: number;
-  hasExcel?: boolean;
+  /** Library files it has, by name. */
+  libraryFiles: Set<string>;
+  /** The last ones it was given, as they are named to people. */
+  library?: string;
   isClosed?: boolean;
+  /** Ends its library downloads with it. */
+  closing: AbortController;
+  /** Why it closed, if it broke before or between runs. */
+  failure?: Error;
   sandbox: PythonSandbox;
   onMessage?: (data: unknown) => void;
   onClose?: () => void;
@@ -188,38 +202,44 @@ const WAITING_REPEAT_MS = 60_000;
 
 /** By reply, in the order they asked. */
 const places = new Map<string, Place>();
-/** A clean Python, started ahead for the open chat's next reply. */
+/**
+ * A clean Python, started ahead for the open chat's next reply. It gets no libraries: unpacking
+ * those would hold up a reply that doesn't use them.
+ */
 let spare: Session | undefined;
 let idleTimer: ReturnType<typeof setTimeout> | undefined;
 let openThread: string | undefined;
-/** One at a time, so two replies never download the same files together. */
-let opening: Promise<unknown> = Promise.resolve();
-/** Replies in that line. One finding it busy with the open chat's own Python isn't waiting a turn. */
-let repliesOpening = 0;
-
 const closeSession = (session: Session) => {
   if (session.isClosed) return;
   session.isClosed = true;
   if (spare === session) spare = undefined;
+  session.closing.abort();
   session.sandbox.remove();
   session.onClose?.();
+};
+
+const toFailure = ({ library }: Session, { step, message }: { step: string; message: string }) => {
+  console.error('Python:', message);
+  return step === 'install' && library
+    ? new PythonLibraryError(`${library} couldn't be loaded on this device.`)
+    : new PythonUnavailableError(CANNOT_START);
 };
 
 const openSession = (pythonFiles: Record<string, ArrayBuffer>) => {
   const opened: Session = {
     createdBytes: 0,
+    libraryFiles: new Set(),
+    closing: new AbortController(),
     sandbox: openPythonSandbox(pythonFiles, (data) => {
       if (opened.onMessage) opened.onMessage(data);
       // Between runs it has nothing to say, so it either broke or runs code it shouldn't.
-      else closeSession(opened);
+      else {
+        const message = sandboxMessageSchema.safeParse(data).data;
+        if (message?.type === 'failed') opened.failure = toFailure(opened, message);
+        closeSession(opened);
+      }
     }),
   };
-  return opened;
-};
-
-const inOpeningOrder = <T>(open: () => Promise<T>) => {
-  const opened = opening.then(open);
-  opening = opened.catch(() => undefined);
   return opened;
 };
 
@@ -228,6 +248,77 @@ const sayWaiting = (onProgress: PythonRequest['onProgress']) => {
   say();
   const timer = setInterval(say, WAITING_REPEAT_MS);
   return () => clearInterval(timer);
+};
+
+/** One at a time, so two replies never download the same files together. */
+const createLine = () => {
+  let last: Promise<unknown> = Promise.resolve();
+  let replies = 0;
+  const join = <T>(task: () => Promise<T>) => {
+    const done = last.then(task);
+    last = done.catch(() => undefined);
+    return done;
+  };
+  /** Says it waits only behind other replies, not behind the open chat's own Python. */
+  const joinAsReply = <T>(onProgress: PythonRequest['onProgress'], task: () => Promise<T>) => {
+    const stopWaiting = replies ? sayWaiting(onProgress) : undefined;
+    replies += 1;
+    return join(() => {
+      stopWaiting?.();
+      return task();
+    }).finally(() => {
+      replies -= 1;
+    });
+  };
+  return { join, joinAsReply };
+};
+
+const openings = createLine();
+/** Apart from the openings: these are large, and most code needs none. */
+const libraryDownloads = createLine();
+/** Got by this page already, so getting them again only reads the browser's cache. */
+const cachedFiles = new Set<string>();
+
+const getMissingFiles = ({ libraryFiles }: Session, names: readonly PythonLibrary[]) => {
+  const wanted = new Set(names.flatMap((name) => manifest.libraries[name]));
+  return manifest.libraryFiles.filter(({ name }) => wanted.has(name) && !libraryFiles.has(name));
+};
+
+const addLibraries = async (
+  session: Session,
+  names: readonly PythonLibrary[],
+  signal: AbortSignal | undefined,
+  onProgress: PythonRequest['onProgress']
+) => {
+  const missing = getMissingFiles(session, names);
+  if (!missing.length || session.isClosed) return undefined;
+  const library = describeLibraries(
+    names.filter((name) => getMissingFiles(session, [name]).length)
+  );
+  const isLarge = missing.reduce((total, { size }) => total + size, 0) > LARGE_LIBRARY_BYTES;
+  const shownLibrary = isLarge ? library : undefined;
+  const quietMs = missing.every(({ name }) => cachedFiles.has(name)) ? REFETCH_MS : CACHED_LOAD_MS;
+  const startedAt = performance.now();
+  const signals = [signal, session.closing.signal];
+  const packages = await downloadPython(missing, signals, (progress) => {
+    const isShown =
+      isLarge && progress.phase === 'downloading' && performance.now() - startedAt > quietMs;
+    onProgress(isShown ? { ...progress, library } : { phase: 'starting', library: shownLibrary });
+  }).catch((error) => {
+    if (session.isClosed) return undefined;
+    if (signal?.aborted) throw error;
+    throw new PythonLibraryError(
+      `${library} couldn't be downloaded, so the code didn't run. Check your connection, or reload the page, and try again.`
+    );
+  });
+  if (!packages || session.isClosed) return undefined;
+  session.library = library;
+  session.sandbox.post({ type: 'install', names, packages }, Object.values(packages));
+  for (const { name } of missing) {
+    session.libraryFiles.add(name);
+    cachedFiles.add(name);
+  }
+  return shownLibrary;
 };
 
 const admit = () => {
@@ -263,15 +354,17 @@ const getPlace = ({ replyId, threadId, onProgress }: PythonRequest) => {
 };
 
 const prepare = (threadId: string, usedPackage?: string) => {
-  void inOpeningOrder(async () => {
-    if (spare || places.size || openThread !== threadId) return;
-    const pythonFiles = await downloadPython(manifest.files, undefined, () => undefined);
-    if (openThread !== threadId) return;
-    spare = openSession(pythonFiles);
-    if (usedPackage) spare.sandbox.post({ type: 'warm', name: usedPackage });
-    clearTimeout(idleTimer);
-    idleTimer = setTimeout(() => spare && closeSession(spare), IDLE_LIMIT_MS);
-  }).catch(() => undefined);
+  void openings
+    .join(async () => {
+      if (spare || places.size || openThread !== threadId) return;
+      const pythonFiles = await downloadPython(manifest.files, [], () => undefined);
+      if (openThread !== threadId) return;
+      spare = openSession(pythonFiles);
+      if (usedPackage) spare.sandbox.post({ type: 'warm', name: usedPackage });
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => spare && closeSession(spare), IDLE_LIMIT_MS);
+    })
+    .catch(() => undefined);
 };
 
 /** Which chat is open, if any: only its follow-ups get a Python started ahead. */
@@ -305,14 +398,11 @@ const checkHeld = (place: Place, signal?: AbortSignal) => {
 
 const getSession = async (place: Place, { files, signal, onProgress }: PythonRequest) => {
   if (place.session && !place.session.isClosed) return place.session;
-  const stopWaiting = repliesOpening ? sayWaiting(onProgress) : undefined;
-  repliesOpening += 1;
-  return inOpeningOrder(async () => {
-    stopWaiting?.();
+  return openings.joinAsReply(onProgress, async () => {
     checkHeld(place, signal);
     let session = spare;
     if (!session) {
-      const pythonFiles = await downloadPython(manifest.files, signal, onProgress);
+      const pythonFiles = await downloadPython(manifest.files, [signal], onProgress);
       checkHeld(place, signal);
       session = openSession(pythonFiles);
     }
@@ -325,8 +415,6 @@ const getSession = async (place: Place, { files, signal, onProgress }: PythonReq
       inputs.map(({ bytes }) => bytes)
     );
     return session;
-  }).finally(() => {
-    repliesOpening -= 1;
   });
 };
 
@@ -336,22 +424,25 @@ const run = async (place: Place, request: PythonRequest): Promise<PythonResult> 
   checkHeld(place, signal);
   const current = await getSession(place, request);
   checkHeld(place, signal);
-  if (!current.hasExcel && usesExcel(allCode)) {
-    const packages = await downloadPython(manifest.excelFiles, signal, () =>
-      onProgress({ phase: 'starting' })
-    ).catch((error) => {
-      // Earlier blocks may not need to run at all.
-      if (signal?.aborted || usesExcel(code)) throw error;
-      return undefined;
-    });
-    checkHeld(place, signal);
-    if (packages) {
-      current.sandbox.post({ type: 'install', packages }, Object.values(packages));
-      current.hasExcel = true;
+  /** What this run loads, which can take most of its start on a slow device. */
+  let library: string | undefined;
+  const provide = async (names: PythonLibrary[]) => {
+    if (getMissingFiles(current, names).length) {
+      await libraryDownloads.joinAsReply(onProgress, async () => {
+        checkHeld(place, signal);
+        library = await addLibraries(current, names, signal, onProgress);
+      });
     }
-    if (current.isClosed) throw new PythonUnavailableError('Python was closed.');
-  }
-  onProgress({ phase: 'starting' });
+    checkHeld(place, signal);
+    if (current.isClosed) {
+      throw current.failure ?? new PythonUnavailableError('Python was closed.');
+    }
+  };
+  await provide(findPythonLibraries(code));
+  // One by one: a string left open in one block would hide the next one's imports.
+  const earlierLibraries = [...new Set(earlier.flatMap(findPythonLibraries))];
+  let lacksEarlierLibraries = getMissingFiles(current, earlierLibraries).length > 0;
+  onProgress({ phase: 'starting', library });
   place.usedPackage = /\bpandas\b/.test(allCode)
     ? 'pandas'
     : (place.usedPackage ?? (/\bnumpy\b/.test(allCode) ? 'numpy' : undefined));
@@ -374,11 +465,29 @@ const run = async (place: Place, request: PythonRequest): Promise<PythonResult> 
       giveUp();
       reject(signal?.reason);
     };
-    const failToStart = () => {
+    const failToStart = (error: Error) => {
       giveUp();
-      reject(new PythonUnavailableError("Python couldn't start in this browser."));
+      reject(error);
     };
-    timer = setTimeout(failToStart, START_LIMIT_MS);
+    const start = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        failToStart(
+          new PythonUnavailableError(
+            library ? `${library} took too long to load on this device. Try again.` : CANNOT_START
+          )
+        );
+      }, START_LIMIT_MS);
+      current.sandbox.post({
+        type: 'run',
+        id,
+        code,
+        earlier,
+        lacksEarlierLibraries,
+        maxFiles: MAX_CREATED_FILES,
+        maxFileBytes: Math.max(0, MAX_CREATED_BYTES - current.createdBytes),
+      });
+    };
     signal?.addEventListener('abort', onAbort, { once: true });
     current.onClose = () => {
       settle();
@@ -399,12 +508,26 @@ const run = async (place: Place, request: PythonRequest): Promise<PythonResult> 
       }
       const message = parsed.data;
       if (message.type === 'failed') {
-        console.error('Python:', message.message);
-        failToStart();
+        failToStart(toFailure(current, message));
       } else if (message.type === 'misbehaved') {
         refuse('Stopped: the code sent more than a run may.');
       } else if (message.id !== id) {
         return;
+      } else if (message.type === 'needs-earlier') {
+        // Asked first: most blocks stand alone, and these downloads are large.
+        if (!lacksEarlierLibraries || isRunning) return;
+        lacksEarlierLibraries = false;
+        clearTimeout(timer);
+        provide(earlierLibraries).then(
+          () => {
+            onProgress({ phase: 'starting', library });
+            start();
+          },
+          (error) => {
+            settle();
+            reject(error);
+          }
+        );
       } else if (message.type === 'running') {
         // Once only, or the code could keep putting its own time limit off.
         if (isRunning) return;
@@ -444,14 +567,7 @@ const run = async (place: Place, request: PythonRequest): Promise<PythonResult> 
         });
       }
     };
-    current.sandbox.post({
-      type: 'run',
-      id,
-      code,
-      earlier,
-      maxFiles: MAX_CREATED_FILES,
-      maxFileBytes: Math.max(0, MAX_CREATED_BYTES - current.createdBytes),
-    });
+    start();
   });
 };
 

@@ -1,0 +1,77 @@
+// Bundle with esbuild, then run node's test runner (see chat-context.test.ts for the command).
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import manifest from './files.json';
+import { describeLibraries, findPythonLibraries, pythonLibraries } from './libraries';
+
+test('libraries are found by their imports', () => {
+  const cases: [string, string[]][] = [
+    ['import scipy', ['scipy']],
+    ['import numpy as np, scipy.stats as st', ['scipy']],
+    ['from scipy.optimize import minimize', ['scipy']],
+    ['def f():\n    from sklearn.svm import SVC', ['scikit-learn']],
+    ['try: import sympy\nexcept ImportError: pass', ['sympy']],
+    ['import math; import mpmath', ['sympy']],
+    ['import importlib\nimportlib.import_module("scipy.signal")', ['scipy']],
+    ['import joblib\r\nimport scipy\r\n', ['scipy', 'scikit-learn']],
+    ['df.to_excel("a.xlsx")', ['openpyxl']],
+    ['import numpy as np, \\\n    scipy', ['scipy']],
+    ['from scipy \\\r\n  import stats', ['scipy']],
+    ['"""Fit it."""\nimport sklearn  # "model', ['scikit-learn']],
+    ["x = 'it\\'s'; import sympy", ['sympy']],
+    ['importlib.import_module(name="scipy")', ['scipy']],
+    ['# Data in C:\\data\\\nimport scipy', ['scipy']],
+    ['x = """a \\""" b"""\nimport scipy\ny = """c"""', ['scipy']],
+    ['importlib.import_module(\\\n    "scipy")', ['scipy']],
+  ];
+  for (const [code, expected] of cases) assert.deepEqual(findPythonLibraries(code), expected, code);
+});
+
+test('code that only mentions a library downloads nothing', () => {
+  const cases = [
+    'import pandas as pd',
+    '# import scipy',
+    'import math  # not scipy',
+    'print("sklearn and sympy")',
+    'scipy = 1',
+    'import my_scipy, scipyx',
+    'from tools import scipy_like',
+    '# Step 1: import scipy',
+    '# Requires: from sklearn import svm',
+    '# note; import sympy',
+    '"""\nimport sklearn\n"""',
+    'print("next: import scipy")',
+    '# __import__("scipy")',
+  ];
+  for (const code of cases) assert.deepEqual(findPythonLibraries(code), [], code);
+});
+
+test('unclosed strings do not freeze the page', () => {
+  const startedAt = performance.now();
+  for (const start of ['"', '"""', "'", "'''", 'f("']) {
+    findPythonLibraries(start + `\\${start.at(-1)}`.repeat(50_000));
+  }
+  for (const quotes of ["'''", '"""']) {
+    findPythonLibraries(`${quotes}\n${`\\${quotes}\n`.repeat(20_000)}\\`);
+  }
+  assert.ok(performance.now() - startedAt < 1_000);
+});
+
+test('every library names files the app hosts, and each fits what the host allows', () => {
+  const hosted = new Map(manifest.libraryFiles.map((file) => [file.name, file]));
+  for (const { name } of pythonLibraries) {
+    assert.ok(manifest.libraries[name].length);
+    for (const file of manifest.libraries[name]) assert.ok(hosted.has(file), file);
+  }
+  for (const { name, size } of [...manifest.files, ...manifest.libraryFiles]) {
+    assert.ok(size <= 25 * 1024 * 1024, name);
+  }
+});
+
+test('a download names what it is for', () => {
+  assert.equal(describeLibraries(['sympy', 'scipy']), 'SciPy and SymPy');
+  assert.equal(
+    describeLibraries(['sympy', 'scipy', 'scikit-learn']),
+    'SciPy, scikit-learn, and SymPy'
+  );
+});

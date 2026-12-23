@@ -1,6 +1,7 @@
 import { MAX_CHAT_CONTENT_CHARS, MAX_CHAT_MESSAGE_CHARS, type ImageAttachment } from 'utils';
 
 import { XLSX_MEDIA_TYPE } from '@/utils';
+import { AVAILABLE_PYTHON, SCIPY_NOTE } from './libraries';
 import { readSpreadsheet } from './spreadsheet';
 
 /** Files Python opens in place of the model: it gets them whole, and the model reads a preview. */
@@ -155,7 +156,7 @@ export const getRunnablePythonNote = (
   });
   return [
     '[Note from the app: the user can press Run on a Python code block in your reply, which runs it in their browser. If the answer needs exact numbers from the attached data, a chart or a new file, write one complete Python block for it instead of estimating.',
-    `Its current folder has ${files.map(({ name }) => JSON.stringify(name)).join(', ')}. It has the standard library, numpy, pandas and openpyxl for Excel files, no other package, no internet and no input(), and print shows results.`,
+    `Its current folder has ${files.map(({ name }) => JSON.stringify(name)).join(', ')}. It has ${AVAILABLE_PYTHON}, no other package, no internet and no input(), and print shows results. ${SCIPY_NOTE}`,
     ...renamed.map(
       ({ name, pythonName }) =>
         `The ${JSON.stringify(name)} attached to this message is ${JSON.stringify(pythonName)} there.`

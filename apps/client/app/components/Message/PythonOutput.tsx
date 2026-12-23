@@ -28,10 +28,11 @@ export const describeProgress = (progress: PythonProgress) => {
     case 'writing':
       return 'Writing Python';
     case 'downloading':
-      return 'Downloading Python';
+      return `Downloading ${progress.library ?? 'Python'}`;
     case 'waiting':
       return 'Waiting for a turn to run Python';
     case 'starting':
+      if (progress.library) return `Preparing ${progress.library}. This can take a minute.`;
       return isFirefox()
         ? 'Starting Python. This can take up to a minute in Firefox.'
         : 'Starting Python';
@@ -51,7 +52,12 @@ export const PythonStatus = ({
     <p className="flex min-w-0 items-center gap-2">
       <Spinner aria-hidden="true" className="size-3.5 shrink-0" />
       {/* Only the step is announced: the count would be read out many times a second. */}
-      <span role={isAnnounced ? 'status' : undefined}>{describeProgress(progress)}</span>
+      <span role={isAnnounced ? 'status' : undefined}>
+        {describeProgress(progress)}
+        {progress.phase === 'downloading' && (
+          <span className="sr-only">, {toMegabytes(progress.total)} MB</span>
+        )}
+      </span>
       {progress.phase === 'downloading' && (
         <span className="ml-auto shrink-0 tabular-nums">
           {toMegabytes(progress.loaded)} of {toMegabytes(progress.total)} MB
@@ -60,15 +66,13 @@ export const PythonStatus = ({
     </p>
     {progress.phase === 'downloading' && (
       <progress
-        aria-label="Python download"
+        aria-label={`${progress.library ?? 'Python'} download`}
         value={progress.loaded}
         max={progress.total}
         className="h-1 w-full appearance-none overflow-hidden rounded-full bg-muted [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:bg-primary"
       />
     )}
-    {progress.phase === 'downloading' && (
-      <p>Needed once to run Python. It stays in this browser.</p>
-    )}
+    {progress.phase === 'downloading' && <p>Downloaded once, then kept in this browser.</p>}
   </div>
 );
 
@@ -171,8 +175,10 @@ export const Output = ({
     <pre
       tabIndex={0}
       className={cn(
-        'max-h-72 overflow-auto overscroll-contain rounded-lg border border-border/70 bg-background/70 p-2.5 font-mono text-xs leading-5 whitespace-pre select-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-        failed ? 'text-destructive' : 'text-foreground/85'
+        'max-h-72 overflow-auto overscroll-contain rounded-lg border border-border/70 bg-background/70 p-2.5 font-mono text-xs leading-5 select-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        failed
+          ? 'whitespace-pre-wrap text-destructive [overflow-wrap:anywhere]'
+          : 'whitespace-pre text-foreground/85'
       )}>
       {children}
     </pre>
