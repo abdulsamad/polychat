@@ -18,6 +18,7 @@ MAX_SERIES = 6
 MAX_SCATTER_SERIES = 3
 MAX_CHARTS = 6
 KINDS = ("bar", "line", "area", "scatter")
+NETWORK_MODULES = re.compile(r"/(http/client|urllib/request|socket|ssl)\.py$|/pyodide/http")
 WORK = "/work"
 OUTPUT = "/output"
 
@@ -216,6 +217,14 @@ def _describe(error):
         re.search(r"\binput\s*\(", frame.line or "") for frame in summary.stack
     ):
         return "input() can't be used here. Put the value in the code instead."
+    # By where it was raised: the sandbox has no network, and each module fails in its own words.
+    if (isinstance(error, (OSError, RuntimeError)) or type(error).__name__ == "JsException") and any(
+        NETWORK_MODULES.search(frame.filename) for frame in summary.stack
+    ):
+        return (
+            "This code can't use the internet. Attach the data as a CSV or JSON file, "
+            "or put it in the code instead."
+        )
     _own_frames(summary)
     text = "".join(summary.format()).strip()
     return text if len(text) <= MAX_ERROR else "...\n" + text[-MAX_ERROR:]

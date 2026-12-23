@@ -193,6 +193,15 @@ totals`,
     (await run('import matplotlib')).error,
     /Only the standard library, numpy and pandas/
   );
+  for (const code of [
+    'import urllib.request\nurllib.request.urlopen("https://example.com")',
+    'import urllib.request\nurllib.request.urlopen("http://example.com")',
+    'import pandas\npandas.read_csv("https://example.com/a.csv")',
+    'from pyodide.http import open_url\nopen_url("https://example.com")',
+  ]) {
+    assert.match((await run(code)).error, /^This code can't use the internet/, code);
+  }
+  assert.match((await run('open("none.csv")')).error, /FileNotFoundError/);
   assert.match((await run('show_chart({"a": [1]}, "pie")')).error, /kind must be one of/);
   assert.match(
     (await run('while True: print("x" * 1000)'.replace('while True', 'for _ in range(200)')))
