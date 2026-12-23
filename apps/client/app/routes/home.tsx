@@ -591,8 +591,8 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
                       <SparklesIcon className="size-4 shrink-0 text-primary" />
                       <p className="text-sm text-muted-foreground">
                         {demoKeyModel
-                          ? 'This example used an API key. Add yours to search the web and make images.'
-                          : 'This is an example chat. Start a new chat to try it yourself.'}
+                          ? 'Made with an API key. Add yours.'
+                          : 'Try it with your own question.'}
                       </p>
                     </div>
                     {/* Free models can't search or make images, so the key is the way in here. */}
@@ -617,9 +617,9 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
                     <div className="flex items-center justify-between gap-4">
                       <p className="text-sm text-foreground">
                         {demoKeyModel
-                          ? 'This example used an API key. Add yours to search the web and make images.'
+                          ? 'Made with an API key. Add yours.'
                           : thread?.metadata.isDemo
-                            ? 'This is an example. Ask your own question.'
+                            ? 'Try it with your own question.'
                             : 'Sign in to start chatting.'}
                       </p>
                       {demoKeyModel ? (
@@ -663,6 +663,17 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
                             sign in to chat free
                           </button>
                           , without web search or images.
+                        </>
+                      ) : thread?.metadata.isDemo ? (
+                        <>
+                          Or{' '}
+                          <button
+                            type="button"
+                            className="rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            onClick={() => openKeySettings()}>
+                            use your own key
+                          </button>
+                          , no account needed.
                         </>
                       ) : (
                         <>
