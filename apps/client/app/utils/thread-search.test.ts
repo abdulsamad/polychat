@@ -74,6 +74,45 @@ test('a title-only match has no snippet', () => {
   assert.equal(result.snippet, undefined);
 });
 
+const findIds = (names: string[], query: string, contents: Record<string, string> = {}) =>
+  searchThreads(
+    names.map((name) => ({ id: name, name })),
+    Object.fromEntries(Object.entries(contents).map(([id, content]) => [id, [{ content }]])),
+    query
+  ).map(({ id }) => id);
+
+test('titles with every word come first, and each group keeps its order', () => {
+  const names = ['Groceries', 'Lisbon trip', 'Budget', 'Trip to Lisbon'];
+  const contents = { Groceries: 'for the lisbon trip', Budget: 'lisbon trip costs' };
+  assert.deepEqual(findIds(names, 'lisbon trip', contents), [
+    'Lisbon trip',
+    'Trip to Lisbon',
+    'Groceries',
+    'Budget',
+  ]);
+});
+
+test('a typo finds the title it comes close to, marked as similar', () => {
+  assert.deepEqual(searchThreads(threads, messages, 'lisbn'), [{ id: 'a', isSimilar: true }]);
+  for (const query of ['lisbbon', 'lisben', 'lsibon', 'trip lisbn', 'grocr', 'groseriez']) {
+    assert.equal(searchThreads(threads, {}, query).length, 1, query);
+  }
+});
+
+test('similar titles are offered only when nothing matches as typed', () => {
+  assert.deepEqual(findIds(['Lisbon', 'Notes'], 'lisbn', { Notes: 'spelled lisbn here' }), [
+    'Notes',
+  ]);
+});
+
+test('short words, numbers, code and other words are never taken for typos', () => {
+  assert.deepEqual(findIds(['Cat'], 'car'), []);
+  assert.deepEqual(findIds(['Taxes 2025'], '2024'), []);
+  assert.deepEqual(findIds(['user_id'], 'user_ix'), []);
+  assert.deepEqual(findIds(['Night'], 'light'), []);
+  assert.deepEqual(findIds(['Trip to Lisbon'], 'lisbn react'), []);
+});
+
 test('query words are split on any whitespace', () => {
   assert.deepEqual(toSearchTerms('  React\tMemo \n'), ['react', 'memo']);
 });
