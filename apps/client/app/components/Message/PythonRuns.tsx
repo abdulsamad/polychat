@@ -13,7 +13,7 @@ const statusLabels: Record<PythonRun['status'], string> = {
   done: 'Ran Python',
   failed: 'Python hit an error',
   stopped: 'Python was stopped',
-  unavailable: "Python didn't start",
+  unavailable: "Python didn't run",
 };
 
 const triggerClassName =

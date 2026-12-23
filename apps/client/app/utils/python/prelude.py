@@ -222,6 +222,10 @@ def _missing_module(error):
         if not frames or frames[-1].filename.startswith("run-"):
             return None
         error = error.__cause__ or error.__context__
+        # Its traceback starts where it was caught. One the code caught itself is dealt with.
+        frames = traceback.extract_tb(error.__traceback__, limit=1) if error else None
+        if frames and frames[0].filename.startswith("run-"):
+            return None
     return None
 
 

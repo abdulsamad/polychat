@@ -266,7 +266,7 @@ back = pd.read_excel('/output/book.xlsx', sheet_name=None)
 print(list(back), back['Q1']['sold'].sum(), back['Q1']['day'][0].date())`);
   assert.equal(excel.error, undefined);
   assert.equal(excel.output, "['Q1'] 3 2026-01-05\n");
-  assert.deepEqual(excel.phases, ['starting Excel support', 'running']);
+  assert.deepEqual(excel.phases, ['starting', 'running']);
   assert.equal(excel.files[0].name, 'book.xlsx');
   assert.match(excel.files[0].mediaType, /spreadsheetml/);
   const load = `import pandas as pd
@@ -474,7 +474,7 @@ const checkLibrary =
     return `First run ${first.ms} ms, next ${second.ms} ms, next reply ${next.ms} ms`;
   };
 
-const checkLoading = async ({ page, site, setStep, run }) => {
+const checkLoading = async ({ page, site, setStep, run, end }) => {
   const getNew = () =>
     site.files
       .splice(0)
@@ -500,6 +500,14 @@ const checkLoading = async ({ page, site, setStep, run }) => {
 except ImportError:
     from numpy import trapz`;
   assert.match((await run(fallback)).error, /cannot import name 'trapz'/);
+  const caught = `import types
+lib = types.ModuleType('lib')
+exec(compile("def load(): raise ImportError('load was removed')", 'lib.py', 'exec'), lib.__dict__)
+try:
+    import cupy
+except ImportError:
+    lib.load()`;
+  assert.match((await run(caught)).error, /ImportError: load was removed/);
   const made = `import sys, types
 sys.modules['helpers'] = types.ModuleType('helpers')
 import helpers.core`;
@@ -565,6 +573,15 @@ import helpers.core`;
       );
   });
   assert.equal(stopped, 'AbortError');
+
+  setStep('ending a reply during a download');
+  const ended = run('import scipy', { replyId: 'ended' }).catch(String);
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  const waiting = run('import openpyxl\nprint(1)', { replyId: 'waiting' });
+  await end('ended');
+  assert.match(await ended, /Python was closed/);
+  assert.equal((await waiting).output, '1\n');
+  await end('waiting');
   site.answer = undefined;
   assert.equal((await run('import scipy\nprint(1)')).output, '1\n');
   return '';

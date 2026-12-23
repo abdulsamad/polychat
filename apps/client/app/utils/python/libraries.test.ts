@@ -20,6 +20,9 @@ test('libraries are found by their imports', () => {
     ['"""Fit it."""\nimport sklearn  # "model', ['scikit-learn']],
     ["x = 'it\\'s'; import sympy", ['sympy']],
     ['importlib.import_module(name="scipy")', ['scipy']],
+    ['# Data in C:\\data\\\nimport scipy', ['scipy']],
+    ['x = """a \\""" b"""\nimport scipy\ny = """c"""', ['scipy']],
+    ['importlib.import_module(\\\n    "scipy")', ['scipy']],
   ];
   for (const [code, expected] of cases) assert.deepEqual(findPythonLibraries(code), expected, code);
 });
@@ -41,6 +44,14 @@ test('code that only mentions a library downloads nothing', () => {
     '# __import__("scipy")',
   ];
   for (const code of cases) assert.deepEqual(findPythonLibraries(code), [], code);
+});
+
+test('unclosed strings do not freeze the page', () => {
+  const startedAt = performance.now();
+  for (const start of ['"', '"""', "'", "'''", 'f("']) {
+    findPythonLibraries(start + `\\${start.at(-1)}`.repeat(50_000));
+  }
+  assert.ok(performance.now() - startedAt < 1_000);
 });
 
 test('every library names files the app hosts, and each fits what the host allows', () => {

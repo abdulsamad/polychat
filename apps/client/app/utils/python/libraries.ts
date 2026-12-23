@@ -19,15 +19,21 @@ export const AVAILABLE_PYTHON =
 export const SCIPY_NOTE =
   'Some pandas options need SciPy, such as Series.corr(method="spearman") and interpolate(method="cubic"): add "import scipy" when using one.';
 
-const TEXT = /("""|''')[^]*?\1|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|#.*/g;
+/** Unclosed strings match too: trying again from every quote in one would freeze the page. */
+const TEXT =
+  /("""|''')(?:\\[^]|(?!\1)[^\\])*(?:\1|$)|"(?:\\[^]|[^"\\\n])*"?|'(?:\\[^]|[^'\\\n])*'?|#.*/g;
+const LINE_CONTINUATION = /\\\r?\n/g;
 const IMPORTS = /(?:^|[;:])[ \t]*(?:from[ \t]+([\w.]+)[ \t]+import\b|import[ \t]+([^;\n]+))/gm;
 const DYNAMIC_IMPORTS = /\b(?:import_module|__import__)\(\s*(?:name\s*=\s*)?['"]([\w.]+)['"]/g;
 
 const getImportedModules = (code: string) => {
-  const joined = code.replace(/\\\r?\n/g, ' ');
   // Comments and strings often mention an import that never runs.
-  const bare = joined.replace(TEXT, (text) => (text.startsWith('#') ? '' : '""'));
-  const uncommented = joined.replace(TEXT, (text) => (/^(#|"""|''')/.test(text) ? '' : text));
+  const bare = code
+    .replace(TEXT, (text) => (text.startsWith('#') ? '' : '""'))
+    .replace(LINE_CONTINUATION, ' ');
+  const uncommented = code
+    .replace(TEXT, (text) => (/^(#|"""|''')/.test(text) ? '' : text))
+    .replace(LINE_CONTINUATION, ' ');
   return new Set(
     [
       ...Array.from(bare.matchAll(IMPORTS), ([, from, list]) => from ?? list),
