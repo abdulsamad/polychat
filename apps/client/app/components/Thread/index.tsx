@@ -123,21 +123,25 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
   } = useSubmitMessage();
   const store = useStore();
   const threadId = thread?.id;
+  const isDemo = Boolean(thread?.metadata.isDemo);
   const codeRunSource = useMemo<CodeRunSource>(
     () => ({
       threadId,
       getFiles: () => collectPythonFiles(store.get(messagesAtom)).files,
-      addToMessage: (text) => {
-        if (!document.querySelector('.composer-editor')) {
-          toast.info('Sign in or add your own key to ask about this result.');
-          return false;
-        }
-        store.set(editorAtom, (draft) => appendToDraft(draft, textToEditorHtml(text)));
-        toast.success('Added to your message');
-        return true;
-      },
+      // An example has no composer to add it to.
+      addToMessage: isDemo
+        ? undefined
+        : (text) => {
+            if (!document.querySelector('.composer-editor')) {
+              toast.info('Sign in or add your own key to ask about this result.');
+              return false;
+            }
+            store.set(editorAtom, (draft) => appendToDraft(draft, textToEditorHtml(text)));
+            toast.success('Added to your message');
+            return true;
+          },
     }),
-    [store, threadId]
+    [isDemo, store, threadId]
   );
   // Messages are memoized; stable callbacks keep a streaming reply from re-rendering them all.
   const resendActions = useRef({ editFrom, regenerateReply, regenerateReplyWith });
