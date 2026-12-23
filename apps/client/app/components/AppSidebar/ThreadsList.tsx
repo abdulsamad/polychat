@@ -240,11 +240,21 @@ const ThreadsList = () => {
   const [query, setQuery] = useState('');
   const deferredQuery = useDeferredValue(query);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const searchToggleRef = useRef<HTMLButtonElement>(null);
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [isSearchInstant, setIsSearchInstant] = useState(false);
+  const canSearch = threads.length > 0;
+  // Search leaves with the last chat, or its old query would hide the next one.
+  useLayoutEffect(() => {
+    if (canSearch) return;
+    setIsSearchOpen(false);
+    setQuery('');
+  }, [canSearch]);
   const searchTerms = useMemo(() => toSearchTerms(deferredQuery), [deferredQuery]);
   const isSearching = searchTerms.length > 0;
-  // On phones back clears the search before it closes the sidebar. The desktop sidebar is part of
-  // the page, where a layer would let an Escape pressed anywhere clear it.
-  useBackDismiss(() => changeQuery(''), isMobile && query !== '');
+  // On phones back closes the search before it closes the sidebar. The desktop sidebar is part of
+  // the page, where a layer would let an Escape pressed anywhere close it.
+  useBackDismiss(() => closeSearch(), isMobile && isSearchOpen);
   // The bar is reachable from anywhere in the list, and the best matches are at its top.
   useLayoutEffect(() => {
     const viewport = listRef.current?.querySelector('[data-slot="scroll-area-viewport"]');
@@ -345,6 +355,20 @@ const ThreadsList = () => {
   const clearSearch = () => {
     changeQuery('');
     searchInputRef.current?.focus();
+  };
+  const openSearch = (isInstant: boolean) => {
+    // An inert field refuses focus, and iPhones open the keyboard only within the tap.
+    flushSync(() => {
+      setIsSearchInstant(isInstant);
+      setIsSearchOpen(true);
+    });
+    searchInputRef.current?.focus({ preventScroll: true });
+  };
+  const closeSearch = (isInstant = false) => {
+    setIsSearchInstant(isInstant);
+    setIsSearchOpen(false);
+    changeQuery('');
+    searchToggleRef.current?.focus({ preventScroll: true });
   };
   useEffect(() => {
     const renamedId = renamedResultRef.current;
@@ -679,7 +703,7 @@ const ThreadsList = () => {
             data-thread-id={id}
             className={clsx(
               'flex w-full cursor-default items-center rounded-none hover:bg-transparent',
-              threadToRename === id ? 'px-2' : isFork ? 'pr-4 pl-8' : 'px-4'
+              threadToRename === id ? 'px-1' : isFork && 'pl-4'
             )}>
             {threadToRename === id ? (
               <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_1.75rem_1.75rem] items-center gap-1">
@@ -726,11 +750,11 @@ const ThreadsList = () => {
                   // All here, not on the link: the wrapper joins the two as plain text, so a function
                   // there would reach the page as its source, and clashing classes would not merge.
                   className={clsx(
-                    'relative w-0 min-w-0 flex-1 justify-between rounded-lg text-sidebar-foreground pointer-coarse:h-11',
+                    'relative w-0 min-w-0 flex-1 justify-between rounded-xl text-sidebar-foreground pointer-coarse:h-11',
                     // NavLink adds this class while the chat loads.
                     '[&.pending]:bg-primary/20',
                     isSelected &&
-                      'bg-sidebar-accent font-medium shadow-[inset_0_0_0_1px_hsl(var(--sidebar-primary)/0.3)]',
+                      'bg-accent font-medium shadow-[inset_0_0_0_1px_hsl(var(--sidebar-primary)/0.3)] hover:bg-accent active:bg-accent',
                     // Room for the More button while it shows, and always on touch.
                     'group-hover/chat:pr-9 group-has-[:focus-visible]/chat:pr-9 group-has-[button[data-state=open]]/chat:pr-9',
                     'pointer-coarse:pr-11 pointer-coarse:group-has-[:focus-visible]/chat:pr-11 pointer-coarse:group-has-[button[data-state=open]]/chat:pr-11',
@@ -759,12 +783,6 @@ const ThreadsList = () => {
                     }}
                     preventScrollReset
                     viewTransition>
-                    {isSelected && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute inset-y-1.5 left-0 w-1 rounded-full bg-sidebar-primary"
-                      />
-                    )}
                     <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                       <span className="flex w-full min-w-0 items-center gap-2 overflow-hidden">
                         {!activity && busyElsewhere[id] && (
@@ -857,7 +875,7 @@ const ThreadsList = () => {
               <Button
                 size="icon"
                 variant="ghost"
-                className="ml-0.5 size-7 shrink-0 text-muted-foreground pointer-coarse:size-9"
+                className="ml-0.5 size-7 shrink-0 text-muted-foreground pointer-coarse:size-11"
                 aria-expanded={isExpanded}
                 aria-label={`${isExpanded ? 'Hide' : 'Show'} ${forkCount} ${forkCount === 1 ? 'fork' : 'forks'} of ${name}`}
                 title={`${forkCount} ${forkCount === 1 ? 'fork' : 'forks'}`}
@@ -896,176 +914,199 @@ const ThreadsList = () => {
     );
   };
 
-  if (!isPending && !threads.length) {
-    if (!hasLoaded) return null;
-    return (
-      <div className="h-full flex items-center justify-center">
-        <p className="text-center py-2 text-muted-foreground">No chats yet</p>
+  const header = (
+    <div className="relative z-10 shrink-0 p-1 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-2 after:bg-linear-to-b after:from-card after:to-transparent">
+      <div
+        className="chat-search relative flex h-9 items-center pointer-coarse:h-11"
+        data-open={isSearchOpen ? '' : undefined}
+        data-instant={isSearchInstant ? '' : undefined}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape' && isSearchOpen && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            closeSearch(true);
+          }
+        }}>
+        <h2 className="chat-search-title px-2 text-sm font-semibold">Chats</h2>
+        {canSearch && (
+          <>
+            <div className="chat-search-field absolute inset-0" inert={!isSearchOpen}>
+              <SearchIcon
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+              />
+              <Input
+                ref={searchInputRef}
+                value={query}
+                onChange={(event) => changeQuery(event.target.value)}
+                // Tells the phone sidebar's sheet to stay open for this Escape.
+                data-escape-clears=""
+                onKeyDown={(event) => {
+                  // Results show as you type, so on phones Enter puts the keyboard away.
+                  if (event.key === 'Enter' && isMobile && !event.nativeEvent.isComposing) {
+                    event.currentTarget.blur();
+                  }
+                }}
+                placeholder="Search chats"
+                aria-label="Search chats"
+                enterKeyHint="search"
+                autoComplete="off"
+                spellCheck={false}
+                className="h-full rounded-xl border-transparent bg-muted pr-9 pl-9 text-sm shadow-none focus-visible:ring-inset pointer-coarse:pr-11"
+              />
+            </div>
+            <Button
+              ref={searchToggleRef}
+              size="icon"
+              variant="ghost"
+              aria-label={isSearchOpen ? 'Close search' : 'Search chats'}
+              data-escape-clears={isSearchOpen ? '' : undefined}
+              // A press from the keyboard has no click count.
+              onClick={({ detail }) =>
+                isSearchOpen ? closeSearch(detail === 0) : openSearch(detail === 0)
+              }
+              className={clsx(
+                'relative ml-auto rounded-xl text-muted-foreground pointer-coarse:size-11',
+                isSearchOpen && 'hover:bg-transparent'
+              )}>
+              <SearchIcon className="chat-search-icon" />
+              <XIcon className="chat-search-icon" />
+            </Button>
+          </>
+        )}
       </div>
+      {/* Always present, so screen readers announce the count when it first appears. */}
+      <p role="status" className="sr-only">
+        {searchResults &&
+          (searchResults.length === 1 ? '1 chat found' : `${searchResults.length} chats found`)}
+      </p>
+    </div>
+  );
+
+  if (!isPending && !threads.length) {
+    return (
+      <>
+        {header}
+        {hasLoaded && (
+          <div className="flex min-h-0 flex-1 items-center justify-center">
+            <p className="text-center py-2 text-muted-foreground">No chats yet</p>
+          </div>
+        )}
+      </>
     );
   }
 
   return (
-    <ScrollArea ref={listRef} className="threads-scroll min-h-0 flex-1 overflow-hidden">
-      {/* Its height is the list's scroll padding in app.css. The fade under it softens rows as
-          they scroll away. */}
-      <div className="sticky top-0 z-10 h-13 bg-sidebar px-2 py-2 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-2 after:bg-linear-to-b after:from-sidebar after:to-transparent pointer-coarse:h-15">
-        <div
-          className="relative"
-          onKeyDown={(event) => {
-            if (event.key === 'Escape' && query && !event.nativeEvent.isComposing) {
-              event.preventDefault();
-              clearSearch();
-            }
-          }}>
-          <SearchIcon
-            aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-          />
-          <Input
-            ref={searchInputRef}
-            value={query}
-            onChange={(event) => changeQuery(event.target.value)}
-            // Tells the phone sidebar's sheet to stay open for this Escape.
-            data-escape-clears={query ? '' : undefined}
-            onKeyDown={(event) => {
-              // Results show as you type, so on phones Enter puts the keyboard away.
-              if (event.key === 'Enter' && isMobile && !event.nativeEvent.isComposing) {
-                event.currentTarget.blur();
-              }
-            }}
-            placeholder="Search chats"
-            aria-label="Search chats"
-            enterKeyHint="search"
-            autoComplete="off"
-            spellCheck={false}
-            className="h-9 rounded-lg border-transparent bg-sidebar-accent pr-9 pl-9 text-sm shadow-none pointer-coarse:h-11 pointer-coarse:pr-11"
-          />
-          {query && (
-            <Button
-              size="icon"
-              variant="ghost"
-              aria-label="Clear search"
-              data-escape-clears=""
-              onClick={clearSearch}
-              className="absolute top-1/2 right-1 size-7 -translate-y-1/2 rounded-full text-muted-foreground pointer-coarse:right-0 pointer-coarse:size-11">
-              <XIcon className="size-4" />
-            </Button>
+    <>
+      {header}
+      <ScrollArea ref={listRef} className="threads-scroll min-h-0 flex-1 overflow-hidden">
+        {pinnedGroups.length > 0 && (
+          <SidebarGroup className="px-1">
+            <SidebarGroupLabel>Pinned</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>{pinnedGroups.map(renderGroup)}</SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        )}
+        <SidebarGroup
+          className={clsx('px-1', hasLoaded && !chatGroups.length && !searchResults && 'py-0')}>
+          {(searchResults || (pinnedGroups.length > 0 && chatGroups.length > 0)) && (
+            <SidebarGroupLabel className="justify-between">
+              {searchResults ? 'Results' : 'Recent'}
+              {searchResults && searchResults.length > 0 && (
+                <span aria-hidden="true" className="tabular-nums">
+                  {searchResults.length}
+                </span>
+              )}
+            </SidebarGroupLabel>
           )}
-        </div>
-        {/* Always present, so screen readers announce the count when it first appears. */}
-        <p role="status" className="sr-only">
-          {searchResults &&
-            (searchResults.length === 1 ? '1 chat found' : `${searchResults.length} chats found`)}
-        </p>
-      </div>
-      {pinnedGroups.length > 0 && (
-        <SidebarGroup>
-          <SidebarGroupLabel>Pinned</SidebarGroupLabel>
           <SidebarGroupContent>
-            <SidebarMenu>{pinnedGroups.map(renderGroup)}</SidebarMenu>
+            <SidebarMenu>
+              {/* Placeholders only until the first load; a reload keeps the current list. */}
+              {isPending && !hasLoaded
+                ? Array.from({ length: 5 }).map((_, i) => (
+                    <SidebarMenuItem key={i} className="flex w-full">
+                      <div className="w-full animate-pulse flex items-center gap-3 p-2 rounded-xl bg-muted">
+                        <div className="flex-1">
+                          <div className="h-3 w-full rounded-md bg-muted-foreground/10 dark:bg-muted-foreground/20"></div>
+                        </div>
+                      </div>
+                    </SidebarMenuItem>
+                  ))
+                : chatGroups.map(renderGroup)}
+            </SidebarMenu>
+            {searchResults && !searchResults.length && (
+              <div className="flex flex-col items-center gap-2 px-4 py-8 text-center">
+                <SearchIcon aria-hidden="true" className="size-6 text-muted-foreground/60" />
+                <p className="line-clamp-3 max-w-full text-sm wrap-anywhere text-muted-foreground">
+                  No chats match &ldquo;{query.trim()}&rdquo;
+                </p>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="pointer-coarse:h-11"
+                  onClick={clearSearch}>
+                  Clear search
+                </Button>
+              </div>
+            )}
+            <DeleteAlert
+              open={threadToDelete !== null}
+              isDemo={threads.some(({ id, metadata }) => id === threadToDelete && metadata.isDemo)}
+              forkCount={
+                threads.filter(
+                  ({ metadata: { fork } }) =>
+                    fork && (fork.rootId === threadToDelete || fork.parentId === threadToDelete)
+                ).length
+              }
+              onOpenChange={(open) => {
+                if (!open) setThreadToDelete(null);
+              }}
+              name={threads.find(({ id }) => id === threadToDelete)?.metadata.name}
+              onCloseAutoFocus={(event) => {
+                const button = getMoreButton(returnFocusIdRef.current);
+                if (!button && !query) return;
+                event.preventDefault();
+                if (button) button.focus({ preventScroll: true });
+                else focusSearch();
+              }}
+              onDelete={(deleteAllDemo) => {
+                // This chat's row goes, so focus moves to the one after it, or before.
+                const rows = [...document.querySelectorAll<HTMLElement>('[data-thread-id]')];
+                const index = rows.findIndex((row) => row.dataset.threadId === threadToDelete);
+                returnFocusIdRef.current = (rows[index + 1] ?? rows[index - 1])?.dataset.threadId;
+                if (threadToDelete) void deleteChats(threadToDelete, deleteAllDemo);
+                setThreadToDelete(null);
+              }}
+            />
           </SidebarGroupContent>
         </SidebarGroup>
-      )}
-      <SidebarGroup>
-        {/* A first visit has only the examples, so "Chats" waits for the first chat. */}
-        {(chatGroups.length > 0 || searchResults || !hasLoaded) && (
-          <SidebarGroupLabel className="justify-between">
-            {searchResults ? 'Results' : 'Chats'}
-            {searchResults && searchResults.length > 0 && (
-              <span aria-hidden="true" className="tabular-nums">
-                {searchResults.length}
-              </span>
+        {exampleThreads.length > 0 && (
+          <SidebarGroup className="px-1">
+            <SidebarGroupLabel asChild>
+              <button
+                type="button"
+                aria-expanded={isExamplesOpen}
+                onClick={() => setExamplesOpen(!isExamplesOpen)}
+                className="w-full justify-between hover:bg-sidebar-accent hover:text-sidebar-foreground pointer-coarse:h-11">
+                Examples
+                <ChevronRightIcon
+                  aria-hidden="true"
+                  className={clsx(
+                    'transition-transform duration-150 motion-reduce:transition-none',
+                    isExamplesOpen && 'rotate-90'
+                  )}
+                />
+              </button>
+            </SidebarGroupLabel>
+            {isExamplesOpen && (
+              <SidebarGroupContent>
+                <SidebarMenu>{exampleThreads.map((item) => renderThread(item))}</SidebarMenu>
+              </SidebarGroupContent>
             )}
-          </SidebarGroupLabel>
+          </SidebarGroup>
         )}
-        <SidebarGroupContent>
-          <SidebarMenu>
-            {/* Placeholders only until the first load; a reload keeps the current list. */}
-            {isPending && !hasLoaded
-              ? Array.from({ length: 5 }).map((_, i) => (
-                  <SidebarMenuItem key={i} className="flex w-full px-4">
-                    <div className="w-full animate-pulse flex items-center gap-3 p-2 rounded-lg bg-muted">
-                      <div className="flex-1">
-                        <div className="h-3 w-full rounded-md bg-muted-foreground/10 dark:bg-muted-foreground/20"></div>
-                      </div>
-                    </div>
-                  </SidebarMenuItem>
-                ))
-              : chatGroups.map(renderGroup)}
-          </SidebarMenu>
-          {searchResults && !searchResults.length && (
-            <div className="flex flex-col items-center gap-2 px-4 py-8 text-center">
-              <SearchIcon aria-hidden="true" className="size-6 text-muted-foreground/60" />
-              <p className="line-clamp-3 max-w-full text-sm wrap-anywhere text-muted-foreground">
-                No chats match &ldquo;{query.trim()}&rdquo;
-              </p>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="pointer-coarse:h-11"
-                onClick={clearSearch}>
-                Clear search
-              </Button>
-            </div>
-          )}
-          <DeleteAlert
-            open={threadToDelete !== null}
-            isDemo={threads.some(({ id, metadata }) => id === threadToDelete && metadata.isDemo)}
-            forkCount={
-              threads.filter(
-                ({ metadata: { fork } }) =>
-                  fork && (fork.rootId === threadToDelete || fork.parentId === threadToDelete)
-              ).length
-            }
-            onOpenChange={(open) => {
-              if (!open) setThreadToDelete(null);
-            }}
-            name={threads.find(({ id }) => id === threadToDelete)?.metadata.name}
-            onCloseAutoFocus={(event) => {
-              const button = getMoreButton(returnFocusIdRef.current);
-              if (!button && !query) return;
-              event.preventDefault();
-              if (button) button.focus({ preventScroll: true });
-              else focusSearch();
-            }}
-            onDelete={(deleteAllDemo) => {
-              // This chat's row goes, so focus moves to the one after it, or before.
-              const rows = [...document.querySelectorAll<HTMLElement>('[data-thread-id]')];
-              const index = rows.findIndex((row) => row.dataset.threadId === threadToDelete);
-              returnFocusIdRef.current = (rows[index + 1] ?? rows[index - 1])?.dataset.threadId;
-              if (threadToDelete) void deleteChats(threadToDelete, deleteAllDemo);
-              setThreadToDelete(null);
-            }}
-          />
-        </SidebarGroupContent>
-      </SidebarGroup>
-      {exampleThreads.length > 0 && (
-        <SidebarGroup>
-          <SidebarGroupLabel asChild>
-            <button
-              type="button"
-              aria-expanded={isExamplesOpen}
-              onClick={() => setExamplesOpen(!isExamplesOpen)}
-              className="w-full justify-between hover:bg-sidebar-accent hover:text-sidebar-foreground">
-              Examples
-              <ChevronRightIcon
-                aria-hidden="true"
-                className={clsx(
-                  'transition-transform duration-150 motion-reduce:transition-none',
-                  isExamplesOpen && 'rotate-90'
-                )}
-              />
-            </button>
-          </SidebarGroupLabel>
-          {isExamplesOpen && (
-            <SidebarGroupContent>
-              <SidebarMenu>{exampleThreads.map((item) => renderThread(item))}</SidebarMenu>
-            </SidebarGroupContent>
-          )}
-        </SidebarGroup>
-      )}
-    </ScrollArea>
+      </ScrollArea>
+    </>
   );
 };
 

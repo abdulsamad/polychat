@@ -559,14 +559,64 @@
   display: block !important;
 }
 
-/* Keeps a row focused with the keyboard out from under the sticky search bar. */
-.threads-scroll [data-slot='scroll-area-viewport'] {
-  scroll-padding-top: 3.25rem;
+.chat-search-title {
+  transition:
+    opacity 180ms ease,
+    transform 220ms var(--ease-out);
 }
 
-@media (pointer: coarse) {
-  .threads-scroll [data-slot='scroll-area-viewport'] {
-    scroll-padding-top: 3.75rem;
+.chat-search[data-open] .chat-search-title {
+  opacity: 0;
+  transform: translateX(-8px);
+}
+
+.chat-search-field {
+  clip-path: inset(0 0 0 calc(100% - 2.25rem) round 0.75rem);
+  opacity: 0;
+  transition:
+    clip-path 170ms var(--ease-out),
+    opacity 170ms ease;
+}
+
+.chat-search[data-open] .chat-search-field {
+  clip-path: inset(0 0 0 0 round 0.75rem);
+  opacity: 1;
+  transition:
+    clip-path 240ms var(--ease-out),
+    opacity 90ms ease;
+}
+
+.chat-search-icon {
+  position: absolute;
+  transition:
+    opacity 160ms ease,
+    transform 200ms var(--ease-out),
+    filter 160ms ease;
+}
+
+.chat-search[data-open] .chat-search-icon:first-child,
+.chat-search:not([data-open]) .chat-search-icon:last-child {
+  opacity: 0;
+  filter: blur(2px);
+  transform: scale(0.8);
+}
+
+.chat-search[data-instant] :is(.chat-search-title, .chat-search-field, .chat-search-icon) {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-search[data-open] .chat-search-title {
+    transform: none;
+  }
+
+  .chat-search .chat-search-field {
+    clip-path: none;
+  }
+
+  .chat-search .chat-search-icon {
+    filter: none !important;
+    transform: none !important;
   }
 }
 
