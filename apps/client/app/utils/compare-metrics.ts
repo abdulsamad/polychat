@@ -136,7 +136,7 @@ export const getBests = <T extends { id: string }>(
   return bests;
 };
 
-/** Python never started, say because its download failed, so the answer isn't a fair one. */
+/** Python or a library never loaded, say after a failed download, so the answer isn't fair. */
 export const didPythonFailToStart = ({ pythonRuns }: Pick<ICompareRunColumn, 'pythonRuns'>) =>
   Boolean(pythonRuns?.some(({ status }) => status === 'unavailable'));
 

@@ -62,7 +62,7 @@ const useCodeRun = (
         earlier.map((block) => block.code)
       );
       if (!signal.aborted) {
-        const names = earlier.slice(0, result.earlier).map((block) => block.name);
+        const names = earlier.slice(0, result.earlier ?? 0).map((block) => block.name);
         // Python numbers what it runs, which would read as the name of another block.
         const nameBlocks = (error: string) =>
           error.replace(/"run-(\d+)\.py"/g, (whole, number) => {

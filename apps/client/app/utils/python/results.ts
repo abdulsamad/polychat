@@ -72,7 +72,8 @@ export const pythonOutputSchema = z.object({
 
 export const sandboxMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('running'), id: z.string() }),
-  z.object({ type: z.literal('failed'), message: z.string() }),
+  z.object({ type: z.literal('needs-earlier'), id: z.string() }),
+  z.object({ type: z.literal('failed'), step: z.string(), message: z.string() }),
   z.object({ type: z.literal('misbehaved') }),
   z.object({
     type: z.literal('result'),
@@ -84,6 +85,9 @@ export const sandboxMessageSchema = z.discriminatedUnion('type', [
     ),
   }),
 ]);
+
+/** Python itself works, so a model can go on without the library. */
+export class PythonLibraryError extends Error {}
 
 export interface PythonResult extends Pick<PythonRun, 'output' | 'error' | 'charts'> {
   files?: { name: string; mediaType: string; base64: string }[];

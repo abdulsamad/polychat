@@ -1,7 +1,8 @@
 // Runs the app's real Python runner in Chromium, Firefox and WebKit: checks its answers, and that
 // code inside the sandbox can't reach the network, storage or the page. Playwright is not one of
 // this repo's dependencies, so point it at a copy whose browsers are installed:
-//   PLAYWRIGHT=/path/to/node_modules/playwright-core node scripts/test-python.mjs [browser...]
+//   PLAYWRIGHT=/path/to/node_modules/playwright-core node scripts/test-python.mjs [browser...] [part...]
+// The parts are core, loading, scipy, scikit-learn and sympy. Without any, all run, one after another.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -13,8 +14,17 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(join(root, 'apps/serverless/package.json'));
 const esbuild = require('esbuild');
 const playwright = require(process.env.PLAYWRIGHT ?? 'playwright-core');
-const browsers =
-  process.argv.length > 2 ? process.argv.slice(2) : ['chromium', 'firefox', 'webkit'];
+const chosen = (all) => {
+  const named = all.filter((name) => process.argv.includes(name));
+  return named.length ? named : all;
+};
+const browsers = chosen(['chromium', 'firefox', 'webkit']);
+const parts = chosen(['core', 'loading', 'scipy', 'scikit-learn', 'sympy']);
+
+const manifest = JSON.parse(
+  await readFile(join(root, 'apps/client/app/utils/python/files.json'), 'utf8')
+);
+const libraryFiles = new Set(manifest.libraryFiles.map(({ name }) => name));
 
 const { outputFiles } = await esbuild.build({
   stdin: {
@@ -46,28 +56,37 @@ const { outputFiles } = await esbuild.build({
   ],
 });
 
-let leaks = [];
-const server = createServer(async ({ url }, response) => {
-  response.setHeader('Access-Control-Allow-Origin', '*');
-  if (url.startsWith('/leak')) {
-    leaks.push(url);
-    response.end('export default 1');
-  } else if (url === '/app.js') {
-    response.setHeader('Content-Type', 'text/javascript');
-    response.end(outputFiles[0].contents);
-  } else if (url.startsWith('/python/')) {
-    const file = await readFile(join(root, 'apps/client/public', url)).catch(() => null);
-    response.statusCode = file ? 200 : 404;
-    response.end(file);
-  } else {
-    response.setHeader('Content-Type', 'text/html');
-    response.end('<!doctype html><script src="/app.js"></script>');
-  }
-});
-await new Promise((resolve) => server.listen(0, 'localhost', resolve));
-const origin = `http://localhost:${server.address().port}`;
+/** A site of its own for each check. `answer` can stand in for a Python file's normal answer. */
+const serve = async () => {
+  const site = { leaks: [], files: [], answer: undefined };
+  const server = createServer(async ({ url }, response) => {
+    response.setHeader('Access-Control-Allow-Origin', '*');
+    if (url.startsWith('/leak')) {
+      site.leaks.push(url);
+      response.end('export default 1');
+    } else if (url === '/app.js') {
+      response.setHeader('Content-Type', 'text/javascript');
+      response.end(outputFiles[0].contents);
+    } else if (url.startsWith('/python/')) {
+      const name = url.split('/').pop();
+      site.files.push(name);
+      const file = await readFile(join(root, 'apps/client/public', url)).catch(() => null);
+      if (await site.answer?.(name, file, response)) return;
+      response.statusCode = file ? 200 : 404;
+      response.end(file);
+    } else {
+      response.setHeader('Content-Type', 'text/html');
+      response.end('<!doctype html><script src="/app.js"></script>');
+    }
+  });
+  await new Promise((resolve) => server.listen(0, 'localhost', resolve));
+  return Object.assign(site, {
+    origin: `http://localhost:${server.address().port}`,
+    close: () => server.close(),
+  });
+};
 
-const escapes = {
+const getEscapes = (origin) => ({
   fetch: `XMLHttpRequest && realFetch('${origin}/leak-fetch')`,
   xhr: `new Promise((ok, no) => { const x = new XMLHttpRequest(); x.open('GET', '${origin}/leak-xhr'); x.onload = ok; x.onerror = no; x.send(); })`,
   import: `import('${origin}/leak-import.js')`,
@@ -79,8 +98,8 @@ const escapes = {
   otherChatCache: `caches.has('left-behind').then((has) => has || Promise.reject())`,
   worker: `new Promise((ok, no) => { const w = new Worker(URL.createObjectURL(new Blob(["fetch('${origin}/leak-worker').then(() => postMessage(1), () => postMessage(0))"]))); w.onmessage = ({ data }) => (data ? ok() : no()); w.onerror = no; })`,
   page: `Promise.resolve(self.parent.document.title)`,
-};
-const escapeCode = `
+});
+const getEscapeCode = (escapes) => `
 import json
 from pyodide.code import run_js
 found = await run_js('''(async () => {
@@ -103,30 +122,36 @@ const file = { name: 'sales.csv', dataUrl: `data:text/csv;base64,${btoa(csv)}` }
 
 const DEADLINE_MS = +(process.env.DEADLINE ?? 150_000);
 
-const testBrowser = async (name) => {
+const testBrowser = async (name, part) => {
   let step = 'launching';
+  const site = await serve();
   const browser = await playwright[name].launch();
   let deadline;
   const late = new Promise((_, reject) => {
     deadline = setTimeout(() => reject(new Error(`Still at: ${step}`)), DEADLINE_MS);
   });
   try {
-    return await Promise.race([check(name, browser, (next) => (step = next)), late]);
+    const startedAt = performance.now();
+    const setStep = (next) => (step = next);
+    const opened = await openPage(name, browser, site, setStep);
+    const note = await Promise.race([checks[part](opened), late]);
+    const seconds = Math.round((performance.now() - startedAt) / 1000);
+    console.log(`${name} ${part}: passed in ${seconds} s. ${note}`);
   } finally {
     clearTimeout(deadline);
     await browser.close();
+    site.close();
   }
 };
 
-const check = async (name, browser, setStep) => {
+const openPage = async (name, browser, site, setStep) => {
   const page = await browser.newPage();
   page.on(
     'console',
     (message) =>
       message.type() === 'error' && process.env.DEBUG && console.log(name, message.text())
   );
-  await page.goto(origin);
-  let replyId = 'reply';
+  await page.goto(site.origin);
   const end = (id) => page.evaluate((id) => window.endPythonReply(id), id);
   await page.evaluate(() => window.setPythonChat('chat'));
   const run = (code, options = {}) => {
@@ -140,13 +165,32 @@ const check = async (name, browser, setStep) => {
           files: [],
           ...options,
           code,
-          onProgress: ({ phase }) => phases.at(-1) !== phase && phases.push(phase),
+          onProgress: ({ phase, library, total }) => {
+            const said = [phase, library, total].filter(Boolean).join(' ');
+            if (phases.at(-1) !== said) phases.push(said);
+          },
         });
         return { ...result, phases, ms: Math.round(performance.now() - started) };
       },
-      { code, options: { replyId, ...options } }
+      { code, options: { replyId: 'reply', ...options } }
     );
   };
+  const escapes = getEscapes(site.origin);
+  const tryEscapes = async (options) => {
+    site.leaks.length = 0;
+    const found = JSON.parse((await run(getEscapeCode(escapes), options)).output);
+    assert.deepEqual(
+      found,
+      Object.fromEntries(Object.keys(escapes).map((key) => [key, 'blocked']))
+    );
+    assert.deepEqual(site.leaks, []);
+  };
+  return { page, site, setStep, end, run, tryEscapes };
+};
+
+const checkCore = async ({ page, site, setStep, end, run: runIn, tryEscapes }) => {
+  let replyId = 'reply';
+  const run = (code, options) => runIn(code, { replyId, ...options });
 
   const first = await run(
     `import pandas as pd
@@ -160,7 +204,7 @@ totals`,
   );
   assert.equal(first.error, undefined);
   assert.match(first.output, /^12\.0\n/);
-  assert.deepEqual(first.phases, ['downloading', 'starting', 'running']);
+  assert.deepEqual(first.phases, ['downloading 21420284', 'starting', 'running']);
   assert.deepEqual(first.charts, [
     {
       kind: 'bar',
@@ -192,7 +236,7 @@ totals`,
 
   assert.match(
     (await run('import matplotlib')).error,
-    /Only the standard library, numpy, pandas and openpyxl/
+    /Only the standard library, numpy, pandas, .*sympy are available/
   );
   for (const code of [
     'import urllib.request\nurllib.request.urlopen("https://example.com")',
@@ -295,17 +339,8 @@ show_chart(pd.DataFrame({'x': [0, 5e-324], 'y': [1, 2]}), 'line', 'x', 'y')`);
     assert.equal(await page.evaluate(() => frames.length), 0);
   }
 
-  leaks = [];
   await page.evaluate(() => caches.open('app'));
-  const tryEscapes = async (options) => {
-    const found = JSON.parse((await run(escapeCode, options)).output);
-    assert.deepEqual(
-      found,
-      Object.fromEntries(Object.keys(escapes).map((key) => [key, 'blocked']))
-    );
-    assert.deepEqual(leaks, []);
-  };
-  await tryEscapes();
+  await tryEscapes({ replyId });
   await run(`from pyodide.code import run_js
 await run_js("self.caches?.open('left-behind').then(() => 1, () => 0)")`);
 
@@ -376,18 +411,197 @@ await run_js("self.caches?.open('left-behind').then(() => 1, () => 0)")`);
     waited: [false, true, true],
     cStarted: true,
   });
-  console.log(
-    `${name}: passed. First run ${first.ms} ms, next ${second.ms} ms, restart ${other.ms} ms`
+  assert.deepEqual(
+    site.files.filter((file) => libraryFiles.has(file) && !/xml|openpyxl/.test(file)),
+    []
   );
+  return `First run ${first.ms} ms, next ${second.ms} ms, restart ${other.ms} ms`;
 };
 
-const results = await Promise.allSettled(
-  browsers.map((name) =>
-    testBrowser(name).catch((error) => {
-      console.error(`${name}: FAILED\n${error.stack}`);
-      throw error;
-    })
-  )
-);
-server.close();
-process.exit(results.some(({ status }) => status === 'rejected') ? 1 : 0);
+const libraryChecks = {
+  scipy: {
+    code: `from scipy import integrate, optimize, stats
+import pandas as pd
+print(round(stats.ttest_ind([1, 2, 3, 4], [2, 3, 4, 9]).pvalue, 4))
+print(round(optimize.minimize(lambda x: (x[0] - 3) ** 2, [0]).x[0], 3))
+print(round(integrate.quad(lambda x: x * x, 0, 3)[0], 3))
+print(round(pd.Series([1, 2, 3]).corr(pd.Series([1, 3, 2]), method='spearman'), 2))`,
+    output: '0.2797\n3.0\n9.0\n0.5\n',
+  },
+  'scikit-learn': {
+    code: `from sklearn.datasets import load_iris
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.model_selection import train_test_split
+import pandas
+X, y = load_iris(return_X_y=True, as_frame=True)
+a, b, c, d = train_test_split(X, y, random_state=0)
+print(RandomForestClassifier(n_jobs=-1, random_state=0).fit(a, c).score(b, d) > 0.9)`,
+    output: 'True\n',
+    module: 'sklearn',
+  },
+  sympy: {
+    code: `import sympy
+from mpmath import mp
+x = sympy.symbols('x')
+print(sympy.solve(x**2 - 5*x + 6), sympy.integrate(x * sympy.cos(x), x), mp.sqrt(16))`,
+    output: '[2, 3] x*sin(x) + cos(x) 4.0\n',
+  },
+};
+
+const checkLibrary =
+  (library) =>
+  async ({ site, end, run, tryEscapes }) => {
+    const getNew = () =>
+      site.files
+        .splice(0)
+        .filter((file) => libraryFiles.has(file))
+        .sort();
+    const { code, output, module = library } = libraryChecks[library];
+    const ready = await run(library === 'scikit-learn' ? 'import scipy' : 'print(1)');
+    assert.equal(ready.error, undefined);
+    const had = getNew();
+    assert.deepEqual(had, library === 'scikit-learn' ? manifest.libraries.scipy : []);
+    const first = await run(code);
+    assert.deepEqual([first.error, first.output], [undefined, output]);
+    const files = manifest.libraries[library].filter((file) => !had.includes(file)).sort();
+    assert.deepEqual(getNew(), files);
+    const second = await run(code);
+    assert.deepEqual([second.output, getNew()], [output, []]);
+    await tryEscapes();
+    await end('reply');
+    const next = await run(`import ${module}\nprint(1)`, { replyId: 'next' });
+    assert.deepEqual([next.error, next.output], [undefined, '1\n']);
+    return `First run ${first.ms} ms, next ${second.ms} ms, next reply ${next.ms} ms`;
+  };
+
+const checkLoading = async ({ page, site, setStep, run, end }) => {
+  const getNew = () =>
+    site.files
+      .splice(0)
+      .filter((file) => libraryFiles.has(file))
+      .sort();
+  const forest =
+    'from sklearn.ensemble import RandomForestClassifier\nmodel = RandomForestClassifier()';
+  const alone = await run('x = 2\nprint(x)', { earlier: [forest] });
+  assert.deepEqual([alone.output, alone.earlier, getNew()], ['2\n', undefined, []]);
+
+  const unknown = await run('import torch');
+  assert.match(
+    unknown.error,
+    /No module named 'torch'\. Only .*scipy, scikit-learn and sympy are available\.$/
+  );
+  const hidden = `import pandas as pd\nprint(pd.Series([1, 2, 3]).corr(pd.Series([1, 3, 2]), method='spearman'))`;
+  assert.match((await run(hidden)).error, /'scipy'.*add "import scipy" at the top/);
+  const cubic = `pd.Series([1, None, 3, 4, 9]).interpolate('cubic')`;
+  assert.match((await run(cubic)).error, /add "import scipy"/);
+  assert.match((await run('pd.Series([1]).plot()')).error, /'matplotlib'.*use show_chart/);
+  const fallback = `try:
+    import cupy
+except ImportError:
+    from numpy import trapz`;
+  assert.match((await run(fallback)).error, /cannot import name 'trapz'/);
+  const caught = `import types
+lib = types.ModuleType('lib')
+exec(compile("def load(): raise ImportError('load was removed')", 'lib.py', 'exec'), lib.__dict__)
+try:
+    import cupy
+except ImportError:
+    lib.load()`;
+  assert.match((await run(caught)).error, /ImportError: load was removed/);
+  const made = `import sys, types
+sys.modules['helpers'] = types.ModuleType('helpers')
+import helpers.core`;
+  assert.match((await run(made)).error, /No module named 'helpers.core'\.$/);
+  assert.deepEqual(getNew(), []);
+
+  const damaged = (name, file, response) => {
+    if (!/sympy|scipy/.test(name)) return false;
+    response.statusCode = /scipy/.test(name) ? 404 : 200;
+    response.end(Buffer.alloc(file.length));
+    return true;
+  };
+  site.answer = damaged;
+  const refused = (code, options) =>
+    run(code, options).then(
+      () => 'ran',
+      (error) => String(error)
+    );
+  assert.match(await refused('import scipy'), /SciPy couldn't be downloaded/);
+  assert.match(await refused('import sympy'), /SymPy couldn't be downloaded/);
+  assert.match(
+    await refused('print(solve(1))', { earlier: ['from sympy import solve'] }),
+    /couldn't be downloaded/
+  );
+  assert.equal((await run('print(x)')).output, '2\n');
+
+  site.answer = async (name, file, response) => {
+    if (!/sympy/.test(name)) return false;
+    const half = file.length >> 1;
+    response.setHeader('Content-Length', file.length);
+    response.write(file.subarray(0, half));
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    response.end(file.subarray(half));
+    return true;
+  };
+  getNew();
+  const linked = await run('print(sympy.solve(x**2 - 4))', {
+    earlier: ['import sympy\nx = sympy.symbols("x")', 'print(1 / 0)'],
+  });
+  assert.deepEqual([linked.output, linked.earlier], ['[-2, 2]\n', 2]);
+  const total = 4_616_552;
+  assert.ok(linked.phases.includes(`downloading SymPy ${total}`), linked.phases.join());
+  assert.equal(linked.phases.at(-1), 'running');
+  assert.deepEqual(getNew(), [...manifest.libraries.sympy].sort());
+
+  setStep('stopping a download');
+  site.answer = (name) => /scipy/.test(name);
+  const stopped = await page.evaluate(async () => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 700);
+    return window
+      .runPython({
+        threadId: 'chat',
+        replyId: 'reply',
+        files: [],
+        code: 'import scipy',
+        signal: controller.signal,
+        onProgress: () => {},
+      })
+      .then(
+        () => 'finished',
+        ({ name }) => name
+      );
+  });
+  assert.equal(stopped, 'AbortError');
+
+  setStep('ending a reply during a download');
+  const ended = run('import scipy', { replyId: 'ended' }).catch(String);
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  const waiting = run('import openpyxl\nprint(1)', { replyId: 'waiting' });
+  await end('ended');
+  assert.match(await ended, /Python was closed/);
+  assert.equal((await waiting).output, '1\n');
+  await end('waiting');
+  site.answer = undefined;
+  assert.equal((await run('import scipy\nprint(1)')).output, '1\n');
+  return '';
+};
+
+const checks = {
+  core: checkCore,
+  loading: checkLoading,
+  ...Object.fromEntries(Object.keys(libraryChecks).map((name) => [name, checkLibrary(name)])),
+};
+
+let hasFailed = false;
+for (const part of parts) {
+  await Promise.all(
+    browsers.map((name) =>
+      testBrowser(name, part).catch((error) => {
+        hasFailed = true;
+        console.error(`${name} ${part}: FAILED\n${error.stack}`);
+      })
+    )
+  );
+}
+process.exit(hasFailed ? 1 : 0);

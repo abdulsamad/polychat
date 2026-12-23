@@ -86,7 +86,7 @@ export interface PythonRun {
   code: string;
   /**
    * `stopped`: the reply was stopped, or its page closed, before the code finished.
-   * `unavailable`: Python itself could not start, and `error` says why.
+   * `unavailable`: Python, or a library the code imports, could not load. `error` says why.
    */
   status: 'running' | 'done' | 'failed' | 'stopped' | 'unavailable';
   output?: string;
@@ -95,8 +95,10 @@ export interface PythonRun {
 }
 
 export type PythonProgress =
-  | { phase: 'writing' | 'waiting' | 'starting' | 'running' }
-  | { phase: 'downloading'; loaded: number; total: number };
+  | { phase: 'writing' | 'waiting' | 'running' }
+  /** The library names what is starting or downloading when it isn't Python itself. */
+  | { phase: 'starting'; library?: string }
+  | { phase: 'downloading'; loaded: number; total: number; library?: string };
 
 export type ChatStreamPart =
   | { type: 'text'; text: string }

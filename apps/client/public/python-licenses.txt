@@ -1,6 +1,7 @@
 PolyChat runs Python in the browser with the software below. The files are served, unmodified,
 from /python/ on this site. Each package's full license text is inside its .whl file (a zip
-archive), in the folder ending in .dist-info.
+archive), in the folder ending in .dist-info. Licenses those files leave out, for code built into
+SciPy, scikit-learn and joblib, are at the end of this page.
 
 Pyodide 314.0.8 (Python for WebAssembly) - Mozilla Public License 2.0
   License: https://www.mozilla.org/MPL/2.0/
@@ -30,3 +31,1511 @@ openpyxl 3.1.5 - MIT
 
 et_xmlfile 2.0.0 - MIT
   Source:  https://foss.heptapod.net/openpyxl/et_xmlfile
+
+SciPy 1.18.0 - BSD 3-Clause, with parts under other permissive licenses (listed below)
+  Source:  https://github.com/scipy/scipy
+
+scikit-learn 1.8.0 - BSD 3-Clause, with parts under MIT
+  Source:  https://github.com/scikit-learn/scikit-learn
+
+joblib 1.5.3 - BSD 3-Clause
+  Source:  https://github.com/joblib/joblib
+
+threadpoolctl 3.6.0 - BSD 3-Clause
+  Source:  https://github.com/joblib/threadpoolctl
+
+SymPy 1.14.0 - BSD 3-Clause, with parts under MIT
+  Source:  https://github.com/sympy/sympy
+
+mpmath 1.4.1 - BSD 3-Clause
+  Source:  https://github.com/mpmath/mpmath
+
+================================================================================================
+OpenBLAS 0.3.31, built into SciPy
+================================================================================================
+
+Copyright (c) 2011-2014, The OpenBLAS Project
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   1. Redistributions of source code must retain the above copyright
+      notice, this list of conditions and the following disclaimer.
+
+   2. Redistributions in binary form must reproduce the above copyright
+      notice, this list of conditions and the following disclaimer in
+      the documentation and/or other materials provided with the
+      distribution.
+   3. Neither the name of the OpenBLAS project nor the names of
+      its contributors may be used to endorse or promote products
+      derived from this software without specific prior written
+      permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE
+USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+================================================================================================
+LIBSVM, built into scikit-learn
+================================================================================================
+
+Copyright (c) 2000-2023 Chih-Chung Chang and Chih-Jen Lin
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+1. Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
+
+3. Neither name of copyright holders nor the names of its contributors
+may be used to endorse or promote products derived from this software
+without specific prior written permission.
+
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE REGENTS OR
+CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+================================================================================================
+LIBLINEAR, built into scikit-learn
+================================================================================================
+
+Copyright (c) 2007-2023 The LIBLINEAR Project.
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+1. Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
+
+3. Neither name of copyright holders nor the names of its contributors
+may be used to endorse or promote products derived from this software
+without specific prior written permission.
+
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE REGENTS OR
+CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+================================================================================================
+loky, included in joblib
+================================================================================================
+
+BSD 3-Clause License
+
+Copyright (c) 2017, Olivier Grisel & Thomas Moreau.
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+* Neither the name of the copyright holder nor the names of its
+  contributors may be used to endorse or promote products derived from
+  this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+================================================================================================
+cloudpickle, included in joblib
+================================================================================================
+
+This module was extracted from the `cloud` package, developed by
+PiCloud, Inc.
+
+Copyright (c) 2015, Cloudpickle contributors.
+Copyright (c) 2012, Regents of the University of California.
+Copyright (c) 2009 PiCloud, Inc. http://www.picloud.com.
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+    * Redistributions of source code must retain the above copyright
+      notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above copyright
+      notice, this list of conditions and the following disclaimer in the
+      documentation and/or other materials provided with the distribution.
+    * Neither the name of the University of California, Berkeley nor the
+      names of its contributors may be used to endorse or promote
+      products derived from this software without specific prior written
+      permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+================================================================================================
+LAPACK, built into OpenBLAS
+================================================================================================
+
+Copyright (c) 1992-2023 The University of Tennessee and The University
+                        of Tennessee Research Foundation.  All rights
+                        reserved.
+Copyright (c) 2000-2023 The University of California Berkeley. All
+                        rights reserved.
+Copyright (c) 2006-2023 The University of Colorado Denver.  All rights
+                        reserved.
+
+$COPYRIGHT$
+
+Additional copyrights may follow
+
+$HEADER$
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+- Redistributions of source code must retain the above copyright
+  notice, this list of conditions and the following disclaimer.
+
+- Redistributions in binary form must reproduce the above copyright
+  notice, this list of conditions and the following disclaimer listed
+  in this license in the documentation and/or other materials
+  provided with the distribution.
+
+- Neither the name of the copyright holders nor the names of its
+  contributors may be used to endorse or promote products derived from
+  this software without specific prior written permission.
+
+The copyright holders provide no reassurances that the source code
+provided does not infringe any patent, copyright, or any other
+intellectual property rights of third parties.  The copyright holders
+disclaim any liability to any recipient for claims brought against
+recipient by any third party for infringement of that parties
+intellectual property rights.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+================================================================================================
+HiGHS, built into SciPy
+================================================================================================
+
+MIT License
+
+Copyright (c) 2024 HiGHS
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+================================================================================================
+filereaderlp, built into HiGHS
+================================================================================================
+
+Copyright (c) 2020 Michael Feldmeier
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+================================================================================================
+pdqsort, built into HiGHS
+================================================================================================
+
+Copyright (c) 2021 Orson Peters <orsonpeters@gmail.com>
+
+This software is provided 'as-is', without any express or implied warranty. In no event will the
+authors be held liable for any damages arising from the use of this software.
+
+Permission is granted to anyone to use this software for any purpose, including commercial
+applications, and to alter it and redistribute it freely, subject to the following restrictions:
+
+1. The origin of this software must not be misrepresented; you must not claim that you wrote the
+   original software. If you use this software in a product, an acknowledgment in the product
+   documentation would be appreciated but is not required.
+
+2. Altered source versions must be plainly marked as such, and must not be misrepresented as
+   being the original software.
+
+3. This notice may not be removed or altered from any source distribution.
+
+================================================================================================
+SuperLU, built into SciPy
+================================================================================================
+
+Copyright (c) 2003, The Regents of the University of California, through
+Lawrence Berkeley National Laboratory (subject to receipt of any required
+approvals from U.S. Dept. of Energy)
+
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+(1) Redistributions of source code must retain the above copyright notice,
+this list of conditions and the following disclaimer.
+(2) Redistributions in binary form must reproduce the above copyright notice,
+this list of conditions and the following disclaimer in the documentation
+and/or other materials provided with the distribution.
+(3) Neither the name of Lawrence Berkeley National Laboratory, U.S. Dept. of
+Energy nor the names of its contributors may be used to endorse or promote
+products derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
+THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR
+CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+================================================================================================
+ARPACK, built into SciPy
+================================================================================================
+
+This is the ARPACK package from
+http://www.caam.rice.edu/software/ARPACK/
+
+Specifically the files are from
+http://www.caam.rice.edu/software/ARPACK/SRC/arpack96.tar.gz
+with the patch
+http://www.caam.rice.edu/software/ARPACK/SRC/patch.tar.gz
+
+The ARPACK README is at
+http://www.caam.rice.edu/software/ARPACK/SRC/readme.arpack
+
+---
+
+ARPACK is a collection of Fortran77 subroutines designed to solve large
+scale eigenvalue problems.
+
+The package is designed to compute a few eigenvalues and corresponding
+eigenvectors of a general n by n matrix A. It is most appropriate for large
+sparse or structured matrices A where structured means that a matrix-vector
+product w <- Av requires order n rather than the usual order n**2 floating
+point operations. This software is based upon an algorithmic variant of the
+Arnoldi process called the Implicitly Restarted Arnoldi Method (IRAM). When
+the matrix A is symmetric it reduces to a variant of the Lanczos process
+called the Implicitly Restarted Lanczos Method (IRLM). These variants may be
+viewed as a synthesis of the Arnoldi/Lanczos process with the Implicitly
+Shifted QR technique that is suitable for large scale problems. For many
+standard problems, a matrix factorization is not required. Only the action
+of the matrix on a vector is needed.  ARPACK software is capable of solving
+large scale symmetric, nonsymmetric, and generalized eigenproblems from
+significant application areas. The software is designed to compute a few (k)
+eigenvalues with user specified features such as those of largest real part
+or largest magnitude.  Storage requirements are on the order of n*k locations.
+No auxiliary storage is required. A set of Schur basis vectors for the desired
+k-dimensional eigen-space is computed which is numerically orthogonal to working
+precision. Numerically accurate eigenvectors are available on request.
+
+Important Features:
+
+    o  Reverse Communication Interface.
+    o  Single and Double Precision Real Arithmetic Versions for Symmetric,
+       Non-symmetric, Standard or Generalized Problems.
+    o  Single and Double Precision Complex Arithmetic Versions for Standard
+       or Generalized Problems.
+    o  Routines for Banded Matrices - Standard or Generalized Problems.
+    o  Routines for The Singular Value Decomposition.
+    o  Example driver routines that may be used as templates to implement
+       numerous Shift-Invert strategies for all problem types, data types
+       and precision.
+
+---
+
+The ARPACK license is the BSD 3-clause license ("New BSD License")
+http://www.caam.rice.edu/software/ARPACK/RiceBSD.txt
+
+---
+
+BSD Software License
+
+Pertains to ARPACK and P_ARPACK
+
+Copyright (c) 1996-2008 Rice University.
+Developed by D.C. Sorensen, R.B. Lehoucq, C. Yang, and K. Maschhoff.
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+- Redistributions of source code must retain the above copyright
+  notice, this list of conditions and the following disclaimer.
+
+- Redistributions in binary form must reproduce the above copyright
+  notice, this list of conditions and the following disclaimer listed
+  in this license in the documentation and/or other materials
+  provided with the distribution.
+
+- Neither the name of the copyright holders nor the names of its
+  contributors may be used to endorse or promote products derived from
+  this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+================================================================================================
+SciPy's C version of ARPACK
+================================================================================================
+
+Author: Ilhan Polat
+Copyright (C) 2025 SciPy developers
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+ a. Redistributions of source code must retain the above copyright notice,
+    this list of conditions and the following disclaimer.
+ b. Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in the
+    documentation and/or other materials provided with the distribution.
+ c. Names of the SciPy Developers may not be used to endorse or promote
+    products derived from this software without specific prior written
+    permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR CONTRIBUTORS
+BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY,
+OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
+THE POSSIBILITY OF SUCH DAMAGE.
+
+================================================================================================
+UNU.RAN, built into SciPy
+================================================================================================
+
+Permission was granted on 23 March 2021 by Josef Leydold (josef.leydold@wu.ac.at) and Wolfgang Hoermann (hormannw@bound.edu.tr)
+to use the UNU.RAN code excluding the uniform random number generator in src/uniform/mrg31k3p.c (copyright by Renee Touzin)
+under the BSD licence. The following files have been removed from the original library:
+
+    unuran-1.8.1/COPYING
+    unuran-1.8.1/INSTALL
+    unuran-1.8.1/Makefile.am
+    unuran-1.8.1/Makefile.in
+    unuran-1.8.1/NEWS
+    unuran-1.8.1/UPGRADE
+    unuran-1.8.1/acinclude.m4
+    unuran-1.8.1/aclocal.m4
+    unuran-1.8.1/autoconf/config.guess
+    unuran-1.8.1/autoconf/config.sub
+    unuran-1.8.1/autoconf/depcomp
+    unuran-1.8.1/autoconf/install-sh
+    unuran-1.8.1/autoconf/ltmain.sh
+    unuran-1.8.1/autoconf/mdate-sh
+    unuran-1.8.1/autoconf/missing
+    unuran-1.8.1/autogen.sh
+    unuran-1.8.1/configure
+    unuran-1.8.1/doc/Makefile.am
+    unuran-1.8.1/doc/Makefile.in
+    unuran-1.8.1/doc/figures/Makefile.am
+    unuran-1.8.1/doc/figures/Makefile.in
+    unuran-1.8.1/doc/figures/discrete_inversion.eps
+    unuran-1.8.1/doc/figures/discrete_inversion.pdf
+    unuran-1.8.1/doc/figures/discrete_inversion.png
+    unuran-1.8.1/doc/figures/discrete_inversion.txt
+    unuran-1.8.1/doc/figures/inversion.eps
+    unuran-1.8.1/doc/figures/inversion.pdf
+    unuran-1.8.1/doc/figures/inversion.png
+    unuran-1.8.1/doc/figures/inversion.txt
+    unuran-1.8.1/doc/figures/rejection_from_constant_hat.eps
+    unuran-1.8.1/doc/figures/rejection_from_constant_hat.pdf
+    unuran-1.8.1/doc/figures/rejection_from_constant_hat.png
+    unuran-1.8.1/doc/figures/rejection_from_constant_hat.txt
+    unuran-1.8.1/doc/figures/rou-cauchy.eps
+    unuran-1.8.1/doc/figures/rou-cauchy.pdf
+    unuran-1.8.1/doc/figures/rou-cauchy.png
+    unuran-1.8.1/doc/figures/rou-cauchy.txt
+    unuran-1.8.1/doc/figures/texpict2img.pl
+    unuran-1.8.1/doc/src/Makefile.am
+    unuran-1.8.1/doc/src/Makefile.in
+    unuran-1.8.1/doc/src/README
+    unuran-1.8.1/doc/src/arvag.dh
+    unuran-1.8.1/doc/src/error_debug.dh
+    unuran-1.8.1/doc/src/examples.dh
+    unuran-1.8.1/doc/src/glossary.dh
+    unuran-1.8.1/doc/src/index.dh
+    unuran-1.8.1/doc/src/installation.dh
+    unuran-1.8.1/doc/src/intro.dh
+    unuran-1.8.1/doc/src/make_texi.pl
+    unuran-1.8.1/doc/src/methods.dh
+    unuran-1.8.1/doc/src/methods_cemp.texi
+    unuran-1.8.1/doc/src/methods_cont.texi
+    unuran-1.8.1/doc/src/methods_cvec.texi
+    unuran-1.8.1/doc/src/methods_cvemp.texi
+    unuran-1.8.1/doc/src/methods_discr.texi
+    unuran-1.8.1/doc/src/methods_matr.texi
+    unuran-1.8.1/doc/src/methods_mcmc.texi
+    unuran-1.8.1/doc/src/misc.dh
+    unuran-1.8.1/doc/src/ref_example0.texi
+    unuran-1.8.1/doc/src/ref_example0_str.texi
+    unuran-1.8.1/doc/src/ref_example1.texi
+    unuran-1.8.1/doc/src/ref_example1_str.texi
+    unuran-1.8.1/doc/src/ref_example2.texi
+    unuran-1.8.1/doc/src/ref_example2_str.texi
+    unuran-1.8.1/doc/src/ref_example3.texi
+    unuran-1.8.1/doc/src/ref_example3_str.texi
+    unuran-1.8.1/doc/src/ref_example_FuncStr.texi
+    unuran-1.8.1/doc/src/ref_example_anti.texi
+    unuran-1.8.1/doc/src/ref_example_anti_str.texi
+    unuran-1.8.1/doc/src/ref_example_cext.texi
+    unuran-1.8.1/doc/src/ref_example_cont.texi
+    unuran-1.8.1/doc/src/ref_example_cont_str.texi
+    unuran-1.8.1/doc/src/ref_example_dext.texi
+    unuran-1.8.1/doc/src/ref_example_discr.texi
+    unuran-1.8.1/doc/src/ref_example_discr_str.texi
+    unuran-1.8.1/doc/src/ref_example_emp.texi
+    unuran-1.8.1/doc/src/ref_example_emp_str.texi
+    unuran-1.8.1/doc/src/ref_example_gsl.texi
+    unuran-1.8.1/doc/src/ref_example_mixt.texi
+    unuran-1.8.1/doc/src/ref_example_mixt_inv.texi
+    unuran-1.8.1/doc/src/ref_example_rngstreams.texi
+    unuran-1.8.1/doc/src/ref_example_vemp.texi
+    unuran-1.8.1/doc/src/ref_example_win32_1.texi
+    unuran-1.8.1/doc/src/ref_example_win32_2.texi
+    unuran-1.8.1/doc/src/references.dh
+    unuran-1.8.1/doc/src/stddist.dh
+    unuran-1.8.1/doc/src/texinfo.tex
+    unuran-1.8.1/doc/src/top.dh
+    unuran-1.8.1/doc/src/unuran_src.texi
+    unuran-1.8.1/doc/stamp-1
+    unuran-1.8.1/doc/stamp-vti
+    unuran-1.8.1/doc/unuran.html
+    unuran-1.8.1/doc/unuran.info
+    unuran-1.8.1/doc/unuran.pdf
+    unuran-1.8.1/doc/unuran.texi
+    unuran-1.8.1/doc/unuran.txt
+    unuran-1.8.1/doc/unuran_win32.html
+    unuran-1.8.1/doc/unuran_win32.info
+    unuran-1.8.1/doc/unuran_win32.pdf
+    unuran-1.8.1/doc/unuran_win32.texi
+    unuran-1.8.1/doc/unuran_win32_libname.texi
+    unuran-1.8.1/doc/version.texi
+    unuran-1.8.1/doc/version_win32.texi
+    unuran-1.8.1/examples/Makefile.am
+    unuran-1.8.1/examples/Makefile.in
+    unuran-1.8.1/examples/example0.c
+    unuran-1.8.1/examples/example0_str.c
+    unuran-1.8.1/examples/example1.c
+    unuran-1.8.1/examples/example1_str.c
+    unuran-1.8.1/examples/example2.c
+    unuran-1.8.1/examples/example2_str.c
+    unuran-1.8.1/examples/example3.c
+    unuran-1.8.1/examples/example3_str.c
+    unuran-1.8.1/examples/example_FuncStr.c
+    unuran-1.8.1/examples/example_anti.c
+    unuran-1.8.1/examples/example_anti_str.c
+    unuran-1.8.1/examples/example_cext.c
+    unuran-1.8.1/examples/example_cont.c
+    unuran-1.8.1/examples/example_cont_str.c
+    unuran-1.8.1/examples/example_cpp.cpp
+    unuran-1.8.1/examples/example_dext.c
+    unuran-1.8.1/examples/example_discr.c
+    unuran-1.8.1/examples/example_discr_str.c
+    unuran-1.8.1/examples/example_emp.c
+    unuran-1.8.1/examples/example_emp_str.c
+    unuran-1.8.1/examples/example_errorhandler.c
+    unuran-1.8.1/examples/example_gsl.c
+    unuran-1.8.1/examples/example_mcorr.c
+    unuran-1.8.1/examples/example_mixt.c
+    unuran-1.8.1/examples/example_mixt_inv.c
+    unuran-1.8.1/examples/example_prng.c
+    unuran-1.8.1/examples/example_prng_str.c
+    unuran-1.8.1/examples/example_rngstreams.c
+    unuran-1.8.1/examples/example_vemp.c
+    unuran-1.8.1/experiments/Makefile.am
+    unuran-1.8.1/experiments/Makefile.in
+    unuran-1.8.1/experiments/make_timing_table.c
+    unuran-1.8.1/experiments/timings_chap_10.conf
+    unuran-1.8.1/experiments/timings_chap_8.conf
+    unuran-1.8.1/scripts/Makefile.am
+    unuran-1.8.1/scripts/Makefile.in
+    unuran-1.8.1/scripts/compute_machine_constants.c
+    unuran-1.8.1/scripts/make_urng_header.pl
+    unuran-1.8.1/scripts/merge_h.pl
+    unuran-1.8.1/scripts/read_PDF.pl
+    unuran-1.8.1/scripts/remove_comments.pl
+    unuran-1.8.1/scripts/run_valgrind.sh
+    unuran-1.8.1/scripts/win32/Makefile.win32
+    unuran-1.8.1/scripts/win32/build.sh
+    unuran-1.8.1/scripts/win32/example1.c
+    unuran-1.8.1/scripts/win32/example2.c
+    unuran-1.8.1/scripts/win32/make_dll_def.pl
+    unuran-1.8.1/src/Makefile.am
+    unuran-1.8.1/src/Makefile.in
+    unuran-1.8.1/src/README
+    unuran-1.8.1/src/distr/Makefile.am
+    unuran-1.8.1/src/distr/Makefile.in
+    unuran-1.8.1/src/distributions/Makefile.am
+    unuran-1.8.1/src/distributions/Makefile.in
+    unuran-1.8.1/src/distributions/README
+    unuran-1.8.1/src/methods/Makefile.am
+    unuran-1.8.1/src/methods/Makefile.in
+    unuran-1.8.1/src/parser/Makefile.am
+    unuran-1.8.1/src/parser/Makefile.in
+    unuran-1.8.1/src/parser/functparser_doc.dh
+    unuran-1.8.1/src/parser/make_stringparser.pl
+    unuran-1.8.1/src/parser/stringparser_doc.dh
+    unuran-1.8.1/src/specfunct/Makefile.am
+    unuran-1.8.1/src/specfunct/Makefile.in
+    unuran-1.8.1/src/tests/Makefile.am
+    unuran-1.8.1/src/tests/Makefile.in
+    unuran-1.8.1/src/uniform/Makefile.am
+    unuran-1.8.1/src/uniform/Makefile.in
+    unuran-1.8.1/src/uniform/fish.c
+    unuran-1.8.1/src/uniform/mrg31k3p.c
+    unuran-1.8.1/src/uniform/mstd.c
+    unuran-1.8.1/src/uniform/unuran_urng_gsl.h
+    unuran-1.8.1/src/uniform/unuran_urng_prng.h
+    unuran-1.8.1/src/uniform/unuran_urng_rngstreams.h
+    unuran-1.8.1/src/uniform/urng_builtin.c
+    unuran-1.8.1/src/uniform/urng_builtin.h
+    unuran-1.8.1/src/uniform/urng_fvoid.c
+    unuran-1.8.1/src/uniform/urng_fvoid.h
+    unuran-1.8.1/src/uniform/urng_gsl.c
+    unuran-1.8.1/src/uniform/urng_gsl.h
+    unuran-1.8.1/src/uniform/urng_gslqrng.c
+    unuran-1.8.1/src/uniform/urng_gslqrng.h
+    unuran-1.8.1/src/uniform/urng_prng.c
+    unuran-1.8.1/src/uniform/urng_prng.h
+    unuran-1.8.1/src/uniform/urng_randomshift.c
+    unuran-1.8.1/src/uniform/urng_randomshift.h
+    unuran-1.8.1/src/uniform/urng_rngstreams.c
+    unuran-1.8.1/src/uniform/urng_rngstreams.h
+    unuran-1.8.1/src/unuran.h.in
+    unuran-1.8.1/src/urng/Makefile.am
+    unuran-1.8.1/src/urng/Makefile.in
+    unuran-1.8.1/src/utils/Makefile.am
+    unuran-1.8.1/src/utils/Makefile.in
+    unuran-1.8.1/tests/Makefile.am
+    unuran-1.8.1/tests/Makefile.in
+    unuran-1.8.1/tests/README.conf
+    unuran-1.8.1/tests/make_test_files.pl
+    unuran-1.8.1/tests/t_arou.c
+    unuran-1.8.1/tests/t_arou.conf
+    unuran-1.8.1/tests/t_ars.c
+    unuran-1.8.1/tests/t_ars.conf
+    unuran-1.8.1/tests/t_auto.c
+    unuran-1.8.1/tests/t_auto.conf
+    unuran-1.8.1/tests/t_cext.c
+    unuran-1.8.1/tests/t_cext.conf
+    unuran-1.8.1/tests/t_cstd.c
+    unuran-1.8.1/tests/t_cstd.conf
+    unuran-1.8.1/tests/t_dari.c
+    unuran-1.8.1/tests/t_dari.conf
+    unuran-1.8.1/tests/t_dau.c
+    unuran-1.8.1/tests/t_dau.conf
+    unuran-1.8.1/tests/t_deprecated_tdrgw.c
+    unuran-1.8.1/tests/t_deprecated_vmt.c
+    unuran-1.8.1/tests/t_deprecated_vmt.conf
+    unuran-1.8.1/tests/t_dext.c
+    unuran-1.8.1/tests/t_dext.conf
+    unuran-1.8.1/tests/t_dgt.c
+    unuran-1.8.1/tests/t_dgt.conf
+    unuran-1.8.1/tests/t_distr.c
+    unuran-1.8.1/tests/t_distr.conf
+    unuran-1.8.1/tests/t_distr_cemp.c
+    unuran-1.8.1/tests/t_distr_cemp.conf
+    unuran-1.8.1/tests/t_distr_condi.c
+    unuran-1.8.1/tests/t_distr_condi.conf
+    unuran-1.8.1/tests/t_distr_cont.c
+    unuran-1.8.1/tests/t_distr_cont.conf
+    unuran-1.8.1/tests/t_distr_corder.c
+    unuran-1.8.1/tests/t_distr_corder.conf
+    unuran-1.8.1/tests/t_distr_cvec.c
+    unuran-1.8.1/tests/t_distr_cvec.conf
+    unuran-1.8.1/tests/t_distr_cvemp.c
+    unuran-1.8.1/tests/t_distr_cvemp.conf
+    unuran-1.8.1/tests/t_distr_cxtrans.c
+    unuran-1.8.1/tests/t_distr_cxtrans.conf
+    unuran-1.8.1/tests/t_distr_discr.c
+    unuran-1.8.1/tests/t_distr_discr.conf
+    unuran-1.8.1/tests/t_distr_matr.c
+    unuran-1.8.1/tests/t_distr_matr.conf
+    unuran-1.8.1/tests/t_dsrou.c
+    unuran-1.8.1/tests/t_dsrou.conf
+    unuran-1.8.1/tests/t_dss.c
+    unuran-1.8.1/tests/t_dss.conf
+    unuran-1.8.1/tests/t_dstd.c
+    unuran-1.8.1/tests/t_dstd.conf
+    unuran-1.8.1/tests/t_empk.c
+    unuran-1.8.1/tests/t_empk.conf
+    unuran-1.8.1/tests/t_empl.c
+    unuran-1.8.1/tests/t_empl.conf
+    unuran-1.8.1/tests/t_gibbs.c
+    unuran-1.8.1/tests/t_gibbs.conf
+    unuran-1.8.1/tests/t_hinv.c
+    unuran-1.8.1/tests/t_hinv.conf
+    unuran-1.8.1/tests/t_hist.c
+    unuran-1.8.1/tests/t_hist.conf
+    unuran-1.8.1/tests/t_hitro.c
+    unuran-1.8.1/tests/t_hrb.c
+    unuran-1.8.1/tests/t_hrb.conf
+    unuran-1.8.1/tests/t_hrd.c
+    unuran-1.8.1/tests/t_hrd.conf
+    unuran-1.8.1/tests/t_hri.c
+    unuran-1.8.1/tests/t_hri.conf
+    unuran-1.8.1/tests/t_info.c
+    unuran-1.8.1/tests/t_info.conf
+    unuran-1.8.1/tests/t_itdr.c
+    unuran-1.8.1/tests/t_itdr.conf
+    unuran-1.8.1/tests/t_mcorr.c
+    unuran-1.8.1/tests/t_mcorr.conf
+    unuran-1.8.1/tests/t_mixt.c
+    unuran-1.8.1/tests/t_mvstd.c
+    unuran-1.8.1/tests/t_mvstd.conf
+    unuran-1.8.1/tests/t_mvtdr.c
+    unuran-1.8.1/tests/t_ninv.c
+    unuran-1.8.1/tests/t_ninv.conf
+    unuran-1.8.1/tests/t_norta.c
+    unuran-1.8.1/tests/t_norta.conf
+    unuran-1.8.1/tests/t_nrou.c
+    unuran-1.8.1/tests/t_nrou.conf
+    unuran-1.8.1/tests/t_pinv
+    unuran-1.8.1/tests/t_pinv.c
+    unuran-1.8.1/tests/t_srou.c
+    unuran-1.8.1/tests/t_srou.conf
+    unuran-1.8.1/tests/t_ssr.c
+    unuran-1.8.1/tests/t_ssr.conf
+    unuran-1.8.1/tests/t_stringparser.c
+    unuran-1.8.1/tests/t_stringparser.conf
+    unuran-1.8.1/tests/t_tabl.c
+    unuran-1.8.1/tests/t_tabl.conf
+    unuran-1.8.1/tests/t_tdr.c
+    unuran-1.8.1/tests/t_tdr.conf
+    unuran-1.8.1/tests/t_tdr_gw.c
+    unuran-1.8.1/tests/t_tdr_gw.conf
+    unuran-1.8.1/tests/t_tdr_ia.c
+    unuran-1.8.1/tests/t_tdr_ia.conf
+    unuran-1.8.1/tests/t_tdr_ps.c
+    unuran-1.8.1/tests/t_tdr_ps.conf
+    unuran-1.8.1/tests/t_unif.c
+    unuran-1.8.1/tests/t_unif.conf
+    unuran-1.8.1/tests/t_unur_error.c
+    unuran-1.8.1/tests/t_unur_error.conf
+    unuran-1.8.1/tests/t_unur_tests.c
+    unuran-1.8.1/tests/t_unur_tests.conf
+    unuran-1.8.1/tests/t_urng.c
+    unuran-1.8.1/tests/t_urng.conf
+    unuran-1.8.1/tests/t_utdr.c
+    unuran-1.8.1/tests/t_utdr.conf
+    unuran-1.8.1/tests/t_util_matrix.c
+    unuran-1.8.1/tests/t_util_matrix.conf
+    unuran-1.8.1/tests/t_vempk.c
+    unuran-1.8.1/tests/t_vempk.conf
+    unuran-1.8.1/tests/t_vnrou.c
+    unuran-1.8.1/tests/t_vnrou.conf
+    unuran-1.8.1/tests/t_x_gen.c
+    unuran-1.8.1/tests/t_x_gen.conf
+    unuran-1.8.1/tests/test_StdDistr.c
+    unuran-1.8.1/tests/test_StdDistr.m
+    unuran-1.8.1/tests/test_functionparser.c
+    unuran-1.8.1/tests/test_functionparser.m
+    unuran-1.8.1/tests/testcounter.c
+    unuran-1.8.1/tests/testdistributions/Makefile.am
+    unuran-1.8.1/tests/testdistributions/Makefile.in
+    unuran-1.8.1/tests/testdistributions/c_sawtooth_contpdf.c
+    unuran-1.8.1/tests/testdistributions/c_sawtooth_discpdf.c
+    unuran-1.8.1/tests/testdistributions/c_w_pdf_from_logpdf.c
+    unuran-1.8.1/tests/testdistributions/c_with_multiple_of_pdf.c
+    unuran-1.8.1/tests/testdistributions/c_wo_logpdf.c
+    unuran-1.8.1/tests/testdistributions/testdistributions.h
+    unuran-1.8.1/tests/testdistributions/vc_cauchy_RoU_ball.c
+    unuran-1.8.1/tests/testdistributions/vc_special_correlations_ar1.c
+    unuran-1.8.1/tests/testdistributions/vc_special_correlations_constantrho.c
+    unuran-1.8.1/tests/testdistributions/vc_w_marginals.c
+    unuran-1.8.1/tests/testdistributions/vc_wo_logpdf.c
+    unuran-1.8.1/tests/testroutines.c
+    unuran-1.8.1/tests/testunuran.h
+    unuran-1.8.1/src/distr/deprecated_distr.c
+    unuran-1.8.1/src/distr/deprecated_distr.h
+    unuran-1.8.1/src/methods/deprecated_methods.c
+    unuran-1.8.1/src/methods/deprecated_methods.h
+    unuran-1.8.1/src/methods/deprecated_tdrgw.h
+    unuran-1.8.1/src/methods/deprecated_vmt.c
+    unuran-1.8.1/src/methods/deprecated_vmt.h
+    unuran-1.8.1/src/methods/deprecated_vmt_struct.h
+    unuran-1.8.1/src/parser/stringparser_lists.ch.in
+
+UNU.RAN relies on a modified version of the library Cephes, see ./src/src/specfunct/cephes_source.h
+
+================================================================================================
+BiasedUrn, built into SciPy
+================================================================================================
+
+Its author, Agner Fog, permits its use in SciPy under the new BSD license. His permission is at
+https://github.com/scipy/scipy/blob/v1.18.0/scipy/stats/biasedurn/license.txt
+
+================================================================================================
+PRIMA, included in SciPy
+================================================================================================
+
+BSD 3-Clause License
+
+Copyright (c) 2020--2025, Zaikun ZHANG ( https://www.zhangzk.net )
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+================================================================================================
+COBYQA, included in SciPy
+================================================================================================
+
+BSD 3-Clause License
+
+Copyright (c) 2021-2026, Tom M. Ragonneau and Zaikun Zhang
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+================================================================================================
+xsf, built into SciPy
+================================================================================================
+
+BSD 3-Clause License
+
+Copyright (c) 2024, SciPy
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+================================================================================================
+Code bundled in xsf
+================================================================================================
+
+xsf bundles several libraries that are compatibly licensed. We list these here.
+
+Name: Cephes
+Files: include/xsf/cephes/*
+License: BSD-3-Clause
+  Distributed under 3-clause BSD license with permission from the author,
+  see https://lists.debian.org/debian-legal/2004/12/msg00295.html
+
+  Cephes Math Library Release 2.8:  June, 2000
+  Copyright 1984, 1995, 2000 by Stephen L. Moshier
+
+  This software is derived from the Cephes Math Library and is
+  incorporated herein by permission of the author.
+
+  All rights reserved.
+
+  Redistribution and use in source and binary forms, with or without
+  modification, are permitted provided that the following conditions are met:
+      * Redistributions of source code must retain the above copyright
+        notice, this list of conditions and the following disclaimer.
+      * Redistributions in binary form must reproduce the above copyright
+        notice, this list of conditions and the following disclaimer in the
+        documentation and/or other materials provided with the distribution.
+      * Neither the name of the <organization> nor the
+        names of its contributors may be used to endorse or promote products
+        derived from this software without specific prior written permission.
+
+  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+  ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+  WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+  DISCLAIMED. IN NO EVENT SHALL <COPYRIGHT HOLDER> BE LIABLE FOR ANY
+  DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+  (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+  LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND
+  ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+  (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+  SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Name: Faddeeva
+Files: include/xsf/faddeeva.h
+License: MIT
+  Copyright (c) 2012 Massachusetts Institute of Technology
+
+  Permission is hereby granted, free of charge, to any person obtaining
+  a copy of this software and associated documentation files (the
+  "Software"), to deal in the Software without restriction, including
+  without limitation the rights to use, copy, modify, merge, publish,
+  distribute, sublicense, and/or sell copies of the Software, and to
+  permit persons to whom the Software is furnished to do so, subject to
+  the following conditions:
+
+  The above copyright notice and this permission notice shall be
+  included in all copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+  EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+  MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+  NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+  LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+  OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+Name: qd
+Files: include/xsf/cephes/dd_real.h
+License: BSD-3-Clause-LBNL
+  This work was supported by the Director, Office of Science, Division
+  of Mathematical, Information, and Computational Sciences of the
+  U.S. Department of Energy under contract numbers DE-AC03-76SF00098 and
+  DE-AC02-05CH11231.
+
+  Copyright (c) 2003-2009, The Regents of the University of California,
+  through Lawrence Berkeley National Laboratory (subject to receipt of
+  any required approvals from U.S. Dept. of Energy) All rights reserved.
+
+  1. Redistribution and use in source and binary forms, with or
+  without modification, are permitted provided that the following
+  conditions are met:
+
+  (1) Redistributions of source code must retain the copyright
+  notice, this list of conditions and the following disclaimer.
+
+  (2) Redistributions in binary form must reproduce the copyright
+  notice, this list of conditions and the following disclaimer in
+  the documentation and/or other materials provided with the
+  distribution.
+
+  (3) Neither the name of the University of California, Lawrence
+  Berkeley National Laboratory, U.S. Dept. of Energy nor the names
+  of its contributors may be used to endorse or promote products
+  derived from this software without specific prior written
+  permission.
+
+  2. THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+  "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+  LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+  A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+  OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+  SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+  LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+  DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+  THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+  (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+  OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+  3. You are under no obligation whatsoever to provide any bug fixes,
+  patches, or upgrades to the features, functionality or performance of
+  the source code ("Enhancements") to anyone; however, if you choose to
+  make your Enhancements available either publicly, or directly to
+  Lawrence Berkeley National Laboratory, without imposing a separate
+  written license agreement for such Enhancements, then you hereby grant
+  the following license: a non-exclusive, royalty-free perpetual license
+  to install, use, modify, prepare derivative works, incorporate into
+  other computer software, distribute, and sublicense such enhancements
+  or derivative works thereof, in binary and source code form.
+
+Name: mdspan
+Files: include/xsf/third_party/kokkos/mdspan.hpp
+License: Apache-2.0 WITH LLVM-exception
+  For details, see include/xsf/third_party/kokkos/mdspan.hpp
+
+================================================================================================
+fast_matrix_market, built into SciPy
+================================================================================================
+
+Copyright (C) 2020-2023 Adam Lugowski
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+================================================================================================
+pystreambuf, built into SciPy
+================================================================================================
+
+Based on https://gist.github.com/asford/544323a5da7dddad2c9174490eb5ed06
+Original license text
+---------------------
+This component utilizes components derived from cctbx, available at
+http://cci.lbl.gov/cctbx_sources/boost_adaptbx/python_streambuf.h
+** License agreement ***
+cctbx Copyright (c) 2006, The Regents of the University of
+California, through Lawrence Berkeley National Laboratory (subject to
+receipt of any required approvals from the U.S. Dept. of Energy).  All
+rights reserved.
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+(1) Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+(2) Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
+(3) Neither the name of the University of California, Lawrence Berkeley
+National Laboratory, U.S. Dept. of Energy nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER
+OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+You are under no obligation whatsoever to provide any bug fixes,
+patches, or upgrades to the features, functionality or performance of
+the source code ("Enhancements") to anyone; however, if you choose to
+make your Enhancements available either publicly, or directly to
+Lawrence Berkeley National Laboratory, without imposing a separate
+written license agreement for such Enhancements, then you hereby grant
+the following license: a  non-exclusive, royalty-free perpetual license
+to install, use, modify, prepare derivative works, incorporate into
+other computer software, distribute, and sublicense such enhancements or
+derivative works thereof, in binary and source code form.
+
+================================================================================================
+fast_float, built into SciPy
+================================================================================================
+
+MIT License
+
+Copyright (c) 2021 The fast_float authors
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+================================================================================================
+NumPy random code, built into SciPy
+================================================================================================
+
+Copyright (c) 2005-2022, NumPy Developers.
+All rights reserved.
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+   * Redistributions of source code must retain the above copyright
+     notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+     copyright notice, this list of conditions and the following
+     disclaimer in the documentation and/or other materials provided
+     with the distribution.
+   * Neither the name of the NumPy Developers nor the names of any
+     contributors may be used to endorse or promote products derived
+     from this software without specific prior written permission.
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+================================================================================================
+pybind11, built into SciPy
+================================================================================================
+
+Copyright (c) 2016 Wenzel Jakob <wenzel.jakob@epfl.ch>, All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its contributors
+   may be used to endorse or promote products derived from this software
+   without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Please also refer to the file .github/CONTRIBUTING.md, which clarifies licensing of
+external contributions to this project including patches, pull requests, etc.
+
+================================================================================================
+array-api-compat and array-api-extra, included in SciPy
+================================================================================================
+
+MIT License
+
+Copyright (c) 2022 Consortium for Python Data API Standards
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+================================================================================================
+Tempita, used to build SciPy
+================================================================================================
+
+Copyright (c) 2008 Ian Bicking and Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+================================================================================================
+packaging, included in SciPy
+================================================================================================
+
+Copyright (c) Donald Stufft and individual contributors.
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+    1. Redistributions of source code must retain the above copyright notice,
+       this list of conditions and the following disclaimer.
+
+    2. Redistributions in binary form must reproduce the above copyright
+       notice, this list of conditions and the following disclaimer in the
+       documentation and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+================================================================================================
+Other code in SciPy, as SciPy 1.18.0 lists it. The paths are in its source:
+https://github.com/scipy/scipy/tree/v1.18.0
+================================================================================================
+
+----
+
+The SciPy repository and source distributions bundle a number of libraries that
+are compatibly licensed.  We list these here.
+
+
+Name: fast_matrix_market
+Files: scipy/io/_fast_matrix_market/*
+License: BSD-2-Clause
+  For details, see scipy/io/_fast_matrix_market/LICENSE.txt
+
+Name: pystreambuf
+Files: scipy/io/_fast_matrix_market/src/pystreambuf.h
+License: BSD-3-Clause
+  For details, see the header inside scipy/io/_fast_matrix_market/src/pystreambuf.h
+
+Name: fast_float
+Files: scipy/io/_fast_matrix_market/fast_matrix_market/dependencies/fast_float/*
+License: MIT
+  For details, see scipy/io/_fast_matrix_market/fast_matrix_market/dependencies/fast_float/LICENSE-MIT
+
+Name: ryu
+Files: scipy/io/_fast_matrix_market/fast_matrix_market/dependencies/ryu/*
+License: BSL-1.0
+  For details, see scipy/io/_fast_matrix_market/fast_matrix_market/dependencies/ryu/LICENSE-Boost
+
+Name: L-BFGS-B
+Files: scipy/optimize/lbfgsb/[__lbfgsb.h,__lbfgsb.c]
+License: BSD-3-Clause
+  For details, see scipy/optimize/__lbfgsb.c
+
+Name: LAPJVsp
+Files: scipy/sparse/csgraph/_matching.pyx
+License: BSD-3-Clause
+Copyright 1987-, A. Volgenant/Amsterdam School of Economics,
+                 University of Amsterdam
+
+  Distributed under 3-clause BSD license with permission from
+  University of Amsterdam.
+
+  Redistribution and use in source and binary forms, with or without
+  modification, are permitted provided that the following conditions are met:
+
+  1. Redistributions of source code must retain the above copyright notice,
+     this list of conditions and the following disclaimer.
+
+  2. Redistributions in binary form must reproduce the above copyright notice,
+     this list of conditions and the following disclaimer in the documentation
+    and/or other materials provided with the distribution.
+
+  3. Neither the name of the copyright holder nor the names of its contributors
+     may be used to endorse or promote products derived from this software
+    without specific prior written permission.
+
+  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+  AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+  IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+  ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+  LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+  CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+  SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+  INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+  CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+  ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+  POSSIBILITY OF SUCH DAMAGE.
+
+
+Name: SuperLU
+Files: scipy/sparse/linalg/_dsolve/SuperLU/*
+License: BSD-3-Clause
+  For details, see scipy/sparse/linalg/_dsolve/SuperLU/License.txt
+
+Name: ARPACK
+Files: scipy/sparse/linalg/_eigen/arpack/ARPACK/*
+License: BSD-3-Clause
+  For details, see scipy/sparse/linalg/_eigen/arpack/ARPACK/COPYING
+
+Name: Qhull
+Files: subprojects/qhull_r/libqhull_r/*
+License: Qhull
+  For details, see subprojects/qhull_r/libqhull_r/COPYING.txt
+
+Name: xsf
+Files: subprojects/xsf/*
+License: BSD-3-Clause AND MIT AND BSD-3-Clause-LBNL AND Apache-2.0 WITH LLVM-exception
+  For details, see subprojects/xsf/LICENSE and
+  subprojects/xsf/LICENSES_bundled.txt
+
+Name: pyduccfft
+Files: scipy/fft/_duccfft/pyduccfft.cxx
+License: 3-Clause BSD
+  For details, see scipy/fft/_duccfft/LICENSE.md
+
+Name: ducc0
+Files: subprojects/duccfft/ducc0/*
+License: 3-Clause BSD
+  For details, see subprojects/duccfft/LICENSE.md
+
+Name: uarray
+Files: scipy/_lib/_uarray/*
+License: BSD-3-Clause
+  For details, see scipy/_lib/_uarray/LICENSE
+
+Name: ampgo
+Files: benchmarks/benchmarks/go_benchmark_functions/*.py
+License: MIT
+  Functions for testing global optimizers, forked from the AMPGO project,
+  https://code.google.com/archive/p/ampgo
+
+Name: pybind11
+Files: no source files are included, however pybind11 binary artifacts are
+  included with every binary build of SciPy.
+License: BSD-3-Clause
+  Copyright (c) 2016 Wenzel Jakob <wenzel.jakob@epfl.ch>, All rights reserved.
+
+  Redistribution and use in source and binary forms, with or without
+  modification, are permitted provided that the following conditions are met:
+
+  1. Redistributions of source code must retain the above copyright notice, this
+     list of conditions and the following disclaimer.
+
+  2. Redistributions in binary form must reproduce the above copyright notice,
+     this list of conditions and the following disclaimer in the documentation
+     and/or other materials provided with the distribution.
+
+  3. Neither the name of the copyright holder nor the names of its contributors
+     may be used to endorse or promote products derived from this software
+     without specific prior written permission.
+
+  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+  ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+  WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+  DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+  FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+  DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+  SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+  CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+  OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+  OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Name: HiGHS
+Files: subprojects/highs/*
+License: MIT
+  For details, see subprojects/highs/LICENSE.txt
+
+Name: Boost
+Files: subprojects/boost_math/math/*
+License: BSL-1.0
+  For details, see subprojects/boost_math/math/LICENSE
+
+Name: Biasedurn
+Files: scipy/stats/biasedurn/*
+License: BSD-3-Clause
+  For details, see scipy/stats/biasedurn/license.txt
+
+Name: UNU.RAN
+Files: subprojects/unuran/unuran/*
+License: BSD-3-Clause
+  For details, see subprojects/unuran/unuran/license.txt
+
+Name: NumPy
+Files: scipy/stats/libnpyrandom/[logfactorial.h,logfactorial.c]
+License: BSD-3-Clause
+  For details, see header inside scipy/stats/libnpyrandom/logfactorial.h
+  and scipy/stats/libnpyrandom/logfactorial.c
+
+Name: array-api-compat
+Files: subprojects/array_api_compat/array_api_compat/*
+License: MIT
+  For details, see subprojects/array_api_compat/array_api_compat/LICENSE
+
+Name: array-api-extra
+Files: subprojects/array_api_extra/*
+License: MIT
+  For details, see subprojects/array_api_extra/LICENSE
+
+Name: Tempita
+Files: scipy/_build_utils/tempita/*
+License: MIT
+  For details, see scipy/_build_utils/tempita/LICENSE.txt
+
+Name: Chebfun
+Files: scipy/interpolate/[_bary_rational.py, tests/test_bary_rational.py]
+License: BSD-3-Clause
+  For details, see scipy/interpolate/_bary_rational.py
+
+Name: getLebedevSphere
+Files: scipy/integrate/_lebedev.py
+License: BSD-2-Clause
+  For details, see scipy/integrate/_lebedev.py
+
+Name: prima
+Files: subprojects/pyprima/pyprima
+License: BSD-3-Clause
+  For details, see subprojects/pyprima/pyprima/LICENCE.txt
+
+Name: packaging.version
+Files: scipy/_external/packaging_version/*
+License: BSD-3-Clause
+  For details, see scipy/_external/src/LICENSE.BSD

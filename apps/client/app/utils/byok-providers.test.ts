@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import type { ChatStreamPart } from 'utils';
+import { PythonLibraryError } from './python/results';
 import { streamByokText } from './byok-providers';
 import { getWebAccess } from './model-capabilities';
 
@@ -1495,6 +1496,21 @@ test('a model runs Python on an attached file, then answers from the result', as
   assert.match(result.content, /1002[^]*out\.csv/);
 });
 
+test('a library that fails to download does not turn Python off', async () => {
+  const calls = stubFetch((_call, index) =>
+    index === 0 ? pythonCall('import scipy') : textReply('Done without it.')
+  );
+  const parts = await readAll(
+    await pythonChat(async () => {
+      throw new PythonLibraryError("SciPy couldn't be downloaded.");
+    })
+  );
+  assert.equal(runsOf(parts).at(-1)?.status, 'unavailable');
+  const { content } = calls[1].body.messages.at(-1);
+  assert.match(content, /SciPy couldn't be downloaded\. Python still works/);
+  assert.doesNotMatch(content, /Do not run it again/);
+});
+
 test('a model that takes no tools gets the whole file instead', async () => {
   const calls = stubFetch((_call, index) =>
     index === 0
@@ -1536,7 +1552,7 @@ test('Python that could not start is shown, and the model is told to go without'
   );
   assert.equal(runsOf(parts).at(-1)?.status, 'unavailable');
   assert.equal(runsOf(parts).at(-1)?.error, "Python couldn't be downloaded.");
-  assert.match(calls[1].body.messages.at(-1).content, /not available[^]*Do not try again/);
+  assert.match(calls[1].body.messages.at(-1).content, /not available[^]*Do not run it again/);
 });
 
 test('a model that keeps asking for Python after its last run still ends the reply', async () => {

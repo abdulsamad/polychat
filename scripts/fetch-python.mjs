@@ -1,6 +1,6 @@
-// Downloads the Python runtime the app hosts (Pyodide, NumPy, pandas, openpyxl) into the client's public
-// folder, checking every file against python/files.json, which the app reads too. Files already
-// there are kept.
+// Downloads the Python runtime the app hosts (Pyodide, NumPy, pandas and the libraries code can
+// import) into the client's public folder, checking every file against python/files.json, which the
+// app reads too. Files already there are kept.
 //   node scripts/fetch-python.mjs            fetch what is missing
 //   node scripts/fetch-python.mjs --update   write the hashes again, after changing the version
 import { createHash } from 'node:crypto';
@@ -12,7 +12,7 @@ const scripts = dirname(fileURLToPath(import.meta.url));
 const client = join(scripts, '../apps/client');
 const manifestPath = join(client, 'app/utils/python/files.json');
 const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
-const { version, files, excelFiles } = manifest;
+const { version, files, libraryFiles, libraries } = manifest;
 const target = join(client, 'public/python', version);
 const isUpdate = process.argv.includes('--update');
 
@@ -55,16 +55,16 @@ const fetchFile = async (file) => {
   return { ...file, ...actual };
 };
 
-const [fetched, fetchedExcel] = await Promise.all(
-  [files, excelFiles].map((list) => Promise.all(list.map(fetchFile)))
+const [fetched, fetchedLibraries] = await Promise.all(
+  [files, libraryFiles].map((list) => Promise.all(list.map(fetchFile)))
 );
 
 if (isUpdate) {
   await writeFile(
     manifestPath,
-    `${JSON.stringify({ version, files: fetched, excelFiles: fetchedExcel }, null, 2)}\n`
+    `${JSON.stringify({ version, files: fetched, libraryFiles: fetchedLibraries, libraries }, null, 2)}\n`
   );
 }
-const all = [...fetched, ...fetchedExcel];
+const all = [...fetched, ...fetchedLibraries];
 const megabytes = all.reduce((total, { size }) => total + size, 0) / 1e6;
 console.log(`Python ${version}: ${all.length} files, ${megabytes.toFixed(1)} MB`);

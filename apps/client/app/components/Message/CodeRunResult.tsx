@@ -113,6 +113,9 @@ const Outcome = ({ outcome, source }: { outcome: CodeRunOutcome; source: CodeRun
               : 'Python can open CSV, Excel and JSON files attached to this conversation. There are none yet.'}
         </p>
       )}
+      {error?.startsWith('ModuleNotFoundError') && source.addToMessage && (
+        <p>Add this to your message to ask the model for code that runs here.</p>
+      )}
       {charts?.map((chart, at) => (
         <ChartFigure key={at} chart={chart} />
       ))}

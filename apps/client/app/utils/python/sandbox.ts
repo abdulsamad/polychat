@@ -1,4 +1,5 @@
 import prelude from './prelude.py?raw';
+import { AVAILABLE_PYTHON, pythonLibraries } from './libraries';
 import { MAX_CREATED_FILES } from './results';
 import workerSource from './worker.js?raw';
 
@@ -105,7 +106,16 @@ export const openPythonSandbox = (
 
   // Until the worker listens, messages wait their turn behind the one that starts Python.
   let waiting: Parameters<PythonSandbox['post']>[] | undefined = [
-    [{ type: 'start', files, prelude }, Object.values(files)],
+    [
+      {
+        type: 'start',
+        files,
+        prelude,
+        available: AVAILABLE_PYTHON,
+        libraryModules: ['numpy', 'pandas', ...pythonLibraries.flatMap(({ modules }) => modules)],
+      },
+      Object.values(files),
+    ],
   ];
   const send: PythonSandbox['post'] = (message, transfer = []) =>
     frame.contentWindow?.postMessage({ message, transfer }, '*', transfer);

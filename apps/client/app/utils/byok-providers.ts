@@ -55,7 +55,13 @@ import {
 import { createFirecrawlTools, type FirecrawlOutput } from './firecrawl';
 import { hasWebLink, splitWebLinks } from './web-links';
 import { describeDataFile, isDataFile, isSpreadsheet, type PythonFiles } from './python/chat-files';
-import { describeResult, MAX_CODE_CHARS, type PythonResult } from './python/results';
+import { AVAILABLE_PYTHON, SCIPY_NOTE } from './python/libraries';
+import {
+  describeResult,
+  MAX_CODE_CHARS,
+  PythonLibraryError,
+  type PythonResult,
+} from './python/results';
 
 export const providerForModel = (
   model: availableModelsType,
@@ -124,7 +130,7 @@ const MAX_PYTHON_RUNS = 5;
 const getPythonToolDescription = (files: PythonFiles['files']) =>
   [
     "Run Python in the user's browser and get back what it prints. Use it whenever an answer needs calculation, data analysis, a chart or a file made from data, rather than working numbers out yourself. Do not use it for code the user only wants to read.",
-    'The standard library, numpy and pandas are available, and openpyxl for reading and writing Excel files. There is no internet access and no other package, matplotlib included.',
+    `Available: ${AVAILABLE_PYTHON}. ${SCIPY_NOTE} There is no internet access and no other package, matplotlib included.`,
     'Print what you need to see. Variables stay between runs in the same reply.',
     'To show a chart, call show_chart(data, kind, x=None, y=None, title=None), which is already defined: data is a DataFrame, Series, dict or list, kind is "bar", "line", "area" or "scatter", x is a column name, and y is a column name or a list of them, one for each series. At most 1000 rows, so aggregate first. Charts appear in the reply on their own.',
     'To give the user a file, save it in /output. It appears in the reply as a download.',
@@ -496,7 +502,10 @@ export const streamByokText = async ({
             if (signal?.aborted) throw error;
             const message = error instanceof Error ? error.message : 'Python could not run.';
             sendRun({ status: 'unavailable', error: message });
-            return `Python is not available: ${message} Do not try again. Tell the user, and answer without it if you can.`;
+            if (error instanceof PythonLibraryError) {
+              return `Not run: ${message} Python still works for code that does not import it.`;
+            }
+            return `Python is not available: ${message} Do not run it again in this reply. Tell the user, and answer without it if you can.`;
           } finally {
             sendPythonPart?.({ type: 'python-progress' });
           }
