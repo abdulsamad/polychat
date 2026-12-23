@@ -320,7 +320,7 @@ const CompareColumn = ({
               {turns.length === 1 ? 'Earlier turn' : `${turns.length} earlier turns`}
             </Button>
           </CollapsibleTrigger>
-          <CollapsibleContent className="flex min-w-0 flex-col gap-2 px-1 pb-2 duration-150 ease-[var(--ease-out)] data-[state=open]:animate-in data-[state=open]:fade-in-0">
+          <CollapsibleContent className="flex min-w-0 flex-col gap-2 px-1 pb-2">
             {/* Media turns keep only their prompts; the latest image is refined in place. */}
             {turns.map((turn, turnIndex) => (
               <div key={turnIndex} className="flex min-w-0 flex-col gap-1">

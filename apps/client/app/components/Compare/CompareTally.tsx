@@ -85,7 +85,7 @@ const CompareTally = ({
           </Button>
         </CollapsibleTrigger>
       </div>
-      <CollapsibleContent className="min-w-0 px-3 pb-3 duration-150 lg:px-8 lg:pb-4 ease-[var(--ease-out)] data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0 sm:px-5 motion-safe:data-[state=closed]:slide-out-to-top-1 motion-safe:data-[state=open]:slide-in-from-top-1">
+      <CollapsibleContent className="min-w-0 px-3 pb-3 sm:px-5 lg:px-8 lg:pb-4">
         {!isLoading && total > 0 && (
           <div
             role="tablist"
