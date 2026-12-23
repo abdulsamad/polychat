@@ -335,6 +335,15 @@ const Compare = () => {
   const followUpModels = isFollowingUp && run ? run.columns.filter(hasOutput) : [];
   const trimmedPrompt = prompt.trim();
   const accountId = userId ?? getAnonymousWorkspaceAccount();
+  // One account's prompt and files must not wait in the composer for the next.
+  const accountRef = useRef(accountId);
+  useEffect(() => {
+    if (accountRef.current === accountId) return;
+    accountRef.current = accountId;
+    setPrompt('');
+    setFiles([]);
+    setIsFollowUpMode(false);
+  }, [accountId]);
   const getPythonUnavailable = ({ model, settings }: Pick<CompareSlot, 'model' | 'settings'>) => {
     const option = findModel(model);
     return option?.type === 'text'
@@ -628,6 +637,7 @@ const Compare = () => {
           };
         })
       );
+      if (accountRef.current !== accountId) return;
       setFiles((current) => [...current, ...attachments]);
     } catch (error) {
       console.error('Failed to read compare files', error);
