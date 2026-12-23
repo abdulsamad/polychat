@@ -369,8 +369,8 @@ const Compare = () => {
       (target) => !canModelReadFiles(findModel(target.model), [{ mediaType }], canRunPython(target))
     );
     const [first] = blockers;
-    // A blind run must not name its models.
-    if (!first || (isFollowingUp && run?.blind && !run.winner)) {
+    // A blind run must not name its models, in follow-up mode or not.
+    if (!first || (run?.blind && !run.winner)) {
       return `Some of these models can't read ${what}.`;
     }
     const others = blockers.length - 1;
@@ -403,19 +403,25 @@ const Compare = () => {
       ? files.filter(({ id }) => !run.imageAttachments?.some((sent) => sent.id === id))
       : files;
   const unreadableFile = shownFiles.find(({ mediaType }) => !canAttachType(mediaType));
-  const unreadableFileText =
-    unreadableFile &&
-    `${getUnreadableReason(unreadableFile.mediaType, unreadableFile.name)} You can also remove the file.`;
+  // Leaving follow-up mode brings the run's own files back beside any added meanwhile.
+  const isOverFileLimit =
+    shownFiles.length > MAX_IMAGE_ATTACHMENTS ||
+    shownFiles.reduce((total, { size }) => total + size, 0) > MAX_HOSTED_FILE_BYTES;
+  const fileProblem = unreadableFile
+    ? `${getUnreadableReason(unreadableFile.mediaType, unreadableFile.name)} You can also remove the file.`
+    : isOverFileLimit
+      ? `Send up to ${MAX_IMAGE_ATTACHMENTS} files, 2 MB in total. Remove some first.`
+      : undefined;
   const canSubmit =
     isReady &&
     Boolean(trimmedPrompt) &&
     !isRunning &&
-    !unreadableFile &&
+    !fileProblem &&
     (isFollowingUp || hasValidSelection);
   const disabledReason = !trimmedPrompt
     ? 'Type a prompt to compare.'
-    : unreadableFileText
-      ? unreadableFileText
+    : fileProblem
+      ? fileProblem
       : isFollowingUp
         ? undefined
         : selectionReason;
@@ -531,6 +537,9 @@ const Compare = () => {
   // run's slots are sorted, so the shuffled column order never shows in the slot order.
   const openRun = (stored: ICompareRun) => {
     stopSuite();
+    // Files already sent belong to the run being left; ones not sent yet stay.
+    const sentFiles = new Set(run?.imageAttachments?.map(({ id }) => id));
+    setFiles((current) => current.filter(({ id }) => !sentFiles.has(id)));
     closeSuiteView();
     setIsFollowUpMode(false);
     setSlots(
@@ -1232,7 +1241,11 @@ const Compare = () => {
                         onRate={rate}
                         onVote={handleVote}
                         onStop={stopColumn}
-                        onRetry={canRetryColumns ? retryColumn : undefined}
+                        onRetry={
+                          canRetryColumns && (column.status === 'failed' || !run.winner)
+                            ? retryColumn
+                            : undefined
+                        }
                         onVideoChange={updateColumnVideo}
                         outputType={run.outputType ?? 'text'}
                         isMediaPruned={Boolean(run.isMediaPruned)}
@@ -1403,9 +1416,9 @@ const Compare = () => {
                   </motion.div>
                 )}
               </AnimatePresence>
-              {unreadableFileText && (
+              {fileProblem && (
                 <p role="status" className="mb-2 px-1 text-xs text-destructive">
-                  {unreadableFileText}
+                  {fileProblem}
                 </p>
               )}
               <CompareComposer

@@ -697,7 +697,7 @@ const CompareColumn = ({
             </p>
           )}
           {python}
-          {status === 'done' && !isWinner && onRetry && didPythonFailToStart(column) && (
+          {status === 'done' && onRetry && didPythonFailToStart(column) && (
             <Button
               type="button"
               variant="outline"
