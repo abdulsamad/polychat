@@ -95,7 +95,7 @@ export interface PythonRun {
 }
 
 export type PythonProgress =
-  | { phase: 'writing' | 'starting' | 'running' }
+  | { phase: 'writing' | 'waiting' | 'starting' | 'running' }
   | { phase: 'downloading'; loaded: number; total: number };
 
 export type ChatStreamPart =

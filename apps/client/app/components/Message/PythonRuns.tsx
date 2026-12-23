@@ -32,6 +32,8 @@ const describeProgress = (progress: PythonProgress) => {
       return 'Writing Python';
     case 'downloading':
       return 'Downloading Python';
+    case 'waiting':
+      return 'Waiting for a turn to run Python';
     case 'starting':
       return isFirefox()
         ? 'Starting Python. This can take up to a minute in Firefox.'
@@ -41,12 +43,18 @@ const describeProgress = (progress: PythonProgress) => {
   }
 };
 
-const PythonStatus = ({ progress }: { progress: PythonProgress }) => (
+const PythonStatus = ({
+  progress,
+  isAnnounced,
+}: {
+  progress: PythonProgress;
+  isAnnounced: boolean;
+}) => (
   <div className="flex w-full max-w-[24rem] min-w-0 flex-col gap-1.5 text-xs text-muted-foreground">
     <p className="flex min-w-0 items-center gap-2">
       <Spinner aria-hidden="true" className="size-3.5 shrink-0" />
       {/* Only the step is announced: the count would be read out many times a second. */}
-      <span role="status">{describeProgress(progress)}</span>
+      <span role={isAnnounced ? 'status' : undefined}>{describeProgress(progress)}</span>
       {progress.phase === 'downloading' && (
         <span className="ml-auto shrink-0 tabular-nums">
           {toMegabytes(progress.loaded)} of {toMegabytes(progress.total)} MB
@@ -200,9 +208,7 @@ const RunDetails = ({
     <>
       <SquareTerminalIcon className="size-3.5 shrink-0 text-primary/75" aria-hidden="true" />
       <span className="min-w-0 flex-1 truncate font-medium text-foreground/75">
-        {status === 'failed' && isRetried
-          ? "Python didn't work, so it tried again"
-          : statusLabels[status]}
+        {status === 'failed' && isRetried ? 'Failed, then retried' : statusLabels[status]}
       </span>
     </>
   );
@@ -251,7 +257,16 @@ const RunDetails = ({
   );
 };
 
-const PythonRuns = ({ runs, progress }: { runs: PythonRun[]; progress?: PythonProgress }) => (
+const PythonRuns = ({
+  runs,
+  progress,
+  isAnnounced = true,
+}: {
+  runs: PythonRun[];
+  progress?: PythonProgress;
+  /** Off in Compare, where up to eight answers would talk over each other. */
+  isAnnounced?: boolean;
+}) => (
   <>
     {runs.map((run, index) => (
       <div key={run.id} className="flex w-full min-w-0 flex-col gap-2">
@@ -264,7 +279,7 @@ const PythonRuns = ({ runs, progress }: { runs: PythonRun[]; progress?: PythonPr
         ))}
       </div>
     ))}
-    {progress && <PythonStatus progress={progress} />}
+    {progress && <PythonStatus progress={progress} isAnnounced={isAnnounced} />}
   </>
 );
 

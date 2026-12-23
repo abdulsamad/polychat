@@ -122,6 +122,7 @@ export const normalizeSettings = (
     if (settings?.profile && settings.profile !== DEFAULT_PROFILE) {
       normalized.profile = settings.profile;
     }
+    if (settings?.pythonTool === false) normalized.pythonTool = false;
   }
   if (!model || model.type !== 'text') {
     const defaults = model ? getMediaDefaults(model) : {};
@@ -150,6 +151,7 @@ export const configurationKey = (model: string, settings?: CompareSlotSettings) 
     normalized.maxTokens ?? null,
     normalized.profile ?? null,
     ...mediaSettingKeys.map((key) => normalized[key] ?? null),
+    normalized.pythonTool ?? null,
   ]);
 };
 
@@ -163,6 +165,7 @@ export const describeSettings = (settings?: CompareSlotSettings) => {
     temperature !== undefined && `t ${temperature.toFixed(1)}`,
     maxTokens !== undefined && `${compactTokens(maxTokens)} max`,
     profile && profiles.find(({ code }) => code === profile)?.text,
+    normalized.pythonTool === false && 'no Python',
     normalized.size,
     normalized.quality === 'hd' ? 'HD' : normalized.quality && 'Standard',
     normalized.style && (normalized.style === 'vivid' ? 'Vivid' : 'Natural'),
