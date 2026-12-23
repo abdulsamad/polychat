@@ -1,8 +1,9 @@
-import type { enabledModelsType } from 'utils';
+import type { enabledModelsType, modelProviderType } from 'utils';
 
 import type { IThreadSettings } from '@/store';
 import { providerForModel } from './byok-providers';
 import { getProviderKeyStatus, type VaultKeyId } from './byok-vault';
+import type { CompareSlotSettings } from './lforage';
 import { getPythonUnavailable, getWebAccess, getWebSearchService } from './model-capabilities';
 
 /**
@@ -47,3 +48,19 @@ export const canRunPython = (
     searchWith: modelConfig.searchWith,
   });
 };
+
+/** Why a compare column can't run Python. Compare has no web tools, so those never stop it. */
+export const getComparePythonUnavailable = (
+  accountId: string,
+  { provider, supportsTools }: { provider: modelProviderType; supportsTools?: boolean },
+  settings?: CompareSlotSettings
+) =>
+  getPythonUnavailable({
+    hasOwnKey: getProviderKeyStatus(accountId, provider) !== 'missing',
+    webAccess: { search: false, links: false },
+    supportsTools,
+    profile: settings?.profile ?? 'normal',
+  });
+
+export const canCompareRunPython = (...args: Parameters<typeof getComparePythonUnavailable>) =>
+  args[2]?.pythonTool !== false && !getComparePythonUnavailable(...args);

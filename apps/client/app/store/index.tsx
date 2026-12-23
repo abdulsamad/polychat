@@ -43,6 +43,7 @@ import {
   type PreviousReply,
   type ReplacedAnswer,
 } from '@/utils/previous-reply';
+import { endPythonRuns } from '@/utils/reply-parts';
 import { saveQueuedPrompts } from '@/utils/queued-prompts-session';
 import { holdChatLock, releaseChatLock } from '@/utils/chat-tab-locks';
 import { discardThreadStream } from '@/utils/chat-stream-registry';
@@ -982,9 +983,6 @@ export const restoreChatQueueAtom = atom(null, (get, set, jobs: ChatJob[]) => {
     ...Object.fromEntries(restored.map(({ threadId }) => [threadId, 'reloaded' as const])),
   });
 });
-
-export const endPythonRuns = (runs: PythonRun[]) =>
-  runs.map((run) => (run.status === 'running' ? { ...run, status: 'stopped' as const } : run));
 
 /** What a request left pending becomes once its page is gone: cut off, or never sent. */
 const endPendingRequest = (message: IMessage): IMessage => {

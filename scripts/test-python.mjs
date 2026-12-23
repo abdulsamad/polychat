@@ -18,9 +18,9 @@ const browsers =
 
 const { outputFiles } = await esbuild.build({
   stdin: {
-    contents: `import { runPython, settlePython } from './runner';
+    contents: `import { runPython, endPythonReply, setPythonChat } from './runner';
       import { describeResult } from './results';
-      Object.assign(window, { runPython, settlePython, describeResult });`,
+      Object.assign(window, { runPython, endPythonReply, setPythonChat, describeResult });`,
     resolveDir: join(root, 'apps/client/app/utils/python'),
     loader: 'ts',
   },
@@ -126,6 +126,8 @@ const check = async (name, browser, setStep) => {
   );
   await page.goto(origin);
   let replyId = 'reply';
+  const end = (id) => page.evaluate((id) => window.endPythonReply(id), id);
+  await page.evaluate(() => window.setPythonChat('chat'));
   const run = (code, options = {}) => {
     setStep(code.trim().slice(0, 60));
     return page.evaluate(
@@ -179,7 +181,7 @@ totals`,
     ['(3, 2)\n', undefined, undefined]
   );
   await run('import builtins; builtins.sum = lambda values: 42');
-  await page.evaluate(() => window.settlePython(undefined, 'chat'));
+  await end('reply');
   replyId = 'next';
   const next = await run('print(sum([1, 2])); print(d)');
   assert.equal(next.output, '3\n');
@@ -267,11 +269,56 @@ await run_js("self.caches?.open('left-behind').then(() => 1, () => 0)")`);
     );
   });
   assert.equal(stopped, 'AbortError, frames: 0');
-  const other = await run('1 + 1', { threadId: 'other' });
+  await end('next');
+  const other = await run('1 + 1', { threadId: 'other', replyId: 'other' });
   assert.equal(other.output, '2\n');
-  await tryEscapes({ threadId: 'other' });
-  await page.evaluate(() => window.settlePython(undefined, 'chat'));
+  await tryEscapes({ threadId: 'other', replyId: 'other' });
+  await end('other');
   assert.equal(await page.evaluate(() => frames.length), 0);
+
+  setStep('replies taking turns');
+  const turns = await page.evaluate(async () => {
+    const log = [];
+    const start = (replyId, code, signal) =>
+      window
+        .runPython({
+          replyId,
+          files: [],
+          code,
+          signal,
+          onProgress: ({ phase }) => log.push(`${replyId} ${phase}`),
+        })
+        .then(
+          ({ output, error }) => output ?? error,
+          ({ name, message }) => `${name}: ${message}`
+        );
+    const [a, b] = [start('a', 'mine = "a"; print(mine)'), start('b', 'mine = "b"; print(mine)')];
+    const c = [start('c', 'mine = "c"; print(mine)'), start('c', 'print(mine * 2)')];
+    const dropped = start('dropped', 'print(1)');
+    const first = await Promise.all([a, b]);
+    const framesWhileWaiting = frames.length;
+    const second = await start('a', 'print(mine * 2)');
+    window.endPythonReply('dropped');
+    window.endPythonReply('a');
+    const third = await Promise.all(c);
+    window.endPythonReply('b');
+    window.endPythonReply('c');
+    return {
+      answers: [...first, second, ...third, await dropped],
+      framesWhileWaiting,
+      framesAfter: frames.length,
+      waited: ['a', 'b', 'c'].map((id) => log.includes(`${id} waiting`)),
+      cStarted: log.indexOf('c starting') > log.lastIndexOf('a running'),
+    };
+  });
+  assert.deepEqual(turns, {
+    answers: ['a\n', 'b\n', 'aa\n', 'c\n', 'cc\n', 'Error: Python was closed.'],
+    framesWhileWaiting: 2,
+    framesAfter: 0,
+    // b waits only while a, which asked first, opens its own.
+    waited: [false, true, true],
+    cStarted: true,
+  });
   console.log(
     `${name}: passed. First run ${first.ms} ms, next ${second.ms} ms, restart ${other.ms} ms`
   );

@@ -55,11 +55,12 @@ const rubricAverage = ({ rubric }: ICompareVoteResult) => {
   return scores.length ? scores.reduce((sum, score) => sum + score, 0) / scores.length : undefined;
 };
 
-const toTimedResult = ({ ttftMs, totalMs, usage, costUsd }: ICompareVoteResult) => ({
+const toTimedResult = ({ ttftMs, totalMs, usage, costUsd, ranPython }: ICompareVoteResult) => ({
   ttftMs: ttftMs ?? undefined,
   totalMs: totalMs ?? undefined,
   usage,
   costUsd,
+  ranPython,
 });
 
 /**

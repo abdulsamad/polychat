@@ -1,4 +1,5 @@
 import type { ChatResponseMetadata } from 'utils';
+import type { ICompareRunColumn } from './lforage';
 import type { ModelPrice } from './model-pricing';
 
 interface TimedResult {
@@ -7,6 +8,7 @@ interface TimedResult {
   reasoningStartMs?: number;
   usage?: ChatResponseMetadata['usage'];
   costUsd?: number;
+  ranPython?: boolean;
 }
 
 export interface ResultCost {
@@ -17,9 +19,11 @@ export interface ResultCost {
 
 /**
  * Answer tokens per second while text streamed. Reasoning tokens are excluded because they are
- * generated before the first text token, often without being streamed.
+ * generated before the first text token, often without being streamed. An answer that ran Python
+ * has no speed: its code counts as output, and its runs as time.
  */
-export const tokensPerSecond = ({ ttftMs, totalMs, usage }: TimedResult) => {
+export const tokensPerSecond = ({ ttftMs, totalMs, usage, ranPython }: TimedResult) => {
+  if (ranPython) return undefined;
   const outputTokens = usage?.outputTokens;
   if (outputTokens === undefined || ttftMs === undefined || totalMs === undefined) return undefined;
   const answerTokens = outputTokens - (usage?.reasoningTokens ?? 0);
@@ -131,3 +135,20 @@ export const getBests = <T extends { id: string }>(
   }
   return bests;
 };
+
+/** Python never started, say because its download failed, so the answer isn't a fair one. */
+export const didPythonFailToStart = ({ pythonRuns }: Pick<ICompareRunColumn, 'pythonRuns'>) =>
+  Boolean(pythonRuns?.some(({ status }) => status === 'unavailable'));
+
+/** A column produced something to judge: text, a chart, a file, an image, or a finished video. */
+export const hasOutput = ({
+  content,
+  image,
+  video,
+  pythonRuns,
+  fileAttachments,
+}: Pick<ICompareRunColumn, 'content' | 'image' | 'video' | 'pythonRuns' | 'fileAttachments'>) =>
+  content.trim().length > 0 ||
+  Boolean(image?.url) ||
+  video?.status === 'ready' ||
+  Boolean(fileAttachments?.length || pythonRuns?.some(({ charts }) => charts?.length));

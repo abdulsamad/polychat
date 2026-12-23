@@ -61,8 +61,22 @@ const getWinnerColumnId = (run: ICompareRun) => {
   return run.columns.find(({ model }) => model === run.winner)?.id;
 };
 
-const isAnswered = ({ status, content, image, video }: ICompareRunColumn) =>
-  status === 'done' && Boolean(content.trim() || image || video);
+const isAnswered = ({
+  status,
+  content,
+  image,
+  video,
+  pythonRuns,
+  fileAttachments,
+}: ICompareRunColumn) =>
+  status === 'done' &&
+  Boolean(
+    content.trim() ||
+    image ||
+    video ||
+    fileAttachments?.length ||
+    pythonRuns?.some(({ charts }) => charts?.length)
+  );
 
 const average = (values: readonly number[]) =>
   values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : undefined;

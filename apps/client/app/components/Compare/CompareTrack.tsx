@@ -238,7 +238,8 @@ const CompareTrack = ({
 
   return (
     <PaneOverviewContext.Provider value={overviewState}>
-      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+      {/* Short phones scroll the answers section rather than squeeze the panes. */}
+      <div className="relative flex min-h-[24rem] min-w-0 flex-1 flex-col sm:min-h-0">
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           <motion.div
             ref={scrollerRef}

@@ -3,6 +3,7 @@ import { useSetAtom } from 'jotai';
 import { useAuth, useClerk } from '@clerk/react-router';
 import { useSearchParams } from 'react-router';
 import {
+  PaperclipIcon,
   AlertCircleIcon,
   ArrowRightIcon,
   ChartColumnIcon,
@@ -24,10 +25,19 @@ import { defaultModel, POLYCHAT_APP_NAME, type ImageAttachment } from 'utils';
 import { byokProviderRequestAtom } from '@/store';
 import { getProviderKeyStatus, type ByokProvider } from '@/utils/byok-vault';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
-import { cn, MAX_HOSTED_FILE_BYTES, MAX_IMAGE_ATTACHMENTS, readFileAsDataUrl } from '@/utils';
+import {
+  cn,
+  getAttachmentKind,
+  getFileMediaType,
+  MAX_HOSTED_FILE_BYTES,
+  MAX_IMAGE_ATTACHMENTS,
+  readFileAsDataUrl,
+} from '@/utils';
+import { canModelReadFiles } from '@/utils/message-actions';
+import { isDataFile } from '@/utils/python/chat-files';
+import { canCompareRunPython, getComparePythonUnavailable } from '@/utils/request-keys';
 import { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
 import useCompareRun, {
-  hasOutput,
   isSettledStatus,
   type CompareColumnState,
   type CompareEntry,
@@ -63,6 +73,8 @@ import useModelPricing from '@/hooks/useModelPricing';
 import {
   formatCost,
   getBests,
+  didPythonFailToStart,
+  hasOutput,
   resultCost,
   runCost,
   tokensPerSecond,
@@ -75,7 +87,7 @@ import type {
   ICompareVoteResult,
 } from '@/utils/lforage';
 import CompareColumn from '@/components/Compare/CompareColumn';
-import CompareComposer, { COMPARE_IMAGE_TYPES } from '@/components/Compare/CompareComposer';
+import CompareComposer from '@/components/Compare/CompareComposer';
 import CompareHistory from '@/components/Compare/CompareHistory';
 import CompareModelsPicker from '@/components/Compare/CompareModelsPicker';
 import VaultLockedChip from '@/components/Vault/VaultLockedChip';
@@ -143,7 +155,11 @@ const getRunStatus = (run: CompareRunState, getModelLabel: (model: string) => st
   const total = run.columns.length;
   const settled = run.columns.filter(({ status }) => isSettledStatus(status)).length;
 
-  const progress = `${settled} of ${total} finished.`;
+  const isGettingPython = run.columns.some(
+    ({ pythonProgress }) =>
+      pythonProgress?.phase === 'downloading' || pythonProgress?.phase === 'starting'
+  );
+  const progress = `${settled} of ${total} finished.${isGettingPython ? ' Getting Python ready.' : ''}`;
   if (settled < total) {
     return run.winner && run.winner !== 'tie' && run.winner !== 'none'
       ? `Vote saved: ${getModelLabel(run.winner)} wins. ${progress}`
@@ -205,7 +221,7 @@ const Compare = () => {
   const { activeSuite, startSuite, stopSuite } = useSuiteRunner(run, isRunning, openSuiteView);
   const [slots, setSlots] = useState<CompareSlot[]>([]);
   const [prompt, setPrompt] = useState('');
-  const [images, setImages] = useState<ImageAttachment[]>([]);
+  const [files, setFiles] = useState<ImageAttachment[]>([]);
   const [isFollowUpMode, setIsFollowUpMode] = useState(false);
   /** The run reached by stepping through a suite, and which way the step went. */
   const [steppedRun, setSteppedRun] = useState<{ id: string; direction: -1 | 1 }>();
@@ -318,26 +334,82 @@ const Compare = () => {
     : AlertCircleIcon;
   const followUpModels = isFollowingUp && run ? run.columns.filter(hasOutput) : [];
   const trimmedPrompt = prompt.trim();
+  const accountId = userId ?? getAnonymousWorkspaceAccount();
+  const getPythonUnavailable = ({ model, settings }: Pick<CompareSlot, 'model' | 'settings'>) => {
+    const option = findModel(model);
+    return option?.type === 'text'
+      ? getComparePythonUnavailable(accountId, option, settings)
+      : undefined;
+  };
+  const canRunPython = ({ model, settings }: Pick<CompareSlot, 'model' | 'settings'>) => {
+    const option = findModel(model);
+    return option?.type === 'text' && canCompareRunPython(accountId, option, settings);
+  };
+  const someSlotRunsPython = slots.some(canRunPython);
+  // Files go to every model in the run, so all of them must be able to read each one.
+  const fileTargets: Pick<CompareSlot, 'model' | 'settings'>[] = isFollowingUp
+    ? followUpModels
+    : slots;
+  const canAttachType = (mediaType: string) =>
+    fileTargets.length > 0 &&
+    fileTargets.every((target) =>
+      canModelReadFiles(findModel(target.model), [{ mediaType }], canRunPython(target))
+    );
+  const getUnreadableReason = (mediaType: string, what: string) => {
+    const blockers = fileTargets.filter(
+      (target) => !canModelReadFiles(findModel(target.model), [{ mediaType }], canRunPython(target))
+    );
+    const [first] = blockers;
+    // A blind run must not name its models.
+    if (!first || (isFollowingUp && run?.blind && !run.winner)) {
+      return `Some of these models can't read ${what}.`;
+    }
+    const others = blockers.length - 1;
+    const name = `${findModel(first.model)?.text ?? first.model}${others ? ` and ${others} more` : ''}`;
+    const isPythonOff =
+      isDataFile({ mediaType }) &&
+      blockers.every(
+        (target) => target.settings?.pythonTool === false && !getPythonUnavailable(target)
+      );
+    if (isPythonOff && !isFollowingUp) {
+      return `${name} can't read ${what} with Python off. Turn it on in the pane's settings.`;
+    }
+    return `${name} can't read ${what}.${isFollowingUp ? '' : ' Pick another model.'}`;
+  };
+  const canAttachImages = canAttachType('image/png');
+  const canAttachData = canAttachType('text/csv');
+  const attachHint =
+    canAttachImages || canAttachData
+      ? `Attach up to ${MAX_IMAGE_ATTACHMENTS} ${
+          !canAttachData
+            ? 'images'
+            : canAttachImages
+              ? 'images, CSV or JSON files'
+              : 'CSV or JSON files'
+        } (2 MB total)`
+      : getUnreadableReason('text/csv', 'CSV or JSON files');
+  // The files stay after a run, to send again. A follow-up already carries the run's own.
+  const shownFiles =
+    isFollowingUp && run?.imageAttachments
+      ? files.filter(({ id }) => !run.imageAttachments?.some((sent) => sent.id === id))
+      : files;
+  const unreadableFile = shownFiles.find(({ mediaType }) => !canAttachType(mediaType));
+  const unreadableFileText =
+    unreadableFile &&
+    `${getUnreadableReason(unreadableFile.mediaType, unreadableFile.name)} You can also remove the file.`;
   const canSubmit =
-    isReady && Boolean(trimmedPrompt) && !isRunning && (isFollowingUp || hasValidSelection);
+    isReady &&
+    Boolean(trimmedPrompt) &&
+    !isRunning &&
+    !unreadableFile &&
+    (isFollowingUp || hasValidSelection);
   const disabledReason = !trimmedPrompt
     ? 'Type a prompt to compare.'
-    : isFollowingUp
-      ? undefined
-      : selectionReason;
-  // Images go to every model in the run, so all of them must accept images: as input for chat
-  // models, as references for image and video models (the same rule as the chat composer).
-  const imageTargets = isFollowingUp
-    ? followUpModels.map(({ model }) => findModel(model))
-    : slots.map(({ model }) => findModel(model));
-  const canAttachImages =
-    imageTargets.length > 0 &&
-    imageTargets.every((model) =>
-      model?.type === 'text' ? model.supportsVision : model?.supportsImageReferences
-    );
-  const attachImagesHint = canAttachImages
-    ? `Attach up to ${MAX_IMAGE_ATTACHMENTS} images (2 MB total)`
-    : 'Images need models that all accept images';
+    : unreadableFileText
+      ? unreadableFileText
+      : isFollowingUp
+        ? undefined
+        : selectionReason;
 
   const getModelLabel = useCallback(
     (model: string) => findModel(model)?.text ?? model,
@@ -426,7 +498,7 @@ const Compare = () => {
   const rerun = (stored: ICompareRun) => {
     stopSuite();
     setIsFollowUpMode(false);
-    setImages([]);
+    setFiles([]);
     const rerunEntries = stored.columns.flatMap(({ model, settings, sample, slotId, history }) => {
       const option = runnableModels.find(({ name }) => name === model);
       return option ? [{ model: option, settings, sample, slotId, history }] : [];
@@ -437,7 +509,7 @@ const Compare = () => {
       rerunEntries.length === stored.columns.length && rerunEntries.length >= MIN_COMPARE_MODELS;
     if (canRun && start(stored.prompt, rerunEntries, { blind: Boolean(stored.blind) })) {
       if (stored.attachments?.length) {
-        toast('Images are not kept in history, so this rerun was sent without them.');
+        toast('Files are not kept in history, so this rerun was sent without them.');
       }
       return;
     }
@@ -490,12 +562,15 @@ const Compare = () => {
     if (!(await unlockKeysFor(isFollowingUp ? undefined : entries))) return;
     stopSuite();
     const started = isFollowingUp
-      ? followUp(trimmedPrompt, images)
-      : start(trimmedPrompt, entries, { blind: isBlind, imageAttachments: images });
+      ? followUp(trimmedPrompt, shownFiles)
+      : start(trimmedPrompt, entries, { blind: isBlind, imageAttachments: files });
     if (!started) return;
-    setImages([]);
-    // A follow-up reads like chat, so the box clears; a new comparison keeps its prompt to tweak.
-    if (isFollowingUp) setPrompt('');
+    // A follow-up reads like chat, so the box clears; a new comparison keeps its prompt and files
+    // to tweak.
+    if (isFollowingUp) {
+      setPrompt('');
+      setFiles([]);
+    }
   };
   const stopAll = () => {
     // End the suite first, so the stopped run does not advance it.
@@ -507,20 +582,27 @@ const Compare = () => {
     if (!(await unlockKeysFor(suiteEntries))) return;
     closeSuiteView();
     setIsFollowUpMode(false);
-    setImages([]);
+    setFiles([]);
     startSuite(suite, (suitePrompt, tag) =>
       start(suitePrompt, suiteEntries, { blind, suite: tag })
     );
   };
-  const addImages = async (files: File[] | FileList) => {
-    const picked = Array.from(files).filter(({ type }) =>
-      COMPARE_IMAGE_TYPES.split(',').includes(type)
-    );
-    if (picked.length < files.length)
-      toast.error('Only JPEG, PNG, WebP and GIF images can be attached.');
-    const room = MAX_IMAGE_ATTACHMENTS - images.length;
-    if (picked.length > room) toast.error(`You can attach up to ${MAX_IMAGE_ATTACHMENTS} images.`);
-    let totalBytes = images.reduce((total, { size }) => total + size, 0);
+  const addFiles = async (selected: File[] | FileList) => {
+    const known = Array.from(selected).filter((file) => {
+      const mediaType = getFileMediaType(file);
+      return getAttachmentKind(mediaType) === 'image' || isDataFile({ mediaType });
+    });
+    if (known.length < selected.length) {
+      toast.error('Only images, CSV and JSON files can be attached.');
+    }
+    const picked = known.filter((file) => canAttachType(getFileMediaType(file)));
+    const refused = known.find((file) => !canAttachType(getFileMediaType(file)));
+    if (refused) {
+      toast.error(getUnreadableReason(getFileMediaType(refused), refused.name));
+    }
+    const room = MAX_IMAGE_ATTACHMENTS - shownFiles.length;
+    if (picked.length > room) toast.error(`You can attach up to ${MAX_IMAGE_ATTACHMENTS} files.`);
+    let totalBytes = shownFiles.reduce((total, { size }) => total + size, 0);
     // The hosted API limit applies to the whole request, so it is enforced for every run.
     const accepted = picked.slice(0, Math.max(0, room)).filter(({ size }) => {
       if (totalBytes + size > MAX_HOSTED_FILE_BYTES) return false;
@@ -528,22 +610,28 @@ const Compare = () => {
       return true;
     });
     if (accepted.length < Math.min(picked.length, Math.max(0, room))) {
-      toast.error('Images are limited to 2 MB per comparison.');
+      toast.error('Files are limited to 2 MB per comparison.');
     }
     try {
       const attachments = await Promise.all(
-        accepted.map(async (file) => ({
-          id: crypto.randomUUID(),
-          name: file.name,
-          mediaType: file.type,
-          size: file.size,
-          dataUrl: await readFileAsDataUrl(file),
-        }))
+        accepted.map(async (file) => {
+          const mediaType = getFileMediaType(file);
+          return {
+            id: crypto.randomUUID(),
+            name: file.name,
+            mediaType,
+            size: file.size,
+            dataUrl: (await readFileAsDataUrl(file)).replace(
+              /^data:[^,]*,/,
+              `data:${mediaType};base64,`
+            ),
+          };
+        })
       );
-      setImages((current) => [...current, ...attachments]);
+      setFiles((current) => [...current, ...attachments]);
     } catch (error) {
-      console.error('Failed to read compare images', error);
-      toast.error("Couldn't read one of the images.");
+      console.error('Failed to read compare files', error);
+      toast.error("Couldn't read one of the files.");
     }
   };
   const closeRun = () => {
@@ -815,13 +903,15 @@ const Compare = () => {
   const answeredColumns = run
     ? run.columns.filter((column) => column.status === 'done' && hasOutput(column))
     : [];
-  const bests = getBests(answeredColumns, (column) => ({
+  const measuredColumns = answeredColumns.filter((column) => !didPythonFailToStart(column));
+  const bests = getBests(measuredColumns, (column) => ({
     ttft: column.ttftMs,
     total: column.totalMs,
     speed: tokensPerSecond(column),
     cost: getColumnCost(column)?.usd,
   }));
   const isSettled = Boolean(run) && !isRunning;
+  const someColumnRanPython = Boolean(run?.columns.some(({ ranPython }) => ranPython));
   const isIdentityHidden = Boolean(run?.blind && !run.winner);
   const isActiveSuiteRun = Boolean(run?.suite && activeSuite?.suiteRunId === run.suite.suiteRunId);
   // A finished suite can be stepped through once it has more than one saved prompt.
@@ -866,7 +956,10 @@ const Compare = () => {
             : column.status === 'failed'
               ? 'Failed'
               : 'Stopped',
-      excerpt: column.content.trim().slice(0, 280) || column.error,
+      excerpt:
+        column.content.trim().slice(0, 280) ||
+        column.error ||
+        (hasOutput(column) && column.ranPython ? 'Answered with Python' : undefined),
       imageUrl: run.isMediaPruned ? undefined : column.image?.url,
       isWinner: run.winnerColumnId ? run.winnerColumnId === column.id : run.winner === column.model,
       hasProblem: !isIdentityHidden && shownSlotProblems.has(slot.id),
@@ -884,8 +977,7 @@ const Compare = () => {
       )}
       {/* The same two ways in as the home page and Settings. */}
       {/* Not when it's saved but locked: Settings has no Connect then, only Unlock. */}
-      {getProviderKeyStatus(userId ?? getAnonymousWorkspaceAccount(), 'openrouter') ===
-        'missing' && (
+      {getProviderKeyStatus(accountId, 'openrouter') === 'missing' && (
         <Button type="button" variant="outline" onClick={() => openByokSettings('openrouter')}>
           <BrandLogo brand="openrouter" />
           Connect OpenRouter
@@ -943,7 +1035,7 @@ const Compare = () => {
 
         <section
           aria-label="Answers"
-          className="file-drop-recede flex min-h-0 min-w-0 flex-1 flex-col">
+          className="file-drop-recede flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto sm:overflow-visible">
           {run && (
             <>
               <div className="flex min-w-0 shrink-0 flex-col gap-2 px-3 pt-3 sm:px-5 lg:gap-3 lg:px-8 lg:pt-5">
@@ -1029,6 +1121,15 @@ const Compare = () => {
                     </p>
                   )}
                   <ExpandablePrompt prompt={run.prompt} />
+                  {Boolean(run.attachments?.length) && (
+                    <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+                      <PaperclipIcon className="size-3.5 shrink-0" aria-hidden="true" />
+                      <span className="sr-only">Sent with </span>
+                      <span className="truncate">
+                        {run.attachments?.map(({ name }) => name).join(', ')}
+                      </span>
+                    </p>
+                  )}
                 </motion.div>
                 <div className="flex min-w-0 items-center gap-3">
                   {/* Stacked on phones so the status can wrap instead of being cut short. */}
@@ -1125,6 +1226,8 @@ const Compare = () => {
                         onVideoChange={updateColumnVideo}
                         outputType={run.outputType ?? 'text'}
                         isMediaPruned={Boolean(run.isMediaPruned)}
+                        isWithoutPython={someColumnRanPython && !column.hasPython}
+                        pythonUnavailable={getPythonUnavailable(slot)}
                         currentPrompt={column.history?.length ? run.prompt : undefined}
                         onExpand={setViewerColumnId}
                         onVideoPlaybackChange={handleVideoPlaybackChange}
@@ -1164,6 +1267,8 @@ const Compare = () => {
                       options={pickerOptions}
                       problem={shownSlotProblems.get(slot.id)}
                       isShared={isSharedModel(slot.model)}
+                      pythonUnavailable={getPythonUnavailable(slot)}
+                      isWithoutPython={someSlotRunsPython && Boolean(getPythonUnavailable(slot))}
                       canEdit={canEditSlots}
                       canRemove={canRemovePane}
                       maxSamples={maxSamplesFor(slot)}
@@ -1288,6 +1393,11 @@ const Compare = () => {
                   </motion.div>
                 )}
               </AnimatePresence>
+              {unreadableFileText && (
+                <p role="status" className="mb-2 px-1 text-xs text-destructive">
+                  {unreadableFileText}
+                </p>
+              )}
               <CompareComposer
                 value={prompt}
                 onChange={setPrompt}
@@ -1296,12 +1406,13 @@ const Compare = () => {
                 isRunning={isRunning}
                 canSubmit={canSubmit}
                 disabledReason={disabledReason}
-                images={images}
+                attachments={shownFiles}
                 canAttachImages={canAttachImages}
-                attachImagesHint={attachImagesHint}
-                onAddImages={(files) => void addImages(files)}
-                onRemoveImage={(id) =>
-                  setImages((current) => current.filter((image) => image.id !== id))
+                canAttachData={canAttachData}
+                attachHint={attachHint}
+                onAddFiles={(selected) => void addFiles(selected)}
+                onRemoveFile={(id) =>
+                  setFiles((current) => current.filter((file) => file.id !== id))
                 }
                 followUp={
                   run && canFollowUp && canJudgeRun
