@@ -250,7 +250,7 @@ const RunDetails = ({
           aria-hidden="true"
         />
       </CollapsibleTrigger>
-      <CollapsibleContent className={cn('reasoning-content overflow-hidden', bodyClassName)}>
+      <CollapsibleContent className={cn('overflow-hidden', bodyClassName)}>
         {body}
       </CollapsibleContent>
     </Collapsible>

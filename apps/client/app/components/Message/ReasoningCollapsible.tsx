@@ -61,7 +61,7 @@ const ReasoningCollapsible = ({
       </CollapsibleTrigger>
       <CollapsibleContent
         data-reasoning-content
-        className="reasoning-content overflow-hidden rounded-b-lg border-x border-b border-border/70 bg-muted/20 px-3 py-2.5 text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere]">
+        className="overflow-hidden rounded-b-lg border-x border-b border-border/70 bg-muted/20 px-3 py-2.5 text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere]">
         <ThinkingText text={reasoning} isLive={isStreaming && !reasoningComplete} />
       </CollapsibleContent>
     </Collapsible>
