@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import type { ChatStreamPart } from 'utils';
+import { LibraryDownloadError } from './python/results';
 import { streamByokText } from './byok-providers';
 import { getWebAccess } from './model-capabilities';
 
@@ -1493,6 +1494,21 @@ test('a model runs Python on an attached file, then answers from the result', as
   assert.match(first.body.tools[0].function.description, /current folder: "sales\.csv"/);
   const result = second.body.messages.at(-1);
   assert.match(result.content, /1002[^]*out\.csv/);
+});
+
+test('a library that fails to download does not turn Python off', async () => {
+  const calls = stubFetch((_call, index) =>
+    index === 0 ? pythonCall('import scipy') : textReply('Done without it.')
+  );
+  const parts = await readAll(
+    await pythonChat(async () => {
+      throw new LibraryDownloadError("SciPy couldn't be downloaded.");
+    })
+  );
+  assert.equal(runsOf(parts).at(-1)?.status, 'failed');
+  const { content } = calls[1].body.messages.at(-1);
+  assert.match(content, /SciPy couldn't be downloaded\. Python still works/);
+  assert.doesNotMatch(content, /Do not try again/);
 });
 
 test('a model that takes no tools gets the whole file instead', async () => {

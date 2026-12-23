@@ -95,8 +95,10 @@ export interface PythonRun {
 }
 
 export type PythonProgress =
-  | { phase: 'writing' | 'waiting' | 'starting' | 'running' }
-  | { phase: 'downloading'; loaded: number; total: number };
+  | { phase: 'writing' | 'waiting' | 'running' }
+  /** The library names what is starting or downloading when it isn't Python itself. */
+  | { phase: 'starting'; library?: string }
+  | { phase: 'downloading'; loaded: number; total: number; library?: string };
 
 export type ChatStreamPart =
   | { type: 'text'; text: string }

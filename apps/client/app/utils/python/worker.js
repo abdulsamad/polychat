@@ -3,12 +3,14 @@
 // posts is checked by the app, since the code it runs can post messages too.
 
 let python;
+/** Files the app handed over, by name. */
+let files;
 let queue = Promise.resolve();
 
 const importText = (bytes) =>
   import(URL.createObjectURL(new Blob([bytes], { type: 'text/javascript' })));
 
-const start = async (files, prelude) => {
+const start = async ({ prelude, available, libraryModules }) => {
   // Pyodide fetches its parts by address. There is no network here, so they come from memory.
   self.fetch = async (request) => {
     const name = String(request.url ?? request)
@@ -32,11 +34,15 @@ const start = async (files, prelude) => {
     env: { HOME: '/work' },
   });
   const app = pyodide.globals.get('dict')();
+  app.set('AVAILABLE', available);
+  app.set('LIBRARY_MODULES', pyodide.toPy(libraryModules));
   pyodide.runPython(prelude, { globals: app });
   python = {
     pyodide,
     reset: app.get('reset'),
     run: app.get('run'),
+    needsEarlier: app.get('needs_earlier'),
+    importLibraries: app.get('import_libraries'),
     findImports: pyodide.pyimport('pyodide.code').find_imports,
   };
 };
@@ -63,35 +69,62 @@ const loadPackages = async (code) => {
 };
 
 const handlers = {
-  start: ({ files, prelude }) => start(files, prelude),
-  reply: ({ files }) => {
+  start: (message) => {
+    ({ files } = message);
+    return start(message);
+  },
+  reply: ({ files: inputs }) => {
     python.reset();
-    for (const { name, bytes } of files) {
+    for (const { name, bytes } of inputs) {
       python.pyodide.FS.writeFile(`/work/${name}`, new Uint8Array(bytes));
     }
   },
-  install: ({ packages }) => {
-    for (const bytes of Object.values(packages)) python.pyodide.unpackArchive(bytes, 'wheel');
+  install: async ({ names, packages }) => {
+    const { lockfile, loadPackage, unpackArchive } = python.pyodide;
+    Object.assign(files, packages);
+    const known = names.filter((name) => lockfile.packages[name]);
+    const quiet = () => {};
+    if (known.length) await loadPackage(known, { messageCallback: quiet, errorCallback: quiet });
+    // Pyodide only logs a package it couldn't unpack.
+    const broken = known.find((name) => !python.pyodide.loadedPackages[name]);
+    if (broken) throw new Error(`${broken} could not be unpacked`);
+    const listed = new Set(Object.values(lockfile.packages).map(({ file_name }) => file_name));
+    for (const [name, bytes] of Object.entries(packages)) {
+      if (!listed.has(name)) unpackArchive(bytes, 'wheel');
+      // Unpacked by now, and a phone has little memory to spare.
+      delete files[name];
+    }
     python.pyodide.runPython('import importlib; importlib.invalidate_caches()', {
       globals: python.pyodide.globals.get('dict')(),
     });
   },
   warm: ({ name }) => loadPackages(`import ${name}`),
-  run: async ({ id, code, earlier, maxFileBytes, maxFiles }) => {
-    for (const block of [...earlier, code]) await loadPackages(block);
+  run: async ({ id, code, earlier, lacksEarlierLibraries, maxFileBytes, maxFiles }) => {
+    const isLinked = python.needsEarlier(code, JSON.stringify(earlier));
+    if (isLinked && lacksEarlierLibraries) {
+      self.postMessage({ type: 'needs-earlier', id });
+      return;
+    }
+    const before = isLinked ? earlier : [];
+    for (const block of [...before, code]) {
+      await loadPackages(block);
+      python.importLibraries(block);
+    }
     self.postMessage({ type: 'running', id });
-    const { files, output, ...result } = JSON.parse(
-      await python.run(code, JSON.stringify(earlier))
-    );
+    const {
+      files: created,
+      output,
+      ...result
+    } = JSON.parse(await python.run(code, JSON.stringify(before)));
     let room = maxFileBytes;
     const notes = [];
-    const extra = files.splice(maxFiles).length;
+    const extra = created.splice(maxFiles).length;
     if (extra) {
       notes.push(
         `[Only the first ${maxFiles} files were handed over. The user did not get the other ${extra}.]`
       );
     }
-    const sent = files.flatMap(({ path, name, size }) => {
+    const sent = created.flatMap(({ path, name, size }) => {
       if (size > room) {
         notes.push(`[${name} is too big to hand over, so the user did not get it.]`);
         return [];
