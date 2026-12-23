@@ -20,6 +20,7 @@ import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
 import { DATA_FILE_TYPES } from '@/utils/python/chat-files';
 import { getRequestKeys } from '@/utils/request-keys';
 import useSpeechSynthesis from '@/hooks/useSpeechSynthesis';
+import FreeModelNotice from '@/components/FreeModelNotice';
 import Voice from '@/components/Input/Voice';
 import { Button } from '@/components/ui/button';
 import ImageAttachment from '@/components/Message/ImageAttachment';
@@ -39,6 +40,7 @@ const Text = () => {
     editor,
     models,
     selectedModel,
+    isFreeModel,
     handleSubmit,
     isChatLoading,
     stopChat,
@@ -266,6 +268,7 @@ const Text = () => {
         </p>
         <FileDropOverlay state={fileDrop} />
       </form>
+      {isFreeModel && <FreeModelNotice />}
       <AttachmentViewer
         attachment={previewAttachment}
         onClose={() => setPreviewAttachment(undefined)}
