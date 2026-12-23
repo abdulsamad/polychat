@@ -92,7 +92,8 @@ const shorten = (text: string) =>
 
 export const describeResult = ({ output, error, charts, files }: PythonResult) =>
   [
-    output?.trim() && `Output:\n${shorten(output.trim())}`,
+    // Not trimmed at the start, where a table's header has its first spaces.
+    output?.trim() && `Output:\n${shorten(output.replace(/^(?:[^\S\n]*\n)+/, '').trimEnd())}`,
     error && `Error:\n${error}`,
     charts?.length &&
       `Shown to the user: ${charts.map(({ kind, title }) => `${kind} chart${title ? ` "${title}"` : ''}`).join(', ')}.`,

@@ -157,6 +157,7 @@ const markdownComponents: Components = {
           filename={getFilename(meta)}
           index={Number(node?.properties.dataBlockIndex) || 1}
           isComplete={node?.properties.dataComplete === true}
+          isRunnable
           language={match?.[1] || 'text'}
         />
       );

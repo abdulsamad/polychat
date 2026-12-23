@@ -1,0 +1,73 @@
+import { useEffect, useRef, useState } from 'react';
+import type { PythonProgress } from 'utils';
+
+import type { CodeRunSource } from '@/components/Message/code-run';
+import { startPythonReply } from '@/utils/python';
+import type { PythonResult } from '@/utils/python/results';
+
+export interface CodeRunOutcome {
+  result: PythonResult;
+  fileNames: string[];
+}
+
+export type CodeRunState =
+  | { status: 'idle' | 'stopped' }
+  /** The last outcome stays while the code runs again, so the page keeps its height. */
+  | { status: 'running'; progress: PythonProgress; previous?: CodeRunOutcome }
+  | { status: 'done'; outcome: CodeRunOutcome }
+  | { status: 'unavailable'; error: string };
+
+/** Runs a reply's Python when the person asks. Results live only as long as the block is shown. */
+const useCodeRun = (code: string, source: CodeRunSource | null) => {
+  const [state, setState] = useState<CodeRunState>({ status: 'idle' });
+  const stopRef = useRef<(() => void) | undefined>(undefined);
+
+  useEffect(() => () => stopRef.current?.(), []);
+
+  const run = async () => {
+    if (!source || stopRef.current) return;
+    const files = source.getFiles();
+    const controller = new AbortController();
+    const { signal } = controller;
+    const python = startPythonReply({ threadId: source.threadId, files, signal });
+    // Ended at once: one still waiting for its turn would otherwise hold on to it.
+    const stop = () => {
+      controller.abort();
+      python.end();
+      stopRef.current = undefined;
+    };
+    stopRef.current = stop;
+    const previous = state.status === 'done' ? state.outcome : undefined;
+    const showProgress = (progress: PythonProgress) =>
+      setState({ status: 'running', progress, previous });
+    showProgress({ phase: 'starting' });
+    try {
+      const result = await python.run(code, (progress) => {
+        if (!signal.aborted) showProgress(progress);
+      });
+      if (!signal.aborted) {
+        setState({
+          status: 'done',
+          outcome: { result, fileNames: files.map(({ name }) => name) },
+        });
+      }
+    } catch (error) {
+      if (!signal.aborted) {
+        const message = error instanceof Error ? error.message : 'Python could not run.';
+        setState({ status: 'unavailable', error: message });
+      }
+    } finally {
+      if (stopRef.current === stop) stop();
+    }
+  };
+
+  const stop = () => {
+    if (!stopRef.current) return;
+    stopRef.current();
+    setState({ status: 'stopped' });
+  };
+
+  return { state, run, stop };
+};
+
+export default useCodeRun;

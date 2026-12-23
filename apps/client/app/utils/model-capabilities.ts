@@ -314,7 +314,8 @@ export const hasOpenAIVisionModelId = (modelId: string) =>
 export type PythonUnavailable = 'free-model' | 'no-tools' | 'profile' | 'web-search';
 
 export const pythonUnavailableText: Record<PythonUnavailable, string> = {
-  'free-model': "Free models can't run code. Use your own key to work with data and charts.",
+  'free-model':
+    "Free models can't run code themselves. Press Run on the Python they write, or use your own key.",
   'no-tools': "This model can't run code.",
   profile: "This profile only returns revised text, so it doesn't run code.",
   'web-search': "This model can't run code while web search is on.",

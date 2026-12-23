@@ -237,6 +237,8 @@ const useCustomEditor = () => {
   const editor = useEditor({
     extensions,
     content: editorState,
+    // Pasted-in Python output keeps its columns.
+    parseOptions: { preserveWhitespace: 'full' },
     immediatelyRender: false,
     editorProps: {
       attributes: {
@@ -338,7 +340,10 @@ const useCustomEditor = () => {
     const currentContent = editor.isEmpty ? '' : editor.getHTML();
     if (currentContent === editorState) return;
 
-    editor.commands.setContent(editorState, { emitUpdate: false });
+    editor.commands.setContent(editorState, {
+      emitUpdate: false,
+      parseOptions: { preserveWhitespace: 'full' },
+    });
     // A draft is restored when the composer mounts again, which Edit in the selection bar causes:
     // focus stays in the message being edited.
     if (document.activeElement?.matches('input, textarea')) return;
