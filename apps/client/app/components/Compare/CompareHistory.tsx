@@ -368,7 +368,7 @@ const CompareHistory = ({
             </Button>
           </CollapsibleTrigger>
         </div>
-        <CollapsibleContent className="min-w-0 overflow-hidden ease-[var(--ease-out)] data-[state=closed]:animate-collapsible-up data-[state=open]:animate-collapsible-down motion-reduce:animate-none">
+        <CollapsibleContent className="min-w-0">
           <ul className="flex min-w-0 flex-col gap-1 border-t border-border/60 p-1">
             {execution.runs.map((run) => (
               <li key={run.id} className="min-w-0">
