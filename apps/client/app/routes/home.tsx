@@ -591,7 +591,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
                       <SparklesIcon className="size-4 shrink-0 text-primary" />
                       <p className="text-sm text-muted-foreground">
                         {demoKeyModel
-                          ? 'Made with an API key. Add yours to try it.'
+                          ? 'Made with an API key. Add yours.'
                           : 'Try it with your own question.'}
                       </p>
                     </div>
@@ -617,7 +617,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
                     <div className="flex items-center justify-between gap-4">
                       <p className="text-sm text-foreground">
                         {demoKeyModel
-                          ? 'Made with an API key. Add yours to try it.'
+                          ? 'Made with an API key. Add yours.'
                           : thread?.metadata.isDemo
                             ? 'Try it with your own question.'
                             : 'Sign in to start chatting.'}
