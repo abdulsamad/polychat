@@ -14,6 +14,7 @@ import {
   queuedPromptsSessionEffect,
   reloadChatFromStorageAtom,
   resetChatQueueAtom,
+  threadAtom,
   threadChatErrorsAtom,
   upsertThreadMessageAtom,
   workspaceReadyAtom,
@@ -34,6 +35,7 @@ import {
   isDiscardedStream,
   registerActiveStream,
 } from '@/utils/chat-stream-registry';
+import { settlePython } from '@/utils/python';
 import useHandleChatResponse from '@/hooks/useHandleChatResponse';
 
 const ChatQueueProvider = () => {
@@ -201,9 +203,14 @@ const ChatQueueProvider = () => {
       });
   }, [activeJob, pauseChatQueue, setActiveJob, setErrors, upsertThreadMessage]);
 
+  const openThreadId = useAtomValue(threadAtom)?.id;
+  const activeReplyId = activeJob?.id;
+  useEffect(() => settlePython(activeReplyId, openThreadId), [activeReplyId, openThreadId]);
+
   useEffect(
     () => () => {
       abortAllStreams();
+      settlePython();
       resetChatQueue();
     },
     [resetChatQueue]

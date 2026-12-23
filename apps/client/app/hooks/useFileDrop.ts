@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useState, type RefObject } from 'react';
 
-import { getAttachmentKind } from '@/utils';
+import { EXCEL_MEDIA_TYPE, getAttachmentKind } from '@/utils';
 import { pickDropTarget, type DropTargetCandidate } from '@/utils/file-drop-target';
 
 /**
@@ -23,7 +23,8 @@ const hasFiles = (event: DragEvent) => Boolean(event.dataTransfer?.types.include
 const readMediaTypes = (dataTransfer: DataTransfer) => {
   const types = Array.from(dataTransfer.items)
     .filter(({ kind }) => kind === 'file')
-    .map(({ type }) => type);
+    // Most likely a CSV file. The name that would tell only comes with the drop.
+    .map(({ type }) => (type === EXCEL_MEDIA_TYPE ? 'text/csv' : type));
   // An empty type means unknown, not unsupported: Chrome reports one for an image dragged from a
   // page, whose file only gets its real type at drop.
   return types.length && types.every(Boolean) ? types : null;

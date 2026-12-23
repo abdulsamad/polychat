@@ -1,0 +1,120 @@
+// Bundle with esbuild, then run node's test runner (see chat-context.test.ts for the command).
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { isDrawableImage } from '@/utils';
+import { collectPythonFiles, describeDataFile, safeName } from './chat-files';
+import { describeResult, pythonChartSchema, sandboxMessageSchema } from './results';
+
+const file = (id: string, name: string, text: string, mediaType = 'text/csv') => ({
+  id,
+  name,
+  mediaType,
+  size: text.length,
+  dataUrl: `data:${mediaType};base64,${Buffer.from(text).toString('base64')}`,
+});
+
+test('data files get names that never hide each other, and other files are left out', () => {
+  const { files, names } = collectPythonFiles([
+    { imageAttachments: [file('1', 'sales.csv', 'a'), file('2', 'photo.png', 'x', 'image/png')] },
+    { fileAttachments: [file('3', 'sales.csv', 'b')] },
+    {
+      imageAttachments: [
+        file('4', 'sales.csv', 'a'),
+        file('5', '../up/x.json', '{}', 'application/json'),
+      ],
+    },
+  ]);
+  assert.deepEqual(
+    files.map(({ name }) => name),
+    ['sales.csv', 'sales-2.csv', '..-up-x.json']
+  );
+  assert.deepEqual(Object.fromEntries(names), {
+    1: 'sales.csv',
+    3: 'sales-2.csv',
+    4: 'sales.csv',
+    5: '..-up-x.json',
+  });
+});
+
+test('no file name can stand for a folder', () => {
+  const { files } = collectPythonFiles([
+    { imageAttachments: ['..', '.', '', '/'].map((name, id) => file(`${id}`, name, name)) },
+  ]);
+  for (const { name } of files) assert.match(name, /[^./]/);
+});
+
+test('with Python the model sees how a file starts; without, all of it', () => {
+  const long = file('1', 'long.csv', `é${'x'.repeat(9_000)}END`);
+  const preview = describeDataFile(long, 'long-2.csv');
+  assert.match(preview, /long-2\.csv.*Python can open it.*Only its first 4,000/s);
+  assert.ok(preview.includes('é') && !preview.includes('END'));
+  assert.match(describeDataFile(long), /Its content:.*END/s);
+});
+
+test('a chart must fit its series, and scatter needs numbers across', () => {
+  const chart = {
+    kind: 'bar',
+    title: '',
+    x: 'a',
+    series: ['b'],
+    rows: [
+      ['x', 1],
+      ['y', null],
+    ],
+  };
+  assert.ok(pythonChartSchema.safeParse(chart).success);
+  for (const bad of [
+    { ...chart, rows: [['x', 1, 2]] },
+    { ...chart, rows: [['x', 'text']] },
+    { ...chart, rows: [['x', Infinity]] },
+    { ...chart, kind: 'scatter' },
+    { ...chart, kind: 'pie' },
+    { ...chart, rows: Array.from({ length: 1001 }, () => ['x', 1]) },
+  ]) {
+    assert.equal(pythonChartSchema.safeParse(bad).success, false);
+  }
+});
+
+test('a long list is refused before its items are read', () => {
+  const chart = { kind: 'bar', title: '', x: 'a', series: ['b'] };
+  let reads = 0;
+  const rows = new Proxy(new Array(1_000_000), {
+    get: (target, key) => {
+      if (key !== 'length') reads += 1;
+      return Reflect.get(target, key);
+    },
+  });
+  assert.equal(pythonChartSchema.safeParse({ ...chart, rows }).success, false);
+  assert.ok(reads < 10);
+  const files = Array.from({ length: 21 }, () => ({ name: 'a', bytes: new ArrayBuffer(1) }));
+  const result = { type: 'result', id: '1', json: '{}' };
+  assert.ok(sandboxMessageSchema.safeParse({ ...result, files: files.slice(1) }).success);
+  assert.equal(sandboxMessageSchema.safeParse({ ...result, files }).success, false);
+});
+
+test('numbers that would freeze an axis are flattened or refused', () => {
+  const chart = { kind: 'line', title: '', x: 'a', series: ['b'] };
+  const parsed = pythonChartSchema.parse({ ...chart, rows: [[5e-324, 1]] });
+  assert.deepEqual(parsed.rows, [[0, 1]]);
+  assert.equal(pythonChartSchema.safeParse({ ...chart, rows: [[1e308, 1]] }).success, false);
+});
+
+test('a damaged file and a disguised name do no harm', () => {
+  const bad = { ...file('1', 'x.csv', ''), dataUrl: 'data:text/csv;base64,%%%' };
+  assert.match(describeDataFile(bad, 'x.csv'), /damaged/);
+  assert.equal(safeName('../a\u202efdp.exe'), '..-a-fdp.exe');
+});
+
+test('only plain pictures are drawn, whatever the attachment claims', () => {
+  const png = { mediaType: 'image/png', dataUrl: 'data:image/png;base64,AA' };
+  assert.ok(isDrawableImage(png));
+  assert.ok(isDrawableImage({ mediaType: 'image/jpg', dataUrl: 'data:image/jpg;base64,AA' }));
+  assert.equal(isDrawableImage({ ...png, dataUrl: 'data:image/svg+xml;base64,AA' }), false);
+  assert.equal(isDrawableImage({ ...png, mediaType: 'image/svg+xml' }), false);
+});
+
+test('the model reads both ends of a long output', () => {
+  const text = describeResult({ output: `START${'x'.repeat(20_000)}END` });
+  assert.ok(text.length < 8_200 && text.includes('START') && text.endsWith('END'));
+  assert.match(describeResult({}), /printed nothing/);
+});

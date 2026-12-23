@@ -54,7 +54,8 @@ const hasOutput = (message: IMessage) =>
         message.content.trim() ||
         message.reasoning ||
         message.fileAttachments?.length ||
-        message.foundImages?.length
+        message.foundImages?.length ||
+        message.pythonRuns?.length
       ));
 
 /** Whether a version of the answer holds a reply worth going back to. */

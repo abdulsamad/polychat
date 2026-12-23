@@ -16,6 +16,8 @@ import type {
   ChatSource,
   FoundImage,
   WebActivity,
+  PythonProgress,
+  PythonRun,
 } from 'utils';
 
 import { defaultModel, getDefaultModelConfig } from 'utils';
@@ -82,6 +84,9 @@ export interface IMessageCommons {
   fileAttachments?: ImageAttachment[];
   /** Pictures the reply is still generating. Only set while it streams. */
   pendingImages?: number;
+  pythonRuns?: PythonRun[];
+  /** What Python is doing right now. Only set while the reply streams. */
+  pythonProgress?: PythonProgress;
   /** Web pages the reply drew on, from a web search or a link the model read. */
   sources?: ChatSource[];
   /** Pictures an image search found, shown from their own sites. */
@@ -433,6 +438,8 @@ export interface IBaseModelConfig {
   webSearch?: boolean;
   /** Search with Firecrawl on a model that has its own search. Unset uses the model's own. */
   searchWith?: 'firecrawl';
+  /** False keeps the model from running Python. Unset lets it, where it can. */
+  pythonTool?: false;
   duration?: number;
   resolution?: string;
   aspectRatio?: string;
@@ -781,11 +788,13 @@ export const moveWaitingPromptsAtom = atom(
       from,
       option,
       settings,
+      runsPython,
     }: {
       threadId: ThreadId;
       from: string;
       option: ModelOption;
       settings: IThreadSettings<enabledModelsType>;
+      runsPython: boolean;
     }
   ) => {
     set(
@@ -793,7 +802,7 @@ export const moveWaitingPromptsAtom = atom(
       get(queuedChatJobsAtom).map((job) =>
         job.threadId === threadId &&
         job.thread.settings.model === from &&
-        canModelReadFiles(option, job.imageAttachments)
+        canModelReadFiles(option, job.imageAttachments, runsPython)
           ? { ...job, thread: { ...job.thread, settings } }
           : job
       )
@@ -974,12 +983,16 @@ export const restoreChatQueueAtom = atom(null, (get, set, jobs: ChatJob[]) => {
   });
 });
 
+export const endPythonRuns = (runs: PythonRun[]) =>
+  runs.map((run) => (run.status === 'running' ? { ...run, status: 'stopped' as const } : run));
+
 /** What a request left pending becomes once its page is gone: cut off, or never sent. */
 const endPendingRequest = (message: IMessage): IMessage => {
   const { requestState } = message.metadata;
   if (requestState !== 'queued' && requestState !== 'streaming') return message;
   return {
     ...message,
+    ...(message.pythonRuns && { pythonRuns: endPythonRuns(message.pythonRuns) }),
     metadata: {
       ...message.metadata,
       requestState: requestState === 'queued' ? 'unsent' : 'interrupted',
@@ -1134,7 +1147,11 @@ export const getSettingsForModel = (
     model: name,
     modelProvider: option?.provider,
     modelType: option?.type,
-    modelConfig: getDefaultModelConfig(name, option?.imageCapabilities, option?.videoCapabilities),
+    modelConfig: {
+      ...getDefaultModelConfig(name, option?.imageCapabilities, option?.videoCapabilities),
+      // Turned off, it stays off: it is a choice about the chat, not a setting of the model.
+      ...(settings.modelConfig.pythonTool === false && { pythonTool: false }),
+    },
   }) as IThreadSettings<enabledModelsType>;
 
 /** Switches the thread's model and resets its settings to that model's defaults. */

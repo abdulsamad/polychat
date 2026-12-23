@@ -1410,3 +1410,159 @@ test('Firecrawl chats are not told that photos cannot be shown', async () => {
   );
   assert.doesNotMatch(JSON.stringify(calls[0].body), /never answer with only a refusal/);
 });
+
+const pythonCall = (code: string, id = 'call_1') =>
+  sse([
+    chunk({
+      role: 'assistant',
+      tool_calls: [
+        {
+          index: 0,
+          id,
+          type: 'function',
+          function: { name: 'run_python', arguments: JSON.stringify({ code }) },
+        },
+      ],
+    }),
+    chunk({}, 'tool_calls'),
+    usageChunk(10, 5),
+  ]);
+
+const csv = 'region,sales\n' + 'North,1\n'.repeat(1_000) + 'LAST,2\n';
+const csvFile = {
+  id: 'f1',
+  name: 'sales.csv',
+  mediaType: 'text/csv',
+  size: csv.length,
+  dataUrl: `data:text/csv;base64,${Buffer.from(csv).toString('base64')}`,
+} as const;
+
+type PythonOptions = NonNullable<Parameters<typeof streamByokText>[0]['python']>;
+const pythonChat = (
+  run: PythonOptions['run'],
+  options: Partial<Parameters<typeof streamByokText>[0]> = {}
+) =>
+  streamByokText({
+    model: 'gpt-test',
+    provider: 'openai',
+    apiKey: 'sk-test-not-a-real-key',
+    profile: 'default' as Parameters<typeof streamByokText>[0]['profile'],
+    language: 'en-US' as Parameters<typeof streamByokText>[0]['language'],
+    prompt: 'Total sales?',
+    imageAttachments: [csvFile],
+    python: {
+      files: [{ name: 'sales.csv', size: csvFile.size, dataUrl: csvFile.dataUrl }],
+      names: new Map([['f1', 'sales.csv']]),
+      run,
+    },
+    maxRetries: 0,
+    ...options,
+  });
+
+const runsOf = (parts: ChatStreamPart[]) =>
+  parts.flatMap((part) => (part.type === 'python-run' ? [part.run] : []));
+
+test('a model runs Python on an attached file, then answers from the result', async () => {
+  const calls = stubFetch((_call, index) =>
+    index === 0 ? pythonCall('print(1002)') : textReply('1002 in all.')
+  );
+  const parts = await readAll(
+    await pythonChat(async (_code, onProgress) => {
+      onProgress({ phase: 'running' });
+      return {
+        output: '1002\n',
+        files: [{ name: 'out.csv', mediaType: 'text/csv', base64: 'YQ==' }],
+      };
+    })
+  );
+
+  const [{ id }] = runsOf(parts);
+  assert.deepEqual(runsOf(parts), [
+    { id, code: 'print(1002)', status: 'running' },
+    { id, code: 'print(1002)', status: 'done', output: '1002\n' },
+  ]);
+  assert.ok(parts.some((part) => part.type === 'file' && part.file.name === 'out.csv'));
+  const progress = parts.filter((part) => part.type === 'python-progress');
+  assert.equal(progress[0].progress?.phase, 'writing');
+  assert.equal(progress.at(-1)?.progress, undefined);
+  assert.ok(!parts.some((part) => part.type === 'error'));
+
+  const [first, second] = calls;
+  const sent = JSON.stringify(first.body.messages);
+  assert.ok(sent.includes('sales.csv') && sent.includes('North,1') && !sent.includes('LAST'));
+  assert.match(first.body.tools[0].function.description, /current folder: "sales\.csv"/);
+  const result = second.body.messages.at(-1);
+  assert.match(result.content, /1002[^]*out\.csv/);
+});
+
+test('a model that takes no tools gets the whole file instead', async () => {
+  const calls = stubFetch((_call, index) =>
+    index === 0
+      ? Response.json({ error: { message: 'tools are not supported' } }, { status: 400 })
+      : textReply('1002.')
+  );
+  const parts = await readAll(await pythonChat(() => assert.fail('nothing should run')));
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].body.tools, undefined);
+  assert.ok(JSON.stringify(calls[1].body.messages).includes('LAST,2'));
+  assert.ok(!parts.some((part) => part.type === 'error'));
+});
+
+test('a reply runs Python a few times, then has to answer', async () => {
+  let ran = 0;
+  const calls = stubFetch(({ body }, index) =>
+    body.tool_choice === 'none' || index > 30
+      ? textReply('That is all I have.')
+      : pythonCall('1/0', `call_${index}`)
+  );
+  const parts = await readAll(
+    await pythonChat(async () => {
+      ran += 1;
+      return { error: 'ZeroDivisionError' };
+    })
+  );
+  assert.equal(ran, 5);
+  assert.equal(calls.length, 6);
+  assert.equal(runsOf(parts).filter(({ status }) => status === 'failed').length, 5);
+  assert.ok(parts.some((part) => part.type === 'text'));
+});
+
+test('Python that could not start is shown, and the model is told to go without', async () => {
+  const calls = stubFetch((_call, index) =>
+    index === 0 ? pythonCall('1') : textReply('I could not check.')
+  );
+  const parts = await readAll(
+    await pythonChat(() => Promise.reject(new Error("Python couldn't be downloaded.")))
+  );
+  assert.equal(runsOf(parts).at(-1)?.status, 'unavailable');
+  assert.equal(runsOf(parts).at(-1)?.error, "Python couldn't be downloaded.");
+  assert.match(calls[1].body.messages.at(-1).content, /not available[^]*Do not try again/);
+});
+
+test('a model that keeps asking for Python after its last run still ends the reply', async () => {
+  const calls = stubFetch(() => pythonCall('1/0'));
+  const parts = await readAll(await pythonChat(async () => ({ error: 'ZeroDivisionError' })));
+  assert.equal(calls.length, 6);
+  assert.ok(!parts.some((part) => part.type === 'error'));
+  assert.equal(new Set(runsOf(parts).map(({ id }) => id)).size, 5);
+});
+
+test('an earlier file is only offered to Python when the request has it', async () => {
+  const messages = [
+    {
+      role: 'user' as const,
+      content: 'Look',
+      earlierDataFiles: [{ name: 'sales.csv', pythonName: 'sales-2.csv' }],
+    },
+    { role: 'user' as const, content: 'And now?' },
+  ];
+  const calls = stubFetch((_call, index) =>
+    index === 0
+      ? Response.json({ error: { message: 'tools are not supported' } }, { status: 400 })
+      : textReply('No.')
+  );
+  await readAll(await pythonChat(() => assert.fail(), { messages, prompt: undefined }));
+  const [first, second] = calls.map(({ body }) => JSON.stringify(body.messages));
+  assert.match(first, /still there for Python to open: sales-2\.csv/);
+  assert.match(second, /not sent again: sales\.csv/);
+});

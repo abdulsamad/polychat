@@ -363,8 +363,8 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
                 : undefined
             }
           />
-        ) : // The reply's own web status says what is happening; dots would repeat it.
-        messages[statusAnchorIndex]?.webActivity ? null : (
+        ) : messages[statusAnchorIndex]?.webActivity ||
+          messages[statusAnchorIndex]?.pythonProgress ? null : (
           <Typing />
         ))}
       {chatError && !isImageModel && (
@@ -419,7 +419,8 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
           <div
             ref={contentRef}
             className={clsx(
-              'mx-auto w-full min-w-0 max-w-5xl flex-1 overflow-x-clip pb-5',
+              // Holds its own hidden status lines, which could otherwise scroll the box around the thread.
+              'relative mx-auto w-full min-w-0 max-w-5xl flex-1 overflow-x-clip pb-5',
               // Messages stay in block flow so their margins collapse; the empty state fills the height.
               !hasMessages && 'flex flex-col'
             )}>

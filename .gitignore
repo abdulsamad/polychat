@@ -108,3 +108,6 @@ CLAUDE.local.md
 .codex/.headroom_wrap_*.json
 codex.local.md
 CODEX.local.md
+
+# Python runtime, downloaded by scripts/fetch-python.mjs
+/apps/client/public/python/

@@ -73,13 +73,41 @@ export const webProblems = [
 ] as const;
 export type WebProblem = (typeof webProblems)[number];
 
+export interface PythonChart {
+  kind: 'bar' | 'line' | 'area' | 'scatter';
+  title: string;
+  x: string;
+  series: string[];
+  rows: (number | string | null)[][];
+}
+
+export interface PythonRun {
+  id: string;
+  code: string;
+  /**
+   * `stopped`: the reply was stopped, or its page closed, before the code finished.
+   * `unavailable`: Python itself could not start, and `error` says why.
+   */
+  status: 'running' | 'done' | 'failed' | 'stopped' | 'unavailable';
+  output?: string;
+  error?: string;
+  charts?: PythonChart[];
+}
+
+export type PythonProgress =
+  | { phase: 'writing' | 'starting' | 'running' }
+  | { phase: 'downloading'; loaded: number; total: number };
+
 export type ChatStreamPart =
   | { type: 'text'; text: string }
   | { type: 'reasoning'; text: string }
   | { type: 'reasoning-end' }
-  | { type: 'file'; file: GeneratedFileAttachment }
+  | { type: 'file'; file: GeneratedFileAttachment; fromPython?: true }
   /** How many pictures the reply is still generating, sent whenever that number changes. */
   | { type: 'image-progress'; pending: number }
+  | { type: 'python-progress'; progress?: PythonProgress }
+  /** A run of Python, sent when it starts and again, with the same id, when it ends. */
+  | { type: 'python-run'; run: PythonRun }
   | { type: 'source'; source: ChatSource }
   /** Pictures from one image search. */
   | { type: 'found-images'; images: FoundImage[] }

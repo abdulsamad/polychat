@@ -3,7 +3,7 @@ import type { enabledModelsType } from 'utils';
 import type { IThreadSettings } from '@/store';
 import { providerForModel } from './byok-providers';
 import { getProviderKeyStatus, type VaultKeyId } from './byok-vault';
-import { getWebAccess, getWebSearchService } from './model-capabilities';
+import { getPythonUnavailable, getWebAccess, getWebSearchService } from './model-capabilities';
 
 /**
  * The saved keys a chat's next request uses: its model's, and Firecrawl's when the chat searches
@@ -30,3 +30,20 @@ export const getRequestKeys = (
 /** Whether any key the chat's next request uses is saved but still locked. */
 export const hasLockedRequestKey = (...args: Parameters<typeof getRequestKeys>) =>
   getRequestKeys(...args).some((key) => getProviderKeyStatus(args[0], key) === 'locked');
+
+export const canRunPython = (
+  accountId: string,
+  { model, modelProvider, modelType, modelConfig, profile }: IThreadSettings<enabledModelsType>,
+  supportsTools?: boolean
+) => {
+  if ((modelType ?? 'text') !== 'text' || modelConfig.pythonTool === false) return false;
+  const provider = providerForModel(model, modelProvider);
+  return !getPythonUnavailable({
+    hasOwnKey: getProviderKeyStatus(accountId, provider) !== 'missing',
+    webAccess: getWebAccess(provider, model, supportsTools),
+    supportsTools,
+    profile,
+    webSearch: modelConfig.webSearch,
+    searchWith: modelConfig.searchWith,
+  });
+};

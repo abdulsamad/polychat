@@ -7,8 +7,10 @@ import { toast } from 'sonner';
 import {
   byokProviderRequestAtom,
   composerAttachmentsAtom,
+  getSettingsForModel,
   messagesAtom,
   resendWaitHintAtom,
+  threadAtom,
 } from '@/store';
 import { ModelCombobox } from '@/components/ModelCombobox';
 import { Button } from '@/components/ui/button';
@@ -16,7 +18,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import { useProviderKeyStatus } from '@/hooks/useProviderKeyStatus';
 import { useSettingsPanel } from '@/hooks/useUrlPanel';
+import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
 import { canModelReadFiles } from '@/utils/message-actions';
+import { canRunPython } from '@/utils/request-keys';
 
 interface RegenerateWithProps {
   /** The reply to ask for again, or the prompt whose reply failed. */
@@ -60,6 +64,7 @@ const RegenerateWith = ({
   followerIds = [],
 }: RegenerateWithProps) => {
   const { user } = useUser();
+  const thread = useAtomValue(threadAtom);
   const messages = useAtomValue(messagesAtom);
   const draftFiles = useAtomValue(composerAttachmentsAtom);
   const waitHint = useAtomValue(resendWaitHintAtom);
@@ -76,6 +81,14 @@ const RegenerateWith = ({
     ...[question, ...followers].flatMap((message) => message?.imageAttachments ?? []),
     ...draftFiles,
   ];
+  const runsPython = (model: ModelOption) => {
+    if (!thread) return false;
+    const settings =
+      thread.settings.model === model.name
+        ? thread.settings
+        : getSettingsForModel(thread.settings, model.name, model);
+    return canRunPython(user?.id ?? getAnonymousWorkspaceAccount(), settings, model.supportsTools);
+  };
   const options = models
     .filter(
       (model) =>
@@ -84,7 +97,7 @@ const RegenerateWith = ({
         (user || getKeyStatus(model.provider) !== 'missing')
     )
     .map((model) =>
-      canModelReadFiles(model, files)
+      canModelReadFiles(model, files, runsPython(model))
         ? model
         : { ...model, disabled: true, disabledReason: "Can't read your files" }
     );

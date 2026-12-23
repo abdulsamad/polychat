@@ -228,3 +228,25 @@ test('found pictures are kept once each, and no more than a reply can find', () 
   assert.equal(urls.length, 30);
   assert.equal(new Set(urls).size, 30);
 });
+
+test('Python runs come back checked: nothing is left running, and a bad chart is dropped', () => {
+  const chart = { kind: 'bar', title: 'Sales', x: 'a', series: ['b'], rows: [['x', 1]] };
+  const run = { id: 'same', code: 'print(1)', status: 'done', output: '1', charts: [chart] };
+  const pythonRuns = [
+    run,
+    { ...run, status: 'running' },
+    { ...run, charts: [{ ...chart, rows: [['x', '<b>']] }] },
+  ];
+  const result = parseThreadExport(exported({}, [prompt, { ...reply, pythonRuns }]), newId);
+  assert.ok(result.ok);
+  const runs = result.chat.messages[1].pythonRuns ?? [];
+  assert.deepEqual(
+    runs.map(({ status, charts }) => [status, charts?.length ?? 0]),
+    [
+      ['done', 1],
+      ['stopped', 1],
+      ['done', 0],
+    ]
+  );
+  assert.equal(new Set(runs.map(({ id }) => id)).size, 3);
+});

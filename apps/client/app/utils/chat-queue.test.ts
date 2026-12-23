@@ -336,6 +336,7 @@ test('prompts waiting for a failed model follow the chat to the new one, if it c
     from: thread.settings.model,
     option: { name: 'new', type: 'text' } as ModelOption,
     settings: getSettingsForModel(thread.settings, 'new'),
+    runsPython: false,
   });
   assert.deepEqual(
     store.get(queuedChatJobsAtom).map((queued) => queued.thread.settings.model as string),
