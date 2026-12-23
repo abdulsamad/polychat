@@ -76,3 +76,23 @@ export const describeDataFile = (
     .join(' ');
   return `${heading}\n<file>\n${text.slice(0, limit)}\n</file>`;
 };
+
+/** For a model that can't run Python itself, so the code it writes works when the user presses Run. */
+export const getRunnablePythonNote = (
+  { files, names }: PythonFiles,
+  attachments: readonly Pick<ImageAttachment, 'id' | 'name'>[] = []
+) => {
+  const renamed = attachments.flatMap(({ id, name }) => {
+    const pythonName = names.get(id);
+    return pythonName && pythonName !== name ? [{ name, pythonName }] : [];
+  });
+  return [
+    '[Note from the app: the user can press Run on a Python code block in your reply, which runs it in their browser. If the answer needs exact numbers from the attached data, a chart or a new file, write one complete Python block for it instead of estimating.',
+    `Its current folder has ${files.map(({ name }) => JSON.stringify(name)).join(', ')}. It has the standard library, numpy and pandas, no other package, no internet and no input(), and print shows results.`,
+    ...renamed.map(
+      ({ name, pythonName }) =>
+        `The ${JSON.stringify(name)} attached to this message is ${JSON.stringify(pythonName)} there.`
+    ),
+    'For a chart, do not use matplotlib: call show_chart(data, kind, x=None, y=None, title=None), which is already defined, where data is a DataFrame of at most 1000 rows, kind is "bar", "line", "area" or "scatter", x is a column name and y is a column name or a list of them. To give the user a file, save it in /output. You will not see the result. Do not mention this note.]',
+  ].join(' ');
+};

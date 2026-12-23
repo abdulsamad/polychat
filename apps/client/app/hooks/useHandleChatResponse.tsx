@@ -5,7 +5,13 @@ import { useAuth, useUser } from '@clerk/react-router';
 import axios from 'axios';
 import useSound from 'use-sound';
 
-import { VideoApiError, type VideoJob, modelProviderLabels, supportedImageModels } from 'utils';
+import {
+  MAX_CHAT_MESSAGE_CHARS,
+  VideoApiError,
+  type VideoJob,
+  modelProviderLabels,
+  supportedImageModels,
+} from 'utils';
 import { providerForModel } from '@/utils/byok-providers';
 import { getProviderKey, getProviderKeyStatus, isProviderConfigured } from '@/utils/byok-vault';
 
@@ -26,7 +32,7 @@ import { buildContextMessages, getContextMessageLimit } from '@/utils/chat-conte
 import { getWebAccess } from '@/utils/model-capabilities';
 import { canRunPython, getRequestKeys } from '@/utils/request-keys';
 import { startPythonReply } from '@/utils/python';
-import { collectPythonFiles } from '@/utils/python/chat-files';
+import { collectPythonFiles, getRunnablePythonNote } from '@/utils/python/chat-files';
 import { isDiscardedStream } from '@/utils/chat-stream-registry';
 import { endPythonRuns, toFileAttachment, upsertPythonRun } from '@/utils/reply-parts';
 import { readReplyPart, REPLY_IDLE_MESSAGE } from '@/utils/reply-stream';
@@ -286,14 +292,26 @@ const useHandleChatResponse = () => {
           : undefined;
 
         const isMultiTurn = thread.settings.conversationContextMode === 'multi-turn';
+        // Named from the whole chat, as Run names them, or a name used twice could open the older file.
+        const chatFiles = collectPythonFiles([...messages, { imageAttachments }]);
+        const ownNames = new Set(imageAttachments.map(({ id }) => chatFiles.names.get(id)));
         const pythonFiles =
           apiKey && canRunPython(accountId, thread.settings, supportsTools)
-            ? collectPythonFiles([...(isMultiTurn ? messages : []), { imageAttachments }])
+            ? isMultiTurn
+              ? chatFiles
+              : { ...chatFiles, files: chatFiles.files.filter(({ name }) => ownNames.has(name)) }
             : undefined;
 
         python =
           pythonFiles &&
           startPythonReply({ threadId: thread.id, files: pythonFiles.files, signal });
+
+        const note =
+          !pythonFiles && chatFiles.files.length && thread.settings.profile !== 'grammar-corrector'
+            ? `\n\n${getRunnablePythonNote(chatFiles, imageAttachments)}`
+            : '';
+        const sentPrompt =
+          prompt.length + note.length <= MAX_CHAT_MESSAGE_CHARS ? `${prompt}${note}` : prompt;
 
         // Timing for speed stats, from the request to its first answer token and to its end.
         const requestStartedAt = performance.now();
@@ -303,7 +321,7 @@ const useHandleChatResponse = () => {
             ? {
                 messages: buildContextMessages(
                   messages.filter(({ type }) => type === 'text'),
-                  prompt,
+                  sentPrompt,
                   imageAttachments,
                   {
                     maxMessages: getContextMessageLimit(thread.settings.contextMessageLimit),
@@ -312,7 +330,7 @@ const useHandleChatResponse = () => {
                   }
                 ),
               }
-            : { prompt, imageAttachments }),
+            : { prompt: sentPrompt, imageAttachments }),
           model: thread.settings.model,
           provider,
           profile: thread.settings.profile,
