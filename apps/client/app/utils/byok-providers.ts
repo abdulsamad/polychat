@@ -48,6 +48,7 @@ import type { ContextMessage } from './chat-context';
 import {
   getIgnoredSampling,
   getMaxOutputTokens,
+  getThinkingUnavailable,
   usesLatestClaudeWebTools,
   type WebAccess,
 } from './model-capabilities';
@@ -438,7 +439,6 @@ export const streamByokText = async ({
       maxPageReads: MAX_PAGE_READS,
       signal,
     });
-  const useResponsesApi = Boolean(webTools && webAccess?.searchUsesResponsesApi);
   const imageTools = imageTool && {
     generate_image: tool({
       description: `Generate an image from a text description. Use it only when the user asks for an image, drawing or picture. The image is shown to the user automatically, so do not repeat it as a link, SVG or base64.${firecrawlTools ? ' To show existing photos of real things, use image_search instead.' : usesBuiltInSearch ? ' When the user wants existing photos of real things, search the web instead.' : ''}`,
@@ -503,6 +503,12 @@ export const streamByokText = async ({
         },
       }),
     };
+  const useResponsesApi = Boolean(
+    (webTools && webAccess?.searchUsesResponsesApi) ||
+    // Its Chat API drops these models' thinking once a request has a tool. Chats accept that for
+    // the image tool, but in Compare it would change the answers being judged.
+    (pythonTools && !imageTools && getThinkingUnavailable(providerName, model))
+  );
   // Tools this app runs itself, unlike the provider's web tools.
   const ownTools =
     imageTools || firecrawlTools || pythonTools
@@ -524,7 +530,9 @@ export const streamByokText = async ({
       instructions,
       messages: (
         messages ?? [{ role: 'user' as const, content: prompt || '', imageAttachments }]
-      ).map((message) => toModelMessage(message, python, Boolean(withOwnTools && pythonTools))),
+      ).map((message) =>
+        toModelMessage(message, python, Boolean(withOwnTools && pythonTools), providerName)
+      ),
       temperature: ignoredSampling.temperature ? undefined : config.temperature,
       seed: config.seed,
       tools: { ...config.tools, ...(withOwnTools && ownTools), ...webTools },
@@ -1001,9 +1009,11 @@ const toModelMessage = (
     earlierDataFiles?: ContextMessage['earlierDataFiles'];
   },
   python: PythonToolOptions | undefined,
-  canRunCode: boolean
+  canRunCode: boolean,
+  provider: modelProviderType
 ) => {
-  const dataFiles = python ? imageAttachments.filter(isDataFile) : [];
+  // Only Gemini takes a CSV as a file; the other SDKs refuse the request.
+  const dataFiles = python || provider !== 'google' ? imageAttachments.filter(isDataFile) : [];
   const text = [
     ...dataFiles.map((file) =>
       describeDataFile(file, canRunCode ? python?.names.get(file.id) : undefined)

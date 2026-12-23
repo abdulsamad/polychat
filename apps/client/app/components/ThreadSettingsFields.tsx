@@ -16,7 +16,7 @@ import {
   getThinkingUnavailable,
   getWebAccess,
   getWebSearchService,
-  type PythonUnavailable,
+  pythonUnavailableText,
 } from '@/utils/model-capabilities';
 import { getVideoSettingOptions } from '@/utils/video-settings';
 import { useProviderKeyStatus } from '@/hooks/useProviderKeyStatus';
@@ -47,13 +47,6 @@ const optionalNumber = (value: string) => (value === '' ? undefined : Number(val
 
 const fieldLabel =
   'ml-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground';
-
-const pythonUnavailableText: Record<PythonUnavailable, string> = {
-  'free-model': "Free models can't run code. Use your own key to work with data and charts.",
-  'no-tools': "This model can't run code.",
-  profile: "This profile only returns revised text, so it doesn't run code.",
-  'web-search': "This model can't run code while web search is on.",
-};
 
 interface ThreadSettingsFieldsProps {
   settings: ThreadSettings;

@@ -11,7 +11,6 @@ import { getProviderKey, getProviderKeyStatus, isProviderConfigured } from '@/ut
 
 import {
   byokHintAtom,
-  endPythonRuns,
   type ChatJob,
   type IMessage,
   removeThreadMessageAtom,
@@ -26,9 +25,10 @@ import {
 import { buildContextMessages, getContextMessageLimit } from '@/utils/chat-context';
 import { getWebAccess } from '@/utils/model-capabilities';
 import { canRunPython, getRequestKeys } from '@/utils/request-keys';
-import { runPython } from '@/utils/python';
+import { startPythonReply } from '@/utils/python';
 import { collectPythonFiles } from '@/utils/python/chat-files';
 import { isDiscardedStream } from '@/utils/chat-stream-registry';
+import { endPythonRuns, toFileAttachment, upsertPythonRun } from '@/utils/reply-parts';
 import { readReplyPart, REPLY_IDLE_MESSAGE } from '@/utils/reply-stream';
 import { markStartedToastAsSeen } from '@/utils/lforage';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
@@ -110,6 +110,7 @@ const useHandleChatResponse = () => {
     const isVideoModel = thread.settings.modelType === 'video';
     let videoJob: VideoJob | undefined;
     const videoStartedAt = Date.now();
+    let python: ReturnType<typeof startPythonReply> | undefined;
 
     try {
       if (accountId !== job.accountId) return { status: 'discarded' as const };
@@ -290,6 +291,10 @@ const useHandleChatResponse = () => {
             ? collectPythonFiles([...(isMultiTurn ? messages : []), { imageAttachments }])
             : undefined;
 
+        python =
+          pythonFiles &&
+          startPythonReply({ threadId: thread.id, files: pythonFiles.files, signal });
+
         // Timing for speed stats, from the request to its first answer token and to its end.
         const requestStartedAt = performance.now();
         let ttftMs: number | undefined;
@@ -330,18 +335,7 @@ const useHandleChatResponse = () => {
                 ? referenceImages
                 : undefined,
           },
-          python: pythonFiles && {
-            ...pythonFiles,
-            run: (code, onProgress) =>
-              runPython({
-                threadId: thread.id,
-                replyId: job.id,
-                files: pythonFiles.files,
-                code,
-                signal,
-                onProgress,
-              }),
-          },
+          python: pythonFiles && python && { ...pythonFiles, run: python.run },
           getToken,
           apiKey,
           signal,
@@ -567,28 +561,15 @@ const useHandleChatResponse = () => {
               content += part.text;
               scheduleMessageUpdate();
             } else if (part.type === 'file') {
-              const dataUrl = `data:${part.file.mediaType};base64,${part.file.base64}`;
-              const encodedSize = part.file.base64.length;
-              const padding = part.file.base64.endsWith('==')
-                ? 2
-                : part.file.base64.endsWith('=')
-                  ? 1
-                  : 0;
-              const name = part.file.name || 'generated-file';
-              const id = crypto.randomUUID();
+              const file = toFileAttachment(part.file);
               fileAttachments = [
                 ...fileAttachments.filter(
-                  (file) => !(part.fromPython && pythonFileIds.has(file.id) && file.name === name)
+                  ({ id, name }) =>
+                    !(part.fromPython && pythonFileIds.has(id) && name === file.name)
                 ),
-                {
-                  id,
-                  name,
-                  mediaType: part.file.mediaType,
-                  size: Math.max(0, Math.floor((encodedSize * 3) / 4) - padding),
-                  dataUrl,
-                },
+                file,
               ];
-              if (part.fromPython) pythonFileIds.add(id);
+              if (part.fromPython) pythonFileIds.add(file.id);
               scheduleMessageUpdate();
             } else if (part.type === 'image-progress') {
               pendingImages = part.pending;
@@ -597,9 +578,7 @@ const useHandleChatResponse = () => {
               pythonProgress = part.progress;
               scheduleMessageUpdate();
             } else if (part.type === 'python-run') {
-              pythonRuns = pythonRuns.some(({ id }) => id === part.run.id)
-                ? pythonRuns.map((run) => (run.id === part.run.id ? part.run : run))
-                : [...pythonRuns, part.run];
+              pythonRuns = upsertPythonRun(pythonRuns, part.run);
               scheduleMessageUpdate();
             } else if (part.type === 'source') {
               sources = [...sources, part.source];
@@ -746,6 +725,8 @@ const useHandleChatResponse = () => {
       }
 
       return failed('Something went wrong. Try again.', isSharedApiRequest);
+    } finally {
+      python?.end();
     }
   };
 

@@ -8,21 +8,28 @@ import {
 } from 'react';
 import {
   CornerDownRightIcon,
-  ImagePlusIcon,
+  FileTextIcon,
+  PaperclipIcon,
   SendHorizonalIcon,
   SquareIcon,
   XIcon,
 } from 'lucide-react';
 
+import { toast } from 'sonner';
 import type { ImageAttachment } from 'utils';
 import { Button } from '@/components/ui/button';
 import AttachmentViewer from '@/components/Message/AttachmentViewer';
 import { Textarea } from '@/components/ui/textarea';
 import FileDropOverlay from '@/components/Input/FileDropOverlay';
 import useFileDrop, { summarizeDrop, type FileDrag, type FileDropState } from '@/hooks/useFileDrop';
-import { ATTACHMENT_TYPES, getAttachmentKind, MAX_IMAGE_ATTACHMENTS } from '@/utils';
-
-export const COMPARE_IMAGE_TYPES = ATTACHMENT_TYPES.image.join(',');
+import {
+  ATTACHMENT_TYPES,
+  cn,
+  getAttachmentKind,
+  isDrawableImage,
+  MAX_IMAGE_ATTACHMENTS,
+} from '@/utils';
+import { DATA_FILE_TYPES, isDataFile } from '@/utils/python/chat-files';
 
 /** Mirrors the server-side prompt limit in `chatRequestSchema`. */
 const MAX_PROMPT_LENGTH = 32_000;
@@ -36,12 +43,13 @@ interface CompareComposerProps {
   canSubmit: boolean;
   disabledReason?: string;
   children?: ReactNode;
-  images: readonly ImageAttachment[];
-  /** Images can only be attached when every model in the run accepts them. */
+  attachments: readonly ImageAttachment[];
+  /** Every file goes to every model in the run, so all of them must be able to read it. */
   canAttachImages: boolean;
-  attachImagesHint: string;
-  onAddImages: (files: File[] | FileList) => void;
-  onRemoveImage: (id: string) => void;
+  canAttachData: boolean;
+  attachHint: string;
+  onAddFiles: (files: File[] | FileList) => void;
+  onRemoveFile: (id: string) => void;
   /** Present when the shown run can be continued. */
   followUp?: {
     isActive: boolean;
@@ -59,11 +67,12 @@ const CompareComposer = ({
   canSubmit,
   disabledReason,
   children,
-  images,
+  attachments,
   canAttachImages,
-  attachImagesHint,
-  onAddImages,
-  onRemoveImage,
+  canAttachData,
+  attachHint,
+  onAddFiles,
+  onRemoveFile,
   followUp,
 }: CompareComposerProps) => {
   const formRef = useRef<HTMLFormElement>(null);
@@ -72,38 +81,43 @@ const CompareComposer = ({
   const [previewImage, setPreviewImage] = useState<ImageAttachment>();
   const isFollowingUp = Boolean(followUp?.isActive);
 
-  // Images go to every model in the run, so a drop follows the same rule as the attach button.
+  const canAttach = canAttachImages || canAttachData;
+  const acceptedNames = [canAttachImages && 'images', canAttachData && 'CSV or JSON files']
+    .filter(Boolean)
+    .join(', ');
   const getDropState = ({ mediaTypes }: FileDrag): FileDropState => {
-    if (!canAttachImages) {
-      return { refused: true, title: "Can't attach images here", detail: attachImagesHint };
+    if (!canAttach) {
+      return { refused: true, title: "Can't attach files here", detail: attachHint };
     }
-    const room = MAX_IMAGE_ATTACHMENTS - images.length;
+    const room = MAX_IMAGE_ATTACHMENTS - attachments.length;
     if (room <= 0) {
       return {
         refused: true,
         title: 'Attachment limit reached',
-        detail: `You can attach up to ${MAX_IMAGE_ATTACHMENTS} images.`,
+        detail: `You can attach up to ${MAX_IMAGE_ATTACHMENTS} files.`,
       };
     }
     if (!mediaTypes) {
-      return { refused: false, title: 'Drop to attach', detail: 'JPEG, PNG, WebP or GIF images' };
+      return { refused: false, title: 'Drop to attach', detail: acceptedNames };
     }
     const { usable, detail } = summarizeDrop(
       mediaTypes,
-      (mediaType) => getAttachmentKind(mediaType) === 'image',
+      (mediaType) =>
+        (canAttachImages && getAttachmentKind(mediaType) === 'image') ||
+        (canAttachData && isDataFile({ mediaType })),
       room
     );
     return usable.length
       ? { refused: false, title: 'Drop to attach', detail }
       : {
           refused: true,
-          title: 'Compare accepts images only',
-          detail: 'Drop JPEG, PNG, WebP or GIF images.',
+          title: "These models can't all read that",
+          detail: `Drop ${acceptedNames}.`,
         };
   };
   const fileDrag = useFileDrop(formRef, {
     canDrop: (drag) => !getDropState(drag).refused,
-    onDrop: onAddImages,
+    onDrop: onAddFiles,
   });
   const fileDrop = fileDrag && getDropState(fileDrag);
 
@@ -173,31 +187,48 @@ const CompareComposer = ({
             </p>
           </div>
         )}
-        {images.length > 0 && (
-          <ul aria-label="Attached images" className="flex min-w-0 gap-2 overflow-x-auto px-1 pt-1">
-            {images.map((image) => (
+        {attachments.length > 0 && (
+          <ul aria-label="Attached files" className="flex min-w-0 gap-2 overflow-x-auto px-1 pt-1">
+            {attachments.map((attachment) => (
               <li
-                key={image.id}
-                className="composer-attachment-entry relative size-14 shrink-0 overflow-hidden rounded-xl border border-border/70 bg-muted">
-                <button
-                  type="button"
-                  aria-label={`View ${image.name} full screen`}
-                  className="block size-full transition-[scale] duration-150 ease-[var(--ease-out)] active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset motion-reduce:active:scale-100"
-                  onClick={() => setPreviewImage(image)}>
-                  <img
-                    src={image.dataUrl}
-                    alt={image.name}
-                    draggable={false}
-                    className="size-full object-cover"
-                  />
-                </button>
+                key={attachment.id}
+                className={cn(
+                  'composer-attachment-entry relative h-14 shrink-0 overflow-hidden rounded-xl border border-border/70 bg-muted',
+                  isDrawableImage(attachment)
+                    ? 'w-14'
+                    : 'flex max-w-52 items-center gap-2 pr-8 pl-3'
+                )}>
+                {isDrawableImage(attachment) ? (
+                  <button
+                    type="button"
+                    aria-label={`View ${attachment.name} full screen`}
+                    className="block size-full transition-[scale] duration-150 ease-[var(--ease-out)] active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset motion-reduce:active:scale-100"
+                    onClick={() => setPreviewImage(attachment)}>
+                    <img
+                      src={attachment.dataUrl}
+                      alt={attachment.name}
+                      draggable={false}
+                      className="size-full object-cover"
+                    />
+                  </button>
+                ) : (
+                  <>
+                    <FileTextIcon
+                      className="size-4 shrink-0 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                    <span className="truncate text-xs text-foreground" title={attachment.name}>
+                      {attachment.name}
+                    </span>
+                  </>
+                )}
                 <Button
                   type="button"
                   variant="secondary"
                   size="icon"
-                  aria-label={`Remove ${image.name}`}
+                  aria-label={`Remove ${attachment.name}`}
                   className="absolute top-0.5 right-0.5 size-6 rounded-full p-0 shadow-sm [&_svg]:size-3"
-                  onClick={() => onRemoveImage(image.id)}>
+                  onClick={() => onRemoveFile(attachment.id)}>
                   <XIcon />
                 </Button>
               </li>
@@ -208,12 +239,16 @@ const CompareComposer = ({
           <input
             ref={fileInputRef}
             type="file"
-            accept={COMPARE_IMAGE_TYPES}
+            accept={[
+              ...(canAttachImages ? ATTACHMENT_TYPES.image : []),
+              // By extension too: Windows with Excel lists CSV files under another type.
+              ...(canAttachData ? [...DATA_FILE_TYPES, '.csv', '.json'] : []),
+            ].join(',')}
             multiple
             hidden
             tabIndex={-1}
             onChange={(event) => {
-              if (event.target.files?.length) onAddImages(event.target.files);
+              if (event.target.files?.length) onAddFiles(event.target.files);
               event.target.value = '';
             }}
           />
@@ -221,12 +256,13 @@ const CompareComposer = ({
             type="button"
             variant="ghost"
             size="icon"
-            disabled={!canAttachImages}
-            title={attachImagesHint}
-            aria-label={`Attach images. ${attachImagesHint}`}
-            className="size-10 shrink-0 rounded-full text-muted-foreground hover:text-foreground sm:size-11"
-            onClick={() => fileInputRef.current?.click()}>
-            <ImagePlusIcon className="size-4" />
+            // Stays pressable, so a press can say why files can't be attached.
+            aria-disabled={!canAttach}
+            title={attachHint}
+            aria-label={`Attach files. ${attachHint}`}
+            className="size-10 shrink-0 rounded-full text-muted-foreground hover:text-foreground aria-disabled:opacity-50 sm:size-11"
+            onClick={() => (canAttach ? fileInputRef.current?.click() : toast(attachHint))}>
+            <PaperclipIcon className="size-4" />
           </Button>
           <Textarea
             ref={textareaRef}

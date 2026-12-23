@@ -32,10 +32,16 @@ export interface ContextMessage {
   /** Pictures an image search showed. Only the search is carried, never an address. */
   foundImages?: { query: string }[];
   pythonRuns?: PythonRun[];
+  fileAttachments?: Pick<ImageAttachment, 'name'>[];
   earlierDataFiles?: { name: string; pythonName: string }[];
 }
 
-const getContextText = ({ content, foundImages, pythonRuns }: ContextMessage) => {
+export const getContextText = ({
+  content,
+  foundImages,
+  pythonRuns,
+  fileAttachments,
+}: Pick<ContextMessage, 'content' | 'foundImages' | 'pythonRuns' | 'fileAttachments'>) => {
   if (content.trim()) return content;
   const charts = (pythonRuns ?? []).flatMap((run) => run.charts ?? []);
   return [
@@ -43,6 +49,8 @@ const getContextText = ({ content, foundImages, pythonRuns }: ContextMessage) =>
       `[Showed pictures found for: ${[...new Set(foundImages.map(({ query }) => query))].join(', ')}]`,
     charts.length &&
       `[Showed charts made with Python: ${charts.map(({ kind, title }) => title || kind).join(', ')}]`,
+    fileAttachments?.length &&
+      `[Made files: ${fileAttachments.map(({ name }) => name).join(', ')}]`,
   ]
     .filter(Boolean)
     .join('\n');

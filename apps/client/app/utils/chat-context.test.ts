@@ -232,3 +232,14 @@ test('a reply of charts alone is carried by their names', () => {
   );
   assert.equal(context[1].content, '[Showed charts made with Python: Sales]');
 });
+
+test('a reply of files alone is carried by their names', () => {
+  const context = buildContextMessages(
+    [
+      user('Clean it'),
+      { role: 'assistant', content: '', fileAttachments: [{ name: 'clean.csv' }] },
+    ],
+    'Now chart it'
+  );
+  assert.equal(context[1].content, '[Made files: clean.csv]');
+});

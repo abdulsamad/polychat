@@ -74,6 +74,7 @@ export const exportRunsCsv = (
     'suite_prompt_number',
     // Appended last, so files read by column position keep their layout.
     'output_type',
+    'python_runs',
   ];
   const rows = runs.flatMap((run) =>
     run.columns.map((column) => {
@@ -115,6 +116,7 @@ export const exportRunsCsv = (
         run.suite?.suiteRunId,
         run.suite ? run.suite.index + 1 : undefined,
         run.outputType ?? 'text',
+        column.pythonRuns?.length ?? 0,
       ]
         .map(csvCell)
         .join(',');

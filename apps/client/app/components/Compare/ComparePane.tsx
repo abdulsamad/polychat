@@ -15,6 +15,7 @@ import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import { describeSettings } from '@/utils/compare-settings';
 import type { CompareSlotSettings } from '@/utils/lforage';
 import type { CompareSlot, SlotProblem } from '@/utils/compare-slots';
+import type { PythonUnavailable } from '@/utils/model-capabilities';
 import {
   getDisplayName,
   ModelCombobox,
@@ -119,6 +120,9 @@ interface PaneSetupCardProps {
   problem?: SlotProblem;
   /** The model runs on the shared keys rather than the user's own. */
   isShared: boolean;
+  pythonUnavailable?: PythonUnavailable;
+  /** Another pane can run Python and this one can't, so say so before the run. */
+  isWithoutPython: boolean;
   canEdit: boolean;
   canRemove: boolean;
   /** Highest sample count that still fits the run's column limits. */
@@ -148,6 +152,8 @@ export const PaneSetupCard = memo(
     options,
     problem,
     isShared,
+    pythonUnavailable,
+    isWithoutPython,
     canEdit,
     canRemove,
     maxSamples,
@@ -255,6 +261,7 @@ export const PaneSetupCard = memo(
             settings={slot.settings}
             samples={samples}
             maxSamples={maxSamples}
+            pythonUnavailable={pythonUnavailable}
             disabled={!canEdit}
             onChange={(next) => onChangeSettings(slot.id, next)}
             trigger={
@@ -276,6 +283,16 @@ export const PaneSetupCard = memo(
             </span>
           )}
         </div>
+        {isWithoutPython && !problem && (
+          <p className="max-w-64 text-xs text-pretty text-muted-foreground">
+            No Python:{' '}
+            {isShared
+              ? "free models can't run it."
+              : pythonUnavailable === 'profile'
+                ? "this profile doesn't run it."
+                : "this model can't run it."}
+          </p>
+        )}
         {/* Not a live region: the banner above the composer already announces the problem. */}
         {problem && (
           <p className="flex max-w-72 items-start gap-1.5 rounded-xl bg-destructive/10 px-3 py-2 text-left text-xs text-destructive duration-200 ease-[var(--ease-out)] animate-in fade-in-0">
