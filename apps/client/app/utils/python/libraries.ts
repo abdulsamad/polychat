@@ -21,7 +21,7 @@ export const SCIPY_NOTE =
 
 /** Unclosed strings match too: trying again from every quote in one would freeze the page. */
 const TEXT =
-  /("""|''')(?:\\[^]|(?!\1)[^\\])*(?:\1|$)|"(?:\\[^]|[^"\\\n])*"?|'(?:\\[^]|[^'\\\n])*'?|#.*/g;
+  /("""|''')(?:\\(?:[^]|$)|(?!\1)[^\\])*(?:\1|$)|"(?:\\(?:[^]|$)|[^"\\\n])*"?|'(?:\\(?:[^]|$)|[^'\\\n])*'?|#.*/g;
 const LINE_CONTINUATION = /\\\r?\n/g;
 const IMPORTS = /(?:^|[;:])[ \t]*(?:from[ \t]+([\w.]+)[ \t]+import\b|import[ \t]+([^;\n]+))/gm;
 const DYNAMIC_IMPORTS = /\b(?:import_module|__import__)\(\s*(?:name\s*=\s*)?['"]([\w.]+)['"]/g;

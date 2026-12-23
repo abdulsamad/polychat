@@ -51,6 +51,9 @@ test('unclosed strings do not freeze the page', () => {
   for (const start of ['"', '"""', "'", "'''", 'f("']) {
     findPythonLibraries(start + `\\${start.at(-1)}`.repeat(50_000));
   }
+  for (const quotes of ["'''", '"""']) {
+    findPythonLibraries(`${quotes}\n${`\\${quotes}\n`.repeat(20_000)}\\`);
+  }
   assert.ok(performance.now() - startedAt < 1_000);
 });
 
