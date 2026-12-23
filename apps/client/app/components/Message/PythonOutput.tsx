@@ -124,7 +124,7 @@ export const ChartFigure = ({ chart }: { chart: PythonChartData }) => {
       aria-label={`Data for ${title}`}
       className={cn(
         'rounded-lg border border-border/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-        !isStaticExport && 'max-h-72 overflow-auto overscroll-contain'
+        !isStaticExport && 'max-h-72 overflow-auto overscroll-x-contain'
       )}>
       <ChartTable {...chart} />
     </div>
@@ -175,7 +175,7 @@ export const Output = ({
     <pre
       tabIndex={0}
       className={cn(
-        'max-h-72 overflow-auto overscroll-contain rounded-lg border border-border/70 bg-background/70 p-2.5 font-mono text-xs leading-5 select-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        'max-h-72 overflow-auto overscroll-x-contain rounded-lg border border-border/70 bg-background/70 p-2.5 font-mono text-xs leading-5 select-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         failed
           ? 'whitespace-pre-wrap text-destructive [overflow-wrap:anywhere]'
           : 'whitespace-pre text-foreground/85'
