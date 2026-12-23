@@ -52,7 +52,7 @@
       "sha256": "228c50f73aa7addf2c2ccf2979c256802a59ab69cad8152b31b9443cc8140f42"
     }
   ],
-  "excelFiles": [
+  "libraryFiles": [
     {
       "name": "et_xmlfile-2.0.0-py3-none-any.whl",
       "size": 18059,
@@ -64,6 +64,47 @@
       "size": 250910,
       "sha256": "5282c12b107bffeef825f4617dc029afaf41d0ea60823bbb665ef3079dc79de2",
       "url": "https://files.pythonhosted.org/packages/c0/da/977ded879c29cbd04de313843e76868e6e13408a94ed6b987245dc7c8506/openpyxl-3.1.5-py2.py3-none-any.whl"
+    },
+    {
+      "name": "scipy-1.18.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
+      "size": 14029750,
+      "sha256": "17ee329a957863516d1bb6a6aaa0c60576fac027e9cd3d43de27f58b5b599b50"
+    },
+    {
+      "name": "scikit_learn-1.8.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
+      "size": 4449204,
+      "sha256": "432f560f54c5283d13e9d7c11dddc8bdf2f15aec326cc1d7314f600786154181"
+    },
+    {
+      "name": "joblib-1.5.3-py3-none-any.whl",
+      "size": 180317,
+      "sha256": "fb2860ff70d0b6b43a3df5e3ce52d3a938ad2fcacd80a3f2f3f37e930843e607"
+    },
+    {
+      "name": "threadpoolctl-3.6.0-py3-none-any.whl",
+      "size": 18638,
+      "sha256": "3521783ffb6bf212e03fb67ec1955af206d6ba7ea09ac21f200875077bbbe7c2"
+    },
+    {
+      "name": "sympy-1.14.0-py3-none-any.whl",
+      "size": 4185567,
+      "sha256": "61ea8bb98049ba1c702ba3ad2607acb7ab94b9af0b6f97498741f50d3249f428"
+    },
+    {
+      "name": "mpmath-1.4.1-py3-none-any.whl",
+      "size": 430985,
+      "sha256": "e5ebd537e74b9066341a5152e83b63ff2fc37a6388fa7351e766b6e4640f7eee"
     }
-  ]
+  ],
+  "libraries": {
+    "openpyxl": ["et_xmlfile-2.0.0-py3-none-any.whl", "openpyxl-3.1.5-py2.py3-none-any.whl"],
+    "scipy": ["scipy-1.18.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl"],
+    "scikit-learn": [
+      "scipy-1.18.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
+      "scikit_learn-1.8.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
+      "joblib-1.5.3-py3-none-any.whl",
+      "threadpoolctl-3.6.0-py3-none-any.whl"
+    ],
+    "sympy": ["sympy-1.14.0-py3-none-any.whl", "mpmath-1.4.1-py3-none-any.whl"]
+  }
 }
