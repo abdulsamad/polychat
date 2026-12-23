@@ -107,10 +107,23 @@ test('similar titles are offered only when nothing matches as typed', () => {
 
 test('short words, numbers, code and other words are never taken for typos', () => {
   assert.deepEqual(findIds(['Cat'], 'car'), []);
+  assert.deepEqual(findIds(['Calendar', 'Trip'], 'calx'), []);
+  assert.deepEqual(findIds(['Calendar', 'Trip'], 'trpi'), ['Trip']);
   assert.deepEqual(findIds(['Taxes 2025'], '2024'), []);
   assert.deepEqual(findIds(['user_id'], 'user_ix'), []);
   assert.deepEqual(findIds(['Night'], 'light'), []);
   assert.deepEqual(findIds(['Trip to Lisbon'], 'lisbn react'), []);
+});
+
+test('a message that only repeats the title is not shown under it', () => {
+  const snippetFor = (contents: string[]) =>
+    searchThreads(
+      [{ id: 'x', name: 'Trip to Lisbon' }],
+      { x: contents.map((content) => ({ content })) },
+      'lisbon'
+    )[0]?.snippet;
+  assert.equal(snippetFor(['Trip to **Lisbon**']), undefined);
+  assert.equal(snippetFor(['Trip to Lisbon', 'Lisbon is sunny'])?.after, ' is sunny');
 });
 
 test('query words are split on any whitespace', () => {

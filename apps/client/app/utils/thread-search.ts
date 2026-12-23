@@ -159,12 +159,13 @@ const getTypoLimit = (term: string) => {
 };
 
 /**
- * Whether `term` is the start of `word` give or take its typos: a letter missing, added or
- * wrong, or two swapped. The first letter must be right, which keeps unrelated words out.
+ * Whether `term` is `word`, or from 5 letters its start, give or take its typos: a letter
+ * missing, added or wrong, or two swapped. The first letter must be right, which keeps unrelated
+ * words out.
  */
 const isTypoOf = (term: string, word: string) => {
   const limit = getTypoLimit(term);
-  if (!limit || term[0] !== word[0]) return false;
+  if (!limit || term[0] !== word[0] || term.length > word.length + limit) return false;
   let beforeLast: number[] = [];
   let last = Array.from({ length: word.length + 1 }, (_, index) => index);
   for (let i = 1; i <= term.length; i++) {
@@ -178,7 +179,7 @@ const isTypoOf = (term: string, word: string) => {
     }
     [beforeLast, last] = [last, row];
   }
-  return Math.min(...last) <= limit;
+  return (term.length < 5 ? last[word.length] : Math.min(...last)) <= limit;
 };
 
 const findSimilarTitles = (threads: SearchableThread[], terms: string[]): ThreadSearchResult[] =>
@@ -223,7 +224,9 @@ export const searchThreads = (
 
     const missing = terms.filter((term) => !inTitle(term));
     const wanted = missing.length ? missing : terms;
-    const message = pickBest(texts, ({ folded }) => countTerms(folded, wanted));
+    // Most chats are named by their first prompt, which would only repeat the title.
+    const untitled = texts.filter(({ folded }) => !titles.includes(folded));
+    const message = pickBest(untitled, ({ folded }) => countTerms(folded, wanted));
     const snippets = message ? wanted.flatMap((term) => snippetAround(message, term) ?? []) : [];
     const snippet = pickBest(snippets, ({ before, match, after }) =>
       countTerms(fold(before + match + after), wanted)
