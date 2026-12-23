@@ -22,7 +22,8 @@ import {
 import { modelProviderLabels } from 'utils';
 import { cn } from '@/utils';
 import { useIsMobile } from '@/hooks/use-mobile';
-import { hasOutput, isSettledStatus, type CompareColumnState } from '@/hooks/useCompareRun';
+import { isSettledStatus, type CompareColumnState } from '@/hooks/useCompareRun';
+import { hasOutput } from '@/utils/compare-metrics';
 import CompareRunVerdicts from '@/components/Compare/CompareRunVerdicts';
 import CompareVoteButton from '@/components/Compare/CompareVoteButton';
 import { ModelLogo, ModelRouteLogo } from '@/components/ModelCombobox';

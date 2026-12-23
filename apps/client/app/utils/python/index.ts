@@ -4,19 +4,41 @@ import type { PythonRequest } from './runner';
 /** The runner and everything it needs load with the first piece of code, never with the chat. */
 let runner: Promise<typeof import('./runner')> | undefined;
 
-export const runPython = async (request: PythonRequest): Promise<PythonResult> => {
-  runner ??= import('./runner');
-  const loaded = await runner.catch(() => {
-    // Tried again next time. An app updated since this tab opened no longer has the old file.
-    runner = undefined;
-    throw new Error("Python couldn't be loaded. Reload the page and try again.");
-  });
-  return loaded.runPython(request);
+/**
+ * Python for one reply. Call `end` however the reply ends: until then it keeps its place, and
+ * other replies may be waiting for one.
+ */
+export const startPythonReply = (request: Pick<PythonRequest, 'threadId' | 'files' | 'signal'>) => {
+  const replyId = crypto.randomUUID();
+  let isEnded = false;
+  return {
+    run: async (code: string, onProgress: PythonRequest['onProgress']): Promise<PythonResult> => {
+      runner ??= import('./runner');
+      const loaded = await runner.catch(() => {
+        // Tried again next time. An app updated since this tab opened no longer has the old file.
+        runner = undefined;
+        throw new Error("Python couldn't be loaded. Reload the page and try again.");
+      });
+      if (isEnded) throw new Error('Python was closed.');
+      loaded.setPythonChat(openThread);
+      return loaded.runPython({ ...request, replyId, code, onProgress });
+    },
+    end: () => {
+      isEnded = true;
+      void runner?.then(
+        (loaded) => loaded.endPythonReply(replyId),
+        () => undefined
+      );
+    },
+  };
 };
 
-export const settlePython = (activeReplyId?: string, openThreadId?: string) => {
+let openThread: string | undefined;
+
+export const setPythonChat = (threadId?: string) => {
+  openThread = threadId;
   void runner?.then(
-    (loaded) => loaded.settlePython(activeReplyId, openThreadId),
+    (loaded) => loaded.setPythonChat(threadId),
     () => undefined
   );
 };

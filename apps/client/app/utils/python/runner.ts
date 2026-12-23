@@ -18,7 +18,8 @@ const IDLE_LIMIT_MS = 10 * 60_000;
 const DOWNLOAD_STALL_MS = 30_000;
 
 export interface PythonRequest {
-  threadId: string;
+  /** The reply's chat. Compare's columns have none. */
+  threadId?: string;
   replyId: string;
   files: Pick<ImageAttachment, 'name' | 'dataUrl'>[];
   code: string;
@@ -152,105 +153,183 @@ const readInput = ({ name, dataUrl }: PythonRequest['files'][number]) => {
 };
 
 interface Session {
-  threadId: string;
-  replyId?: string;
   createdBytes: number;
-  usedPackage?: string;
+  isClosed?: boolean;
   sandbox: PythonSandbox;
   onMessage?: (data: unknown) => void;
   onClose?: () => void;
 }
 
-let session: Session | undefined;
+/** A reply's hold on Python, from its first run until it ends. Its variables live that long. */
+interface Place {
+  threadId?: string;
+  isIn: boolean;
+  isEnded?: boolean;
+  enter: () => void;
+  /** Runs go one at a time, and the first waits for the place itself. */
+  queue: Promise<unknown>;
+  session?: Session;
+  usedPackage?: string;
+}
+
+/** Each Python takes a few hundred MB, so Compare's columns take turns, and phones hold one. */
+const getMaxPlaces = () => (window.matchMedia('(pointer: coarse)').matches ? 1 : 2);
+/** Sent again while a reply waits, or the wait would look like a reply that stopped arriving. */
+const WAITING_REPEAT_MS = 60_000;
+
+/** By reply, in the order they asked. */
+const places = new Map<string, Place>();
+/** A clean Python, started ahead for the open chat's next reply. */
+let spare: Session | undefined;
 let idleTimer: ReturnType<typeof setTimeout> | undefined;
-let queue: Promise<unknown> = Promise.resolve();
 let openThread: string | undefined;
+/** One at a time, so two replies never download the same files together. */
+let opening: Promise<unknown> = Promise.resolve();
+/** Replies in that line. One finding it busy with the open chat's own Python isn't waiting a turn. */
+let repliesOpening = 0;
 
-const closeSession = () => {
-  clearTimeout(idleTimer);
-  const closing = session;
-  session = undefined;
-  closing?.sandbox.remove();
-  closing?.onClose?.();
+const closeSession = (session: Session) => {
+  if (session.isClosed) return;
+  session.isClosed = true;
+  if (spare === session) spare = undefined;
+  session.sandbox.remove();
+  session.onClose?.();
 };
 
-const restartIdleTimer = () => {
-  clearTimeout(idleTimer);
-  idleTimer = setTimeout(closeSession, IDLE_LIMIT_MS);
-};
-
-const openSession = (threadId: string, pythonFiles: Record<string, ArrayBuffer>) => {
+const openSession = (pythonFiles: Record<string, ArrayBuffer>) => {
   const opened: Session = {
-    threadId,
     createdBytes: 0,
     sandbox: openPythonSandbox(pythonFiles, (data) => {
       if (opened.onMessage) opened.onMessage(data);
       // Between runs it has nothing to say, so it either broke or runs code it shouldn't.
-      else if (session === opened) closeSession();
+      else closeSession(opened);
     }),
   };
-  session = opened;
   return opened;
 };
 
+const inOpeningOrder = <T>(open: () => Promise<T>) => {
+  const opened = opening.then(open);
+  opening = opened.catch(() => undefined);
+  return opened;
+};
+
+const sayWaiting = (onProgress: PythonRequest['onProgress']) => {
+  const say = () => onProgress({ phase: 'waiting' });
+  say();
+  const timer = setInterval(say, WAITING_REPEAT_MS);
+  return () => clearInterval(timer);
+};
+
+const admit = () => {
+  const all = [...places.values()];
+  const room = getMaxPlaces() - all.filter(({ isIn }) => isIn).length;
+  all
+    .filter(({ isIn }) => !isIn)
+    .slice(0, Math.max(0, room))
+    .forEach((place) => {
+      place.isIn = true;
+      place.enter();
+    });
+};
+
+const getPlace = ({ replyId, threadId, onProgress }: PythonRequest) => {
+  const held = places.get(replyId);
+  if (held) return held;
+  let enter = () => {};
+  const queue = new Promise<void>((resolve) => {
+    enter = resolve;
+  });
+  const place: Place = { threadId, isIn: false, enter, queue };
+  places.set(replyId, place);
+  admit();
+  if (!place.isIn) {
+    const stopWaiting = sayWaiting(onProgress);
+    place.enter = () => {
+      stopWaiting();
+      enter();
+    };
+  }
+  return place;
+};
+
 const prepare = (threadId: string, usedPackage?: string) => {
-  const isWanted = () => !session && openThread === threadId;
-  queue = queue
-    .then(async () => {
-      if (!isWanted()) return;
-      const pythonFiles = await downloadPython(undefined, () => undefined);
-      if (!isWanted()) return;
-      const { sandbox } = openSession(threadId, pythonFiles);
-      if (usedPackage) sandbox.post({ type: 'warm', name: usedPackage });
-      restartIdleTimer();
-    })
-    .catch(() => undefined);
+  void inOpeningOrder(async () => {
+    if (spare || places.size || openThread !== threadId) return;
+    const pythonFiles = await downloadPython(undefined, () => undefined);
+    if (openThread !== threadId) return;
+    spare = openSession(pythonFiles);
+    if (usedPackage) spare.sandbox.post({ type: 'warm', name: usedPackage });
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => spare && closeSession(spare), IDLE_LIMIT_MS);
+  }).catch(() => undefined);
+};
+
+/** Which chat is open, if any: only its follow-ups get a Python started ahead. */
+export const setPythonChat = (threadId?: string) => {
+  if (threadId === openThread) return;
+  openThread = threadId;
+  if (spare) closeSession(spare);
 };
 
 /**
- * Call when a reply ends or another chat opens. A reply's Python closes with it: its code may have
- * come from a hostile file, and could otherwise keep running or change what later replies compute.
- * A clean one is started for the open chat's next reply.
+ * Closes a reply's Python with the reply: its code may have come from a hostile file, and could
+ * otherwise keep running or change what later replies compute.
  */
-export const settlePython = (activeReplyId?: string, openThreadId?: string) => {
-  openThread = openThreadId;
-  if (!session) return;
-  const { threadId, replyId, usedPackage } = session;
-  if (replyId ? replyId === activeReplyId : threadId === openThreadId) return;
-  closeSession();
-  if (replyId && threadId === openThreadId) prepare(threadId, usedPackage);
+export const endPythonReply = (replyId: string) => {
+  const place = places.get(replyId);
+  if (!place) return;
+  places.delete(replyId);
+  place.isEnded = true;
+  place.enter();
+  const { session, threadId, usedPackage } = place;
+  const wasOpen = session && !session.isClosed;
+  if (session) closeSession(session);
+  admit();
+  if (wasOpen && threadId && threadId === openThread) prepare(threadId, usedPackage);
 };
 
-const run = async ({
-  threadId,
-  replyId,
-  files,
-  code,
-  signal,
-  onProgress,
-}: PythonRequest): Promise<PythonResult> => {
+const checkHeld = (place: Place, signal?: AbortSignal) => {
   signal?.throwIfAborted();
-  if (session?.replyId && session.replyId !== replyId) closeSession();
+  if (place.isEnded) throw new PythonUnavailableError('Python was closed.');
+};
 
-  let current = session;
-  if (!current) {
-    const pythonFiles = await downloadPython(signal, onProgress);
-    signal?.throwIfAborted();
-    current = openSession(threadId, pythonFiles);
-  }
-  onProgress({ phase: 'starting' });
-
-  if (!current.replyId) {
+const getSession = async (place: Place, { files, signal, onProgress }: PythonRequest) => {
+  if (place.session && !place.session.isClosed) return place.session;
+  const stopWaiting = repliesOpening ? sayWaiting(onProgress) : undefined;
+  repliesOpening += 1;
+  return inOpeningOrder(async () => {
+    stopWaiting?.();
+    checkHeld(place, signal);
+    let session = spare;
+    if (!session) {
+      const pythonFiles = await downloadPython(signal, onProgress);
+      checkHeld(place, signal);
+      session = openSession(pythonFiles);
+    }
+    spare = undefined;
+    clearTimeout(idleTimer);
+    place.session = session;
     const inputs = files.flatMap(readInput);
-    current.sandbox.post(
+    session.sandbox.post(
       { type: 'reply', files: inputs },
       inputs.map(({ bytes }) => bytes)
     );
-    current.replyId = replyId;
-  }
-  current.usedPackage = /\bpandas\b/.test(code)
+    return session;
+  }).finally(() => {
+    repliesOpening -= 1;
+  });
+};
+
+const run = async (place: Place, request: PythonRequest): Promise<PythonResult> => {
+  const { code, signal, onProgress } = request;
+  checkHeld(place, signal);
+  const current = await getSession(place, request);
+  checkHeld(place, signal);
+  onProgress({ phase: 'starting' });
+  place.usedPackage = /\bpandas\b/.test(code)
     ? 'pandas'
-    : (current.usedPackage ?? (/\bnumpy\b/.test(code) ? 'numpy' : undefined));
+    : (place.usedPackage ?? (/\bnumpy\b/.test(code) ? 'numpy' : undefined));
 
   return new Promise<PythonResult>((resolve, reject) => {
     const id = crypto.randomUUID();
@@ -264,7 +343,7 @@ const run = async ({
     /** Code can't be interrupted from outside, so stopping it takes Python down with it. */
     const giveUp = () => {
       settle();
-      closeSession();
+      closeSession(current);
     };
     const onAbort = () => {
       giveUp();
@@ -349,14 +428,8 @@ const run = async ({
 };
 
 export const runPython = (request: PythonRequest): Promise<PythonResult> => {
-  const result = queue.then(async () => {
-    clearTimeout(idleTimer);
-    try {
-      return await run(request);
-    } finally {
-      restartIdleTimer();
-    }
-  });
-  queue = result.catch(() => undefined);
+  const place = getPlace(request);
+  const result = place.queue.then(() => run(place, request));
+  place.queue = result.catch(() => undefined);
   return result;
 };

@@ -30,20 +30,19 @@ import { motion, useReducedMotion } from 'motion/react';
 
 import { modelProviderLabels } from 'utils';
 import type { ByokProvider } from '@/utils/byok-vault';
-import { cn } from '@/utils';
+import { cn, isDrawableImage } from '@/utils';
+import type { PythonUnavailable } from '@/utils/model-capabilities';
 import {
   formatCost,
   formatSpeed,
+  didPythonFailToStart,
+  hasOutput,
   thinkingMs,
   tokensPerSecond,
   wordCount,
 } from '@/utils/compare-metrics';
 import { describeSettings } from '@/utils/compare-settings';
-import {
-  hasOutput,
-  type CompareColumnState,
-  type CompareColumnStatus,
-} from '@/hooks/useCompareRun';
+import type { CompareColumnState, CompareColumnStatus } from '@/hooks/useCompareRun';
 import type { IVideoMessage } from '@/store';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import { ModelCombobox, ModelLogo, ModelRouteLogo } from '@/components/ModelCombobox';
@@ -57,6 +56,8 @@ import CompareVoteButton from '@/components/Compare/CompareVoteButton';
 import RubricPopover from '@/components/Compare/RubricPopover';
 import SlotSettingsPopover from '@/components/Compare/SlotSettingsPopover';
 import Image from '@/components/Message/Image';
+import ImageAttachment from '@/components/Message/ImageAttachment';
+import PythonRuns from '@/components/Message/PythonRuns';
 import Text from '@/components/Message/Text';
 import Video from '@/components/Message/Video';
 import CopyButton from '@/components/Message/CopyButton';
@@ -97,11 +98,14 @@ const StatusIndicator = ({
   status,
   isThinking,
   isMedia,
+  pausedLabel,
 }: {
   status: CompareColumnStatus;
   isThinking: boolean;
   /** Image and video columns generate rather than stream. */
   isMedia: boolean;
+  /** Set while the column gets Python ready. */
+  pausedLabel?: string;
 }) => {
   const SettledIcon = status === 'waiting' || status === 'streaming' ? null : settledIcons[status];
 
@@ -134,11 +138,15 @@ const StatusIndicator = ({
           />
         </span>
       )}
-      {status === 'streaming' && isThinking
-        ? 'Thinking'
-        : status === 'streaming' && isMedia
-          ? 'Generating'
-          : statusLabels[status]}
+      {/* In a narrow pane a settled icon says enough, which leaves the room to the model's name. */}
+      <span className={cn(SettledIcon && '@max-sm:sr-only')} title={statusLabels[status]}>
+        {pausedLabel ??
+          (status === 'streaming' && isThinking
+            ? 'Thinking'
+            : status === 'streaming' && isMedia
+              ? 'Generating'
+              : statusLabels[status])}
+      </span>
     </span>
   );
 };
@@ -194,7 +202,7 @@ interface CompareColumnProps {
   /** Passes the column id too, so a model shown in several columns can win in just one. */
   onVote: (model: CompareColumnState['model'], columnId: string) => void;
   onStop: (columnId: string) => void;
-  /** Set when a failed column can be sent again (live runs, before the vote). */
+  /** Set when a column that failed, or got no Python, can be sent again (live runs). */
   onRetry?: (columnId: string) => void;
   onRate: (columnId: string, criterion: CompareRubricCriterion, score?: number) => void;
   /** Saves a video card's own update (a resumed, expired or failed check) to the column. */
@@ -202,6 +210,10 @@ interface CompareColumnProps {
   outputType: CompareOutputType;
   /** The saved run is older than the newest media runs, so its media was not kept. */
   isMediaPruned: boolean;
+  /** Other answers in this run used Python, and this one could not. */
+  isWithoutPython: boolean;
+  /** Why the pane's next run can't use Python, for its settings. */
+  pythonUnavailable?: PythonUnavailable;
   /** The prompt this answer responds to; set only for follow-up turns, where it adds context. */
   currentPrompt?: string;
   /** Opens the full screen viewer on this column. */
@@ -257,6 +269,8 @@ const CompareColumn = ({
   onVideoChange,
   outputType,
   isMediaPruned,
+  isWithoutPython,
+  pythonUnavailable,
   currentPrompt,
   onExpand,
   onVideoPlaybackChange,
@@ -276,7 +290,7 @@ const CompareColumn = ({
 }: CompareColumnProps) => {
   const shouldReduceMotion = useReducedMotion();
   const { id, model, modelLabel, provider, status, content, error, isThinking, usage } = column;
-  const { image, video } = column;
+  const { image, video, pythonRuns, pythonProgress, fileAttachments } = column;
   const headingId = `compare-column-${id}`;
   // Every accessible name uses the display label, so screen readers do not leak a blind model.
   const displayLabel = isIdentityHidden ? `Model ${blindLetter}` : modelLabel;
@@ -364,7 +378,24 @@ const CompareColumn = ({
   ) : null;
   const isPrunedOutput = isMediaPruned && Boolean(image || video);
   const isActive = status === 'waiting' || status === 'streaming';
+  // The clock stands still while Python gets ready, which is no fault of the model's.
+  const isPaused = column.pausedAt !== undefined;
   const isLive = isActive && startedAt > 0;
+  const liveDuration =
+    column.pausedAt === undefined ? (
+      <LiveDuration since={startedAt} />
+    ) : (
+      formatDuration(Math.max(0, Math.round(column.pausedAt - startedAt)))
+    );
+  const python = useMemo(
+    () =>
+      pythonRuns?.length || pythonProgress ? (
+        <div className="flex min-w-0 flex-col gap-2 px-1">
+          <PythonRuns runs={pythonRuns ?? []} progress={pythonProgress} isAnnounced={false} />
+        </div>
+      ) : null,
+    [pythonProgress, pythonRuns]
+  );
   const canSwapModel = Boolean(
     canPickModel && modelOptions && onPickModel && !isIdentityHidden && !isActive
   );
@@ -373,7 +404,11 @@ const CompareColumn = ({
   const finishNotice = column.finishReason ? finishNotices[column.finishReason] : undefined;
   const totalMetric: Metric = {
     label: 'Total',
-    value: isLive ? <LiveDuration since={startedAt} /> : formatDuration(column.totalMs),
+    value: isLive ? liveDuration : formatDuration(column.totalMs),
+    title:
+      isPaused || column.ranPython
+        ? 'Leaves out the time spent getting Python ready, but not running it'
+        : undefined,
     isLive,
     best: isBestTotal ? 'Fastest total time in this run' : undefined,
   };
@@ -417,11 +452,7 @@ const CompareColumn = ({
         {
           label: 'First token',
           value:
-            column.ttftMs === undefined && isLive ? (
-              <LiveDuration since={startedAt} />
-            ) : (
-              formatDuration(column.ttftMs)
-            ),
+            column.ttftMs === undefined && isLive ? liveDuration : formatDuration(column.ttftMs),
           isLive: column.ttftMs === undefined && isLive,
           best: isBestTtft ? 'Fastest first token in this run' : undefined,
         },
@@ -429,7 +460,9 @@ const CompareColumn = ({
         {
           label: 'Speed',
           value: formatSpeed(tokensPerSecond(column)),
-          title: 'Answer tokens per second while text streamed (reasoning excluded)',
+          title: column.ranPython
+            ? 'Not measured for answers that ran Python'
+            : 'Answer tokens per second while text streamed (reasoning excluded)',
           best: isBestSpeed ? 'Fastest generation in this run' : undefined,
         },
         tokensMetric,
@@ -448,20 +481,52 @@ const CompareColumn = ({
         costMetric,
       ];
 
+  const metricList = (
+    <dl className="grid min-w-0 grid-cols-3 gap-x-2 gap-y-1.5 lg:gap-x-3 lg:gap-y-2">
+      {metrics.map(({ label, value, title, isLive, best, bestIcon: BestIcon = ZapIcon }) => (
+        <div key={label} className="flex min-w-0 flex-col" title={best ?? title}>
+          <dt className="truncate text-[0.6875rem] leading-4 tracking-wide text-muted-foreground">
+            {label}
+          </dt>
+          <dd
+            className={cn(
+              'flex min-w-0 items-center gap-1 font-mono text-xs leading-5 tabular-nums transition-colors duration-200',
+              best
+                ? 'font-semibold text-primary'
+                : isLive
+                  ? 'text-muted-foreground'
+                  : 'text-foreground'
+            )}>
+            <span className="truncate">{value}</span>
+            {best && (
+              <BestIcon
+                aria-hidden="true"
+                className="size-3 shrink-0 fill-current duration-200 ease-[var(--ease-out)] animate-in fade-in-0 motion-safe:zoom-in-90"
+              />
+            )}
+            {best && <span className="sr-only"> ({best})</span>}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+
   return (
     <Card
       role="group"
       aria-labelledby={headingId}
       aria-busy={isActive}
+      tabIndex={-1}
       // Entrance runs once per run (columns remount with a new id). CSS keyframes run off the
       // main thread while four streams start; reduced motion keeps only the fade.
       style={{ animationDelay: `${Math.min(index, 3) * 40}ms` }}
       className={cn(
         'relative flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl bg-card/80 shadow-sm transition-[border-color,box-shadow] duration-200 ease-[var(--ease-out)] fill-mode-backwards animate-in fade-in-0 motion-safe:slide-in-from-bottom-2 motion-reduce:transition-none',
+        'outline-none focus-visible:ring-2 focus-visible:ring-ring',
         isWinner && 'border-primary/70 shadow-[0_0_0_1px_hsl(var(--primary)/0.45)]',
         className
       )}>
-      <header className="flex min-w-0 items-center gap-2 border-b border-border/70 px-3 py-2 lg:gap-3 lg:px-4 lg:py-3">
+      <header className="@container flex min-w-0 items-center gap-2 border-b border-border/70 px-3 py-2 lg:gap-3 lg:px-4 lg:py-3">
         {blindLetter && (
           <span
             aria-hidden="true"
@@ -519,7 +584,7 @@ const CompareColumn = ({
                 // Measured when the pane changes, not on every stream flush.
                 layoutDependency={nameLayoutId}
                 transition={{ layout: shouldReduceMotion ? { duration: 0 } : PANE_MORPH_SPRING }}
-                className="min-w-0 truncate">
+                className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">
                 {displayLabel}
               </motion.span>
               {/* The name is the picker's trigger; the chevron says so. */}
@@ -573,7 +638,14 @@ const CompareColumn = ({
             role="img"
           />
         )}
-        <StatusIndicator status={status} isThinking={isThinking} isMedia={isMedia} />
+        <StatusIndicator
+          status={status}
+          isThinking={isThinking}
+          isMedia={isMedia}
+          pausedLabel={
+            isPaused ? (pythonProgress?.phase === 'waiting' ? 'Waiting' : 'Preparing') : undefined
+          }
+        />
         {isActive && (
           <Button
             type="button"
@@ -582,7 +654,11 @@ const CompareColumn = ({
             className="size-9 shrink-0 rounded-full text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
             title="Stop this model"
             aria-label={`Stop ${displayLabel}`}
-            onClick={() => onStop(id)}>
+            onClick={(event) => {
+              // This button leaves once the column stops; without this, focus falls to the page.
+              event.currentTarget.closest<HTMLElement>('[role="group"]')?.focus();
+              onStop(id);
+            }}>
             <CircleStopIcon />
           </Button>
         )}
@@ -594,6 +670,7 @@ const CompareColumn = ({
             settings={column.settings}
             samples={samples}
             maxSamples={maxSamples}
+            pythonUnavailable={pythonUnavailable}
             onChange={(next) => onChangeSettings(id, next)}
           />
         )}
@@ -619,7 +696,31 @@ const CompareColumn = ({
               {currentPrompt}
             </p>
           )}
+          {python}
+          {status === 'done' && onRetry && didPythonFailToStart(column) && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="mx-1 h-9 self-start"
+              aria-label={`Retry ${displayLabel}`}
+              onClick={() => onRetry(id)}>
+              <RotateCcwIcon />
+              Retry
+            </Button>
+          )}
           {answer}
+          {fileAttachments?.map((file) =>
+            file.dataUrl ? (
+              <ImageAttachment key={file.id} attachment={file} compact={!isDrawableImage(file)} />
+            ) : (
+              <p
+                key={file.id}
+                className="px-2 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+                Made {file.name}. History doesn&apos;t keep files.
+              </p>
+            )
+          )}
           {media}
           {isPrunedOutput && (
             <p className="flex items-center gap-2 px-2 py-3 text-sm text-muted-foreground">
@@ -638,7 +739,7 @@ const CompareColumn = ({
               )}
             />
           )}
-          {!isMedia && !hasContent && isActive && (
+          {!isMedia && !hasContent && !python && isActive && (
             <div className="flex flex-col gap-2.5 px-2 py-3" aria-hidden="true">
               {isThinking && (
                 <p className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
@@ -651,7 +752,7 @@ const CompareColumn = ({
               <Skeleton className="h-3.5 w-2/3" />
             </div>
           )}
-          {status === 'stopped' && !hasContent && !media && !isPrunedOutput && (
+          {status === 'stopped' && !hasContent && !python && !media && !isPrunedOutput && (
             <p className="px-2 py-3 text-sm text-muted-foreground">Stopped before any output.</p>
           )}
           {/* A video job that failed after it was accepted is handled by its card, which can
@@ -680,6 +781,8 @@ const CompareColumn = ({
               </AlertDescription>
             </Alert>
           )}
+          {/* On phones the metrics follow the answer, which would have little room above them. */}
+          <div className="border-t border-border/70 px-2 pt-2.5 sm:hidden">{metricList}</div>
         </div>
       </ScrollArea>
 
@@ -690,33 +793,12 @@ const CompareColumn = ({
             <span className="min-w-0">{finishNotice}</span>
           </p>
         )}
-        <dl className="grid min-w-0 grid-cols-3 gap-x-2 gap-y-1.5 lg:gap-x-3 lg:gap-y-2">
-          {metrics.map(({ label, value, title, isLive, best, bestIcon: BestIcon = ZapIcon }) => (
-            <div key={label} className="flex min-w-0 flex-col" title={best ?? title}>
-              <dt className="truncate text-[0.6875rem] leading-4 tracking-wide text-muted-foreground">
-                {label}
-              </dt>
-              <dd
-                className={cn(
-                  'flex min-w-0 items-center gap-1 font-mono text-xs leading-5 tabular-nums transition-colors duration-200',
-                  best
-                    ? 'font-semibold text-primary'
-                    : isLive
-                      ? 'text-muted-foreground'
-                      : 'text-foreground'
-                )}>
-                <span className="truncate">{value}</span>
-                {best && (
-                  <BestIcon
-                    aria-hidden="true"
-                    className="size-3 shrink-0 fill-current duration-200 ease-[var(--ease-out)] animate-in fade-in-0 motion-safe:zoom-in-90"
-                  />
-                )}
-                {best && <span className="sr-only"> ({best})</span>}
-              </dd>
-            </div>
-          ))}
-        </dl>
+        {isWithoutPython && !isIdentityHidden && (
+          <p className="px-0.5 text-xs text-muted-foreground">
+            Answered without Python, which other models here used.
+          </p>
+        )}
+        <div className="hidden sm:block">{metricList}</div>
         <div className="flex min-w-0 items-center justify-end gap-1">
           {/* Settled-only details fade in when the column finishes instead of popping in. */}
           {words > 0 && !isActive && (
@@ -743,7 +825,7 @@ const CompareColumn = ({
               className="size-9 duration-200 ease-[var(--ease-out)] animate-in fade-in-0 motion-safe:slide-in-from-bottom-1"
             />
           )}
-          {hasContent && !isActive && !isExample && (
+          {!isMedia && hasAnswer && !isActive && !isExample && (
             <RubricPopover
               label={displayLabel}
               rubric={column.rubric}

@@ -1,6 +1,8 @@
 import localforage from 'localforage';
 
 import type {
+  ImageAttachment,
+  PythonRun,
   ChatResponseMetadata,
   enabledModelsType,
   modelProviderType,
@@ -291,6 +293,7 @@ export interface ICompareVoteResult {
   /** Exact provider-reported cost. Estimates are derived at read time from current prices. */
   costUsd?: number;
   finishReason?: string;
+  ranPython?: true;
   rubric?: CompareRubric;
   failed: boolean;
 }
@@ -316,8 +319,14 @@ export interface ICompareRunColumn {
   /** Generated output of image and video runs; text runs only use `content`. */
   image?: IImageMessage['image_url'];
   video?: IVideoMessage['video_url'];
+  /** The answer could run Python, whether or not it did. */
+  hasPython?: true;
+  ranPython?: true;
+  pythonRuns?: PythonRun[];
+  /** Files Python made. History keeps their names, not their data. */
+  fileAttachments?: ImageAttachment[];
   error?: string;
-  /** Milliseconds from request start; reasoning start is set only when reasoning was streamed. */
+  /** Milliseconds from request start, without the time spent getting Python ready; reasoning start is set only when reasoning was streamed. */
   ttftMs?: number;
   totalMs?: number;
   reasoningStartMs?: number;
@@ -342,6 +351,8 @@ export interface CompareSlotSettings {
   temperature?: number;
   maxTokens?: number;
   profile?: profilesType;
+  /** False keeps the model from running Python. Unset lets it, where it can. */
+  pythonTool?: false;
   /** Image models. */
   size?: string;
   quality?: 'standard' | 'hd';
@@ -389,7 +400,7 @@ export interface ICompareRun {
   blind?: boolean;
   /** The run this one followed up on. */
   parentRunId?: string;
-  /** Names and types of attached images; the image data is not kept in history. */
+  /** Names and types of attached files; their data is not kept in history. */
   attachments?: Array<{ name: string; mediaType: string; size: number }>;
   suite?: CompareSuiteTag;
   /** Unset for text runs, so records saved before media support stay valid. */

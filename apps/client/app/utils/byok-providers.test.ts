@@ -1566,3 +1566,56 @@ test('an earlier file is only offered to Python when the request has it', async 
   assert.match(first, /still there for Python to open: sales-2\.csv/);
   assert.match(second, /not sent again: sales\.csv/);
 });
+
+test('GPT-5.6 keeps thinking when Python is its only tool', async () => {
+  const send = async (model: string, imageTool?: { model: any }) => {
+    const calls = stubFetch(() => textReply('Hi'));
+    await readAll(
+      await streamByokText({
+        model: model as any,
+        provider: 'openai',
+        apiKey: 'test',
+        profile: 'normal',
+        language: 'en-US',
+        prompt: 'Hi',
+        maxRetries: 0,
+        imageTool,
+        python: { files: [], names: new Map(), run: async () => ({}) },
+      })
+    ).catch(() => []);
+    return calls[0];
+  };
+  const alone = await send('gpt-5.6-luna');
+  assert.match(alone.url, /\/responses$/);
+  assert.equal(alone.body.store, false);
+  assert.match((await send('gpt-5.5')).url, /\/chat\/completions$/);
+  assert.match((await send('gpt-5.6-luna', { model: 'gpt-image-1' })).url, /\/chat\/completions$/);
+});
+
+test('without Python, a data file is sent as text to providers that refuse the file', async () => {
+  for (const provider of ['openai', 'anthropic'] as const) {
+    const calls = stubFetch(() => textReply('Hi'));
+    await readAll(
+      await streamByokText({
+        model: (provider === 'openai' ? 'gpt-5.5' : 'claude-sonnet-5') as any,
+        provider,
+        apiKey: 'test',
+        profile: 'normal',
+        language: 'en-US',
+        prompt: 'Total?',
+        maxRetries: 0,
+        imageAttachments: [
+          {
+            id: 'a',
+            name: 'sales.csv',
+            mediaType: 'text/csv',
+            size: 7,
+            dataUrl: `data:text/csv;base64,${btoa('a,b\n1,2')}`,
+          },
+        ],
+      })
+    ).catch(() => []);
+    assert.equal(calls.length, 1, provider);
+    assert.match(JSON.stringify(calls[0].body.messages), /sales\.csv[^]*a,b\\\\?n1,2/);
+  }
+});

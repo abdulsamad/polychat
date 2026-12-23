@@ -313,6 +313,13 @@ export const hasOpenAIVisionModelId = (modelId: string) =>
 
 export type PythonUnavailable = 'free-model' | 'no-tools' | 'profile' | 'web-search';
 
+export const pythonUnavailableText: Record<PythonUnavailable, string> = {
+  'free-model': "Free models can't run code. Use your own key to work with data and charts.",
+  'no-tools': "This model can't run code.",
+  profile: "This profile only returns revised text, so it doesn't run code.",
+  'web-search': "This model can't run code while web search is on.",
+};
+
 /**
  * Whether a chat's replies can run Python, by its settings. Free models have none: they run on the
  * server, and code runs through the own-key path in the browser. The translator returns only the

@@ -3,8 +3,9 @@ import { useAtomValue } from 'jotai';
 import { useAuth, useUser } from '@clerk/react-router';
 import { toast } from 'sonner';
 
-import { VideoApiError, type ImageAttachment } from 'utils';
+import { VideoApiError, type ImageAttachment, type PythonProgress } from 'utils';
 import { configAtom, enqueuePersistence, type IMessage, type IVideoMessage } from '@/store';
+import { didPythonFailToStart, hasOutput } from '@/utils/compare-metrics';
 import { toModelConfig } from '@/utils/compare-settings';
 import {
   COMFORTABLE_COMPARE_MODELS,
@@ -20,6 +21,7 @@ import {
 } from '@/utils/api-calls';
 import { providerForModel } from '@/utils/byok-providers';
 import { getProviderKey, getProviderKeyStatus } from '@/utils/byok-vault';
+import { getContextText } from '@/utils/chat-context';
 import {
   getAnonymousWorkspaceAccount,
   saveCompareRun,
@@ -35,6 +37,11 @@ import {
   type ICompareRunColumn,
   type ICompareVote,
 } from '@/utils/lforage';
+import { startPythonReply } from '@/utils/python';
+import { collectPythonFiles, isDataFile } from '@/utils/python/chat-files';
+import { endPythonRuns, toFileAttachment, upsertPythonRun } from '@/utils/reply-parts';
+import { readReplyPart, REPLY_IDLE_MESSAGE } from '@/utils/reply-stream';
+import { canCompareRunPython } from '@/utils/request-keys';
 import type { ModelOption } from './useByokModelAvailability';
 import { useVaultUnlock } from './useVaultUnlock';
 
@@ -51,8 +58,13 @@ export type CompareColumnStatus = 'waiting' | 'streaming' | 'done' | 'failed' | 
 export interface CompareColumnState extends Omit<ICompareRunColumn, 'status'> {
   status: CompareColumnStatus;
   isThinking: boolean;
-  /** performance.now() when a retried column restarted; live only, never written to history. */
+  /**
+   * When this column's clock started (performance.now()), if not with the run: it was retried, or
+   * its clock stood still while it got Python ready. Live only, like the two below.
+   */
   startedAt?: number;
+  pausedAt?: number;
+  pythonProgress?: PythonProgress;
 }
 
 export interface CompareRunState {
@@ -70,8 +82,10 @@ export interface CompareRunState {
   winnerColumnId?: string;
   parentRunId?: string;
   attachments?: ICompareRun['attachments'];
-  /** Image data for this run's prompt; live only, never written to history. */
+  /** The files sent with this run's prompt; live only, never written to history. */
   imageAttachments?: ImageAttachment[];
+  /** Data files from earlier turns, which Python can still open. Live only. */
+  earlierDataFiles?: ImageAttachment[];
   suite?: CompareSuiteTag;
   outputType?: ICompareRun['outputType'];
   isMediaPruned?: boolean;
@@ -89,6 +103,8 @@ export interface CompareEntry {
   history?: CompareTurn[];
   /** The column's own previous image, sent back so an image follow-up refines it. Live only. */
   referenceImage?: ImageAttachment;
+  /** Data files the column's own Python made in earlier turns. Live only. */
+  madeFiles?: ImageAttachment[];
 }
 
 export interface CompareStartOptions {
@@ -97,21 +113,14 @@ export interface CompareStartOptions {
   keepOrder?: boolean;
   imageAttachments?: ImageAttachment[];
   parentRunId?: string;
-  /** Images of the parent prompt, re-sent with that turn so a follow-up keeps its context. */
+  /** Files of the parent prompt, re-sent with that turn so a follow-up keeps its context. */
   parentImageAttachments?: ImageAttachment[];
+  earlierDataFiles?: ImageAttachment[];
   suite?: CompareSuiteTag;
 }
 
 export const isSettledStatus = (status: CompareColumnStatus) =>
   status === 'done' || status === 'failed' || status === 'stopped';
-
-/** A column produced something to judge: text, an image, or a video that finished. */
-export const hasOutput = ({
-  content,
-  image,
-  video,
-}: Pick<ICompareRunColumn, 'content' | 'image' | 'video'>) =>
-  content.trim().length > 0 || Boolean(image?.url) || video?.status === 'ready';
 
 const isSettledColumn = (
   column: CompareColumnState
@@ -123,11 +132,32 @@ const isSettledColumn = (
  * once a video job is accepted; it is saved as stopped, so a reload offers to check the job.
  */
 const toColumnRecord = (column: CompareColumnState): ICompareRunColumn => {
-  const { isThinking: _isThinking, startedAt: _startedAt, ...stored } = column;
+  const {
+    isThinking: _isThinking,
+    startedAt: _startedAt,
+    pausedAt: _pausedAt,
+    pythonProgress: _pythonProgress,
+    fileAttachments,
+    ...rest
+  } = column;
+  const stored = {
+    ...rest,
+    ...(fileAttachments && {
+      fileAttachments: fileAttachments.map((file) => ({ ...file, dataUrl: '' })),
+    }),
+  };
   return isSettledColumn(column)
     ? { ...stored, status: column.status }
     : { ...stored, status: 'stopped' };
 };
+
+interface RunFiles {
+  latest?: ImageAttachment[];
+  /** Sent with the turn before. */
+  previous?: ImageAttachment[];
+  /** Data files from turns before that, for the columns that run Python. */
+  earlierData?: ImageAttachment[];
+}
 
 /** A generated image as a reference attachment for the next turn. */
 const toReferenceImage = ({
@@ -180,9 +210,11 @@ const getHistorySignature = ({ winner, winnerColumnId, blind, columns }: Compare
     winner,
     winnerColumnId ?? null,
     Boolean(blind),
-    columns.map(({ status, content, error, rubric, image, video }) => [
+    columns.map(({ status, content, totalMs, error, rubric, image, video }) => [
       status,
       content.length,
+      // A retried answer can be as long as the one it replaces.
+      totalMs ?? null,
       error ?? null,
       rubric ?? null,
       image?.url.length ?? null,
@@ -216,6 +248,7 @@ const toVoteRecord = (
     ...(column.usage ? { usage: column.usage } : {}),
     ...(column.costUsd !== undefined ? { costUsd: column.costUsd } : {}),
     ...(column.finishReason ? { finishReason: column.finishReason } : {}),
+    ...(column.ranPython ? { ranPython: true } : {}),
     ...(column.rubric && Object.keys(column.rubric).length ? { rubric: column.rubric } : {}),
     failed: column.status === 'failed' || !hasOutput(column),
   })),
@@ -237,7 +270,7 @@ const toTurnMessage = (
 
 /**
  * Earlier turns as alternating user/assistant messages, ending with the new prompt. Only the
- * newest earlier turn can carry its images (they are live-only); older turns are text.
+ * newest earlier turn can carry files (they are live-only); older turns are text.
  */
 const toTurnMessages = (
   history: readonly CompareTurn[],
@@ -304,10 +337,11 @@ const useCompareRun = ({
   const runIdRef = useRef<string | null>(null);
   const columnsRef = useRef<CompareColumnState[]>([]);
   const controllersRef = useRef<AbortController[]>([]);
-  /** The live run's images, kept so a retried column sends the same request. */
-  const imagesRef = useRef<{ latest?: ImageAttachment[]; previous?: ImageAttachment[] }>({});
+  /** The live run's files, kept so a retried column sends the same request. */
+  const imagesRef = useRef<RunFiles>({});
   /** Each live column's own previous image (image follow-ups), by column id. */
   const referencesRef = useRef(new Map<string, ImageAttachment>());
+  const madeFilesRef = useRef(new Map<string, ImageAttachment[]>());
   const outputTypeRef = useRef<CompareOutputType>('text');
   const findModelRef = useRef(findModel);
   findModelRef.current = findModel;
@@ -364,6 +398,7 @@ const useCompareRun = ({
     controllersRef.current = [];
     imagesRef.current = {};
     referencesRef.current = new Map();
+    madeFilesRef.current = new Map();
     runIdRef.current = null;
     columnsRef.current = [];
     if (flushTimerRef.current !== null) clearTimeout(flushTimerRef.current);
@@ -434,14 +469,9 @@ const useCompareRun = ({
   }, [run]);
 
   const runColumn = useCallback(
-    async (
-      runId: string,
-      index: number,
-      prompt: string,
-      signal: AbortSignal,
-      images: { latest?: ImageAttachment[]; previous?: ImageAttachment[] }
-    ) => {
-      const startedAt = performance.now();
+    async (runId: string, index: number, prompt: string, signal: AbortSignal, images: RunFiles) => {
+      let startedAt = performance.now();
+      let pausedAt: number | undefined;
       const update = (patch: Partial<CompareColumnState>, immediate = false) => {
         if (runIdRef.current !== runId) return;
         const columns = columnsRef.current;
@@ -449,7 +479,14 @@ const useCompareRun = ({
         if (immediate) flush();
         else scheduleFlush();
       };
-      const elapsed = () => Math.round(performance.now() - startedAt);
+      const elapsed = () => Math.round((pausedAt ?? performance.now()) - startedAt);
+      /** Getting Python ready is the app's time, not the model's, so its clock stands still. */
+      const setPaused = (isPaused: boolean) => {
+        if (isPaused === (pausedAt !== undefined)) return;
+        if (pausedAt !== undefined) startedAt += performance.now() - pausedAt;
+        pausedAt = isPaused ? performance.now() : undefined;
+        update({ startedAt, pausedAt });
+      };
       const { id: columnId, model, provider, settings, history } = columnsRef.current[index];
       const outputType = outputTypeRef.current;
       const option = findModelRef.current?.(model);
@@ -463,13 +500,25 @@ const useCompareRun = ({
       let videoJob: IVideoMessage['video_url'] | undefined;
 
       let reader: ReadableStreamDefaultReader<ChatStreamPart> | undefined;
+      let python: ReturnType<typeof startPythonReply> | undefined;
       let content = '';
       let hasFirstPart = false;
       let settled = false;
       const settle = (patch: Partial<CompareColumnState>) => {
         if (settled) return;
         settled = true;
-        update({ ...patch, isThinking: false, totalMs: elapsed() }, true);
+        const { pythonRuns } = columnsRef.current[index];
+        update(
+          {
+            ...patch,
+            isThinking: false,
+            totalMs: elapsed(),
+            pausedAt: undefined,
+            pythonProgress: undefined,
+            ...(pythonRuns && { pythonRuns: endPythonRuns(pythonRuns) }),
+          },
+          true
+        );
       };
       // Settle immediately on Stop, even if a provider stream is slow to reject after abort.
       // A stopped video keeps its job, since the provider may still finish it.
@@ -579,9 +628,28 @@ const useCompareRun = ({
           return;
         }
 
+        const pythonFiles =
+          apiKey &&
+          canCompareRunPython(
+            accountId,
+            { provider, supportsTools: option?.supportsTools },
+            settings
+          )
+            ? collectPythonFiles([
+                { imageAttachments: images.earlierData },
+                { imageAttachments: images.previous },
+                { imageAttachments: images.latest },
+                { fileAttachments: madeFilesRef.current.get(columnsRef.current[index].id) },
+              ])
+            : undefined;
+        if (pythonFiles) {
+          python = startPythonReply({ files: pythonFiles.files, signal });
+          update({ hasPython: true });
+        }
         const request = {
           model,
           provider,
+          python: pythonFiles && python && { ...pythonFiles, run: python.run },
           // The neutral profile keeps every model on the same system prompt unless the slot
           // picks another preset. The custom profile is never offered in compare.
           profile: settings?.profile ?? 'normal',
@@ -596,7 +664,16 @@ const useCompareRun = ({
         };
         const result = await getGeneratedText(
           history?.length
-            ? { ...request, messages: toTurnMessages(history, prompt, model, images) }
+            ? {
+                ...request,
+                messages: toTurnMessages(history, prompt, model, {
+                  latest: images.latest,
+                  previous: [
+                    ...((pythonFiles && images.earlierData) || []),
+                    ...(images.previous ?? []),
+                  ],
+                }),
+              }
             : { ...request, prompt, imageAttachments: images.latest }
         );
 
@@ -610,8 +687,10 @@ const useCompareRun = ({
           return;
         }
         while (true) {
-          const { value, done } = await reader.read();
+          const read = await readReplyPart(reader, { signal });
           if (signal.aborted) break;
+          if ('stopped' in read) throw new Error(REPLY_IDLE_MESSAGE);
+          const { value, done } = read;
           if (done) break;
 
           if (!hasFirstPart) {
@@ -636,6 +715,19 @@ const useCompareRun = ({
             }
           } else if (value.type === 'reasoning-end') {
             update({ isThinking: false });
+          } else if (value.type === 'python-progress') {
+            const phase = value.progress?.phase;
+            setPaused(phase === 'waiting' || phase === 'downloading' || phase === 'starting');
+            update({ isThinking: false, pythonProgress: value.progress });
+          } else if (value.type === 'python-run') {
+            const { pythonRuns = [] } = columnsRef.current[index];
+            update({ ranPython: true, pythonRuns: upsertPythonRun(pythonRuns, value.run) });
+          } else if (value.type === 'file' && value.fromPython) {
+            const file = toFileAttachment(value.file);
+            const { fileAttachments = [] } = columnsRef.current[index];
+            update({
+              fileAttachments: [...fileAttachments.filter(({ name }) => name !== file.name), file],
+            });
           } else if (value.type === 'metadata') {
             const { usage, finishReason, costUsd, modelId } = value.metadata;
             update({
@@ -656,7 +748,9 @@ const useCompareRun = ({
 
         settle({
           status: 'done',
-          ...(content.trim() ? {} : { error: 'The model returned an empty response.' }),
+          ...(hasOutput(columnsRef.current[index])
+            ? {}
+            : { error: 'The model returned an empty response.' }),
         });
       } catch (error) {
         if (signal.aborted) {
@@ -683,6 +777,7 @@ const useCompareRun = ({
         });
       } finally {
         signal.removeEventListener('abort', onAbort);
+        python?.end();
       }
     },
     [accountId, config.language, flush, getToken, scheduleFlush]
@@ -705,7 +800,14 @@ const useCompareRun = ({
   /** Returns false when the run could not start, so the caller can keep the prompt. */
   const start = useCallback(
     (rawPrompt: string, entries: readonly CompareEntry[], options: CompareStartOptions = {}) => {
-      const { blind = false, keepOrder = false, imageAttachments, parentRunId, suite } = options;
+      const {
+        blind = false,
+        keepOrder = false,
+        imageAttachments,
+        earlierDataFiles,
+        parentRunId,
+        suite,
+      } = options;
       const prompt = rawPrompt.trim();
       if (!prompt || entries.length < MIN_COMPARE_MODELS) return false;
       if (entries.length > MAX_COMPARE_MODELS) {
@@ -767,6 +869,9 @@ const useCompareRun = ({
           referenceImage ? [[columns[index].id, referenceImage] as const] : []
         )
       );
+      madeFilesRef.current = new Map(
+        ordered.map(({ madeFiles = [] }, index) => [columns[index].id, madeFiles])
+      );
       if (flushTimerRef.current !== null) clearTimeout(flushTimerRef.current);
       flushTimerRef.current = null;
 
@@ -789,10 +894,17 @@ const useCompareRun = ({
               })),
             }
           : {}),
+        ...(earlierDataFiles?.length ? { earlierDataFiles } : {}),
         ...(suite ? { suite } : {}),
         ...(outputType !== 'text' ? { outputType } : {}),
       });
-      const images = { latest: imageAttachments, previous: options.parentImageAttachments };
+      const images: RunFiles = {
+        latest: imageAttachments,
+        previous: options.parentImageAttachments,
+        earlierData: earlierDataFiles?.filter(
+          ({ id }) => !options.parentImageAttachments?.some((file) => file.id === id)
+        ),
+      };
       imagesRef.current = images;
       columns.forEach((_, index) => {
         void runColumn(runId, index, prompt, controllers[index].signal, images);
@@ -816,6 +928,14 @@ const useCompareRun = ({
 
       const entries = parent.columns.filter(hasOutput).map((column): CompareEntry => {
         const referenceImage = toReferenceImage(column);
+        const { fileAttachments = [] } = column;
+        const madeFiles = [
+          ...(madeFilesRef.current.get(column.id) ?? []).filter(
+            ({ name }) => !fileAttachments.some((file) => file.name === name)
+          ),
+          // Files of a run opened from history have only their names.
+          ...fileAttachments.filter((file) => isDataFile(file) && file.dataUrl),
+        ];
         return {
           model: {
             name: column.model,
@@ -828,9 +948,10 @@ const useCompareRun = ({
           slotId: column.slotId,
           history: [
             ...(column.history ?? []),
-            { prompt: parent.prompt, answer: parent.outputType ? '' : column.content },
+            { prompt: parent.prompt, answer: parent.outputType ? '' : getContextText(column) },
           ],
           ...(referenceImage ? { referenceImage } : {}),
+          ...(madeFiles.length ? { madeFiles } : {}),
         };
       });
       if (entries.length < MIN_COMPARE_MODELS) {
@@ -845,6 +966,10 @@ const useCompareRun = ({
         imageAttachments,
         parentRunId: parent.id,
         parentImageAttachments: parent.imageAttachments,
+        earlierDataFiles: [
+          ...(parent.earlierDataFiles ?? []),
+          ...(parent.imageAttachments ?? []).filter(isDataFile),
+        ],
       });
     },
     [start]
@@ -856,7 +981,8 @@ const useCompareRun = ({
   }, []);
 
   /**
-   * Sends a failed column's request again, keeping the other answers. Only the live run can be
+   * Sends a failed column's request again (or one whose Python never started), keeping the other
+   * answers. Only the live run can be
    * retried. A saved vote is written again once the retried column settles; the voted column
    * itself cannot be retried, so a vote never points at an answer that changed.
    */
@@ -868,7 +994,11 @@ const useCompareRun = ({
 
       const index = columnsRef.current.findIndex(({ id }) => id === columnId);
       const column = columnsRef.current[index];
-      if (!column || column.status !== 'failed') return;
+      if (!column) return;
+      // An answer without its Python can be judged, so once the run is voted on it stays.
+      const canRetryAnswer =
+        column.status === 'done' && didPythonFailToStart(column) && !current.winner;
+      if (column.status !== 'failed' && !canRetryAnswer) return;
       if (savedVoteRef.current?.runId === runId) staleVoteRunRef.current = runId;
 
       const { id, model, modelLabel, provider, settings, sample, slotId, history } = column;
@@ -959,6 +1089,11 @@ const useCompareRun = ({
       });
       // Keep the ref current, so a second tap before the next render builds on this one.
       runRef.current = { ...run, columns };
+      // And the live columns, or the next retry's updates would drop the score.
+      const rubric = columns.find(({ id }) => id === columnId)?.rubric;
+      columnsRef.current = columnsRef.current.map((column) =>
+        column.id === columnId ? { ...column, rubric } : column
+      );
       setRun((current) => (current?.id === run.id ? { ...current, columns } : current));
 
       const winner = run.winner;

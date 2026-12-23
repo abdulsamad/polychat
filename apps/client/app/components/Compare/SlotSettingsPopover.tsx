@@ -17,7 +17,11 @@ import {
 } from '@/utils/compare-settings';
 import type { CompareSlotSettings } from '@/utils/lforage';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
-import { getIgnoredSampling } from '@/utils/model-capabilities';
+import {
+  getIgnoredSampling,
+  pythonUnavailableText,
+  type PythonUnavailable,
+} from '@/utils/model-capabilities';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
@@ -39,6 +43,8 @@ interface SlotSettingsPopoverProps {
   samples: number;
   /** Highest sample count that still fits in the column budget. */
   maxSamples: number;
+  /** Why this configuration can't run Python, when it can't. */
+  pythonUnavailable?: PythonUnavailable;
   disabled?: boolean;
   /** Replaces the icon button, e.g. a settings chip on a compare pane. Must forward its ref. */
   trigger?: ReactElement;
@@ -47,7 +53,7 @@ interface SlotSettingsPopoverProps {
 
 const segmentClass = (isSelected: boolean) =>
   cn(
-    'h-8 rounded-full px-0 tabular-nums text-muted-foreground hover:bg-background/60 hover:text-foreground',
+    'h-8 rounded-full px-0 tabular-nums pointer-coarse:h-11 text-muted-foreground hover:bg-background/60 hover:text-foreground',
     isSelected &&
       'bg-background text-foreground shadow-sm hover:bg-background dark:bg-accent dark:text-accent-foreground dark:hover:bg-accent'
   );
@@ -132,6 +138,7 @@ const SlotSettingsPopover = ({
   settings,
   samples,
   maxSamples,
+  pythonUnavailable,
   disabled,
   trigger,
   onChange,
@@ -181,7 +188,7 @@ const SlotSettingsPopover = ({
       </PopoverTrigger>
       <PopoverContent
         align={trigger ? 'center' : 'start'}
-        className="flex w-72 flex-col gap-3 rounded-2xl p-3">
+        className="flex max-h-[var(--radix-popover-content-available-height)] w-72 flex-col gap-3 overflow-y-auto rounded-2xl p-3">
         <div className="px-1">
           <p className="truncate text-sm font-semibold tracking-tight text-foreground">{label}</p>
           <p className="text-xs text-muted-foreground">Applies to this slot only.</p>
@@ -258,6 +265,25 @@ const SlotSettingsPopover = ({
                 </SelectContent>
               </Select>
             </div>
+
+            {pythonUnavailable ? (
+              <div className="flex flex-col gap-1 px-1">
+                <p className="text-xs font-medium text-foreground">Run Python</p>
+                <p className="text-[0.6875rem] text-pretty text-muted-foreground">
+                  {pythonUnavailableText[pythonUnavailable]}
+                </p>
+              </div>
+            ) : (
+              <SegmentedSetting
+                label="Run Python"
+                value={settings?.pythonTool !== false}
+                options={[
+                  { value: false, text: 'Off' },
+                  { value: true, text: 'On' },
+                ]}
+                onSelect={(isOn) => update({ pythonTool: isOn ? undefined : false })}
+              />
+            )}
           </>
         )}
 
