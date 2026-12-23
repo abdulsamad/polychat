@@ -1,6 +1,7 @@
 import type { ImageAttachment } from 'utils';
 
 import type { IMessage } from '@/store/index';
+import { isDrawableImage } from '@/utils';
 
 /** One picture in the full screen viewer. */
 export interface ViewerImage {
@@ -22,8 +23,8 @@ export const chatImageId = (messageId: string, attachmentId?: string) =>
 export const foundImageId = (messageId: string, index: number) =>
   chatImageId(messageId, `found-${index}`);
 
-export const isViewableAttachment = ({ mediaType, dataUrl }: ImageAttachment) =>
-  mediaType.startsWith('image/') && Boolean(dataUrl);
+export const isViewableAttachment = (attachment: ImageAttachment) =>
+  Boolean(attachment.dataUrl) && isDrawableImage(attachment);
 
 export const attachmentToViewerImage = (
   attachment: ImageAttachment,

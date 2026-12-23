@@ -33,3 +33,37 @@ test('found pictures are listed as links to their pages, never as the pictures',
     '# Cats\n\n**some-model**\n\n- [Image: A \\[big\\] cat](https://a.example/cat_%28animal%29)\n- [Image](https://b.example/)'
   );
 });
+
+test('Python is written as code, its output, and its charts as tables', () => {
+  const reply = {
+    id: 'r1',
+    role: 'assistant',
+    type: 'text',
+    content: 'Done.',
+    pythonRuns: [
+      {
+        id: '1',
+        code: 'print("```")',
+        status: 'done',
+        output: '```\n',
+        charts: [
+          {
+            kind: 'bar',
+            title: 'Sales',
+            x: 'a|b',
+            series: ['n'],
+            rows: [
+              ['x', 1],
+              ['y', null],
+            ],
+          },
+        ],
+      },
+    ],
+    metadata: { model: 'some-model', timestamp: 1 },
+  } as unknown as IMessage;
+  const text = formatThreadForSharing('Sales', [reply]);
+  assert.ok(text.includes('````python\nprint("```")\n````'));
+  assert.ok(text.includes('Chart: Sales\n\n| a\\|b | n |\n| --- | --- |\n| x | 1 |\n| y |  |'));
+  assert.ok(text.endsWith('Done.'));
+});

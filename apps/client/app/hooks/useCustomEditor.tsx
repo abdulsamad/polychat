@@ -11,12 +11,15 @@ import type { ImageAttachment } from 'utils';
 import { useAtomValue } from 'jotai';
 import {
   getAttachmentKind,
+  getFileMediaType,
   MAX_HOSTED_FILE_BYTES,
   MAX_IMAGE_ATTACHMENTS,
   readFileAsDataUrl,
 } from '@/utils';
 import { getProviderKey } from '@/utils/byok-vault';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
+import { isDataFile } from '@/utils/python/chat-files';
+import { canRunPython } from '@/utils/request-keys';
 import { useByokModelAvailability } from './useByokModelAvailability';
 import useFileDrop, {
   formatList,
@@ -77,6 +80,13 @@ const useCustomEditor = () => {
     selectedModel?.type === 'video' && selectedModel.supportsVideoReferences
   );
   const canAttachFiles = Boolean(selectedModel?.type === 'text' && selectedModel.supportsFiles);
+  const canAttachData =
+    canAttachFiles ||
+    Boolean(
+      thread &&
+      selectedModel &&
+      canRunPython(accountId, thread.settings, selectedModel.supportsTools)
+    );
   const isByok = Boolean(
     selectedModel?.provider && getProviderKey(accountId, selectedModel.provider)
   );
@@ -87,14 +97,14 @@ const useCustomEditor = () => {
         ? canAttachImages
         : kind === 'video'
           ? canAttachVideos
-          : kind === 'document' && canAttachFiles;
+          : kind === 'document' && (canAttachFiles || (canAttachData && isDataFile({ mediaType })));
     },
-    [canAttachFiles, canAttachImages, canAttachVideos]
+    [canAttachData, canAttachFiles, canAttachImages, canAttachVideos]
   );
 
   const addImageFiles = useCallback(
     async (files: File[] | FileList) => {
-      if (!canAttachImages && !canAttachVideos && !canAttachFiles) {
+      if (!canAttachImages && !canAttachVideos && !canAttachData) {
         toast.error('This model does not accept attachments.');
         return;
       }
@@ -108,10 +118,12 @@ const useCustomEditor = () => {
         return;
       }
 
-      const supportedFiles = selectedFiles.filter((file) => getAttachmentKind(file.type));
+      const supportedFiles = selectedFiles.filter((file) =>
+        getAttachmentKind(getFileMediaType(file))
+      );
       if (supportedFiles.length !== selectedFiles.length)
         toast.error("That file type isn't supported.");
-      const filesToUse = supportedFiles.filter((file) => canAttachType(file.type));
+      const filesToUse = supportedFiles.filter((file) => canAttachType(getFileMediaType(file)));
       if (filesToUse.length < supportedFiles.length) {
         toast.error(
           "This model can't read some of these files. Remove them or pick a model that can."
@@ -145,14 +157,17 @@ const useCustomEditor = () => {
         acceptedFiles.map(async (file) => ({
           id: crypto.randomUUID(),
           name: file.name,
-          mediaType: file.type,
+          mediaType: getFileMediaType(file),
           size: file.size,
-          dataUrl: await readFileAsDataUrl(file),
+          dataUrl: (await readFileAsDataUrl(file)).replace(
+            /^data:[^,]*,/,
+            `data:${getFileMediaType(file)};base64,`
+          ),
         }))
       );
       setImageAttachments((current) => [...current, ...attachments]);
     },
-    [canAttachFiles, canAttachImages, canAttachType, canAttachVideos, imageAttachments, isByok]
+    [canAttachData, canAttachImages, canAttachType, canAttachVideos, imageAttachments, isByok]
   );
 
   // What a file dragged over the page would do here: attach, partly attach, or nothing.
@@ -161,7 +176,7 @@ const useCustomEditor = () => {
     const kinds = [
       canAttachImages && 'images',
       canAttachVideos && 'videos',
-      canAttachFiles && 'documents',
+      canAttachFiles ? 'documents' : canAttachData && 'CSV and JSON files',
     ].filter((kind): kind is string => Boolean(kind));
     if (!kinds.length) {
       return {
@@ -330,11 +345,10 @@ const useCustomEditor = () => {
     editor.commands.focus('end');
   }, [editor, editorState]);
 
-  useEffect(() => {
-    if (!canAttachImages && !canAttachVideos && !canAttachFiles && imageAttachments.length) {
-      setImageAttachments([]);
-    }
-  }, [canAttachFiles, canAttachImages, canAttachVideos, imageAttachments.length]);
+  // Kept, not dropped, when the model or a setting changes: Send refuses them until it is sorted.
+  const hasUnreadableFiles = Boolean(
+    selectedModel && imageAttachments.some(({ mediaType }) => !canAttachType(mediaType))
+  );
 
   return {
     editor,
@@ -345,9 +359,11 @@ const useCustomEditor = () => {
     isChatLoading,
     stopChat,
     imageAttachments,
+    hasUnreadableFiles,
     canAttachImages,
     canAttachVideos,
     canAttachFiles,
+    canAttachData,
     addImageFiles,
     removeImageAttachment,
     dropTargetRef,

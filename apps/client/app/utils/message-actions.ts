@@ -2,11 +2,16 @@ import type { ImageAttachment } from 'utils';
 
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import type { IMessage } from '@/store';
+import { isDataFile } from '@/utils/python/chat-files';
 
-/** Whether a model can take every one of these files with a prompt. */
+/**
+ * Whether a model can take every one of these files with a prompt. One whose replies run Python
+ * (`canRunPython`) takes any data file, since code reads it.
+ */
 export const canModelReadFiles = (
   model: ModelOption | undefined,
-  files: readonly Pick<ImageAttachment, 'mediaType'>[]
+  files: readonly Pick<ImageAttachment, 'mediaType'>[],
+  runsPython = false
 ) =>
   files.every(({ mediaType }) =>
     mediaType.startsWith('image/')
@@ -15,7 +20,8 @@ export const canModelReadFiles = (
         : model?.supportsImageReferences
       : mediaType.startsWith('video/')
         ? model?.type === 'video' && model.supportsVideoReferences
-        : model?.type === 'text' && model.supportsFiles
+        : model?.type === 'text' &&
+          (model.supportsFiles || (runsPython && isDataFile({ mediaType })))
   );
 
 /**

@@ -1,4 +1,9 @@
-import { MAX_CHAT_CONTENT_CHARS, MAX_CHAT_MESSAGE_CHARS, type ImageAttachment } from 'utils';
+import {
+  MAX_CHAT_CONTENT_CHARS,
+  MAX_CHAT_MESSAGE_CHARS,
+  type ImageAttachment,
+  type PythonRun,
+} from 'utils';
 
 /**
  * How many earlier messages a reply can see with context on, chosen per chat. 'all' sends the
@@ -26,13 +31,22 @@ export interface ContextMessage {
   imageAttachments?: ImageAttachment[];
   /** Pictures an image search showed. Only the search is carried, never an address. */
   foundImages?: { query: string }[];
+  pythonRuns?: PythonRun[];
+  earlierDataFiles?: { name: string; pythonName: string }[];
 }
 
-/** A reply of pictures alone still answered, so it is not left looking unanswered. */
-const getContextText = ({ content, foundImages }: ContextMessage) =>
-  content.trim() || !foundImages?.length
-    ? content
-    : `[Showed pictures found for: ${[...new Set(foundImages.map(({ query }) => query))].join(', ')}]`;
+const getContextText = ({ content, foundImages, pythonRuns }: ContextMessage) => {
+  if (content.trim()) return content;
+  const charts = (pythonRuns ?? []).flatMap((run) => run.charts ?? []);
+  return [
+    foundImages?.length &&
+      `[Showed pictures found for: ${[...new Set(foundImages.map(({ query }) => query))].join(', ')}]`,
+    charts.length &&
+      `[Showed charts made with Python: ${charts.map(({ kind, title }) => title || kind).join(', ')}]`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+};
 
 const cutShortNote = '\n\n[Cut short to fit the request limit]';
 
@@ -41,11 +55,16 @@ const cutShortNote = '\n\n[Cut short to fit the request limit]';
  * message sends its files. On hosted models it also stays within the server's per-message limit:
  * a long reply from a model with a higher output limit is cut short.
  */
-const toContextContent = (message: ContextMessage, hosted: boolean) => {
+const toContextContent = (
+  message: ContextMessage,
+  hosted: boolean,
+  pythonFileNames?: ReadonlyMap<string, string>
+) => {
   const { imageAttachments = [] } = message;
   const content = getContextText(message);
-  const attachmentNote = imageAttachments.length
-    ? `\n\n[Attached earlier, not sent again: ${imageAttachments.map(({ name }) => name).join(', ')}]`
+  const others = imageAttachments.filter(({ id }) => !pythonFileNames?.has(id));
+  const attachmentNote = others.length
+    ? `\n\n[Attached earlier, not sent again: ${others.map(({ name }) => name).join(', ')}]`
     : '';
   const room = MAX_CHAT_MESSAGE_CHARS - attachmentNote.length;
   const text =
@@ -64,6 +83,7 @@ interface ContextOptions {
    * with the user's own key go straight to the provider, so only the chosen count applies.
    */
   hosted?: boolean;
+  pythonFileNames?: ReadonlyMap<string, string>;
 }
 
 /**
@@ -79,7 +99,7 @@ export const buildContextMessages = (
   history: ContextMessage[],
   prompt: string,
   imageAttachments?: ImageAttachment[],
-  { maxMessages = DEFAULT_CONTEXT_MESSAGES, hosted = true }: ContextOptions = {}
+  { maxMessages = DEFAULT_CONTEXT_MESSAGES, hosted = true, pythonFileNames }: ContextOptions = {}
 ): ContextMessage[] => {
   const chosen = maxMessages === 'all' ? Infinity : maxMessages;
   const messageLimit = hosted ? Math.min(chosen, HOSTED_CONTEXT_MESSAGES) : chosen;
@@ -91,10 +111,18 @@ export const buildContextMessages = (
     const message = history[index];
     // A failed or cancelled reply leaves nothing to carry forward.
     if (!getContextText(message).trim() && !message.imageAttachments?.length) continue;
-    const content = toContextContent(message, hosted);
+    const content = toContextContent(message, hosted, pythonFileNames);
     if (content.length > budget) break;
     budget -= content.length;
-    recent.unshift({ role: message.role, content });
+    const earlierDataFiles = (message.imageAttachments ?? []).flatMap(({ id, name }) => {
+      const pythonName = pythonFileNames?.get(id);
+      return pythonName ? [{ name, pythonName }] : [];
+    });
+    recent.unshift({
+      role: message.role,
+      content,
+      ...(earlierDataFiles.length && { earlierDataFiles }),
+    });
   }
 
   while (recent[0] && recent[0].role !== 'user') recent.shift();

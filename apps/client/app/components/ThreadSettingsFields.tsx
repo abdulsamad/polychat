@@ -10,11 +10,13 @@ import { getContextMessageLimit } from '@/utils/chat-context';
 import {
   getIgnoredSampling,
   getMaxOutputTokens,
+  getPythonUnavailable,
   getTemperatureMax,
   getThinkingLevels,
   getThinkingUnavailable,
   getWebAccess,
   getWebSearchService,
+  type PythonUnavailable,
 } from '@/utils/model-capabilities';
 import { getVideoSettingOptions } from '@/utils/video-settings';
 import { useProviderKeyStatus } from '@/hooks/useProviderKeyStatus';
@@ -45,6 +47,13 @@ const optionalNumber = (value: string) => (value === '' ? undefined : Number(val
 
 const fieldLabel =
   'ml-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground';
+
+const pythonUnavailableText: Record<PythonUnavailable, string> = {
+  'free-model': "Free models can't run code. Use your own key to work with data and charts.",
+  'no-tools': "This model can't run code.",
+  profile: "This profile only returns revised text, so it doesn't run code.",
+  'web-search': "This model can't run code while web search is on.",
+};
 
 interface ThreadSettingsFieldsProps {
   settings: ThreadSettings;
@@ -127,8 +136,8 @@ const ThreadSettingsFields = ({
         : getHostedReasoning(modelConfig.reasoning);
   const ignoredSampling = modelProvider
     ? getIgnoredSampling(modelProvider, model, sentReasoning, {
-      supportedParameters: selectedModel?.supportedParameters,
-    })
+        supportedParameters: selectedModel?.supportedParameters,
+      })
     : {};
   // Web search and link reading run on the provider's own tools or on Firecrawl, billed to the
   // user's key for whichever one it is.
@@ -153,6 +162,14 @@ const ThreadSettingsFields = ({
     (hasFirecrawlKey ? modelConfig.webSearch === true : modelConfig.searchWith === 'firecrawl');
   // Still on after its key is gone, and each reply says so: it can be turned off here.
   const isSearchOn = (canSearch || usesFirecrawl) && modelConfig.webSearch === true;
+  const pythonUnavailable = getPythonUnavailable({
+    hasOwnKey: isByokModelAvailable,
+    webAccess,
+    supportsTools: selectedModel?.supportsTools,
+    profile,
+    webSearch: isSearchOn,
+    searchWith: modelConfig.searchWith,
+  });
   const maxOutputTokens = modelProvider
     ? getMaxOutputTokens(modelProvider, model, selectedModel?.maxOutputTokens)
     : undefined;
@@ -617,6 +634,28 @@ const ThreadSettingsFields = ({
                 <p className="text-xs text-muted-foreground">
                   On this model, replies that search the web or open a link can&apos;t make
                   pictures.
+                </p>
+              )}
+            </div>
+          </li>
+        )}
+
+        {isTextModelSelected && (
+          <li className="@md:col-span-2">
+            <div className={cn('px-3 py-2.5', card)}>
+              {toggleRow(
+                'python',
+                'Run Python',
+                pythonUnavailable
+                  ? pythonUnavailableText[pythonUnavailable]
+                  : 'Works out numbers, reads CSV and JSON files, and makes charts. The code runs in your browser, with no internet access. The first use downloads about 21 MB.',
+                !pythonUnavailable && modelConfig.pythonTool !== false,
+                (checked) => updateModelConfig({ pythonTool: checked ? undefined : false }),
+                Boolean(pythonUnavailable)
+              )}
+              {!pythonUnavailable && webAccess.replacesImageTool && (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  On this model, replies that open a link can&apos;t run Python.
                 </p>
               )}
             </div>

@@ -1,0 +1,26 @@
+PolyChat runs Python in the browser with the software below. The files are served, unmodified,
+from /python/ on this site. Each package's full license text is inside its .whl file (a zip
+archive), in the folder ending in .dist-info.
+
+Pyodide 314.0.8 (Python for WebAssembly) - Mozilla Public License 2.0
+  License: https://www.mozilla.org/MPL/2.0/
+  Source:  https://github.com/pyodide/pyodide/tree/314.0.8
+
+CPython 3.14 (inside Pyodide) - Python Software Foundation License 2.0
+  License: https://docs.python.org/3.14/license.html
+  Source:  https://github.com/python/cpython
+
+NumPy 2.4.6 - BSD 3-Clause, with parts under 0BSD, MIT, Zlib and CC0 1.0
+  Source:  https://github.com/numpy/numpy
+
+pandas 3.0.2 - BSD 3-Clause
+  Source:  https://github.com/pandas-dev/pandas
+
+python-dateutil 2.9.0.post0 - Apache License 2.0 and BSD 3-Clause
+  Source:  https://github.com/dateutil/dateutil
+
+pytz 2026.1.post1 - MIT
+  Source:  https://github.com/stub42/pytz
+
+six 1.17.0 - MIT
+  Source:  https://github.com/benjaminp/six

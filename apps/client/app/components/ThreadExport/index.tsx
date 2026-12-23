@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { isDrawableImage } from '@/utils';
 import { renderToStaticMarkup } from 'react-dom/server';
 import clsx from 'clsx';
 import { format } from 'date-fns';
@@ -22,6 +23,7 @@ import Text from '@/components/Message/Text';
 import ImageAttachment from '@/components/Message/ImageAttachment';
 import { loadKatex } from '@/utils/katex';
 import FoundImages from '@/components/Message/FoundImages';
+import PythonRuns from '@/components/Message/PythonRuns';
 import { Sources, UnreadLinks, WebProblemNotice } from '@/components/Message/Sources';
 import { StaticExportContext } from '@/components/Message/static-export';
 import {
@@ -201,6 +203,7 @@ const ExportMessage = ({ message, thread }: { message: IMessage; thread: Thread 
     fileAttachments,
     sources,
     foundImages,
+    pythonRuns,
     searchQueries,
     citations,
     unreadLinks,
@@ -279,6 +282,7 @@ const ExportMessage = ({ message, thread }: { message: IMessage; thread: Thread 
               {!isUser && foundImages?.length ? (
                 <FoundImages messageId={message.id} images={foundImages} />
               ) : null}
+              {!isUser && pythonRuns?.length ? <PythonRuns runs={pythonRuns} /> : null}
               {content && (
                 <Text
                   isUser={isUser}
@@ -294,7 +298,7 @@ const ExportMessage = ({ message, thread }: { message: IMessage; thread: Thread 
                   key={attachment.id}
                   attachment={attachment}
                   // No viewer to open in a file, so pictures show at full size.
-                  compact={!attachment.mediaType.startsWith('image/')}
+                  compact={!isDrawableImage(attachment)}
                 />
               ))}
               {!isUser && (sources?.length || searchQueries?.length) ? (
@@ -383,7 +387,7 @@ const fallbackMarkup = (message: IMessage) =>
  * lets the one render pass color every block; if they can't load, the code stays plain.
  */
 const preloadHighlighter = (messages: IMessage[]) =>
-  messages.some(({ content }) => /```|~~~/.test(content))
+  messages.some(({ content, pythonRuns }) => pythonRuns?.length || /```|~~~/.test(content))
     ? (PrismAsync as unknown as { preload: () => Promise<void> }).preload().catch(() => undefined)
     : undefined;
 
@@ -441,6 +445,7 @@ const DOCUMENT_CSS = [
   '.export-code code{white-space:pre-wrap!important;overflow-wrap:anywhere}',
   // The code panel sizes itself to its longest line on screen; paper wraps instead.
   '.export-code div{min-width:0!important;contain:none!important}',
+  'pre{max-height:none!important;overflow:visible!important;white-space:pre-wrap!important;overflow-wrap:anywhere}',
   'table,table *{overflow:visible!important}',
   'details::details-content{content-visibility:visible;display:block}',
   'details,figure,pre{break-inside:avoid}',

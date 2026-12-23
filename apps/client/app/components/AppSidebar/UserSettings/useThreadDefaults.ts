@@ -3,9 +3,9 @@ import { useAtomValue } from 'jotai';
 import { toast } from 'sonner';
 
 import type { enabledModelsType } from 'utils';
-import { defaultModel, getDefaultModelConfig } from 'utils';
+import { defaultModel } from 'utils';
 
-import { configAtom, getDefaultThread, type IThreadSettings } from '@/store';
+import { configAtom, getDefaultThread, getSettingsForModel, type IThreadSettings } from '@/store';
 import { getUserSettings } from '@/utils/lforage';
 import type { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
 
@@ -71,15 +71,7 @@ export const useThreadDefaults = ({
 
     // Show an available model without saving it, so a key that isn't unlocked or added yet doesn't
     // cost the saved default. The model's own settings go with it, so the fallback starts fresh.
-    const nextSettings: IThreadSettings<enabledModelsType> = {
-      ...threadSettings,
-      model: defaultModel,
-      modelProvider: undefined,
-      modelType: undefined,
-      modelConfig: getDefaultModelConfig(
-        defaultModel
-      ) as IThreadSettings<enabledModelsType>['modelConfig'],
-    };
+    const nextSettings = getSettingsForModel(threadSettings, defaultModel);
     setUnavailableModel(threadSettings.model);
     setThreadSettings(nextSettings);
   }, [findModel, isLoading, isModelAvailable, isProviderAvailable, threadSettings]);

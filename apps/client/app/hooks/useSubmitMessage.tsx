@@ -30,7 +30,7 @@ import type { ChatJob, IMessage, IThreadSettings } from '@/store';
 import type { enabledModelsType, ImageAttachment } from 'utils';
 import { abortThreadStream } from '@/utils/chat-stream-registry';
 import { getProviderKey } from '@/utils/byok-vault';
-import { getRequestKeys, hasLockedRequestKey } from '@/utils/request-keys';
+import { canRunPython, getRequestKeys, hasLockedRequestKey } from '@/utils/request-keys';
 import { getRetryRun } from '@/utils/retry-run';
 import { canModelReadFiles } from '@/utils/message-actions';
 import { keepReplacedReply, toReplySettings, type ReplacedAnswer } from '@/utils/previous-reply';
@@ -147,7 +147,8 @@ const useSubmitMessage = () => {
           return null;
         }
       }
-      if (!canModelReadFiles(model, imageAttachments)) {
+      const runsPython = canRunPython(accountId, requestSettings, model?.supportsTools);
+      if (!canModelReadFiles(model, imageAttachments, runsPython)) {
         toast.error(
           "This model can't read some of these files. Remove them or pick a model that can."
         );
@@ -450,11 +451,16 @@ const useSubmitMessage = () => {
         const from = failed.metadata.model;
         // Picked again, it leaves the waiting prompts with the settings they were sent with.
         if (from && from !== option.name) {
-          store.set(moveWaitingPromptsAtom, { threadId: thread.id, from, ...switchTo });
+          store.set(moveWaitingPromptsAtom, {
+            threadId: thread.id,
+            from,
+            ...switchTo,
+            runsPython: canRunPython(accountId, switchTo.settings, option.supportsTools),
+          });
         }
         return true;
       }),
-    [sendWithModel, store, thread]
+    [accountId, sendWithModel, store, thread]
   );
 
   /**
@@ -526,7 +532,11 @@ const useSubmitMessage = () => {
       const model = thread ? findModel(thread.settings.model) : undefined;
       const canTakeFiles =
         model?.type === 'text'
-          ? Boolean(model.supportsVision || model.supportsFiles)
+          ? Boolean(
+              model.supportsVision ||
+              model.supportsFiles ||
+              (thread && canRunPython(accountId, thread.settings, model.supportsTools))
+            )
           : Boolean(
               model?.supportsImageReferences ||
               (model?.type === 'video' && model.supportsVideoReferences)

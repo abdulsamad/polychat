@@ -3,6 +3,7 @@ import { defaultModel, modelProviders, supportedModels, webProblems } from 'util
 
 import type { IMessage, IThreadSettings } from '@/store';
 import { CONTEXT_MESSAGE_LIMITS } from '@/utils/chat-context';
+import { pythonRunSchema } from '@/utils/python/results';
 
 /**
  * Reads a chat exported as JSON (`exportThreadJson`: `{ thread, messages }`) back in as a new,
@@ -15,6 +16,8 @@ export const MAX_IMPORT_FILE_BYTES = 50 * 1024 * 1024;
 
 /** The most a reply can find itself: 3 searches of 10. They load as the chat opens. */
 const MAX_FOUND_IMAGES = 30;
+
+const MAX_PYTHON_RUNS = 20;
 
 /** The chat a file holds, before it gets an id and a record of its own. */
 export interface ThreadImport {
@@ -32,7 +35,9 @@ const isWebUrl = (url: string) => /^https?:\/\//i.test(url.trim());
 const isSitePath = (url: string) => /^\/(?!\/)/.test(url);
 // Media is shown and downloaded from these: a javascript: link would run when clicked.
 const isMediaUrl = (url: string) =>
-  url === '' || isSitePath(url) || /^(https?:\/\/|data:|blob:)/i.test(url.trim());
+  url === '' ||
+  isSitePath(url) ||
+  /^(https?:\/\/|data:(image\/(?!svg)|video\/)|blob:)/i.test(url.trim());
 
 const mediaUrl = z.string().refine(isMediaUrl);
 /** A field the chat can do without: one that doesn't fit is dropped, not the whole file. */
@@ -71,6 +76,7 @@ const message = z
         })
       )
     ),
+    pythonRuns: optional(z.array(pythonRunSchema).max(MAX_PYTHON_RUNS)),
     searchQueries: optional(z.array(z.string())),
     citations: optional(z.array(z.object({ url: z.string(), start: z.number(), end: z.number() }))),
     unreadLinks: optional(z.array(z.string())),
@@ -207,6 +213,15 @@ const readMessage = (exported: z.infer<typeof message>, newId: () => string): IM
       )
       .slice(0, MAX_FOUND_IMAGES)
       .map(compact),
+    // Ids key the runs on the page, so a file that repeats one still shows them all.
+    pythonRuns: rest.pythonRuns?.map((run, index) =>
+      compact({
+        ...run,
+        id: `${index}`,
+        status: run.status === 'running' ? 'stopped' : run.status,
+        charts: run.charts?.length ? run.charts : undefined,
+      })
+    ),
     metadata: compact({
       ...metadata,
       usage: metadata.usage && compact(metadata.usage),
