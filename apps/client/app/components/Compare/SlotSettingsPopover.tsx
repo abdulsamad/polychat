@@ -53,7 +53,7 @@ interface SlotSettingsPopoverProps {
 
 const segmentClass = (isSelected: boolean) =>
   cn(
-    'h-8 rounded-full px-0 tabular-nums text-muted-foreground hover:bg-background/60 hover:text-foreground',
+    'h-8 rounded-full px-0 tabular-nums pointer-coarse:h-11 text-muted-foreground hover:bg-background/60 hover:text-foreground',
     isSelected &&
       'bg-background text-foreground shadow-sm hover:bg-background dark:bg-accent dark:text-accent-foreground dark:hover:bg-accent'
   );
