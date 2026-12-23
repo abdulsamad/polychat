@@ -78,6 +78,7 @@ const CompareComposer = ({
   const formRef = useRef<HTMLFormElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const attachButtonRef = useRef<HTMLButtonElement>(null);
   const [previewImage, setPreviewImage] = useState<ImageAttachment>();
   const isFollowingUp = Boolean(followUp?.isActive);
 
@@ -227,8 +228,12 @@ const CompareComposer = ({
                   variant="secondary"
                   size="icon"
                   aria-label={`Remove ${attachment.name}`}
-                  className="absolute top-0.5 right-0.5 size-6 rounded-full p-0 shadow-sm [&_svg]:size-3"
-                  onClick={() => onRemoveFile(attachment.id)}>
+                  className="absolute top-0.5 right-0.5 size-6 rounded-full p-0 shadow-sm pointer-coarse:after:absolute pointer-coarse:after:-inset-3 [&_svg]:size-3"
+                  onClick={() => {
+                    // Not the prompt, which would open the keyboard on phones.
+                    attachButtonRef.current?.focus();
+                    onRemoveFile(attachment.id);
+                  }}>
                   <XIcon />
                 </Button>
               </li>
@@ -253,6 +258,7 @@ const CompareComposer = ({
             }}
           />
           <Button
+            ref={attachButtonRef}
             type="button"
             variant="ghost"
             size="icon"

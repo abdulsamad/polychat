@@ -138,12 +138,15 @@ const StatusIndicator = ({
           />
         </span>
       )}
-      {pausedLabel ??
-        (status === 'streaming' && isThinking
-          ? 'Thinking'
-          : status === 'streaming' && isMedia
-            ? 'Generating'
-            : statusLabels[status])}
+      {/* In a narrow pane a settled icon says enough, which leaves the room to the model's name. */}
+      <span className={cn(SettledIcon && '@max-sm:sr-only')} title={statusLabels[status]}>
+        {pausedLabel ??
+          (status === 'streaming' && isThinking
+            ? 'Thinking'
+            : status === 'streaming' && isMedia
+              ? 'Generating'
+              : statusLabels[status])}
+      </span>
     </span>
   );
 };
@@ -513,15 +516,17 @@ const CompareColumn = ({
       role="group"
       aria-labelledby={headingId}
       aria-busy={isActive}
+      tabIndex={-1}
       // Entrance runs once per run (columns remount with a new id). CSS keyframes run off the
       // main thread while four streams start; reduced motion keeps only the fade.
       style={{ animationDelay: `${Math.min(index, 3) * 40}ms` }}
       className={cn(
         'relative flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl bg-card/80 shadow-sm transition-[border-color,box-shadow] duration-200 ease-[var(--ease-out)] fill-mode-backwards animate-in fade-in-0 motion-safe:slide-in-from-bottom-2 motion-reduce:transition-none',
+        'outline-none focus-visible:ring-2 focus-visible:ring-ring',
         isWinner && 'border-primary/70 shadow-[0_0_0_1px_hsl(var(--primary)/0.45)]',
         className
       )}>
-      <header className="flex min-w-0 items-center gap-2 border-b border-border/70 px-3 py-2 lg:gap-3 lg:px-4 lg:py-3">
+      <header className="@container flex min-w-0 items-center gap-2 border-b border-border/70 px-3 py-2 lg:gap-3 lg:px-4 lg:py-3">
         {blindLetter && (
           <span
             aria-hidden="true"
@@ -579,7 +584,7 @@ const CompareColumn = ({
                 // Measured when the pane changes, not on every stream flush.
                 layoutDependency={nameLayoutId}
                 transition={{ layout: shouldReduceMotion ? { duration: 0 } : PANE_MORPH_SPRING }}
-                className="min-w-0 truncate">
+                className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">
                 {displayLabel}
               </motion.span>
               {/* The name is the picker's trigger; the chevron says so. */}
@@ -649,7 +654,11 @@ const CompareColumn = ({
             className="size-9 shrink-0 rounded-full text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
             title="Stop this model"
             aria-label={`Stop ${displayLabel}`}
-            onClick={() => onStop(id)}>
+            onClick={(event) => {
+              // This button leaves once the column stops; without this, focus falls to the page.
+              event.currentTarget.closest<HTMLElement>('[role="group"]')?.focus();
+              onStop(id);
+            }}>
             <CircleStopIcon />
           </Button>
         )}
