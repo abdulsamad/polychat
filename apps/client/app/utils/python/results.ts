@@ -14,6 +14,7 @@ export const MAX_CHART_SERIES = 6;
 export const MAX_CHART_POINTS = 1_000;
 export const MAX_CREATED_BYTES = 10 * 1024 * 1024;
 export const MAX_CREATED_FILES = 20;
+const MAX_EARLIER_FAILURES = 20;
 
 /** A list whose length is checked before its items, so a huge one costs nothing to refuse. */
 const list = <T extends z.ZodType>(item: T, max: number, min = 0) =>
@@ -62,8 +63,11 @@ export const pythonOutputSchema = z.object({
   output: z.string().max(MAX_OUTPUT_CHARS),
   error: z.string().max(MAX_ERROR_CHARS).nullable(),
   charts: list(pythonChartSchema, MAX_CHARTS),
-  earlier: list(z.number().int().nonnegative(), 1_000),
-  earlierFailed: z.boolean().optional(),
+  earlier: z.number().int().nonnegative(),
+  earlierFailures: list(
+    z.object({ at: z.number().int().nonnegative(), error: z.string().max(MAX_ERROR_CHARS) }),
+    MAX_EARLIER_FAILURES
+  ),
 });
 
 export const sandboxMessageSchema = z.discriminatedUnion('type', [
@@ -83,10 +87,10 @@ export const sandboxMessageSchema = z.discriminatedUnion('type', [
 
 export interface PythonResult extends Pick<PythonRun, 'output' | 'error' | 'charts'> {
   files?: { name: string; mediaType: string; base64: string }[];
-  /** Which of the earlier blocks ran first, by their place in the request. */
-  earlier?: number[];
-  /** The last of them failed, so the code itself did not run. */
-  earlierFailed?: boolean;
+  /** How many earlier blocks ran first: all of them, or none. */
+  earlier?: number;
+  /** Those that failed, by their place in the request. The rest still ran. */
+  earlierFailures?: { at: number; error: string }[];
 }
 
 const MAX_MODEL_OUTPUT_CHARS = 8_000;

@@ -148,3 +148,33 @@ test('many large sheets do not hold up the page', async () => {
   await readSpreadsheet(bytes, 400_000);
   assert.ok(performance.now() - started < 3_000, `${performance.now() - started} ms`);
 });
+
+test('one long shared text repeated along a row is cut at the limit', async () => {
+  const cells = '<c t="s"><v>0</v></c>'.repeat(4_000);
+  const shared = `<si><t>${'"'.repeat(900_000)}</t></si>`;
+  const bytes = workbook([{ name: 'a', data: `<row>${cells}</row>` }], { shared });
+  const started = performance.now();
+  const { text, isWhole } = await readSpreadsheet(bytes, 4_000);
+  assert.ok(performance.now() - started < 1_000);
+  assert.ok(text.length <= 4_000 && !isWhole);
+});
+
+test('a far-off cell in every row does not hold up the page', async () => {
+  const data = '<row><c r="XFD1"><v>1</v></c></row>'.repeat(3_000);
+  const sheets = Array.from({ length: 14 }, (_, at) => ({ name: `s${at}`, data }));
+  const started = performance.now();
+  await readSpreadsheet(workbook(sheets), 4_000);
+  assert.ok(performance.now() - started < 5_000);
+});
+
+test('shared text and names may hold a raw >', async () => {
+  const texts = Array.from({ length: 6_000 }, (_, at) => `row ${at} a > b then more`);
+  const shared = texts.map((text) => `<si><t>${text}</t></si>`).join('');
+  const data = texts.map((_, at) => `<row><c t="s"><v>${at}</v></c></row>`).join('');
+  const { text } = await readSpreadsheet(workbook([{ name: 'A>B', data }], { shared }), 400_000);
+  assert.match(text, /A>B/);
+  assert.deepEqual(
+    text.split('\n').filter((line) => line.includes('then more')),
+    texts
+  );
+});

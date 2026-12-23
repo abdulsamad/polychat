@@ -240,21 +240,22 @@ d.to_csv('/output/copy.csv')`;
   ]);
   assert.deepEqual(
     [total.output, total.earlier, total.charts, total.files, total.error],
-    ['35.0\n', [0, 1, 3], undefined, undefined, undefined]
+    ['35.0\n', 4, undefined, undefined, undefined]
   );
   const imported = await linked('print(sqrt(16), pd.Series([1]).sum())', [
     'import pandas as pd\nfrom math import *\nprint(1 / 0)',
   ]);
-  assert.deepEqual([imported.output, imported.earlier], ['4.0 1\n', undefined]);
+  assert.deepEqual([imported.output, imported.earlier], ['4.0 1\n', 1]);
+  assert.match(imported.earlierFailures[0].error, /ZeroDivisionError/);
   const alone = await linked('x = 2\nprint(x)', [load, 'x = 1']);
   assert.deepEqual([alone.output, alone.earlier], ['2\n', undefined]);
   const broken = await linked('print(rate)', ['rate = 1 / 0']);
-  assert.match(broken.error, /ZeroDivisionError/);
-  assert.deepEqual([broken.earlier, broken.earlierFailed], [[0], true]);
+  assert.match(broken.error, /NameError/);
+  assert.match(broken.earlierFailures[0].error, /"run-\d+\.py"[^]*ZeroDivisionError/);
   const saved = await linked(`print(pd.read_excel('clean.xlsx')['n'][0])`, [
     `import pandas as pd\npd.DataFrame({'n': [7]}).to_excel('clean.xlsx')`,
   ]);
-  assert.deepEqual([saved.output, saved.earlier], ['7\n', [0]]);
+  assert.deepEqual([saved.output, saved.earlier], ['7\n', 1]);
   setStep('previewing a workbook');
   const preview = await page.evaluate(async (base64) => {
     const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));

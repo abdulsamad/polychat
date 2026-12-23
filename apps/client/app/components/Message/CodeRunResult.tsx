@@ -12,19 +12,22 @@ import ImageAttachment from './ImageAttachment';
 import { ChartFigure, describeProgress, Output, PythonStatus } from './PythonOutput';
 
 /** Named while that stays short: file names can be long, and there can be many. */
-const describeEarlier = (names: string[]) => {
+const describeBlocks = (names: string[]) => {
   const list = formatList(names);
   return names.length <= 2 && list.length <= 60
-    ? `${list}, which it needs`
-    : `${names.length} earlier code ${names.length === 1 ? 'block' : 'blocks'} it needs`;
+    ? list
+    : `${names.length} earlier code ${names.length === 1 ? 'block' : 'blocks'}`;
 };
 
-const describeOutcome = ({ result, earlierNames }: CodeRunOutcome) => {
-  if (result.earlierFailed) return `${earlierNames.at(-1)} failed, so this code didn't run.`;
-  if (result.error) return 'Python hit an error';
-  return earlierNames.length
-    ? `Ran in your browser, after ${describeEarlier(earlierNames)}.`
-    : 'Ran in your browser';
+const describeOutcome = ({ result, earlierNames, earlierFailures }: CodeRunOutcome) => {
+  const failed = describeBlocks(earlierFailures.map(({ name }) => name));
+  if (result.error) {
+    return earlierFailures.length
+      ? `Python hit an error, and ${failed} failed before it`
+      : 'Python hit an error';
+  }
+  if (!earlierNames.length) return 'Ran in your browser';
+  return `Ran in your browser, after ${describeBlocks(earlierNames)}${earlierFailures.length ? `. ${failed} failed, so check the result` : ''}`;
 };
 
 /** One line for the run's state, for the block's live region. */
@@ -44,12 +47,10 @@ export const describeCodeRun = (state: CodeRunState) => {
 };
 
 const AddToMessage = ({
-  outcome: { result, earlierNames },
-  name,
+  outcome: { result, earlierFailures },
   onAdd,
 }: {
   outcome: CodeRunOutcome;
-  name: string;
   onAdd: NonNullable<CodeRunSource['addToMessage']>;
 }) => {
   const [isAdded, setIsAdded] = useState(false);
@@ -71,12 +72,13 @@ const AddToMessage = ({
       className="h-8 shrink-0 gap-1.5 self-start px-2.5 text-xs pointer-coarse:h-11"
       onClick={() => {
         if (isAdded) return;
-        const intro = result.earlierFailed
-          ? `I ran ${name}, but ${earlierNames.at(-1)}, which it needs, failed. Please fix it.`
-          : result.error
-            ? 'I ran your Python code and it failed. Please fix it.'
-            : 'I ran your Python code. Here is the result:';
-        setIsAdded(onAdd(`${intro}\n\n${describeResult(result)}`));
+        const intro = result.error
+          ? 'I ran your Python code and it failed. Please fix it.'
+          : 'I ran your Python code. Here is the result:';
+        const before = earlierFailures.map(
+          (failure) => `${failure.name}, which ran before it, failed:\n${failure.error}`
+        );
+        setIsAdded(onAdd([intro, ...before, describeResult(result)].join('\n\n')));
       }}>
       <Icon className="size-3.5" aria-hidden="true" />
       {isAdded ? 'Added' : 'Add to message'}
@@ -84,21 +86,18 @@ const AddToMessage = ({
   );
 };
 
-const Outcome = ({
-  outcome,
-  name,
-  source,
-}: {
-  outcome: CodeRunOutcome;
-  name: string;
-  source: CodeRunSource;
-}) => {
-  const { result, fileNames } = outcome;
+const Outcome = ({ outcome, source }: { outcome: CodeRunOutcome; source: CodeRunSource }) => {
+  const { result, fileNames, earlierFailures } = outcome;
   const { output, error, charts, files } = result;
   const attachments = useMemo(() => files?.map(toFileAttachment), [files]);
 
   return (
     <>
+      {earlierFailures.map((failure, index) => (
+        <Output key={index} label={`Error in ${failure.name}`} failed>
+          {failure.error}
+        </Output>
+      ))}
       {output?.trim() && <Output label="Output">{output.trimEnd()}</Output>}
       {error && (
         <Output label="Error" failed>
@@ -125,9 +124,7 @@ const Outcome = ({
         />
       ))}
       {!error && !output?.trim() && !charts?.length && !files?.length && <p>It printed nothing.</p>}
-      {source.addToMessage && (
-        <AddToMessage outcome={outcome} name={name} onAdd={source.addToMessage} />
-      )}
+      {source.addToMessage && <AddToMessage outcome={outcome} onAdd={source.addToMessage} />}
     </>
   );
 };
@@ -169,7 +166,7 @@ const CodeRunResult = ({
         <div
           inert={isRunning}
           className={`flex min-w-0 flex-col gap-3 transition-opacity duration-150 motion-reduce:transition-none ${isRunning ? 'opacity-50' : ''}`}>
-          <Outcome outcome={outcome} name={name} source={source} />
+          <Outcome outcome={outcome} source={source} />
         </div>
       )}
     </section>
