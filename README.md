@@ -176,6 +176,10 @@ are signed in or not:
 
 The provider you choose still receives your prompts and bills your key as usual.
 
+Free models run on PolyChat's keys, through PolyChat's server. Their providers may review what
+you send and use it to improve their products, so don't share private information with them. The
+app says so under the message box while a free model is picked.
+
 ### Vault encryption
 
 The vault uses envelope encryption:
