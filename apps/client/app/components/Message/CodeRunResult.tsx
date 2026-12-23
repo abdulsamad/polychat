@@ -3,12 +3,32 @@ import { CheckIcon, MessageSquarePlusIcon } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import type { CodeRunOutcome, CodeRunState } from '@/hooks/useCodeRun';
+import { formatList } from '@/hooks/useFileDrop';
 import { isDrawableImage } from '@/utils';
 import { describeResult } from '@/utils/python/results';
 import { toFileAttachment } from '@/utils/reply-parts';
 import type { CodeRunSource } from './code-run';
 import ImageAttachment from './ImageAttachment';
 import { ChartFigure, describeProgress, Output, PythonStatus } from './PythonOutput';
+
+/** Named while that stays short: file names can be long, and there can be many. */
+const describeBlocks = (names: string[]) => {
+  const list = formatList(names);
+  return names.length <= 2 && list.length <= 60
+    ? list
+    : `${names.length} earlier code ${names.length === 1 ? 'block' : 'blocks'}`;
+};
+
+const describeOutcome = ({ result, earlierNames, earlierFailures }: CodeRunOutcome) => {
+  const failed = describeBlocks(earlierFailures.map(({ name }) => name));
+  if (result.error) {
+    return earlierFailures.length
+      ? `Python hit an error, and ${failed} failed before it`
+      : 'Python hit an error';
+  }
+  if (!earlierNames.length) return 'Ran in your browser';
+  return `Ran in your browser, after ${describeBlocks(earlierNames)}${earlierFailures.length ? `. ${failed} failed, so check the result` : ''}`;
+};
 
 /** One line for the run's state, for the block's live region. */
 export const describeCodeRun = (state: CodeRunState) => {
@@ -18,7 +38,7 @@ export const describeCodeRun = (state: CodeRunState) => {
     case 'running':
       return describeProgress(state.progress);
     case 'done':
-      return state.outcome.result.error ? 'Python hit an error' : 'Ran in your browser';
+      return describeOutcome(state.outcome);
     case 'stopped':
       return 'Python was stopped.';
     case 'unavailable':
@@ -27,7 +47,7 @@ export const describeCodeRun = (state: CodeRunState) => {
 };
 
 const AddToMessage = ({
-  outcome: { result },
+  outcome: { result, earlierFailures },
   onAdd,
 }: {
   outcome: CodeRunOutcome;
@@ -55,7 +75,10 @@ const AddToMessage = ({
         const intro = result.error
           ? 'I ran your Python code and it failed. Please fix it.'
           : 'I ran your Python code. Here is the result:';
-        setIsAdded(onAdd(`${intro}\n\n${describeResult(result)}`));
+        const before = earlierFailures.map(
+          (failure) => `${failure.name}, which ran before it, failed:\n${failure.error}`
+        );
+        setIsAdded(onAdd([intro, ...before, describeResult(result)].join('\n\n')));
       }}>
       <Icon className="size-3.5" aria-hidden="true" />
       {isAdded ? 'Added' : 'Add to message'}
@@ -64,12 +87,17 @@ const AddToMessage = ({
 };
 
 const Outcome = ({ outcome, source }: { outcome: CodeRunOutcome; source: CodeRunSource }) => {
-  const { result, fileNames } = outcome;
+  const { result, fileNames, earlierFailures } = outcome;
   const { output, error, charts, files } = result;
   const attachments = useMemo(() => files?.map(toFileAttachment), [files]);
 
   return (
     <>
+      {earlierFailures.map((failure, index) => (
+        <Output key={index} label={`Error in ${failure.name}`} failed>
+          {failure.error}
+        </Output>
+      ))}
       {output?.trim() && <Output label="Output">{output.trimEnd()}</Output>}
       {error && (
         <Output label="Error" failed>
@@ -82,7 +110,7 @@ const Outcome = ({ outcome, source }: { outcome: CodeRunOutcome; source: CodeRun
             ? `Files this code can open: ${fileNames.join(', ')}.`
             : source.areFilesGone
               ? "History doesn't keep attached files, so this code can't open them. Compare again with the file to run it."
-              : 'Python can open CSV and JSON files attached to this conversation. There are none yet.'}
+              : 'Python can open CSV, Excel and JSON files attached to this conversation. There are none yet.'}
         </p>
       )}
       {charts?.map((chart, at) => (
@@ -127,7 +155,9 @@ const CodeRunResult = ({
       ) : (
         <p
           className={
-            state.status === 'unavailable' ? 'text-destructive' : 'font-medium text-foreground/75'
+            state.status === 'unavailable'
+              ? 'text-destructive'
+              : 'font-medium text-foreground/75 [overflow-wrap:anywhere]'
           }>
           {describeCodeRun(state)}
         </p>

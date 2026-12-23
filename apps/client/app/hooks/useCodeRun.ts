@@ -8,6 +8,14 @@ import type { PythonResult } from '@/utils/python/results';
 export interface CodeRunOutcome {
   result: PythonResult;
   fileNames: string[];
+  /** Names of the earlier blocks that ran first, in order. */
+  earlierNames: string[];
+  earlierFailures: { name: string; error: string }[];
+}
+
+export interface PythonBlock {
+  name: string;
+  code: string;
 }
 
 export type CodeRunState =
@@ -18,7 +26,11 @@ export type CodeRunState =
   | { status: 'unavailable'; error: string };
 
 /** Runs a reply's Python when the person asks. Results live only as long as the block is shown. */
-const useCodeRun = (code: string, source: CodeRunSource | null) => {
+const useCodeRun = (
+  { name, code }: PythonBlock,
+  source: CodeRunSource | null,
+  earlier: readonly PythonBlock[] = []
+) => {
   const [state, setState] = useState<CodeRunState>({ status: 'idle' });
   const stopRef = useRef<(() => void) | undefined>(undefined);
 
@@ -42,13 +54,31 @@ const useCodeRun = (code: string, source: CodeRunSource | null) => {
       setState({ status: 'running', progress, previous });
     showProgress({ phase: 'starting' });
     try {
-      const result = await python.run(code, (progress) => {
-        if (!signal.aborted) showProgress(progress);
-      });
+      const result = await python.run(
+        code,
+        (progress) => {
+          if (!signal.aborted) showProgress(progress);
+        },
+        earlier.map((block) => block.code)
+      );
       if (!signal.aborted) {
+        const names = earlier.slice(0, result.earlier).map((block) => block.name);
+        // Python numbers what it runs, which would read as the name of another block.
+        const nameBlocks = (error: string) =>
+          error.replace(/"run-(\d+)\.py"/g, (whole, number) => {
+            const found = [...names, name][number - 1];
+            return found ? `"${found}"` : whole;
+          });
         setState({
           status: 'done',
-          outcome: { result, fileNames: files.map(({ name }) => name) },
+          outcome: {
+            result: { ...result, ...(result.error && { error: nameBlocks(result.error) }) },
+            earlierNames: names,
+            earlierFailures: (result.earlierFailures ?? []).flatMap(({ at, error }) =>
+              names[at] ? [{ name: names[at], error: nameBlocks(error) }] : []
+            ),
+            fileNames: files.map(({ name }) => name),
+          },
         });
       }
     } catch (error) {
