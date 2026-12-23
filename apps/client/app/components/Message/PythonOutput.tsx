@@ -41,6 +41,20 @@ export const describeProgress = (progress: PythonProgress) => {
   }
 };
 
+/** The step in a word or a number, for the code block's header. */
+export const describeProgressBriefly = (progress: PythonProgress) => {
+  switch (progress.phase) {
+    case 'downloading':
+      return `${Math.floor((progress.loaded / Math.max(progress.total, 1)) * 100)}%`;
+    case 'waiting':
+      return 'Waiting';
+    case 'running':
+      return 'Running';
+    default:
+      return 'Starting';
+  }
+};
+
 export const PythonStatus = ({
   progress,
   isAnnounced,
