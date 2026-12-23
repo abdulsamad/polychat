@@ -121,6 +121,7 @@ import {
 } from '@/components/ui/sidebar';
 
 import DeleteAlert from './DeleteAlert';
+import SearchResultsMotion from './SearchResultsMotion';
 
 // A chat's actions open from a right click or long press on its row, and from its More button.
 const contextMenuParts = {
@@ -256,11 +257,6 @@ const ThreadsList = () => {
   // On phones back closes the search before it closes the sidebar. The desktop sidebar is part of
   // the page, where a layer would let an Escape pressed anywhere close it.
   useBackDismiss(() => closeSearch(), isMobile && isSearchOpen);
-  // The bar is reachable from anywhere in the list, and the best matches are at its top.
-  useLayoutEffect(() => {
-    const viewport = listRef.current?.querySelector('[data-slot="scroll-area-viewport"]');
-    if (viewport) viewport.scrollTop = 0;
-  }, [deferredQuery]);
   // Every chat's messages are already in memory, but they change on each streamed token, so
   // the list follows them only while a search needs them.
   const messagesByThread = useAtomValue(isSearching ? threadMessagesAtom : noMessagesAtom);
@@ -313,6 +309,7 @@ const ThreadsList = () => {
       deferredQuery
     );
   }, [deferredQuery, isSearching, messagesByThread, threads]);
+  const isSimilarOnly = Boolean(searchResults?.[0]?.isSimilar);
   // Search lists matches on their own; otherwise forks sit under the chat they came from, and the
   // example chats wait in their own group below the person's chats.
   const exampleThreads = searchResults ? [] : threads.filter(({ metadata }) => metadata.isDemo);
@@ -992,7 +989,11 @@ const ThreadsList = () => {
       {/* Always present, so screen readers announce the count when it first appears. */}
       <p role="status" className="sr-only">
         {searchResults &&
-          (searchResults.length === 1 ? '1 chat found' : `${searchResults.length} chats found`)}
+          (isSimilarOnly
+            ? `No exact match, similar titles: ${searchResults.length}`
+            : searchResults.length === 1
+              ? '1 chat found'
+              : `${searchResults.length} chats found`)}
       </p>
     </div>
   );
@@ -1013,6 +1014,12 @@ const ThreadsList = () => {
   return (
     <>
       {header}
+      <SearchResultsMotion
+        listRef={listRef}
+        query={deferredQuery}
+        // Closed by a key press: the list is back at once, as the search field is gone at once.
+        isInstant={isSearchInstant && !isSearchOpen}
+      />
       <ScrollArea ref={listRef} className="threads-scroll min-h-0 flex-1 overflow-hidden">
         {pinnedGroups.length > 0 && (
           <SidebarGroup className="px-1">
@@ -1026,7 +1033,7 @@ const ThreadsList = () => {
           className={clsx('px-1', hasLoaded && !chatGroups.length && !searchResults && 'py-0')}>
           {(searchResults || (pinnedGroups.length > 0 && chatGroups.length > 0)) && (
             <SidebarGroupLabel className="justify-between">
-              {searchResults ? 'Results' : 'Recent'}
+              {searchResults ? (isSimilarOnly ? 'Similar titles' : 'Results') : 'Recent'}
               {searchResults && searchResults.length > 0 && (
                 <span aria-hidden="true" className="tabular-nums">
                   {searchResults.length}
@@ -1050,7 +1057,7 @@ const ThreadsList = () => {
                 : chatGroups.map(renderGroup)}
             </SidebarMenu>
             {searchResults && !searchResults.length && (
-              <div className="flex flex-col items-center gap-2 px-4 py-8 text-center">
+              <div className="flex flex-col items-center gap-2 px-4 py-8 text-center motion-safe:animate-in motion-safe:fade-in motion-safe:duration-150">
                 <SearchIcon aria-hidden="true" className="size-6 text-muted-foreground/60" />
                 <p className="line-clamp-3 max-w-full text-sm wrap-anywhere text-muted-foreground">
                   No chats match &ldquo;{query.trim()}&rdquo;
