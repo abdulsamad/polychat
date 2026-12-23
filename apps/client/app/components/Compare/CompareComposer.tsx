@@ -228,7 +228,12 @@ const CompareComposer = ({
                   variant="secondary"
                   size="icon"
                   aria-label={`Remove ${attachment.name}`}
-                  className="absolute top-0.5 right-0.5 size-6 rounded-full p-0 shadow-sm pointer-coarse:after:absolute pointer-coarse:after:-inset-3 [&_svg]:size-3"
+                  className={cn(
+                    'absolute top-0.5 right-0.5 size-6 rounded-full p-0 shadow-sm [&_svg]:size-3',
+                    // A thumbnail is a button of its own, which a larger area would cover.
+                    !isDrawableImage(attachment) &&
+                      'pointer-coarse:after:absolute pointer-coarse:after:-inset-3'
+                  )}
                   onClick={() => {
                     // Not the prompt, which would open the keyboard on phones.
                     attachButtonRef.current?.focus();

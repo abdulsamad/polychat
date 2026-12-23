@@ -210,9 +210,11 @@ const getHistorySignature = ({ winner, winnerColumnId, blind, columns }: Compare
     winner,
     winnerColumnId ?? null,
     Boolean(blind),
-    columns.map(({ status, content, error, rubric, image, video }) => [
+    columns.map(({ status, content, totalMs, error, rubric, image, video }) => [
       status,
       content.length,
+      // A retried answer can be as long as the one it replaces.
+      totalMs ?? null,
       error ?? null,
       rubric ?? null,
       image?.url.length ?? null,
@@ -511,6 +513,7 @@ const useCompareRun = ({
             ...patch,
             isThinking: false,
             totalMs: elapsed(),
+            pausedAt: undefined,
             pythonProgress: undefined,
             ...(pythonRuns && { pythonRuns: endPythonRuns(pythonRuns) }),
           },
@@ -991,7 +994,11 @@ const useCompareRun = ({
 
       const index = columnsRef.current.findIndex(({ id }) => id === columnId);
       const column = columnsRef.current[index];
-      if (!column || (column.status !== 'failed' && !didPythonFailToStart(column))) return;
+      if (!column) return;
+      // An answer without its Python can be judged, so once the run is voted on it stays.
+      const canRetryAnswer =
+        column.status === 'done' && didPythonFailToStart(column) && !current.winner;
+      if (column.status !== 'failed' && !canRetryAnswer) return;
       if (savedVoteRef.current?.runId === runId) staleVoteRunRef.current = runId;
 
       const { id, model, modelLabel, provider, settings, sample, slotId, history } = column;
@@ -1082,6 +1089,11 @@ const useCompareRun = ({
       });
       // Keep the ref current, so a second tap before the next render builds on this one.
       runRef.current = { ...run, columns };
+      // And the live columns, or the next retry's updates would drop the score.
+      const rubric = columns.find(({ id }) => id === columnId)?.rubric;
+      columnsRef.current = columnsRef.current.map((column) =>
+        column.id === columnId ? { ...column, rubric } : column
+      );
       setRun((current) => (current?.id === run.id ? { ...current, columns } : current));
 
       const winner = run.winner;
