@@ -11,6 +11,7 @@ import { getProviderKey, getProviderKeyStatus, isProviderConfigured } from '@/ut
 
 import {
   byokHintAtom,
+  endPythonRuns,
   type ChatJob,
   type IMessage,
   removeThreadMessageAtom,
@@ -24,7 +25,9 @@ import {
 } from '@/utils/api-calls';
 import { buildContextMessages, getContextMessageLimit } from '@/utils/chat-context';
 import { getWebAccess } from '@/utils/model-capabilities';
-import { getRequestKeys } from '@/utils/request-keys';
+import { canRunPython, getRequestKeys } from '@/utils/request-keys';
+import { runPython } from '@/utils/python';
+import { collectPythonFiles } from '@/utils/python/chat-files';
 import { isDiscardedStream } from '@/utils/chat-stream-registry';
 import { readReplyPart, REPLY_IDLE_MESSAGE } from '@/utils/reply-stream';
 import { markStartedToastAsSeen } from '@/utils/lforage';
@@ -281,11 +284,18 @@ const useHandleChatResponse = () => {
           ? getProviderKey(accountId, 'firecrawl')
           : undefined;
 
+        const isMultiTurn = thread.settings.conversationContextMode === 'multi-turn';
+        // Files from earlier in the chat stay open to Python only when the chat keeps its context.
+        const pythonFiles =
+          apiKey && canRunPython(accountId, thread.settings, supportsTools)
+            ? collectPythonFiles([...(isMultiTurn ? messages : []), { imageAttachments }])
+            : undefined;
+
         // Timing for speed stats, from the request to its first answer token and to its end.
         const requestStartedAt = performance.now();
         let ttftMs: number | undefined;
         const stream = await getGeneratedText({
-          ...(thread.settings.conversationContextMode === 'multi-turn'
+          ...(isMultiTurn
             ? {
                 messages: buildContextMessages(
                   messages.filter(({ type }) => type === 'text'),
@@ -294,6 +304,7 @@ const useHandleChatResponse = () => {
                   {
                     maxMessages: getContextMessageLimit(thread.settings.contextMessageLimit),
                     hosted: !apiKey,
+                    pythonFileNames: pythonFiles?.names,
                   }
                 ),
               }
@@ -320,6 +331,18 @@ const useHandleChatResponse = () => {
                 ? referenceImages
                 : undefined,
           },
+          python: pythonFiles && {
+            ...pythonFiles,
+            run: (code, onProgress) =>
+              runPython({
+                threadId: thread.id,
+                replyId: job.id,
+                files: pythonFiles.files,
+                code,
+                signal,
+                onProgress,
+              }),
+          },
           getToken,
           apiKey,
           signal,
@@ -338,6 +361,9 @@ const useHandleChatResponse = () => {
         let reasoning = '';
         let fileAttachments: NonNullable<IMessage['fileAttachments']> = [];
         let pendingImages = 0;
+        let pythonRuns: NonNullable<IMessage['pythonRuns']> = [];
+        const pythonFileIds = new Set<string>();
+        let pythonProgress: IMessage['pythonProgress'];
         let sources: NonNullable<IMessage['sources']> = [];
         let firecrawlCredits = 0;
         let foundImages: NonNullable<IMessage['foundImages']> = [];
@@ -367,6 +393,7 @@ const useHandleChatResponse = () => {
             !content.trim() &&
             !fileAttachments.length &&
             !foundImages.length &&
+            !pythonRuns.some(({ charts }) => charts?.length) &&
             Boolean(responseMetadata) &&
             !cancelled &&
             finishReason !== 'error';
@@ -378,6 +405,7 @@ const useHandleChatResponse = () => {
               content,
               ...(reasoning ? { reasoning } : {}),
               ...(fileAttachments.length ? { fileAttachments } : {}),
+              ...(pythonRuns.length ? { pythonRuns: endPythonRuns(pythonRuns) } : {}),
               ...(sources.length ? { sources } : {}),
               ...(foundImages.length ? { foundImages } : {}),
               ...(searchQueries.length ? { searchQueries } : {}),
@@ -430,6 +458,8 @@ const useHandleChatResponse = () => {
                 ...(reasoning ? { reasoning } : {}),
                 ...(fileAttachments.length ? { fileAttachments } : {}),
                 ...(pendingImages ? { pendingImages } : {}),
+                ...(pythonRuns.length ? { pythonRuns } : {}),
+                ...(pythonProgress ? { pythonProgress } : {}),
                 ...(sources.length ? { sources } : {}),
                 ...(foundImages.length ? { foundImages } : {}),
                 ...(searchQueries.length ? { searchQueries } : {}),
@@ -471,6 +501,7 @@ const useHandleChatResponse = () => {
             reasoning ||
             fileAttachments.length ||
             foundImages.length ||
+            pythonRuns.length ||
             // Its searches were billed, so the reply stays to show it.
             firecrawlCredits ||
             responseMetadata
@@ -544,19 +575,32 @@ const useHandleChatResponse = () => {
                 : part.file.base64.endsWith('=')
                   ? 1
                   : 0;
+              const name = part.file.name || 'generated-file';
+              const id = crypto.randomUUID();
               fileAttachments = [
-                ...fileAttachments,
+                ...fileAttachments.filter(
+                  (file) => !(part.fromPython && pythonFileIds.has(file.id) && file.name === name)
+                ),
                 {
-                  id: crypto.randomUUID(),
-                  name: part.file.name || 'generated-file',
+                  id,
+                  name,
                   mediaType: part.file.mediaType,
                   size: Math.max(0, Math.floor((encodedSize * 3) / 4) - padding),
                   dataUrl,
                 },
               ];
+              if (part.fromPython) pythonFileIds.add(id);
               scheduleMessageUpdate();
             } else if (part.type === 'image-progress') {
               pendingImages = part.pending;
+              scheduleMessageUpdate();
+            } else if (part.type === 'python-progress') {
+              pythonProgress = part.progress;
+              scheduleMessageUpdate();
+            } else if (part.type === 'python-run') {
+              pythonRuns = pythonRuns.some(({ id }) => id === part.run.id)
+                ? pythonRuns.map((run) => (run.id === part.run.id ? part.run : run))
+                : [...pythonRuns, part.run];
               scheduleMessageUpdate();
             } else if (part.type === 'source') {
               sources = [...sources, part.source];

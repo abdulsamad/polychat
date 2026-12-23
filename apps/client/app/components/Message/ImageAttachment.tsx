@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 
 import type { ImageAttachment as ImageAttachmentData } from 'utils';
 import { Button } from '@/components/ui/button';
+import { isDrawableImage } from '@/utils';
 import { useIsStaticExport } from './static-export';
 import { VIEWER_IMAGE_ATTRIBUTE } from '@/components/Message/ImageEditorDialog';
 
@@ -17,6 +18,7 @@ interface ImageAttachmentProps {
 }
 
 const formatBytes = (bytes: number) => {
+  if (bytes < 1024) return `${bytes} bytes`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 };
@@ -28,7 +30,7 @@ const ImageAttachment = ({
   onOpen,
   viewerId,
 }: ImageAttachmentProps) => {
-  const isImage = attachment.mediaType.startsWith('image/');
+  const isImage = isDrawableImage(attachment);
   const isStaticExport = useIsStaticExport();
   const [imageError, setImageError] = useState(!attachment.dataUrl);
 

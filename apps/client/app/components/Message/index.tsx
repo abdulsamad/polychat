@@ -65,6 +65,7 @@ import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import ImageGenerating from '@/components/Thread/ImageGenerating';
 import FoundImages from './FoundImages';
+import PythonRuns from './PythonRuns';
 import { Sources, UnreadLinks, WebActivityStatus, WebProblemNotice } from './Sources';
 
 import CopyButton from './CopyButton';
@@ -72,6 +73,7 @@ import Image from './Image';
 import Text from './Text';
 import ImageAttachment from './ImageAttachment';
 import { useOpenChatImage } from '@/components/Thread/ChatImageViewer';
+import { isDrawableImage } from '@/utils';
 import { chatImageId, isViewableAttachment } from '@/utils/chat-images';
 import MessageEditor from './MessageEditor';
 import ReasoningCollapsible from './ReasoningCollapsible';
@@ -155,6 +157,8 @@ const MessageContent = ({
   imageAttachments,
   fileAttachments,
   pendingImages = 0,
+  pythonRuns,
+  pythonProgress,
   sources,
   foundImages,
   searchQueries,
@@ -700,6 +704,12 @@ const MessageContent = ({
                         eager={isLatest || requestState === 'streaming'}
                       />
                     ) : null}
+                    {!isUser && (pythonRuns?.length || pythonProgress) ? (
+                      <PythonRuns
+                        runs={pythonRuns ?? []}
+                        progress={requestState === 'streaming' ? pythonProgress : undefined}
+                      />
+                    ) : null}
                     {content &&
                       (isEditing && onEdit ? (
                         <MessageEditor
@@ -756,7 +766,7 @@ const MessageContent = ({
                         onOpen={openAttachment(attachment)}
                         viewerId={chatImageId(id, attachment.id)}
                         // Pictures the assistant made are the answer, so show them full size.
-                        compact={isUser || !attachment.mediaType.startsWith('image/')}
+                        compact={isUser || !isDrawableImage(attachment)}
                       />
                     ))}
                     {/* Holds the place of each picture the reply's image tool is still making. */}

@@ -17,6 +17,7 @@ import {
 } from '@/store';
 import clsx from 'clsx';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
+import { DATA_FILE_TYPES } from '@/utils/python/chat-files';
 import { getRequestKeys } from '@/utils/request-keys';
 import useSpeechSynthesis from '@/hooks/useSpeechSynthesis';
 import Voice from '@/components/Input/Voice';
@@ -42,9 +43,11 @@ const Text = () => {
     isChatLoading,
     stopChat,
     imageAttachments,
+    hasUnreadableFiles,
     canAttachImages,
     canAttachVideos,
     canAttachFiles,
+    canAttachData,
     addImageFiles,
     removeImageAttachment,
     dropTargetRef,
@@ -90,7 +93,9 @@ const Text = () => {
   const acceptedTypes = [
     ...(canAttachImages ? ATTACHMENT_TYPES.image : []),
     ...(canAttachVideos ? ATTACHMENT_TYPES.video : []),
-    ...(canAttachFiles ? ATTACHMENT_TYPES.document : []),
+    // By extension too: Windows with Excel lists CSV files under another type.
+    ...(canAttachFiles ? ATTACHMENT_TYPES.document : canAttachData ? DATA_FILE_TYPES : []),
+    ...(canAttachData ? ['.csv', '.json'] : []),
   ].join(',');
 
   return (
@@ -118,8 +123,14 @@ const Text = () => {
             ))}
           </ul>
         )}
+        {hasUnreadableFiles && (
+          <p role="status" className="px-2 pb-0.5 text-xs text-destructive">
+            This chat can&apos;t read some of these files. Remove them, or change the model or
+            settings.
+          </p>
+        )}
         <div className="flex min-w-0 items-center gap-1">
-          {(canAttachImages || canAttachVideos || canAttachFiles) && (
+          {(canAttachImages || canAttachVideos || canAttachData) && (
             <>
               <input
                 ref={fileInputRef}

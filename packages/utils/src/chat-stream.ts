@@ -73,13 +73,47 @@ export const webProblems = [
 ] as const;
 export type WebProblem = (typeof webProblems)[number];
 
+/** A chart Python drew: each row is its label on the x axis, then one value for each series. */
+export interface PythonChart {
+  kind: 'bar' | 'line' | 'area' | 'scatter';
+  title: string;
+  /** What the x axis shows. */
+  x: string;
+  series: string[];
+  rows: (number | string | null)[][];
+}
+
+/** One piece of Python the reply ran in the person's browser, and what came of it. */
+export interface PythonRun {
+  id: string;
+  code: string;
+  /**
+   * `stopped`: the reply was stopped, or its page closed, before the code finished.
+   * `unavailable`: Python itself could not start, and `error` says why.
+   */
+  status: 'running' | 'done' | 'failed' | 'stopped' | 'unavailable';
+  output?: string;
+  error?: string;
+  charts?: PythonChart[];
+}
+
+/** What Python is doing for the reply right now. The download is counted in bytes. */
+export type PythonProgress =
+  | { phase: 'writing' | 'starting' | 'running' }
+  | { phase: 'downloading'; loaded: number; total: number };
+
 export type ChatStreamPart =
   | { type: 'text'; text: string }
   | { type: 'reasoning'; text: string }
   | { type: 'reasoning-end' }
-  | { type: 'file'; file: GeneratedFileAttachment }
+  /** A file Python wrote takes the place of one the same reply wrote by that name. */
+  | { type: 'file'; file: GeneratedFileAttachment; fromPython?: true }
   /** How many pictures the reply is still generating, sent whenever that number changes. */
   | { type: 'image-progress'; pending: number }
+  /** What Python is doing, sent as it changes, and with no progress once it is done. */
+  | { type: 'python-progress'; progress?: PythonProgress }
+  /** A run of Python, sent when it starts and again, with the same id, when it ends. */
+  | { type: 'python-run'; run: PythonRun }
   | { type: 'source'; source: ChatSource }
   /** Pictures from one image search. */
   | { type: 'found-images'; images: FoundImage[] }

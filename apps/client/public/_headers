@@ -8,3 +8,7 @@ https://:version.:project.pages.dev/*
 # as they did from Google Fonts. A new font version gets a new folder.
 /fonts/inter-v20/*
 	Cache-Control: public, max-age=31536000, immutable
+
+# The Python runtime sits under its version, so a new one gets a new folder.
+/python/*
+	Cache-Control: public, max-age=31536000, immutable

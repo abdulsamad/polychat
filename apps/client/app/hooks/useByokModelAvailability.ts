@@ -360,14 +360,17 @@ const fetchOllamaModels = async (baseUrl: string, signal: AbortSignal) => {
         .catch(() => undefined);
       if (capabilities && !capabilities.includes('completion')) return null;
 
-      return toModelOption(
-        'ollama',
-        name,
-        name,
-        undefined,
-        capabilities?.includes('vision') ?? false,
-        capabilities?.includes('thinking') ?? false
-      );
+      return {
+        ...toModelOption(
+          'ollama',
+          name,
+          name,
+          undefined,
+          capabilities?.includes('vision') ?? false,
+          capabilities?.includes('thinking') ?? false
+        ),
+        ...(capabilities && !capabilities.includes('tools') ? { supportsTools: false } : {}),
+      };
     })
   );
   return options.filter((option): option is ModelOption => option !== null);

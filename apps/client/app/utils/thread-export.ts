@@ -1,5 +1,5 @@
 import { format } from 'date-fns';
-import { supportedModels } from 'utils';
+import { supportedModels, type PythonRun } from 'utils';
 
 import type { IMessage, IThreads } from '@/store';
 import { downloadBlob } from '@/utils';
@@ -17,6 +17,34 @@ const foundImageLink = ({ title, pageUrl }: NonNullable<IMessage['foundImages']>
   return `- [${label ? `Image: ${label}` : 'Image'}](${address})`;
 };
 
+/** A fence longer than any run of backticks in the text, so nothing in it ends the block. */
+const fenced = (text: string, language = '') => {
+  const longest = Math.max(2, ...[...text.matchAll(/`+/g)].map(([ticks]) => ticks.length));
+  const fence = '`'.repeat(longest + 1);
+  return `${fence}${language}\n${text.trimEnd()}\n${fence}`;
+};
+
+const tableRow = (cells: readonly unknown[]) =>
+  `| ${cells.map((cell) => `${cell ?? ''}`.replace(/\s+/g, ' ').replace(/[\\|]/g, '\\$&')).join(' | ')} |`;
+
+/** Python a reply ran: its code, what it printed, and its charts as tables of their numbers. */
+const formatPythonRun = ({ code, output, error, charts = [] }: PythonRun) =>
+  [
+    fenced(code, 'python'),
+    output?.trim() && `Output:\n\n${fenced(output)}`,
+    error && `Error:\n\n${fenced(error)}`,
+    ...charts.map(({ kind, title, x, series, rows }) =>
+      [
+        `Chart: ${title || kind}\n`,
+        tableRow([x, ...series]),
+        tableRow([x, ...series].map(() => '---')),
+        ...rows.map(tableRow),
+      ].join('\n')
+    ),
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
 /**
  * A chat as Markdown text, for the share sheet, the clipboard or an export. Media is named, never
  * embedded, and a prompt or reply that failed or was never sent is left out, as it was never part
@@ -32,6 +60,7 @@ export const formatThreadForSharing = (name: string, messages: readonly IMessage
         : message.type === 'video_url'
           ? '[Video]'
           : [
+              ...(message.pythonRuns ?? []).map(formatPythonRun),
               message.content.trim(),
               ...[...(message.imageAttachments || []), ...(message.fileAttachments || [])].map(
                 ({ name }) => `[Attachment: ${name}]`
