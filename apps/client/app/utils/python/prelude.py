@@ -3,12 +3,12 @@
 import ast
 import builtins
 import datetime
-import importlib.util
 import io
 import json
 import os
 import re
 import shutil
+import symtable
 import sys
 import traceback
 
@@ -20,10 +20,13 @@ MAX_POINTS = 1_000
 MAX_SERIES = 6
 MAX_SCATTER_SERIES = 3
 MAX_CHARTS = 6
+MAX_FAILURES = 20
 KINDS = ("bar", "line", "area", "scatter")
 NETWORK_MODULES = re.compile(r"/(http/client|urllib/request|socket|ssl)\.py$|/pyodide/http")
 WORK = "/work"
 OUTPUT = "/output"
+
+_KNOWN = {*dir(builtins), "show_chart", "__name__"}
 
 _namespace = {}
 _charts = []
@@ -233,51 +236,49 @@ def _describe(error):
     return text if len(text) <= MAX_ERROR else "...\n" + text[-MAX_ERROR:]
 
 
-class _Uses(ast.NodeVisitor):
-    """What a block needs from outside it, and what it leaves for later: names, and files."""
+def _outside_names(node):
+    """Names that a function, class or comprehension reads from outside itself."""
+    try:
+        code = ast.unparse(node)
+        if isinstance(node, ast.expr):
+            # Python counts a comprehension's own names among those of the scope around it.
+            code = f"lambda: ({code})"
+        tables = [symtable.symtable(code, "block", "exec")]
+    except (SyntaxError, ValueError):
+        return {part.id for part in ast.walk(node) if isinstance(part, ast.Name)}
+    names = set()
+    while tables:
+        table = tables.pop()
+        tables += table.get_children()
+        # A class body can read a global and then hide it: rate = rate.
+        is_open = table.get_type() in ("module", "class")
+        names.update(
+            symbol.get_name()
+            for symbol in table.get_symbols()
+            if (symbol.is_referenced() and (is_open or symbol.is_global()))
+            or symbol.is_declared_global()
+        )
+    return names
+
+
+class _Needs(ast.NodeVisitor):
+    """
+    The names and files a block uses without making them itself. When unsure it says they are
+    needed: that only costs time, and the other way round could give a wrong answer.
+    """
 
     def __init__(self, tree):
-        self.binds = set()
-        # Bound only on some paths, so an earlier value may still count.
-        self.may_bind = set()
-        self.needs = set()
-        # Read inside functions, so when they are called.
-        self.later = set()
-        self.reads = set()
-        self.writes = set()
-        # The import statement behind each imported name, to repeat without the rest of its block.
-        self.imports = {}
-        self.star_imports = []
-        self.modules = set()
-        self._assigned = set()
-        self._scopes = []
+        self.names = set()
+        self.called = set()
+        self.files = set()
+        self._made_files = set()
+        self._bound = set()
+        self._later = set()
         self.visit(tree)
         # A function's body runs when it is called, by when the whole block may have run.
-        self.needs |= self.later - self.binds
-        self.binds -= self.imports.keys() - self._assigned
-        self.may_bind -= self.binds | (self.imports.keys() - self._assigned)
-
-    def _is_local(self, name):
-        return any(name in scope for scope in self._scopes)
-
-    def _bind(self, name, is_import=False):
-        if not name or self._is_local(name):
-            return
-        if not is_import:
-            self._assigned.add(name)
-        # In a function it got here by `global`, and only a call would set it.
-        (self.may_bind if self._scopes else self.binds).add(name)
-
-    def visit_Name(self, node):
-        name = node.id
-        if isinstance(node.ctx, ast.Store):
-            self._bind(name)
-        elif self._is_local(name):
-            return
-        elif self._scopes:
-            self.later.add(name)
-        elif name not in self.binds:
-            self.needs.add(name)
+        self.names |= self._later - self._bound
+        self.uses_files = bool(self.files)
+        self.files -= self._made_files
 
     def _visit_all(self, *parts):
         for part in parts:
@@ -285,16 +286,57 @@ class _Uses(ast.NodeVisitor):
                 if node is not None:
                     self.visit(node)
 
+    def visit_Name(self, node):
+        if isinstance(node.ctx, ast.Store):
+            self._bound.add(node.id)
+        elif node.id not in self._bound:
+            self.names.add(node.id)
+
+    def _visit_named(self, node):
+        if node.name:
+            self._bound.add(node.name)
+        self.generic_visit(node)
+
+    visit_ExceptHandler = visit_MatchAs = visit_MatchStar = _visit_named
+
+    def visit_MatchMapping(self, node):
+        if node.rest:
+            self._bound.add(node.rest)
+        self.generic_visit(node)
+
+    def visit_alias(self, node):
+        self._bound.add((node.asname or node.name).split(".")[0])
+
+    def _visit_function(self, node):
+        self._later |= _outside_names(node)
+        self._bound.add(getattr(node, "name", None))
+        self._find_files(node)
+
+    visit_FunctionDef = visit_AsyncFunctionDef = visit_Lambda = _visit_function
+
+    def visit_ClassDef(self, node):
+        self._visit_function(node)
+        for part in [*node.bases, *node.decorator_list]:
+            self.visit(part)
+
+    def _visit_comprehension(self, node):
+        self.names |= _outside_names(node) - self._bound
+        self._bound |= {
+            part.target.id for part in ast.walk(node) if isinstance(part, ast.NamedExpr)
+        }
+        self._find_files(node)
+
+    visit_ListComp = visit_SetComp = visit_DictComp = visit_GeneratorExp = _visit_comprehension
+
     def _visit_branches(self, *branches):
         """Visits code of which one branch runs. Only what they all bind is sure to be bound."""
-        before = self.binds
+        before = self._bound
         ends = []
         for branch in branches:
-            self.binds = set(before)
+            self._bound = set(before)
             self._visit_all(*branch)
-            ends.append(self.binds)
-        self.binds = set.intersection(*ends)
-        self.may_bind |= set.union(*ends) - self.binds
+            ends.append(self._bound)
+        self._bound = set.intersection(*ends)
 
     def visit_If(self, node):
         self.visit(node.test)
@@ -315,8 +357,9 @@ class _Uses(ast.NodeVisitor):
         self._visit_branches(*([case] for case in node.cases), [])
 
     def visit_Try(self, node):
-        self._visit_all(node.body)
-        self._visit_branches(*([handler] for handler in node.handlers), [node.orelse])
+        self._visit_branches(
+            [node.body, node.orelse], *([handler] for handler in node.handlers)
+        )
         self._visit_all(node.finalbody)
 
     visit_TryStar = visit_Try
@@ -336,198 +379,91 @@ class _Uses(ast.NodeVisitor):
             self.visit_Name(ast.Name(node.target.id, ast.Load()))
         self._visit_all(node.value, node.target)
 
-    def _visit_comprehension(self, node):
-        # The first source is read outside the comprehension: [x for x in x].
-        self.visit(node.generators[0].iter)
-        is_outermost = not self._scopes
-        later, self.later = self.later, set()
-        self._scopes.append(_stored_names(*(part.target for part in node.generators)))
-        self.generic_visit(node)
-        self._scopes.pop()
-        if is_outermost:
-            self.needs |= self.later - self.binds
-            self.later = later
-        else:
-            self.later |= later
+    def visit_Constant(self, node):
+        self.files |= _file_names(node)
 
-    visit_ListComp = visit_SetComp = visit_DictComp = visit_GeneratorExp = _visit_comprehension
-
-    def _visit_function(self, node):
-        arguments = node.args
-        self._visit_all(
-            getattr(node, "decorator_list", []), arguments.defaults, arguments.kw_defaults
-        )
-        self._bind(getattr(node, "name", None))
-        body = node.body if isinstance(node.body, list) else [node.body]
-        names = _stored_names(*body) | {
-            part.arg for part in ast.walk(arguments) if isinstance(part, ast.arg)
-        }
-        shared = {
-            name
-            for statement in body
-            for part in ast.walk(statement)
-            if isinstance(part, ast.Global)
-            for name in part.names
-        }
-        self._scopes.append(names - shared)
-        self._visit_all(body)
-        self._scopes.pop()
-
-    visit_FunctionDef = visit_AsyncFunctionDef = visit_Lambda = _visit_function
-
-    def visit_ClassDef(self, node):
-        self._visit_all(node.decorator_list, node.bases, node.keywords)
-        self._bind(node.name)
-        self._scopes.append(_stored_names(*node.body))
-        self._visit_all(node.body)
-        self._scopes.pop()
-
-    def visit_ExceptHandler(self, node):
-        self._bind(node.name)
-        self.generic_visit(node)
-
-    visit_MatchAs = visit_MatchStar = visit_ExceptHandler
-
-    def _visit_import(self, node):
-        for alias in node.names:
-            if isinstance(node, ast.ImportFrom):
-                statement = ast.ImportFrom(node.module, [alias], node.level)
-                self.modules.add((node.module or "").split(".")[0])
-            else:
-                statement = ast.Import([alias])
-                self.modules.add(alias.name.split(".")[0])
-            if alias.name == "*":
-                self.star_imports.append(ast.unparse(statement))
-                continue
-            name = (alias.asname or alias.name).split(".")[0]
-            if not self._is_local(name):
-                self.imports[name] = ast.unparse(statement)
-            self._bind(name, is_import=True)
-
-    visit_Import = visit_ImportFrom = _visit_import
+    def _find_files(self, node):
+        for part in ast.walk(node):
+            self.files |= _file_names(part)
 
     def visit_Call(self, node):
-        name = getattr(node.func, "attr", getattr(node.func, "id", ""))
-        values = [*node.args, *(keyword.value for keyword in node.keywords)]
-        owner = getattr(node.func, "value", None)
-        if isinstance(owner, ast.Call) and getattr(owner.func, "id", "") == "Path":
-            values += owner.args
-        texts = [
-            value.value
-            for value in values
-            if isinstance(value, ast.Constant) and isinstance(value.value, str)
-        ]
-        paths = {os.path.join(WORK, text) for text in texts if re.search(r"\.\w{1,7}$", text)}
-        modes = [text for text in texts if re.fullmatch(r"[rwaxbt+]{1,4}", text)]
-        if name == "connect" or any(re.search(r"[a+]", mode) for mode in modes):
-            self.reads |= paths
-            self.writes |= paths
-        elif any(re.search(r"[wx]", mode) for mode in modes) or re.match(
-            r"to_|save|dump|write|ExcelWriter$", name
+        if re.match(r"to_|save", getattr(node.func, "attr", "")) and node.args:
+            self._made_files |= _file_names(node.args[0])
+        elif getattr(node.func, "id", "") == "open" and any(
+            isinstance(mode, ast.Constant) and mode.value in ("w", "wb", "wt", "x")
+            for mode in [*node.args[1:], *(keyword.value for keyword in node.keywords)]
         ):
-            self.writes |= paths
-        else:
-            self.reads |= paths
-        # A name such as sum is the builtin when called, and maybe a variable otherwise.
+            self._made_files |= _file_names(node.args[0]) if node.args else set()
         if isinstance(node.func, ast.Name) and hasattr(builtins, node.func.id):
+            self.called.add(node.func.id)
             self._visit_all(node.args, node.keywords)
         else:
             self.generic_visit(node)
 
 
-def _stored_names(*nodes):
-    """Every name these bind, in functions inside them too."""
-    names = set()
-    for node in nodes:
-        for part in ast.walk(node):
-            if isinstance(part, ast.Name) and isinstance(part.ctx, ast.Store):
-                names.add(part.id)
-            elif isinstance(part, ast.alias):
-                names.add((part.asname or part.name).split(".")[0])
-            elif isinstance(getattr(part, "name", None), str):
-                names.add(part.name)
-    return names
-
-
-def _find_uses(code):
+def _parse(code):
+    flags = ast.PyCF_ONLY_AST | ast.PyCF_ALLOW_TOP_LEVEL_AWAIT
     try:
-        flags = ast.PyCF_ONLY_AST | ast.PyCF_ALLOW_TOP_LEVEL_AWAIT
-        return _Uses(compile(code, "block", "exec", flags))
+        return compile(code, "block", "exec", flags)
     except (SyntaxError, ValueError, RecursionError):
         return None
 
 
-def _can_import(name):
-    try:
-        return name in sys.modules or importlib.util.find_spec(name) is not None
-    except (ImportError, ValueError):
+def _file_names(node):
+    text = getattr(node, "value", None) if isinstance(node, ast.Constant) else None
+    if isinstance(text, str) and re.search(r"\.\w{1,7}$", text):
+        return {os.path.basename(text)}
+    return set()
+
+
+# These can use any name without spelling it out.
+READS_ANY_NAME = {"dir", "eval", "exec", "globals", "locals", "vars"}
+# What `import *` from math or numpy puts in a builtin's place.
+STAR_BUILTINS = {"abs", "all", "any", "max", "min", "pow", "round", "sum"}
+MAKES_FOLDERS = re.compile(r"\b(?:makedirs|mkdir)\(")
+MAKES_FILES = re.compile(
+    r"\.to_\w+\(|\b(?:write|save|dump|connect|rename|replace|copy|move|extract)\w*\("
+    r"|\bopen\([^)]*['\"][rbt]*[wax+]|ExcelWriter|ZipFile"
+)
+
+
+def _needs_earlier(code, earlier):
+    """
+    Whether a block builds on the ones before it. If so all of them run, as in a notebook. Picking
+    only some was tried: Python has too many ways to change a value, and leaving out a block that
+    does gives a wrong answer without an error.
+    """
+    tree = _parse(code)
+    if not tree:
         return False
-
-
-def _pick_earlier(code, earlier):
-    """
-    Which earlier blocks this code needs, and import statements to repeat for it. A block that
-    stands alone gets none. Once one is needed, so is every block after it that touches what it
-    made: Python has too many ways to change a value to tell which of them only read it, and
-    leaving one out would give a wrong answer without an error.
-    """
-    target = _find_uses(code)
-    if not target:
-        return [], []
-    blocks = [_find_uses(block) for block in earlier]
-    picked = set()
-    imports = {}
-    waiting = [(len(blocks), target)]
-
-    def pick(at):
-        if at not in picked:
-            picked.add(at)
-            waiting.append((at, blocks[at]))
-
-    def find_name(name, before):
-        for at in reversed(range(before)):
-            block = blocks[at]
-            if not block:
-                continue
-            if name in block.binds or name in block.may_bind:
-                pick(at)
-                if name in block.binds:
-                    return
-            elif name in block.imports:
-                imports[block.imports[name]] = at
-                return
-        if not hasattr(builtins, name):
-            for at in range(before):
-                for statement in blocks[at].star_imports if blocks[at] else []:
-                    imports[statement] = at
-
-    def is_touched(at):
-        block = blocks[at]
-        others = [blocks[other] for other in picked if other < at]
-        return (
-            block
-            and any(
-                block.needs & (other.binds | other.may_bind)
-                or (block.binds | block.may_bind) & other.later
-                for other in others
-            )
-            # Left out if it can't run anyway, such as one that only plots with matplotlib.
-            and all(map(_can_import, block.modules))
-        )
-
-    while waiting:
-        while waiting:
-            before, uses = waiting.pop()
-            for name in uses.needs:
-                find_name(name, before)
-            for at in range(before):
-                if blocks[at] and blocks[at].writes & uses.reads:
-                    pick(at)
-        for at in range(len(blocks)):
-            if at not in picked and is_touched(at):
-                pick(at)
-                break
-    return sorted(picked), sorted(imports, key=imports.get)
+    try:
+        needs = _Needs(tree)
+    except RecursionError:
+        return True
+    if needs.called & READS_ANY_NAME:
+        return True
+    bound, defined = set(), set()
+    for block in earlier:
+        if needs.uses_files and MAKES_FOLDERS.search(block):
+            return True
+        block_tree = _parse(block)
+        for node in ast.walk(block_tree) if block_tree else []:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                defined.add(node.name)
+            elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+                bound.add(node.id)
+            elif isinstance(node, ast.alias):
+                if node.name == "*" and (needs.names - _KNOWN or needs.called & STAR_BUILTINS):
+                    return True
+                defined.add((node.asname or node.name).split(".")[0])
+            elif isinstance(getattr(node, "name", None), str):
+                bound.add(node.name)
+            elif isinstance(node, ast.MatchMapping) and node.rest:
+                bound.add(node.rest)
+            elif needs.files & _file_names(node) and MAKES_FILES.search(block):
+                return True
+    # A name such as sum is the builtin when called, unless a block defines its own.
+    return bool(needs.names & (bound | defined) or needs.called & defined)
 
 
 def _output_files():
@@ -575,21 +511,17 @@ async def _execute(code):
 
 
 async def run(code, earlier="[]"):
-    """Runs code after the earlier blocks it needs, whose own output, charts and files are dropped."""
+    """
+    Runs code, after the earlier blocks if it builds on them. Their output, charts and files are
+    dropped, and one that fails doesn't stop the rest: replies show errors on purpose too.
+    """
     blocks = json.loads(earlier)
-    picked, imports = _pick_earlier(code, blocks) if blocks else ([], [])
-    ran = []
-    failed = {"output": "", "charts": [], "files": []}
-    for statement in imports:
-        try:
-            exec(statement, _namespace)
-        except BaseException as thrown:
-            return json.dumps({**failed, "error": _describe(thrown), "earlier": []})
-    for at in picked:
-        ran.append(at)
+    ran = len(blocks) if blocks and _needs_earlier(code, blocks) else 0
+    failures = []
+    for at in range(ran):
         _, error = await _execute(blocks[at])
         if error:
-            return json.dumps({**failed, "error": error, "earlier": ran, "earlierFailed": True})
+            failures.append({"at": at, "error": error})
     before = _output_files()
     output, error = await _execute(code)
     files = [
@@ -604,5 +536,6 @@ async def run(code, earlier="[]"):
             "charts": list(_charts),
             "files": files,
             "earlier": ran,
+            "earlierFailures": failures[:MAX_FAILURES],
         }
     )

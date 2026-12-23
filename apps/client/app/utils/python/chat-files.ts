@@ -106,6 +106,8 @@ interface HostedMessage {
 /** Room for a file's name and what is said about it, beside its content. */
 const HEADING_CHARS = 500;
 const MIN_PREVIEW_CHARS = 200;
+/** The least room each spreadsheet needs in a free model's message. */
+export const MIN_SPREADSHEET_CHARS = HEADING_CHARS + MIN_PREVIEW_CHARS;
 
 /**
  * Free models can't open a spreadsheet, so the start of each goes as text and the file itself never

@@ -10,6 +10,7 @@ export interface CodeRunOutcome {
   fileNames: string[];
   /** Names of the earlier blocks that ran first, in order. */
   earlierNames: string[];
+  earlierFailures: { name: string; error: string }[];
 }
 
 export interface PythonBlock {
@@ -61,18 +62,22 @@ const useCodeRun = (
         earlier.map((block) => block.code)
       );
       if (!signal.aborted) {
-        const earlierNames = (result.earlier ?? []).flatMap((at) => earlier[at]?.name ?? []);
+        const names = earlier.slice(0, result.earlier).map((block) => block.name);
         // Python numbers what it runs, which would read as the name of another block.
-        const ran = [...earlierNames, name];
-        const error = result.error?.replace(/"run-(\d+)\.py"/g, (whole, number) =>
-          ran[number - 1] ? `"${ran[number - 1]}"` : whole
-        );
+        const nameBlocks = (error: string) =>
+          error.replace(/"run-(\d+)\.py"/g, (whole, number) => {
+            const found = [...names, name][number - 1];
+            return found ? `"${found}"` : whole;
+          });
         setState({
           status: 'done',
           outcome: {
-            result: { ...result, ...(error && { error }) },
+            result: { ...result, ...(result.error && { error: nameBlocks(result.error) }) },
+            earlierNames: names,
+            earlierFailures: (result.earlierFailures ?? []).flatMap(({ at, error }) =>
+              names[at] ? [{ name: names[at], error: nameBlocks(error) }] : []
+            ),
             fileNames: files.map(({ name }) => name),
-            earlierNames,
           },
         });
       }

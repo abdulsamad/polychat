@@ -6,8 +6,8 @@
 const MAX_PART_CHARS = 2_000_000;
 const MIN_SHEET_XML_CHARS = 100_000;
 /** Over all sheets, since reading them holds up the page. */
-const MAX_SHEETS_XML_CHARS = 6_000_000;
-const MAX_SHARED_CHARS = 20_000_000;
+const MAX_SHEETS_XML_CHARS = 3_000_000;
+const MAX_SHARED_CHARS = 10_000_000;
 const MAX_TEXT_CHARS = 1_000_000;
 const MAX_COLUMNS = 16_384;
 const MAX_LISTED_SHEETS = 50;
@@ -101,6 +101,19 @@ interface XmlHandlers {
 
 const MAX_TAG_CHARS = 2_000;
 
+/** The tag's own `>`: attributes may hold one too. */
+const findTagEnd = (xml: string, start: number) => {
+  const marks = /["'>]/g;
+  marks.lastIndex = start;
+  for (let mark = marks.exec(xml); mark; mark = marks.exec(xml)) {
+    if (mark[0] === '>') return mark.index;
+    const close = xml.indexOf(mark[0], mark.index + 1);
+    if (close < 0) return -1;
+    marks.lastIndex = close + 1;
+  }
+  return -1;
+};
+
 /**
  * Walks XML that may end anywhere. Tags come without their namespace prefix. Searches only ever
  * move forward, so crafted input can't make it slow.
@@ -109,14 +122,14 @@ const walkXml = (xml: string, { open, text, close }: XmlHandlers) => {
   let at = 0;
   while (at < xml.length) {
     const start = xml.indexOf('<', at);
+    if (start !== at) text?.(decodeXml(xml.slice(at, start < 0 ? undefined : start)));
     if (start < 0) return;
-    if (start > at) text?.(decodeXml(xml.slice(at, start)));
     const [skip, ending] = xml.startsWith('<![CDATA[', start)
       ? [9, ']]>']
       : xml.startsWith('<!--', start)
         ? [4, '-->']
         : [1, '>'];
-    const end = xml.indexOf(ending, start + skip);
+    const end = skip === 1 ? findTagEnd(xml, start) : xml.indexOf(ending, start + skip);
     if (end < 0) return;
     at = end + ending.length;
     if (skip === 9) text?.(xml.slice(start + skip, end));
@@ -302,7 +315,11 @@ const createStringReader = (needed: ReadonlySet<number>) => {
     /** Returns true once nothing more is needed. */
     add: (piece: string) => {
       rest += piece;
-      const end = rest.lastIndexOf('>') + 1;
+      // Before the last tag or section that may still be cut off, so no text is split.
+      const section = rest.lastIndexOf('<![CDATA[');
+      const end =
+        section >= 0 && rest.indexOf(']]>', section) < 0 ? section : rest.lastIndexOf('<');
+      if (end <= 0) return rest.length > MAX_TEXT_CHARS;
       const xml = rest.slice(0, end);
       rest = rest.slice(end);
       walkXml(xml, {
@@ -346,14 +363,21 @@ const writeRows = ({ rows }: SheetRows, shared: ReadonlyMap<number, string>, max
     if (empty) text += empty > 5 ? `[${empty} empty rows]\n` : '\n'.repeat(empty);
     next = number + 1;
     let column = 0;
-    cells.forEach((cell, at) => {
+    // Only the filled cells: a row can have one at its far end.
+    for (const key of Object.keys(cells)) {
+      const at = Number(key);
+      const cell = cells[at];
       const gap = at - column;
       text += gap > MAX_SHOWN_GAP ? `[${gap} empty columns],` : ','.repeat(gap);
       column = at + 1;
       const value = typeof cell === 'string' ? cell : shared.get(cell.shared);
       if (value === undefined) isMissing = true;
-      text += `${toCsvCell(value ?? '[text not shown]')}${column < cells.length ? ',' : ''}`;
-    });
+      // Checked at each cell, since a whole row can repeat one long text.
+      const room = maxChars - text.length + 1;
+      text += toCsvCell((value ?? '[text not shown]').slice(0, Math.max(0, room)));
+      if (text.length > maxChars) return { text: text.slice(0, maxChars), isWhole: false };
+      if (column < cells.length) text += ',';
+    }
     text += '\n';
     if (text.length > maxChars) return { text: text.slice(0, maxChars), isWhole: false };
   }
@@ -425,9 +449,10 @@ export const readSpreadsheet = async (bytes: Uint8Array<ArrayBuffer>, maxChars: 
   const needed = new Set<number>();
   for (const { sheet } of pages) {
     for (const { cells } of sheet.rows) {
-      cells.forEach((cell) => {
+      // Not forEach, which walks every empty column of a row whose one cell is far out.
+      for (const cell of Object.values(cells)) {
         if (typeof cell !== 'string' && cell.shared >= 0) needed.add(cell.shared);
-      });
+      }
     }
   }
   const sharedPath = needed.size ? findPath(relations, 'sharedStrings') : undefined;

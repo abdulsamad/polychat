@@ -24,7 +24,7 @@ export interface PythonRequest {
   replyId: string;
   files: Pick<ImageAttachment, 'name' | 'dataUrl'>[];
   code: string;
-  /** Blocks before it in the same reply. Those it needs run first. */
+  /** Blocks before it in the same reply. They run first if it builds on them. */
   earlier?: string[];
   signal?: AbortSignal;
   onProgress: (progress: PythonProgress) => void;
@@ -421,7 +421,7 @@ const run = async (place: Place, request: PythonRequest): Promise<PythonResult> 
           return;
         }
         settle();
-        const { output, error, charts, earlier: ran, earlierFailed } = text.data;
+        const { output, error, charts, earlier: ran, earlierFailures } = text.data;
         // The worker keeps to this limit too, but the code could have sent the result itself.
         const created = message.files.filter(({ bytes }) => {
           if (current.createdBytes + bytes.byteLength > MAX_CREATED_BYTES) return false;
@@ -432,8 +432,8 @@ const run = async (place: Place, request: PythonRequest): Promise<PythonResult> 
           ...(output && { output }),
           ...(error && { error }),
           ...(charts.length && { charts }),
-          ...(ran.length && { earlier: ran }),
-          ...(earlierFailed && { earlierFailed }),
+          ...(ran && { earlier: ran }),
+          ...(earlierFailures.length && { earlierFailures }),
           ...(created.length && {
             files: created.map(({ name, bytes }) => ({
               name: safeName(name),
