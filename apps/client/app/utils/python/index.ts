@@ -14,7 +14,6 @@ export const runPython = async (request: PythonRequest): Promise<PythonResult> =
   return loaded.runPython(request);
 };
 
-/** Closes the Python of a reply that ended, and readies one for the open chat's next reply. */
 export const settlePython = (activeReplyId?: string, openThreadId?: string) => {
   void runner?.then(
     (loaded) => loaded.settlePython(activeReplyId, openThreadId),

@@ -24,18 +24,13 @@ import {
 } from '@/components/ui/chart';
 import { createLabelFormat, formatTick, formatValue } from '@/utils/python/chart-format';
 
-/** Dots mark each value while there is room for them; past this they merge into the line. */
 const MAX_DOTS = 40;
-/** Named bars lie down when their labels would not fit side by side. */
 const MAX_LYING_BARS = 40;
 const LABEL_CHARS_ACROSS = 34;
-/** The most of a label an axis shows, below the chart and beside it. */
 const MAX_LABEL = 16;
 const MAX_SIDE_LABEL = 22;
-/** Overlapping fills turn muddy, so past this an area chart shows its lines alone. */
 const MAX_FILLED_AREAS = 2;
 
-/** Bars and areas are read from zero. Lines and dots may start higher, or small changes go flat. */
 const getValueTicks = (kind: PythonChartData['kind'], rows: PythonChartData['rows']) => {
   const values = rows.flatMap(([, ...rest]) => rest.filter((value) => typeof value === 'number'));
   const min = values.reduce((a, b) => Math.min(a, b), Infinity);
@@ -59,7 +54,6 @@ const getAxisWidth = (labels: string[]) => {
   return Math.ceil(Math.max(...widths)) + 20;
 };
 
-/** A dot with room around it for a fingertip. */
 const Point = ({ cx, cy, fill }: { cx?: number; cy?: number; fill?: string }) => (
   <g>
     <circle cx={cx} cy={cy} r={14} fill="transparent" />
@@ -67,7 +61,6 @@ const Point = ({ cx, cy, fill }: { cx?: number; cy?: number; fill?: string }) =>
   </g>
 );
 
-/** The plot of a chart Python made. Loaded on its own, since Recharts is large. */
 const PythonChart = ({ kind, title, x, series, rows }: PythonChartData) => {
   // Series get keys of the app's own: their names come from the data and would end up in CSS.
   const keys = series.map((_, at) => `s${at}`);
@@ -76,7 +69,6 @@ const PythonChart = ({ kind, title, x, series, rows }: PythonChartData) => {
   );
   const labels = rows.map(([label]) => label);
   const labelFormat = createLabelFormat(labels);
-  // Placed by their number, rows without one have no place; the table still lists them.
   const isScaleAcross =
     kind === 'scatter' ||
     (kind !== 'bar' &&
@@ -87,7 +79,6 @@ const PythonChart = ({ kind, title, x, series, rows }: PythonChartData) => {
     label: label ?? '',
     ...Object.fromEntries(values.map((value, at) => [keys[at], value])),
   }));
-  // Dates and numbers read left to right, and an axis can skip some of them; names it can't.
   const liesDown =
     kind === 'bar' &&
     rows.length <= MAX_LYING_BARS &&
@@ -136,7 +127,6 @@ const PythonChart = ({ kind, title, x, series, rows }: PythonChartData) => {
         name={x}
         tickMargin={8}
         minTickGap={16}
-        // What two plain number axes measure can't be guessed from their ticks.
         height={kind === 'scatter' ? 48 : undefined}
         label={
           kind === 'scatter'
@@ -190,7 +180,6 @@ const PythonChart = ({ kind, title, x, series, rows }: PythonChartData) => {
     data,
     margin: { top: 8, right: 12, bottom: 0, left: 0 },
   };
-  // Growing in would be decoration on data, and would run again whenever the chat is opened.
   const still = { isAnimationActive: false };
   const color = (key: string) => `var(--color-${key})`;
 

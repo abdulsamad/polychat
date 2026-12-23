@@ -128,7 +128,6 @@ function ChartTooltipContent({
     indicator?: 'line' | 'dot' | 'dashed';
     nameKey?: string;
     labelKey?: string;
-    /** Writes a value in the default row, where `formatter` replaces the whole row. */
     formatValue?: (value: unknown, item: { dataKey?: unknown }) => string;
   } & Omit<
     RechartsPrimitive.DefaultTooltipContentProps<TooltipValueType, TooltipNameType>,

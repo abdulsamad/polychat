@@ -67,7 +67,6 @@ interface IGetGeneratedTextBase {
   imageAttachments?: ImageAttachment[];
   /** Only used with the user's own key; the hosted server has no image models. */
   imageTool?: ImageToolOptions;
-  /** Lets the model run Python in the browser, for own-key requests. */
   python?: PythonToolOptions;
   /** The model's reply limit from the provider's model list, for own-key requests. */
   maxOutputTokens?: number;

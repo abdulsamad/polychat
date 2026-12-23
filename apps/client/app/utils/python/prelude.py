@@ -27,7 +27,6 @@ _runs = 0
 
 
 class _Output(io.TextIOBase):
-    """Keeps the start of what is printed, so an endless print can't fill the memory."""
 
     def __init__(self):
         self.parts = []
@@ -61,7 +60,6 @@ def _is_missing(value):
 
 
 def _cell(value):
-    """A value as the app can draw it: a number, a short text, or None."""
     if _is_missing(value):
         return None
     if isinstance(value, (datetime.datetime, datetime.date)):
@@ -102,7 +100,6 @@ COORDINATE = re.compile(r"\b(year|quarter|month|week|day|date|hour|time)s?\b", r
 
 
 def _label_column(columns, names, index, kind):
-    """The column rows are labeled by when the index only numbers them, as it does by default."""
     if not all(isinstance(at, int) for at in map(_cell, index)):
         return None
     text = next((name for name in names if not _is_numeric(columns[name])), None)
@@ -115,7 +112,6 @@ def _label_column(columns, names, index, kind):
 
 
 def _table(data, kind):
-    """The data as named columns, and the name of the column its rows are labeled by."""
     if hasattr(data, "to_frame") and not hasattr(data, "columns"):
         data = data.to_frame(name=data.name if data.name is not None else "value")
     if hasattr(data, "columns") and hasattr(data, "index"):
@@ -149,7 +145,6 @@ def _table(data, kind):
 
 
 def show_chart(data, kind="bar", x=None, y=None, title=None):
-    """Draws a chart in the reply. y is one column name, or a list of them for several series."""
     if kind not in KINDS:
         raise ValueError(f"show_chart: kind must be one of {', '.join(KINDS)}, not {kind!r}")
     if len(_charts) >= MAX_CHARTS:
@@ -197,7 +192,6 @@ def show_chart(data, kind="bar", x=None, y=None, title=None):
 
 
 def _own_frames(error, seen=None):
-    """Leaves the app's own frames out of a traceback, which would only confuse the model."""
     seen = seen or set()
     if error is None or id(error) in seen:
         return
@@ -234,7 +228,6 @@ def _output_files():
 
 
 def reset():
-    """A fresh start for a new reply: no variables and no files from the one before."""
     global _runs
     _runs = 0
     _namespace.clear()

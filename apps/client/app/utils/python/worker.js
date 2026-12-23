@@ -41,7 +41,6 @@ const start = async (files, prelude) => {
   };
 };
 
-/** Loads pandas or NumPy when the code asks for them, before its time limit starts. */
 const loadPackages = async (code) => {
   const found = python.findImports(code);
   const imports = found.toJs();
@@ -71,7 +70,6 @@ const handlers = {
       python.pyodide.FS.writeFile(`/work/${name}`, new Uint8Array(bytes));
     }
   },
-  /** Gets a package ready ahead of the code that will likely want it. */
   warm: ({ name }) => loadPackages(`import ${name}`),
   run: async ({ id, code, maxFileBytes, maxFiles }) => {
     await loadPackages(code);

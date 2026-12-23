@@ -12,9 +12,7 @@ export const MAX_ERROR_CHARS = 5_000;
 export const MAX_CHARTS = 6;
 export const MAX_CHART_SERIES = 6;
 export const MAX_CHART_POINTS = 1_000;
-/** For all the files one reply makes. */
 export const MAX_CREATED_BYTES = 10 * 1024 * 1024;
-/** For one run. */
 export const MAX_CREATED_FILES = 20;
 
 /** A list whose length is checked before its items, so a huge one costs nothing to refuse. */
@@ -42,7 +40,6 @@ export const pythonChartSchema: z.ZodType<PythonChart> = z
     series: list(z.string().max(100), MAX_CHART_SERIES, 1),
     rows: list(list(point, MAX_CHART_SERIES + 1), MAX_CHART_POINTS, 1),
   })
-  // Each row is the label, then one number (or a gap) for each series.
   .refine(({ kind, series, rows }) =>
     rows.every(
       ([label, ...values]) =>
@@ -61,7 +58,6 @@ export const pythonRunSchema: z.ZodType<PythonRun> = z.object({
   charts: list(pythonChartSchema, MAX_CHARTS).optional().catch(undefined),
 });
 
-/** The text part of a run's result, which the worker sends as JSON. */
 export const pythonOutputSchema = z.object({
   output: z.string().max(MAX_OUTPUT_CHARS),
   error: z.string().max(MAX_ERROR_CHARS).nullable(),
@@ -71,7 +67,6 @@ export const pythonOutputSchema = z.object({
 export const sandboxMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('running'), id: z.string() }),
   z.object({ type: z.literal('failed'), message: z.string() }),
-  /** The code flooded the sandbox or sent it something else than a result, and was ended. */
   z.object({ type: z.literal('misbehaved') }),
   z.object({
     type: z.literal('result'),
@@ -84,21 +79,17 @@ export const sandboxMessageSchema = z.discriminatedUnion('type', [
   }),
 ]);
 
-/** What one piece of code did, for the reply and for the model. */
 export interface PythonResult extends Pick<PythonRun, 'output' | 'error' | 'charts'> {
   files?: { name: string; mediaType: string; base64: string }[];
 }
 
-/** The most of a run's output the model reads back, to bound what it costs. */
 const MAX_MODEL_OUTPUT_CHARS = 8_000;
 
-/** Keeps both ends: totals often come last, and headers first. */
 const shorten = (text: string) =>
   text.length <= MAX_MODEL_OUTPUT_CHARS
     ? text
     : `${text.slice(0, 6_000)}\n[... ${text.length - MAX_MODEL_OUTPUT_CHARS} characters left out ...]\n${text.slice(-2_000)}`;
 
-/** A run as the model reads it. */
 export const describeResult = ({ output, error, charts, files }: PythonResult) =>
   [
     output?.trim() && `Output:\n${shorten(output.trim())}`,

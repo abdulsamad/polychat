@@ -41,7 +41,6 @@ const describeProgress = (progress: PythonProgress) => {
   }
 };
 
-/** What Python is doing now. The download, only needed once, shows how far it is. */
 const PythonStatus = ({ progress }: { progress: PythonProgress }) => (
   <div className="flex w-full max-w-[24rem] min-w-0 flex-col gap-1.5 text-xs text-muted-foreground">
     <p className="flex min-w-0 items-center gap-2">
@@ -111,7 +110,6 @@ const ChartFigure = ({ chart }: { chart: PythonChartData }) => {
   const title = chart.title || chartNames[chart.kind];
   const table = (
     <div
-      // Focusable, so the keyboard can scroll a long table.
       tabIndex={isStaticExport ? undefined : 0}
       role="region"
       aria-label={`Data for ${title}`}
@@ -142,7 +140,6 @@ const ChartFigure = ({ chart }: { chart: PythonChartData }) => {
           </Button>
         )}
       </figcaption>
-      {/* An exported file runs no script, so it holds the numbers instead of the drawing. */}
       {!isStaticExport && (
         <ErrorBoundary fallback={<>{!showsData && table}</>}>
           <Suspense fallback={<Skeleton className="h-64 w-full" />}>
@@ -156,7 +153,6 @@ const ChartFigure = ({ chart }: { chart: PythonChartData }) => {
 };
 
 const statusLabels: Record<PythonRun['status'], string> = {
-  // The line below says what it is doing.
   running: 'Python code',
   done: 'Ran Python',
   failed: 'Python hit an error',
@@ -189,7 +185,6 @@ const Output = ({
 const triggerClassName =
   'group flex min-h-8 w-full items-center gap-2 rounded-lg border border-border/70 bg-muted/35 px-2.5 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:bg-accent/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:min-h-11';
 
-/** One run's code and what it printed, folded away: the answer and its charts come first. */
 const RunDetails = ({
   run,
   index,
@@ -197,7 +192,6 @@ const RunDetails = ({
 }: {
   run: PythonRun;
   index: number;
-  /** Whether more code came after it, which is how the model mends an error. */
   isRetried: boolean;
 }) => {
   const isStaticExport = useIsStaticExport();
@@ -257,7 +251,6 @@ const RunDetails = ({
   );
 };
 
-/** The Python a reply ran, with its charts, and what it is doing while the reply streams. */
 const PythonRuns = ({ runs, progress }: { runs: PythonRun[]; progress?: PythonProgress }) => (
   <>
     {runs.map((run, index) => (

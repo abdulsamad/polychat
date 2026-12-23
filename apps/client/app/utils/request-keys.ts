@@ -31,7 +31,6 @@ export const getRequestKeys = (
 export const hasLockedRequestKey = (...args: Parameters<typeof getRequestKeys>) =>
   getRequestKeys(...args).some((key) => getProviderKeyStatus(args[0], key) === 'locked');
 
-/** Whether the chat's replies can run Python: its switch is on, and its model and settings allow it. */
 export const canRunPython = (
   accountId: string,
   { model, modelProvider, modelType, modelConfig, profile }: IThreadSettings<enabledModelsType>,

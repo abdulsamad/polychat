@@ -54,10 +54,7 @@
     --chart-1: 247 64% 59%;
     --chart-2: 173 58% 36%;
     --chart-3: 32 90% 46%;
-    /*
-     * Series in charts made with Python, in this order: neighbors stay apart for color-blind
-     * readers, and the first three in any pairing, as a scatter chart needs. Checked per theme.
-     */
+    /* Python chart series. The order is checked for color blindness in both themes. */
     --plot-1: #6353da;
     --plot-2: #f47230;
     --plot-3: #00b894;

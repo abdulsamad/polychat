@@ -203,7 +203,6 @@ const ChatQueueProvider = () => {
       });
   }, [activeJob, pauseChatQueue, setActiveJob, setErrors, upsertThreadMessage]);
 
-  // Python closes with the reply that used it, and one is kept ready for the open chat only.
   const openThreadId = useAtomValue(threadAtom)?.id;
   const activeReplyId = activeJob?.id;
   useEffect(() => settlePython(activeReplyId, openThreadId), [activeReplyId, openThreadId]);

@@ -45,7 +45,6 @@ export const isDrawableImage = ({ mediaType, dataUrl }: { mediaType: string; dat
 /** What Windows calls a CSV file once Excel is installed. Real .xls files share it. */
 export const EXCEL_MEDIA_TYPE = 'application/vnd.ms-excel';
 
-/** A file's media type, seeing through the ones browsers get wrong or leave empty for data files. */
 export const getFileMediaType = ({ name, type }: Pick<File, 'name' | 'type'>) =>
   /\.csv$/i.test(name) ? 'text/csv' : type || (/\.json$/i.test(name) ? 'application/json' : '');
 

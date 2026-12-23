@@ -363,8 +363,7 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
                 : undefined
             }
           />
-        ) : // The reply's own web or Python status says what is happening; dots would repeat it.
-        messages[statusAnchorIndex]?.webActivity ||
+        ) : messages[statusAnchorIndex]?.webActivity ||
           messages[statusAnchorIndex]?.pythonProgress ? null : (
           <Typing />
         ))}

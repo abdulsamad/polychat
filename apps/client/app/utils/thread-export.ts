@@ -17,7 +17,6 @@ const foundImageLink = ({ title, pageUrl }: NonNullable<IMessage['foundImages']>
   return `- [${label ? `Image: ${label}` : 'Image'}](${address})`;
 };
 
-/** A fence longer than any run of backticks in the text, so nothing in it ends the block. */
 const fenced = (text: string, language = '') => {
   const longest = Math.max(2, ...[...text.matchAll(/`+/g)].map(([ticks]) => ticks.length));
   const fence = '`'.repeat(longest + 1);
@@ -27,7 +26,6 @@ const fenced = (text: string, language = '') => {
 const tableRow = (cells: readonly unknown[]) =>
   `| ${cells.map((cell) => `${cell ?? ''}`.replace(/\s+/g, ' ').replace(/[\\|]/g, '\\$&')).join(' | ')} |`;
 
-/** Python a reply ran: its code, what it printed, and its charts as tables of their numbers. */
 const formatPythonRun = ({ code, output, error, charts = [] }: PythonRun) =>
   [
     fenced(code, 'python'),
