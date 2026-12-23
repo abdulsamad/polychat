@@ -1185,6 +1185,19 @@ const useCompareRun = ({
     run && !isRunning && run.columns.filter(hasOutput).length >= MIN_COMPARE_MODELS
   );
 
+  /** What Run opens for a column's code: the files its model was told of, and those it made. */
+  const getColumnFiles = useCallback((columnId: string) => {
+    const { earlierData, previous, latest } = imagesRef.current;
+    const column = columnsRef.current.find(({ id }) => id === columnId);
+    return collectPythonFiles([
+      { imageAttachments: earlierData },
+      { imageAttachments: previous },
+      { imageAttachments: latest },
+      { fileAttachments: madeFilesRef.current.get(columnId) },
+      { fileAttachments: column?.fileAttachments?.filter(({ dataUrl }) => dataUrl) },
+    ]).files;
+  }, []);
+
   return {
     run,
     isRunning,
@@ -1200,6 +1213,7 @@ const useCompareRun = ({
     rate,
     setBlind,
     updateColumnVideo,
+    getColumnFiles,
     open,
     close,
   };

@@ -208,6 +208,7 @@ const Compare = () => {
     rate,
     setBlind,
     updateColumnVideo,
+    getColumnFiles,
     open,
     close,
   } = useCompareRun({
@@ -1247,6 +1248,8 @@ const Compare = () => {
                             : undefined
                         }
                         onVideoChange={updateColumnVideo}
+                        getFiles={getColumnFiles}
+                        areFilesGone={Boolean(run.isFromHistory && run.attachments?.length)}
                         outputType={run.outputType ?? 'text'}
                         isMediaPruned={Boolean(run.isMediaPruned)}
                         isWithoutPython={someColumnRanPython && !column.hasPython}

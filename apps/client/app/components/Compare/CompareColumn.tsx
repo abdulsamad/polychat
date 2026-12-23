@@ -32,6 +32,7 @@ import { modelProviderLabels } from 'utils';
 import type { ByokProvider } from '@/utils/byok-vault';
 import { cn, isDrawableImage } from '@/utils';
 import type { PythonUnavailable } from '@/utils/model-capabilities';
+import type { PythonFile } from '@/utils/python/chat-files';
 import {
   formatCost,
   formatSpeed,
@@ -58,6 +59,7 @@ import SlotSettingsPopover from '@/components/Compare/SlotSettingsPopover';
 import Image from '@/components/Message/Image';
 import ImageAttachment from '@/components/Message/ImageAttachment';
 import PythonRuns from '@/components/Message/PythonRuns';
+import { CodeRunContext } from '@/components/Message/code-run';
 import Text from '@/components/Message/Text';
 import Video from '@/components/Message/Video';
 import CopyButton from '@/components/Message/CopyButton';
@@ -207,6 +209,10 @@ interface CompareColumnProps {
   onRate: (columnId: string, criterion: CompareRubricCriterion, score?: number) => void;
   /** Saves a video card's own update (a resumed, expired or failed check) to the column. */
   onVideoChange: (columnId: string, video: IVideoMessage['video_url']) => void;
+  /** The data files Run can open for this column's code. */
+  getFiles: (columnId: string) => PythonFile[];
+  /** A run opened from history had files, and only their names were kept. */
+  areFilesGone: boolean;
   outputType: CompareOutputType;
   /** The saved run is older than the newest media runs, so its media was not kept. */
   isMediaPruned: boolean;
@@ -267,6 +273,8 @@ const CompareColumn = ({
   onRetry,
   onRate,
   onVideoChange,
+  getFiles,
+  areFilesGone,
   outputType,
   isMediaPruned,
   isWithoutPython,
@@ -346,17 +354,23 @@ const CompareColumn = ({
   const deferredContent = useDeferredValue(content);
   // The column can finish before its deferred text first shows; that text still counts as streamed.
   const isAnswerStreaming = status === 'streaming' || deferredContent !== content;
+  const codeRunSource = useMemo(
+    () => ({ getFiles: () => getFiles(id), areFilesGone }),
+    [areFilesGone, getFiles, id]
+  );
   const answer = useMemo(
     () =>
       deferredContent.trim() ? (
-        <Text
-          isUser={false}
-          message={deferredContent}
-          messageClassNames="stream-fade-plain !border-0 !bg-transparent !shadow-none"
-          isStreaming={isAnswerStreaming}
-        />
+        <CodeRunContext value={codeRunSource}>
+          <Text
+            isUser={false}
+            message={deferredContent}
+            messageClassNames="stream-fade-plain !border-0 !bg-transparent !shadow-none"
+            isStreaming={isAnswerStreaming}
+          />
+        </CodeRunContext>
       ) : null,
-    [deferredContent, isAnswerStreaming]
+    [codeRunSource, deferredContent, isAnswerStreaming]
   );
   // The image editor keeps its own transform state, so it is keyed by the image it shows. A
   // pruned run has no media left to load, only the note below.

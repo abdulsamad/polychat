@@ -208,9 +208,14 @@ def _describe(error):
         # Pyodide's own message suggests installing packages, which can't work here.
         return (
             f"ModuleNotFoundError: No module named {error.name!r}. Only the standard library, "
-            "numpy and pandas are available. For charts, use show_chart()."
+            "numpy and pandas are available. For charts, use show_chart(data, kind, x, y, title), "
+            "which is already defined, with kind \"bar\", \"line\", \"area\" or \"scatter\"."
         )
     summary = traceback.TracebackException.from_exception(error)
+    if isinstance(error, OSError) and any(
+        re.search(r"\binput\s*\(", frame.line or "") for frame in summary.stack
+    ):
+        return "input() can't be used here. Put the value in the code instead."
     _own_frames(summary)
     text = "".join(summary.format()).strip()
     return text if len(text) <= MAX_ERROR else "...\n" + text[-MAX_ERROR:]

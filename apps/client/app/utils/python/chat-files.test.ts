@@ -2,7 +2,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { isDrawableImage } from '@/utils';
-import { collectPythonFiles, describeDataFile, safeName } from './chat-files';
+import {
+  collectPythonFiles,
+  describeDataFile,
+  getRunnablePythonNote,
+  safeName,
+} from './chat-files';
 import { describeResult, pythonChartSchema, sandboxMessageSchema } from './results';
 
 const file = (id: string, name: string, text: string, mediaType = 'text/csv') => ({
@@ -117,4 +122,17 @@ test('the model reads both ends of a long output', () => {
   const text = describeResult({ output: `START${'x'.repeat(20_000)}END` });
   assert.ok(text.length < 8_200 && text.includes('START') && text.endsWith('END'));
   assert.match(describeResult({}), /printed nothing/);
+  assert.equal(describeResult({ output: '\n   a  b\n0  1  2\n' }), 'Output:\n   a  b\n0  1  2');
+});
+
+test('the note for models that cannot run Python names the files as Run does', () => {
+  const latest = [file('2', 'sales.csv', 'b')];
+  const found = collectPythonFiles([
+    { imageAttachments: [file('1', 'sales.csv', 'a')] },
+    { imageAttachments: latest },
+  ]);
+  const note = getRunnablePythonNote(found, latest);
+  assert.match(note, /has "sales\.csv", "sales-2\.csv"\./);
+  assert.match(note, /The "sales\.csv" attached to this message is "sales-2\.csv" there/);
+  assert.match(note, /show_chart\(data, kind/);
 });

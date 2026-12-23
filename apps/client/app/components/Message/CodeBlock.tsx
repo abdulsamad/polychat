@@ -1,4 +1,6 @@
 import {
+  useContext,
+  useEffect,
   useId,
   useLayoutEffect,
   useRef,
@@ -7,16 +9,20 @@ import {
   type ReactNode,
 } from 'react';
 import { atom, useAtomValue } from 'jotai';
-import { CodeIcon, DownloadIcon, EyeIcon } from 'lucide-react';
+import { ArrowDownIcon, CodeIcon, DownloadIcon, EyeIcon, PlayIcon } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { PrismAsync as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { oneDark, oneLight } from 'react-syntax-highlighter/dist/cjs/styles/prism';
 
 import { threadAtom } from '@/store';
 import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
 import { cn, downloadBlob } from '@/utils';
 import { getPreviewKind } from '@/utils/code-preview';
+import useCodeRun from '@/hooks/useCodeRun';
+import { CodeRunContext } from './code-run';
 import CodePreview from './CodePreview';
+import CodeRunResult, { describeCodeRun } from './CodeRunResult';
 import CopyButton from './CopyButton';
 import { useIsStaticExport } from './static-export';
 
@@ -29,8 +35,13 @@ interface CodeBlockProps {
   index: number;
   /** Whether the block's closing fence has arrived. Previews wait for it. */
   isComplete?: boolean;
+  /** Part of a reply's text, so its Python can be run. Code a model already ran is not. */
+  isRunnable?: boolean;
   language?: string;
 }
+
+const runButtonClassName =
+  'h-8 gap-1.5 px-2 text-code-foreground hover:bg-code-foreground/10 hover:text-code-foreground active:scale-[0.95] aria-disabled:cursor-default aria-disabled:opacity-50 motion-reduce:active:scale-100 pointer-coarse:h-10';
 
 const views = ['code', 'preview'] as const;
 type View = (typeof views)[number];
@@ -102,6 +113,7 @@ const CodeBlock = ({
   filename,
   index,
   isComplete = true,
+  isRunnable = false,
   language = 'text',
 }: CodeBlockProps) => {
   const normalizedLanguage = language.toLowerCase();
@@ -115,6 +127,38 @@ const CodeBlock = ({
   const codeTheme = resolvedTheme === 'light' ? oneLight : oneDark;
   // An exported file runs no script, so it shows the code without a preview.
   const previewKind = isStaticExport ? undefined : getPreviewKind(normalizedLanguage);
+  const codeRunSource = useContext(CodeRunContext);
+  const canRun =
+    isRunnable && Boolean(codeRunSource) && /^(?:python3?|py)$/.test(normalizedLanguage);
+  const { state: runState, run, stop } = useCodeRun(code, codeRunSource);
+  const isRunning = runState.status === 'running';
+  const ranAtRef = useRef(0);
+  const resultRef = useRef<HTMLElement>(null);
+  // Below a long block, or in a short Compare pane, a result can land out of sight.
+  const [isResultHidden, setIsResultHidden] = useState(false);
+  const hasResult = runState.status === 'done' || runState.status === 'unavailable';
+  useEffect(() => {
+    const result = resultRef.current;
+    if (!hasResult || !result) {
+      setIsResultHidden(false);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      ([{ boundingClientRect, intersectionRect }]) =>
+        setIsResultHidden(intersectionRect.height < Math.min(48, boundingClientRect.height)),
+      { threshold: [0, 0.05, 0.1, 0.25, 0.5, 1] }
+    );
+    observer.observe(result);
+    return () => observer.disconnect();
+  }, [hasResult]);
+  const pressRun = () => {
+    if (!isComplete) return;
+    if (!isRunning) {
+      ranAtRef.current = performance.now();
+      void run();
+      // A double tap on Run would otherwise stop what it started.
+    } else if (performance.now() - ranAtRef.current > 500) stop();
+  };
   const isDemoThread = useAtomValue(isDemoThreadAtom);
   const [view, setView] = useState<View>(isDemoThread ? 'preview' : 'code');
   // Panels fade in only after a switch, not when the reply first appears.
@@ -188,7 +232,7 @@ const CodeBlock = ({
       </div>
     );
 
-  return (
+  const block = (
     <figure
       className={cn(
         'my-4 block w-full min-w-0 max-w-full overflow-hidden rounded-xl border border-code-foreground/10 bg-code text-code-foreground shadow-sm',
@@ -207,6 +251,11 @@ const CodeBlock = ({
             {normalizedLanguage}
           </span>
         </div>
+        {canRun && (
+          <span role="status" className="sr-only">
+            {describeCodeRun(runState)}
+          </span>
+        )}
         {/* An exported file runs no script, so it has no buttons. */}
         {!isStaticExport && (
           <div className="flex shrink-0 items-center gap-1">
@@ -244,6 +293,45 @@ const CodeBlock = ({
                 })}
               </div>
             )}
+            {canRun && isResultHidden && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-label={`See the result of ${downloadName}`}
+                onClick={() => {
+                  resultRef.current?.focus({ preventScroll: true });
+                  resultRef.current?.scrollIntoView({ block: 'start' });
+                }}
+                className={runButtonClassName}>
+                <ArrowDownIcon className="size-3.5" aria-hidden="true" />
+                Result
+              </Button>
+            )}
+            {canRun && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                title={
+                  isRunning
+                    ? 'Stop'
+                    : isComplete
+                      ? 'Run in your browser'
+                      : 'Run once the code finishes'
+                }
+                aria-label={`${isRunning ? 'Stop' : 'Run'} ${downloadName}`}
+                aria-disabled={!isComplete}
+                onClick={pressRun}
+                className={runButtonClassName}>
+                {isRunning ? (
+                  <Spinner className="size-3.5" aria-hidden="true" />
+                ) : (
+                  <PlayIcon className="size-3.5" aria-hidden="true" />
+                )}
+                {isRunning ? 'Stop' : 'Run'}
+              </Button>
+            )}
             <CopyButton
               text={code}
               label="Code"
@@ -265,6 +353,14 @@ const CodeBlock = ({
       </figcaption>
       {previewKind ? <SmoothHeight enabled={isComplete}>{panels}</SmoothHeight> : panels}
     </figure>
+  );
+
+  if (!canRun || !codeRunSource) return block;
+  return (
+    <>
+      {block}
+      <CodeRunResult ref={resultRef} state={runState} name={downloadName} source={codeRunSource} />
+    </>
   );
 };
 
