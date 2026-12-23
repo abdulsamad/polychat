@@ -85,10 +85,15 @@ const handlers = {
     const known = names.filter((name) => lockfile.packages[name]);
     const quiet = () => {};
     if (known.length) await loadPackage(known, { messageCallback: quiet, errorCallback: quiet });
-    // Pyodide only logs a package it couldn't unpack.
-    const broken = known.find((name) => !python.pyodide.loadedPackages[name]);
-    if (broken) throw new Error(`${broken} could not be unpacked`);
-    const listed = new Set(Object.values(lockfile.packages).map(({ file_name }) => file_name));
+    const listed = new Map(
+      Object.values(lockfile.packages).map(({ name, file_name }) => [file_name, name])
+    );
+    for (const file of Object.keys(packages)) {
+      // Pyodide only logs a package it couldn't unpack, even one the others need.
+      if (listed.has(file) && !python.pyodide.loadedPackages[listed.get(file)]) {
+        throw new Error(`${file} could not be unpacked`);
+      }
+    }
     for (const [name, bytes] of Object.entries(packages)) {
       if (!listed.has(name)) unpackArchive(bytes, 'wheel');
       // Unpacked by now, and a phone has little memory to spare.
@@ -144,7 +149,9 @@ const handlers = {
 self.onmessage = ({ data }) => {
   queue = queue
     .then(() => handlers[data.type](data))
-    .catch((error) => self.postMessage({ type: 'failed', message: String(error).slice(0, 500) }));
+    .catch((error) =>
+      self.postMessage({ type: 'failed', step: data.type, message: String(error).slice(0, 500) })
+    );
 };
 
 self.postMessage({ type: 'ready' });

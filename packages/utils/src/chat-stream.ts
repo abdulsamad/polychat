@@ -86,7 +86,7 @@ export interface PythonRun {
   code: string;
   /**
    * `stopped`: the reply was stopped, or its page closed, before the code finished.
-   * `unavailable`: Python itself could not start, and `error` says why.
+   * `unavailable`: Python, or a library the code imports, could not load. `error` says why.
    */
   status: 'running' | 'done' | 'failed' | 'stopped' | 'unavailable';
   output?: string;

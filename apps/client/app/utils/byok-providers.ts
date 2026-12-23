@@ -58,8 +58,8 @@ import { describeDataFile, isDataFile, isSpreadsheet, type PythonFiles } from '.
 import { AVAILABLE_PYTHON, SCIPY_NOTE } from './python/libraries';
 import {
   describeResult,
-  LibraryDownloadError,
   MAX_CODE_CHARS,
+  PythonLibraryError,
   type PythonResult,
 } from './python/results';
 
@@ -501,12 +501,11 @@ export const streamByokText = async ({
           } catch (error) {
             if (signal?.aborted) throw error;
             const message = error instanceof Error ? error.message : 'Python could not run.';
-            if (error instanceof LibraryDownloadError) {
-              sendRun({ status: 'failed', error: message });
-              return `Error:\n${message} Python still works for code that does not import it.`;
-            }
             sendRun({ status: 'unavailable', error: message });
-            return `Python is not available: ${message} Do not try again. Tell the user, and answer without it if you can.`;
+            if (error instanceof PythonLibraryError) {
+              return `Not run: ${message} Python still works for code that does not import it.`;
+            }
+            return `Python is not available: ${message} Do not run it again in this reply. Tell the user, and answer without it if you can.`;
           } finally {
             sendPythonPart?.({ type: 'python-progress' });
           }
