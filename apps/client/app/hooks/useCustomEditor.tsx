@@ -80,7 +80,6 @@ const useCustomEditor = () => {
     selectedModel?.type === 'video' && selectedModel.supportsVideoReferences
   );
   const canAttachFiles = Boolean(selectedModel?.type === 'text' && selectedModel.supportsFiles);
-  // CSV and JSON go to Python, so any model that can run it takes them.
   const canAttachData =
     canAttachFiles ||
     Boolean(
@@ -160,7 +159,6 @@ const useCustomEditor = () => {
           name: file.name,
           mediaType: getFileMediaType(file),
           size: file.size,
-          // The address names its type too, and has to agree with it.
           dataUrl: (await readFileAsDataUrl(file)).replace(
             /^data:[^,]*,/,
             `data:${getFileMediaType(file)};base64,`

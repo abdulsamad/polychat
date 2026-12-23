@@ -31,13 +31,10 @@ export interface ContextMessage {
   imageAttachments?: ImageAttachment[];
   /** Pictures an image search showed. Only the search is carried, never an address. */
   foundImages?: { query: string }[];
-  /** Python the reply ran. Only the names of its charts are carried. */
   pythonRuns?: PythonRun[];
-  /** Set on built context: files Python can open, noted once the request knows it has Python. */
   earlierDataFiles?: { name: string; pythonName: string }[];
 }
 
-/** A reply of pictures or charts alone still answered, so it is not left looking unanswered. */
 const getContextText = ({ content, foundImages, pythonRuns }: ContextMessage) => {
   if (content.trim()) return content;
   const charts = (pythonRuns ?? []).flatMap((run) => run.charts ?? []);
@@ -86,7 +83,6 @@ interface ContextOptions {
    * with the user's own key go straight to the provider, so only the chosen count applies.
    */
   hosted?: boolean;
-  /** The names Python opens the chat's data files by, when the reply can run it. */
   pythonFileNames?: ReadonlyMap<string, string>;
 }
 

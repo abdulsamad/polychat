@@ -311,7 +311,6 @@ export const getTemperatureMax = (provider: modelProviderType | undefined) =>
 export const hasOpenAIVisionModelId = (modelId: string) =>
   /gpt-4o|gpt-4\.1|^o[134]/i.test(modelId) || gpt5OrLater.test(modelId);
 
-/** Why replies in a chat can't run Python, in the order the reasons matter. */
 export type PythonUnavailable = 'free-model' | 'no-tools' | 'profile' | 'web-search';
 
 /**

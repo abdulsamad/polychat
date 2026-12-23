@@ -6,19 +6,15 @@ export const DATA_FILE_TYPES = ['text/csv', 'application/json'] as const;
 export const isDataFile = ({ mediaType }: Pick<ImageAttachment, 'mediaType'>) =>
   (DATA_FILE_TYPES as readonly string[]).includes(mediaType);
 
-/** What the model sees of a data file: enough for its columns and a few rows. */
 const PREVIEW_CHARS = 4_000;
-/** The most of a file a model without Python is sent, so one attachment can't cost a fortune. */
 const MAX_FULL_TEXT_CHARS = 400_000;
 
-/** A file as the code opens it. Its name is unique in the chat and safe as a file name. */
 export interface PythonFile extends Pick<ImageAttachment, 'dataUrl' | 'size'> {
   name: string;
 }
 
 export interface PythonFiles {
   files: PythonFile[];
-  /** The name the code opens each attachment by, by attachment id. */
   names: ReadonlyMap<string, string>;
 }
 
@@ -30,10 +26,6 @@ export const safeName = (name: string) => {
   return /^\.*$/.test(safe) ? 'file' : safe;
 };
 
-/**
- * The chat's data files, oldest first: ones the person attached and ones Python made. A file sent
- * again keeps its name; another by the same name gets a number, so neither hides the other.
- */
 export const collectPythonFiles = (
   messages: readonly { imageAttachments?: ImageAttachment[]; fileAttachments?: ImageAttachment[] }[]
 ): PythonFiles => {
@@ -65,10 +57,6 @@ const decodeText = (dataUrl: string) => {
   }
 };
 
-/**
- * A data file as text in the prompt. With Python the model gets its name and how it starts, since
- * code reads the rest; without, all of it.
- */
 export const describeDataFile = (
   { name, dataUrl, size }: Pick<ImageAttachment, 'name' | 'dataUrl' | 'size'>,
   pythonName?: string

@@ -90,11 +90,9 @@ const sandboxDocument = [
 
 export interface PythonSandbox {
   post: (message: unknown, transfer?: ArrayBuffer[]) => void;
-  /** Ends everything running in it at once. */
   remove: () => void;
 }
 
-/** Opens a sandbox and starts Pyodide in it from its files, which move into the sandbox. */
 export const openPythonSandbox = (
   files: Record<string, ArrayBuffer>,
   onMessage: (data: unknown) => void

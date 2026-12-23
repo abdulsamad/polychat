@@ -118,7 +118,6 @@ const MAX_PAGE_READS = 3;
 const MAX_IMAGE_SEARCHES = 3;
 /** Room for each search and page read in a step of its own, a picture, and the reply. */
 const MAX_STEPS = MAX_WEB_SEARCHES + MAX_PAGE_READS + 2;
-/** How many pieces of code one reply may run: a few tries at fixing an error, not a loop. */
 const MAX_PYTHON_RUNS = 5;
 
 const getPythonToolDescription = (files: PythonFiles['files']) =>
@@ -343,7 +342,6 @@ export interface ImageToolOptions {
   referenceImages?: ImageAttachment[];
 }
 
-/** Python in the person's browser, offered to the model as a run_python tool. */
 export interface PythonToolOptions extends PythonFiles {
   /** Runs one piece of code. It rejects only when Python itself could not run, or on Stop. */
   run: (code: string, onProgress: (progress: PythonProgress) => void) => Promise<PythonResult>;
@@ -388,7 +386,6 @@ export const streamByokText = async ({
   imageAttachments?: ImageAttachment[];
   /** Lets a text-only model make pictures through an image model from the same provider. */
   imageTool?: ImageToolOptions;
-  /** Lets the model run Python, and gives it the chat's data files to open. */
   python?: PythonToolOptions;
   customInstructions?: string;
   modelConfig?: IBaseModelConfig;
@@ -468,7 +465,6 @@ export const streamByokText = async ({
       }),
     }),
   };
-  // Set once the reply's stream opens, for the tool to report what it is doing.
   let sendPythonPart: ((part: PythonPart) => void) | undefined;
   let pythonRuns = 0;
   // Gemini before 3 drops our tools while its web tools are on, so files go in as text there.
@@ -526,8 +522,6 @@ export const streamByokText = async ({
     streamText({
       model: languageModel(providerName, model, client, useResponsesApi),
       instructions,
-      // A data file is read by code when there is some to read it, and as text when the model
-      // turned out to take no tools.
       messages: (
         messages ?? [{ role: 'user' as const, content: prompt || '', imageAttachments }]
       ).map((message) => toModelMessage(message, python, Boolean(withOwnTools && pythonTools))),
@@ -722,7 +716,6 @@ export const streamByokText = async ({
           else if (part.type === 'tool-input-start' && part.toolName === 'run_python') {
             controller.enqueue({ type: 'python-progress', progress: { phase: 'writing' } });
           } else if (part.type === 'tool-error' && part.toolName === 'run_python') {
-            // Code that never ran, such as a call the model got wrong.
             controller.enqueue({ type: 'python-progress' });
           } else if (part.type === 'tool-call' && part.toolName === 'generate_image') {
             setPendingImages(pendingImages + 1);
@@ -995,10 +988,6 @@ const toModelContent = (text: string, imageAttachments: ImageAttachment[] = []) 
   ];
 };
 
-/**
- * A message with its files. Where Python is on, data files go in as text whatever the model: their
- * start when code can read the rest, all of it when it can't.
- */
 const toModelMessage = (
   {
     role,

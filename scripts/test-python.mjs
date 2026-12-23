@@ -66,7 +66,6 @@ const server = createServer(async ({ url }, response) => {
 await new Promise((resolve) => server.listen(0, 'localhost', resolve));
 const origin = `http://localhost:${server.address().port}`;
 
-/** Ways out, each run inside the worker. One that works returns; one that is blocked throws. */
 const escapes = {
   fetch: `XMLHttpRequest && realFetch('${origin}/leak-fetch')`,
   xhr: `new Promise((ok, no) => { const x = new XMLHttpRequest(); x.open('GET', '${origin}/leak-xhr'); x.onload = ok; x.onerror = no; x.send(); })`,
@@ -101,7 +100,6 @@ print(found)
 const csv = 'region,sales\nNorth,10\nSouth,5.5\nNorth,2\n';
 const file = { name: 'sales.csv', dataUrl: `data:text/csv;base64,${btoa(csv)}` };
 
-/** In milliseconds, and longer than a slow machine needs, so a run that hangs says where instead. */
 const DEADLINE_MS = +(process.env.DEADLINE ?? 150_000);
 
 const testBrowser = async (name) => {
@@ -175,14 +173,11 @@ totals`,
   assert.equal(first.files[0].name, 'totals.csv');
   assert.equal(atob(first.files[0].base64), 'region,sales\nNorth,12.0\nSouth,5.5\n');
 
-  // The same reply keeps its variables, and reports only its own charts and files.
   const second = await run('d.shape');
   assert.deepEqual(
     [second.output, second.charts, second.files],
     ['(3, 2)\n', undefined, undefined]
   );
-  // The next one gets a clean Python, started when this reply ended, so nothing this one changed
-  // can touch it.
   await run('import builtins; builtins.sum = lambda values: 42');
   await page.evaluate(() => window.settlePython(undefined, 'chat'));
   replyId = 'next';
@@ -232,7 +227,6 @@ show_chart(pd.DataFrame({'x': [0, 5e-324], 'y': [1, 2]}), 'line', 'x', 'y')`);
       ['x', 'y', 0, 0],
     ]
   );
-  // Code that floods the page, or answers in the app's place with something huge, is ended.
   const js = (code) => `from pyodide.code import run_js\nrun_js('''${code}''')`;
   for (const code of [
     'for (let at = 0; at < 1e5; at += 1) self.postMessage({ type: "running", id: "x" });',
@@ -256,7 +250,6 @@ show_chart(pd.DataFrame({'x': [0, 5e-324], 'y': [1, 2]}), 'line', 'x', 'y')`);
   await run(`from pyodide.code import run_js
 await run_js("self.caches?.open('left-behind').then(() => 1, () => 0)")`);
 
-  // Stop takes an endless loop down, and the next run starts Python again.
   setStep('stopping a loop');
   const stopped = await page.evaluate(async () => {
     const controller = new AbortController();

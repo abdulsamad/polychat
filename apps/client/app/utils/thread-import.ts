@@ -17,7 +17,6 @@ export const MAX_IMPORT_FILE_BYTES = 50 * 1024 * 1024;
 /** The most a reply can find itself: 3 searches of 10. They load as the chat opens. */
 const MAX_FOUND_IMAGES = 30;
 
-/** The most a reply can run itself is 5. Imported code is shown, never run. */
 const MAX_PYTHON_RUNS = 20;
 
 /** The chat a file holds, before it gets an id and a record of its own. */

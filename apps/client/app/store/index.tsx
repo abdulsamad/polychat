@@ -84,7 +84,6 @@ export interface IMessageCommons {
   fileAttachments?: ImageAttachment[];
   /** Pictures the reply is still generating. Only set while it streams. */
   pendingImages?: number;
-  /** Python the reply ran in the browser, in order. */
   pythonRuns?: PythonRun[];
   /** What Python is doing right now. Only set while the reply streams. */
   pythonProgress?: PythonProgress;
@@ -795,7 +794,6 @@ export const moveWaitingPromptsAtom = atom(
       from: string;
       option: ModelOption;
       settings: IThreadSettings<enabledModelsType>;
-      /** Whether the chat's replies can run Python with these settings. */
       runsPython: boolean;
     }
   ) => {
@@ -985,7 +983,6 @@ export const restoreChatQueueAtom = atom(null, (get, set, jobs: ChatJob[]) => {
   });
 });
 
-/** Code cut off with its reply never finished. */
 export const endPythonRuns = (runs: PythonRun[]) =>
   runs.map((run) => (run.status === 'running' ? { ...run, status: 'stopped' as const } : run));
 

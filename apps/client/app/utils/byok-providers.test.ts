@@ -1482,13 +1482,11 @@ test('a model runs Python on an attached file, then answers from the result', as
     { id, code: 'print(1002)', status: 'done', output: '1002\n' },
   ]);
   assert.ok(parts.some((part) => part.type === 'file' && part.file.name === 'out.csv'));
-  // Progress goes once it is over.
   const progress = parts.filter((part) => part.type === 'python-progress');
   assert.equal(progress[0].progress?.phase, 'writing');
   assert.equal(progress.at(-1)?.progress, undefined);
   assert.ok(!parts.some((part) => part.type === 'error'));
 
-  // The model reads how the file starts, and code reads the rest.
   const [first, second] = calls;
   const sent = JSON.stringify(first.body.messages);
   assert.ok(sent.includes('sales.csv') && sent.includes('North,1') && !sent.includes('LAST'));
@@ -1546,7 +1544,6 @@ test('a model that keeps asking for Python after its last run still ends the rep
   const parts = await readAll(await pythonChat(async () => ({ error: 'ZeroDivisionError' })));
   assert.equal(calls.length, 6);
   assert.ok(!parts.some((part) => part.type === 'error'));
-  // Its calls all share one id, and each run is still its own.
   assert.equal(new Set(runsOf(parts).map(({ id }) => id)).size, 5);
 });
 

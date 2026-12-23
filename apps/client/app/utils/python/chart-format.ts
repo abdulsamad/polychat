@@ -6,7 +6,6 @@ const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumF
 const precise = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 6 });
 const plain = new Intl.NumberFormat(undefined, { maximumFractionDigits: 6 });
 
-/** A value to read: small ones keep their digits instead of becoming 0. */
 export const formatValue = (value: unknown) =>
   typeof value !== 'number'
     ? `${value ?? '-'}`
@@ -25,7 +24,6 @@ const dateFormat = (options: Intl.DateTimeFormatOptions) => {
 
 const uniqueCount = (values: string[]) => new Set(values).size;
 
-/** Cuts long names at the end, or in the middle when that would make two of them the same. */
 const shortenAll = (names: string[], max: number) => {
   const cutEnd = (name: string) => (name.length > max ? `${name.slice(0, max - 3)}...` : name);
   const cutMiddle = (name: string) => {
@@ -38,7 +36,6 @@ const shortenAll = (names: string[], max: number) => {
   return new Map(distinct.map((name) => [name, cut(name)]));
 };
 
-/** Reads a chart's labels together, since what one needs to show depends on the rest. */
 export const createLabelFormat = (labels: readonly unknown[]) => {
   const present = labels.filter((label) => label !== null && label !== undefined);
   const dates = present.map((label) => (typeof label === 'string' ? isoDate.exec(label) : null));
@@ -73,7 +70,6 @@ export const createLabelFormat = (labels: readonly unknown[]) => {
     full,
     short: (max: number) => {
       const cut = shortenAll(present.map(full), max);
-      // An axis also asks for numbers between the data's own.
       return (label: unknown) => cut.get(full(label)) ?? full(label);
     },
   };

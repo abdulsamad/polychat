@@ -11,27 +11,21 @@ import {
 } from './results';
 import { openPythonSandbox, type PythonSandbox } from './sandbox';
 
-/** How long one piece of code may run, once Python and its packages are ready. */
 export const RUN_LIMIT_MS = 60_000;
 /** Starting Python and importing pandas. Firefox needs most of a minute on a busy machine. */
 const START_LIMIT_MS = 4 * 60_000;
-/** Python waits this long for the chat's next reply, then gives its memory back. */
 const IDLE_LIMIT_MS = 10 * 60_000;
-/** A download that receives nothing for this long has stalled. */
 const DOWNLOAD_STALL_MS = 30_000;
 
 export interface PythonRequest {
   threadId: string;
-  /** Code with the same reply id shares its variables; a new reply gets a Python of its own. */
   replyId: string;
-  /** Files the code can open by name. */
   files: Pick<ImageAttachment, 'name' | 'dataUrl'>[];
   code: string;
   signal?: AbortSignal;
   onProgress: (progress: PythonProgress) => void;
 }
 
-/** Python could not start, which is not the code's fault. The message is for the person. */
 export class PythonUnavailableError extends Error {}
 
 const totalBytes = manifest.files.reduce((total, { size }) => total + size, 0);
@@ -149,7 +143,6 @@ const parseJson = (json: string): unknown => {
   }
 };
 
-/** A file as bytes, or nothing if an imported chat holds one that can't be read. */
 const readInput = ({ name, dataUrl }: PythonRequest['files'][number]) => {
   try {
     return [{ name, bytes: fromDataUrl(dataUrl) }];
@@ -160,14 +153,10 @@ const readInput = ({ name, dataUrl }: PythonRequest['files'][number]) => {
 
 interface Session {
   threadId: string;
-  /** Unset while it waits, unused, for the chat's next reply. */
   replyId?: string;
-  /** What the reply's files have used of their limit. */
   createdBytes: number;
-  /** The package its code used, to have ready for the next reply. */
   usedPackage?: string;
   sandbox: PythonSandbox;
-  /** Takes the sandbox's messages while code runs. */
   onMessage?: (data: unknown) => void;
   onClose?: () => void;
 }
@@ -175,7 +164,6 @@ interface Session {
 let session: Session | undefined;
 let idleTimer: ReturnType<typeof setTimeout> | undefined;
 let queue: Promise<unknown> = Promise.resolve();
-/** The chat on screen, the only one worth keeping Python ready for. */
 let openThread: string | undefined;
 
 const closeSession = () => {
@@ -205,7 +193,6 @@ const openSession = (threadId: string, pythonFiles: Record<string, ArrayBuffer>)
   return opened;
 };
 
-/** Starts Python ahead of the chat's next reply, which would otherwise wait for it. */
 const prepare = (threadId: string, usedPackage?: string) => {
   const isWanted = () => !session && openThread === threadId;
   queue = queue
@@ -293,7 +280,6 @@ const run = async ({
       settle();
       reject(new PythonUnavailableError('Python was closed.'));
     };
-    /** Whatever sent this is not to be trusted with another run. */
     const refuse = (error: string) => {
       giveUp();
       resolve({ error: `${error} Variables were cleared.` });
@@ -362,7 +348,6 @@ const run = async ({
   });
 };
 
-/** Runs one piece of code. Models can ask for several at once, so each waits for the last. */
 export const runPython = (request: PythonRequest): Promise<PythonResult> => {
   const result = queue.then(async () => {
     clearTimeout(idleTimer);

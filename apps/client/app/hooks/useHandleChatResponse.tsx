@@ -285,7 +285,6 @@ const useHandleChatResponse = () => {
           : undefined;
 
         const isMultiTurn = thread.settings.conversationContextMode === 'multi-turn';
-        // Files from earlier in the chat stay open to Python only when the chat keeps its context.
         const pythonFiles =
           apiKey && canRunPython(accountId, thread.settings, supportsTools)
             ? collectPythonFiles([...(isMultiTurn ? messages : []), { imageAttachments }])
