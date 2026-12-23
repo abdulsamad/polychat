@@ -3,10 +3,10 @@ import { Link } from 'react-router';
 import { useAtomValue } from 'jotai';
 import {
   CalculatorIcon,
-  ChartColumnIcon,
+  ChartLineIcon,
   ChevronRightIcon,
   Columns3Icon,
-  FileTextIcon,
+  FileSpreadsheetIcon,
   GlobeIcon,
   ImageIcon,
   MessageSquareIcon,
@@ -19,9 +19,9 @@ import { demoSummaries } from '@/utils/demo-threads';
 import { getThreads } from '@/utils/lforage';
 
 const demoIcons: Record<string, LucideIcon> = {
-  'demo-spreadsheet': ChartColumnIcon,
+  'demo-spreadsheet': FileSpreadsheetIcon,
+  'demo-loan': ChartLineIcon,
   'demo-tool': CalculatorIcon,
-  'demo-document': FileTextIcon,
   'demo-search': GlobeIcon,
   'demo-image': ImageIcon,
 };
