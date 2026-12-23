@@ -88,6 +88,7 @@ import type {
 } from '@/utils/lforage';
 import CompareColumn from '@/components/Compare/CompareColumn';
 import CompareComposer from '@/components/Compare/CompareComposer';
+import FreeModelNotice from '@/components/FreeModelNotice';
 import CompareHistory from '@/components/Compare/CompareHistory';
 import CompareModelsPicker from '@/components/Compare/CompareModelsPicker';
 import VaultLockedChip from '@/components/Vault/VaultLockedChip';
@@ -1528,6 +1529,8 @@ const Compare = () => {
                   </Button>
                 </div>
               </CompareComposer>
+              {/* Not over a blind run, where it would say a free model is in it. */}
+              {sharedColumns > 0 && !isIdentityHidden && <FreeModelNotice />}
             </div>
           </section>
         )}

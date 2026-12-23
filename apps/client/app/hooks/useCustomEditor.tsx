@@ -7,7 +7,7 @@ import { useUser } from '@clerk/react-router';
 import { toast } from 'sonner';
 
 import { composerAttachmentsAtom, editorAtom, threadAtom } from '@/store/index';
-import type { ImageAttachment } from 'utils';
+import { isHostedModel, type ImageAttachment } from 'utils';
 import { useAtomValue } from 'jotai';
 import {
   getAttachmentKind,
@@ -16,7 +16,7 @@ import {
   MAX_IMAGE_ATTACHMENTS,
   readFileAsDataUrl,
 } from '@/utils';
-import { getProviderKey } from '@/utils/byok-vault';
+import { getProviderKey, getProviderKeyStatus } from '@/utils/byok-vault';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
 import { isDataFile } from '@/utils/python/chat-files';
 import { canRunPython } from '@/utils/request-keys';
@@ -89,6 +89,12 @@ const useCustomEditor = () => {
     );
   const isByok = Boolean(
     selectedModel?.provider && getProviderKey(accountId, selectedModel.provider)
+  );
+  // A locked key counts as the person's own: Send unlocks it first.
+  const isFreeModel = Boolean(
+    selectedModel &&
+    isHostedModel(selectedModel.name, selectedModel.type) &&
+    getProviderKeyStatus(accountId, selectedModel.provider) === 'missing'
   );
   const canAttachType = useCallback(
     (mediaType: string) => {
@@ -360,6 +366,7 @@ const useCustomEditor = () => {
     // The composer's model picker reads these, so the page runs one fewer model discovery.
     models,
     selectedModel,
+    isFreeModel,
     handleSubmit,
     isChatLoading,
     stopChat,
