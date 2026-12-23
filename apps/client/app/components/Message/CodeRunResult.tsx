@@ -1,0 +1,146 @@
+import { useEffect, useMemo, useState, type Ref } from 'react';
+import { CheckIcon, MessageSquarePlusIcon } from 'lucide-react';
+
+import { Button } from '@/components/ui/button';
+import type { CodeRunOutcome, CodeRunState } from '@/hooks/useCodeRun';
+import { isDrawableImage } from '@/utils';
+import { describeResult } from '@/utils/python/results';
+import { toFileAttachment } from '@/utils/reply-parts';
+import type { CodeRunSource } from './code-run';
+import ImageAttachment from './ImageAttachment';
+import { ChartFigure, describeProgress, Output, PythonStatus } from './PythonOutput';
+
+/** One line for the run's state, for the block's live region. */
+export const describeCodeRun = (state: CodeRunState) => {
+  switch (state.status) {
+    case 'idle':
+      return '';
+    case 'running':
+      return describeProgress(state.progress);
+    case 'done':
+      return state.outcome.result.error ? 'Python hit an error' : 'Ran in your browser';
+    case 'stopped':
+      return 'Python was stopped.';
+    case 'unavailable':
+      return state.error;
+  }
+};
+
+const AddToMessage = ({
+  outcome: { result },
+  onAdd,
+}: {
+  outcome: CodeRunOutcome;
+  onAdd: NonNullable<CodeRunSource['addToMessage']>;
+}) => {
+  const [isAdded, setIsAdded] = useState(false);
+
+  useEffect(() => {
+    if (!isAdded) return;
+    const timer = setTimeout(() => setIsAdded(false), 2000);
+    return () => clearTimeout(timer);
+  }, [isAdded]);
+
+  const Icon = isAdded ? CheckIcon : MessageSquarePlusIcon;
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      title="The model hasn't seen this result. Add it to your next message to ask about it."
+      aria-disabled={isAdded}
+      className="h-8 shrink-0 gap-1.5 self-start px-2.5 text-xs pointer-coarse:h-11"
+      onClick={() => {
+        if (isAdded) return;
+        const intro = result.error
+          ? 'I ran your Python code and it failed. Please fix it.'
+          : 'I ran your Python code. Here is the result:';
+        setIsAdded(onAdd(`${intro}\n\n${describeResult(result)}`));
+      }}>
+      <Icon className="size-3.5" aria-hidden="true" />
+      {isAdded ? 'Added' : 'Add to message'}
+    </Button>
+  );
+};
+
+const Outcome = ({ outcome, source }: { outcome: CodeRunOutcome; source: CodeRunSource }) => {
+  const { result, fileNames } = outcome;
+  const { output, error, charts, files } = result;
+  const attachments = useMemo(() => files?.map(toFileAttachment), [files]);
+
+  return (
+    <>
+      {output?.trim() && <Output label="Output">{output.trimEnd()}</Output>}
+      {error && (
+        <Output label="Error" failed>
+          {error}
+        </Output>
+      )}
+      {error && /\bFileNotFoundError\b/.test(error) && (
+        <p>
+          {fileNames.length
+            ? `Files this code can open: ${fileNames.join(', ')}.`
+            : source.areFilesGone
+              ? "History doesn't keep attached files, so this code can't open them. Compare again with the file to run it."
+              : 'Python can open CSV and JSON files attached to this conversation. There are none yet.'}
+        </p>
+      )}
+      {charts?.map((chart, at) => (
+        <ChartFigure key={at} chart={chart} />
+      ))}
+      {attachments?.map((attachment) => (
+        <ImageAttachment
+          key={attachment.id}
+          attachment={attachment}
+          compact={!isDrawableImage(attachment)}
+        />
+      ))}
+      {!error && !output?.trim() && !charts?.length && !files?.length && <p>It printed nothing.</p>}
+      {source.addToMessage && <AddToMessage outcome={outcome} onAdd={source.addToMessage} />}
+    </>
+  );
+};
+
+const CodeRunResult = ({
+  ref,
+  state,
+  name,
+  source,
+}: {
+  ref: Ref<HTMLElement>;
+  state: CodeRunState;
+  /** The code block's file name, to tell several results apart. */
+  name: string;
+  source: CodeRunSource;
+}) => {
+  if (state.status === 'idle') return null;
+  const isRunning = state.status === 'running';
+  const outcome = isRunning ? state.previous : state.status === 'done' ? state.outcome : undefined;
+  return (
+    <section
+      ref={ref}
+      tabIndex={-1}
+      aria-label={`Result of ${name}`}
+      className="-mt-2 mb-4 flex w-full min-w-0 scroll-my-4 flex-col gap-3 text-xs text-muted-foreground outline-none">
+      {isRunning ? (
+        <PythonStatus progress={state.progress} isAnnounced={false} />
+      ) : (
+        <p
+          className={
+            state.status === 'unavailable' ? 'text-destructive' : 'font-medium text-foreground/75'
+          }>
+          {describeCodeRun(state)}
+        </p>
+      )}
+      {outcome && (
+        <div
+          inert={isRunning}
+          className={`flex min-w-0 flex-col gap-3 transition-opacity duration-150 motion-reduce:transition-none ${isRunning ? 'opacity-50' : ''}`}>
+          <Outcome outcome={outcome} source={source} />
+        </div>
+      )}
+    </section>
+  );
+};
+
+export default CodeRunResult;

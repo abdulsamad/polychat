@@ -36,7 +36,7 @@ import { canModelReadFiles } from '@/utils/message-actions';
 import { keepReplacedReply, toReplySettings, type ReplacedAnswer } from '@/utils/previous-reply';
 import { getActiveWorkspaceAccount, getAnonymousWorkspaceAccount } from '@/utils/lforage';
 import { getNameFromPrompt } from '@/utils/thread-forks';
-import { textToEditorHtml } from '@/utils/editor-html';
+import { appendToDraft, textToEditorHtml } from '@/utils/editor-html';
 import { MAX_IMAGE_ATTACHMENTS } from '@/utils';
 import { useByokModelAvailability, type ModelOption } from './useByokModelAvailability';
 import { useVaultUnlock } from './useVaultUnlock';
@@ -523,10 +523,7 @@ const useSubmitMessage = () => {
       if (prompt) {
         // After any draft, so the caret lands at its end in view, and prompts taken back one by
         // one keep the order they were sent in.
-        const promptHtml = textToEditorHtml(prompt);
-        setEditorState((draft) =>
-          draft.trim() && draft !== '<p></p>' ? `${draft}<p></p>${promptHtml}` : promptHtml
-        );
+        setEditorState((draft) => appendToDraft(draft, textToEditorHtml(prompt)));
       }
       // The composer drops files a model can't take, so they'd vanish without a word.
       const model = thread ? findModel(thread.settings.model) : undefined;

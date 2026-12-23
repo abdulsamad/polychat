@@ -287,7 +287,7 @@ export const PaneSetupCard = memo(
           <p className="max-w-64 text-xs text-pretty text-muted-foreground">
             No Python:{' '}
             {isShared
-              ? "free models can't run it."
+              ? "free models can't run it themselves."
               : pythonUnavailable === 'profile'
                 ? "this profile doesn't run it."
                 : "this model can't run it."}

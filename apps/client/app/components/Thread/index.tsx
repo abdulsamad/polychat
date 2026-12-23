@@ -7,15 +7,17 @@ import {
   useState,
   type HTMLAttributes,
 } from 'react';
-import { useAtomValue, useSetAtom } from 'jotai';
+import { useAtomValue, useSetAtom, useStore } from 'jotai';
 import { useUser } from '@clerk/react-router';
 import clsx from 'clsx';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { ArrowDownIcon, HistoryIcon, KeyRoundIcon, RotateCcwIcon } from 'lucide-react';
+import { toast } from 'sonner';
 
 import {
   activeChatJobAtom,
   byokHintAtom,
+  editorAtom,
   threadAtom,
   threadChatErrorsAtom,
   threadLoadingAtom,
@@ -31,10 +33,13 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { useSidebar } from '@/components/ui/sidebar';
 import Message from '@/components/Message';
 import RegenerateWith from '@/components/Message/RegenerateWith';
+import { CodeRunContext, type CodeRunSource } from '@/components/Message/code-run';
 import { Button } from '@/components/ui/button';
 import useFollowLatest from '@/hooks/useFollowLatest';
 import useSubmitMessage from '@/hooks/useSubmitMessage';
 import { getName } from '@/utils';
+import { appendToDraft, textToEditorHtml } from '@/utils/editor-html';
+import { collectPythonFiles } from '@/utils/python/chat-files';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
 import { getProviderKey } from '@/utils/byok-vault';
 import { providerForModel } from '@/utils/byok-providers';
@@ -116,6 +121,24 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
     cancelQueuedMessage,
     resumeQueue,
   } = useSubmitMessage();
+  const store = useStore();
+  const threadId = thread?.id;
+  const codeRunSource = useMemo<CodeRunSource>(
+    () => ({
+      threadId,
+      getFiles: () => collectPythonFiles(store.get(messagesAtom)).files,
+      addToMessage: (text) => {
+        if (!document.querySelector('.composer-editor')) {
+          toast.info('Sign in or add your own key to ask about this result.');
+          return false;
+        }
+        store.set(editorAtom, (draft) => appendToDraft(draft, textToEditorHtml(text)));
+        toast.success('Added to your message');
+        return true;
+      },
+    }),
+    [store, threadId]
+  );
   // Messages are memoized; stable callbacks keep a streaming reply from re-rendering them all.
   const resendActions = useRef({ editFrom, regenerateReply, regenerateReplyWith });
   resendActions.current = { editFrom, regenerateReply, regenerateReplyWith };
@@ -411,181 +434,188 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
   );
 
   return (
-    <ChatImageViewer messages={messages}>
-      <div className={clsx('relative min-w-0', className)}>
-        <ScrollArea
-          ref={rootRef}
-          className="thread-scroll box-border h-full min-w-0 px-3 sm:px-5 lg:px-8">
-          <div
-            ref={contentRef}
-            className={clsx(
-              // Holds its own hidden status lines, which could otherwise scroll the box around the thread.
-              'relative mx-auto w-full min-w-0 max-w-5xl flex-1 overflow-x-clip pb-5',
-              // Messages stay in block flow so their margins collapse; the empty state fills the height.
-              !hasMessages && 'flex flex-col'
-            )}>
-            {hasMessages ? (
-              <>
-                {messages.map((chat, index) => {
-                  const { role, metadata } = chat;
-                  // The error banner offers Retry while the failure is live; after a reload or
-                  // thread switch only the failed message itself can. Other messages get no retry
-                  // props, so their memo is not invalidated.
-                  const isRetryTarget = !chatError && chat.id === retryableMessageId;
-                  // A prompt still waiting to go out can be taken back, and a paused chat's next one
-                  // sent; editing waits until it has gone.
-                  const queued =
-                    role === 'user' ? queuedProps.get(metadata.requestId ?? '') : undefined;
-                  return (
-                    <Fragment key={chat.id}>
-                      <Message
-                        {...userInfo(metadata.profile)[role]}
-                        {...chat}
-                        modelOption={role === 'assistant' ? findModel?.(metadata.model) : undefined}
-                        {...(isRetryTarget ? { onRetry: retryRun, canRetry, retryFollowers } : {})}
-                        {...(chat.id === latestAssistantId ? { isLatest: true } : {})}
-                        {...(queued ? { queued } : {})}
-                        {...(elsewhereIds.has(chat.id) ? { inAnotherTab: true } : {})}
-                        {...(canEditMessages && canEditPrompt(chat, queuedProps, unsentFollowerSet)
-                          ? {
-                              onEdit: editMessage,
-                              // The first of a run not sent replaces only its own cut-off reply.
-                              messagesAfter:
-                                hasUnsentRun && chat.id === retryableMessageId
-                                  ? cutOffReplies
-                                  : messages.length - index - 1,
-                              canResend,
-                            }
-                          : {})}
-                        {...(canEditMessages && chat.id === regenerableId
-                          ? {
-                              onRegenerate: regenerate,
-                              onRegenerateWith: regenerateWith,
-                              regenerateModels: models,
-                              canResend,
-                            }
-                          : {})}
-                        {...(canEditMessages && canForkMessage(chat)
-                          ? { onFork: fork, canForkIncognito: !thread?.metadata.incognito }
-                          : {})}
-                        {...(linksByMessage.has(chat.id)
-                          ? { forkLinks: linksByMessage.get(chat.id) }
-                          : {})}
-                      />
-                      {thread?.metadata.fork?.messageId === chat.id && (
-                        <ForkDivider lineage={lineage} />
-                      )}
-                      {byokHint?.threadId === thread?.id && byokHint?.messageId === chat.id && (
-                        <ByokHint />
-                      )}
-                      {index === statusAnchorIndex && requestStatus}
-                    </Fragment>
-                  );
-                })}
-                {statusAnchorIndex === -1 && requestStatus}
-                {previousReply && canEditMessages && (
-                  <Button
-                    ref={previousReplyRef}
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 rounded-full text-muted-foreground hover:text-foreground active:scale-[0.97] sm:ml-14 pointer-coarse:h-11"
-                    onClick={swapReply}>
-                    <HistoryIcon className="size-3.5" />
-                    {previousReply.isNewer ? 'Newer reply' : 'Previous reply'}
-                  </Button>
-                )}
-                <p role="status" className="sr-only">
-                  {replyNotice}
-                </p>
-                {isBusyElsewhere && (
-                  <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 px-2 py-3 text-center text-sm text-muted-foreground">
-                    <span>{BUSY_ELSEWHERE_TEXT}</span>
-                    {/* A tab left in the background can hold the chat for good; this takes it. */}
+    <CodeRunContext value={codeRunSource}>
+      <ChatImageViewer messages={messages}>
+        <div className={clsx('relative min-w-0', className)}>
+          <ScrollArea
+            ref={rootRef}
+            className="thread-scroll box-border h-full min-w-0 px-3 sm:px-5 lg:px-8">
+            <div
+              ref={contentRef}
+              className={clsx(
+                // Holds its own hidden status lines, which could otherwise scroll the box around the thread.
+                'relative mx-auto w-full min-w-0 max-w-5xl flex-1 overflow-x-clip pb-5',
+                // Messages stay in block flow so their margins collapse; the empty state fills the height.
+                !hasMessages && 'flex flex-col'
+              )}>
+              {hasMessages ? (
+                <>
+                  {messages.map((chat, index) => {
+                    const { role, metadata } = chat;
+                    // The error banner offers Retry while the failure is live; after a reload or
+                    // thread switch only the failed message itself can. Other messages get no retry
+                    // props, so their memo is not invalidated.
+                    const isRetryTarget = !chatError && chat.id === retryableMessageId;
+                    // A prompt still waiting to go out can be taken back, and a paused chat's next one
+                    // sent; editing waits until it has gone.
+                    const queued =
+                      role === 'user' ? queuedProps.get(metadata.requestId ?? '') : undefined;
+                    return (
+                      <Fragment key={chat.id}>
+                        <Message
+                          {...userInfo(metadata.profile)[role]}
+                          {...chat}
+                          modelOption={
+                            role === 'assistant' ? findModel?.(metadata.model) : undefined
+                          }
+                          {...(isRetryTarget
+                            ? { onRetry: retryRun, canRetry, retryFollowers }
+                            : {})}
+                          {...(chat.id === latestAssistantId ? { isLatest: true } : {})}
+                          {...(queued ? { queued } : {})}
+                          {...(elsewhereIds.has(chat.id) ? { inAnotherTab: true } : {})}
+                          {...(canEditMessages &&
+                          canEditPrompt(chat, queuedProps, unsentFollowerSet)
+                            ? {
+                                onEdit: editMessage,
+                                // The first of a run not sent replaces only its own cut-off reply.
+                                messagesAfter:
+                                  hasUnsentRun && chat.id === retryableMessageId
+                                    ? cutOffReplies
+                                    : messages.length - index - 1,
+                                canResend,
+                              }
+                            : {})}
+                          {...(canEditMessages && chat.id === regenerableId
+                            ? {
+                                onRegenerate: regenerate,
+                                onRegenerateWith: regenerateWith,
+                                regenerateModels: models,
+                                canResend,
+                              }
+                            : {})}
+                          {...(canEditMessages && canForkMessage(chat)
+                            ? { onFork: fork, canForkIncognito: !thread?.metadata.incognito }
+                            : {})}
+                          {...(linksByMessage.has(chat.id)
+                            ? { forkLinks: linksByMessage.get(chat.id) }
+                            : {})}
+                        />
+                        {thread?.metadata.fork?.messageId === chat.id && (
+                          <ForkDivider lineage={lineage} />
+                        )}
+                        {byokHint?.threadId === thread?.id && byokHint?.messageId === chat.id && (
+                          <ByokHint />
+                        )}
+                        {index === statusAnchorIndex && requestStatus}
+                      </Fragment>
+                    );
+                  })}
+                  {statusAnchorIndex === -1 && requestStatus}
+                  {previousReply && canEditMessages && (
                     <Button
+                      ref={previousReplyRef}
                       type="button"
-                      variant="outline"
+                      variant="ghost"
                       size="sm"
-                      className="h-8 rounded-full pointer-coarse:h-11"
-                      title="Stops it in the other tab and opens it here"
-                      onClick={useHere}>
-                      Use it here
+                      className="h-8 rounded-full text-muted-foreground hover:text-foreground active:scale-[0.97] sm:ml-14 pointer-coarse:h-11"
+                      onClick={swapReply}>
+                      <HistoryIcon className="size-3.5" />
+                      {previousReply.isNewer ? 'Newer reply' : 'Previous reply'}
                     </Button>
-                  </div>
-                )}
-                {notSentText && (
-                  <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 px-2 py-3 text-center text-sm text-muted-foreground">
-                    <span>{notSentText}</span>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="h-8 rounded-full pointer-coarse:h-11"
-                      disabled={!canRetry}
-                      onClick={(event) => {
-                        retryRun();
-                        if (event.detail === 0) {
-                          document.querySelector<HTMLElement>('.composer-editor')?.focus();
-                        }
-                      }}>
-                      {notSentAction}
-                    </Button>
-                  </div>
-                )}
-                {/* A text model's failure says so in its alert. This covers a stopped reply, a
-                  failure whose alert was dismissed or shows as an image, and another chat's turn. */}
-                {queuedJob &&
-                  (!chatError || isImageModel) &&
-                  (isQueuePaused || !isChatResponseLoading) && (
-                    <p className="px-2 py-3 text-center text-sm text-muted-foreground">
-                      {isQueuePaused
-                        ? onHoldText
-                        : 'Waiting for a reply in another chat to finish.'}
-                    </p>
                   )}
-                {/* Always mounted, so a change to the queue is announced. */}
-                <p role="status" className="sr-only">
-                  {isBusyElsewhere
-                    ? BUSY_ELSEWHERE_TEXT
-                    : waitingCount === 0
-                      ? notSentText
-                        ? `${notSentText} ${notSentAction}.`
-                        : ''
-                      : isQueuePaused
-                        ? `${waitingCount} ${promptsWord} on hold.`
-                        : `${waitingCount} ${promptsWord} queued. ${waitingCount === 1 ? 'It sends' : 'They send'} after the current reply.`}
-                </p>
-                <UsageStatus />
-              </>
-            ) : (
-              <Empty name={user ? getName(user) : ''} showHints={showHints} />
+                  <p role="status" className="sr-only">
+                    {replyNotice}
+                  </p>
+                  {isBusyElsewhere && (
+                    <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 px-2 py-3 text-center text-sm text-muted-foreground">
+                      <span>{BUSY_ELSEWHERE_TEXT}</span>
+                      {/* A tab left in the background can hold the chat for good; this takes it. */}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-8 rounded-full pointer-coarse:h-11"
+                        title="Stops it in the other tab and opens it here"
+                        onClick={useHere}>
+                        Use it here
+                      </Button>
+                    </div>
+                  )}
+                  {notSentText && (
+                    <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 px-2 py-3 text-center text-sm text-muted-foreground">
+                      <span>{notSentText}</span>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-8 rounded-full pointer-coarse:h-11"
+                        disabled={!canRetry}
+                        onClick={(event) => {
+                          retryRun();
+                          if (event.detail === 0) {
+                            document.querySelector<HTMLElement>('.composer-editor')?.focus();
+                          }
+                        }}>
+                        {notSentAction}
+                      </Button>
+                    </div>
+                  )}
+                  {/* A text model's failure says so in its alert. This covers a stopped reply, a
+                  failure whose alert was dismissed or shows as an image, and another chat's turn. */}
+                  {queuedJob &&
+                    (!chatError || isImageModel) &&
+                    (isQueuePaused || !isChatResponseLoading) && (
+                      <p className="px-2 py-3 text-center text-sm text-muted-foreground">
+                        {isQueuePaused
+                          ? onHoldText
+                          : 'Waiting for a reply in another chat to finish.'}
+                      </p>
+                    )}
+                  {/* Always mounted, so a change to the queue is announced. */}
+                  <p role="status" className="sr-only">
+                    {isBusyElsewhere
+                      ? BUSY_ELSEWHERE_TEXT
+                      : waitingCount === 0
+                        ? notSentText
+                          ? `${notSentText} ${notSentAction}.`
+                          : ''
+                        : isQueuePaused
+                          ? `${waitingCount} ${promptsWord} on hold.`
+                          : `${waitingCount} ${promptsWord} queued. ${waitingCount === 1 ? 'It sends' : 'They send'} after the current reply.`}
+                  </p>
+                  <UsageStatus />
+                </>
+              ) : (
+                <Empty name={user ? getName(user) : ''} showHints={showHints} />
+              )}
+            </div>
+          </ScrollArea>
+          <AnimatePresence>
+            {hasMessages && isDetached && (
+              <motion.div
+                key="jump-to-latest"
+                className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center"
+                initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.9, y: 4 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.9 }}
+                transition={{ duration: 0.15, ease: [0.23, 1, 0.32, 1] }}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  title="Jump to latest message"
+                  className="pointer-events-auto size-9 rounded-full border-border/70 bg-background/85 shadow-md backdrop-blur-md active:scale-[0.97] pointer-coarse:size-11"
+                  onClick={jumpToLatest}>
+                  <ArrowDownIcon className="size-4" />
+                  <span className="sr-only">Jump to latest message</span>
+                </Button>
+              </motion.div>
             )}
-          </div>
-        </ScrollArea>
-        <AnimatePresence>
-          {hasMessages && isDetached && (
-            <motion.div
-              key="jump-to-latest"
-              className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center"
-              initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.9, y: 4 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.9 }}
-              transition={{ duration: 0.15, ease: [0.23, 1, 0.32, 1] }}>
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                title="Jump to latest message"
-                className="pointer-events-auto size-9 rounded-full border-border/70 bg-background/85 shadow-md backdrop-blur-md active:scale-[0.97] pointer-coarse:size-11"
-                onClick={jumpToLatest}>
-                <ArrowDownIcon className="size-4" />
-                <span className="sr-only">Jump to latest message</span>
-              </Button>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
-    </ChatImageViewer>
+          </AnimatePresence>
+        </div>
+      </ChatImageViewer>
+    </CodeRunContext>
   );
 };
 

@@ -19,3 +19,6 @@ export const textToEditorHtml = (text: string) =>
     .split('\n')
     .map((line) => `<p>${escapeHtml(line)}</p>`)
     .join('');
+
+export const appendToDraft = (draft: string, html: string) =>
+  draft.trim() && draft !== '<p></p>' ? `${draft}<p></p>${html}` : html;
