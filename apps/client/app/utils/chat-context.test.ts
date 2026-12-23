@@ -200,3 +200,35 @@ test('a reply of found pictures alone is carried as what was searched, without a
     ]
   );
 });
+
+test('a data file from earlier is named as Python opens it, apart from files that are gone', () => {
+  const [first] = buildContextMessages(
+    [
+      user('Look', [
+        { id: 'a', name: 'sales.csv', mediaType: 'text/csv', size: 1, dataUrl: 'data:,' },
+        { id: 'b', name: 'cat.png', mediaType: 'image/png', size: 1, dataUrl: 'data:,' },
+      ] as ImageAttachment[]),
+    ],
+    'And now?',
+    undefined,
+    { hosted: false, pythonFileNames: new Map([['a', 'sales-2.csv']]) }
+  );
+  assert.equal(first.content, 'Look\n\n[Attached earlier, not sent again: cat.png]');
+  assert.deepEqual(first.earlierDataFiles, [{ name: 'sales.csv', pythonName: 'sales-2.csv' }]);
+});
+
+test('a reply of charts alone is carried by their names', () => {
+  const chart = { kind: 'bar' as const, title: 'Sales', x: 'a', series: ['b'], rows: [['x', 1]] };
+  const context = buildContextMessages(
+    [
+      user('Chart it'),
+      {
+        role: 'assistant',
+        content: '',
+        pythonRuns: [{ id: '1', code: 'x', status: 'done', charts: [chart] }],
+      },
+    ],
+    'Now as a line'
+  );
+  assert.equal(context[1].content, '[Showed charts made with Python: Sales]');
+});

@@ -220,8 +220,8 @@ export interface WebAccess {
   /** The provider can read a web page the user linked. */
   links: boolean;
   /**
-   * The provider drops our generate_image tool while its own web tools are on (Gemini before 3),
-   * so the chat cannot make pictures in a reply that uses the web.
+   * The provider drops our own tools while its web tools are on (Gemini before 3), so the chat
+   * cannot make pictures or run Python in a reply that uses the web.
    */
   replacesImageTool?: boolean;
   /** Search can open a page the user linked, so links are read only with search on (OpenAI). */
@@ -310,3 +310,34 @@ export const getTemperatureMax = (provider: modelProviderType | undefined) =>
 /** OpenAI's model list says nothing about image input; its vision models are known by name. */
 export const hasOpenAIVisionModelId = (modelId: string) =>
   /gpt-4o|gpt-4\.1|^o[134]/i.test(modelId) || gpt5OrLater.test(modelId);
+
+/** Why replies in a chat can't run Python, in the order the reasons matter. */
+export type PythonUnavailable = 'free-model' | 'no-tools' | 'profile' | 'web-search';
+
+/**
+ * Whether a chat's replies can run Python, by its settings. Free models have none: they run on the
+ * server, and code runs through the own-key path in the browser. The translator returns only the
+ * revised text, and Gemini before 3 drops the app's own tools while its web search is on.
+ */
+export const getPythonUnavailable = ({
+  hasOwnKey,
+  webAccess,
+  supportsTools,
+  profile,
+  webSearch,
+  searchWith,
+}: {
+  hasOwnKey: boolean;
+  webAccess: WebAccess;
+  supportsTools?: boolean;
+  profile: string;
+  webSearch?: boolean;
+  searchWith?: 'firecrawl';
+}): PythonUnavailable | undefined => {
+  if (!hasOwnKey) return 'free-model';
+  if (supportsTools === false) return 'no-tools';
+  if (profile === 'grammar-corrector') return 'profile';
+  return webSearch && searchWith !== 'firecrawl' && webAccess.replacesImageTool
+    ? 'web-search'
+    : undefined;
+};

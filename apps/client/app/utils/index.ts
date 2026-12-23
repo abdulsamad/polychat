@@ -34,6 +34,21 @@ export const getAttachmentKind = (mediaType: string) =>
     (ATTACHMENT_TYPES[kind] as readonly string[]).includes(mediaType)
   );
 
+/**
+ * Whether an attachment may be drawn on the page. SVG is left out: Python or an imported chat can
+ * supply one, and a tiny file can expand until the tab freezes. Its address names its type too.
+ */
+export const isDrawableImage = ({ mediaType, dataUrl }: { mediaType: string; dataUrl: string }) =>
+  getAttachmentKind(mediaType.replace(/^image\/jpg$/i, 'image/jpeg').toLowerCase()) === 'image' &&
+  (!/^data:/i.test(dataUrl) || /^data:image\/(png|jpe?g|gif|webp)[;,]/i.test(dataUrl));
+
+/** What Windows calls a CSV file once Excel is installed. Real .xls files share it. */
+export const EXCEL_MEDIA_TYPE = 'application/vnd.ms-excel';
+
+/** A file's media type, seeing through the ones browsers get wrong or leave empty for data files. */
+export const getFileMediaType = ({ name, type }: Pick<File, 'name' | 'type'>) =>
+  /\.csv$/i.test(name) ? 'text/csv' : type || (/\.json$/i.test(name) ? 'application/json' : '');
+
 export const readFileAsDataUrl = (file: File) =>
   new Promise<string>((resolve, reject) => {
     const reader = new FileReader();

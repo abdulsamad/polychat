@@ -54,6 +54,16 @@
     --chart-1: 247 64% 59%;
     --chart-2: 173 58% 36%;
     --chart-3: 32 90% 46%;
+    /*
+     * Series in charts made with Python, in this order: neighbors stay apart for color-blind
+     * readers, and the first three in any pairing, as a scatter chart needs. Checked per theme.
+     */
+    --plot-1: #6353da;
+    --plot-2: #f47230;
+    --plot-3: #00b894;
+    --plot-4: #f2a600;
+    --plot-5: #ee7fac;
+    --plot-6: #008a17;
     --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
     /* For things moving on screen, such as a selection sliding between options. */
     --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
@@ -108,6 +118,12 @@
     --chart-1: 247 100% 74%;
     --chart-2: 170 55% 52%;
     --chart-3: 36 92% 60%;
+    --plot-1: #8878f0;
+    --plot-2: #e76624;
+    --plot-3: #00a888;
+    --plot-4: #d28e05;
+    --plot-5: #e24d8b;
+    --plot-6: #0aac23;
   }
 
   * {

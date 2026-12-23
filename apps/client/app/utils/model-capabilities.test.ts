@@ -7,6 +7,7 @@ import {
   usesLatestClaudeWebTools,
   getIgnoredSampling,
   getMaxOutputTokens,
+  getPythonUnavailable,
   getThinkingLevels,
   getThinkingUnavailable,
   hasOpenAIVisionModelId,
@@ -248,4 +249,29 @@ test('Claude 4.6 and later get the newer web tools; a date suffix is not a versi
   assert.equal(usesLatestClaudeWebTools('claude-sonnet-4-5-20250929'), false);
   assert.equal(usesLatestClaudeWebTools('claude-haiku-4-5'), false);
   assert.equal(usesLatestClaudeWebTools('claude-3-7-sonnet-latest'), false);
+});
+
+test('Python runs with an own key on models that take tools, and says why it cannot', () => {
+  const base = {
+    hasOwnKey: true,
+    webAccess: getWebAccess('google', 'gemini-2.5-flash'),
+    profile: 'normal',
+  };
+  assert.equal(getPythonUnavailable(base), undefined);
+  assert.equal(getPythonUnavailable({ ...base, hasOwnKey: false }), 'free-model');
+  assert.equal(getPythonUnavailable({ ...base, supportsTools: false }), 'no-tools');
+  assert.equal(getPythonUnavailable({ ...base, profile: 'grammar-corrector' }), 'profile');
+  assert.equal(getPythonUnavailable({ ...base, webSearch: true }), 'web-search');
+  assert.equal(
+    getPythonUnavailable({ ...base, webSearch: true, searchWith: 'firecrawl' }),
+    undefined
+  );
+  assert.equal(
+    getPythonUnavailable({
+      ...base,
+      webSearch: true,
+      webAccess: getWebAccess('google', 'gemini-3-pro'),
+    }),
+    undefined
+  );
 });

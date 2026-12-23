@@ -1,5 +1,6 @@
 import {
   APICallError,
+  ToolChoiceViolationError,
   RetryError,
   generateImage,
   generateText,
@@ -28,6 +29,8 @@ import {
   type ImageAttachment,
   type ChatResponseMetadata,
   type ChatStreamPart,
+  type PythonProgress,
+  type PythonRun,
   getReportedCostUsd,
   openRouterReasoning,
 } from 'utils';
@@ -41,6 +44,7 @@ import {
 import { finishVideoJob } from './video-jobs';
 import type { ByokProvider } from './byok-vault';
 import type { IBaseModelConfig } from '@/store';
+import type { ContextMessage } from './chat-context';
 import {
   getIgnoredSampling,
   getMaxOutputTokens,
@@ -49,6 +53,8 @@ import {
 } from './model-capabilities';
 import { createFirecrawlTools, type FirecrawlOutput } from './firecrawl';
 import { hasWebLink, splitWebLinks } from './web-links';
+import { describeDataFile, isDataFile, type PythonFiles } from './python/chat-files';
+import { describeResult, MAX_CODE_CHARS, type PythonResult } from './python/results';
 
 export const providerForModel = (
   model: availableModelsType,
@@ -112,6 +118,21 @@ const MAX_PAGE_READS = 3;
 const MAX_IMAGE_SEARCHES = 3;
 /** Room for each search and page read in a step of its own, a picture, and the reply. */
 const MAX_STEPS = MAX_WEB_SEARCHES + MAX_PAGE_READS + 2;
+/** How many pieces of code one reply may run: a few tries at fixing an error, not a loop. */
+const MAX_PYTHON_RUNS = 5;
+
+const getPythonToolDescription = (files: PythonFiles['files']) =>
+  [
+    "Run Python in the user's browser and get back what it prints. Use it whenever an answer needs calculation, data analysis, a chart or a file made from data, rather than working numbers out yourself. Do not use it for code the user only wants to read.",
+    'The standard library, numpy and pandas are available. There is no internet access and no other package, matplotlib included.',
+    'Print what you need to see. Variables stay between runs in the same reply.',
+    'To show a chart, call show_chart(data, kind, x=None, y=None, title=None), which is already defined: data is a DataFrame, Series, dict or list, kind is "bar", "line", "area" or "scatter", x is a column name, and y is a column name or a list of them, one for each series. At most 1000 rows, so aggregate first. Charts appear in the reply on their own.',
+    'To give the user a file, save it in /output. It appears in the reply as a download.',
+    'The user sees the code, its output, the charts and the files. So answer with what they mean, in words, and do not repeat the code or add links to files or images.',
+    files.length
+      ? `Files in the current folder: ${files.map(({ name }) => JSON.stringify(name)).join(', ')}. Read them with code: what you see of them in the chat may be only the start.`
+      : 'The user has attached no data files.',
+  ].join(' ');
 
 /**
  * What to do when asked for photos on the provider's own search, which finds pages but gives the
@@ -322,6 +343,14 @@ export interface ImageToolOptions {
   referenceImages?: ImageAttachment[];
 }
 
+/** Python in the person's browser, offered to the model as a run_python tool. */
+export interface PythonToolOptions extends PythonFiles {
+  /** Runs one piece of code. It rejects only when Python itself could not run, or on Stop. */
+  run: (code: string, onProgress: (progress: PythonProgress) => void) => Promise<PythonResult>;
+}
+
+type PythonPart = Extract<ChatStreamPart, { type: 'python-progress' | 'python-run' | 'file' }>;
+
 // Models that cannot call tools answer a request that includes them with a 400, 404 or 422.
 const isToolRejection = (error: unknown) =>
   APICallError.isInstance(error) && [400, 404, 422].includes(error.statusCode ?? 0);
@@ -336,6 +365,7 @@ export const streamByokText = async ({
   messages,
   imageAttachments,
   imageTool,
+  python,
   customInstructions,
   modelConfig,
   maxOutputTokens,
@@ -358,6 +388,8 @@ export const streamByokText = async ({
   imageAttachments?: ImageAttachment[];
   /** Lets a text-only model make pictures through an image model from the same provider. */
   imageTool?: ImageToolOptions;
+  /** Lets the model run Python, and gives it the chat's data files to open. */
+  python?: PythonToolOptions;
   customInstructions?: string;
   modelConfig?: IBaseModelConfig;
   /** The model's reply limit from the provider's model list, when it gives one. */
@@ -436,8 +468,51 @@ export const streamByokText = async ({
       }),
     }),
   };
+  // Set once the reply's stream opens, for the tool to report what it is doing.
+  let sendPythonPart: ((part: PythonPart) => void) | undefined;
+  let pythonRuns = 0;
+  // Gemini before 3 drops our tools while its web tools are on, so files go in as text there.
+  const pythonTools = python &&
+    !(webTools && webAccess?.replacesImageTool) && {
+      run_python: tool({
+        description: getPythonToolDescription(python.files),
+        inputSchema: z.object({ code: z.string().describe('The Python code to run.') }),
+        execute: async ({ code }): Promise<string> => {
+          pythonRuns += 1;
+          if (pythonRuns > MAX_PYTHON_RUNS) {
+            return `Not run: a reply can run Python ${MAX_PYTHON_RUNS} times. Answer with what you have.`;
+          }
+          if (code.length > MAX_CODE_CHARS) return 'Not run: the code is too long.';
+          // Not the call's own id: some providers start those again at each step.
+          const id = crypto.randomUUID();
+          const sendRun = (run: Omit<PythonRun, 'id' | 'code'>) =>
+            sendPythonPart?.({ type: 'python-run', run: { id, code, ...run } });
+          sendRun({ status: 'running' });
+          try {
+            const result = await python.run(code, (progress) =>
+              sendPythonPart?.({ type: 'python-progress', progress })
+            );
+            const { files = [], ...shown } = result;
+            sendRun({ status: result.error ? 'failed' : 'done', ...shown });
+            for (const file of files) sendPythonPart?.({ type: 'file', file, fromPython: true });
+            return describeResult(result);
+          } catch (error) {
+            if (signal?.aborted) throw error;
+            const message = error instanceof Error ? error.message : 'Python could not run.';
+            sendRun({ status: 'unavailable', error: message });
+            return `Python is not available: ${message} Do not try again. Tell the user, and answer without it if you can.`;
+          } finally {
+            sendPythonPart?.({ type: 'python-progress' });
+          }
+        },
+      }),
+    };
   // Tools this app runs itself, unlike the provider's web tools.
-  const ownTools = imageTools || firecrawlTools ? { ...imageTools, ...firecrawlTools } : undefined;
+  const ownTools =
+    imageTools || firecrawlTools || pythonTools
+      ? { ...imageTools, ...firecrawlTools, ...pythonTools }
+      : undefined;
+  const maxSteps = MAX_STEPS + (pythonTools ? MAX_PYTHON_RUNS : 0);
   type Steps = { toolCalls: { toolName: string }[] }[];
   const madeImage = (steps: Steps) =>
     steps.some(({ toolCalls }) => toolCalls.some(({ toolName }) => toolName === 'generate_image'));
@@ -451,22 +526,29 @@ export const streamByokText = async ({
     streamText({
       model: languageModel(providerName, model, client, useResponsesApi),
       instructions,
-      messages: messages?.map(toModelMessage) || [
-        { role: 'user', content: toModelContent(prompt || '', imageAttachments) },
-      ],
+      // A data file is read by code when there is some to read it, and as text when the model
+      // turned out to take no tools.
+      messages: (
+        messages ?? [{ role: 'user' as const, content: prompt || '', imageAttachments }]
+      ).map((message) => toModelMessage(message, python, Boolean(withOwnTools && pythonTools))),
       temperature: ignoredSampling.temperature ? undefined : config.temperature,
       seed: config.seed,
       tools: { ...config.tools, ...(withOwnTools && ownTools), ...webTools },
-      // One round of image generation, or as many as the web tools need, then the model writes its
-      // reply. Its last step asks for no more tools, so it ends with an answer; a model that
-      // ignores that is stopped.
+      // One round of image generation, or as many as the web tools and Python need, then the model
+      // writes its reply. Its last step asks for no more tools, so it ends with an answer; a reply
+      // whose model calls one anyway ends with what it has.
       stopWhen: withOwnTools
-        ? [isStepCount(MAX_STEPS), ({ steps }: { steps: Steps }) => madeImage(steps.slice(0, -1))]
+        ? [isStepCount(maxSteps), ({ steps }: { steps: Steps }) => madeImage(steps.slice(0, -1))]
         : undefined,
       prepareStep:
-        withOwnTools && firecrawlTools
+        withOwnTools && (firecrawlTools || pythonTools)
           ? ({ steps, stepNumber }: { steps: Steps; stepNumber: number }) =>
-              stepNumber === MAX_STEPS - 1 || madeImage(steps) ? { toolChoice: 'none' } : undefined
+              stepNumber === maxSteps - 1 ||
+              madeImage(steps) ||
+              // Refused runs would only buy more steps, unless another tool may still help.
+              (pythonRuns >= MAX_PYTHON_RUNS && !imageTools && !firecrawlTools && !webTools)
+                ? { toolChoice: 'none' }
+                : undefined
           : undefined,
       toolChoice: config.toolChoice,
       maxOutputTokens: replyLimit,
@@ -513,6 +595,13 @@ export const streamByokText = async ({
       const send = (part: ChatStreamPart) => {
         hasOutput = true;
         controller.enqueue(part);
+      };
+      let isOpen = true;
+      sendPythonPart = (part) => {
+        // Code stopped with the reply can still report once its stream has closed.
+        if (!isOpen || signal?.aborted) return;
+        if (part.type === 'python-progress') controller.enqueue(part);
+        else send(part);
       };
       // The address each page read asked for, by tool call, to name a page that failed.
       const pageReads = new Map<string, string>();
@@ -630,7 +719,12 @@ export const streamByokText = async ({
                 name: `generated-file.${part.file.mediaType.split('/')[1] || 'bin'}`,
               },
             });
-          else if (part.type === 'tool-call' && part.toolName === 'generate_image') {
+          else if (part.type === 'tool-input-start' && part.toolName === 'run_python') {
+            controller.enqueue({ type: 'python-progress', progress: { phase: 'writing' } });
+          } else if (part.type === 'tool-error' && part.toolName === 'run_python') {
+            // Code that never ran, such as a call the model got wrong.
+            controller.enqueue({ type: 'python-progress' });
+          } else if (part.type === 'tool-call' && part.toolName === 'generate_image') {
             setPendingImages(pendingImages + 1);
           } else if (part.type === 'tool-error' && part.toolName === 'generate_image') {
             setPendingImages(pendingImages - 1);
@@ -709,6 +803,7 @@ export const streamByokText = async ({
             // A step's tool results arrive before its end, so anything still pending never ran
             // (the SDK skips tools when a step stops for another reason, such as the length limit).
             if (pendingImages) setPendingImages(0);
+            if (pythonTools) controller.enqueue({ type: 'python-progress' });
             responseId = part.response.id;
             responseModelId = part.response.modelId;
             responseTimestamp = part.response.timestamp.toISOString();
@@ -759,7 +854,9 @@ export const streamByokText = async ({
               timestamp: responseTimestamp,
             };
             controller.enqueue({ type: 'metadata', metadata });
-          } else if (part.type === 'error') throw part.error;
+          } else if (part.type === 'error' && !ToolChoiceViolationError.isInstance(part.error)) {
+            throw part.error;
+          }
         }
       };
 
@@ -785,6 +882,7 @@ export const streamByokText = async ({
           break;
         }
       }
+      isOpen = false;
       controller.close();
     },
   });
@@ -897,14 +995,47 @@ const toModelContent = (text: string, imageAttachments: ImageAttachment[] = []) 
   ];
 };
 
-const toModelMessage = (message: {
-  role: 'system' | 'user' | 'assistant';
-  content: string;
-  imageAttachments?: ImageAttachment[];
-}) => ({
-  role: message.role,
-  content: toModelContent(message.content, message.imageAttachments),
-});
+/**
+ * A message with its files. Where Python is on, data files go in as text whatever the model: their
+ * start when code can read the rest, all of it when it can't.
+ */
+const toModelMessage = (
+  {
+    role,
+    content,
+    imageAttachments = [],
+    earlierDataFiles = [],
+  }: {
+    role: 'system' | 'user' | 'assistant';
+    content: string;
+    imageAttachments?: ImageAttachment[];
+    earlierDataFiles?: ContextMessage['earlierDataFiles'];
+  },
+  python: PythonToolOptions | undefined,
+  canRunCode: boolean
+) => {
+  const dataFiles = python ? imageAttachments.filter(isDataFile) : [];
+  const text = [
+    ...dataFiles.map((file) =>
+      describeDataFile(file, canRunCode ? python?.names.get(file.id) : undefined)
+    ),
+    content,
+    // Only here is it known whether the request has Python after all.
+    earlierDataFiles.length > 0 &&
+      (canRunCode
+        ? `[Attached earlier, still there for Python to open: ${earlierDataFiles.map(({ pythonName }) => pythonName).join(', ')}]`
+        : `[Attached earlier, not sent again: ${earlierDataFiles.map(({ name }) => name).join(', ')}]`),
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+  return {
+    role,
+    content: toModelContent(
+      text,
+      imageAttachments.filter((attachment) => !dataFiles.includes(attachment))
+    ),
+  };
+};
 
 export const generateByokImage = async ({
   model,

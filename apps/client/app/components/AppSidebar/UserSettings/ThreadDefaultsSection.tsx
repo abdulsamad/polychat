@@ -3,9 +3,8 @@ import { SlidersHorizontalIcon } from 'lucide-react';
 import { toast } from 'sonner';
 
 import type { enabledModelsType } from 'utils';
-import { getDefaultModelConfig } from 'utils';
 
-import type { IThreadSettings, UserSettingsScrollTarget } from '@/store';
+import { getSettingsForModel, type IThreadSettings, type UserSettingsScrollTarget } from '@/store';
 import type { ByokProvider } from '@/utils/byok-vault';
 import { cn } from '@/utils';
 import { setUserSettings } from '@/utils/lforage';
@@ -67,17 +66,7 @@ const ThreadDefaultsSection = ({
   // Like switching models in a chat: the model's own settings start from its defaults.
   const changeModel = (model: string) => {
     const selectedModel = availability.findModel(model);
-    void save({
-      ...threadSettings,
-      model: model as ThreadSettings['model'],
-      modelProvider: selectedModel?.provider,
-      modelType: selectedModel?.type,
-      modelConfig: getDefaultModelConfig(
-        model,
-        selectedModel?.imageCapabilities,
-        selectedModel?.videoCapabilities
-      ) as ThreadSettings['modelConfig'],
-    });
+    void save(getSettingsForModel(threadSettings, model, selectedModel) as ThreadSettings);
   };
 
   return (

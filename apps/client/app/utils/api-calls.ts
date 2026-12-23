@@ -21,6 +21,7 @@ import {
   generateByokVideo,
   streamByokText,
   type ImageToolOptions,
+  type PythonToolOptions,
 } from './byok-providers';
 
 const configuredBaseURL = import.meta.env.VITE_API_ENDPOINT?.trim();
@@ -66,6 +67,8 @@ interface IGetGeneratedTextBase {
   imageAttachments?: ImageAttachment[];
   /** Only used with the user's own key; the hosted server has no image models. */
   imageTool?: ImageToolOptions;
+  /** Lets the model run Python in the browser, for own-key requests. */
+  python?: PythonToolOptions;
   /** The model's reply limit from the provider's model list, for own-key requests. */
   maxOutputTokens?: number;
   /** What the model can do on the web, for own-key requests. */
@@ -110,6 +113,7 @@ export const getGeneratedText = async ({
   modelConfig,
   imageAttachments,
   imageTool,
+  python,
   maxOutputTokens,
   webAccess,
   firecrawlKey,
@@ -146,6 +150,7 @@ export const getGeneratedText = async ({
         messages,
         imageAttachments,
         imageTool,
+        python,
         apiKey,
         maxOutputTokens,
         webAccess,
