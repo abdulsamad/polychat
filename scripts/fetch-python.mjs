@@ -1,4 +1,4 @@
-// Downloads the Python runtime the app hosts (Pyodide, NumPy, pandas) into the client's public
+// Downloads the Python runtime the app hosts (Pyodide, NumPy, pandas, openpyxl) into the client's public
 // folder, checking every file against python/files.json, which the app reads too. Files already
 // there are kept.
 //   node scripts/fetch-python.mjs            fetch what is missing
@@ -12,7 +12,7 @@ const scripts = dirname(fileURLToPath(import.meta.url));
 const client = join(scripts, '../apps/client');
 const manifestPath = join(client, 'app/utils/python/files.json');
 const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
-const { version, files } = manifest;
+const { version, files, excelFiles } = manifest;
 const target = join(client, 'public/python', version);
 const isUpdate = process.argv.includes('--update');
 
@@ -21,8 +21,11 @@ const describe = (bytes) => ({
   sha256: createHash('sha256').update(bytes).digest('hex'),
 });
 
-const download = async (name) => {
-  const url = `https://cdn.jsdelivr.net/pyodide/v${version}/full/${name}`;
+/** Pyodide's own files unless the manifest names another address. */
+const download = async ({
+  name,
+  url = `https://cdn.jsdelivr.net/pyodide/v${version}/full/${name}`,
+}) => {
   for (let attempt = 1; ; attempt += 1) {
     try {
       const response = await fetch(url, { signal: AbortSignal.timeout(120_000) });
@@ -36,26 +39,32 @@ const download = async (name) => {
 
 await mkdir(target, { recursive: true });
 
-const fetched = await Promise.all(
-  files.map(async (file) => {
-    const path = join(target, file.name);
-    const existing = await readFile(path).catch(() => null);
-    if (!isUpdate && existing && describe(existing).sha256 === file.sha256) return file;
+const fetchFile = async (file) => {
+  const path = join(target, file.name);
+  const existing = await readFile(path).catch(() => null);
+  if (!isUpdate && existing && describe(existing).sha256 === file.sha256) return file;
 
-    const bytes = await download(file.name);
-    const actual = describe(bytes);
-    if (!isUpdate && actual.sha256 !== file.sha256) {
-      throw new Error(`${file.name} does not match its hash in python/files.json`);
-    }
-    // Renamed into place, so an interrupted run never leaves half a file.
-    await writeFile(`${path}.part`, bytes);
-    await rename(`${path}.part`, path);
-    return { name: file.name, ...actual };
-  })
+  const bytes = await download(file);
+  const actual = describe(bytes);
+  if (!isUpdate && actual.sha256 !== file.sha256) {
+    throw new Error(`${file.name} does not match its hash in python/files.json`);
+  }
+  // Renamed into place, so an interrupted run never leaves half a file.
+  await writeFile(`${path}.part`, bytes);
+  await rename(`${path}.part`, path);
+  return { ...file, ...actual };
+};
+
+const [fetched, fetchedExcel] = await Promise.all(
+  [files, excelFiles].map((list) => Promise.all(list.map(fetchFile)))
 );
 
 if (isUpdate) {
-  await writeFile(manifestPath, `${JSON.stringify({ version, files: fetched }, null, 2)}\n`);
+  await writeFile(
+    manifestPath,
+    `${JSON.stringify({ version, files: fetched, excelFiles: fetchedExcel }, null, 2)}\n`
+  );
 }
-const megabytes = fetched.reduce((total, { size }) => total + size, 0) / 1e6;
-console.log(`Python ${version}: ${fetched.length} files, ${megabytes.toFixed(1)} MB`);
+const all = [...fetched, ...fetchedExcel];
+const megabytes = all.reduce((total, { size }) => total + size, 0) / 1e6;
+console.log(`Python ${version}: ${all.length} files, ${megabytes.toFixed(1)} MB`);

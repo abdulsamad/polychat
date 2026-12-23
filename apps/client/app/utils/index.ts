@@ -12,7 +12,12 @@ export const MAX_IMAGE_ATTACHMENTS = 4;
 // so the final JSON request is larger than the original files.
 export const MAX_HOSTED_FILE_BYTES = 2 * 1024 * 1024;
 
-/** Media types a message can carry, matching `chatRequestSchema` and video `inputReferences`. */
+export const XLSX_MEDIA_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+/**
+ * Media types a message can carry, matching `chatRequestSchema` and video `inputReferences`, except
+ * that a spreadsheet always reaches a model as text.
+ */
 export const ATTACHMENT_TYPES = {
   image: ['image/jpeg', 'image/png', 'image/webp', 'image/gif'],
   video: ['video/mp4', 'video/webm'],
@@ -24,6 +29,7 @@ export const ATTACHMENT_TYPES = {
     'text/markdown',
     'text/csv',
     'application/json',
+    XLSX_MEDIA_TYPE,
   ],
 } as const;
 
@@ -46,7 +52,11 @@ export const isDrawableImage = ({ mediaType, dataUrl }: { mediaType: string; dat
 export const EXCEL_MEDIA_TYPE = 'application/vnd.ms-excel';
 
 export const getFileMediaType = ({ name, type }: Pick<File, 'name' | 'type'>) =>
-  /\.csv$/i.test(name) ? 'text/csv' : type || (/\.json$/i.test(name) ? 'application/json' : '');
+  /\.csv$/i.test(name)
+    ? 'text/csv'
+    : /\.xlsx$/i.test(name)
+      ? XLSX_MEDIA_TYPE
+      : type || (/\.json$/i.test(name) ? 'application/json' : '');
 
 export const readFileAsDataUrl = (file: File) =>
   new Promise<string>((resolve, reject) => {

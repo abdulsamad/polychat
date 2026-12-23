@@ -24,3 +24,9 @@ pytz 2026.1.post1 - MIT
 
 six 1.17.0 - MIT
   Source:  https://github.com/benjaminp/six
+
+openpyxl 3.1.5 - MIT
+  Source:  https://foss.heptapod.net/openpyxl/openpyxl
+
+et_xmlfile 2.0.0 - MIT
+  Source:  https://foss.heptapod.net/openpyxl/et_xmlfile

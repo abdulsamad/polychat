@@ -70,11 +70,19 @@ const handlers = {
       python.pyodide.FS.writeFile(`/work/${name}`, new Uint8Array(bytes));
     }
   },
+  install: ({ packages }) => {
+    for (const bytes of Object.values(packages)) python.pyodide.unpackArchive(bytes, 'wheel');
+    python.pyodide.runPython('import importlib; importlib.invalidate_caches()', {
+      globals: python.pyodide.globals.get('dict')(),
+    });
+  },
   warm: ({ name }) => loadPackages(`import ${name}`),
-  run: async ({ id, code, maxFileBytes, maxFiles }) => {
-    await loadPackages(code);
+  run: async ({ id, code, earlier, maxFileBytes, maxFiles }) => {
+    for (const block of [...earlier, code]) await loadPackages(block);
     self.postMessage({ type: 'running', id });
-    const { files, output, ...result } = JSON.parse(await python.run(code));
+    const { files, output, ...result } = JSON.parse(
+      await python.run(code, JSON.stringify(earlier))
+    );
     let room = maxFileBytes;
     const notes = [];
     const extra = files.splice(maxFiles).length;

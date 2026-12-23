@@ -1,5 +1,6 @@
 import type { ImageAttachment, PythonProgress } from 'utils';
 
+import { XLSX_MEDIA_TYPE } from '@/utils';
 import manifest from './files.json';
 import { safeName } from './chat-files';
 import {
@@ -23,13 +24,17 @@ export interface PythonRequest {
   replyId: string;
   files: Pick<ImageAttachment, 'name' | 'dataUrl'>[];
   code: string;
+  /** Blocks before it in the same reply. Those it needs run first. */
+  earlier?: string[];
   signal?: AbortSignal;
   onProgress: (progress: PythonProgress) => void;
 }
 
 export class PythonUnavailableError extends Error {}
 
-const totalBytes = manifest.files.reduce((total, { size }) => total + size, 0);
+type HostedFile = Pick<(typeof manifest.files)[number], 'name' | 'size' | 'sha256'>;
+
+const usesExcel = (code: string) => /openpyxl|excel/i.test(code);
 
 const toHex = (bytes: ArrayBuffer) =>
   Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -39,9 +44,11 @@ const toHex = (bytes: ArrayBuffer) =>
  * hash: the host answers a missing file with the app's own page, which must not be run or kept.
  */
 const downloadPython = async (
+  list: readonly HostedFile[],
   signal: AbortSignal | undefined,
   onProgress: PythonRequest['onProgress']
 ): Promise<Record<string, ArrayBuffer>> => {
+  const totalBytes = list.reduce((total, { size }) => total + size, 0);
   // Ends every download on Stop, a stall or a failure (AbortSignal.any is too new to rely on).
   const downloads = new AbortController();
   const stop = () => downloads.abort();
@@ -60,7 +67,7 @@ const downloadPython = async (
   };
 
   const download = async (
-    { name, size, sha256 }: (typeof manifest.files)[number],
+    { name, size, sha256 }: HostedFile,
     cache: RequestCache = 'default'
   ): Promise<ArrayBuffer> => {
     const response = await fetch(`/python/${manifest.version}/${name}`, {
@@ -90,7 +97,7 @@ const downloadPython = async (
   try {
     report(0);
     const files = await Promise.all(
-      manifest.files.map(async (file) => [file.name, await download(file)] as const)
+      list.map(async (file) => [file.name, await download(file)] as const)
     );
     return Object.fromEntries(files);
   } catch (error) {
@@ -117,6 +124,7 @@ const mediaTypes: Record<string, string> = {
   svg: 'image/svg+xml',
   txt: 'text/plain',
   webp: 'image/webp',
+  xlsx: XLSX_MEDIA_TYPE,
 };
 
 const getMediaType = (name: string) =>
@@ -154,6 +162,7 @@ const readInput = ({ name, dataUrl }: PythonRequest['files'][number]) => {
 
 interface Session {
   createdBytes: number;
+  hasExcel?: boolean;
   isClosed?: boolean;
   sandbox: PythonSandbox;
   onMessage?: (data: unknown) => void;
@@ -256,7 +265,7 @@ const getPlace = ({ replyId, threadId, onProgress }: PythonRequest) => {
 const prepare = (threadId: string, usedPackage?: string) => {
   void inOpeningOrder(async () => {
     if (spare || places.size || openThread !== threadId) return;
-    const pythonFiles = await downloadPython(undefined, () => undefined);
+    const pythonFiles = await downloadPython(manifest.files, undefined, () => undefined);
     if (openThread !== threadId) return;
     spare = openSession(pythonFiles);
     if (usedPackage) spare.sandbox.post({ type: 'warm', name: usedPackage });
@@ -303,7 +312,7 @@ const getSession = async (place: Place, { files, signal, onProgress }: PythonReq
     checkHeld(place, signal);
     let session = spare;
     if (!session) {
-      const pythonFiles = await downloadPython(signal, onProgress);
+      const pythonFiles = await downloadPython(manifest.files, signal, onProgress);
       checkHeld(place, signal);
       session = openSession(pythonFiles);
     }
@@ -322,14 +331,30 @@ const getSession = async (place: Place, { files, signal, onProgress }: PythonReq
 };
 
 const run = async (place: Place, request: PythonRequest): Promise<PythonResult> => {
-  const { code, signal, onProgress } = request;
+  const { code, earlier = [], signal, onProgress } = request;
+  const allCode = [...earlier, code].join('\n');
   checkHeld(place, signal);
   const current = await getSession(place, request);
   checkHeld(place, signal);
+  if (!current.hasExcel && usesExcel(allCode)) {
+    const packages = await downloadPython(manifest.excelFiles, signal, () =>
+      onProgress({ phase: 'starting' })
+    ).catch((error) => {
+      // Earlier blocks may not need to run at all.
+      if (signal?.aborted || usesExcel(code)) throw error;
+      return undefined;
+    });
+    checkHeld(place, signal);
+    if (packages) {
+      current.sandbox.post({ type: 'install', packages }, Object.values(packages));
+      current.hasExcel = true;
+    }
+    if (current.isClosed) throw new PythonUnavailableError('Python was closed.');
+  }
   onProgress({ phase: 'starting' });
-  place.usedPackage = /\bpandas\b/.test(code)
+  place.usedPackage = /\bpandas\b/.test(allCode)
     ? 'pandas'
-    : (place.usedPackage ?? (/\bnumpy\b/.test(code) ? 'numpy' : undefined));
+    : (place.usedPackage ?? (/\bnumpy\b/.test(allCode) ? 'numpy' : undefined));
 
   return new Promise<PythonResult>((resolve, reject) => {
     const id = crypto.randomUUID();
@@ -396,7 +421,7 @@ const run = async (place: Place, request: PythonRequest): Promise<PythonResult> 
           return;
         }
         settle();
-        const { output, error, charts } = text.data;
+        const { output, error, charts, earlier: ran, earlierFailed } = text.data;
         // The worker keeps to this limit too, but the code could have sent the result itself.
         const created = message.files.filter(({ bytes }) => {
           if (current.createdBytes + bytes.byteLength > MAX_CREATED_BYTES) return false;
@@ -407,6 +432,8 @@ const run = async (place: Place, request: PythonRequest): Promise<PythonResult> 
           ...(output && { output }),
           ...(error && { error }),
           ...(charts.length && { charts }),
+          ...(ran.length && { earlier: ran }),
+          ...(earlierFailed && { earlierFailed }),
           ...(created.length && {
             files: created.map(({ name, bytes }) => ({
               name: safeName(name),
@@ -421,6 +448,7 @@ const run = async (place: Place, request: PythonRequest): Promise<PythonResult> 
       type: 'run',
       id,
       code,
+      earlier,
       maxFiles: MAX_CREATED_FILES,
       maxFileBytes: Math.max(0, MAX_CREATED_BYTES - current.createdBytes),
     });

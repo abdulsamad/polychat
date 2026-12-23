@@ -31,10 +31,10 @@ import {
   getFileMediaType,
   MAX_HOSTED_FILE_BYTES,
   MAX_IMAGE_ATTACHMENTS,
-  readFileAsDataUrl,
 } from '@/utils';
 import { canModelReadFiles } from '@/utils/message-actions';
 import { isDataFile } from '@/utils/python/chat-files';
+import { describeUnsupportedFiles, readAttachments } from '@/utils/read-attachments';
 import { canCompareRunPython, getComparePythonUnavailable } from '@/utils/request-keys';
 import { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
 import useCompareRun, {
@@ -395,10 +395,10 @@ const Compare = () => {
           !canAttachData
             ? 'images'
             : canAttachImages
-              ? 'images, CSV or JSON files'
-              : 'CSV or JSON files'
+              ? 'images, CSV, Excel or JSON files'
+              : 'CSV, Excel or JSON files'
         } (2 MB total)`
-      : getUnreadableReason('text/csv', 'CSV or JSON files');
+      : getUnreadableReason('text/csv', 'CSV, Excel or JSON files');
   // The files stay after a run, to send again. A follow-up already carries the run's own.
   const shownFiles =
     isFollowingUp && run?.imageAttachments
@@ -613,7 +613,12 @@ const Compare = () => {
       return getAttachmentKind(mediaType) === 'image' || isDataFile({ mediaType });
     });
     if (known.length < selected.length) {
-      toast.error('Only images, CSV and JSON files can be attached.');
+      toast.error(
+        describeUnsupportedFiles(
+          Array.from(selected),
+          'Only images, CSV, Excel and JSON files can be attached.'
+        )
+      );
     }
     const picked = known.filter((file) => canAttachType(getFileMediaType(file)));
     const refused = known.find((file) => !canAttachType(getFileMediaType(file)));
@@ -633,22 +638,9 @@ const Compare = () => {
       toast.error('Files are limited to 2 MB per comparison.');
     }
     try {
-      const attachments = await Promise.all(
-        accepted.map(async (file) => {
-          const mediaType = getFileMediaType(file);
-          return {
-            id: crypto.randomUUID(),
-            name: file.name,
-            mediaType,
-            size: file.size,
-            dataUrl: (await readFileAsDataUrl(file)).replace(
-              /^data:[^,]*,/,
-              `data:${mediaType};base64,`
-            ),
-          };
-        })
-      );
+      const { attachments, problem } = await readAttachments(accepted);
       if (accountRef.current !== accountId) return;
+      if (problem) toast.error(problem);
       setFiles((current) => [...current, ...attachments]);
     } catch (error) {
       console.error('Failed to read compare files', error);

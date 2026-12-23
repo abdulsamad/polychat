@@ -1,7 +1,15 @@
-import type { ImageAttachment } from 'utils';
+import { MAX_CHAT_CONTENT_CHARS, MAX_CHAT_MESSAGE_CHARS, type ImageAttachment } from 'utils';
+
+import { XLSX_MEDIA_TYPE } from '@/utils';
+import { readSpreadsheet } from './spreadsheet';
 
 /** Files Python opens in place of the model: it gets them whole, and the model reads a preview. */
-export const DATA_FILE_TYPES = ['text/csv', 'application/json'] as const;
+export const DATA_FILE_TYPES = ['text/csv', 'application/json', XLSX_MEDIA_TYPE] as const;
+/** By extension too: Windows with Excel lists CSV files under another type. */
+export const DATA_FILE_ACCEPT = [...DATA_FILE_TYPES, '.csv', '.json', '.xlsx'];
+
+export const isSpreadsheet = ({ mediaType }: Pick<ImageAttachment, 'mediaType'>) =>
+  mediaType === XLSX_MEDIA_TYPE;
 
 export const isDataFile = ({ mediaType }: Pick<ImageAttachment, 'mediaType'>) =>
   (DATA_FILE_TYPES as readonly string[]).includes(mediaType);
@@ -47,34 +55,91 @@ export const collectPythonFiles = (
   return { files: [...byName.values()], names };
 };
 
-const decodeText = (dataUrl: string) => {
-  try {
-    return new TextDecoder().decode(
-      Uint8Array.from(atob(dataUrl.slice(dataUrl.indexOf(',') + 1)), (char) => char.charCodeAt(0))
-    );
-  } catch {
-    return undefined;
-  }
+const decodeBytes = (dataUrl: string) =>
+  Uint8Array.from(atob(dataUrl.slice(dataUrl.indexOf(',') + 1)), (char) => char.charCodeAt(0));
+
+const readContent = async (
+  file: Pick<ImageAttachment, 'dataUrl' | 'mediaType'>,
+  maxChars: number
+) => {
+  const bytes = decodeBytes(file.dataUrl);
+  if (isSpreadsheet(file)) return readSpreadsheet(bytes, maxChars);
+  const text = new TextDecoder().decode(bytes);
+  return { text: text.slice(0, maxChars), isWhole: text.length <= maxChars };
 };
 
-export const describeDataFile = (
-  { name, dataUrl, size }: Pick<ImageAttachment, 'name' | 'dataUrl' | 'size'>,
-  pythonName?: string
+export const canOpenSpreadsheet = (file: Pick<ImageAttachment, 'dataUrl' | 'mediaType'>) =>
+  readContent(file, 1).then(
+    () => true,
+    () => false
+  );
+
+export const describeDataFile = async (
+  file: Pick<ImageAttachment, 'name' | 'dataUrl' | 'size' | 'mediaType'>,
+  pythonName?: string,
+  limit = pythonName ? PREVIEW_CHARS : MAX_FULL_TEXT_CHARS
 ) => {
-  const text = decodeText(dataUrl);
-  if (text === undefined) return `Attached file: ${name}. It is damaged and can't be read.`;
-  const limit = pythonName ? PREVIEW_CHARS : MAX_FULL_TEXT_CHARS;
-  const isWhole = text.length <= limit;
+  const { name, size } = file;
+  const content = await readContent(file, limit).catch(() => undefined);
+  if (!content) return `Attached file: ${name}. It is damaged and can't be read.`;
+  const { text, isWhole } = content;
   const heading = [
     `Attached file: ${pythonName ?? name} (${size.toLocaleString('en')} bytes).`,
     pythonName && 'Python can open it by this name.',
-    isWhole
-      ? 'Its content:'
-      : `Only its first ${limit.toLocaleString('en')} characters are shown here:`,
+    isSpreadsheet(file)
+      ? `${isWhole ? 'Its sheets' : 'Only the start of its sheets is shown here'}, as CSV:`
+      : isWhole
+        ? 'Its content:'
+        : `Only its first ${limit.toLocaleString('en')} characters are shown here:`,
   ]
     .filter(Boolean)
     .join(' ');
-  return `${heading}\n<file>\n${text.slice(0, limit)}\n</file>`;
+  return `${heading}\n<file>\n${text}\n</file>`;
+};
+
+interface HostedMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+  imageAttachments?: ImageAttachment[];
+}
+
+/** Room for a file's name and what is said about it, beside its content. */
+const HEADING_CHARS = 500;
+const MIN_PREVIEW_CHARS = 200;
+
+/**
+ * Free models can't open a spreadsheet, so the start of each goes as text and the file itself never
+ * leaves the browser. Undefined when a message is too long to leave room for that.
+ */
+export const sendSpreadsheetsAsText = async <T extends HostedMessage>(
+  messages: readonly T[]
+): Promise<T[] | undefined> => {
+  const sent: T[] = [];
+  for (const message of messages) {
+    const sheets = message.imageAttachments?.filter(isSpreadsheet) ?? [];
+    if (!sheets.length) {
+      sent.push(message);
+      continue;
+    }
+    const room =
+      Math.floor((MAX_CHAT_MESSAGE_CHARS - message.content.length) / sheets.length) - HEADING_CHARS;
+    if (room < MIN_PREVIEW_CHARS) return undefined;
+    const texts = await Promise.all(
+      sheets.map((file) => describeDataFile(file, undefined, Math.min(PREVIEW_CHARS, room)))
+    );
+    const others = message.imageAttachments?.filter((file) => !isSpreadsheet(file));
+    sent.push({
+      ...message,
+      content: [...texts, message.content].filter(Boolean).join('\n\n'),
+      imageAttachments: others?.length ? others : undefined,
+    });
+  }
+  // The earlier messages were chosen to fit without this text.
+  let total = sent.reduce((sum, { content }) => sum + content.length, 0);
+  while (sent.length > 1 && (total > MAX_CHAT_CONTENT_CHARS || sent[0].role === 'assistant')) {
+    total -= sent.shift()!.content.length;
+  }
+  return sent;
 };
 
 /** For a model that can't run Python itself, so the code it writes works when the user presses Run. */
@@ -88,7 +153,7 @@ export const getRunnablePythonNote = (
   });
   return [
     '[Note from the app: the user can press Run on a Python code block in your reply, which runs it in their browser. If the answer needs exact numbers from the attached data, a chart or a new file, write one complete Python block for it instead of estimating.',
-    `Its current folder has ${files.map(({ name }) => JSON.stringify(name)).join(', ')}. It has the standard library, numpy and pandas, no other package, no internet and no input(), and print shows results.`,
+    `Its current folder has ${files.map(({ name }) => JSON.stringify(name)).join(', ')}. It has the standard library, numpy, pandas and openpyxl for Excel files, no other package, no internet and no input(), and print shows results.`,
     ...renamed.map(
       ({ name, pythonName }) =>
         `The ${JSON.stringify(name)} attached to this message is ${JSON.stringify(pythonName)} there.`
