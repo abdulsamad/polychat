@@ -20,7 +20,8 @@ const { outputFiles } = await esbuild.build({
   stdin: {
     contents: `import { runPython, endPythonReply, setPythonChat } from './runner';
       import { describeResult } from './results';
-      Object.assign(window, { runPython, endPythonReply, setPythonChat, describeResult });`,
+      import { readSpreadsheet } from './spreadsheet';
+      Object.assign(window, { readSpreadsheet, runPython, endPythonReply, setPythonChat, describeResult });`,
     resolveDir: join(root, 'apps/client/app/utils/python'),
     loader: 'ts',
   },
@@ -191,7 +192,7 @@ totals`,
 
   assert.match(
     (await run('import matplotlib')).error,
-    /Only the standard library, numpy and pandas/
+    /Only the standard library, numpy, pandas and openpyxl/
   );
   for (const code of [
     'import urllib.request\nurllib.request.urlopen("https://example.com")',
@@ -214,6 +215,53 @@ show_chart(pd.DataFrame({'day': pd.date_range('2026-01-01', periods=2), 'n': [1,
     ['2026-01-01', 1],
     ['2026-01-02', null],
   ]);
+  const excel = await run(`import pandas as pd
+with pd.ExcelWriter('/output/book.xlsx') as book:
+    pd.DataFrame({'day': pd.to_datetime(['2026-01-05']), 'sold': [3]}).to_excel(book, sheet_name='Q1', index=False)
+back = pd.read_excel('/output/book.xlsx', sheet_name=None)
+print(list(back), back['Q1']['sold'].sum(), back['Q1']['day'][0].date())`);
+  assert.equal(excel.error, undefined);
+  assert.equal(excel.output, "['Q1'] 3 2026-01-05\n");
+  assert.deepEqual(excel.phases, ['starting', 'running']);
+  assert.equal(excel.files[0].name, 'book.xlsx');
+  assert.match(excel.files[0].mediaType, /spreadsheetml/);
+  const load = `import pandas as pd
+d = pd.read_csv('sales.csv')
+print('loaded')
+show_chart(d, 'bar', 'region')
+d.to_csv('/output/copy.csv')`;
+  const linked = (code, earlier) => run(code, { earlier });
+  await run(`open('sales.csv', 'w').write(${JSON.stringify(csv)})`);
+  const total = await linked(`print(d['double'].sum())`, [
+    load,
+    `d.info()\nother = 1`,
+    `print(1 / 0)`,
+    `d['double'] = d['sales'] * 2`,
+  ]);
+  assert.deepEqual(
+    [total.output, total.earlier, total.charts, total.files, total.error],
+    ['35.0\n', 4, undefined, undefined, undefined]
+  );
+  const imported = await linked('print(sqrt(16), pd.Series([1]).sum())', [
+    'import pandas as pd\nfrom math import *\nprint(1 / 0)',
+  ]);
+  assert.deepEqual([imported.output, imported.earlier], ['4.0 1\n', 1]);
+  assert.match(imported.earlierFailures[0].error, /ZeroDivisionError/);
+  const alone = await linked('x = 2\nprint(x)', [load, 'x = 1']);
+  assert.deepEqual([alone.output, alone.earlier], ['2\n', undefined]);
+  const broken = await linked('print(rate)', ['rate = 1 / 0']);
+  assert.match(broken.error, /NameError/);
+  assert.match(broken.earlierFailures[0].error, /"run-\d+\.py"[^]*ZeroDivisionError/);
+  const saved = await linked(`print(pd.read_excel('clean.xlsx')['n'][0])`, [
+    `import pandas as pd\npd.DataFrame({'n': [7]}).to_excel('clean.xlsx')`,
+  ]);
+  assert.deepEqual([saved.output, saved.earlier], ['7\n', 1]);
+  setStep('previewing a workbook');
+  const preview = await page.evaluate(async (base64) => {
+    const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+    return window.readSpreadsheet(bytes, 4_000);
+  }, excel.files[0].base64);
+  assert.match(preview.text, /^Sheet "Q1".*:\nday,sold\n2026-01-05,3$/);
   const big = await run(`open('/output/big.bin', 'wb').write(b'0' * 11_000_000); None`);
   assert.match(big.output, /big\.bin is too big/);
   const many = await run(`print('kept')

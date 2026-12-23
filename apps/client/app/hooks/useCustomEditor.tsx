@@ -14,15 +14,16 @@ import {
   getFileMediaType,
   MAX_HOSTED_FILE_BYTES,
   MAX_IMAGE_ATTACHMENTS,
-  readFileAsDataUrl,
 } from '@/utils';
 import { getProviderKey, getProviderKeyStatus } from '@/utils/byok-vault';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
 import { isDataFile } from '@/utils/python/chat-files';
+import { describeUnsupportedFiles, readAttachments } from '@/utils/read-attachments';
 import { canRunPython } from '@/utils/request-keys';
 import { useByokModelAvailability } from './useByokModelAvailability';
 import useFileDrop, {
   formatList,
+  getOtherSpreadsheetDrop,
   summarizeDrop,
   type FileDrag,
   type FileDropState,
@@ -128,7 +129,7 @@ const useCustomEditor = () => {
         getAttachmentKind(getFileMediaType(file))
       );
       if (supportedFiles.length !== selectedFiles.length)
-        toast.error("That file type isn't supported.");
+        toast.error(describeUnsupportedFiles(selectedFiles, "That file type isn't supported."));
       const filesToUse = supportedFiles.filter((file) => canAttachType(getFileMediaType(file)));
       if (filesToUse.length < supportedFiles.length) {
         toast.error(
@@ -159,32 +160,23 @@ const useCustomEditor = () => {
         );
       }
 
-      const attachments = await Promise.all(
-        acceptedFiles.map(async (file) => ({
-          id: crypto.randomUUID(),
-          name: file.name,
-          mediaType: getFileMediaType(file),
-          size: file.size,
-          dataUrl: (await readFileAsDataUrl(file)).replace(
-            /^data:[^,]*,/,
-            `data:${getFileMediaType(file)};base64,`
-          ),
-        }))
-      );
+      const { attachments, problem } = await readAttachments(acceptedFiles);
+      if (problem) toast.error(problem);
       setImageAttachments((current) => [...current, ...attachments]);
     },
     [canAttachData, canAttachImages, canAttachType, canAttachVideos, imageAttachments, isByok]
   );
 
+  const attachableKinds = [
+    canAttachImages && 'images',
+    canAttachVideos && 'videos',
+    ...(canAttachFiles ? ['documents'] : canAttachData ? ['CSV', 'Excel', 'JSON files'] : []),
+  ].filter((kind): kind is string => Boolean(kind));
+
   // What a file dragged over the page would do here: attach, partly attach, or nothing.
   const getDropState = ({ mediaTypes }: FileDrag): FileDropState => {
     const modelName = selectedModel?.text ?? 'This model';
-    const kinds = [
-      canAttachImages && 'images',
-      canAttachVideos && 'videos',
-      canAttachFiles ? 'documents' : canAttachData && 'CSV and JSON files',
-    ].filter((kind): kind is string => Boolean(kind));
-    if (!kinds.length) {
+    if (!attachableKinds.length) {
       return {
         refused: true,
         title: `${modelName} can't take attachments`,
@@ -204,10 +196,16 @@ const useCustomEditor = () => {
     }
 
     if (!mediaTypes) {
-      return { refused: false, title: 'Drop to attach', detail: capitalize(formatList(kinds)) };
+      return {
+        refused: false,
+        title: 'Drop to attach',
+        detail: capitalize(formatList(attachableKinds)),
+      };
     }
     const { usable, detail } = summarizeDrop(mediaTypes, canAttachType, room);
     if (usable.length) return { refused: false, title: 'Drop to attach', detail };
+    const otherSpreadsheet = canAttachData && getOtherSpreadsheetDrop(mediaTypes);
+    if (otherSpreadsheet) return otherSpreadsheet;
 
     const draggedKinds = new Set(
       mediaTypes.map((mediaType) =>
@@ -227,7 +225,7 @@ const useCustomEditor = () => {
               : onlyKind === 'document'
                 ? `${modelName} can't read documents`
                 : "This file type isn't supported";
-    return { refused: true, title, detail: `${modelName} accepts ${formatList(kinds)}.` };
+    return { refused: true, title, detail: `${modelName} accepts ${formatList(attachableKinds)}.` };
   };
 
   const dropTargetRef = useRef<HTMLFormElement>(null);
@@ -375,6 +373,7 @@ const useCustomEditor = () => {
     canAttachImages,
     canAttachVideos,
     canAttachFiles,
+    attachLabel: `Attach ${formatList(attachableKinds)}`,
     canAttachData,
     addImageFiles,
     removeImageAttachment,

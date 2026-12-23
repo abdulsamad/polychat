@@ -32,7 +32,12 @@ import { buildContextMessages, getContextMessageLimit } from '@/utils/chat-conte
 import { getWebAccess } from '@/utils/model-capabilities';
 import { canRunPython, getRequestKeys } from '@/utils/request-keys';
 import { startPythonReply } from '@/utils/python';
-import { collectPythonFiles, getRunnablePythonNote } from '@/utils/python/chat-files';
+import {
+  collectPythonFiles,
+  getRunnablePythonNote,
+  isSpreadsheet,
+  MIN_SPREADSHEET_CHARS,
+} from '@/utils/python/chat-files';
 import { isDiscardedStream } from '@/utils/chat-stream-registry';
 import { endPythonRuns, toFileAttachment, upsertPythonRun } from '@/utils/reply-parts';
 import { readReplyPart, REPLY_IDLE_MESSAGE } from '@/utils/reply-stream';
@@ -310,8 +315,12 @@ const useHandleChatResponse = () => {
           !pythonFiles && chatFiles.files.length && thread.settings.profile !== 'grammar-corrector'
             ? `\n\n${getRunnablePythonNote(chatFiles, imageAttachments)}`
             : '';
+        const spreadsheetChars =
+          imageAttachments.filter(isSpreadsheet).length * MIN_SPREADSHEET_CHARS;
         const sentPrompt =
-          prompt.length + note.length <= MAX_CHAT_MESSAGE_CHARS ? `${prompt}${note}` : prompt;
+          prompt.length + note.length + spreadsheetChars <= MAX_CHAT_MESSAGE_CHARS
+            ? `${prompt}${note}`
+            : prompt;
 
         // Timing for speed stats, from the request to its first answer token and to its end.
         const requestStartedAt = performance.now();
