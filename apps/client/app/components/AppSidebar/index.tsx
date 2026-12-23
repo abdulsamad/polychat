@@ -8,7 +8,7 @@ import {
   PlusIcon,
   UserRoundPenIcon,
   ArrowUpRightIcon,
-  ChevronDown,
+  ChevronsUpDownIcon,
   Columns3Icon,
   SettingsIcon,
 } from 'lucide-react';
@@ -21,12 +21,11 @@ import {
   threadSettingsOpenAtom,
   waitForPersistence,
 } from '@/store';
-import { getName } from '@/utils';
+import { cn, getName } from '@/utils';
 import { setActiveAccount } from '@/utils/byok-vault';
 import { abortAllStreams } from '@/utils/chat-stream-registry';
 import useFileDrop, { describeFiles, type FileDrag, type FileDropState } from '@/hooks/useFileDrop';
 import { useThreadImport } from '@/hooks/useThreadImport';
-import { Button } from '@/components/ui/button';
 import {
   Sidebar,
   SidebarContent,
@@ -42,7 +41,6 @@ import {
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
@@ -53,6 +51,10 @@ import { useSettingsPanel } from '@/hooks/useUrlPanel';
 
 import ThreadsList from './ThreadsList';
 import UserSettingsDialog from './UserSettingsDialog';
+
+const PANEL = 'rounded-2xl bg-card p-1 shadow-[0_0_0_1px_hsl(var(--sidebar-border))]';
+const PANEL_ROW =
+  'rounded-xl transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] motion-reduce:active:scale-100 data-[active=true]:bg-accent data-[active=true]:hover:bg-accent pointer-coarse:h-11';
 
 const JSON_TYPE = 'application/json';
 
@@ -187,19 +189,24 @@ const AppSidebar = () => {
       <Sidebar panelRef={panelRef}>
         <FileDropOverlay className="z-20" state={importDrag && getImportDropState(importDrag)} />
         <SidebarHeader>
-          <SidebarMenu>
+          <SidebarMenu className={PANEL}>
             <SidebarMenuItem>
-              <Button
-                variant="default"
-                className="mt-5 w-full bg-primary text-primary-foreground shadow-md transition-[color,box-shadow] hover:bg-primary/90 hover:shadow-lg"
+              <SidebarMenuButton
+                isActive={isInNewChat}
+                className={cn(PANEL_ROW, 'h-9 font-medium')}
                 aria-current={isInNewChat ? 'page' : undefined}
                 onClick={addNewChat}>
-                <PlusIcon className="mr-2" />
-                New Chat
-              </Button>
+                <span className="-my-1 -ml-1 grid size-6 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground">
+                  <PlusIcon className="size-4" />
+                </span>
+                <span>New chat</span>
+              </SidebarMenuButton>
             </SidebarMenuItem>
-            <SidebarMenuItem className="mt-1">
-              <SidebarMenuButton asChild isActive={isCompareRoute} className="h-9">
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                asChild
+                isActive={isCompareRoute}
+                className={cn(PANEL_ROW, 'h-9')}>
                 <NavLink
                   to="/compare"
                   onClick={(event) => {
@@ -214,20 +221,21 @@ const AppSidebar = () => {
                       setOpenMobile(false);
                     }
                   }}>
-                  <Columns3Icon />
+                  {/* Lines the label up with New chat's. */}
+                  <Columns3Icon className="mr-1" />
                   <span>Compare models</span>
                 </NavLink>
               </SidebarMenuButton>
             </SidebarMenuItem>
           </SidebarMenu>
         </SidebarHeader>
-        <SidebarContent>
-          <div className="flex h-full min-h-0 w-full flex-col overflow-x-hidden">
+        <SidebarContent className="overflow-hidden px-2 py-px">
+          <div className={cn(PANEL, 'flex min-h-0 flex-1 flex-col overflow-hidden p-0')}>
             <ThreadsList />
           </div>
         </SidebarContent>
-        <SidebarFooter className="px-2 py-4">
-          <SidebarMenu>
+        <SidebarFooter>
+          <SidebarMenu className={cn(isLoaded && PANEL)}>
             {/* Signed out there is no account to show, so its two actions sit in plain view.
                 Nothing until Clerk knows which, so a signed-in visitor never sees "Sign in". */}
             {!isLoaded ? null : isSignedIn ? (
@@ -236,7 +244,10 @@ const AppSidebar = () => {
                   <DropdownMenuTrigger asChild>
                     <SidebarMenuButton
                       size="lg"
-                      className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground group/sidebar-footer">
+                      className={cn(
+                        PANEL_ROW,
+                        'data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground pointer-coarse:h-12'
+                      )}>
                       <Avatar className="h-8 w-8 rounded-lg">
                         <AvatarImage src={user?.imageUrl || '/user.svg'} alt={getName(user)} />
                         <AvatarFallback className="rounded-lg">U</AvatarFallback>
@@ -247,41 +258,23 @@ const AppSidebar = () => {
                           {user?.emailAddresses[0].emailAddress}
                         </span>
                       </div>
-                      <ChevronDown className="ml-auto size-4 transition-transform duration-300 ease-in-out group-data-[state=open]/sidebar-footer:rotate-180" />
+                      <ChevronsUpDownIcon className="ml-auto size-4 text-muted-foreground" />
                     </SidebarMenuButton>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent
-                    className="w-[--radix-dropdown-menu-trigger-width] min-w-56 rounded-lg"
-                    side={isMobile ? 'bottom' : 'right'}
-                    align="end"
-                    sideOffset={4}>
-                    <DropdownMenuLabel className="p-0 font-normal">
-                      <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
-                        <Avatar className="h-8 w-8 rounded-lg">
-                          <AvatarImage
-                            src={user?.imageUrl || '/user.svg'}
-                            alt={user?.fullName || 'User'}
-                          />
-                          <AvatarFallback className="rounded-lg">U</AvatarFallback>
-                        </Avatar>
-                        <div className="grid flex-1 text-left text-sm leading-tight">
-                          <span className="truncate font-semibold">{getName(user)}</span>
-                          <span className="truncate text-xs">
-                            {user?.emailAddresses[0].emailAddress}
-                          </span>
-                        </div>
-                      </div>
-                    </DropdownMenuLabel>
-                    <DropdownMenuSeparator />
+                    className="min-w-56 rounded-2xl [&_[role=menuitem]]:rounded-xl"
+                    side="top"
+                    align="start"
+                    sideOffset={8}>
                     <DropdownMenuGroup>
                       <DropdownMenuItem className="cursor-pointer" onClick={openSettings}>
-                        <SettingsIcon className="mr-2 size-4" />
+                        <SettingsIcon className="size-4" />
                         Settings
                       </DropdownMenuItem>
                       <DropdownMenuItem
                         className="cursor-pointer"
                         onClick={clerk.redirectToUserProfile}>
-                        <UserRoundPenIcon className="size-4 mr-2" />
+                        <UserRoundPenIcon className="size-4" />
                         My Profile
                         <ArrowUpRightIcon className="size-4 ml-auto mr-1" />
                       </DropdownMenuItem>
@@ -308,13 +301,15 @@ const AppSidebar = () => {
             ) : (
               <>
                 <SidebarMenuItem>
-                  <SidebarMenuButton onClick={openSettings}>
+                  <SidebarMenuButton className={PANEL_ROW} onClick={openSettings}>
                     <SettingsIcon />
                     <span>Settings</span>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
                 <SidebarMenuItem>
-                  <SidebarMenuButton onClick={() => void clerk.redirectToSignIn()}>
+                  <SidebarMenuButton
+                    className={PANEL_ROW}
+                    onClick={() => void clerk.redirectToSignIn()}>
                     <LogInIcon />
                     <span>Sign in</span>
                   </SidebarMenuButton>
