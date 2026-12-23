@@ -2,6 +2,8 @@ import { Component, type RefObject } from 'react';
 
 const MOVE_MS = 200;
 const ENTER_MS = 160;
+/** Lets moving rows clear a new row's place before it shows. */
+const ENTER_DELAY_MS = 60;
 
 interface Props {
   listRef: RefObject<HTMLElement | null>;
@@ -50,10 +52,11 @@ class SearchResultsMotion extends Component<Props> {
     if (this.props.isInstant || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 
     const easing = getComputedStyle(viewport).getPropertyValue('--ease-out').trim() || 'ease-out';
+    const entered: HTMLElement[] = [];
     getVisibleTops(viewport).forEach(({ row, top }, id) => {
       const from = before.get(id);
       if (!from) {
-        row.animate({ opacity: [0, 1] }, { duration: ENTER_MS, easing });
+        entered.push(row);
       } else if (Math.abs(from.top - top) >= 1) {
         this.moves.push(
           row.animate(
@@ -63,6 +66,10 @@ class SearchResultsMotion extends Component<Props> {
         );
       }
     });
+    const delay = this.moves.length ? ENTER_DELAY_MS : 0;
+    entered.forEach((row) =>
+      row.animate({ opacity: [0, 1] }, { duration: ENTER_MS, delay, easing, fill: 'backwards' })
+    );
   }
 
   render() {
