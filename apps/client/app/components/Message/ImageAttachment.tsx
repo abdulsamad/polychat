@@ -3,7 +3,9 @@ import { useEffect, useState } from 'react';
 
 import type { ImageAttachment as ImageAttachmentData } from 'utils';
 import { Button } from '@/components/ui/button';
+import DataFileButton from '@/components/DataCheck/DataFileButton';
 import { isDrawableImage } from '@/utils';
+import { canCheckData } from '@/utils/data-check';
 import { useIsStaticExport } from './static-export';
 import { VIEWER_IMAGE_ATTRIBUTE } from '@/components/Message/ImageEditorDialog';
 
@@ -13,6 +15,8 @@ interface ImageAttachmentProps {
   onRemove?: () => void;
   /** Opens the picture in the full screen viewer. */
   onOpen?: () => void;
+  /** Shows what is in a data file. Other files ignore it. */
+  onCheck?: () => void;
   /** The picture's id in the viewer, so closing it can return focus here. */
   viewerId?: string;
 }
@@ -28,10 +32,12 @@ const ImageAttachment = ({
   compact = false,
   onRemove,
   onOpen,
+  onCheck,
   viewerId,
 }: ImageAttachmentProps) => {
   const isImage = isDrawableImage(attachment);
   const isStaticExport = useIsStaticExport();
+  const isCheckable = Boolean(onCheck) && canCheckData(attachment);
   const [imageError, setImageError] = useState(!attachment.dataUrl);
 
   useEffect(() => {
@@ -60,7 +66,16 @@ const ImageAttachment = ({
           ? 'flex w-full max-w-[22rem] items-center gap-2 overflow-hidden rounded-xl border border-border/70 bg-muted/50 p-1.5'
           : 'w-full max-w-[28rem] overflow-hidden rounded-xl border border-border/70 bg-muted/40'
       }>
-      {!isImage ? (
+      {isCheckable ? (
+        <DataFileButton
+          attachment={attachment}
+          size={formatBytes(attachment.size)}
+          // Only one that can still be removed was just attached.
+          isUnasked={Boolean(onRemove)}
+          onOpen={onCheck!}
+          iconClassName="size-11 self-start sm:size-14"
+        />
+      ) : !isImage ? (
         <div className="flex size-14 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
           <FileTextIcon className="size-5" aria-hidden="true" />
         </div>
@@ -93,22 +108,28 @@ const ImageAttachment = ({
       )}
       <figcaption
         className={
-          compact
-            ? 'flex min-w-0 flex-1 items-center gap-2 px-1'
-            : 'flex max-w-full items-center gap-2 px-2.5 py-1.5 text-xs text-muted-foreground'
+          isCheckable
+            ? 'flex shrink-0 items-center gap-2 px-1 pointer-coarse:gap-0'
+            : compact
+              ? 'flex min-w-0 flex-1 items-center gap-2 px-1'
+              : 'flex max-w-full items-center gap-2 px-2.5 py-1.5 text-xs text-muted-foreground'
         }>
-        <span className="min-w-0 truncate text-foreground">
-          {imageError ? 'Image unavailable' : attachment.name}
-        </span>
-        <span className="shrink-0 text-xs text-muted-foreground">
-          {formatBytes(attachment.size)}
-        </span>
+        {!isCheckable && (
+          <>
+            <span className="min-w-0 truncate text-foreground">
+              {imageError ? 'Image unavailable' : attachment.name}
+            </span>
+            <span className="shrink-0 text-xs text-muted-foreground">
+              {formatBytes(attachment.size)}
+            </span>
+          </>
+        )}
         {/* An exported picture is already in the page, so only a file gets the link there. */}
         {attachment.dataUrl && !(isStaticExport && isImage) && (
           <a
             href={attachment.dataUrl}
             download={attachment.name}
-            className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-11"
             title={`Download ${attachment.name}`}
             aria-label={`Download ${attachment.name}`}>
             <DownloadIcon className="size-4" aria-hidden="true" />
@@ -120,7 +141,7 @@ const ImageAttachment = ({
             variant="ghost"
             title={`Remove ${attachment.name}`}
             aria-label={`Remove ${attachment.name}`}
-            className="-mr-1 size-6 shrink-0 rounded-full p-0"
+            className="-mr-1 size-6 shrink-0 rounded-full p-0 pointer-coarse:size-11"
             onClick={onRemove}>
             <XIcon className="size-3.5" />
           </Button>

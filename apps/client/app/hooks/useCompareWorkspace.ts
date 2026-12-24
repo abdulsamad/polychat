@@ -15,13 +15,13 @@ import {
   threadAtom,
   threadSettingsOpenAtom,
   waitForPersistence,
+  readRecords,
   workspaceReadyAtom,
 } from '@/store';
 import { abortAllStreams } from '@/utils/chat-stream-registry';
 import {
   getActiveWorkspaceAccount,
   getAnonymousWorkspaceAccount,
-  getConfig,
   getMessages,
   setActiveWorkspaceAccount,
 } from '@/utils/lforage';
@@ -88,13 +88,13 @@ const useCompareWorkspace = () => {
 
       setActiveWorkspaceAccount(accountId);
       try {
-        const [messages, savedConfig] = await Promise.all([
+        const [messages, { config }] = await Promise.all([
           getMessages(),
-          getConfig(),
+          readRecords(),
           loadAssistants(),
         ]);
         if (cancelled) return;
-        setConfig({ ...defaultConfig, ...savedConfig });
+        setConfig(config);
         hydrateThreadMessages(interruptPendingRequests(messages || {}));
         setWorkspaceReady(true);
       } catch (loadError) {

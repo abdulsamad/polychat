@@ -14,6 +14,7 @@ export const zip = (parts: Record<string, string>) => {
     central.writeUInt32LE(0x02014b50, 0);
     central.writeUInt16LE(8, 10);
     central.writeUInt32LE(packed.length, 20);
+    central.writeUInt32LE(Buffer.byteLength(text), 24);
     central.writeUInt16LE(name.length, 28);
     central.writeUInt32LE(offset, 42);
     files.push(local, Buffer.from(name), packed);

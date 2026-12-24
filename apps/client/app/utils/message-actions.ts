@@ -4,6 +4,11 @@ import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import type { IMessage } from '@/store';
 import { isDataFile } from '@/utils/python/chat-files';
 
+/** The other providers' SDKs refuse Word files, which fails the whole request. */
+const isRefusedWordFile = (mediaType: string, model: ModelOption) =>
+  /^application\/(?:msword|vnd\.openxmlformats-officedocument\.wordprocessingml)/.test(mediaType) &&
+  model.provider !== 'google';
+
 /**
  * Whether a model can take every one of these files with a prompt. One whose replies run Python
  * (`canRunPython`) takes any data file, since code reads it.
@@ -21,7 +26,8 @@ export const canModelReadFiles = (
       : mediaType.startsWith('video/')
         ? model?.type === 'video' && model.supportsVideoReferences
         : model?.type === 'text' &&
-          (model.supportsFiles || (runsPython && isDataFile({ mediaType })))
+          ((model.supportsFiles && !isRefusedWordFile(mediaType, model)) ||
+            (runsPython && isDataFile({ mediaType })))
   );
 
 /** A video that was paid for and can still be watched or fetched. No resend may replace it. */

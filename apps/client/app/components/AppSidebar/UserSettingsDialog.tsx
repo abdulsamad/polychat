@@ -33,6 +33,7 @@ import { useIsMobile } from '@/hooks/use-mobile';
 import { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
 import AssistantsSection from '@/components/AppSidebar/UserSettings/AssistantsSection';
 import AppearanceSection from '@/components/AppSidebar/UserSettings/AppearanceSection';
+import BackupSection from '@/components/AppSidebar/UserSettings/BackupSection';
 import ByokKeysSection from '@/components/AppSidebar/UserSettings/ByokKeysSection';
 import ChatsSection from '@/components/AppSidebar/UserSettings/ChatsSection';
 import ConfirmActionDialog from '@/components/AppSidebar/UserSettings/ConfirmActionDialog';
@@ -93,6 +94,8 @@ const UserSettingsDialog = ({
   const byokRef = useRef<HTMLElement>(null);
   const toolsRef = useRef<HTMLElement>(null);
   const defaultsRef = useRef<HTMLElement>(null);
+  const backupRef = useRef<HTMLElement>(null);
+  const [isBackingUp, setIsBackingUp] = useState(false);
   const store = useStore();
   const [dangerAction, setDangerAction] = useState<DangerAction | null>(null);
   const [providerToRemove, setProviderToRemove] = useState<VaultKeyId | null>(null);
@@ -148,6 +151,7 @@ const UserSettingsDialog = ({
         byok: byokRef,
         tools: toolsRef,
         defaults: defaultsRef,
+        backup: backupRef,
       }[scrollTarget];
       target.current?.scrollIntoView({
         behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
@@ -332,10 +336,16 @@ const UserSettingsDialog = ({
         onAddProviderKey={addProviderKey}
       />
       <ChatsSection onImport={onImportChats} />
+      <BackupSection
+        sectionRef={backupRef}
+        isBackingUp={isBackingUp}
+        onBackingUpChange={setIsBackingUp}
+      />
       <DangerZoneSection isPending={isDangerActionPending} onRequestAction={setDangerAction} />
       <ConfirmActionDialog
         confirm={confirm}
         onConfirm={handleConfirmAction}
+        onBackUp={() => setIsBackingUp(true)}
         getFallbackFocus={() =>
           (lastProviderToRemove.current === 'firecrawl'
             ? byok.toolKeyInputRef

@@ -19,6 +19,8 @@ import { toast } from 'sonner';
 import type { ImageAttachment } from 'utils';
 import { Button } from '@/components/ui/button';
 import AttachmentViewer from '@/components/Message/AttachmentViewer';
+import DataCheck, { useCheckedFile } from '@/components/DataCheck';
+import DataFileButton from '@/components/DataCheck/DataFileButton';
 import { Textarea } from '@/components/ui/textarea';
 import FileDropOverlay from '@/components/Input/FileDropOverlay';
 import useFileDrop, {
@@ -34,6 +36,7 @@ import {
   isDrawableImage,
   MAX_IMAGE_ATTACHMENTS,
 } from '@/utils';
+import { canCheckData } from '@/utils/data-check';
 import { DATA_FILE_ACCEPT, isDataFile } from '@/utils/python/chat-files';
 
 /** Mirrors the server-side prompt limit in `chatRequestSchema`. */
@@ -85,6 +88,9 @@ const CompareComposer = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const attachButtonRef = useRef<HTMLButtonElement>(null);
   const [previewImage, setPreviewImage] = useState<ImageAttachment>();
+  const [checkedFile, setCheckedFile] = useCheckedFile(({ id }) =>
+    attachments.some((file) => file.id === id)
+  );
   const isFollowingUp = Boolean(followUp?.isActive);
 
   const canAttach = canAttachImages || canAttachData;
@@ -204,7 +210,9 @@ const CompareComposer = ({
                   'composer-attachment-entry relative h-14 shrink-0 overflow-hidden rounded-xl border border-border/70 bg-muted',
                   isDrawableImage(attachment)
                     ? 'w-14'
-                    : 'flex max-w-52 items-center gap-2 pr-8 pl-3'
+                    : canCheckData(attachment)
+                      ? 'flex max-w-72 pr-8'
+                      : 'flex max-w-52 items-center gap-2 pr-8 pl-3'
                 )}>
                 {isDrawableImage(attachment) ? (
                   <button
@@ -219,6 +227,14 @@ const CompareComposer = ({
                       className="size-full object-cover"
                     />
                   </button>
+                ) : canCheckData(attachment) ? (
+                  <DataFileButton
+                    attachment={attachment}
+                    isUnasked
+                    onOpen={() => setCheckedFile(attachment)}
+                    className="rounded-xl pr-1 text-sm focus-visible:ring-inset"
+                    iconClassName="h-full w-11 rounded-none"
+                  />
                 ) : (
                   <>
                     <FileTextIcon
@@ -328,6 +344,14 @@ const CompareComposer = ({
         <FileDropOverlay state={fileDrop} />
       </form>
       <AttachmentViewer attachment={previewImage} onClose={() => setPreviewImage(undefined)} />
+      <DataCheck
+        attachment={checkedFile}
+        onClose={() => setCheckedFile(undefined)}
+        onAsk={(text) => {
+          onChange((value.trim() ? `${value}\n\n${text}` : text).slice(0, MAX_PROMPT_LENGTH));
+          textareaRef.current?.focus();
+        }}
+      />
     </>
   );
 };

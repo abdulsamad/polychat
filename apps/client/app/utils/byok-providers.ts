@@ -54,8 +54,14 @@ import {
 } from './model-capabilities';
 import { createFirecrawlTools, type FirecrawlOutput } from './firecrawl';
 import { hasWebLink, splitWebLinks } from './web-links';
-import { describeDataFile, isDataFile, isSpreadsheet, type PythonFiles } from './python/chat-files';
-import { AVAILABLE_PYTHON, SCIPY_NOTE } from './python/libraries';
+import {
+  describeDataFile,
+  isDataFile,
+  isSpreadsheet,
+  isTextFile,
+  type PythonFiles,
+} from './python/chat-files';
+import { AVAILABLE_PYTHON, SCIPY_NOTE, SHOW_CHART_NOTE } from './python/libraries';
 import {
   describeResult,
   MAX_CODE_CHARS,
@@ -133,7 +139,7 @@ const PYTHON_TOOL_DESCRIPTION = [
   "Run Python in the user's browser and get back what it prints. Use it whenever an answer needs calculation, data analysis, a chart or a file made from data, rather than working numbers out yourself. Do not use it for code the user only wants to read.",
   `Available: ${AVAILABLE_PYTHON}. ${SCIPY_NOTE} There is no internet access and no other package, matplotlib included.`,
   'Print what you need to see. Variables stay between runs in the same reply.',
-  'To show a chart, call show_chart(data, kind, x=None, y=None, title=None), which is already defined: data is a DataFrame, Series, dict or list, kind is "bar", "line", "area" or "scatter", x is a column name, and y is a column name or a list of them, one for each series. At most 1000 rows, so aggregate first. Charts appear in the reply on their own.',
+  `To show a chart, ${SHOW_CHART_NOTE} Charts appear in the reply on their own.`,
   'To give the user a file, save it in /output. It appears in the reply as a download.',
   'The user sees the code, its output, the charts and the files. So answer with what they mean, in words, and do not repeat the code or add links to files or images.',
   'Data files from the chat are in the current folder, under the names the messages give. Read them with code: what you see of them in the chat may be only the start.',
@@ -1102,9 +1108,11 @@ const toModelMessage = async (
   provider: modelProviderType,
   { canCache, namesFiles }: { canCache: boolean; namesFiles: boolean }
 ) => {
-  // Only Gemini takes a CSV as a file; the other SDKs refuse the request. None take a spreadsheet.
+  // Only Gemini takes text and CSV as files; the other SDKs refuse them. None take a spreadsheet.
   const dataFiles = imageAttachments.filter(
-    python || provider !== 'google' ? isDataFile : isSpreadsheet
+    (file) =>
+      (python || provider !== 'google' ? isDataFile(file) : isSpreadsheet(file)) ||
+      (provider !== 'google' && isTextFile(file))
   );
   const described = new Set(dataFiles.map(({ id }) => python?.names.get(id)));
   const otherFiles =

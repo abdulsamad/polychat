@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import {
   enqueuePersistence,
   incognitoThreadsAtom,
+  isKeptChat,
   refreshThreadsAtom,
   threadAtom,
   previousRepliesAtom,
@@ -15,7 +16,7 @@ import {
   workspaceReadyAtom,
   type IThreads,
 } from '@/store';
-import { getActiveWorkspaceAccount, getThreads, setThreads } from '@/utils/lforage';
+import { getActiveWorkspaceAccount, getThreads, updateThreads } from '@/utils/lforage';
 import {
   createFork,
   getForkLineage,
@@ -144,8 +145,7 @@ export const useThreadForks = () => {
         if (!fork.thread.metadata.incognito) {
           const saved = await enqueuePersistence(async () => {
             if (getActiveWorkspaceAccount() !== accountId) return false;
-            const stored = (await getThreads()) || [];
-            await setThreads([fork.thread, ...stored]);
+            await updateThreads((stored) => [fork.thread, ...stored]);
             return true;
           });
           if (!saved || isStale()) return false;
@@ -184,10 +184,9 @@ export const useThreadForks = () => {
         if (!record) return;
         const { incognito: _incognito, ...metadata } = record.metadata;
         try {
-          await enqueuePersistence(async () => {
-            const threads = (await getThreads()) || [];
-            await setThreads([{ ...record, metadata }, ...threads]);
-          });
+          await enqueuePersistence(() =>
+            updateThreads((threads) => [{ ...record, metadata }, ...threads])
+          );
         } catch (error) {
           console.error('Failed to save the chat', error);
           toast.error("Couldn't save this chat");
@@ -226,8 +225,10 @@ export const useThreadForks = () => {
       try {
         await enqueuePersistence(async () => {
           if (getActiveWorkspaceAccount() !== accountId) return;
-          const threads = (await getThreads()) || [];
-          await setThreads(threads.filter(({ id }) => id !== open.id));
+          await updateThreads((threads) =>
+            // Turned off again while this waited its turn, the chat stays.
+            isKeptChat(open.id) ? threads : threads.filter(({ id }) => id !== open.id)
+          );
         });
       } catch (error) {
         console.error('Failed to remove the chat from storage', error);

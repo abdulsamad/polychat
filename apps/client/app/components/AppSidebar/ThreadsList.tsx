@@ -57,6 +57,10 @@ import {
   threadMessagesAtom,
   threadsRefreshAtom,
   waitForPersistence,
+  noteStoredChat,
+  readRecords,
+  saveChatMetadata,
+  withUnsavedChats,
   workspaceReadyAtom,
 } from '@/store';
 import {
@@ -82,10 +86,8 @@ import { useThreadForks } from '@/hooks/useThreadForks';
 import {
   dismissDemoThreads,
   getActiveWorkspaceAccount,
-  getThreads,
-  setThreads as setStoredThreads,
+  removeChats,
   removeVideosOf,
-  updateMessages,
 } from '@/utils/lforage';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -271,9 +273,9 @@ const ThreadsList = () => {
       // Read after the pending thread save, or the list could show the chat as it was. A failed
       // save is reported where it happens; the list still loads what is stored.
       await waitForPersistence().catch(() => undefined);
-      const newThreads = await getThreads();
+      const { chats } = await readRecords();
       if (getActiveWorkspaceAccount() === accountId) {
-        setThreads(newThreads || []);
+        setThreads(chats);
         setHasLoaded(true);
       }
     });
@@ -427,26 +429,23 @@ const ThreadsList = () => {
       }
 
       const { remainingMessages, nextThreads } = await enqueuePersistence(async () => {
-        const storedThreads = await getThreads();
-        const targetThread = (storedThreads || []).find(({ id }) => id === threadId);
-        const deletedIds =
-          targetThread?.metadata.isDemo && deleteAllDemo
-            ? (storedThreads || []).filter((thread) => thread.metadata.isDemo).map(({ id }) => id)
-            : [threadId];
-        const deletedIdSet = new Set(deletedIds);
-        const nextThreads = (storedThreads || []).filter(({ id }) => !deletedIdSet.has(id));
-        let remainingMessages: Record<string, IMessage[]> = {};
-        let deletedMessages: IMessage[] = [];
-
-        await Promise.all([
-          updateMessages((messages) => {
-            remainingMessages = { ...messages };
-            deletedMessages = deletedIds.flatMap((id) => messages[id] ?? []);
-            deletedIds.forEach((id) => delete remainingMessages[id]);
-            return remainingMessages;
-          }),
-          setStoredThreads(nextThreads),
-        ]);
+        let isDemo = false;
+        let deletedIdSet = new Set<string>();
+        const {
+          threads: nextThreads,
+          messages: remainingMessages,
+          removed: deletedMessages,
+        } = await removeChats((storedThreads) => {
+          isDemo = Boolean(storedThreads.find(({ id }) => id === threadId)?.metadata.isDemo);
+          const deletedIds =
+            isDemo && deleteAllDemo
+              ? storedThreads.filter((thread) => thread.metadata.isDemo).map(({ id }) => id)
+              : [threadId];
+          deletedIdSet = new Set(deletedIds);
+          return deletedIds;
+        });
+        // Before any write queued behind this one, which would list an unsaved chat again.
+        deletedIdSet.forEach((id) => removeThreadMessages(id));
         // The chat is gone either way; a video left behind goes with the next sweep.
         const inMemory = [
           ...Object.entries(store.get(threadMessagesAtom)),
@@ -458,20 +457,22 @@ const ThreadsList = () => {
           console.error('Failed to remove saved videos', error)
         );
         // Removing an example chat is a choice: an empty list must not bring them all back.
-        if (targetThread?.metadata.isDemo) await dismissDemoThreads();
+        if (isDemo) await dismissDemoThreads();
 
         return { remainingMessages, nextThreads };
       });
 
-      removeThreadMessages(threadId);
       clearThreadChatError(threadId);
 
       if (params.threadId === threadId) {
-        const nextThread = nextThreads[0];
+        const nextThread = withUnsavedChats(nextThreads)[0];
 
         if (nextThread) {
           setThread(nextThread);
-          replaceMessages(remainingMessages[nextThread.id] || []);
+          // This tab's copy may be newer than the stored one.
+          replaceMessages(
+            store.get(threadMessagesAtom)[nextThread.id] ?? remainingMessages[nextThread.id] ?? []
+          );
           navigate(`/${nextThread.id}`, { replace: true });
         } else {
           setThread(null);
@@ -516,10 +517,8 @@ const ThreadsList = () => {
       if (incognitoThreads.some(({ id }) => id === threadId)) {
         setIncognitoThreads((current) => current.map(update));
       } else {
-        await enqueuePersistence(async () => {
-          const storedThreads = (await getThreads()) || [];
-          await setStoredThreads(storedThreads.map(update));
-        });
+        await saveChatMetadata(threadId, changes);
+        noteStoredChat(threadId);
         refreshThreads();
       }
       // From the current value: during the write the person may have opened another chat or
@@ -553,7 +552,14 @@ const ThreadsList = () => {
     const name = renameValue.trim();
     if (!name || name.length > 80) return;
 
-    await updateThreadMetadata(threadToRename, { name, nameSource: 'custom' });
+    try {
+      await updateThreadMetadata(threadToRename, { name, nameSource: 'custom' });
+    } catch (error) {
+      // The field stays open with the name typed.
+      console.error('Failed to rename chat:', error);
+      toast.error("Couldn't rename the chat");
+      return;
+    }
     setThreadToRename(null);
   }, [renameValue, threadToRename, updateThreadMetadata]);
 
@@ -1120,7 +1126,12 @@ const ThreadsList = () => {
                 const rows = [...document.querySelectorAll<HTMLElement>('[data-thread-id]')];
                 const index = rows.findIndex((row) => row.dataset.threadId === threadToDelete);
                 returnFocusIdRef.current = (rows[index + 1] ?? rows[index - 1])?.dataset.threadId;
-                if (threadToDelete) void deleteChats(threadToDelete, deleteAllDemo);
+                if (!threadToDelete) return;
+                deleteChats(threadToDelete, deleteAllDemo).catch((error) => {
+                  console.error('Failed to delete chat:', error);
+                  toast.error("Couldn't delete the chat");
+                  refreshThreads();
+                });
                 setThreadToDelete(null);
               }}
             />

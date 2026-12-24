@@ -1741,6 +1741,38 @@ test('without Python, a data file is sent as text to providers that refuse the f
   }
 });
 
+test('text and Markdown files reach Claude and OpenAI as text, whose SDKs refuse them', async () => {
+  for (const [provider, model] of [
+    ['openai', 'gpt-5.5'],
+    ['anthropic', 'claude-sonnet-5'],
+  ] as const) {
+    const calls = stubFetch(() => textReply('Hi'));
+    await readAll(
+      await streamByokText({
+        model: model as any,
+        provider,
+        apiKey: 'test',
+        profile: 'normal',
+        language: 'en-US',
+        prompt: 'Summarize these.',
+        maxRetries: 0,
+        imageAttachments: (['text/plain', 'text/markdown'] as const).map((mediaType, index) => ({
+          id: mediaType,
+          name: index ? 'plan.md' : 'notes.txt',
+          mediaType,
+          size: 12,
+          dataUrl: `data:${mediaType};base64,${btoa(index ? '# The plan' : 'Caf note')}`,
+        })),
+      })
+    ).catch(() => []);
+    assert.equal(calls.length, 1, provider);
+    assert.match(
+      JSON.stringify(calls[0].body.messages),
+      /notes\.txt[^]*Caf note[^]*plan\.md[^]*# The plan/
+    );
+  }
+});
+
 const geminiReply = (text: string) =>
   sse([{ candidates: [{ content: { role: 'model', parts: [{ text }] }, finishReason: 'STOP' }] }]);
 const textOf = (parts: ChatStreamPart[]) =>

@@ -10,12 +10,14 @@ import useCustomTiptapEditor from '@/hooks/useCustomEditor';
 import { ATTACHMENT_TYPES, IS_SPEECH_RECOGNITION_SUPPORTED } from '@/utils';
 import {
   activeChatJobAtom,
+  editorAtom,
   speechPlaybackAtom,
   threadAtom,
   threadBusyElsewhereAtom,
   threadQueuePausedAtom,
 } from '@/store';
 import clsx from 'clsx';
+import { appendToDraft, textToEditorHtml } from '@/utils/editor-html';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
 import { DATA_FILE_ACCEPT } from '@/utils/python/chat-files';
 import { getRequestKeys } from '@/utils/request-keys';
@@ -23,8 +25,10 @@ import useSpeechSynthesis from '@/hooks/useSpeechSynthesis';
 import FreeModelNotice from '@/components/FreeModelNotice';
 import Voice from '@/components/Input/Voice';
 import { Button } from '@/components/ui/button';
+import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible';
 import ImageAttachment from '@/components/Message/ImageAttachment';
 import AttachmentViewer from '@/components/Message/AttachmentViewer';
+import DataCheck, { useCheckedFile } from '@/components/DataCheck';
 import ModelPicker from '@/components/Input/ModelPicker';
 import VideoSettingsChip from '@/components/Input/VideoSettingsChip';
 import WebSearchNotice from '@/components/Input/WebSearchNotice';
@@ -61,6 +65,9 @@ const Text = () => {
   } = useCustomTiptapEditor();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [previewAttachment, setPreviewAttachment] = useState<ImageAttachmentData>();
+  const [checkedAttachment, setCheckedAttachment] = useCheckedFile(({ id }) =>
+    imageAttachments.some((file) => file.id === id)
+  );
   const isSpeaking = useAtomValue(speechPlaybackAtom);
   const thread = useAtomValue(threadAtom);
   const { user } = useUser();
@@ -117,6 +124,13 @@ const Text = () => {
 
   return (
     <>
+      {/* Above the message box, which stays where it is as these come and go. */}
+      <Collapsible open={isFreeModel}>
+        <CollapsibleContent>
+          <FreeModelNotice className="pt-0 pb-1.5" />
+        </CollapsibleContent>
+      </Collapsible>
+      <WebSearchNotice model={selectedModel} />
       <form
         ref={dropTargetRef}
         data-file-drop={fileDrop ? (fileDrop.refused ? 'refuse' : 'accept') : undefined}
@@ -134,6 +148,7 @@ const Text = () => {
                   attachment={attachment}
                   compact
                   onOpen={() => setPreviewAttachment(attachment)}
+                  onCheck={() => setCheckedAttachment(attachment)}
                   onRemove={() => removeImageAttachment(attachment.id)}
                 />
               </li>
@@ -287,11 +302,16 @@ const Text = () => {
         </p>
         <FileDropOverlay state={fileDrop} />
       </form>
-      {isFreeModel && <FreeModelNotice />}
-      <WebSearchNotice model={selectedModel} />
       <AttachmentViewer
         attachment={previewAttachment}
         onClose={() => setPreviewAttachment(undefined)}
+      />
+      <DataCheck
+        attachment={checkedAttachment}
+        onClose={() => setCheckedAttachment(undefined)}
+        onAsk={(text) =>
+          store.set(editorAtom, (draft) => appendToDraft(draft, textToEditorHtml(text)))
+        }
       />
     </>
   );

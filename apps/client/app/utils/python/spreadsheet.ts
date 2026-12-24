@@ -7,6 +7,8 @@ const MAX_PART_CHARS = 2_000_000;
 const MIN_SHEET_XML_CHARS = 100_000;
 /** Over all sheets, since reading them holds up the page. */
 const MAX_SHEETS_XML_CHARS = 3_000_000;
+/** For the data check, whose worker holds up nothing. */
+const MAX_CHECKED_XML_CHARS = 10_000_000;
 const MAX_SHARED_CHARS = 10_000_000;
 const MAX_TEXT_CHARS = 1_000_000;
 const MAX_COLUMNS = 16_384;
@@ -18,6 +20,8 @@ const PIECE_BYTES = 4_096;
 interface Entry {
   method: number;
   size: number;
+  /** As the file claims it. */
+  unpackedSize: number;
   offset: number;
 }
 
@@ -37,13 +41,18 @@ const openZip = (bytes: Uint8Array<ArrayBuffer>) => {
     entries.set(name.toLowerCase(), {
       method: view.getUint16(at + 10, true),
       size: view.getUint32(at + 20, true),
+      unpackedSize: view.getUint32(at + 24, true),
       offset: view.getUint32(at + 42, true),
     });
     at += 46 + nameLength + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
   }
 
   /** With `onPiece` the text goes there as it arrives, until that returns true, and isn't kept. */
-  return async (name: string, maxChars = MAX_PART_CHARS, onPiece?: (piece: string) => boolean) => {
+  const read = async (
+    name: string,
+    maxChars = MAX_PART_CHARS,
+    onPiece?: (piece: string) => boolean
+  ) => {
     const entry = entries.get(name.toLowerCase());
     if (!entry) return undefined;
     const { method, size, offset } = entry;
@@ -77,6 +86,7 @@ const openZip = (bytes: Uint8Array<ArrayBuffer>) => {
     void reader.cancel().catch(() => undefined);
     return { text: text.slice(0, maxChars), isWhole: false };
   };
+  return { read, getSize: (name: string) => entries.get(name.toLowerCase())?.unpackedSize ?? 0 };
 };
 
 const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
@@ -217,9 +227,13 @@ const formatNumber = (raw: string, kind: NumberKind, is1904: boolean) => {
 /** A cell's text, or the shared text it points to. */
 type Cell = string | { shared: number };
 
+export type SheetCellType = NumberKind | 'text' | 'boolean' | 'error' | 'formula';
+
+const cellTypes: Record<string, SheetCellType> = { b: 'boolean', e: 'error', d: 'date' };
+
 interface SheetRows {
   /** By row number. Empty rows are left out. */
-  rows: { number: number; cells: Cell[] }[];
+  rows: { number: number; cells: Cell[]; types: SheetCellType[] }[];
   range?: string;
   isWhole: boolean;
 }
@@ -240,6 +254,7 @@ const readRows = (
   let range: string | undefined;
   let number = 0;
   let cells: Cell[] = [];
+  let types: SheetCellType[] = [];
   let column = -1;
   let type = 'n';
   let kind: NumberKind = 'number';
@@ -258,6 +273,7 @@ const readRows = (
         const given = Number(get('r'));
         number = given > number && given <= 1_048_576 ? given : number + 1;
         cells = [];
+        types = [];
         column = -1;
       } else if (tag === 'c') {
         column = getColumn(get('r')) ?? column + 1;
@@ -281,17 +297,25 @@ const readRows = (
         const { v, f, t } = parts;
         let cell: Cell;
         if (type === 'inlineStr') cell = unescapeText(t);
-        else if (!v) cell = f && !hasValue ? `=${f}` : '';
+        // An empty result is text, as IF(A1,"") gives. Any other formula without one was never
+        // worked out: openpyxl, which Python writes workbooks with, saves an empty value too.
+        else if (!v) cell = f && !(hasValue && type === 'str') ? `=${f}` : '';
         else if (type === 's') cell = { shared: Number(v) };
         else if (type === 'b') cell = v === '1' ? 'TRUE' : 'FALSE';
         else if (type === 'n') cell = formatNumber(v, kind, is1904);
         else cell = unescapeText(v);
         if (cell !== '') {
           cells[column] = cell;
+          types[column] =
+            type !== 'inlineStr' && !v
+              ? 'formula'
+              : type === 'n'
+                ? kind
+                : (cellTypes[type] ?? 'text');
           chars += typeof cell === 'string' ? cell.length + 1 : 2;
         }
       } else if (tag === 'row') {
-        if (cells.length) rows.push({ number, cells });
+        if (cells.length) rows.push({ number, cells, types });
         isCut = chars > maxChars;
         return isCut;
       } else if (tag === 'sheetData') return true;
@@ -384,9 +408,9 @@ const writeRows = ({ rows }: SheetRows, shared: ReadonlyMap<number, string>, max
   return { text, isWhole: !isMissing };
 };
 
-/** The start of each visible sheet as CSV, in at most `maxChars`. Throws if it can't be opened. */
-export const readSpreadsheet = async (bytes: Uint8Array<ArrayBuffer>, maxChars: number) => {
-  const read = openZip(bytes);
+/** Throws if it can't be opened. */
+const openWorkbook = async (bytes: Uint8Array<ArrayBuffer>) => {
+  const { read, getSize } = openZip(bytes);
   const readRelations = async (path: string) => {
     const relations = new Map<string, { type: string; path: string }>();
     const file = path.split('/').pop();
@@ -428,6 +452,106 @@ export const readSpreadsheet = async (bytes: Uint8Array<ArrayBuffer>, maxChars: 
   const stylesPath = findPath(relations, 'styles');
   const kinds = readStyles((stylesPath && (await read(stylesPath))?.text) || '');
 
+  return {
+    sheets,
+    read,
+    getSize,
+    getSheetPath: (id: string) => relations.get(id)?.path,
+    readRows: (xml: { text: string; isWhole: boolean }, maxChars: number) =>
+      readRows(xml, kinds, is1904, maxChars),
+    readShared: async (pages: readonly SheetRows[]) => {
+      const needed = new Set<number>();
+      for (const { rows } of pages) {
+        for (const { cells } of rows) {
+          // Not forEach, which walks every empty column of a row whose one cell is far out.
+          for (const cell of Object.values(cells)) {
+            if (typeof cell !== 'string' && cell.shared >= 0) needed.add(cell.shared);
+          }
+        }
+      }
+      const sharedPath = needed.size ? findPath(relations, 'sharedStrings') : undefined;
+      const { strings, add } = createStringReader(needed);
+      if (sharedPath) await read(sharedPath, MAX_SHARED_CHARS, add);
+      return strings;
+    },
+  };
+};
+
+export interface SheetCell {
+  text: string;
+  type: SheetCellType;
+}
+
+/** Enough of a sheet to tell how full it is. */
+const PROBE_CHARS = 60_000;
+
+/**
+ * One sheet's cells, with what Excel stores each as: the one at `at`, or else the visible sheet with
+ * the most filled rows, since the first is often a cover. `share` is how much was read, or 0 when
+ * the file doesn't say how much there is.
+ */
+export const readSheet = async (bytes: Uint8Array<ArrayBuffer>, at?: number, isTouch = false) => {
+  const { sheets, read, getSize, getSheetPath, ...workbook } = await openWorkbook(bytes);
+  // The bigger limit takes up to 640 MB for a moment, and a phone would close the tab.
+  let left = isTouch ? MAX_SHEETS_XML_CHARS : MAX_CHECKED_XML_CHARS;
+  const findFullest = async () => {
+    const visible = sheets.flatMap(({ isHidden }, place) => (isHidden ? [] : [place]));
+    if (visible.length < 2) return visible[0] ?? 0;
+    let best = { place: visible[0], filled: 0, all: 0 };
+    for (const place of visible.slice(0, MAX_LISTED_SHEETS / 2)) {
+      const probed = getSheetPath(sheets[place].id);
+      const start = probed ? await read(probed, PROBE_CHARS) : undefined;
+      if (!probed || !start) continue;
+      left -= start.text.length;
+      const { rows: found } = workbook.readRows(start, Number.POSITIVE_INFINITY);
+      const scale = start.isWhole ? 1 : Math.max(1, getSize(probed) / start.text.length);
+      // Notes fill one cell a row, and a table more.
+      const filled = scale * found.filter(({ cells }) => Object.keys(cells).length > 1).length;
+      const all = scale * found.length;
+      if (filled > best.filled || (filled === best.filled && all > best.all))
+        best = { place, filled, all };
+    }
+    return best.place;
+  };
+  const index = at ?? (await findFullest());
+  const path = sheets[index] && getSheetPath(sheets[index].id);
+  const xml = path ? await read(path, left) : undefined;
+  if (!path || !xml) throw new Error('No such sheet');
+  const sheet = workbook.readRows(xml, Number.POSITIVE_INFINITY);
+  const strings = await workbook.readShared([sheet]);
+
+  const rows: { number: number; cells: Map<number, SheetCell> }[] = [];
+  let isWhole = sheet.isWhole;
+  for (const { number, cells, types } of sheet.rows) {
+    const filled = new Map<number, SheetCell>();
+    for (const key of Object.keys(cells)) {
+      const cell = cells[Number(key)];
+      const text = typeof cell === 'string' ? cell : strings.get(cell.shared);
+      if (text === undefined) {
+        isWhole = false;
+        break;
+      }
+      filled.set(Number(key), { text, type: types[Number(key)] });
+    }
+    // The rows from here on would have holes that the sheet doesn't.
+    if (filled.size < Object.keys(cells).length) break;
+    rows.push({ number, cells: filled });
+  }
+  const lastRow = sheet.rows.at(-1)?.number ?? 0;
+  const size = getSize(path);
+  const readShare = xml.isWhole ? 1 : size > xml.text.length ? xml.text.length / size : 0;
+  return {
+    sheets: sheets.map(({ name, isHidden }) => ({ name, isHidden })),
+    index,
+    rows,
+    isWhole,
+    share: isWhole ? 1 : (readShare * (rows.at(-1)?.number ?? 0)) / Math.max(1, lastRow),
+  };
+};
+
+/** The start of each visible sheet as CSV, in at most `maxChars`. Throws if it can't be opened. */
+export const readSpreadsheet = async (bytes: Uint8Array<ArrayBuffer>, maxChars: number) => {
+  const { sheets, read, getSheetPath, readRows, readShared } = await openWorkbook(bytes);
   const visible = sheets.filter(({ isHidden }) => !isHidden);
   const hidden = sheets.filter(({ isHidden }) => isHidden);
 
@@ -438,26 +562,15 @@ export const readSpreadsheet = async (bytes: Uint8Array<ArrayBuffer>, maxChars: 
   const pages: { name: string; sheet: SheetRows }[] = [];
   let xmlLeft = Math.min(MAX_SHEETS_XML_CHARS, maxChars * 20);
   for (const [at, { id, name }] of listed.entries()) {
-    const path = relations.get(id)?.path;
+    const path = getSheetPath(id);
     const room = Math.max(MIN_SHEET_XML_CHARS, Math.floor(xmlLeft / (listed.length - at)));
     const xml = path ? await read(path, room) : undefined;
     if (!xml) continue;
     xmlLeft -= xml.text.length;
-    pages.push({ name, sheet: readRows(xml, kinds, is1904, maxChars) });
+    pages.push({ name, sheet: readRows(xml, maxChars) });
   }
 
-  const needed = new Set<number>();
-  for (const { sheet } of pages) {
-    for (const { cells } of sheet.rows) {
-      // Not forEach, which walks every empty column of a row whose one cell is far out.
-      for (const cell of Object.values(cells)) {
-        if (typeof cell !== 'string' && cell.shared >= 0) needed.add(cell.shared);
-      }
-    }
-  }
-  const sharedPath = needed.size ? findPath(relations, 'sharedStrings') : undefined;
-  const { strings, add } = createStringReader(needed);
-  if (sharedPath) await read(sharedPath, MAX_SHARED_CHARS, add);
+  const strings = await readShared(pages.map(({ sheet }) => sheet));
 
   const notes = [
     { label: 'Sheets not shown', names: visible.slice(listed.length) },

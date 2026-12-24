@@ -3,7 +3,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { IMessage } from '@/store';
-import { canEditPrompt, getRegenerableId, isPaidVideo } from '@/utils/message-actions';
+import type { ModelOption } from '@/hooks/useByokModelAvailability';
+import {
+  canEditPrompt,
+  canModelReadFiles,
+  getRegenerableId,
+  isPaidVideo,
+} from '@/utils/message-actions';
 
 const prompt = (id: string, requestState?: IMessage['metadata']['requestState'], content = id) =>
   ({
@@ -45,4 +51,23 @@ test('a video counts as paid for unless the provider gave up on it or never took
   );
   assert.equal(isPaidVideo(video({ url: '', status: 'failed' })), false);
   assert.equal(isPaidVideo(reply('a')), false);
+});
+
+test('Word files go only to Gemini, the one provider that accepts them', () => {
+  const canRead = (provider: string, mediaType: string) =>
+    canModelReadFiles({ type: 'text', supportsFiles: true, provider } as ModelOption, [
+      { mediaType },
+    ]);
+  for (const word of [
+    'application/msword',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  ]) {
+    assert.equal(canRead('google', word), true);
+    assert.equal(canRead('anthropic', word), false);
+    assert.equal(canRead('openai', word), false);
+  }
+  for (const mediaType of ['application/pdf', 'text/plain', 'text/markdown', 'text/csv']) {
+    assert.equal(canRead('anthropic', mediaType), true);
+    assert.equal(canRead('openai', mediaType), true);
+  }
 });

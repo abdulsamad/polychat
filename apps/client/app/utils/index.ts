@@ -7,6 +7,9 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+/** Phones and tablets. A laptop with a touch screen is mostly used with its pointer. */
+export const isTouchDevice = () => window.matchMedia('(pointer: coarse)').matches;
+
 export const MAX_IMAGE_ATTACHMENTS = 4;
 // Keep this aligned with the serverless limit. Data URLs are base64 encoded,
 // so the final JSON request is larger than the original files.
@@ -120,5 +123,6 @@ export const downloadBlob = (blob: Blob, filename: string) => {
   document.body.appendChild(link);
   link.click();
   link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  // Safari can still be copying a large file well after the click.
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 };

@@ -34,10 +34,10 @@ import {
   saveMovieTakes,
   saveMovieUniverse,
   saveMovieWorld,
-  sweepMovieStorage,
 } from '@/utils/lforage';
 import type { MovieMediaInfo } from '@/utils/movie-media';
 import { cancelMovieRenders } from '@/utils/movie-runner';
+import { enqueueMovieWrite } from '@/utils/movie-writes';
 
 export interface MovieUniverseData {
   universe: MovieUniverse;
@@ -160,20 +160,25 @@ const useMovieUniverse = (universeId: string | undefined, isWorkspaceReady: bool
     ) => {
       if (!universeId) throw new Error('No universe is open.');
       const accountId = getActiveWorkspaceAccount();
-      const next = await enqueuePersistence(async () => {
-        const current = await readData(universeId);
-        if (!current) throw new Error('This universe no longer exists.');
-        for (const [key, blob] of blobs) await saveMovieBlob(key, blob);
-        const changed = await change(current);
-        if (changed === current) return current;
-        if (changed.world !== current.world) await saveMovieWorld(universeId, changed.world);
-        if (changed.stories !== current.stories || changed.scenes !== current.scenes)
-          await saveMovieStories(universeId, { stories: changed.stories, scenes: changed.scenes });
-        const universe = { ...changed.universe, id: universeId, updatedAt: Date.now() };
-        await saveMovieUniverse(universe);
-        if (sweep) await sweepMovieStorage();
-        return { ...changed, universe };
-      });
+      const next = await enqueueMovieWrite(
+        async () => {
+          const current = await readData(universeId);
+          if (!current) throw new Error('This universe no longer exists.');
+          for (const [key, blob] of blobs) await saveMovieBlob(key, blob);
+          const changed = await change(current);
+          if (changed === current) return current;
+          if (changed.world !== current.world) await saveMovieWorld(universeId, changed.world);
+          if (changed.stories !== current.stories || changed.scenes !== current.scenes)
+            await saveMovieStories(universeId, {
+              stories: changed.stories,
+              scenes: changed.scenes,
+            });
+          const universe = { ...changed.universe, id: universeId, updatedAt: Date.now() };
+          await saveMovieUniverse(universe);
+          return { ...changed, universe };
+        },
+        { sweep }
+      );
       if (
         mountedRef.current &&
         universeIdRef.current === universeId &&
