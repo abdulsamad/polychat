@@ -97,7 +97,7 @@ const ToolsSection = ({ sectionRef, byok, onUnlock }: ToolsSectionProps) => {
             <h3 className="text-sm font-medium">Firecrawl</h3>
             <p className="text-xs text-muted-foreground">
               Lets models search the web, find images and read links. Use it with your own provider
-              keys: turn on Web search in chat settings.
+              keys: pick it in chat settings, under Web search.
             </p>
           </div>
           <Button asChild variant="link" className="h-auto p-0 text-xs pointer-coarse:min-h-11">
