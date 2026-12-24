@@ -12,6 +12,7 @@ import {
   enqueuePersistence,
   clearThreadMessagesAtom,
   clearSelectedMessagesAtom,
+  forgetSyncedMessages,
   hydrateThreadMessagesAtom,
   incognitoThreadsAtom,
   loadAssistantsAtom,
@@ -37,18 +38,19 @@ import {
   threadSaveEffect,
   waitForPersistence,
   waitForQueuedWrites,
+  noteStoredChat,
+  readRecords,
   workspaceReadyAtom,
 } from '@/store';
 import type { modelProviderType } from 'utils';
 import { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
 import { useVaultUnlock } from '@/hooks/useVaultUnlock';
 import { useCanChat } from '@/hooks/useCanChat';
+import { getChatsBusyElsewhere } from '@/utils/chat-tab-locks';
 import {
-  getConfig,
   getActiveWorkspaceAccount,
   getAnonymousWorkspaceAccount,
   getMessages,
-  getThreads,
   getUserSettings,
   hasClearedEmptyChats,
   hasDismissedDemoThreads,
@@ -57,7 +59,7 @@ import {
   sweepSavedVideos,
   updateMessages,
   setActiveWorkspaceAccount,
-  setThreads,
+  updateThreads,
   hasSeenStartedToast,
 } from '@/utils/lforage';
 import {
@@ -245,19 +247,19 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
         if (cancelled) return;
       }
       setActiveWorkspaceAccount(workspaceAccountId);
+      if (isAccountChange) forgetSyncedMessages();
 
       try {
-        const [threads, messages, userSettings, savedConfig, ownsSavedQueue] = await Promise.all([
-          getThreads(),
+        const [records, messages, userSettings, ownsSavedQueue] = await Promise.all([
+          readRecords(),
           getMessages(),
           getUserSettings(),
-          getConfig(),
           claimSavedQueue(),
           store.set(loadAssistantsAtom),
         ]);
         if (cancelled) return;
 
-        let storedThreads = threads || [];
+        let storedThreads = records.chats;
         // Prompts this tab had waiting come back on hold; anything else pending was cut off.
         const storedThreadIds = new Set<string>(storedThreads.map(({ id }) => id));
         const restoredQueue = restoreQueuedMessages(
@@ -277,10 +279,12 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
           const demoWorkspace = createDemoWorkspace();
           storedThreads = demoWorkspace.threads;
           storedMessages = demoWorkspace.messages;
-          await Promise.all([
-            setThreads(storedThreads),
-            updateMessages((stored) => ({ ...stored, ...demoWorkspace.messages })),
-          ]);
+          await updateMessages((stored) => ({ ...stored, ...demoWorkspace.messages }));
+          // Another tab may have saved chats, or restored them, since the list was read.
+          await updateThreads((stored) => {
+            const storedIds = new Set<string>(stored.map(({ id }) => id));
+            return [...demoWorkspace.threads.filter(({ id }) => !storedIds.has(id)), ...stored];
+          });
         } else if (hasOutdatedDemoThreads(storedThreads)) {
           // Swap an older demo set for the current one; the visitor's own chats stay as they are.
           const demoWorkspace = createUpdatedDemoWorkspace(storedThreads);
@@ -294,12 +298,13 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
             ...demoWorkspace.threads,
           ];
           storedMessages = { ...withoutOldDemos(storedMessages), ...demoWorkspace.messages };
-          await Promise.all([
-            setThreads(storedThreads),
-            updateMessages((stored) => ({
-              ...withoutOldDemos(stored),
-              ...demoWorkspace.messages,
-            })),
+          await updateMessages((stored) => ({
+            ...withoutOldDemos(stored),
+            ...demoWorkspace.messages,
+          }));
+          await updateThreads((stored) => [
+            ...stored.filter(({ metadata }) => !metadata.isDemo),
+            ...demoWorkspace.threads,
           ]);
         }
         // Once per account: empty chats saved before chats waited for a first message. A chat
@@ -327,8 +332,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
           await enqueuePersistence(async () => {
             if (getActiveWorkspaceAccount() !== workspaceAccountId) return;
             if (emptyStoredIds.size) {
-              const latest = (await getThreads()) || [];
-              await setThreads(latest.filter(({ id }) => !emptyStoredIds.has(id)));
+              await updateThreads((latest) => latest.filter(({ id }) => !emptyStoredIds.has(id)));
             }
             await markEmptyChatsCleared();
           }).catch((error) => console.error('Failed to remove empty chats', error));
@@ -454,8 +458,10 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
           // Not awaited: the next chat opens now, rather than the emptied fork showing meanwhile.
           void enqueuePersistence(async () => {
             if (getActiveWorkspaceAccount() !== workspaceAccountId) return;
-            const latest = (await getThreads()) || [];
-            await setThreads(latest.filter(({ id }) => !untouchedForkIds.has(id)));
+            // One sent in meanwhile in another tab is no longer untouched.
+            const busy = await getChatsBusyElsewhere(workspaceAccountId);
+            busy.forEach((id) => untouchedForkIds.delete(id));
+            await updateThreads((latest) => latest.filter(({ id }) => !untouchedForkIds.has(id)));
           })
             .catch((error) => console.error('Failed to remove untouched forks', error))
             .finally(() => store.set(refreshThreadsAtom));
@@ -471,7 +477,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
             threads.filter(({ id }) => !emptyIncognitoIds.includes(id))
           );
         }
-        setConfig({ ...defaultConfig, ...savedConfig });
+        setConfig(records.config);
         hydrateThreadMessages(storedMessages);
         // Only prompts whose chat is still here: the load may have removed some since.
         restoreChatQueue(
@@ -486,6 +492,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
             'Some waiting prompts lost their files in the reload. Cancel one to get its text back, then add the files again.'
           );
         }
+        if (records.storedIds.has(threadData.id)) noteStoredChat(threadData.id);
         setThread(threadData);
         if (isAccountChange) {
           void enqueuePersistence(async () => {

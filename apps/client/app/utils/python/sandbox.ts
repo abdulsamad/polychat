@@ -63,7 +63,12 @@ const relay = `(() => {
           parent.postMessage(message, '*', files.map(({ bytes }) => bytes));
         } else {
           parent.postMessage(
-            { type: text(type, 20), id: text(data?.id, 100), message: text(data?.message, 500) },
+            {
+              type: text(type, 20),
+              id: text(data?.id, 100),
+              step: text(data?.step, 20),
+              message: text(data?.message, 500),
+            },
             '*'
           );
         }
@@ -76,7 +81,10 @@ const relay = `(() => {
     start(
       URL.createObjectURL(new Blob([workerSource], { type: 'text/javascript' })),
       () => start('data:text/javascript,' + encodeURIComponent(workerSource), () =>
-        parent.postMessage({ type: 'failed', message: 'The worker did not start.' }, '*')
+        parent.postMessage(
+          { type: 'failed', step: 'start', message: 'The worker did not start.' },
+          '*'
+        )
       )
     );
   }, { once: true });

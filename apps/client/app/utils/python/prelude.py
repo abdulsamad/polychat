@@ -1,11 +1,13 @@
 # Runs inside the sandbox, ahead of the model's code. worker.js calls reset() once a reply and
 # run() for each piece of code. It also sets AVAILABLE and LIBRARY_MODULES, from libraries.ts.
 import ast
+import bisect
 import builtins
 import datetime
 import importlib.util
 import io
 import json
+import math
 import os
 import re
 import shutil
@@ -22,7 +24,21 @@ MAX_SERIES = 6
 MAX_SCATTER_SERIES = 3
 MAX_CHARTS = 6
 MAX_FAILURES = 20
-KINDS = ("bar", "line", "area", "scatter")
+MAX_LYING_BARS = 50
+MAX_BINS = 60
+MAX_HISTOGRAM_SERIES = 3
+MAX_BOXES = 30
+MAX_OUTLIERS = 300
+MAX_HEATMAP_ROWS = 40
+MAX_HEATMAP_COLUMNS = 30
+MAX_TARGETS = 3
+# Leaves room for the edges around the values, which must fit in a chart too.
+MAX_MEASURED = 1e290
+MAX_NUMBER = 1e300
+KINDS = (
+    "bar", "barh", "stacked", "stacked100", "line", "area", "scatter", "histogram", "box", "heatmap",
+)
+KIND_ALIASES = {"hist": "histogram", "boxplot": "box", "hbar": "barh"}
 NETWORK_MODULES = re.compile(r"/(http/client|urllib/request|socket|ssl)\.py$|/pyodide/http")
 WORK = "/work"
 OUTPUT = "/output"
@@ -79,7 +95,7 @@ def _cell(value):
     if isinstance(value, (int, float)):
         number = float(value)
         # Beyond this an axis can't be drawn, infinity included.
-        if abs(number) > 1e300:
+        if abs(number) > MAX_NUMBER:
             return None
         return int(number) if number.is_integer() else number
     if isinstance(value, datetime.datetime):
@@ -87,24 +103,64 @@ def _cell(value):
     return str(value)[:200]
 
 
+def _label(value):
+    """As text where a number would lose digits, such as a long ID, or its place on an axis."""
+    number = value.item() if hasattr(value, "item") else value
+    if type(number) is int and abs(number) > 2**53 or type(number) is float and abs(number) > MAX_NUMBER:
+        return str(number)[:200]
+    return _cell(value)
+
+
 def _number(value, name):
     if _is_missing(value):
         return None
     try:
-        number = _cell(float(value))
+        number = float(value)
     except (TypeError, ValueError):
         raise ValueError(f"show_chart: '{name}' must hold numbers, but has {value!r}") from None
-    return number
+    return number if abs(number) > MAX_NUMBER else _cell(number)
+
+
+def _refuse_beyond(numbers, most):
+    beyond = [number for number in numbers if number is not None and abs(number) > most]
+    if beyond:
+        what = "infinite" if any(map(math.isinf, beyond)) else "too large to draw"
+        values = "1 value is" if len(beyond) == 1 else f"{len(beyond):,} values are"
+        raise ValueError(f"show_chart: {values} {what}. Replace or drop them first")
+
+
+def _by_name(pairs, what, fix):
+    found = {}
+    for name, value in pairs:
+        if name in found:
+            raise ValueError(f"show_chart: two {what} {name[:60]!r}. {fix}")
+        found[name] = value
+    return found
+
+
+def _columns(pairs):
+    return _by_name(pairs, "columns are named", "Rename or drop one")
 
 
 def _is_numeric(values):
-    present = [value for value in values if not _is_missing(value)]
-    return bool(present) and all(
-        isinstance(_cell(value), (int, float)) for value in present
-    )
+    kind = getattr(getattr(values, "dtype", None), "kind", "O")
+    if kind in "iuf":
+        return bool(values.notna().any())
+    if kind in "bmM":
+        return False
+    is_found = False
+    for value in values:
+        if _is_missing(value):
+            continue
+        # No cell here is a number beyond what fits.
+        if not isinstance(_cell(value), (int, float, type(None))):
+            return False
+        is_found = True
+    return is_found
 
 
 PLOTTING_MODULES = {"matplotlib", "seaborn", "plotly", "altair", "bokeh"}
+SUMMARIES = ("histogram", "box")
 COORDINATE = re.compile(r"\b(year|quarter|month|week|day|date|hour|time)s?\b", re.IGNORECASE)
 
 
@@ -121,6 +177,7 @@ def _label_column(columns, names, index, kind):
 
 
 def _table(data, kind):
+    """The data's columns by name, and the one that holds the labels."""
     if hasattr(data, "to_frame") and not hasattr(data, "columns"):
         data = data.to_frame(name=data.name if data.name is not None else "value")
     if hasattr(data, "columns") and hasattr(data, "index"):
@@ -130,7 +187,15 @@ def _table(data, kind):
             else str(name)
             for name in data.columns
         ]
-        columns = {name: list(data.iloc[:, at]) for at, name in enumerate(names)}
+        if kind not in SUMMARIES and len(data) > MAX_POINTS:
+            raise _too_many_points(len(data))
+        # A summary can be made of millions of values, so those stay in pandas.
+        keep = (lambda column: column) if kind in SUMMARIES else list
+        columns = _columns((name, keep(data.iloc[:, at])) for at, name in enumerate(names))
+        if kind in SUMMARIES:
+            label = data.index.name
+            index = {} if label is None else {str(label): data.index.to_series()}
+            return {**index, **columns}, None if label is None else str(label)
         index = [
             " ".join(str(part) for part in label) if isinstance(label, tuple) else label
             for label in data.index
@@ -142,62 +207,374 @@ def _table(data, kind):
         return columns, label
     if isinstance(data, dict):
         if all(isinstance(value, (list, tuple)) or hasattr(value, "tolist") for value in data.values()):
-            columns = {str(name): list(values) for name, values in data.items()}
+            columns = _columns((str(name), list(values)) for name, values in data.items())
         else:
             columns = {"label": list(data.keys()), "value": list(data.values())}
-        return columns, next(iter(columns), None)
+        return columns, None if kind in SUMMARIES else next(iter(columns), None)
     rows = list(data)
     if rows and all(isinstance(row, dict) for row in rows):
         names = list(dict.fromkeys(name for row in rows for name in row))
-        return {str(name): [row.get(name) for row in rows] for name in names}, str(names[0])
+        columns = _columns((str(name), [row.get(name) for row in rows]) for name in names)
+        return columns, None if kind in SUMMARIES else str(names[0])
     return {"index": list(range(len(rows))), "value": rows}, "index"
 
 
-def show_chart(data, kind="bar", x=None, y=None, title=None):
-    if kind not in KINDS:
-        raise ValueError(f"show_chart: kind must be one of {', '.join(KINDS)}, not {kind!r}")
-    if len(_charts) >= MAX_CHARTS:
-        raise ValueError(f"show_chart: at most {MAX_CHARTS} charts can be shown at once")
-    columns, label = _table(data, kind)
-    x = label if x is None else str(x)
-    if y is None:
-        y = [name for name in columns if name not in (x, "index") and _is_numeric(columns[name])]
-    elif isinstance(y, (list, tuple)):
-        y = [str(name) for name in y]
+def _too_many_points(count):
+    return ValueError(
+        f"show_chart: {count:,} points is too many (at most {MAX_POINTS:,}). "
+        "Group, resample or sample the data first"
+    )
+
+
+def _sorted_numbers(column, name):
+    kind = getattr(getattr(column, "dtype", None), "kind", "O")
+    numpy = sys.modules.get("numpy")
+    if numpy and kind not in "mM":
+        try:
+            if hasattr(column, "to_numpy"):
+                column = column.to_numpy(dtype=float, na_value=math.nan)
+            numbers = numpy.asarray(column, dtype=float)
+            return numpy.sort(numbers[~numpy.isnan(numbers)]).tolist()
+        except (TypeError, ValueError):
+            pass
+    numbers = (_number(value, name) for value in column)
+    return sorted(number for number in numbers if number is not None)
+
+
+def _groups(name, labels, values):
+    """The values under each label, in the data's order unless the labels have one of their own."""
+    if hasattr(labels, "reset_index") and hasattr(values, "reset_index"):
+        is_category = str(labels.dtype) == "category"
+        grouped = values.reset_index(drop=True).groupby(
+            labels.reset_index(drop=True), sort=is_category, observed=True
+        )
+        found = dict(iter(grouped))
     else:
-        y = [str(y)]
-    missing = [name for name in [x, *y] if name not in columns]
-    if missing:
-        raise ValueError(f"show_chart: no column {missing[0]!r}. Columns: {', '.join(columns)}")
+        is_category = False
+        found = {}
+        for label, value in zip(labels, values):
+            if not _is_missing(label):
+                found.setdefault(label, []).append(value)
+    if not is_category and all(
+        isinstance(label, datetime.date) or isinstance(_cell(label), (int, float)) for label in found
+    ):
+        try:
+            found = dict(sorted(found.items()))
+        except TypeError:
+            raise ValueError(
+                f"show_chart: {name!r} mixes values that have no order, such as dates and numbers. "
+                "Give them one type first, such as with .astype(str)"
+            ) from None
+    return _by_name(
+        ((str(_label(label)), group) for label, group in found.items()),
+        f"different groups in {name!r} read",
+        "Rename one, or make them the same first, such as with .astype(str)",
+    )
+
+
+def _summary_columns(columns, label, kind, x, y):
+    """What a histogram or box plot measures: a title for it, and its values by series or group."""
+    numeric = [name for name in columns if name != "index" and _is_numeric(columns[name])]
+    of_x = x is not None and y is None and kind == "histogram"
+    if of_x and x not in numeric:
+        raise ValueError(
+            f"show_chart: a histogram counts numbers, but {x!r} holds none. "
+            'Count text or dates first, such as with value_counts(), and use kind "bar"'
+        )
+    if kind == "box" and x is not None and y is None:
+        others = [name for name in numeric if name != x]
+        if len(others) > 1:
+            raise ValueError(
+                f"show_chart: say which column to measure with y. Columns of numbers: {', '.join(others)}"
+            )
+        of_x = not others
+        y = others or None
+    if of_x:
+        x, y = None, [x]
+    elif kind == "histogram" and x in numeric and y is not None and len(y) == 1:
+        # Counted along x, and grouped by y. The other way round works when only y holds numbers.
+        x, y = y[0], [x]
+    if y is None:
+        y = [name for name in numeric if name != label or len(numeric) == 1]
+        if kind == "histogram" and len(y) > 1:
+            raise ValueError(
+                "show_chart: say which column to count with x. "
+                f"Columns of numbers: {', '.join(y)}"
+            )
     if not y:
         raise ValueError("show_chart: there is no column of numbers to draw")
-    most = MAX_SCATTER_SERIES if kind == "scatter" else MAX_SERIES
+    if x is None:
+        return (y[0] if len(y) == 1 else ""), "", {name: columns[name] for name in y}
+    if len(y) > 1:
+        raise ValueError(f"show_chart: with x, a {kind} takes one y column, not {len(y)}")
+    if len(columns[x]) != len(columns[y[0]]):
+        raise ValueError("show_chart: every column must have the same length")
+    return y[0], x, _groups(x, columns[x], columns[y[0]])
+
+
+def _quantile(numbers, share):
+    at = (len(numbers) - 1) * share
+    below = numbers[math.floor(at)]
+    return below + (numbers[math.ceil(at)] - below) * (at % 1)
+
+
+def _bin_edges(numbers, bins):
+    """Edges at round numbers, the last one above every value, so each bin is from A to below B."""
+    low, high = numbers[0], numbers[-1]
+    span = high - low
+    whole = all(number.is_integer() for number in numbers)
+    if span <= max(abs(low), abs(high)) * 1e-12 or span < 1e-300:
+        # One value alone gets empty bins beside it, so it reads as a bar.
+        whole = whole and abs(low) < 1e12
+        pad = 2 if whole else abs(low) / 5 or 1
+        low, high, span, bins = low - pad, high + pad, pad * 2, 4
+    if bins is None:
+        spread = _quantile(numbers, 0.75) - _quantile(numbers, 0.25)
+        by_spread = span / (2 * spread) * len(numbers) ** (1 / 3) if spread else 0
+        bins = min(40, max(math.log2(len(numbers)) + 1, by_spread))
+        if whole and span <= 20:
+            bins = span
+    power = 10 ** math.floor(math.log10(span / bins))
+    width = next(step * power for step in (1, 2, 5, 10) if step * power * bins >= span * (1 - 1e-9))
+    if whole and width <= 1:
+        return [low - 0.5 + at for at in range(int(span) + 2)]
+    digits = max(0, 1 - math.floor(math.log10(width)))
+    at = math.floor(low / width)
+    if round(at * width, digits) > low:
+        at -= 1
+    edges = [round(at * width, digits)]
+    while edges[-1] <= high:
+        at += 1
+        edges.append(round(at * width, digits))
+    return edges
+
+
+def _histogram(measured, groups, bins):
+    bins = _cell(bins)
+    if bins is not None and not (isinstance(bins, int) and 1 <= bins <= MAX_BINS):
+        raise ValueError(
+            f"show_chart: bins must be a whole number from 1 to {MAX_BINS}. "
+            'For edges of your own, use pd.cut and kind "bar"'
+        )
+    if len(groups) > MAX_HISTOGRAM_SERIES:
+        raise ValueError(
+            f"show_chart: at most {MAX_HISTOGRAM_SERIES} groups fit in a histogram, not {len(groups)}. "
+            'Use kind "box" to compare more. For counts made already, use kind "bar"'
+        )
+    edges = _bin_edges(sorted(number for group in groups.values() for number in group), bins)
+    at = [[bisect.bisect_left(group, edge) for edge in edges] for group in groups.values()]
+    return {
+        "x": measured or "value",
+        "series": list(groups) if len(groups) > 1 else ["Count"],
+        "rows": [
+            [_cell(low), _cell(high), *(places[bin + 1] - places[bin] for places in at)]
+            for bin, (low, high) in enumerate(zip(edges, edges[1:]))
+        ],
+    }
+
+
+def _box(measured, grouped_by, groups):
+    if len(groups) > MAX_BOXES:
+        raise ValueError(
+            f"show_chart: at most {MAX_BOXES} boxes fit, not {len(groups)}. "
+            "Keep the largest groups, or put the rest together"
+        )
+    rows, outliers = [], []
+    for name, numbers in groups.items():
+        low, middle, high = (_quantile(numbers, share) for share in (0.25, 0.5, 0.75))
+        reach = 1.5 * (high - low)
+        start = bisect.bisect_left(numbers, low - reach)
+        end = bisect.bisect_right(numbers, high + reach)
+        whiskers = min(low, numbers[start]), max(high, numbers[end - 1])
+        rows.append(
+            [name, len(numbers)]
+            + [_cell(value) for value in (numbers[0], whiskers[0], low, middle, high, whiskers[1], numbers[-1])]
+        )
+        beyond = sorted({*numbers[:start], *numbers[end:]})
+        room = MAX_OUTLIERS // len(groups)
+        if len(beyond) > room:
+            beyond = [beyond[round(at * (len(beyond) - 1) / (room - 1))] for at in range(room)]
+        outliers += [[len(rows) - 1, _cell(value)] for value in beyond]
+    return {
+        "x": grouped_by,
+        "series": [measured or "value"],
+        "rows": rows,
+        **({"outliers": outliers} if outliers else {}),
+    }
+
+
+def _targets(target, kind):
+    if target is None:
+        return []
+    if kind == "heatmap":
+        raise ValueError("show_chart: a heatmap has no axis of values, so it takes no target")
+    named = target if isinstance(target, dict) else {"Target": target}
+    if len(named) > MAX_TARGETS:
+        raise ValueError(f"show_chart: at most {MAX_TARGETS} target lines fit, not {len(named)}")
+    lines = []
+    for name, value in named.items():
+        value = None if isinstance(value, (list, tuple, dict)) else _number(value, "target")
+        if value is None or abs(value) > MAX_NUMBER:
+            raise ValueError('show_chart: target must be a number or a dict such as {"Goal": 100}')
+        if kind == "stacked100" and (0 < value <= 1 or not 0 <= value <= 100):
+            raise ValueError(
+                "show_chart: in a stacked100 chart, target is a percentage from 0 to 100, "
+                "such as 65 for 65%"
+            )
+        lines.append({"label": str(name)[:60], "value": value})
+    return lines
+
+
+def _heatmap_name(name):
+    return re.sub(r"^(\d{4}-\d\d-\d\d) 00:00:00$", r"\1", name)[:100]
+
+
+def show_chart(
+    data, kind="bar", x=None, y=None, title=None, *, x_title=None, y_title=None, unit=None,
+    target=None, low=None, high=None, bins=None, **unknown,
+):
+    if unknown:
+        raise ValueError(
+            f"show_chart: there is no option {next(iter(unknown))!r}. The options are "
+            "x, y, title, x_title, y_title, unit, target, low, high and bins"
+        )
+    kind = KIND_ALIASES.get(kind, kind) if isinstance(kind, str) else kind
+    if kind not in KINDS:
+        hint = (
+            '. For parts of a whole, use "barh" sorted by size, or "stacked100" to compare several wholes'
+            if kind in ("pie", "donut", "doughnut", "treemap")
+            else ""
+        )
+        raise ValueError(f"show_chart: kind must be one of {', '.join(KINDS)}, not {kind!r}{hint}")
+    if len(_charts) >= MAX_CHARTS:
+        raise ValueError(f"show_chart: at most {MAX_CHARTS} charts can be shown at once")
+    if bins is not None and kind != "histogram":
+        raise ValueError('show_chart: bins is only for kind "histogram"')
+    if (low is None) != (high is None) or (low is not None and kind != "line"):
+        raise ValueError(
+            'show_chart: low and high go together, as the columns of a range around a line, with kind "line"'
+        )
+    targets = _targets(target, kind)
+    columns, label = _table(data, kind)
+    across = getattr(getattr(data, "columns", None), "name", None)
+    band = [str(low), str(high)] if low is not None else []
+    if y is not None:
+        is_list = isinstance(y, (list, tuple)) or hasattr(y, "tolist")
+        y = [str(name) for name in y] if is_list else [str(y)]
+    if x is not None:
+        x = str(x)
+    missing = [name for name in [x, *(y or []), *band] if name is not None and name not in columns]
+    if missing:
+        raise ValueError(f"show_chart: no column {missing[0]!r}. Columns: {', '.join(columns)}")
+    if kind in SUMMARIES:
+        measured, grouped_by, groups = _summary_columns(columns, label, kind, x, y)
+        groups = {name: _sorted_numbers(group, measured or name) for name, group in groups.items()}
+        groups = {name: numbers for name, numbers in groups.items() if numbers}
+        # Sorted, so their ends tell which ones to go through.
+        reaching = [numbers for numbers in groups.values() if max(-numbers[0], numbers[-1]) > MAX_MEASURED]
+        _refuse_beyond((number for numbers in reaching for number in numbers), MAX_MEASURED)
+        if not groups:
+            raise ValueError("show_chart: the data is empty")
+        chart = (
+            _histogram(measured, groups, bins)
+            if kind == "histogram"
+            else _box(measured, grouped_by, groups)
+        )
+        chart["x"] = chart["x"][:100]
+        chart["series"] = [name[:100] for name in chart["series"]]
+    else:
+        chart = _points(columns, label, kind, x, y, band)
+    axes = {"xTitle": x_title, "yTitle": y_title}
+    if kind == "heatmap" and across is not None:
+        axes["xTitle"] = x_title or across
+    options = {name: str(value)[:100] for name, value in axes.items() if value}
+    if unit:
+        options["unit"] = str(unit).strip()[:20]
+    if targets:
+        options["targets"] = targets
+    _charts.append({"kind": kind, "title": str(title)[:200] if title else "", **chart, **options})
+
+
+def _points(columns, label, kind, x, y, band):
+    x = label if x is None else x
+    if y is None:
+        # A column of a heatmap can be all gaps, such as the correlations of a constant.
+        y = [
+            name
+            for name in columns
+            if name not in (x, "index", *band)
+            and (
+                _is_numeric(columns[name])
+                or (kind == "heatmap" and all(map(_is_missing, columns[name])))
+            )
+        ]
+    if not y:
+        raise ValueError("show_chart: there is no column of numbers to draw")
+    if kind == "heatmap" and len(y) < 2:
+        raise ValueError(
+            "show_chart: a heatmap needs a table with a column for each step across, such as "
+            "df.corr(numeric_only=True) or df.pivot_table(index=..., columns=..., values=...)"
+        )
+    most = {"scatter": MAX_SCATTER_SERIES, "heatmap": MAX_HEATMAP_COLUMNS}.get(kind, MAX_SERIES)
     if len(y) > most:
-        raise ValueError(f"show_chart: at most {most} series fit in a {kind} chart, not {len(y)}")
+        hint = {
+            "heatmap": ". Group them first",
+            "scatter": "",
+            "stacked": ". Add the smallest together as Other",
+            "stacked100": ". Add the smallest together as Other",
+        }.get(kind, ". Choose them with y")
+        word = "columns" if kind == "heatmap" else "series"
+        raise ValueError(f"show_chart: at most {most} {word} fit in a {kind} chart, not {len(y)}{hint}")
     count = len(columns[x])
     if not count:
         raise ValueError("show_chart: the data is empty")
-    if any(len(columns[name]) != count for name in y):
+    if any(len(columns[name]) != count for name in [*y, *band]):
         raise ValueError("show_chart: every column must have the same length")
     if count > MAX_POINTS:
+        raise _too_many_points(count)
+    if kind == "barh" and count > MAX_LYING_BARS:
         raise ValueError(
-            f"show_chart: {count:,} points is too many (at most {MAX_POINTS:,}). "
-            "Group, resample or sample the data first"
+            f"show_chart: at most {MAX_LYING_BARS} rows fit in a barh chart, not {count}. "
+            "Show the largest, such as df.nlargest(20, column)"
+        )
+    if kind == "heatmap" and count > MAX_HEATMAP_ROWS:
+        raise ValueError(
+            f"show_chart: at most {MAX_HEATMAP_ROWS} rows fit in a heatmap, not {count}. "
+            "Use df.corr(numeric_only=True), or group the rows with df.pivot_table first"
         )
     if kind == "scatter":
         labels = [_number(value, x) for value in columns[x]]
     else:
-        labels = [_cell(value) for value in columns[x]]
-    series = [[_number(value, name) for value in columns[name]] for name in y]
-    _charts.append(
-        {
-            "kind": kind,
-            "title": str(title)[:200] if title else "",
-            "x": x[:100],
-            "series": [name[:100] for name in y],
-            "rows": [list(row) for row in zip(labels, *series)],
+        labels = [_label(value) for value in columns[x]]
+    series = [[_number(value, name) for value in columns[name]] for name in [*y, *band]]
+    placed = [*series, labels] if kind == "scatter" else series
+    _refuse_beyond((number for numbers in placed for number in numbers), MAX_NUMBER)
+    if kind == "stacked100" and any((value or 0) < 0 for values in series for value in values):
+        raise ValueError('show_chart: a stacked100 chart takes no negative numbers. Use kind "stacked"')
+    name = _heatmap_name if kind == "heatmap" else lambda name: name[:100]
+    chart = {
+        "x": x[:100],
+        "series": [name(column) for column in y],
+        "rows": [list(row) for row in zip(labels, *series)],
+    }
+    if band:
+        chart["band"] = {
+            "of": _banded_series(series[:-2], *series[-2:]),
+            "low": band[0][:100],
+            "high": band[1][:100],
         }
-    )
+    return chart
+
+
+def _banded_series(series, low, high):
+    """The series the range is around, such as the forecast beside what happened."""
+    if any(a is not None and b is not None and a > b for a, b in zip(low, high)):
+        raise ValueError("show_chart: low must not be above high")
+    fits = [
+        sum(None not in point and point[1] <= point[0] <= point[2] for point in zip(values, low, high))
+        for values in series
+    ]
+    return max(range(len(fits)), key=lambda at: (fits[at], at))
 
 
 def _own_frames(error, seen=None):
@@ -244,7 +621,7 @@ def _describe(error):
             return said
         return (
             f"{said} For charts, use show_chart(data, kind, x, y, title), "
-            "which is already defined, with kind \"bar\", \"line\", \"area\" or \"scatter\"."
+            f"which is already defined, with kind {', '.join(KINDS[:-1])} or {KINDS[-1]}."
         )
     summary = traceback.TracebackException.from_exception(error)
     if isinstance(error, OSError) and any(

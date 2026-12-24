@@ -10,12 +10,14 @@ import useCustomTiptapEditor from '@/hooks/useCustomEditor';
 import { ATTACHMENT_TYPES, IS_SPEECH_RECOGNITION_SUPPORTED } from '@/utils';
 import {
   activeChatJobAtom,
+  editorAtom,
   speechPlaybackAtom,
   threadAtom,
   threadBusyElsewhereAtom,
   threadQueuePausedAtom,
 } from '@/store';
 import clsx from 'clsx';
+import { appendToDraft, textToEditorHtml } from '@/utils/editor-html';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
 import { DATA_FILE_ACCEPT } from '@/utils/python/chat-files';
 import { getRequestKeys } from '@/utils/request-keys';
@@ -26,6 +28,7 @@ import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible';
 import ImageAttachment from '@/components/Message/ImageAttachment';
 import AttachmentViewer from '@/components/Message/AttachmentViewer';
+import DataCheck, { useCheckedFile } from '@/components/DataCheck';
 import ModelPicker from '@/components/Input/ModelPicker';
 import VideoSettingsChip from '@/components/Input/VideoSettingsChip';
 import WebSearchNotice from '@/components/Input/WebSearchNotice';
@@ -62,6 +65,9 @@ const Text = () => {
   } = useCustomTiptapEditor();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [previewAttachment, setPreviewAttachment] = useState<ImageAttachmentData>();
+  const [checkedAttachment, setCheckedAttachment] = useCheckedFile(({ id }) =>
+    imageAttachments.some((file) => file.id === id)
+  );
   const isSpeaking = useAtomValue(speechPlaybackAtom);
   const thread = useAtomValue(threadAtom);
   const { user } = useUser();
@@ -142,6 +148,7 @@ const Text = () => {
                   attachment={attachment}
                   compact
                   onOpen={() => setPreviewAttachment(attachment)}
+                  onCheck={() => setCheckedAttachment(attachment)}
                   onRemove={() => removeImageAttachment(attachment.id)}
                 />
               </li>
@@ -298,6 +305,13 @@ const Text = () => {
       <AttachmentViewer
         attachment={previewAttachment}
         onClose={() => setPreviewAttachment(undefined)}
+      />
+      <DataCheck
+        attachment={checkedAttachment}
+        onClose={() => setCheckedAttachment(undefined)}
+        onAsk={(text) =>
+          store.set(editorAtom, (draft) => appendToDraft(draft, textToEditorHtml(text)))
+        }
       />
     </>
   );

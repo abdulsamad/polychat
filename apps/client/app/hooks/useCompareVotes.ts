@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useAtomValue } from 'jotai';
 
 import type { enabledModelsType } from 'utils';
-import { enqueuePersistence } from '@/store';
+import { enqueuePersistence, restoredCountAtom } from '@/store';
 import { median, tokensPerSecond, type ResultCost } from '@/utils/compare-metrics';
 import {
   clearCompareVotes,
@@ -129,6 +130,8 @@ const useCompareVotes = (
   /** Bumped by every refresh and clear; a load that finishes under an older generation is dropped. */
   const generationRef = useRef(0);
 
+  const restoredCount = useAtomValue(restoredCountAtom);
+
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -159,7 +162,7 @@ const useCompareVotes = (
       return;
     }
     void refresh();
-  }, [isWorkspaceReady, refresh]);
+  }, [isWorkspaceReady, refresh, restoredCount]);
 
   const clear = useCallback(async () => {
     // Invalidate any in-flight refresh so it cannot restore the votes being cleared.

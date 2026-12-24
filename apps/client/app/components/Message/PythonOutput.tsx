@@ -1,20 +1,29 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useRef, useState, type RefObject } from 'react';
+import { DownloadIcon, ImageIcon, TableIcon } from 'lucide-react';
 import { ErrorBoundary } from 'react-error-boundary';
+import { toast } from 'sonner';
 import type { PythonChart as PythonChartData, PythonProgress } from 'utils';
 
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
 import {
   Table,
   TableBody,
+  TableCaption,
   TableCell,
   TableHead,
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
 import { cn } from '@/utils';
-import { createLabelFormat, formatValue } from '@/utils/python/chart-format';
+import { chartNames, getChartTable } from '@/utils/python/chart-format';
 import { useIsStaticExport } from './static-export';
 
 const PythonChart = lazy(() => import('./PythonChart'));
@@ -90,27 +99,32 @@ export const PythonStatus = ({
   </div>
 );
 
-const ChartTable = ({ x, series, rows }: PythonChartData) => {
-  const labels = createLabelFormat(rows.map(([label]) => label));
+const ChartTable = ({ chart }: { chart: PythonChartData }) => {
+  const { head, rows, format, notes } = getChartTable(chart);
   return (
     <Table className="text-xs">
+      {notes.length > 0 && (
+        <TableCaption className="mt-0 border-t px-2 py-1.5 text-left text-xs">
+          {notes.join(', ')}
+        </TableCaption>
+      )}
       <TableHeader>
         <TableRow>
-          <TableHead className="h-8 px-2">{x}</TableHead>
-          {series.map((name, at) => (
-            <TableHead key={at} className="h-8 px-2 text-right">
+          {head.map((name, at) => (
+            <TableHead key={at} className={cn('h-8 px-2', at > 0 && 'text-right')}>
               {name}
             </TableHead>
           ))}
         </TableRow>
       </TableHeader>
       <TableBody>
-        {rows.map(([label, ...values], at) => (
+        {rows.map((row, at) => (
           <TableRow key={at}>
-            <TableCell className="px-2 py-1">{label === null ? '-' : labels.full(label)}</TableCell>
-            {values.map((value, column) => (
-              <TableCell key={column} className="px-2 py-1 text-right tabular-nums">
-                {formatValue(value)}
+            {row.map((value, column) => (
+              <TableCell
+                key={column}
+                className={cn('px-2 py-1', column > 0 && 'text-right tabular-nums')}>
+                {format(value, column, row)}
               </TableCell>
             ))}
           </TableRow>
@@ -120,16 +134,63 @@ const ChartTable = ({ x, series, rows }: PythonChartData) => {
   );
 };
 
-const chartNames: Record<PythonChartData['kind'], string> = {
-  area: 'Area chart',
-  bar: 'Bar chart',
-  line: 'Line chart',
-  scatter: 'Scatter chart',
+const actionClassName =
+  'h-7 shrink-0 px-2 text-xs text-muted-foreground hover:text-foreground pointer-coarse:h-11';
+
+const SaveChart = ({
+  chart,
+  title,
+  plotRef,
+}: {
+  chart: PythonChartData;
+  title: string;
+  plotRef: RefObject<HTMLDivElement | null>;
+}) => {
+  const save = async (type: 'image' | 'data') => {
+    try {
+      const { saveChartCsv, saveChartImage } = await import('@/utils/python/chart-export');
+      if (type === 'data') saveChartCsv(chart);
+      else if (plotRef.current) await saveChartImage(chart, plotRef.current);
+      else throw new Error('The chart is not drawn');
+    } catch {
+      toast.error(
+        type === 'image'
+          ? "The image couldn't be made. You can download the data instead."
+          : "The data couldn't be downloaded. Try again."
+      );
+    }
+  };
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          title="Download"
+          aria-label={`Download ${title}`}
+          className={cn(actionClassName, 'pointer-coarse:w-11')}>
+          <DownloadIcon className="size-3.5" aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onSelect={() => void save('image')}>
+          <ImageIcon aria-hidden="true" />
+          Image (PNG)
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => void save('data')}>
+          <TableIcon aria-hidden="true" />
+          Data (CSV)
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 };
 
 export const ChartFigure = ({ chart }: { chart: PythonChartData }) => {
   const isStaticExport = useIsStaticExport();
   const [showsData, setShowsData] = useState(false);
+  const plotRef = useRef<HTMLDivElement>(null);
   const title = chart.title || chartNames[chart.kind];
   const table = (
     <div
@@ -140,7 +201,7 @@ export const ChartFigure = ({ chart }: { chart: PythonChartData }) => {
         'rounded-lg border border-border/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         !isStaticExport && 'max-h-72 overflow-auto overscroll-x-contain'
       )}>
-      <ChartTable {...chart} />
+      <ChartTable chart={chart} />
     </div>
   );
 
@@ -151,22 +212,25 @@ export const ChartFigure = ({ chart }: { chart: PythonChartData }) => {
           {title}
         </span>
         {!isStaticExport && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            aria-expanded={showsData}
-            className="h-7 shrink-0 px-2 text-xs text-muted-foreground hover:text-foreground pointer-coarse:h-11"
-            onClick={() => setShowsData((shown) => !shown)}>
-            {showsData ? 'Hide data' : 'Show data'}
-            <span className="sr-only"> for {title}</span>
-          </Button>
+          <span className="flex shrink-0 items-center">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-expanded={showsData}
+              className={actionClassName}
+              onClick={() => setShowsData((shown) => !shown)}>
+              {showsData ? 'Hide data' : 'Show data'}
+              <span className="sr-only"> for {title}</span>
+            </Button>
+            <SaveChart chart={chart} title={title} plotRef={plotRef} />
+          </span>
         )}
       </figcaption>
       {!isStaticExport && (
         <ErrorBoundary fallback={<>{!showsData && table}</>}>
           <Suspense fallback={<Skeleton className="h-64 w-full" />}>
-            <PythonChart {...chart} />
+            <PythonChart ref={plotRef} chart={chart} />
           </Suspense>
         </ErrorBoundary>
       )}

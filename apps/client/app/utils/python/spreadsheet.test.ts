@@ -1,7 +1,7 @@
 // Bundle with esbuild, then run node's test runner (see chat-context.test.ts for the command).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readSpreadsheet } from './spreadsheet';
+import { readSheet, readSpreadsheet } from './spreadsheet';
 import { workbook, zip } from './workbook.test-helper';
 
 const styles =
@@ -120,9 +120,49 @@ test('shared text is found deep in its file, and said to be missing when it is n
 
 test('an empty result stays empty, and a far cell does not fill the text with commas', async () => {
   const data =
-    '<row><c r="A1"><f>IF(1,"")</f><v></v></c><c r="B1"><v>1</v></c><c r="XFD1"><v>2</v></c></row><row><c><v>3</v></c></row>';
+    '<row><c r="A1" t="str"><f>IF(1,"")</f><v></v></c><c r="B1"><v>1</v></c><c r="XFD1"><v>2</v></c></row><row><c><v>3</v></c></row>';
   const { text } = await readSpreadsheet(workbook([{ name: 'a', data }]), 4_000);
   assert.match(text, /:\n,1,\[16381 empty columns\],2\n3$/);
+});
+
+test('a formula that was never worked out is shown as the formula', async () => {
+  // openpyxl writes an empty value and no type.
+  const data = '<row r="1"><c r="A1"><v>2</v></c><c r="B1"><f>A1*2</f><v></v></c></row>';
+  const bytes = workbook([{ name: 'a', data }]);
+  assert.match((await readSpreadsheet(bytes, 4_000)).text, /:\n2,=A1\*2$/);
+  const { rows } = await readSheet(bytes);
+  assert.deepEqual(rows[0].cells.get(1), { text: '=A1*2', type: 'formula' });
+});
+
+test('a phone reads less of a big sheet, and says how much', async () => {
+  const data = '<row><c><v>1</v></c><c><v>2</v></c></row>'.repeat(120_000);
+  const bytes = workbook([{ name: 'a', data }]);
+  const whole = await readSheet(bytes);
+  assert.deepEqual([whole.rows.length, whole.share], [120_000, 1]);
+  const part = await readSheet(bytes, undefined, true);
+  assert.ok(part.rows.length > 50_000 && part.rows.length < 80_000);
+  assert.ok(Math.abs(part.share - part.rows.length / 120_000) < 0.01);
+});
+
+test('the sheet to open is the visible one with the most rows of several cells', async () => {
+  const sheet = (rows: number, cells: number) =>
+    Array.from({ length: rows }, () => `<row>${'<c><v>1</v></c>'.repeat(cells)}</row>`).join('');
+  const bytes = workbook([
+    { name: 'Cover', data: sheet(40, 1) },
+    { name: 'Hidden', data: sheet(300, 3), state: 'hidden' },
+    { name: 'Small', data: sheet(10, 3) },
+    // Longer than what is read of each sheet to choose.
+    { name: 'Data', data: sheet(5_000, 2) },
+    { name: 'Data 2', data: sheet(2_000, 2) },
+  ]);
+  const found = await readSheet(bytes);
+  assert.deepEqual([found.index, found.rows.length, found.share], [3, 5_000, 1]);
+  assert.equal((await readSheet(bytes, 0)).index, 0);
+  const plain = workbook([
+    { name: 'a', data: '' },
+    { name: 'b', data: sheet(3, 1) },
+  ]);
+  assert.equal((await readSheet(plain)).index, 1);
 });
 
 test('the text never passes its limit, whatever the sheets are called', async () => {

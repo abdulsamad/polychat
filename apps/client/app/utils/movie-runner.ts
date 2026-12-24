@@ -1,6 +1,5 @@
 import { VideoApiError, type MovieAsset, type MovieReferenceRole, type MovieTake } from 'utils';
 
-import { enqueuePersistence } from '@/store';
 import { getGeneratedVideo } from './api-calls';
 import { getProviderKey } from './byok-vault';
 import {
@@ -14,6 +13,7 @@ import {
 } from './lforage';
 import { analyzeTakeMedia } from './movie-analysis';
 import { downscaleImage, generateMovieImage, toReferenceAttachment } from './movie-openrouter';
+import { enqueueMovieWrite } from './movie-writes';
 import { finishVideoJob, isVideoJobActive } from './video-jobs';
 
 /*
@@ -78,7 +78,7 @@ const writeTake = (
   change: (take: MovieTake) => MovieTake,
   blob?: Blob
 ) =>
-  enqueuePersistence(async () => {
+  enqueueMovieWrite(async () => {
     if (getActiveWorkspaceAccount() !== scope.accountId) throw new WorkspaceChangedError();
     const takes = await getMovieTakes(scope.storyId);
     const current = takes.find(({ id }) => id === scope.takeId);
@@ -119,7 +119,7 @@ const analyze = async (scope: MovieRenderScope & { takeId: string }) => {
   const blob = await getMovieBlob(take.mediaBlobKey);
   if (!blob) return;
   const analysis = await analyzeTakeMedia(blob, take.settings);
-  await enqueuePersistence(async () => {
+  await enqueueMovieWrite(async () => {
     if (getActiveWorkspaceAccount() !== scope.accountId) throw new WorkspaceChangedError();
     const takes = await getMovieTakes(scope.storyId);
     const current = takes.find(({ id }) => id === scope.takeId);

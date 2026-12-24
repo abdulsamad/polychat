@@ -15,6 +15,7 @@ import {
   setMessages,
   sweepSavedVideos,
 } from '@/utils/lforage';
+import type { StoredKey } from '@/utils/storage-keys';
 import { stubStores } from './localforage.test-stub';
 
 const clip = (size: number) => new Blob(['x'.repeat(size)], { type: 'video/mp4' });
@@ -48,7 +49,7 @@ test('a full store refuses the new video and removes none', async () => {
 
 test('a copy that does not read back whole is not called saved', async () => {
   const { setItem } = lforage;
-  lforage.setItem = (async (key: string, value: { savedAt: number }) =>
+  lforage.setItem = (async (key: StoredKey, value: { savedAt: number }) =>
     setItem(key, { ...value, blob: clip(3) })) as typeof setItem;
   try {
     assert.equal(await saveVideo('job', clip(10)), 'failed');

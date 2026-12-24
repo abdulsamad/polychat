@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { defaultModel } from 'utils';
 import { createDemoWorkspace } from './demo-threads';
-import { isJsonFile, parseThreadExport } from './thread-import';
+import { isBackupFile, isJsonFile, parseThreadExport } from './thread-import';
 
 const prompt = {
   id: 'p1',
@@ -252,4 +252,17 @@ test('Python runs come back checked: nothing is left running, and a bad chart is
     ]
   );
   assert.equal(new Set(runs.map(({ id }) => id)).size, 3);
+});
+
+test('a backup is known by its name, however the browser saved it', () => {
+  for (const name of [
+    'polychat-backup-2026-12-24.jsonl.gz',
+    'polychat-backup-2026-12-24.jsonl (1).gz',
+    'polychat-backup-2026-12-24(1).jsonl.gz',
+    'polychat-backup-2026-12-24.jsonl',
+  ]) {
+    assert.ok(isBackupFile({ name }), name);
+  }
+  assert.ok(!isBackupFile({ name: 'chat.json' }));
+  assert.ok(!isBackupFile({ name: 'archive.gz' }));
 });

@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useAtomValue } from 'jotai';
 import { toast } from 'sonner';
 
 import type { enabledModelsType } from 'utils';
 import { defaultModel } from 'utils';
 
-import { getDefaultThread, getSettingsForModel, type IThreadSettings } from '@/store';
+import {
+  getDefaultThread,
+  getSettingsForModel,
+  restoredCountAtom,
+  type IThreadSettings,
+} from '@/store';
 import { getUserSettings } from '@/utils/lforage';
 import type { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
 
@@ -23,6 +29,7 @@ export const useThreadDefaults = ({ open, availability }: UseThreadDefaultsOptio
   // The saved default model when it can't be used right now; it stays saved until a change here.
   const [unavailableModel, setUnavailableModel] = useState<string | null>(null);
   const { findModel, isModelAvailable, isProviderAvailable } = availability;
+  const restoredCount = useAtomValue(restoredCountAtom);
 
   useEffect(() => {
     if (!open) return;
@@ -46,7 +53,7 @@ export const useThreadDefaults = ({ open, availability }: UseThreadDefaultsOptio
     return () => {
       isActive = false;
     };
-  }, [open]);
+  }, [open, restoredCount]);
 
   useEffect(() => {
     const currentModel = findModel(threadSettings.model);

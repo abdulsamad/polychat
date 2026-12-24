@@ -31,6 +31,13 @@ import type {
   IVideoMessage,
 } from '@/store';
 import { migrateCustomInstructions, type Assistant } from '@/utils/assistants';
+import { SaveBlockedError } from '@/utils/save-status';
+import {
+  getDeviceStorage,
+  type DeclaredStore,
+  type StoredKey,
+  type StoredKeyName,
+} from '@/utils/storage-keys';
 
 /**
  * Stored thread format. Version 3 stopped saving a temperature with every chat, so a profile's
@@ -79,6 +86,8 @@ export const startedToastKey = 'has-seen-started-toast';
 export const demoThreadsDismissedKey = 'demo-threads-dismissed';
 /** Set once the empty chats saved before chats waited for a first message have been removed. */
 export const emptyChatsClearedKey = 'empty-chats-cleared';
+/** When this browser last made a backup, not whether its file was kept. */
+export const lastBackupKey = 'last-backup';
 export const compareVotesKey = 'compare-votes';
 /** Only the newest compare votes are kept so the store stays small. */
 export const MAX_COMPARE_VOTES = 500;
@@ -106,7 +115,7 @@ export const unusedVideosKey = 'chat-videos-unused';
 export const MAX_SAVED_VIDEO_BYTES = 500 * 1024 * 1024;
 const anonymousWorkspaceKey = 'anonymous-workspace-account';
 
-export const lforage = localforage.createInstance({
+export const lforage: DeclaredStore = localforage.createInstance({
   name: 'polychat',
   description: 'A chat application',
   version: 1.0,
@@ -117,15 +126,49 @@ let activeWorkspaceAccount: string | null = null;
 export const getAnonymousWorkspaceAccount = () => {
   if (typeof window === 'undefined') return 'anonymous-server';
 
-  const stored = window.localStorage.getItem(anonymousWorkspaceKey);
+  const stored = getDeviceStorage().getItem(anonymousWorkspaceKey);
   if (stored) return stored;
 
   const accountId = `anonymous-${crypto.randomUUID()}`;
-  window.localStorage.setItem(anonymousWorkspaceKey, accountId);
+  getDeviceStorage().setItem(anonymousWorkspaceKey, accountId);
   return accountId;
 };
 
-const scopedKey = (key: string) =>
+/** How long to wait for another tab's lock: one that is stuck would hold up every save here. */
+export const LOCK_WAIT_MS = 10_000;
+/** For a lock already waited out, until it is free again: writes behind that one don't add up. */
+const STUCK_LOCK_WAIT_MS = 1000;
+const stuckLocks = new Set<string>();
+
+/**
+ * Runs alone across this browser's tabs. It can't be nested in itself. The limit is only on the
+ * wait: once `run` has the lock it takes as long as it needs, and it never runs without it.
+ */
+const withLock = async <T>(name: string, run: () => Promise<T>): Promise<T> => {
+  if (typeof navigator === 'undefined' || !navigator.locks) return run();
+  const waiting = new AbortController();
+  let isGranted = false;
+  const timer = setTimeout(
+    () => waiting.abort(),
+    stuckLocks.has(name) ? STUCK_LOCK_WAIT_MS : LOCK_WAIT_MS
+  );
+  try {
+    return (await navigator.locks.request(name, { signal: waiting.signal }, () => {
+      isGranted = true;
+      clearTimeout(timer);
+      stuckLocks.delete(name);
+      return run();
+    })) as T;
+  } catch (error) {
+    if (isGranted || !waiting.signal.aborted) throw error;
+    stuckLocks.add(name);
+    throw new SaveBlockedError(`Another tab holds ${name.split(':')[0]}`);
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+const scopedKey = <Name extends StoredKeyName>(key: Name): `${Name}:${string}` | null =>
   activeWorkspaceAccount ? `${key}:${activeWorkspaceAccount}` : null;
 
 export const setActiveWorkspaceAccount = (accountId: string | null) => {
@@ -177,15 +220,10 @@ export const updateAssistants = async (
     }
     return current;
   };
-  return typeof navigator !== 'undefined' && navigator.locks
-    ? navigator.locks.request(`polychat-assistants:${key}`, run)
-    : run();
+  return withLock(`polychat-assistants:${key}`, run);
 };
 
-export const getThreads = async (): Promise<IThreads | null> => {
-  const key = scopedKey(threadsKey);
-  if (!key) return null;
-
+const readThreads = async (key: StoredKey): Promise<IThreads | null> => {
   const stored = (await lforage.getItem(key)) as IThreads | null;
   if (!stored) return null;
 
@@ -214,9 +252,48 @@ export const getThreads = async (): Promise<IThreads | null> => {
   });
 };
 
+export const getThreads = async (): Promise<IThreads | null> => {
+  const key = scopedKey(threadsKey);
+  return key ? readThreads(key) : null;
+};
+
+/** Replaces the whole list, another tab's chats included, so only tests use it. */
 export const setThreads = async (threads: IThreads) => {
   const key = scopedKey(threadsKey);
   if (key) await lforage.setItem(key, threads);
+};
+
+const withThreadsLock = <T>(key: StoredKey, run: () => Promise<T>) =>
+  withLock(`polychat-threads:${key}`, run);
+const withMessagesLock = <T>(key: StoredKey, run: () => Promise<T>) =>
+  withLock(`polychat-messages:${key}`, run);
+
+/**
+ * Reads, changes and writes the chat list as one step, so two tabs never undo each other: other
+ * tabs wait for this one, and `change` is given what is stored now. Change only the chats meant,
+ * and never hand back a list read earlier. The same list handed back writes nothing.
+ *
+ * Lock order: the save queue, then this lock, then the one in `updateMessages`. So `change` may
+ * call `updateMessages`, but never wait for `enqueuePersistence`. `undo` puts back what `change`
+ * did besides, before another tab gets in, when it or the write fails.
+ */
+export const updateThreads = async (
+  change: (threads: IThreads) => IThreads | Promise<IThreads>,
+  undo?: () => Promise<void>
+): Promise<IThreads> => {
+  const key = scopedKey(threadsKey);
+  if (!key) return [];
+  return withThreadsLock(key, async () => {
+    const stored = (await readThreads(key)) ?? [];
+    try {
+      const next = await change(stored);
+      if (next !== stored) await lforage.setItem(key, next);
+      return next;
+    } catch (error) {
+      await undo?.();
+      throw error;
+    }
+  });
 };
 
 export const getUserSettings = async (): Promise<Partial<
@@ -267,26 +344,61 @@ export const setMessages = async (messages: Record<string, IMessage[]>) => {
 /**
  * Reads, changes and writes the account's messages as one step. Every chat's messages share one
  * record, so two tabs writing it at once would each undo the other's chats: other tabs wait for
- * this one (a Web Lock), and `change` is given what is stored now, not what was read earlier.
+ * this one (a Web Lock), and `change` is given what is stored now, not what was read earlier. The
+ * same messages handed back write nothing.
  */
 export const updateMessages = async (
   change: (messages: Record<string, IMessage[]>) => Record<string, IMessage[]>
 ) => {
   const key = scopedKey(messagesKey);
   if (!key) return;
-  const run = async () => {
+  await withMessagesLock(key, async () => {
     const stored = ((await lforage.getItem(key)) as Record<string, IMessage[]> | null) || {};
-    await lforage.setItem(key, change(stored));
-  };
-  if (typeof navigator !== 'undefined' && navigator.locks) {
-    await navigator.locks.request(`polychat-messages:${key}`, run);
-  } else {
-    await run();
+    const next = change(stored);
+    if (next !== stored) await lforage.setItem(key, next);
+  });
+};
+
+/**
+ * Removes the chats `choose` names, with their messages. The list goes first, since a chat listed
+ * without its messages would look emptied, and its lock is held throughout, so a restore in another
+ * tab can't list one again in between. If the messages can't go, the chats are listed again.
+ */
+export const removeChats = async (choose: (threads: IThreads) => readonly string[]) => {
+  const removed: IMessage[] = [];
+  let messages: Record<string, IMessage[]> = {};
+  let threads: IThreads = [];
+  const key = scopedKey(threadsKey);
+  if (key) {
+    await withThreadsLock(key, async () => {
+      const stored = (await readThreads(key)) ?? [];
+      const ids = new Set(choose(stored));
+      threads = stored.filter(({ id }) => !ids.has(id));
+      if (threads.length < stored.length) await lforage.setItem(key, threads);
+      if (!ids.size) return;
+      await updateMessages((current) => {
+        messages = { ...current };
+        ids.forEach((id) => {
+          removed.push(...(messages[id] ?? []));
+          delete messages[id];
+        });
+        return messages;
+      }).catch(async (error) => {
+        if (threads.length < stored.length) {
+          await lforage
+            .setItem(key, stored)
+            .catch((undoError) => console.error('Failed to list chats again', undoError));
+        }
+        throw error;
+      });
+    });
   }
+  /** What is left, and the messages that went. */
+  return { threads, messages, removed };
 };
 
 export const markStartedToastAsSeen = async (accountId: string | null = activeWorkspaceAccount) => {
-  const key = accountId ? `${startedToastKey}:${accountId}` : null;
+  const key = accountId ? (`${startedToastKey}:${accountId}` as const) : null;
   if (!key) return false;
 
   const hasSeen = await lforage.getItem<boolean>(key);
@@ -299,6 +411,16 @@ export const markStartedToastAsSeen = async (accountId: string | null = activeWo
 export const hasSeenStartedToast = async () => {
   const key = scopedKey(startedToastKey);
   return key ? Boolean(await lforage.getItem<boolean>(key)) : false;
+};
+
+export const getLastBackupTime = async () => {
+  const key = scopedKey(lastBackupKey);
+  return key ? lforage.getItem<number>(key) : null;
+};
+
+export const setLastBackupTime = async (time: number) => {
+  const key = scopedKey(lastBackupKey);
+  if (key) await lforage.setItem(key, time);
 };
 
 export const hasDismissedDemoThreads = async () => {
@@ -323,30 +445,30 @@ export const markEmptyChatsCleared = async () => {
 };
 
 export const removeDemoThreads = async () => {
-  const threads = await getThreads();
-  const demoIds = new Set<string>(
-    (threads || []).filter((thread) => thread.metadata.isDemo).map(({ id }) => id)
-  );
-  if (!demoIds.size) return false;
+  let hasDemos = false;
+  await removeChats((threads) => {
+    const demoIds = threads.filter(({ metadata }) => metadata.isDemo).map(({ id }) => id);
+    hasDemos = demoIds.length > 0;
+    return demoIds;
+  });
+  if (hasDemos) await dismissDemoThreads();
+  return hasDemos;
+};
 
-  await Promise.all([
-    setThreads((threads || []).filter(({ id }) => !demoIds.has(id))),
-    updateMessages((stored) =>
-      Object.fromEntries(Object.entries(stored).filter(([id]) => !demoIds.has(id)))
-    ),
-  ]);
-  await dismissDemoThreads();
-  return true;
+/** Waits for a write another tab is in the middle of, which would bring the chats back. */
+const removeChatRecords = async () => {
+  const listKey = scopedKey(threadsKey);
+  const key = scopedKey(messagesKey);
+  if (!listKey || !key) return;
+  await withThreadsLock(listKey, () =>
+    withMessagesLock(key, async () => {
+      await Promise.all([lforage.removeItem(listKey), lforage.removeItem(key)]);
+    })
+  );
 };
 
 export const deleteAllChats = async () => {
-  const threadsStorageKey = scopedKey(threadsKey);
-  const messagesStorageKey = scopedKey(messagesKey);
-  await Promise.all(
-    [threadsStorageKey, messagesStorageKey]
-      .filter((key): key is string => Boolean(key))
-      .map((key) => lforage.removeItem(key))
-  );
+  await removeChatRecords();
   await removeSavedVideos(() => true);
 };
 
@@ -609,34 +731,107 @@ export const clearCompareRuns = async () => {
   if (key) await lforage.removeItem(key);
 };
 
+export interface AddedRecords<T> {
+  added: number;
+  kept: number;
+  /** Those kept, as they are here. */
+  here: T[];
+  noRoom: number;
+}
+
+/**
+ * Adds records from a backup, newest first, while there is room: nothing saved here is replaced or
+ * pushed out. A record whose id is here already is left as it is.
+ */
+const addMissingRecords = async <T extends { id: string }>(
+  key: StoredKey | null,
+  stored: readonly T[],
+  records: readonly T[],
+  {
+    limit,
+    timeOf,
+    prepare = (added) => added,
+  }: { limit: number; timeOf: (record: T) => number; prepare?: (added: T[]) => T[] }
+): Promise<AddedRecords<T>> => {
+  if (!key) throw new Error('No workspace is active.');
+  const newestFirst = (a: T, b: T) => timeOf(b) - timeOf(a);
+  const ids = new Set(stored.map(({ id }) => id));
+  const missing = records.filter(({ id }) => !ids.has(id) && ids.add(id)).sort(newestFirst);
+  const added = prepare(missing.slice(0, Math.max(0, limit - stored.length)));
+  if (added.length) await lforage.setItem(key, [...stored, ...added].sort(newestFirst));
+  const given = new Set(records.map(({ id }) => id));
+  return {
+    added: added.length,
+    kept: records.length - missing.length,
+    here: stored.filter(({ id }) => given.has(id)),
+    noRoom: missing.length - added.length,
+  };
+};
+
+export const addCompareVotes = async (votes: readonly ICompareVote[]) =>
+  addMissingRecords(scopedKey(compareVotesKey), await getCompareVotes(), votes, {
+    limit: MAX_COMPARE_VOTES,
+    timeOf: ({ timestamp }) => timestamp,
+  });
+
+export const addCompareSuites = async (suites: readonly ICompareSuite[]) =>
+  addMissingRecords(scopedKey(compareSuitesKey), await getCompareSuites(), suites, {
+    limit: MAX_COMPARE_SUITES,
+    timeOf: ({ createdAt }) => createdAt,
+  });
+
+/** Past the media limit the added runs lose their pictures and videos, never the ones here. */
+export const addCompareRuns = async (runs: readonly ICompareRun[]) => {
+  const stored = await getCompareRuns();
+  const hasMedia = ({ outputType, isMediaPruned }: ICompareRun) =>
+    Boolean(outputType) && !isMediaPruned;
+  let mediaRuns = stored.filter(hasMedia).length;
+  let withoutMedia = 0;
+  const outcome = await addMissingRecords(scopedKey(compareRunsKey), stored, runs, {
+    limit: MAX_COMPARE_RUNS,
+    timeOf: ({ timestamp }) => timestamp,
+    prepare: (added) =>
+      added.map((run) => {
+        if (!hasMedia(run)) return run;
+        mediaRuns += 1;
+        if (mediaRuns <= MAX_COMPARE_MEDIA_RUNS) return run;
+        withoutMedia += 1;
+        return pruneRunMedia(run);
+      }),
+  });
+  return { ...outcome, withoutMedia };
+};
+
 export const clearLocalData = async () => {
-  const keys = [
-    settingsKey,
-    assistantsKey,
-    threadsKey,
-    userSettingsKey,
-    messagesKey,
-    startedToastKey,
-    demoThreadsDismissedKey,
-    emptyChatsClearedKey,
-    compareVotesKey,
-    compareRunsKey,
-    compareSuitesKey,
-    unusedVideosKey,
-  ]
-    .map(scopedKey)
-    .filter((key): key is string => Boolean(key));
+  const keys = (
+    [
+      settingsKey,
+      assistantsKey,
+      userSettingsKey,
+      startedToastKey,
+      demoThreadsDismissedKey,
+      emptyChatsClearedKey,
+      compareVotesKey,
+      compareRunsKey,
+      compareSuitesKey,
+      unusedVideosKey,
+      lastBackupKey,
+    ] as const
+  )
+    .map((key) => scopedKey(key))
+    .filter((key) => key !== null);
   const accountId = activeWorkspaceAccount;
   const movieRecordKeys = accountId
     ? (await lforage.keys()).filter((key) => isMovieKeyOf(key, accountId))
     : [];
+  await removeChatRecords();
   await Promise.all([...keys, ...movieRecordKeys].map((key) => lforage.removeItem(key)));
   await removeSavedVideos(() => true);
 };
 
 /*
- * Movie Maker persistence. Callers run every read-modify-write through `enqueuePersistence`,
- * so writes never interleave. Saves write blobs and documents before the universe list entry,
+ * Movie Maker persistence. Callers run every read-modify-write through `enqueueMovieWrite`, so
+ * writes never interleave and no sweep takes media for unused before the record naming it is in. Saves write blobs and documents before the universe list entry,
  * and deletes remove the list entry first: a crash can only leave unreachable records behind,
  * which `sweepMovieStorage` removes, never a visible record that points at missing data.
  */
@@ -660,26 +855,32 @@ interface MovieTakesDocument {
   takes: MovieTake[];
 }
 
-const recordPrefix = (key: string) => {
+const recordPrefix = <Name extends StoredKeyName>(key: Name): `${Name}:${string}` | null => {
   const scoped = scopedKey(key);
   return scoped ? `${scoped}:` : null;
 };
 
+/** False for what a missing id turns into as text. */
+export const isRecordId = (id: unknown): id is string =>
+  typeof id === 'string' && Boolean(id) && id !== 'undefined' && id !== 'null';
+
 /** A record's storage key. A missing id is a bug, so it fails instead of writing "...:undefined". */
-const recordKey = (key: string, id: string) => {
-  if (typeof id !== 'string' || !id || id === 'undefined' || id === 'null')
-    throw new Error(`Missing ${key} id.`);
+const recordKey = <Name extends StoredKeyName>(
+  key: Name,
+  id: string
+): `${Name}:${string}` | null => {
+  if (!isRecordId(id)) throw new Error(`Missing ${key} id.`);
   const prefix = recordPrefix(key);
   return prefix ? `${prefix}${id}` : null;
 };
 
 /** Matches only this account's keys, so "user_1" never matches "user_12". */
-const isMovieKeyOf = (key: string, accountId: string) =>
+const isMovieKeyOf = (key: string, accountId: string): key is StoredKey =>
   movieKeys.some(
     (movieKey) => key === `${movieKey}:${accountId}` || key.startsWith(`${movieKey}:${accountId}:`)
   );
 
-const recordIdsFor = (keys: readonly string[], key: string) => {
+const recordIdsFor = (keys: readonly string[], key: StoredKeyName) => {
   const prefix = recordPrefix(key);
   return prefix
     ? keys
@@ -689,14 +890,20 @@ const recordIdsFor = (keys: readonly string[], key: string) => {
 };
 
 /** Saves and deletes take turns across tabs, so the space used is always counted right. */
-const withSavedVideos = async <T>(run: () => Promise<T>) =>
-  typeof navigator !== 'undefined' && navigator.locks
-    ? ((await navigator.locks.request(`polychat-${scopedKey(savedVideoKey)}`, run)) as T)
-    : run();
+const withSavedVideos = <T>(run: () => Promise<T>) =>
+  withLock(`polychat-${scopedKey(savedVideoKey)}`, run);
 
 export const getSavedVideo = async (jobId: string) => {
   const key = recordKey(savedVideoKey, jobId);
   return key ? lforage.getItem<Blob>(key) : null;
+};
+
+export const getSavedVideoBytes = async () => {
+  let bytes = 0;
+  for (const id of recordIdsFor(await lforage.keys(), savedVideoKey)) {
+    bytes += (await getSavedVideo(id))?.size ?? 0;
+  }
+  return bytes;
 };
 
 /**
@@ -715,11 +922,7 @@ export const saveVideo = async (
   return withSavedVideos(async () => {
     try {
       if (await lforage.getItem(key)) return 'saved';
-      let used = 0;
-      for (const id of recordIdsFor(await lforage.keys(), savedVideoKey)) {
-        used += (await getSavedVideo(id))?.size ?? 0;
-      }
-      if (used + blob.size > limit) return 'full';
+      if ((await getSavedVideoBytes()) + blob.size > limit) return 'full';
       await lforage.setItem(key, blob);
       const copy = await lforage.getItem<Blob>(key);
       if (copy?.size === blob.size && (await copy.slice(-1).arrayBuffer()).byteLength === 1) {
@@ -755,6 +958,14 @@ const usedVideoJobIds = async (inMemory: readonly IMessage[]) =>
     ...videoJobIds(Object.values((await getMessages()) ?? {}).flat()),
     ...videoJobIds(inMemory),
   ]);
+
+/** The saved videos that a stored message shows, by provider job. */
+export const getShownSavedVideos = async () => {
+  const saved = recordIdsFor(await lforage.keys(), savedVideoKey);
+  if (!saved.length) return [];
+  const used = await usedVideoJobIds([]);
+  return saved.filter((jobId) => used.has(jobId));
+};
 
 /** Removes the videos of deleted messages, except those another chat, such as a fork, shows. */
 export const removeVideosOf = async (
@@ -804,22 +1015,23 @@ export const getMovieUniverses = async (): Promise<MovieUniverse[]> => {
   );
 };
 
-const setMovieUniverses = async (universes: MovieUniverse[]) => {
+/** One step across tabs, like `updateThreads`. */
+const updateMovieUniverses = async (change: (universes: MovieUniverse[]) => MovieUniverse[]) => {
   const key = scopedKey(movieUniversesKey);
   if (!key) throw new Error('No workspace is active.');
-  await lforage.setItem<MovieUniversesDocument>(key, { v: MOVIE_SCHEMA_VERSION, universes });
+  await withLock(`polychat-movie-list:${key}`, async () => {
+    const universes = change(await getMovieUniverses());
+    await lforage.setItem<MovieUniversesDocument>(key, { v: MOVIE_SCHEMA_VERSION, universes });
+  });
 };
 
 /** Inserts or replaces a universe in the list. Write its documents first. */
-export const saveMovieUniverse = async (universe: MovieUniverse) => {
-  const universes = await getMovieUniverses();
-  const index = universes.findIndex(({ id }) => id === universe.id);
-  await setMovieUniverses(
-    index === -1
-      ? [...universes, universe]
-      : universes.map((entry, position) => (position === index ? universe : entry))
+export const saveMovieUniverse = (universe: MovieUniverse) =>
+  updateMovieUniverses((universes) =>
+    universes.some(({ id }) => id === universe.id)
+      ? universes.map((entry) => (entry.id === universe.id ? universe : entry))
+      : [...universes, universe]
   );
-};
 
 export const getMovieWorld = async (universeId: string): Promise<MovieWorld> => {
   const key = recordKey(movieWorldKey, universeId);
@@ -872,6 +1084,9 @@ export const getMovieBlob = async (blobKey: string) => {
   return key ? await lforage.getItem<Blob>(key) : null;
 };
 
+export const getMovieBlobKeys = async () =>
+  new Set(recordIdsFor(await lforage.keys(), movieBlobKey));
+
 /** Blobs are immutable: a key is written once and never overwritten. */
 export const saveMovieBlob = async (blobKey: string, blob: Blob) => {
   const key = recordKey(movieBlobKey, blobKey);
@@ -906,21 +1121,46 @@ export const saveMovieBundle = async (bundle: MovieUniverseBundle) => {
   await saveMovieUniverse(bundle.universe);
 };
 
-/** Hides the universe at once, then removes its records and any media nothing else uses. */
-export const deleteMovieUniverse = async (universeId: string) => {
-  await setMovieUniverses((await getMovieUniverses()).filter(({ id }) => id !== universeId));
-  await sweepMovieStorage();
+/** Hides the universe at once. The sweep then removes its records and any media nothing else uses. */
+export const deleteMovieUniverse = (universeId: string) =>
+  updateMovieUniverses((universes) => universes.filter(({ id }) => id !== universeId));
+
+const moviesLock = () => `polychat-movies:${activeWorkspaceAccount}`;
+
+/**
+ * Holds off sweeps, in every tab, until the function it gives is called. Any number of writers can
+ * hold it at once. A sweep never waits for them: it is skipped, and the next one does its work.
+ * Await the function before a sweep of your own, as a lock is not free the moment it is let go.
+ */
+export const holdMovieSweeps = async (): Promise<() => Promise<void>> => {
+  if (typeof navigator === 'undefined' || !navigator.locks) return async () => {};
+  return new Promise((resolve, reject) => {
+    const freed: Promise<void> = navigator.locks.request(
+      moviesLock(),
+      { mode: 'shared' },
+      () => new Promise<void>((free) => resolve(() => (free(), freed)))
+    );
+    freed.catch(reject);
+  });
 };
 
 /**
  * Removes this account's Movie Maker records that no listed universe reaches, and blobs that no
- * remaining record uses. Run it inside the persistence queue so no save is half written.
+ * remaining record uses. Run it through `enqueueMovieWrite` with `sweep`, never in the write itself,
+ * whose own hold would have it skipped.
  */
 export const sweepMovieStorage = async () => {
   if (!activeWorkspaceAccount) return;
+  if (typeof navigator === 'undefined' || !navigator.locks) return removeUnusedMovieRecords();
+  await navigator.locks.request(moviesLock(), { ifAvailable: true }, async (lock) => {
+    if (lock) await removeUnusedMovieRecords();
+  });
+};
+
+const removeUnusedMovieRecords = async () => {
   const keys = await lforage.keys();
   const universeIds = new Set((await getMovieUniverses()).map(({ id }) => id));
-  const removals: Array<string | null> = [];
+  const removals: Array<StoredKey | null> = [];
 
   for (const id of recordIdsFor(keys, movieWorldKey))
     if (!universeIds.has(id)) removals.push(recordKey(movieWorldKey, id));
@@ -941,7 +1181,5 @@ export const sweepMovieStorage = async () => {
   for (const blobKey of recordIdsFor(keys, movieBlobKey))
     if (!usedBlobs.has(blobKey)) removals.push(recordKey(movieBlobKey, blobKey));
 
-  await Promise.all(
-    removals.filter((key): key is string => Boolean(key)).map((key) => lforage.removeItem(key))
-  );
+  await Promise.all(removals.filter((key) => key !== null).map((key) => lforage.removeItem(key)));
 };

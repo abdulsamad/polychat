@@ -1,4 +1,5 @@
 import { thinkingMs, tokensPerSecond, wordCount, type ResultCost } from './compare-metrics';
+import { csvCell } from './csv';
 import type { ICompareRun, ICompareRunColumn } from './lforage';
 
 const downloadText = (content: string, filename: string, type: string) => {
@@ -13,17 +14,6 @@ const downloadText = (content: string, filename: string, type: string) => {
 };
 
 const today = () => new Date().toISOString().slice(0, 10);
-
-/**
- * Quotes text cells and neutralizes leading formula characters, so a prompt such as
- * "=HYPERLINK(...)" stays text when the file is opened in a spreadsheet.
- */
-const csvCell = (value: string | number | boolean | undefined) => {
-  if (value === undefined) return '';
-  if (typeof value !== 'string') return String(value);
-  const text = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
-  return `"${text.replace(/"/g, '""')}"`;
-};
 
 export const exportRunsJson = (runs: readonly ICompareRun[]) =>
   downloadText(

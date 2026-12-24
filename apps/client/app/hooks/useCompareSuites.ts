@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useAtomValue } from 'jotai';
 import { toast } from 'sonner';
 
-import { enqueuePersistence } from '@/store';
+import { enqueuePersistence, restoredCountAtom } from '@/store';
 import {
   deleteCompareSuite,
   getActiveWorkspaceAccount,
@@ -18,6 +19,8 @@ export const useCompareSuites = (isWorkspaceReady: boolean) => {
   const mountedRef = useRef(true);
   /** Bumped by every refresh; a load that finishes under an older generation is dropped. */
   const generationRef = useRef(0);
+
+  const restoredCount = useAtomValue(restoredCountAtom);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -50,7 +53,7 @@ export const useCompareSuites = (isWorkspaceReady: boolean) => {
       return;
     }
     void refresh();
-  }, [isWorkspaceReady, refresh]);
+  }, [isWorkspaceReady, refresh, restoredCount]);
 
   const save = useCallback(
     async (suite: ICompareSuite) => {

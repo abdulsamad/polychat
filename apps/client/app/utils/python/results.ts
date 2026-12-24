@@ -1,5 +1,7 @@
 import { z } from 'zod';
-import type { PythonChart, PythonRun } from 'utils';
+import { pythonChartKinds, type PythonChart, type PythonRun } from 'utils';
+
+import { exact } from '@/utils/backup/section';
 
 /*
  * What Python hands back, and what an imported chat claims it did, checked before the app stores
@@ -15,6 +17,17 @@ export const MAX_CHART_POINTS = 1_000;
 export const MAX_CREATED_BYTES = 10 * 1024 * 1024;
 export const MAX_CREATED_FILES = 20;
 const MAX_EARLIER_FAILURES = 20;
+const MAX_HEATMAP_COLUMNS = 30;
+const MAX_OUTLIERS = 300;
+const MAX_TARGETS = 3;
+const BOX_COLUMNS = 9;
+/** Kinds whose drawing grows with every row. A histogram can get a few bins over the 60 asked for. */
+const MAX_ROWS: Partial<Record<PythonChart['kind'], number>> = {
+  barh: 50,
+  histogram: 64,
+  box: 30,
+  heatmap: 40,
+};
 
 /** A list whose length is checked before its items, so a huge one costs nothing to refuse. */
 const list = <T extends z.ZodType>(item: T, max: number, min = 0) =>
@@ -33,24 +46,70 @@ const chartNumber = z
   .transform((value) => (Math.abs(value) < 1e-300 ? 0 : value));
 const point = z.union([chartNumber, z.string().max(200), z.null()]);
 
-export const pythonChartSchema: z.ZodType<PythonChart> = z
-  .object({
-    kind: z.enum(['bar', 'line', 'area', 'scatter']),
-    title: z.string().max(200),
-    x: z.string().max(100),
-    series: list(z.string().max(100), MAX_CHART_SERIES, 1),
-    rows: list(list(point, MAX_CHART_SERIES + 1), MAX_CHART_POINTS, 1),
-  })
-  .refine(({ kind, series, rows }) =>
-    rows.every(
-      ([label, ...values]) =>
-        values.length === series.length &&
-        values.every((value) => typeof value !== 'string') &&
-        (kind !== 'scatter' || typeof label !== 'string')
-    )
-  );
+const isNumber = (value: unknown) => typeof value === 'number';
+const isRising = (values: unknown[]) =>
+  values.every((value, at) => isNumber(value) && (!at || Number(values[at - 1]) <= Number(value)));
 
-export const pythonRunSchema: z.ZodType<PythonRun> = z.object({
+/** What each kind needs of its rows, so drawing one never meets a shape it doesn't expect. */
+const fitsKind = ({ kind, series, rows, band, targets, outliers }: PythonChart) => {
+  if (series.length > (kind === 'heatmap' ? MAX_HEATMAP_COLUMNS : MAX_CHART_SERIES)) return false;
+  if (rows.length > (MAX_ROWS[kind] ?? MAX_CHART_POINTS)) return false;
+  if (band && (kind !== 'line' || band.of >= series.length)) return false;
+  if (targets?.length && kind === 'heatmap') return false;
+  if (outliers?.some(([row]) => kind !== 'box' || row >= rows.length)) return false;
+  if (kind === 'histogram') {
+    return rows.every(
+      ([from, to, ...counts], at) =>
+        isNumber(from) &&
+        isNumber(to) &&
+        Number(from) < Number(to) &&
+        (!at || rows[at - 1][1] === from) &&
+        counts.length === series.length &&
+        counts.every((count) => isNumber(count) && Number(count) >= 0)
+    );
+  }
+  if (kind === 'box') {
+    return (
+      series.length === 1 &&
+      rows.every((row) => row.length === BOX_COLUMNS && isNumber(row[1]) && isRising(row.slice(2)))
+    );
+  }
+  return rows.every(
+    ([label, ...values]) =>
+      values.length === series.length + (band ? 2 : 0) &&
+      values.every((value) => typeof value !== 'string') &&
+      (kind !== 'scatter' || typeof label !== 'string') &&
+      (kind !== 'stacked100' || values.every((value) => Number(value) >= 0))
+  );
+};
+
+// `exact` fails the typecheck when a chart or a run gains a field that isn't read here, which an
+// import or a backup would otherwise drop.
+export const pythonChartSchema = exact<PythonChart>({
+  kind: z.enum(pythonChartKinds),
+  title: z.string().max(200),
+  x: z.string().max(100),
+  series: list(z.string().max(100), MAX_HEATMAP_COLUMNS, 1),
+  rows: list(list(point, MAX_HEATMAP_COLUMNS + 1), MAX_CHART_POINTS, 1),
+  xTitle: z.string().max(100).optional(),
+  yTitle: z.string().max(100).optional(),
+  unit: z.string().max(20).optional(),
+  targets: list(
+    exact<NonNullable<PythonChart['targets']>[number]>({
+      label: z.string().max(60),
+      value: chartNumber,
+    }),
+    MAX_TARGETS
+  ).optional(),
+  band: exact<NonNullable<PythonChart['band']>>({
+    of: z.number().int().nonnegative(),
+    low: z.string().max(100),
+    high: z.string().max(100),
+  }).optional(),
+  outliers: list(z.tuple([z.number().int().nonnegative(), chartNumber]), MAX_OUTLIERS).optional(),
+}).refine(fitsKind);
+
+export const pythonRunSchema = exact<PythonRun>({
   id: z.string().max(200),
   code: z.string().max(MAX_CODE_CHARS),
   status: z.enum(['running', 'done', 'failed', 'stopped', 'unavailable']),

@@ -4,12 +4,13 @@ import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import { useWebSearch } from '@/hooks/useWebSearch';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible';
+import { getDeviceStorage } from '@/utils/storage-keys';
 
 const SEEN_KEY = 'polychat-web-search-notice-seen';
 
 const wasSeen = () => {
   try {
-    return window.localStorage.getItem(SEEN_KEY) === '1';
+    return getDeviceStorage().getItem(SEEN_KEY) === '1';
   } catch {
     return false;
   }
@@ -34,7 +35,7 @@ const WebSearchNotice = ({ model }: { model?: ModelOption }) => {
             onClick={() => {
               setIsSeen(true);
               try {
-                window.localStorage.setItem(SEEN_KEY, '1');
+                getDeviceStorage().setItem(SEEN_KEY, '1');
               } catch {
                 // Without storage it shows again after a reload.
               }

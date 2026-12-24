@@ -73,6 +73,7 @@ import CopyButton from './CopyButton';
 import Image from './Image';
 import Text from './Text';
 import ImageAttachment from './ImageAttachment';
+import { useOpenDataCheck } from '@/components/DataCheck';
 import { useOpenChatImage } from '@/components/Thread/ChatImageViewer';
 import { isDrawableImage } from '@/utils';
 import { chatImageId, isViewableAttachment } from '@/utils/chat-images';
@@ -249,6 +250,7 @@ const MessageContent = ({
   const isImage = type === 'image_url';
   const isVideo = type === 'video_url';
   const openChatImage = useOpenChatImage();
+  const openDataCheck = useOpenDataCheck();
   const openAttachment = (attachment: ImageAttachmentData) =>
     openChatImage && isViewableAttachment(attachment)
       ? () => openChatImage(chatImageId(id, attachment.id))
@@ -786,6 +788,7 @@ const MessageContent = ({
                         attachment={attachment}
                         compact
                         onOpen={openAttachment(attachment)}
+                        onCheck={openDataCheck && (() => openDataCheck(attachment))}
                         viewerId={chatImageId(id, attachment.id)}
                       />
                     ))}
@@ -794,6 +797,7 @@ const MessageContent = ({
                         key={attachment.id}
                         attachment={attachment}
                         onOpen={openAttachment(attachment)}
+                        onCheck={openDataCheck && (() => openDataCheck(attachment))}
                         viewerId={chatImageId(id, attachment.id)}
                         // Pictures the assistant made are the answer, so show them full size.
                         compact={isUser || !isDrawableImage(attachment)}

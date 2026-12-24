@@ -36,6 +36,8 @@ interface HeldLock {
   release: () => void;
   /** Whether it was granted: one still being asked for is another tab's until then. */
   granted: boolean;
+  /** Resolves once that is known. */
+  answered: Promise<void>;
 }
 
 /** Locks this tab holds or is asking for, by name. */
@@ -72,7 +74,11 @@ export const holdChatLock = (accountId: string, threadId: string) => {
   const done = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const entry: HeldLock = { release, granted: false };
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const entry: HeldLock = { release, granted: false, answered };
   held.set(name, entry);
   const lose = (reason: ChatLockLoss) => {
     if (held.get(name) !== entry) return;
@@ -86,6 +92,7 @@ export const holdChatLock = (accountId: string, threadId: string) => {
         if (held.get(name) !== entry) return undefined;
         if (!lock) return NOT_FREE;
         entry.granted = true;
+        answer();
         getChannel().postMessage({ accountId, threadId } satisfies BusyMessage);
         return done;
       })
@@ -106,6 +113,7 @@ export const holdChatLock = (accountId: string, threadId: string) => {
     });
   settling.set(name, request);
   void request.then(() => {
+    answer();
     if (settling.get(name) === request) settling.delete(name);
   });
 };
@@ -122,6 +130,14 @@ export const takeOverChat = async (accountId: string, threadId: string) => {
     // Nothing held it any more.
   }
 };
+
+/** Whether no other tab can be using the chat, since this one has its lock. */
+export const hasChatLock = (accountId: string, threadId: string) =>
+  Boolean(held.get(lockName(accountId, threadId))?.granted);
+
+/** Resolves once this tab got the chat's lock, or didn't. At once when it isn't asking for it. */
+export const waitForChatLock = async (accountId: string, threadId: string) =>
+  held.get(lockName(accountId, threadId))?.answered;
 
 /** Lets the chat's lock go (or stops asking for it), so other tabs load what this one saved. */
 export const releaseChatLock = (accountId: string, threadId: string) => {

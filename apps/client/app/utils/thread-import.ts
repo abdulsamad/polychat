@@ -1,8 +1,25 @@
 import { z } from 'zod';
-import { defaultModel, modelProviders, supportedModels, webProblems } from 'utils';
+import {
+  defaultModel,
+  modelProviders,
+  supportedModels,
+  webProblems,
+  type ChatCitation,
+  type ChatSource,
+  type FoundImage,
+  type ImageAttachment,
+} from 'utils';
 
-import type { IMessage, IThreadSettings } from '@/store';
-import { MAX_ASSISTANT_NAME } from '@/utils/assistants';
+import type {
+  IImageMessage,
+  IMessage,
+  IMessageCommons,
+  IMessageUsage,
+  IThreadSettings,
+  IVideoMessage,
+} from '@/store';
+import { MAX_ASSISTANT_NAME, type AssistantRef } from '@/utils/assistants';
+import { exact, oneOf, text } from '@/utils/backup/section';
 import { CONTEXT_MESSAGE_LIMITS } from '@/utils/chat-context';
 import { pythonRunSchema } from '@/utils/python/results';
 
@@ -35,83 +52,115 @@ const isWebUrl = (url: string) => /^https?:\/\//i.test(url.trim());
 // The app's own files, as the example chats use (/demo/...), but not another site's (//host).
 const isSitePath = (url: string) => /^\/(?!\/)/.test(url);
 // Media is shown and downloaded from these: a javascript: link would run when clicked.
-const isMediaUrl = (url: string) =>
+export const isMediaUrl = (url: string) =>
   url === '' ||
   isSitePath(url) ||
   /^(https?:\/\/|data:(image\/(?!svg)|video\/)|blob:)/i.test(url.trim());
 
 const mediaUrl = z.string().refine(isMediaUrl);
 /** A field the chat can do without: one that doesn't fit is dropped, not the whole file. */
-const optional = <T extends z.ZodType>(schema: T) => schema.optional().catch(undefined);
+export const optional = <T extends z.ZodType>(schema: T) => schema.optional().catch(undefined);
 
-// Plain objects, which keep only the fields listed: anything else in the file never reaches the
-// components that render a message, so a crafted field can't break the chat when it opens.
-const attachment = z.object({
+/** A list the chat can do without. Items that don't fit are dropped one by one. */
+const each = <T>(item: z.ZodType<T>, max = Infinity) =>
+  optional(
+    z.array(z.unknown()).transform((values) => {
+      const read = values.flatMap((value) => {
+        const result = item.safeParse(value);
+        return result.success ? [result.data] : [];
+      });
+      return values.length && !read.length ? undefined : read.slice(0, max);
+    })
+  );
+
+type Metadata = IMessageCommons['metadata'];
+type Video = IVideoMessage['video_url'];
+
+// Only the fields listed are kept: anything else in the file never reaches the components that
+// render a message, so a crafted field can't break the chat when it opens. With `exact`, a field
+// added to one of these types and not here fails the typecheck, or imports and backups would drop it.
+const attachment = exact<ImageAttachment>({
   id: z.string(),
   name: z.string(),
-  mediaType: z.string(),
+  mediaType: text<ImageAttachment['mediaType']>(),
   size: z.number(),
   dataUrl: z
     .string()
-    .refine((url) => isSitePath(url) || /^data:[\w.+-]+\/[\w.+-]+;base64,/i.test(url)),
+    .refine(
+      (url) =>
+        isSitePath(url) || /^data:[\w.+-]+\/[\w.+-]+(?:;[\w.+-]+=[\w.+-]+)*;base64,/i.test(url)
+    ),
 });
 
 const count = optional(z.number().finite().nonnegative());
 
-const message = z
+export const imageSchema = exact<IImageMessage['image_url']>({
+  url: mediaUrl,
+  alt: z.string().catch(''),
+  size: z.string().catch(''),
+});
+
+export const videoSchema = exact<Video>({
+  url: mediaUrl,
+  mediaType: z.string().catch('video/mp4'),
+  size: z.number().catch(0),
+  sourceUrl: optional(mediaUrl),
+  thumbnail: optional(mediaUrl),
+  width: optional(z.number().positive()),
+  height: optional(z.number().positive()),
+  status: optional(
+    oneOf<NonNullable<Video['status']>>({
+      generating: true,
+      ready: true,
+      expired: true,
+      failed: true,
+    })
+  ),
+  expiresAt: optional(z.number()),
+  jobId: optional(z.string()),
+  jobStatus: optional(
+    oneOf<NonNullable<Video['jobStatus']>>({ pending: true, in_progress: true, completed: true })
+  ),
+  startedAt: optional(z.number()),
+  error: optional(z.string()),
+  terminal: optional(z.boolean()),
+  cost: optional(z.number()),
+});
+
+export const messageSchema = z
   .object({
-    role: z.enum(['user', 'assistant']),
-    type: z.enum(['text', 'image_url', 'video_url']).default('text'),
+    role: oneOf<IMessage['role']>({ user: true, assistant: true }),
+    type: oneOf<IMessage['type']>({ text: true, image_url: true, video_url: true }).default('text'),
     content: z.string(),
     reasoning: optional(z.string()),
-    imageAttachments: optional(z.array(attachment)),
-    fileAttachments: optional(z.array(attachment)),
-    sources: optional(z.array(z.object({ url: z.string(), title: optional(z.string()) }))),
-    foundImages: optional(
-      z.array(
-        z.object({
-          url: z.string(),
-          pageUrl: z.string(),
-          title: optional(z.string()),
-          query: z.string().catch(''),
-        })
-      )
-    ),
-    pythonRuns: optional(z.array(pythonRunSchema).max(MAX_PYTHON_RUNS)),
-    searchQueries: optional(z.array(z.string())),
-    citations: optional(z.array(z.object({ url: z.string(), start: z.number(), end: z.number() }))),
-    unreadLinks: optional(z.array(z.string())),
-    searchService: optional(z.literal('firecrawl')),
-    webProblem: optional(z.enum(webProblems)),
-    image_url: z
-      .object({ url: mediaUrl, alt: z.string().catch(''), size: z.string().catch('') })
-      .optional(),
-    video_url: z
-      .object({
-        url: mediaUrl,
-        mediaType: z.string().catch('video/mp4'),
-        size: z.number().catch(0),
-        sourceUrl: optional(mediaUrl),
-        thumbnail: optional(mediaUrl),
-        width: optional(z.number().positive()),
-        height: optional(z.number().positive()),
-        status: optional(z.enum(['generating', 'ready', 'expired', 'failed'])),
-        expiresAt: optional(z.number()),
-        jobId: optional(z.string()),
-        jobStatus: optional(z.enum(['pending', 'in_progress', 'completed'])),
-        startedAt: optional(z.number()),
-        error: optional(z.string()),
-        terminal: optional(z.boolean()),
-        cost: optional(z.number()),
+    imageAttachments: each(attachment),
+    fileAttachments: each(attachment),
+    sources: each(exact<ChatSource>({ url: z.string(), title: optional(z.string()) })),
+    foundImages: each(
+      exact<FoundImage>({
+        url: z.string(),
+        pageUrl: z.string(),
+        title: optional(z.string()),
+        query: z.string().catch(''),
       })
-      .optional(),
+    ),
+    pythonRuns: each(pythonRunSchema, MAX_PYTHON_RUNS),
+    searchQueries: each(z.string()),
+    citations: each(exact<ChatCitation>({ url: z.string(), start: z.number(), end: z.number() })),
+    unreadLinks: each(z.string()),
+    searchService: optional(
+      oneOf<NonNullable<IMessageCommons['searchService']>>({ firecrawl: true })
+    ),
+    webProblem: optional(z.enum(webProblems)),
+    image_url: imageSchema.optional(),
+    video_url: videoSchema.optional(),
     metadata: z.object({
       timestamp: z.number(),
       model: z.string().min(1),
       profile: z.string().nullable().catch(null),
       assistantName: optional(z.string().max(MAX_ASSISTANT_NAME)),
       usage: optional(
-        z.object({
+        exact<IMessageUsage>({
           inputTokens: count,
           outputTokens: count,
           totalTokens: count,
@@ -127,10 +176,23 @@ const message = z
       responseModelId: optional(z.string()),
       responseTimestamp: optional(z.string()),
       requestId: optional(z.string()),
-      requestState: optional(z.enum(['queued', 'streaming', 'failed', 'interrupted', 'unsent'])),
+      requestState: optional(
+        oneOf<NonNullable<Metadata['requestState']>>({
+          queued: true,
+          streaming: true,
+          failed: true,
+          interrupted: true,
+          unsent: true,
+        })
+      ),
       emptyResponse: optional(z.boolean()),
       reasoningComplete: optional(z.boolean()),
-      timing: optional(z.object({ ttftMs: count, totalMs: z.number().finite().nonnegative() })),
+      timing: optional(
+        exact<NonNullable<Metadata['timing']>>({
+          ttftMs: count,
+          totalMs: z.number().finite().nonnegative(),
+        })
+      ),
     }),
   })
   // A picture or video message is nothing without its media.
@@ -142,13 +204,26 @@ const message = z
 const compact = <T extends object>(value: T): T =>
   Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined)) as T;
 
-const settings = z.looseObject({
+export const settingsSchema = z.looseObject({
   model: z.string().catch(''),
   modelProvider: optional(z.enum(modelProviders)),
-  modelType: optional(z.enum(['text', 'image', 'video'])),
+  modelType: optional(
+    oneOf<NonNullable<IThreadSettings<string>['modelType']>>({
+      text: true,
+      image: true,
+      video: true,
+    })
+  ),
   profile: optional(z.string()),
-  assistant: optional(z.object({ id: z.string(), name: z.string().max(MAX_ASSISTANT_NAME) })),
-  conversationContextMode: optional(z.enum(['single-turn', 'multi-turn'])),
+  assistant: optional(
+    exact<AssistantRef>({ id: z.string(), name: z.string().max(MAX_ASSISTANT_NAME) })
+  ),
+  conversationContextMode: optional(
+    oneOf<NonNullable<IThreadSettings<string>['conversationContextMode']>>({
+      'single-turn': true,
+      'multi-turn': true,
+    })
+  ),
   contextMessageLimit: optional(z.union(CONTEXT_MESSAGE_LIMITS.map((limit) => z.literal(limit)))),
   isTextToSpeechEnabled: optional(z.boolean()),
   showDetailedUsage: optional(z.boolean()),
@@ -159,10 +234,10 @@ const settings = z.looseObject({
 
 const chatExport = z.object({
   thread: z.looseObject({
-    settings,
+    settings: settingsSchema,
     metadata: z.looseObject({ name: z.string(), version: optional(z.number()) }),
   }),
-  messages: z.array(message),
+  messages: z.array(messageSchema),
 });
 
 const hostedModelNames = new Set<string>(supportedModels.map(({ name }) => name));
@@ -172,7 +247,9 @@ const hostedModelNames = new Set<string>(supportedModels.map(({ name }) => name)
  * knows is kept, even one whose key isn't added here yet, as with any saved chat; anything else
  * starts on the default model.
  */
-const readSettings = (exported: z.infer<typeof settings>): ThreadImport['settings'] => {
+export const readSettings = (
+  exported: z.infer<typeof settingsSchema>
+): ThreadImport['settings'] => {
   const { model, modelProvider, modelType, modelConfig, ...rest } = exported;
   const kept = Object.fromEntries(
     Object.entries({
@@ -196,7 +273,10 @@ const readSettings = (exported: z.infer<typeof settings>): ThreadImport['setting
   return { ...kept, model: defaultModel };
 };
 
-const readMessage = (exported: z.infer<typeof message>, newId: () => string): IMessage => {
+export const readMessage = (
+  exported: z.infer<typeof messageSchema>,
+  newId: () => string
+): IMessage => {
   const { image_url, video_url, metadata, ...rest } = exported;
   const sources = rest.sources?.filter(({ url }) => isWebUrl(url)).map(compact);
   const sourceUrls = new Set(sources?.map(({ url }) => url));
@@ -270,6 +350,10 @@ export const parseThreadExport = (
     },
   };
 };
+
+/** By its name, as downloaded: a browser may unpack it or number a second copy. */
+export const isBackupFile = ({ name }: Pick<File, 'name'>) =>
+  /\.jsonl(?: ?\(\d+\))?(?:\.gz)?$/i.test(name);
 
 /** Whether a file looks like a JSON export by its type or name, before reading it. */
 export const isJsonFile = ({ name, type }: Pick<File, 'name' | 'type'>) =>
