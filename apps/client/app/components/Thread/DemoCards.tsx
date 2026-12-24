@@ -3,7 +3,6 @@ import { Link } from 'react-router';
 import { useAtomValue } from 'jotai';
 import {
   BrainCircuitIcon,
-  ChartLineIcon,
   ChevronRightIcon,
   Columns3Icon,
   FileSpreadsheetIcon,
@@ -13,6 +12,7 @@ import {
   MessageSquareIcon,
   PencilRulerIcon,
   ScanSearchIcon,
+  TrophyIcon,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -26,7 +26,7 @@ const demoIcons: Record<string, LucideIcon> = {
   'demo-sketch': PencilRulerIcon,
   'demo-think': BrainCircuitIcon,
   'demo-saturn': ImagesIcon,
-  'demo-doors': ChartLineIcon,
+  'demo-cup': TrophyIcon,
   'demo-search': GlobeIcon,
   'demo-image': ImageIcon,
   'demo-photo': ScanSearchIcon,

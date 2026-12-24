@@ -20,17 +20,17 @@ const demoWinterPoster = '/demo/night-bites-winter.jpg';
 // https://commons.wikimedia.org/wiki/File:Dieffenbachia_seguine_-_Comigo_Ninguem_Pode.jpg
 const demoHouseplant = '/demo/houseplant.jpg';
 // Raise when the demo set changes, so visitors who have the older set get the new one.
-const DEMO_SET_VERSION = 7;
+const DEMO_SET_VERSION = 8;
 // The set version each demo first appeared in. Demos not listed arrived in version 1.
 const demoIntroducedIn: Record<string, number> = {
   'demo-search': 4,
   'demo-spreadsheet': 5,
   'demo-image': 5,
-  'demo-photo': 7,
-  'demo-sketch': 7,
-  'demo-think': 7,
-  'demo-saturn': 7,
-  'demo-doors': 7,
+  'demo-photo': 8,
+  'demo-sketch': 8,
+  'demo-think': 8,
+  'demo-saturn': 8,
+  'demo-cup': 8,
 };
 const demoMessageId = (id: string) => id as IMessage['id'];
 
@@ -185,7 +185,7 @@ const createDemo = (
 /**
  * Example chats for a first visit, in the order the home screen shows them. Each shows something a
  * plain chat can't: Python that cleans a workbook and makes an Excel report, a sketch turned into a
- * working page, Python that plays out a puzzle, and five that need an API key: a math problem solved
+ * working page, Python that plays out a tournament, and five that need an API key: a math problem solved
  * with the thinking shown, a photo search, a photo it identifies and looks up, a poster it makes and then
  * edits, and a cited web search.
  */
@@ -294,62 +294,79 @@ Order 1027 has no quantity, so it isn't counted. Tell me the number and I'll add
     ],
     0
   );
-  const doors = createDemo(
-    'doors',
-    'Switch or stay?',
+  const cup = createDemo(
+    'cup',
+    'Who wins the cup?',
     [
       message(
-        'demo-doors-user',
+        'demo-cup-user',
         'user',
-        'On a game show, I pick one of three doors to win a car. The host opens another door with a goat behind it. Should I switch? Prove it.',
+        '16 teams, one knockout cup. The Falcons are favourites, but their star player might miss it. How much does that change their chances?',
         now - 12_000
       ),
       message(
-        'demo-doors-assistant',
+        'demo-cup-assistant',
         'assistant',
-        `Yes, **switch**. You win about **2 times in 3** by switching, and only 1 in 3 by staying.
+        `**A lot.** With their star, the Falcons win about **1 cup in 3**. Without, it's about **1 in 7**, and the Tigers become favourites.
 
-Your first pick is wrong 2 times in 3. When it is, the host has to leave the car behind the other door.
+Press **Run** to play the cup 10,000 times each way and see every team's chances. The first run downloads about 21 MB.
 
-Don't take my word for it: press **Run** to play 10,000 games. The first run downloads about 21 MB.
-
-\`\`\`python doors.py
+\`\`\`python cup.py
 import random
+from collections import Counter
 import pandas as pd
 
 random.seed(7)
-doors = [1, 2, 3]
-stay = switch = 0
-rows = []
+cups = 10_000
+rounds = ["Last 8", "Last 4",
+          "Final", "Win"]
 
-for game in range(1, 10_001):
-    car = random.choice(doors)
-    pick = random.choice(doors)
-    # The host opens a door with a goat
-    goats = [d for d in doors
-             if d not in (car, pick)]
-    opened = random.choice(goats)
-    other = 6 - pick - opened
+# Each team's strength, in draw order
+teams = {
+    "Falcons": 1900, "Otters": 1540,
+    "Comets": 1690, "Badgers": 1670,
+    "Wolves": 1780, "Herons": 1600,
+    "Pirates": 1720, "Foxes": 1650,
+    "Tigers": 1840, "Moles": 1560,
+    "Rockets": 1700, "Owls": 1660,
+    "Sharks": 1800, "Geese": 1580,
+    "Knights": 1740, "Bears": 1630,
+}
 
-    stay += pick == car
-    switch += other == car
-    if game % 5 == 0 and game <= 500:
-        rows.append({
-            "Games": game,
-            "Switch": 100 * switch / game,
-            "Stay": 100 * stay / game,
-        })
+def winner(teams, a, b):
+    gap = teams[b] - teams[a]
+    chance = 1 / (1 + 10 ** (gap / 400))
+    wins = random.random() < chance
+    return a if wins else b
 
-print(f"Switching won {switch:,} games")
-print(f"Staying won {stay:,} games")
+def play(teams):
+    got = {r: Counter() for r in rounds}
+    for _ in range(cups):
+        left = list(teams)
+        for r in rounds:
+            home, away = left[::2], left[1::2]
+            left = [winner(teams, a, b) for
+                    a, b in zip(home, away)]
+            got[r].update(left)
+    table = pd.DataFrame(got).fillna(0)
+    return table * 100 / cups
 
-chart = pd.DataFrame(rows)
-chart = chart.set_index("Games")
-show_chart(chart, "line",
-           title="Games won so far (%)")
+full = play(teams)
+hurt = play({**teams, "Falcons": 1780})
+
+print("Full squad, chance to reach (%)")
+print(full.nlargest(6, "Win").round(1))
+
+chart = pd.DataFrame({
+    "Full squad": full["Win"],
+    "Falcons star out": hurt["Win"],
+}).nlargest(6, "Full squad")
+chart = chart.rename_axis("Team").round(1)
+show_chart(chart, "bar",
+           title="Chance to win (%)")
 \`\`\`
 
-This assumes the host knows where the car is and always shows a goat.`,
+The teams and their strengths are made up. Each 400 points of strength makes a team 10 times as likely to win a match, as in chess ratings. Change the numbers to try your own cup.`,
         now - 11_000
       ),
     ],
@@ -618,7 +635,7 @@ This assumes the host knows where the car is and always shows a goat.`,
     },
     { demoKeyModel: 'Nano Banana 3' }
   );
-  const demos = [spreadsheet, sketch, think, saturn, photo, image, doors, search];
+  const demos = [spreadsheet, sketch, think, saturn, photo, image, cup, search];
   return {
     threads: demos.map(({ messages: _messages, ...thread }) => thread),
     messages: Object.fromEntries(demos.map(({ id, messages }) => [id, messages])),
@@ -658,7 +675,7 @@ export const demoSummaries: Record<string, string> = {
   'demo-sketch': 'Draw it, then use it',
   'demo-think': 'Thinks first - API key',
   'demo-saturn': 'From NASA - API key',
-  'demo-doors': 'Python plays it out',
+  'demo-cup': 'Python plays it out',
   'demo-search': 'With sources - API key',
   'demo-image': 'Then edit it - API key',
   'demo-photo': 'Looks it up - API key',
