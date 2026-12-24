@@ -555,11 +555,25 @@ const hasAllOf = (here: UniverseItem, item: UniverseItem, blobKeys: ReadonlySet<
   );
 };
 
-/** Opening a universe and saving it as it was changes only this. */
-const withoutTime = ({ missing: _missing, universe: saved, ...item }: UniverseItem) => ({
+/**
+ * Paying without being asked is allowed here, by the person, never by a file: a changed one could
+ * spend on their key. With a limit of 0 every call asks.
+ */
+const withoutSpendLimit = (item: UniverseItem): UniverseItem => ({
   ...item,
-  universe: { ...saved, updatedAt: 0 },
+  universe: { ...item.universe, ai: { ...item.universe.ai, autoConfirmLimit: 0 } },
+  stories: item.stories.map((entry) => {
+    if (!entry.aiOverride) return entry;
+    const { autoConfirmLimit: _limit, ...override } = entry.aiOverride;
+    return { ...entry, aiOverride: override };
+  }),
 });
+
+/** Only the time changes when a universe is opened and saved, and the limit isn't restored. */
+const comparable = (item: UniverseItem) => {
+  const { missing: _missing, universe: saved, ...rest } = withoutSpendLimit(item);
+  return { ...rest, universe: { ...saved, updatedAt: 0 } };
+};
 
 /**
  * A universe here is never changed, except that media it had lost is put back. One that has every
@@ -601,7 +615,7 @@ export const moviesSection = defineSection<MovieItem>({
         : null;
     }
     const item = universeSchema.safeParse(value);
-    return item.success ? withoutUndefined(item.data) : null;
+    return item.success ? withoutSpendLimit(withoutUndefined(item.data)) : null;
   },
   getLost: (item) =>
     isUniverse(item) && item.missing ? [{ count: item.missing, what: 'media file' }] : [],
@@ -624,7 +638,7 @@ export const moviesSection = defineSection<MovieItem>({
       const here = existing && (await readUniverse(existing));
       if (here && hasAllOf(here, item, blobKeys)) {
         if ([...mediaOf(here)].some((key) => added.has(key))) return 'added';
-        return isSameContent(withoutTime(here), withoutTime(item)) ? 'kept' : 'different';
+        return isSameContent(comparable(here), comparable(item)) ? 'kept' : 'different';
       }
       const storyIds = new Set(
         (await Promise.all(saved.map(({ id }) => getMovieStories(id)))).flatMap(({ stories }) =>
@@ -637,7 +651,7 @@ export const moviesSection = defineSection<MovieItem>({
       const { id } = next.universe;
       const copy = isCopy && saved.find((entry) => entry.id === id);
       if (copy) {
-        return isSameContent(withoutTime(await readUniverse(copy)), withoutTime(next))
+        return isSameContent(comparable(await readUniverse(copy)), comparable(next))
           ? 'kept'
           : 'different';
       }
