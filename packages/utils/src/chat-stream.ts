@@ -74,12 +74,40 @@ export const webProblems = [
 ] as const;
 export type WebProblem = (typeof webProblems)[number];
 
+export const pythonChartKinds = [
+  'bar',
+  'barh',
+  'stacked',
+  'stacked100',
+  'line',
+  'area',
+  'scatter',
+  'histogram',
+  'box',
+  'heatmap',
+] as const;
+
 export interface PythonChart {
-  kind: 'bar' | 'line' | 'area' | 'scatter';
+  kind: (typeof pythonChartKinds)[number];
   title: string;
   x: string;
   series: string[];
+  /**
+   * A label, then a number for each series, and with a `band` its low and high. Two kinds differ:
+   * - `histogram`: where a bin starts and ends, then its count for each series.
+   * - `box`: a label, then the count, minimum, lower whisker, first quartile, median, third
+   *   quartile, upper whisker and maximum.
+   */
   rows: (number | string | null)[][];
+  xTitle?: string;
+  yTitle?: string;
+  /** The unit of the measured numbers, such as "$" or "kg". */
+  unit?: string;
+  targets?: { label: string; value: number }[];
+  /** The columns that hold the range around one of the series, by its place. */
+  band?: { of: number; low: string; high: string };
+  /** For `box`: the place of a row, and a value beyond its whiskers. */
+  outliers?: [row: number, value: number][];
 }
 
 export interface PythonRun {

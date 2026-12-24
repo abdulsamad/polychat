@@ -7,6 +7,12 @@
  * Nothing is added to the browser history. Browsers without CloseWatcher keep their usual back.
  */
 
+/**
+ * On something inside a dialog that ends at Escape by itself, such as an open chart tip. The
+ * dialog's `onEscapeKeyDown` looks for it around the focus and stays open.
+ */
+export const OWN_ESCAPE_ATTRIBUTE = 'data-own-escape';
+
 interface Watcher {
   onclose: (() => void) | null;
   destroy: () => void;
