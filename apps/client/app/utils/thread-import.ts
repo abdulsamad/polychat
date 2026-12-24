@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { defaultModel, modelProviders, supportedModels, webProblems } from 'utils';
 
 import type { IMessage, IThreadSettings } from '@/store';
+import { MAX_ASSISTANT_NAME } from '@/utils/assistants';
 import { CONTEXT_MESSAGE_LIMITS } from '@/utils/chat-context';
 import { pythonRunSchema } from '@/utils/python/results';
 
@@ -106,6 +107,7 @@ const message = z
       timestamp: z.number(),
       model: z.string().min(1),
       profile: z.string().nullable().catch(null),
+      assistantName: optional(z.string().max(MAX_ASSISTANT_NAME)),
       usage: optional(
         z.object({
           inputTokens: count,
@@ -143,6 +145,7 @@ const settings = z.looseObject({
   modelProvider: optional(z.enum(modelProviders)),
   modelType: optional(z.enum(['text', 'image', 'video'])),
   profile: optional(z.string()),
+  assistant: optional(z.object({ id: z.string(), name: z.string().max(MAX_ASSISTANT_NAME) })),
   conversationContextMode: optional(z.enum(['single-turn', 'multi-turn'])),
   contextMessageLimit: optional(z.union(CONTEXT_MESSAGE_LIMITS.map((limit) => z.literal(limit)))),
   isTextToSpeechEnabled: optional(z.boolean()),
@@ -172,6 +175,7 @@ const readSettings = (exported: z.infer<typeof settings>): ThreadImport['setting
   const kept = Object.fromEntries(
     Object.entries({
       profile: rest.profile,
+      assistant: rest.assistant,
       conversationContextMode: rest.conversationContextMode,
       contextMessageLimit: rest.contextMessageLimit,
       isTextToSpeechEnabled: rest.isTextToSpeechEnabled,

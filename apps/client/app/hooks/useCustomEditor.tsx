@@ -6,7 +6,12 @@ import { useAtom } from 'jotai';
 import { useUser } from '@clerk/react-router';
 import { toast } from 'sonner';
 
-import { composerAttachmentsAtom, editorAtom, threadAtom } from '@/store/index';
+import {
+  composerAttachmentsAtom,
+  editorAtom,
+  threadAssistantAtom,
+  threadAtom,
+} from '@/store/index';
 import { isHostedModel, type ImageAttachment } from 'utils';
 import { useAtomValue } from 'jotai';
 import {
@@ -31,8 +36,8 @@ import useFileDrop, {
 
 import useSubmitMessage from './useSubmitMessage';
 
-// The placeholder reads this on every repaint: during a reply, it says a prompt will wait for it.
-const placeholderState = { isReplying: false };
+// The placeholder reads this on every repaint: who answers, and that a prompt waits for a reply.
+const placeholderState = { isReplying: false, assistantName: '' };
 
 const extensions = [
   StarterKit.configure({
@@ -44,7 +49,9 @@ const extensions = [
     placeholder: () =>
       placeholderState.isReplying
         ? 'Add a follow-up - it sends after this reply'
-        : 'Ask anything...',
+        : placeholderState.assistantName
+          ? `Message ${placeholderState.assistantName}...`
+          : 'Ask anything...',
   }),
 ];
 
@@ -72,6 +79,10 @@ const useCustomEditor = () => {
   const { isChatLoading, submitMessage, unlockThreadKey, stopChat } = useSubmitMessage();
 
   const selectedModel = thread ? findModel(thread.settings.model) : undefined;
+  const assistant = useAtomValue(threadAssistantAtom);
+  // Image and video models take no instructions.
+  const isTextModel = (selectedModel?.type ?? thread?.settings.modelType ?? 'text') === 'text';
+  const assistantName = isTextModel ? (assistant?.name ?? '') : '';
   const canAttachImages = Boolean(
     selectedModel?.type === 'text'
       ? selectedModel.supportsVision
@@ -310,9 +321,10 @@ const useCustomEditor = () => {
 
   useEffect(() => {
     placeholderState.isReplying = isChatLoading;
+    placeholderState.assistantName = assistantName;
     // An empty transaction repaints the placeholder; nothing in the document changes.
     if (editor && !editor.isDestroyed) editor.view.dispatch(editor.state.tr);
-  }, [editor, isChatLoading]);
+  }, [assistantName, editor, isChatLoading]);
 
   // On a desktop, the composer is ready to type in when the page loads and when a chat opens. Not
   // on touch screens, where focusing it would open the keyboard over the chat.

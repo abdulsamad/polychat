@@ -1,16 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useAtom, useAtomValue, useSetAtom } from 'jotai';
+import { useAtom, useAtomValue, useSetAtom, useStore } from 'jotai';
 import { SlidersHorizontal } from 'lucide-react';
+import { toast } from 'sonner';
 
 import {
+  assistantFormAtom,
   byokProviderRequestAtom,
-  configAtom,
+  messagesAtom,
+  threadAssistantNoticeAtom,
   threadAtom,
   updateThreadSettingsAtom,
   selectThreadModelAtom,
   threadSettingsOpenAtom,
   type UserSettingsScrollTarget,
 } from '@/store';
+import type { Assistant } from '@/utils/assistants';
+import { useAssistantPicker } from '@/hooks/useAssistantPicker';
 import { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { Button } from '@/components/ui/button';
@@ -27,7 +32,7 @@ import ThreadSettingsFields from '@/components/ThreadSettingsFields';
 import { useSettingsPanel } from '@/hooks/useUrlPanel';
 
 const SettingsDropdown = () => {
-  const config = useAtomValue(configAtom);
+  const store = useStore();
   const thread = useAtomValue(threadAtom);
   const updateThreadSettings = useSetAtom(updateThreadSettingsAtom);
   const selectThreadModel = useSetAtom(selectThreadModelAtom);
@@ -39,7 +44,17 @@ const SettingsDropdown = () => {
   const [pendingUserSettingsTarget, setPendingUserSettingsTarget] =
     useState<UserSettingsScrollTarget | null>(null);
 
-  const customInstructions = config.customInstructions || '';
+  const setAssistantForm = useSetAtom(assistantFormAtom);
+  const assistantNotice = useAtomValue(threadAssistantNoticeAtom);
+  const { pickForChat, pickProfileForChat } = useAssistantPicker(availability);
+
+  const pickAssistant = async (assistant: Assistant) => {
+    const notice = await pickForChat(assistant);
+    // The unlock prompt can close this menu, and only an empty chat shows the notice elsewhere.
+    if (notice && !store.get(threadSettingsOpenAtom) && store.get(messagesAtom).length) {
+      toast.info(notice.text);
+    }
+  };
 
   const openUserSettings = useCallback(
     (target: UserSettingsScrollTarget) => {
@@ -63,7 +78,7 @@ const SettingsDropdown = () => {
   if (!thread) return null;
 
   const trigger = (
-    <Button variant="ghost" size="icon">
+    <Button variant="ghost" size="icon" data-chat-settings>
       <SlidersHorizontal className="size-[18px]" />
       <span className="sr-only">Open chat settings</span>
     </Button>
@@ -85,7 +100,13 @@ const SettingsDropdown = () => {
         settings={thread.settings}
         scope="chat"
         availability={availability}
-        customInstructions={customInstructions}
+        assistantNotice={assistantNotice}
+        onPickAssistant={(assistant) => void pickAssistant(assistant)}
+        onPickProfile={pickProfileForChat}
+        onOpenAssistantForm={(id) => {
+          setAssistantForm({ id, threadId: thread.id, focus: true });
+          openUserSettings('assistants');
+        }}
         onModelChange={(name) => selectThreadModel({ name, option: availability.findModel(name) })}
         onChange={updateThreadSettings}
         onOpenSettings={openUserSettings}

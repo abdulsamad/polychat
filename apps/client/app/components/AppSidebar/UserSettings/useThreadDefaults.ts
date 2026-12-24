@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useAtomValue } from 'jotai';
 import { toast } from 'sonner';
 
 import type { enabledModelsType } from 'utils';
 import { defaultModel } from 'utils';
 
-import { configAtom, getDefaultThread, getSettingsForModel, type IThreadSettings } from '@/store';
+import { getDefaultThread, getSettingsForModel, type IThreadSettings } from '@/store';
 import { getUserSettings } from '@/utils/lforage';
 import type { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
 
@@ -14,15 +13,9 @@ type ModelAvailability = ReturnType<typeof useByokModelAvailability>;
 interface UseThreadDefaultsOptions {
   open: boolean;
   availability: Pick<ModelAvailability, 'findModel' | 'isModelAvailable' | 'isProviderAvailable'>;
-  setCustomInstructionsDraft: (value: string) => void;
 }
 
-export const useThreadDefaults = ({
-  open,
-  availability,
-  setCustomInstructionsDraft,
-}: UseThreadDefaultsOptions) => {
-  const config = useAtomValue(configAtom);
+export const useThreadDefaults = ({ open, availability }: UseThreadDefaultsOptions) => {
   const [threadSettings, setThreadSettings] = useState<IThreadSettings<enabledModelsType>>(
     () => getDefaultThread().settings
   );
@@ -33,7 +26,6 @@ export const useThreadDefaults = ({
 
   useEffect(() => {
     if (!open) return;
-    setCustomInstructionsDraft(config.customInstructions || '');
 
     let isActive = true;
     setIsLoading(true);
@@ -54,7 +46,7 @@ export const useThreadDefaults = ({
     return () => {
       isActive = false;
     };
-  }, [config.customInstructions, open]);
+  }, [open]);
 
   useEffect(() => {
     const currentModel = findModel(threadSettings.model);
