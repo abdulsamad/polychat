@@ -44,7 +44,7 @@ interface CodeBlockProps {
 }
 
 const runButtonClassName =
-  'h-8 gap-1.5 px-2 text-code-foreground hover:bg-code-foreground/10 hover:text-code-foreground active:scale-[0.95] aria-disabled:cursor-default aria-disabled:opacity-50 motion-reduce:active:scale-100 pointer-coarse:h-10';
+  'h-8 gap-1.5 px-2 text-code-foreground hover:bg-code-foreground/10 hover:text-code-foreground active:scale-[0.95] aria-disabled:cursor-default aria-disabled:opacity-50 motion-reduce:active:scale-100 pointer-coarse:h-11 pointer-coarse:min-w-11';
 
 const views = ['code', 'preview'] as const;
 type View = (typeof views)[number];
@@ -252,7 +252,7 @@ const CodeBlock = ({
         'my-4 block w-full min-w-0 max-w-full overflow-hidden rounded-xl border border-code-foreground/10 bg-code text-code-foreground shadow-sm',
         isStaticExport && 'export-code'
       )}>
-      <figcaption className="@container flex min-h-10 items-center justify-between gap-3 border-b border-code-foreground/10 bg-code-header px-2.5 py-1.5 sm:px-3">
+      <figcaption className="@container flex min-h-10 items-center justify-between gap-3 border-b border-code-foreground/10 bg-code-header px-2.5 py-1.5 pointer-coarse:py-1 pointer-coarse:pr-1 sm:px-3">
         <div className="flex min-w-0 items-center gap-2 font-mono text-xs">
           <span className="truncate text-code-foreground" title={downloadName}>
             {downloadName}
@@ -261,6 +261,8 @@ const CodeBlock = ({
             className={cn(
               'shrink-0 rounded-md border border-code-foreground/10 px-1.5 py-0.5 text-[0.6875rem] text-code-foreground/75',
               !isStaticExport && 'hidden @xs:block',
+              // The larger tabs need its room on phones, and the name's extension says the same.
+              previewKind && 'pointer-coarse:@max-md:hidden',
               // Makes room for the block's name, which results refer to.
               isResultHidden && '@xs:hidden @lg:block'
             )}>
@@ -274,7 +276,7 @@ const CodeBlock = ({
         )}
         {/* An exported file runs no script, so it has no buttons. */}
         {!isStaticExport && (
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1 pointer-coarse:gap-0">
             {previewKind && (
               <div
                 role="tablist"
@@ -299,11 +301,13 @@ const CodeBlock = ({
                       onClick={() => switchTo(tab)}
                       onKeyDown={onTabKeyDown}
                       className={cn(
-                        'flex h-6 items-center gap-1 rounded-[0.3rem] px-1.5 font-sans text-xs text-code-foreground/70 transition-colors duration-150 hover:text-code-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50 sm:px-2',
+                        'relative flex h-6 items-center justify-center gap-1 rounded-[0.3rem] px-1.5 font-sans text-xs text-code-foreground/70 transition-colors duration-150 hover:text-code-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50 sm:px-2',
+                        // On touch the tap area is taller than the tab, as tall as the buttons.
+                        'pointer-coarse:h-8 pointer-coarse:min-w-11 pointer-coarse:after:absolute pointer-coarse:after:-inset-y-1.5 pointer-coarse:after:inset-x-0',
                         isSelected && 'bg-code-foreground/10 text-code-foreground'
                       )}>
                       <Icon className="size-3.5" aria-hidden="true" />
-                      {viewLabels[tab]}
+                      <span className="pointer-coarse:@max-[18rem]:sr-only">{viewLabels[tab]}</span>
                     </button>
                   );
                 })}
@@ -345,13 +349,19 @@ const CodeBlock = ({
                 ) : (
                   <PlayIcon className="size-3.5" aria-hidden="true" />
                 )}
-                {isRunning ? 'Stop' : 'Run'}
+                <span
+                  className={cn(
+                    // Leaves room for the block's name beside the Result button on small phones.
+                    isResultHidden && !isRunning && 'pointer-coarse:@max-[18rem]:sr-only'
+                  )}>
+                  {isRunning ? 'Stop' : 'Run'}
+                </span>
               </Button>
             )}
             <CopyButton
               text={code}
               label="Code"
-              className="text-code-foreground hover:bg-code-foreground/10 hover:text-code-foreground"
+              className="text-code-foreground hover:bg-code-foreground/10 hover:text-code-foreground pointer-coarse:size-11"
             />
             <Button
               type="button"
@@ -360,7 +370,7 @@ const CodeBlock = ({
               title={`Download ${downloadName}`}
               aria-label={`Download ${downloadName}`}
               onClick={downloadCode}
-              className="h-8 px-2 text-code-foreground transition-[translate,scale,background-color,color] duration-150 ease-[var(--ease-out)] hover:-translate-y-0.5 hover:bg-code-foreground/10 hover:text-code-foreground active:scale-[0.95] motion-reduce:hover:translate-y-0 motion-reduce:active:scale-100">
+              className="h-8 px-2 text-code-foreground pointer-coarse:h-11 pointer-coarse:min-w-11 transition-[translate,scale,background-color,color] duration-150 ease-[var(--ease-out)] hover:-translate-y-0.5 hover:bg-code-foreground/10 hover:text-code-foreground active:scale-[0.95] motion-reduce:hover:translate-y-0 motion-reduce:active:scale-100">
               <DownloadIcon className="size-3.5" />
               <span className="hidden @md:inline">Download</span>
             </Button>
