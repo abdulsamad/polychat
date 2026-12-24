@@ -24,6 +24,7 @@ import { CodeRunContext } from './code-run';
 import CodePreview from './CodePreview';
 import CodeRunResult, { describeCodeRun } from './CodeRunResult';
 import CopyButton from './CopyButton';
+import { describeProgressBriefly } from './PythonOutput';
 import { useIsStaticExport } from './static-export';
 
 // Demo chats exist to show what a reply can become, so their previews open first.
@@ -147,12 +148,12 @@ const CodeBlock = ({
   const isRunning = runState.status === 'running';
   const ranAtRef = useRef(0);
   const resultRef = useRef<HTMLElement>(null);
-  // Below a long block, or in a short Compare pane, a result can land out of sight.
+  // Below a long block, or in a short Compare pane, the progress and result can land out of sight.
   const [isResultHidden, setIsResultHidden] = useState(false);
   const hasResult = runState.status === 'done' || runState.status === 'unavailable';
   useEffect(() => {
     const result = resultRef.current;
-    if (!hasResult || !result) {
+    if (!(isRunning || hasResult) || !result) {
       setIsResultHidden(false);
       return;
     }
@@ -163,7 +164,7 @@ const CodeBlock = ({
     );
     observer.observe(result);
     return () => observer.disconnect();
-  }, [hasResult]);
+  }, [isRunning, hasResult]);
   const pressRun = () => {
     if (!isComplete) return;
     if (!isRunning) {
@@ -313,14 +314,14 @@ const CodeBlock = ({
                 type="button"
                 variant="ghost"
                 size="sm"
-                aria-label={`See the result of ${downloadName}`}
+                aria-label={`See the ${isRunning ? 'progress' : 'result'} of ${downloadName}`}
                 onClick={() => {
                   resultRef.current?.focus({ preventScroll: true });
                   resultRef.current?.scrollIntoView({ block: 'start' });
                 }}
-                className={runButtonClassName}>
+                className={cn(runButtonClassName, 'tabular-nums')}>
                 <ArrowDownIcon className="size-3.5" aria-hidden="true" />
-                Result
+                {isRunning ? describeProgressBriefly(runState.progress) : 'Result'}
               </Button>
             )}
             {canRun && (
