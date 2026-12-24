@@ -10,6 +10,7 @@ import { afterEach, test } from 'node:test';
 import type { ChatStreamPart } from 'utils';
 import { PythonLibraryError } from './python/results';
 import { forgetSearchRefusals, streamByokText } from './byok-providers';
+import { buildContextMessages } from './chat-context';
 import { getWebAccess } from './model-capabilities';
 
 // A 1x1 PNG, so the SDK detects image/png from the bytes.
@@ -308,6 +309,71 @@ test('a thinking level reaches each provider in its own request field', async ()
   // Auto sends nothing, so the provider's own default applies.
   assert.equal((await send('openai', 'gpt-5')).reasoning_effort, undefined);
   assert.equal((await send('openrouter', 'openai/gpt-5')).reasoning, undefined);
+});
+
+test('Claude is asked to cache the chat before the new prompt, and nothing else is', async () => {
+  const send = async (provider: 'anthropic' | 'openrouter' | 'openai', model: string) => {
+    const calls = stubFetch(() => textReply('Hi'));
+    await readAll(
+      await streamByokText({
+        model,
+        provider,
+        apiKey: 'test-not-a-real-key',
+        profile: 'normal',
+        language: 'en-US',
+        messages: buildContextMessages(
+          [
+            { role: 'user', content: 'q0' },
+            { role: 'assistant', content: 'a0' },
+          ],
+          'q1',
+          undefined,
+          { hosted: false }
+        ),
+        maxRetries: 0,
+      })
+    ).catch(() => []);
+    return calls[0].body;
+  };
+
+  const claude = await send('anthropic', 'claude-opus-5-6');
+  assert.deepEqual(claude.messages[1].content, [
+    { type: 'text', text: 'a0', cache_control: { type: 'ephemeral' } },
+  ]);
+  assert.equal(JSON.stringify(claude).split('cache_control').length - 1, 1);
+  for (const [provider, model] of [
+    ['openrouter', 'anthropic/claude-opus-5.6'],
+    ['openai', 'gpt-5'],
+  ] as const) {
+    assert.ok(!/cache_control|isCacheable/.test(JSON.stringify(await send(provider, model))));
+  }
+});
+
+test('a prompt with a link adds a tool for one turn, so nothing is cached for it', async () => {
+  const send = async (prompt: string) => {
+    const calls = stubFetch(() => textReply('Hi'));
+    const history = [
+      { role: 'user' as const, content: 'q0' },
+      { role: 'assistant' as const, content: 'a0' },
+    ];
+    await readAll(
+      await streamByokText({
+        model: 'claude-opus-5-6',
+        provider: 'anthropic',
+        apiKey: 'test-not-a-real-key',
+        profile: 'normal',
+        language: 'en-US',
+        messages: buildContextMessages(history, prompt, undefined, { hosted: false }),
+        webAccess: { search: true, links: true },
+        maxRetries: 0,
+      })
+    ).catch(() => []);
+    return JSON.stringify(calls[0].body);
+  };
+  assert.match(await send('And now?'), /cache_control/);
+  const linked = await send('Read https://example.com/post');
+  assert.match(linked, /web_fetch/);
+  assert.doesNotMatch(linked, /cache_control/);
 });
 
 test('ignored sampling is left out and the reply limit stays within the model', async () => {
@@ -1491,7 +1557,7 @@ test('a model runs Python on an attached file, then answers from the result', as
   const [first, second] = calls;
   const sent = JSON.stringify(first.body.messages);
   assert.ok(sent.includes('sales.csv') && sent.includes('North,1') && !sent.includes('LAST'));
-  assert.match(first.body.tools[0].function.description, /current folder: "sales\.csv"/);
+  assert.match(sent, /Attached file: sales\.csv[^]*Python can open it by this name/);
   const result = second.body.messages.at(-1);
   assert.match(result.content, /1002[^]*out\.csv/);
 });
@@ -1581,6 +1647,45 @@ test('an earlier file is only offered to Python when the request has it', async 
   const [first, second] = calls.map(({ body }) => JSON.stringify(body.messages));
   assert.match(first, /still there for Python to open: sales-2\.csv/);
   assert.match(second, /not sent again: sales\.csv/);
+});
+
+test('the new prompt names the other files for Python, and the tool never changes', async () => {
+  const file = (name: string) => ({ name, size: csvFile.size, dataUrl: csvFile.dataUrl });
+  const send = async (
+    files: string[],
+    options: Partial<Parameters<typeof streamByokText>[0]> = {}
+  ) => {
+    const calls = stubFetch(() => textReply('Hi'));
+    await readAll(
+      await pythonChat(() => assert.fail(), {
+        prompt: undefined,
+        messages: [
+          { role: 'user', content: 'Clean it' },
+          { role: 'assistant', content: 'Done' },
+          { role: 'user', content: 'Total?', imageAttachments: [csvFile] },
+        ],
+        python: {
+          files: files.map(file),
+          names: new Map([['f1', 'sales.csv']]),
+          run: () => assert.fail(),
+        },
+        ...options,
+      })
+    );
+    const { messages, tools } = calls[0].body;
+    return { tools, texts: messages.slice(1).map(({ content }: any) => JSON.stringify(content)) };
+  };
+  const one = await send(['sales.csv']);
+  const two = await send(['sales.csv', 'clean.csv']);
+  assert.deepEqual(two.tools, one.tools);
+  // The attached file has its own preview, so only the other one is added.
+  assert.ok(!one.texts.some((text: string) => text.includes('From earlier')));
+  assert.deepEqual(two.texts.slice(0, 2), one.texts.slice(0, 2));
+  assert.match(two.texts[2], /From earlier in the chat[^\]]*clean\.csv[^\]]*\]/);
+  assert.doesNotMatch(two.texts[2], /From earlier in the chat[^\]]*sales\.csv/);
+
+  const translator = await send(['sales.csv', 'clean.csv'], { profile: 'grammar-corrector' });
+  assert.ok(!translator.texts.some((text: string) => text.includes('From earlier')));
 });
 
 test('GPT-5.6 keeps thinking when Python is its only tool', async () => {
