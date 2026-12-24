@@ -14,15 +14,15 @@ PolyChat is a model evaluation app for focused conversations and creative work.
 - **Use focused profiles** - Switch between Normal, Developer, Snarky Bot, Grammar Corrector, Doctor, Teacher, Historian, Chef, Data Scientist, and Legal Advisor profiles.
 - **Create your own assistants** - Save up to 20 assistants, each with a name, instructions, and an optional preferred model, and pick one for any chat.
 - **Inspect usage** - Turn on detailed usage to see each reply's model and its input, output, thinking, and cached tokens. Replies that used Firecrawl also show the credits it reported. From the second reply on, a chat summary adds up the tokens and credits and shows the average speed and the typical wait for the first token.
-- **Keep your work close** - Store threads, messages, generated images, preferences, and assistants locally in your browser.
+- **Keep your work close** - Store threads, messages, generated images and videos, preferences, and assistants locally in your browser.
 - **Manage local data** - Rename or delete individual threads, delete all chats, or reset all local data from Settings.
 - **Bring your own keys** - Use Google Gemini, OpenAI, Anthropic, Mistral, DeepSeek, or OpenRouter keys through a browser-local session key or encrypted vault, with no account needed. Adding a key discovers the models available to it from that provider. Your key is kept only in your browser and requests go straight to the provider: it never reaches PolyChat's servers, whether you are signed in or not.
-- **Search the web** - Turn on Web search in a chat that uses your own key, and replies list the pages they drew on. Models with their own search use it; the others can search and read links with your [Firecrawl](https://www.firecrawl.dev) key, added under **Settings > Tools**. See [Web search and tools](#web-search-and-tools).
+- **Search the web** - Chats on your own key search the web when a question needs it, using the model's own search, and list the pages they drew on where the provider reports them. One tap in the message box turns it off. Models without their own search can search and read links with your [Firecrawl](https://www.firecrawl.dev) key, added under **Settings > Tools**. See [Web search and tools](#web-search-and-tools).
 - **Run local models** - Point PolyChat at an Ollama server (default `http://localhost:11434`) to chat fully offline with the models you have pulled, including thinking models. When PolyChat is served from anywhere other than localhost, start Ollama with `OLLAMA_ORIGINS=<PolyChat origin> ollama serve`; Settings shows the exact command.
 - **Keep chatting while answers stream** - Send messages in several threads; requests queue and keep streaming in the background while you switch between threads.
 - **Write and read naturally** - Use a responsive TipTap composer with the thread's model one tap away, voice input, and speech playback where your browser supports them.
 - **Work with rich answers** - Stream Markdown responses with tables, links, lists, syntax-highlighted code, copy actions, and downloadable files. Preview HTML pages in a sandbox, and SVG and Mermaid diagrams as images; open a diagram full screen to pan and zoom. Copy, share, or regenerate the latest reply from the buttons beneath it, edit a message you sent to ask again (replacing what followed it), or open a message context menu to copy, share, edit, copy images, or delete a message (with Undo). On a phone, press and hold a message for the same actions.
-- **Create visuals** - Generate images from prompts, choose supported image options, and download the results. Generate short videos through an OpenRouter key, with duration, resolution, aspect ratio, and audio options where the model supports them.
+- **Create visuals** - Generate images from prompts, choose supported image options, and download the results. Generate short videos through an OpenRouter key, with duration, resolution, aspect ratio, and audio options where the model supports them. The price shows before you send where the model lists one, and finished videos are kept in your browser (up to 500 MB) so they still play after the provider's link expires. Incognito chats and Compare don't keep theirs.
 - **Make short films (Labs)** - Movie Maker, at `/movie`, is an experiment that is not linked from the sidebar. Build a universe of characters, places and props once, then turn stories into multi-scene videos with your own OpenRouter key, keeping every character the same from shot to shot. Each render shows its cost before anything is sent, and finished clips export to one video on your device. The page opens with First Spark, a two-minute short made with the Halcyon Guard sample universe.
 - **Add image and document context** - Attach images or PDF, DOC, DOCX, TXT, Markdown, CSV, Excel (.xlsx), and JSON files to models that advertise file support. Unsupported models show a clear validation message instead of sending.
 - **Stay comfortable anywhere** - Light, dark, and system themes, keyboard-friendly controls, and layouts that adapt from desktop to mobile.
@@ -36,7 +36,7 @@ PolyChat is a local-first React application backed by a small authenticated API:
 - Clerk for authentication
 - Vercel AI SDK 7 with Google, OpenAI, Anthropic, Mistral, DeepSeek, OpenRouter, and OpenAI-compatible (Ollama) provider integrations. The shared server hosts only Gemini (through Google) and OpenRouter models; every other provider runs from the browser with your key
 - Hono, Node.js 22, and AWS Lambda for authenticated chat, image, and video requests
-- IndexedDB via localForage for local threads, images, compare votes, run history, suites, and the encrypted BYOK vault
+- IndexedDB via localForage for local threads, images, videos, compare votes, run history, suites, and the encrypted BYOK vault
 - Firecrawl's REST API, called from the browser with your own key, for web search and page reading (optional)
 
 ## Architecture
@@ -238,15 +238,25 @@ They can be removed and added again from the provider or Firecrawl.
 ## Web search and tools
 
 Web search works in text chats that use your own provider key. Free models answer from what
-they already know. Turn it on per chat in chat settings, or for new chats in Settings.
+they already know.
+
+It is on by default in new chats when the model has its own search, and the model decides when a
+question needs it. The provider may charge for each search. **Web search** in the message box
+shows whether it is on and turns it off for that chat, also after you switch models. To turn it
+off for all new chats, use **Settings > New chat defaults**. The Grammar Corrector profile starts
+with it off, and chats from before this default keep the setting they had.
+
+If a provider refuses to search, for example because the key doesn't include it, the model still
+answers and the reply says it didn't search. Gemini 2 models can't run Python or make images while
+search is on.
 
 ### Who searches
 
 - **Built-in** - Models whose provider offers web search use that by default, billed by the
-  provider.
-- **Firecrawl** - Models without their own search use Firecrawl if they can call tools. Once
-  you add a Firecrawl key, chats on models with built-in search can switch to it with
-  **Search with**.
+  provider. This covers OpenAI, Claude, Gemini, OpenRouter, and DeepSeek Pro models that support it.
+- **Firecrawl** - Models without their own search can use Firecrawl if they can call tools. It
+  never starts by itself: you turn it on. Once you add a Firecrawl key, chats on models with
+  built-in search can switch to it with **Search with**.
 
 PolyChat never switches from one to the other by itself, because that would change who sees
 your searches and who bills you. If Firecrawl fails, runs out of credits, or has no key, the
@@ -257,7 +267,8 @@ model still answers and a notice says what was missing.
 1. Create a key in your [Firecrawl dashboard](https://www.firecrawl.dev/app/api-keys).
 2. Paste it under **Settings > Tools**, then save it or choose **Use without saving**. Saved
    keys share the vault above, so the same passkey or passphrase unlocks them.
-3. Turn on **Web search** in a chat.
+3. In a chat whose model has no search of its own, turn on **Web search**. In other chats, pick
+   Firecrawl under **Search with** in chat settings.
 
 Searches, image searches and page reads use your Firecrawl credits. Each reply is limited to 5
 searches, of which 3 can be for images, and 3 page reads. PDFs are read up to 10 pages. Turn on
