@@ -28,6 +28,7 @@ import {
   threadQueuedJobsAtom,
   threadQueuePausedAtom,
   threadQueuePauseReasonAtom,
+  type IMessage,
 } from '@/store';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useSidebar } from '@/components/ui/sidebar';
@@ -237,7 +238,10 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
   });
 
   const userInfo = useCallback(
-    (profile: profilesType | null | undefined): UserInfo => {
+    ({
+      profile,
+      assistantName,
+    }: Pick<IMessage['metadata'], 'profile' | 'assistantName'>): UserInfo => {
       // Saved replies keep their profile as written, which may be one the catalog has since dropped.
       const known = profiles.find((item) => item.code === profile);
       return {
@@ -247,7 +251,7 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
           messageClassNames: MESSAGE_CLASS_NAMES.user,
         },
         assistant: {
-          name: known?.text || 'Assistant',
+          name: assistantName || known?.text || 'Assistant',
           assistantProfile: thread?.metadata.isDemo || !known ? 'normal' : known.code,
           messageClassNames: MESSAGE_CLASS_NAMES.assistant,
         },
@@ -467,7 +471,7 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
                     return (
                       <Fragment key={chat.id}>
                         <Message
-                          {...userInfo(metadata.profile)[role]}
+                          {...userInfo(metadata)[role]}
                           {...chat}
                           modelOption={
                             role === 'assistant' ? findModel?.(metadata.model) : undefined

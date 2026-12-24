@@ -30,6 +30,7 @@ import type {
   IThreads,
   IVideoMessage,
 } from '@/store';
+import { migrateCustomInstructions, type Assistant } from '@/utils/assistants';
 
 /**
  * Stored thread format. Version 3 stopped saving a temperature with every chat, so a profile's
@@ -59,6 +60,7 @@ export const settingsKey = 'config';
 export const threadsKey = 'threads';
 export const userSettingsKey = 'user-settings';
 
+export const assistantsKey = 'assistants';
 export const messagesKey = 'messages';
 export const startedToastKey = 'has-seen-started-toast';
 export const demoThreadsDismissedKey = 'demo-threads-dismissed';
@@ -122,6 +124,44 @@ export const getConfig = async (): Promise<IConfig | null> => {
 export const setConfig = async (config: IConfig) => {
   const key = scopedKey(settingsKey);
   if (key) await lforage.setItem(key, config);
+};
+
+/**
+ * Reads the account's assistants and, with `change`, saves them changed, as one step: other tabs
+ * wait for this one (a Web Lock) and `change` is given what is stored now. The first read turns
+ * the old "Custom instructions" text into an assistant. That text stays in the settings record for
+ * now, so going back to the previous version loses nothing.
+ */
+export const updateAssistants = async (
+  change?: (assistants: Assistant[]) => Assistant[]
+): Promise<Assistant[]> => {
+  const key = scopedKey(assistantsKey);
+  const configKey = scopedKey(settingsKey);
+  if (!key || !configKey) {
+    if (change) throw new Error('No workspace is open to save assistants in');
+    return [];
+  }
+  const run = async () => {
+    const stored = await lforage.getItem<Assistant[]>(key);
+    const current = Array.isArray(stored)
+      ? stored
+      : migrateCustomInstructions((await lforage.getItem<IConfig>(configKey))?.customInstructions);
+    if (change) {
+      const next = change(current);
+      await lforage.setItem(key, next);
+      return next;
+    }
+    if (current !== stored && current.length) {
+      // With storage full this fails, and must not keep the chats from loading.
+      await lforage
+        .setItem(key, current)
+        .catch((error) => console.error('Failed to save the migrated assistant', error));
+    }
+    return current;
+  };
+  return typeof navigator !== 'undefined' && navigator.locks
+    ? navigator.locks.request(`polychat-assistants:${key}`, run)
+    : run();
 };
 
 export const getThreads = async (): Promise<IThreads | null> => {
@@ -544,6 +584,7 @@ export const clearCompareRuns = async () => {
 export const clearLocalData = async () => {
   const keys = [
     settingsKey,
+    assistantsKey,
     threadsKey,
     userSettingsKey,
     messagesKey,
