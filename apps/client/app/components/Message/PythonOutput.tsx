@@ -23,7 +23,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { cn } from '@/utils';
-import { chartNames, getChartTable } from '@/utils/python/chart-format';
+import { getChartName, getChartTable } from '@/utils/python/chart-format';
 import { useIsStaticExport } from './static-export';
 
 const PythonChart = lazy(() => import('./PythonChart'));
@@ -100,7 +100,7 @@ export const PythonStatus = ({
 );
 
 const ChartTable = ({ chart }: { chart: PythonChartData }) => {
-  const { head, rows, format, notes } = getChartTable(chart);
+  const { head, rows, format, notes, names } = getChartTable(chart);
   return (
     <Table className="text-xs">
       {notes.length > 0 && (
@@ -111,7 +111,7 @@ const ChartTable = ({ chart }: { chart: PythonChartData }) => {
       <TableHeader>
         <TableRow>
           {head.map((name, at) => (
-            <TableHead key={at} className={cn('h-8 px-2', at > 0 && 'text-right')}>
+            <TableHead key={at} className={cn('h-8 px-2', at >= names && 'text-right')}>
               {name}
             </TableHead>
           ))}
@@ -123,7 +123,7 @@ const ChartTable = ({ chart }: { chart: PythonChartData }) => {
             {row.map((value, column) => (
               <TableCell
                 key={column}
-                className={cn('px-2 py-1', column > 0 && 'text-right tabular-nums')}>
+                className={cn('px-2 py-1', column >= names && 'text-right tabular-nums')}>
                 {format(value, column, row)}
               </TableCell>
             ))}
@@ -191,7 +191,7 @@ export const ChartFigure = ({ chart }: { chart: PythonChartData }) => {
   const isStaticExport = useIsStaticExport();
   const [showsData, setShowsData] = useState(false);
   const plotRef = useRef<HTMLDivElement>(null);
-  const title = chart.title || chartNames[chart.kind];
+  const title = chart.title || getChartName(chart);
   const table = (
     <div
       tabIndex={isStaticExport ? undefined : 0}

@@ -14,6 +14,7 @@ import shutil
 import symtable
 import sys
 import traceback
+from decimal import Decimal
 
 from pyodide.code import eval_code_async
 
@@ -32,13 +33,32 @@ MAX_OUTLIERS = 300
 MAX_HEATMAP_ROWS = 40
 MAX_HEATMAP_COLUMNS = 30
 MAX_TARGETS = 3
+MAX_COMBO_ROWS = 60
+MAX_COMBO_SERIES = 3
+MAX_STEPS = 40
+MAX_SIZED_DOTS = 200
+MAX_TILES = 100
+MAX_TILE_GROUPS = 12
+MAX_SLICES = 30
+MAX_FLOWS = 40
+MAX_FLOW_NAMES = 30
+MAX_FLOW_COLUMNS = 5
 # Leaves room for the edges around the values, which must fit in a chart too.
 MAX_MEASURED = 1e290
 MAX_NUMBER = 1e300
 KINDS = (
     "bar", "barh", "stacked", "stacked100", "line", "area", "scatter", "histogram", "box", "heatmap",
+    "combo", "waterfall", "treemap", "sankey", "pie",
 )
-KIND_ALIASES = {"hist": "histogram", "boxplot": "box", "hbar": "barh"}
+KIND_ALIASES = {
+    "hist": "histogram", "boxplot": "box", "hbar": "barh", "bubble": "scatter", "donut": "pie",
+    "doughnut": "pie",
+}
+OPTION_KINDS = {
+    "bins": "histogram", "line": "combo", "line_unit": "combo", "totals": "waterfall",
+    "size": "scatter", "group": "treemap", "to": "sankey",
+}
+NAMES_DOTS = "With size=, the first column of text names the dots. "
 NETWORK_MODULES = re.compile(r"/(http/client|urllib/request|socket|ssl)\.py$|/pyodide/http")
 WORK = "/work"
 OUTPUT = "/output"
@@ -161,6 +181,12 @@ def _is_numeric(values):
 
 PLOTTING_MODULES = {"matplotlib", "seaborn", "plotly", "altair", "bokeh"}
 SUMMARIES = ("histogram", "box")
+PARTS = ("treemap", "sankey", "pie")
+# These show their columns' names, so data without any gets plain ones.
+NEEDS_NAMES = ("waterfall", *PARTS)
+BALANCE = re.compile(
+    r"^(?!.*\b(changes?|diff|difference|delta)\b).*\b(balance|closing|cumulative|running total)\b", re.IGNORECASE
+)
 COORDINATE = re.compile(r"\b(year|quarter|month|week|day|date|hour|time)s?\b", re.IGNORECASE)
 
 
@@ -179,7 +205,8 @@ def _label_column(columns, names, index, kind):
 def _table(data, kind):
     """The data's columns by name, and the one that holds the labels."""
     if hasattr(data, "to_frame") and not hasattr(data, "columns"):
-        data = data.to_frame(name=data.name if data.name is not None else "value")
+        unnamed = "Amount" if kind in NEEDS_NAMES else "value"
+        data = data.to_frame(name=data.name if data.name is not None else unnamed)
     if hasattr(data, "columns") and hasattr(data, "index"):
         names = [
             " ".join(str(part) for part in name if str(part))
@@ -209,7 +236,8 @@ def _table(data, kind):
         if all(isinstance(value, (list, tuple)) or hasattr(value, "tolist") for value in data.values()):
             columns = _columns((str(name), list(values)) for name, values in data.items())
         else:
-            columns = {"label": list(data.keys()), "value": list(data.values())}
+            names = ("Name", "Amount") if kind in NEEDS_NAMES else ("label", "value")
+            columns = dict(zip(names, (list(data.keys()), list(data.values()))))
         return columns, None if kind in SUMMARIES else next(iter(columns), None)
     rows = list(data)
     if rows and all(isinstance(row, dict) for row in rows):
@@ -406,8 +434,10 @@ def _box(measured, grouped_by, groups):
 def _targets(target, kind):
     if target is None:
         return []
-    if kind == "heatmap":
-        raise ValueError("show_chart: a heatmap has no axis of values, so it takes no target")
+    if kind == "sankey":
+        raise ValueError("show_chart: in a sankey, name the column each flow goes to with to=, not target=")
+    if kind == "heatmap" or kind in PARTS:
+        raise ValueError(f"show_chart: a {kind} has no axis of values, so it takes no target")
     named = target if isinstance(target, dict) else {"Target": target}
     if len(named) > MAX_TARGETS:
         raise ValueError(f"show_chart: at most {MAX_TARGETS} target lines fit, not {len(named)}")
@@ -431,25 +461,27 @@ def _heatmap_name(name):
 
 def show_chart(
     data, kind="bar", x=None, y=None, title=None, *, x_title=None, y_title=None, unit=None,
-    target=None, low=None, high=None, bins=None, **unknown,
+    target=None, low=None, high=None, bins=None, line=None, line_unit=None, totals=None, size=None,
+    group=None, to=None, **unknown,
 ):
     if unknown:
+        names_dots = NAMES_DOTS if kind in ("bubble", "scatter") else ""
         raise ValueError(
-            f"show_chart: there is no option {next(iter(unknown))!r}. The options are "
-            "x, y, title, x_title, y_title, unit, target, low, high and bins"
+            f"show_chart: there is no option {next(iter(unknown))!r}. {names_dots}The options are "
+            f"x, y, title, x_title, y_title, unit, target, low, high, {', '.join(OPTION_KINDS)}"
         )
+    if kind == "bubble" and size is None:
+        raise ValueError("show_chart: a bubble chart needs size=, the column that its dots show as area")
     kind = KIND_ALIASES.get(kind, kind) if isinstance(kind, str) else kind
     if kind not in KINDS:
-        hint = (
-            '. For parts of a whole, use "barh" sorted by size, or "stacked100" to compare several wholes'
-            if kind in ("pie", "donut", "doughnut", "treemap")
-            else ""
-        )
-        raise ValueError(f"show_chart: kind must be one of {', '.join(KINDS)}, not {kind!r}{hint}")
+        raise ValueError(f"show_chart: kind must be one of {', '.join(KINDS)}, not {kind!r}")
     if len(_charts) >= MAX_CHARTS:
         raise ValueError(f"show_chart: at most {MAX_CHARTS} charts can be shown at once")
-    if bins is not None and kind != "histogram":
-        raise ValueError('show_chart: bins is only for kind "histogram"')
+    own = {"line": line, "line_unit": line_unit, "totals": totals, "size": size, "group": group, "to": to}
+    for name, value in {"bins": bins, **own}.items():
+        if value is not None and kind != OPTION_KINDS[name]:
+            names_dots = f". {NAMES_DOTS}".rstrip() if name == "group" and kind == "scatter" else ""
+            raise ValueError(f'show_chart: {name} is only for kind "{OPTION_KINDS[name]}"{names_dots}')
     if (low is None) != (high is None) or (low is not None and kind != "line"):
         raise ValueError(
             'show_chart: low and high go together, as the columns of a range around a line, with kind "line"'
@@ -458,12 +490,14 @@ def show_chart(
     columns, label = _table(data, kind)
     across = getattr(getattr(data, "columns", None), "name", None)
     band = [str(low), str(high)] if low is not None else []
-    if y is not None:
-        is_list = isinstance(y, (list, tuple)) or hasattr(y, "tolist")
-        y = [str(name) for name in y] if is_list else [str(y)]
+    y = _listed(y)
+    own["line"] = _listed(line) or []
     if x is not None:
         x = str(x)
-    missing = [name for name in [x, *(y or []), *band] if name is not None and name not in columns]
+    for name in ("size", "group", "to"):
+        own[name] = None if own[name] is None else str(own[name])
+    named = [x, *(y or []), *band, *own["line"], own["size"], own["group"], own["to"]]
+    missing = [name for name in named if name is not None and name not in columns]
     if missing:
         raise ValueError(f"show_chart: no column {missing[0]!r}. Columns: {', '.join(columns)}")
     if kind in SUMMARIES:
@@ -483,7 +517,11 @@ def show_chart(
         chart["x"] = chart["x"][:100]
         chart["series"] = [name[:100] for name in chart["series"]]
     else:
-        chart = _points(columns, label, kind, x, y, band)
+        chart = _points(columns, label, kind, x, y, band, own, str(unit).strip() if unit else "")
+    if targets and "unit" in chart.get("lines", {}):
+        raise ValueError(
+            "show_chart: a combo chart with two scales takes no target, since it could belong to either"
+        )
     axes = {"xTitle": x_title, "yTitle": y_title}
     if kind == "heatmap" and across is not None:
         axes["xTitle"] = x_title or across
@@ -495,21 +533,52 @@ def show_chart(
     _charts.append({"kind": kind, "title": str(title)[:200] if title else "", **chart, **options})
 
 
-def _points(columns, label, kind, x, y, band):
-    x = label if x is None else x
+def _listed(names):
+    if names is None:
+        return None
+    is_list = isinstance(names, (list, tuple)) or hasattr(names, "tolist")
+    return [str(name) for name in names] if is_list else [str(names)]
+
+
+def _points(columns, label, kind, x, y, band, own, unit):
+    size, text, lines = own["size"], own["group"] or own["to"], own["line"]
+    names = [name for name in columns if name != "index" and not _is_numeric(columns[name])]
+    if x is None:
+        x = next((name for name in names if name != text), label) if text and label == text else label
+    if kind == "sankey" and text is None:
+        text = next((name for name in names if name != x), None)
+        if text is None:
+            raise ValueError(
+                "show_chart: a sankey needs a row for each flow, with x= the column it comes from, "
+                "to= the column it goes to and y= how much"
+            )
+    if size is not None:
+        text = next((name for name in names if name not in (x, size, *(y or []))), None)
+    if kind == "combo":
+        if not lines:
+            raise ValueError("show_chart: a combo chart needs line=, the column to draw as a line over the bars")
+        y = y and [name for name in y if name not in lines]
     if y is None:
         # A column of a heatmap can be all gaps, such as the correlations of a constant.
         y = [
             name
             for name in columns
-            if name not in (x, "index", *band)
+            if name not in (x, "index", size, text, *lines, *band)
             and (
                 _is_numeric(columns[name])
                 or (kind == "heatmap" and all(map(_is_missing, columns[name])))
             )
         ]
     if not y:
-        raise ValueError("show_chart: there is no column of numbers to draw")
+        what = "for the bars, beside those in line" if lines else "to draw"
+        raise ValueError(f"show_chart: there is no column of numbers {what}")
+    if kind in NEEDS_NAMES and len(y) > 1:
+        raise ValueError(f"show_chart: a {kind} draws one column of numbers. Choose it with y: {', '.join(y)}")
+    if max(len(y), len(lines)) > MAX_COMBO_SERIES and kind == "combo":
+        raise ValueError(
+            f"show_chart: at most {MAX_COMBO_SERIES} columns of bars and {MAX_COMBO_SERIES} lines fit in a "
+            "combo chart. Choose them with y and line"
+        )
     if kind == "heatmap" and len(y) < 2:
         raise ValueError(
             "show_chart: a heatmap needs a table with a column for each step across, such as "
@@ -525,10 +594,12 @@ def _points(columns, label, kind, x, y, band):
         }.get(kind, ". Choose them with y")
         word = "columns" if kind == "heatmap" else "series"
         raise ValueError(f"show_chart: at most {most} {word} fit in a {kind} chart, not {len(y)}{hint}")
+    y = [*y, *lines]
+    beside = [name for name in (*band, size) if name is not None]
     count = len(columns[x])
     if not count:
         raise ValueError("show_chart: the data is empty")
-    if any(len(columns[name]) != count for name in [*y, *band]):
+    if any(len(columns[name]) != count for name in [*y, *beside, *([text] if text else [])]):
         raise ValueError("show_chart: every column must have the same length")
     if count > MAX_POINTS:
         raise _too_many_points(count)
@@ -542,21 +613,45 @@ def _points(columns, label, kind, x, y, band):
             f"show_chart: at most {MAX_HEATMAP_ROWS} rows fit in a heatmap, not {count}. "
             "Use df.corr(numeric_only=True), or group the rows with df.pivot_table first"
         )
+    most, hint = {
+        "combo": (MAX_COMBO_ROWS, "Group or resample them first"),
+        "waterfall": (MAX_STEPS, "Add the smallest changes together"),
+        "treemap": (MAX_TILES, "Add the smallest together as Other"),
+        "sankey": (MAX_FLOWS, "Add the smallest flows together as Other"),
+        "pie": (MAX_SLICES, 'Add the smallest together as Other, or use kind "barh"'),
+        "scatter": (MAX_SIZED_DOTS if size else MAX_POINTS, "Group or sample them first"),
+    }.get(kind, (MAX_POINTS, ""))
+    if count > most:
+        name = "scatter chart with size" if size else kind
+        raise ValueError(f"show_chart: at most {most} rows fit in a {name}, not {count}. {hint}")
     if kind == "scatter":
         labels = [_number(value, x) for value in columns[x]]
     else:
         labels = [_label(value) for value in columns[x]]
-    series = [[_number(value, name) for value in columns[name]] for name in [*y, *band]]
+    series = [[_number(value, name) for value in columns[name]] for name in [*y, *beside]]
     placed = [*series, labels] if kind == "scatter" else series
     _refuse_beyond((number for numbers in placed for number in numbers), MAX_NUMBER)
     if kind == "stacked100" and any((value or 0) < 0 for values in series for value in values):
         raise ValueError('show_chart: a stacked100 chart takes no negative numbers. Use kind "stacked"')
+    texts = [["" if _is_missing(value) else str(_label(value)).strip() for value in columns[text]]] if text else []
+    if kind in PARTS:
+        labels = _check_parts(kind, labels, series[0], texts, unit)
+    if size and any((value or 0) < 0 for value in series[-1]):
+        raise ValueError(f"show_chart: {size!r} has negative numbers, which no dot can show as its size")
     name = _heatmap_name if kind == "heatmap" else lambda name: name[:100]
     chart = {
-        "x": x[:100],
+        "x": "Name" if x == "index" and kind in NEEDS_NAMES else x[:100],
         "series": [name(column) for column in y],
-        "rows": [list(row) for row in zip(labels, *series)],
+        "rows": [list(row) for row in zip(labels, *series, *texts)],
     }
+    if size:
+        chart["size"] = size[:100]
+    if text:
+        chart["text"] = text[:100]
+    if kind == "combo":
+        chart["lines"] = _combo_lines(series, len(y) - len(lines), lines, own["line_unit"], unit)
+    if kind == "waterfall":
+        chart["totals"] = _fill_totals(chart["rows"], own["totals"], y[0])
     if band:
         chart["band"] = {
             "of": _banded_series(series[:-2], *series[-2:]),
@@ -564,6 +659,155 @@ def _points(columns, label, kind, x, y, band):
             "high": band[1][:100],
         }
     return chart
+
+
+def _combo_lines(series, start, names, line_unit, unit):
+    """Where the lines start among the series, and their unit when it gives them a scale of their own."""
+    peaks = [max((abs(value) for value in values if value is not None), default=0) for values in series]
+    bars = max(peaks[:start])
+    if line_unit is None:
+        if unit:
+            other = "$" if unit == "%" else "%"
+            raise ValueError(
+                f'show_chart: say what the line is measured in with line_unit, such as line_unit="{other}" '
+                f'or line_unit="customers", or line_unit="{unit}" if it is in {unit} too'
+            )
+        for name, peak in zip(names, peaks[start:]):
+            if peak and bars and not 1 / 20 <= peak / bars <= 20:
+                raise ValueError(
+                    f"show_chart: {name!r} is far {'smaller' if peak < bars else 'larger'} than the bars, so one "
+                    'would be flat. Give the line a scale of its own with line_unit, such as line_unit="%", '
+                    'or line_unit="" to keep one scale'
+                )
+        return {"from": start}
+    line_unit = str(line_unit).strip()[:20]
+    return {"from": start, **({"unit": line_unit} if line_unit != unit[:20] else {})}
+
+
+def _fill_totals(rows, totals, measured):
+    """The places of the rows that are totals. Each must be the sum so far, and a blank one gets it."""
+    if totals is None:
+        raise ValueError(
+            "show_chart: a waterfall needs totals=, the names in x whose rows are totals, "
+            'such as totals=["Start", "End"]. The other rows are changes, never the balance after them, '
+            "so use .diff() on balances. Use totals=[] if no row is a total"
+        )
+    names = [str(label).strip() for label, _ in rows]
+    is_one = isinstance(totals, str) or not hasattr(totals, "__iter__")
+    totals = [str(_label(name)).strip() for name in ([totals] if is_one else totals)]
+    unknown = [name for name in totals if name not in names]
+    if unknown:
+        raise ValueError(f"show_chart: no row is named {unknown[0]!r}, as totals says. Rows: {', '.join(names)}")
+    # Balances that no later total would show to be ones, by the name of their column.
+    if (
+        BALANCE.search(measured.replace("_", " "))
+        and not any(name in totals for name in names[1:])
+        and all((value or 0) >= 0 for _, value in rows)
+    ):
+        raise ValueError(
+            f"show_chart: a waterfall draws changes, but {measured!r} reads like the balance after each. "
+            "Use .diff() for the changes, with the first balance as a total. If they are changes, rename the column"
+        )
+    places, so_far = [], 0
+    largest = max((abs(value) for _, value in rows if value is not None), default=0)
+    for at, (row, name) in enumerate(zip(rows, names)):
+        value = row[1]
+        if name not in totals:
+            if value is None:
+                raise ValueError(f"show_chart: the change {name!r} has no value. Use 0 if nothing changed, or drop it")
+            so_far = _cell(float(Decimal(str(so_far)) + Decimal(str(value))))
+        else:
+            places.append(at)
+            if value is None and not at:
+                raise ValueError(f"show_chart: the first total, {name!r}, needs a value to start from")
+            if value is None:
+                value = row[1] = so_far
+            if at and abs(value - so_far) > largest * 1e-9:
+                raise ValueError(
+                    f"show_chart: the total {name!r} is {value:,.15g}, but the rows before it come to {so_far:,.15g}. "
+                    "Rows that are not totals must be changes, negative for a fall. Fix the numbers, or leave "
+                    "the total None to have it worked out"
+                )
+            so_far = value
+        _refuse_beyond([so_far], MAX_NUMBER)
+    return places
+
+
+def _check_parts(kind, labels, values, texts, unit):
+    """The names of parts of a whole, once their amounts and names can be drawn."""
+    if any((value or 0) < 0 for value in values):
+        fix = "Swap where it comes from and goes to" if kind == "sankey" else 'Use kind "barh"'
+        raise ValueError(f"show_chart: a {kind} takes no negative numbers. {fix}")
+    amounts = sorted(filter(None, values), reverse=True)
+    if not amounts:
+        raise ValueError(f"show_chart: a {kind} needs a number above 0")
+    whole = math.fsum(amounts)
+    if kind != "sankey" and re.match(r"%|percent", unit, re.IGNORECASE) and not 99 <= round(whole, 6) <= 101:
+        if 0.99 <= round(whole, 6) <= 1.01:
+            raise ValueError('show_chart: with unit "%", 25 means 25%. Multiply these fractions by 100')
+        shares = f"show_chart: these shares add up to {whole:,.4g}%, not 100%, so"
+        if whole > 100:
+            raise ValueError(f'{shares} they are not parts of one whole. Use kind "barh"')
+        # A treemap writes them as they are, which can be part of a whole.
+        if kind == "pie":
+            raise ValueError(
+                f'{shares} a pie would show other numbers. Use kind "barh", or add the missing part, '
+                'such as "No answer"'
+            )
+    # With many rows, a pie draws the five largest and Other.
+    if kind == "pie" and sum(amounts[:5]) < sum(amounts) / 2:
+        raise ValueError(
+            'show_chart: more than half of this pie would be Other. Use kind "barh", or add the rows up into fewer'
+        )
+    names = ["" if label is None else str(label).strip() for label in labels]
+    pairs = [" to ".join(pair) if kind == "sankey" else pair[0] for pair in zip(names, *texts)]
+    keys = list(zip(names, *texts))
+    twice = next((pair for at, pair in enumerate(pairs) if keys[at] in keys[:at]), None)
+    if twice is not None:
+        fix = "Add them up first, such as with df.groupby(...).sum()"
+        if kind == "treemap" and not texts:
+            fix += ", or pass group= if another column tells them apart"
+        raise ValueError(f"show_chart: two rows are named {twice[:120]!r}. {fix}")
+    if kind == "treemap" and texts and len({*texts[0]}) > MAX_TILE_GROUPS:
+        raise ValueError(
+            f"show_chart: at most {MAX_TILE_GROUPS} groups fit in a treemap, not {len({*texts[0]})}. "
+            "Add the smallest together as Other"
+        )
+    if kind != "sankey":
+        return labels
+    names = [name or "(blank)" for name in names]
+    texts[0][:] = [name or "(blank)" for name in texts[0]]
+    _check_flows(names, texts[0])
+    return names
+
+
+def _check_flows(sources, ends):
+    following = {name: [] for name in [*sources, *ends]}
+    for source, end in zip(sources, ends):
+        following[source].append(end)
+    if len(following) > MAX_FLOW_NAMES:
+        raise ValueError(
+            f"show_chart: at most {MAX_FLOW_NAMES} names fit in a sankey, not {len(following)}. "
+            "Add the smallest together as Other"
+        )
+    depths = {}
+
+    def visit(name, path):
+        if name in path:
+            loop = " > ".join([*path[path.index(name):], name])
+            raise ValueError(
+                f"show_chart: a sankey can't go round in a loop, but this one does: {loop[:300]}. Drop a flow, "
+                'or name the steps apart, such as "Pro (June)" and "Pro (July)"'
+            )
+        if name not in depths:
+            depths[name] = 1 + max((visit(end, [*path, name]) for end in following[name]), default=0)
+        return depths[name]
+
+    if max(visit(name, []) for name in following) > MAX_FLOW_COLUMNS:
+        raise ValueError(
+            f"show_chart: at most {MAX_FLOW_COLUMNS} steps fit one after another in a sankey, not "
+            f"{max(depths.values())}. Leave some out, or draw two"
+        )
 
 
 def _banded_series(series, low, high):

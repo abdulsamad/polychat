@@ -85,6 +85,11 @@ export const pythonChartKinds = [
   'histogram',
   'box',
   'heatmap',
+  'combo',
+  'waterfall',
+  'treemap',
+  'sankey',
+  'pie',
 ] as const;
 
 export interface PythonChart {
@@ -93,7 +98,9 @@ export interface PythonChart {
   x: string;
   series: string[];
   /**
-   * A label, then a number for each series, and with a `band` its low and high. Two kinds differ:
+   * A label, a number for each series, the low and high of a `band`, a dot's `size` and a `text`.
+   * A `waterfall` has the change of each row, or the sum so far of those that are `totals`, and a
+   * `sankey` goes from its label to its text. Two kinds differ:
    * - `histogram`: where a bin starts and ends, then its count for each series.
    * - `box`: a label, then the count, minimum, lower whisker, first quartile, median, third
    *   quartile, upper whisker and maximum.
@@ -108,6 +115,14 @@ export interface PythonChart {
   band?: { of: number; low: string; high: string };
   /** For `box`: the place of a row, and a value beyond its whiskers. */
   outliers?: [row: number, value: number][];
+  /** For `combo`: the first series drawn as a line, and the unit of a second scale for the lines. */
+  lines?: { from: number; unit?: string };
+  /** For `waterfall`: the places of the rows that are totals. */
+  totals?: number[];
+  /** For `scatter`: the column that dots show as their area. */
+  size?: string;
+  /** The column of a dot's name, a tile's group or where a flow goes. */
+  text?: string;
 }
 
 export interface PythonRun {

@@ -4,7 +4,7 @@ import { downloadBlob } from '@/utils';
 import { csvCell } from '@/utils/csv';
 import { getChartTable, nameWithUnit } from './chart-format';
 import { cutText, wrapText } from './chart-labels';
-import { getLegend } from './chart-marks';
+import { getKeyLine, getLegend } from './chart-marks';
 
 /** Loaded when someone saves a chart. */
 
@@ -115,25 +115,28 @@ const composeImage = (chart: PythonChart, plot: HTMLElement) => {
   y += height + 8;
 
   let x = PADDING;
-  const legend = getLegend(chart);
+  // A treemap that names its groups is shown without one.
+  const legend = plot.querySelector('[data-chart-key]') ? getLegend(chart) : [];
   for (const { label, color: token, mark } of legend) {
-    const text = cutText(label, (line) => measure(line, TEXT_FONT) <= width - 20);
+    const text = cutText(label, (part) => measure(part, TEXT_FONT) <= width - 20);
     const entryWidth = measure(text, TEXT_FONT) + 34;
     if (x > PADDING && x + entryWidth - 16 > PADDING + width) {
       x = PADDING;
       y += LEGEND_LINE;
     }
     const fill = getComputedStyle(figure).getPropertyValue(token.slice(4, -1));
+    const line = getKeyLine(mark);
     image.append(
-      mark === 'line' || mark === 'dashed'
+      line
         ? createElement('line', {
-            x1: x - 2,
+            x1: x - 2 + line.from,
             x2: x + 14,
             y1: y + 9,
             y2: y + 9,
             stroke: fill,
-            'stroke-width': 2,
-            'stroke-dasharray': mark === 'dashed' ? '4 2' : 'none',
+            'stroke-width': line.width,
+            'stroke-dasharray': line.dash,
+            'stroke-linecap': line.cap,
           })
         : createElement('rect', {
             x,
@@ -142,7 +145,9 @@ const composeImage = (chart: PythonChart, plot: HTMLElement) => {
             height: 10,
             rx: 2,
             fill,
-            opacity: mark === 'range' ? 0.3 : 1,
+            'fill-opacity': mark === 'range' ? 0.3 : mark === 'hollow' ? 0.18 : 1,
+            stroke: mark === 'hollow' ? fill : 'none',
+            'stroke-width': 1.5,
           }),
       createElement('text', { x: x + 18, y: y + 13, fill: color, 'font-size': 12 }, text)
     );

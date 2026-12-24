@@ -165,6 +165,8 @@ export interface Mark {
   title: string;
   entries: TipEntry[];
   dots?: { x: number; y: number; color: string }[];
+  /** The outline of a mark that is no band or point. */
+  outline?: string;
 }
 
 /** Marks what is pointed at on top of the drawing, so the drawing itself never changes. */
@@ -179,7 +181,7 @@ export const Pointable = ({
 }: {
   count: number;
   size: { width: number; height: number };
-  cursor: 'band' | 'line' | 'point';
+  cursor: 'band' | 'line' | 'point' | 'shape';
   isBeside: boolean;
   find: (x: number, y: number) => number | undefined;
   getMark: (at: number) => Mark;
@@ -208,6 +210,14 @@ export const Pointable = ({
                 y1={mark.about.y}
                 y2={mark.about.y + mark.about.height}
                 className="stroke-muted-foreground"
+              />
+            )}
+            {mark.outline && (
+              <path
+                d={mark.outline}
+                className="fill-foreground/7 stroke-foreground"
+                strokeWidth={2}
+                strokeLinejoin="round"
               />
             )}
             {mark.dots?.map(({ x, y, color }, at) => (

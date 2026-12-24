@@ -3,7 +3,7 @@ import { supportedModels, type PythonRun } from 'utils';
 
 import type { IMessage, IThreads } from '@/store';
 import { downloadBlob } from '@/utils';
-import { chartNames, getChartTable } from '@/utils/python/chart-format';
+import { getChartName, getChartTable } from '@/utils/python/chart-format';
 
 // Hosted models have a display name in the catalog. Models from the person's own keys keep their
 // id, as the chat shows it: looking their names up would ask every provider for its model list.
@@ -35,7 +35,7 @@ const formatPythonRun = ({ code, output, error, charts = [] }: PythonRun) =>
     ...charts.map((chart) => {
       const { rawHead, rows, notes } = getChartTable(chart);
       return [
-        `Chart: ${chart.title || chartNames[chart.kind]}\n`,
+        `Chart: ${chart.title || getChartName(chart)}\n`,
         tableRow(rawHead),
         tableRow(rawHead.map(() => '---')),
         ...rows.map(tableRow),
