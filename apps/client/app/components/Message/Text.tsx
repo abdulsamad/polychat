@@ -363,7 +363,7 @@ const Text = ({
   return (
     <Card
       className={clsx(
-        'message min-w-0 max-w-full overflow-hidden rounded-2xl px-3 py-2.5 [overflow-wrap:anywhere] sm:px-4 sm:py-3',
+        'message min-w-0 max-w-full overflow-clip rounded-2xl px-3 py-2.5 [overflow-wrap:anywhere] sm:px-4 sm:py-3',
         isSelectable ? 'select-text' : 'select-none pointer-fine:select-text',
         isUser ? 'w-fit' : 'w-full',
         messageClassNames
