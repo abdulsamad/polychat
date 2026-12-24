@@ -14,6 +14,8 @@ import {
   clearSelectedMessagesAtom,
   hydrateThreadMessagesAtom,
   incognitoThreadsAtom,
+  loadAssistantsAtom,
+  resetAssistantsAtom,
   leftEmptyChatsAtom,
   refreshThreadsAtom,
   MAX_LEFT_EMPTY_CHATS,
@@ -76,6 +78,7 @@ import {
 void claimSavedQueue();
 import { isUntouchedChat } from '@/utils/thread-forks';
 import Input from '@/components/Input';
+import AssistantRow from '@/components/Input/AssistantRow';
 import MessageSelectionBar from '@/components/MessageSelectionBar';
 import Thread from '@/components/Thread';
 import Loading from '@/loading';
@@ -99,6 +102,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
   const messagesByThread = useAtomValue(threadMessagesAtom);
   const selectedMessageIds = useAtomValue(selectedMessageIdsAtom);
   const setConfig = useSetAtom(configAtom);
+  const resetAssistants = useSetAtom(resetAssistantsAtom);
   const resetChatQueue = useSetAtom(resetChatQueueAtom);
   const restoreChatQueue = useSetAtom(restoreChatQueueAtom);
   const setThreadSettingsOpen = useSetAtom(threadSettingsOpenAtom);
@@ -180,6 +184,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
       // On the first load there is no previous account, and the address may have Settings open.
       if (previousAccountId !== null) closeSettings();
       setConfig(defaultConfig);
+      resetAssistants();
       setThread(null);
       clearSelectedMessages();
       clearThreadMessages();
@@ -223,6 +228,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
         if (previousAccountId !== null) closeSettings();
         clearThreadMessages();
         setConfig(defaultConfig);
+        resetAssistants();
 
         try {
           await waitForPersistence();
@@ -246,6 +252,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
           getUserSettings(),
           getConfig(),
           claimSavedQueue(),
+          store.set(loadAssistantsAtom),
         ]);
         if (cancelled) return;
 
@@ -510,6 +517,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
     closeSettings,
     hydrateThreadMessages,
     replaceMessages,
+    resetAssistants,
     resetChatQueue,
     restoreChatQueue,
     setConfig,
@@ -704,7 +712,14 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
                     </p>
                   </div>
                 ) : (
-                  <Input />
+                  <>
+                    {thread &&
+                      !messagesByThread[thread.id]?.length &&
+                      (findModel(thread.settings.model)?.type ??
+                        thread.settings.modelType ??
+                        'text') === 'text' && <AssistantRow availability={{ models, findModel }} />}
+                    <Input />
+                  </>
                 )}
               </motion.div>
             </AnimatePresence>

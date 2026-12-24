@@ -1,9 +1,23 @@
 import { useId, type ReactNode } from 'react';
 
-import type { enabledModelsType } from 'utils';
+import { useAtomValue } from 'jotai';
+
+import type { enabledModelsType, profilesType } from 'utils';
 import { getHostedReasoning, getProfileSampling, imageSizes, profileGroups, profiles } from 'utils';
 
-import type { IThreadSettings, UserSettingsScrollTarget } from '@/store';
+import {
+  assistantsAtom,
+  workspaceReadyAtom,
+  type AssistantNotice,
+  type IThreadSettings,
+  type UserSettingsScrollTarget,
+} from '@/store';
+import {
+  findAssistant,
+  getActiveProfile,
+  getDeletedAssistantName,
+  type Assistant,
+} from '@/utils/assistants';
 import { cn, IS_SPEECH_SYNTHESIS_SUPPORTED } from '@/utils';
 import type { ByokProvider } from '@/utils/byok-vault';
 import { getContextMessageLimit } from '@/utils/chat-context';
@@ -33,6 +47,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import AssistantNoticeText from '@/components/AssistantNoticeText';
 import ContextLength from '@/components/ContextLength';
 import { ModelCombobox } from '@/components/ModelCombobox';
 import ReplyLimit from '@/components/ReplyLimit';
@@ -44,6 +59,11 @@ type ThreadSettings = IThreadSettings<enabledModelsType>;
 
 /** An empty field means "use the default"; 0 is a real value for temperature, top P and seed. */
 const optionalNumber = (value: string) => (value === '' ? undefined : Number(value));
+
+/** Tells a saved assistant's id from a built-in profile's code in the picker. */
+const ASSISTANT_VALUE = 'assistant:';
+/** Custom only carries a saved assistant's instructions. */
+const builtInGroups = profileGroups.filter(([category]) => category !== 'personal');
 
 const fieldLabel =
   'ml-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground';
@@ -57,7 +77,12 @@ interface ThreadSettingsFieldsProps {
   /** A line under the model, e.g. why a saved default isn't shown. */
   modelNotice?: ReactNode;
   availability: Pick<ModelAvailability, 'models' | 'findModel' | 'isProviderAvailable'>;
-  customInstructions: string;
+  /** What the last pick did to the model. */
+  assistantNotice?: AssistantNotice | null;
+  onPickAssistant: (assistant: Assistant) => void;
+  onPickProfile: (profile: profilesType) => void;
+  /** Opens the form for `id`, or for a new assistant. */
+  onOpenAssistantForm: (id?: string) => void;
   onModelChange: (model: string) => void;
   onChange: (update: Partial<ThreadSettings>) => void;
   onOpenSettings: (target: UserSettingsScrollTarget) => void;
@@ -75,7 +100,10 @@ const ThreadSettingsFields = ({
   disabled = false,
   modelNotice,
   availability: { models, findModel, isProviderAvailable },
-  customInstructions,
+  assistantNotice,
+  onPickAssistant,
+  onPickProfile,
+  onOpenAssistantForm,
   onModelChange,
   onChange,
   onOpenSettings,
@@ -85,13 +113,17 @@ const ThreadSettingsFields = ({
   const id = (name: string) => `${idPrefix}-${name}`;
   const {
     model,
-    profile,
     conversationContextMode,
     contextMessageLimit,
     isTextToSpeechEnabled,
     showDetailedUsage,
     modelConfig,
   } = settings;
+  const assistants = useAtomValue(assistantsAtom);
+  const workspaceReady = useAtomValue(workspaceReadyAtom);
+  const assistant = findAssistant(assistants, settings);
+  const profile = getActiveProfile(assistants, settings);
+  const deletedAssistantName = getDeletedAssistantName(assistants, settings);
   const isDefaults = scope === 'defaults';
   const selectedModel = findModel(model);
   const modelType = selectedModel?.type || settings.modelType || 'text';
@@ -102,7 +134,6 @@ const ThreadSettingsFields = ({
   const isByokModelAvailable = Boolean(
     selectedModel && isProviderAvailable(selectedModel.provider)
   );
-  const hasCustomInstructions = Boolean(customInstructions.trim());
   const imageSize =
     'size' in modelConfig && typeof modelConfig.size === 'string' ? modelConfig.size : undefined;
   const imageSizeConfig = imageSizes(model, selectedModel?.imageCapabilities);
@@ -112,7 +143,8 @@ const ThreadSettingsFields = ({
   const videoCapabilities = selectedModel?.videoCapabilities;
   // An empty field answers with the profile's value, so the field shows it as its placeholder.
   const profileSampling = getProfileSampling(profile);
-  const profileSource = `${profiles.find(({ code }) => code === profile)?.text ?? 'Normal'} profile`;
+  const profileSource =
+    assistant?.name ?? `${profiles.find(({ code }) => code === profile)?.text ?? 'Normal'} profile`;
   const modelProvider = selectedModel?.provider ?? settings.modelProvider;
   const thinkingLevels = modelProvider
     ? getThinkingLevels(modelProvider, model, selectedModel?.supportsReasoning)
@@ -242,26 +274,37 @@ const ThreadSettingsFields = ({
         {isTextModelSelected && (
           <li className="grid content-start gap-2">
             <label htmlFor={id('profile')} className={fieldLabel}>
-              Assistant profile
+              Assistant
             </label>
             <Select
               disabled={disabled}
-              value={profile}
-              onValueChange={(value) => onChange({ profile: value as ThreadSettings['profile'] })}>
+              value={assistant ? `${ASSISTANT_VALUE}${assistant.id}` : profile}
+              onValueChange={(value) => {
+                const picked = assistants.find(({ id }) => `${ASSISTANT_VALUE}${id}` === value);
+                if (picked) onPickAssistant(picked);
+                else onPickProfile(value as profilesType);
+              }}>
               <SelectTrigger id={id('profile')} className={fieldClassName}>
-                <SelectValue placeholder="Assistant profile" />
+                <SelectValue placeholder="Assistant" />
               </SelectTrigger>
               <SelectContent>
-                {profileGroups.map(([category, items]) => (
+                {assistants.length > 0 && (
+                  <SelectGroup>
+                    <SelectLabel className="text-muted-foreground">Your assistants</SelectLabel>
+                    {assistants.map(({ id, name }) => (
+                      <SelectItem key={id} value={`${ASSISTANT_VALUE}${id}`}>
+                        {name}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                )}
+                {builtInGroups.map(([category, items]) => (
                   <SelectGroup key={category}>
                     <SelectLabel className="text-muted-foreground capitalize">
                       {category}
                     </SelectLabel>
                     {items.map(({ code, text }) => (
-                      <SelectItem
-                        key={code}
-                        value={code}
-                        disabled={code === 'custom' && !hasCustomInstructions}>
+                      <SelectItem key={code} value={code}>
                         {text}
                       </SelectItem>
                     ))}
@@ -269,46 +312,37 @@ const ThreadSettingsFields = ({
                 ))}
               </SelectContent>
             </Select>
-            {!hasCustomInstructions ? (
-              <p className="px-1 text-xs text-muted-foreground">
-                {isDefaults ? (
-                  <>
-                    <Button
-                      type="button"
-                      variant="link"
-                      className="h-auto p-0 text-xs font-medium"
-                      onClick={() => onOpenSettings('custom-instructions')}>
-                      Add custom instructions
-                    </Button>{' '}
-                    to use the Custom profile.
-                  </>
-                ) : (
-                  <>
-                    Add custom instructions in{' '}
-                    <Button
-                      type="button"
-                      variant="link"
-                      className="h-auto p-0 text-xs font-medium"
-                      onClick={() => onOpenSettings('custom-instructions')}>
-                      Settings
-                    </Button>{' '}
-                    to use the Custom profile.
-                  </>
+            {workspaceReady && (
+              <div className="flex flex-wrap gap-x-4 gap-y-1 px-1">
+                {assistant && (
+                  <Button
+                    type="button"
+                    variant="link"
+                    className="h-auto min-w-0 max-w-full p-0 text-xs font-medium pointer-coarse:min-h-11"
+                    onClick={() => onOpenAssistantForm(assistant.id)}>
+                    <span className="truncate">Edit {assistant.name}</span>
+                  </Button>
                 )}
-              </p>
-            ) : profile === 'custom' && !isDefaults ? (
-              <p className="px-1 text-xs text-muted-foreground">
-                Custom instructions are managed in{' '}
                 <Button
                   type="button"
                   variant="link"
-                  className="h-auto p-0 text-xs font-medium"
-                  onClick={() => onOpenSettings('custom-instructions')}>
-                  Settings
+                  className="h-auto p-0 text-xs font-medium pointer-coarse:min-h-11"
+                  onClick={() => onOpenAssistantForm()}>
+                  New assistant
                 </Button>
-                .
-              </p>
-            ) : null}
+              </div>
+            )}
+            <AssistantNoticeText
+              className="px-1"
+              notice={
+                deletedAssistantName
+                  ? {
+                      text: `${deletedAssistantName} was deleted, so ${isDefaults ? 'new chats use' : 'this chat uses'} Normal.`,
+                    }
+                  : assistantNotice
+              }
+              onAddProviderKey={onAddProviderKey}
+            />
           </li>
         )}
         {isImageModelSelected && (

@@ -210,8 +210,9 @@ const ExportMessage = ({ message, thread }: { message: IMessage; thread: Thread 
     searchService,
     webProblem,
   } = message;
-  const { model, profile, finishReason, emptyResponse } = message.metadata;
+  const { model, profile, assistantName, finishReason, emptyResponse } = message.metadata;
   const known = profiles.find((item) => item.code === profile);
+  const authorName = isUser ? USER_NAME : assistantName || known?.text || 'Assistant';
   const isDemo = Boolean(thread.metadata.isDemo);
   const modelOption = findModel(model);
   // Examples are not a run the reader made, so they name no model, as in the chat.
@@ -235,7 +236,7 @@ const ExportMessage = ({ message, thread }: { message: IMessage; thread: Thread 
       data-role={message.role}
       // Phones hide the name column, so the article says who is speaking.
       aria-label={[
-        isUser ? USER_NAME : known?.text || 'Assistant',
+        authorName,
         !isUser && displayModel,
         format(message.metadata.timestamp, 'h:mm a'),
       ]
@@ -260,8 +261,8 @@ const ExportMessage = ({ message, thread }: { message: IMessage; thread: Thread 
               ) : (
                 <ProfileAvatar profile={isDemo || !known ? 'normal' : known.code} />
               )}
-              <span className="line-clamp-2 w-14 text-center text-[11px] leading-[14px] text-muted-foreground capitalize [overflow-wrap:anywhere]">
-                {isUser ? USER_NAME : known?.text || 'Assistant'}
+              <span className="line-clamp-2 w-14 text-center text-[11px] leading-[14px] text-muted-foreground [overflow-wrap:anywhere]">
+                {authorName}
               </span>
             </div>
           )}

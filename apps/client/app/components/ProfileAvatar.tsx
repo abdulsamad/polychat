@@ -1,4 +1,5 @@
 import {
+  BotIcon,
   ChartScatterIcon,
   ChefHatIcon,
   CodeXmlIcon,
@@ -6,7 +7,6 @@ import {
   GraduationCapIcon,
   LandmarkIcon,
   ScaleIcon,
-  SlidersHorizontalIcon,
   SparklesIcon,
   SpellCheckIcon,
   StethoscopeIcon,
@@ -19,7 +19,7 @@ import { cn } from '@/utils';
 // Typed against the catalog, so a new profile without a glyph fails the typecheck.
 const profileIcons: Record<profilesType, LucideIcon> = {
   normal: SparklesIcon,
-  custom: SlidersHorizontalIcon,
+  custom: BotIcon,
   developer: CodeXmlIcon,
   snarky: DramaIcon,
   'grammar-corrector': SpellCheckIcon,

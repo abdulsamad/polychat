@@ -113,7 +113,9 @@ const useHandleChatResponse = () => {
       'style' in modelConfig && (modelConfig.style === 'vivid' || modelConfig.style === 'natural')
         ? modelConfig.style
         : 'vivid';
-    const customInstructions = config.customInstructions || '';
+    // A prompt queued before assistants could be saved has its instructions in the settings.
+    const customInstructions = job.assistant?.instructions ?? config.customInstructions;
+    const assistantName = job.assistant && { assistantName: job.assistant.name };
     let isSharedApiRequest = true;
     const isImageModel =
       thread.settings.modelType === 'image' ||
@@ -436,6 +438,7 @@ const useHandleChatResponse = () => {
               metadata: {
                 model: thread.settings.model,
                 profile: thread.settings.profile,
+                ...assistantName,
                 timestamp,
                 requestId: job.id,
                 ...(finishReason === 'error' ? { requestState: 'failed' as const } : {}),
@@ -492,6 +495,7 @@ const useHandleChatResponse = () => {
                   model: thread.settings.model,
                   timestamp,
                   profile: thread.settings.profile,
+                  ...assistantName,
                   requestId: job.id,
                   requestState: 'streaming',
                   // Kept if the page closes before the reply ends.

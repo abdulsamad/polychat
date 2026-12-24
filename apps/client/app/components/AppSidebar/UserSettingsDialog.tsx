@@ -1,15 +1,25 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useAtom, useSetAtom } from 'jotai';
+import { useAtom, useSetAtom, useStore } from 'jotai';
 import { SlidersHorizontalIcon, XIcon } from 'lucide-react';
 import { useUser } from '@clerk/react-router';
+import { toast } from 'sonner';
 
 import {
+  assistantDraftsAtom,
+  assistantFormAtom,
   byokProviderRequestAtom,
+  messagesAtom,
+  threadAssistantAtom,
+  threadAtom,
+  updateThreadSettingsAtom,
   userSettingsScrollTargetAtom,
   userSettingsScrollTargets,
+  type AssistantForm,
 } from '@/store';
+import { toAssistantSettings, type Assistant } from '@/utils/assistants';
+import { useAssistantPicker } from '@/hooks/useAssistantPicker';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
-import type { VaultKeyId } from '@/utils/byok-vault';
+import type { ByokProvider, VaultKeyId } from '@/utils/byok-vault';
 import {
   Dialog,
   DialogContent,
@@ -21,11 +31,11 @@ import { Drawer, DrawerClose, DrawerContent } from '@/components/ui/drawer';
 import { Button } from '@/components/ui/button';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
+import AssistantsSection from '@/components/AppSidebar/UserSettings/AssistantsSection';
 import AppearanceSection from '@/components/AppSidebar/UserSettings/AppearanceSection';
 import ByokKeysSection from '@/components/AppSidebar/UserSettings/ByokKeysSection';
 import ChatsSection from '@/components/AppSidebar/UserSettings/ChatsSection';
 import ConfirmActionDialog from '@/components/AppSidebar/UserSettings/ConfirmActionDialog';
-import CustomInstructionsSection from '@/components/AppSidebar/UserSettings/CustomInstructionsSection';
 import DangerZoneSection from '@/components/AppSidebar/UserSettings/DangerZoneSection';
 import LanguageSection from '@/components/AppSidebar/UserSettings/LanguageSection';
 import ThreadDefaultsSection from '@/components/AppSidebar/UserSettings/ThreadDefaultsSection';
@@ -48,6 +58,26 @@ interface UserSettingsDialogProps {
   onContentUnmount?: () => void;
 }
 
+const DRAFT_TOAST = 'assistant-draft';
+
+/** The composer after a save with a mouse; on touch it would open the keyboard, so a button. */
+const focusChatAfterForm = (savedId?: string) => {
+  const hasMouse = matchMedia('(hover: hover) and (pointer: fine)').matches;
+  const selectors = [
+    savedId && hasMouse && '.composer-editor',
+    savedId && `[data-assistant="${CSS.escape(savedId)}"]`,
+    '[data-new-assistant]',
+    '[data-chat-settings]',
+  ];
+  for (const selector of selectors) {
+    const target = selector && document.querySelector<HTMLElement>(selector);
+    if (target) {
+      target.focus({ preventScroll: true });
+      return;
+    }
+  }
+};
+
 const UserSettingsDialog = ({
   open,
   onOpenChange,
@@ -59,10 +89,10 @@ const UserSettingsDialog = ({
   const { user } = useUser();
   const accountId = user?.id ?? getAnonymousWorkspaceAccount();
   const isMobile = useIsMobile();
-  const customInstructionsRef = useRef<HTMLElement>(null);
+  const assistantsRef = useRef<HTMLElement>(null);
   const byokRef = useRef<HTMLElement>(null);
   const toolsRef = useRef<HTMLElement>(null);
-  const [customInstructionsDraft, setCustomInstructionsDraft] = useState('');
+  const store = useStore();
   const [dangerAction, setDangerAction] = useState<DangerAction | null>(null);
   const [providerToRemove, setProviderToRemove] = useState<VaultKeyId | null>(null);
   const [isDangerActionPending, setIsDangerActionPending] = useState(false);
@@ -82,6 +112,7 @@ const UserSettingsDialog = ({
     setProviderToRemove(null);
   }, [isDangerActionPending, open]);
   const availability = useByokModelAvailability();
+  const { pickForChat } = useAssistantPicker(availability);
 
   // Form state lives in this shell rather than in the sections: Radix unmounts the
   // dialog content on close, and the original single-component dialog kept these
@@ -96,9 +127,13 @@ const UserSettingsDialog = ({
   else if (dangerAction) lastProviderToRemove.current = null;
 
   // Opened by its address, such as after a reload, it starts at the section named there.
-  const { section } = useSettingsPanel();
+  const { section, openSettings } = useSettingsPanel();
   useEffect(() => {
-    const target = userSettingsScrollTargets.find((name) => name === section);
+    const target =
+      // What the section was called before; links to it still work.
+      section === 'custom-instructions'
+        ? 'assistants'
+        : userSettingsScrollTargets.find((name) => name === section);
     if (target) setScrollTarget(target);
     // The first load only: presses set the target themselves.
   }, []);
@@ -108,11 +143,14 @@ const UserSettingsDialog = ({
 
     const frame = requestAnimationFrame(() => {
       const target = {
-        'custom-instructions': customInstructionsRef,
+        assistants: assistantsRef,
         byok: byokRef,
         tools: toolsRef,
       }[scrollTarget];
-      target.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      target.current?.scrollIntoView({
+        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+        block: 'start',
+      });
       // Only links about the Firecrawl key lead here.
       if (scrollTarget === 'tools') focusFirecrawlRef.current();
       setScrollTarget(null);
@@ -124,14 +162,12 @@ const UserSettingsDialog = ({
   const { threadSettings, setThreadSettings, isLoading, unavailableModel } = useThreadDefaults({
     open,
     availability,
-    setCustomInstructionsDraft,
   });
   const danger = useDangerActions({
     accountId,
     onOpenChange,
     confirm,
     setThreadSettings,
-    setCustomInstructionsDraft,
     clearVaultState: byok.clearVaultState,
   });
 
@@ -139,6 +175,99 @@ const UserSettingsDialog = ({
     if (providerToRemove) void byok.handleConfirmRemoveKey();
     else if (dangerAction === 'remove-keys') void byok.handleConfirmRemoveSavedKeys();
     else void danger.handleDangerAction();
+  };
+
+  // Settings hides toasts from screen readers and keeps their actions from being pressed, so
+  // what an assistant has to say waits until it has closed.
+  const afterClose = useRef<{ run: () => void; isDraftToast?: boolean } | null>(null);
+  // The dialog has no trigger to give focus back to, so a chat that opened the form gets it here.
+  const returnsToChat = useRef<{ savedId?: string } | null>(null);
+  const isOpenRef = useRef(open);
+  isOpenRef.current = open;
+  const runAfterClose = () => {
+    const pending = afterClose.current;
+    afterClose.current = null;
+    pending?.run();
+  };
+  const handleContentUnmount = () => {
+    onContentUnmount?.();
+    if (returnsToChat.current && !isOpenRef.current) {
+      focusChatAfterForm(returnsToChat.current.savedId);
+      returnsToChat.current = null;
+    }
+    runAfterClose();
+  };
+  const wasOpen = useRef(open);
+  useEffect(() => {
+    const hasClosed = wasOpen.current && !open;
+    const hasOpened = !wasOpen.current && open;
+    wasOpen.current = open;
+    const form = store.get(assistantFormAtom);
+    if (hasOpened) {
+      toast.dismiss(DRAFT_TOAST);
+      returnsToChat.current = form?.threadId ? {} : null;
+      // Opened again before it had finished closing: a save still has to reach its chat.
+      if (afterClose.current?.isDraftToast) afterClose.current = null;
+      runAfterClose();
+    }
+    if (!hasClosed || !form) return;
+    if (!store.get(assistantDraftsAtom)[form.id ?? '']) {
+      store.set(assistantFormAtom, null);
+      return;
+    }
+    store.set(assistantFormAtom, { ...form, focus: false });
+    const showDraftToast = () =>
+      toast("Your assistant isn't saved yet", {
+        id: DRAFT_TOAST,
+        duration: 10_000,
+        action: {
+          label: 'Keep editing',
+          onClick: () => {
+            store.set(assistantFormAtom, (current) => current && { ...current, focus: true });
+            openSettings('assistants');
+          },
+        },
+      });
+    afterClose.current = { run: showDraftToast, isDraftToast: true };
+  }, [open, openSettings, store]);
+
+  const addProviderKey = (provider: ByokProvider) => {
+    setByokProviderRequest(provider);
+    setScrollTarget('byok');
+  };
+
+  /** Written from a chat, it goes back to that chat, which uses a new one at once. */
+  const handleSavedFromChat = (assistant: Assistant, form: AssistantForm) => {
+    if (!form.threadId || store.get(threadAtom)?.id !== form.threadId) return false;
+    returnsToChat.current = { savedId: assistant.id };
+    const applyToChat = () => {
+      if (form.id) {
+        // The chat's reference carries the name, which may have changed.
+        if (store.get(threadAssistantAtom)?.id === assistant.id) {
+          store.set(updateThreadSettingsAtom, toAssistantSettings(assistant));
+        }
+        toast.success(`${assistant.name} updated`);
+        return;
+      }
+      void pickForChat(assistant).then((outcome) => {
+        // An empty chat shows it above the composer.
+        const notice = store.get(messagesAtom).length ? outcome : undefined;
+        const provider = notice?.provider;
+        toast.success(`${assistant.name} is ready`, {
+          description: notice?.text,
+          action: provider && {
+            label: provider === 'ollama' ? 'Add your server' : 'Add your key',
+            onClick: () => {
+              setByokProviderRequest(provider);
+              openSettings('byok');
+            },
+          },
+        });
+      });
+    };
+    afterClose.current = { run: applyToChat };
+    onOpenChange(false);
+    return true;
   };
 
   /** Tool keys unlock with the provider keys, in their section. */
@@ -177,10 +306,12 @@ const UserSettingsDialog = ({
       {/* Signed out, keys are the way to start chatting, so they come first. */}
       {user ? null : keysSection}
       <AppearanceSection />
-      <CustomInstructionsSection
-        sectionRef={customInstructionsRef}
-        customInstructions={customInstructionsDraft}
-        setCustomInstructionsDraft={setCustomInstructionsDraft}
+      <AssistantsSection
+        sectionRef={assistantsRef}
+        textModels={availability.textModels}
+        onAddProviderKey={addProviderKey}
+        onFormOpen={() => setScrollTarget('assistants')}
+        onSavedFromChat={handleSavedFromChat}
       />
       {user ? keysSection : null}
       <LanguageSection />
@@ -190,12 +321,12 @@ const UserSettingsDialog = ({
         isLoading={isLoading}
         unavailableModel={unavailableModel}
         availability={availability}
-        customInstructions={customInstructionsDraft}
-        onOpenSettings={setScrollTarget}
-        onAddProviderKey={(provider) => {
-          setByokProviderRequest(provider);
-          setScrollTarget('byok');
+        onOpenAssistantForm={(id) => {
+          store.set(assistantFormAtom, { id, focus: true });
+          setScrollTarget('assistants');
         }}
+        onOpenSettings={setScrollTarget}
+        onAddProviderKey={addProviderKey}
       />
       <ChatsSection onImport={onImportChats} />
       <DangerZoneSection isPending={isDangerActionPending} onRequestAction={setDangerAction} />
@@ -220,7 +351,7 @@ const UserSettingsDialog = ({
         <DrawerContent
           className="max-h-[92dvh] rounded-t-2xl border-t border-border/70 bg-background p-0 shadow-[0_-12px_32px_hsl(var(--foreground)/0.08)] [&>div:first-child]:mb-3"
           onCloseAutoFocus={() => {
-            onContentUnmount?.();
+            handleContentUnmount();
             // Opened from the sidebar sheet, which closed first: focus has nowhere to return, so
             // the sidebar toggle that opens the sheet again takes it.
             requestAnimationFrame(() => {
@@ -252,7 +383,7 @@ const UserSettingsDialog = ({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         className="flex max-h-[min(46rem,calc(100dvh-2rem))] max-w-2xl flex-col gap-0 overflow-hidden rounded-2xl border-border/70 p-0"
-        onCloseAutoFocus={() => onContentUnmount?.()}>
+        onCloseAutoFocus={handleContentUnmount}>
         {/* Room for the dialog's own close button, top right. */}
         {settingsHeader(<span className="size-6 shrink-0" aria-hidden="true" />)}
         <div className="min-h-0 flex-1 overflow-y-auto">{settingsSections}</div>

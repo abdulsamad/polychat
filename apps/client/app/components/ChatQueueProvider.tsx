@@ -3,6 +3,8 @@ import { useAtom, useAtomValue, useSetAtom, useStore } from 'jotai';
 
 import {
   activeChatJobAtom,
+  assistantDraftsSessionEffect,
+  assistantsSyncEffect,
   chatTabLocksEffect,
   chatsBusyElsewhereAtom,
   dequeueNextChatJobAtom,
@@ -49,6 +51,8 @@ const ChatQueueProvider = () => {
   // Saved from every page: a reply that ends on another page is kept, and its chat's lock is let
   // go only once it is.
   useAtomValue(messageSaveEffect);
+  useAtomValue(assistantsSyncEffect);
+  useAtomValue(assistantDraftsSessionEffect);
   const store = useStore();
   const workspaceReady = useAtomValue(workspaceReadyAtom);
 

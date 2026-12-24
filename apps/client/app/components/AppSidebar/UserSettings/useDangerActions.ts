@@ -5,12 +5,14 @@ import { toast } from 'sonner';
 import type { enabledModelsType } from 'utils';
 
 import {
+  announceAssistants,
   clearThreadMessagesAtom,
   configAtom,
   defaultConfig,
   getDefaultThread,
   refreshThreadsAtom,
   replaceMessagesAtom,
+  resetAssistantsAtom,
   resetChatQueueAtom,
   threadAtom,
   enqueuePersistence,
@@ -27,7 +29,6 @@ interface UseDangerActionsOptions {
   onOpenChange: (open: boolean) => void;
   confirm: ConfirmState;
   setThreadSettings: (settings: IThreadSettings<enabledModelsType>) => void;
-  setCustomInstructionsDraft: (value: string) => void;
   clearVaultState: () => void;
 }
 
@@ -36,10 +37,10 @@ export const useDangerActions = ({
   onOpenChange,
   confirm,
   setThreadSettings,
-  setCustomInstructionsDraft,
   clearVaultState,
 }: UseDangerActionsOptions) => {
   const setConfig = useSetAtom(configAtom);
+  const resetAssistants = useSetAtom(resetAssistantsAtom);
   const setThread = useSetAtom(threadAtom);
   const replaceMessages = useSetAtom(replaceMessagesAtom);
   const resetChatQueue = useSetAtom(resetChatQueueAtom);
@@ -77,7 +78,8 @@ export const useDangerActions = ({
     setConfig(defaultConfig);
     setThread(getDefaultThread());
     replaceMessages([]);
-    setCustomInstructionsDraft('');
+    resetAssistants();
+    announceAssistants();
     setThreadSettings(getDefaultThread().settings);
     setTheme('system');
     clearVaultState();
