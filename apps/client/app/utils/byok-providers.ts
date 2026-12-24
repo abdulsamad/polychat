@@ -1082,11 +1082,13 @@ const toModelMessage = async (
     content,
     imageAttachments = [],
     earlierDataFiles = [],
+    isCacheable,
   }: {
     role: 'system' | 'user' | 'assistant';
     content: string;
     imageAttachments?: ImageAttachment[];
     earlierDataFiles?: ContextMessage['earlierDataFiles'];
+    isCacheable?: boolean;
   },
   python: PythonToolOptions | undefined,
   canRunCode: boolean,
@@ -1117,6 +1119,11 @@ const toModelMessage = async (
       text,
       imageAttachments.filter((attachment) => !dataFiles.includes(attachment))
     ),
+    // Claude caches only what a request marks; OpenAI and Gemini do it by themselves.
+    ...(isCacheable &&
+      provider === 'anthropic' && {
+        providerOptions: { anthropic: { cacheControl: { type: 'ephemeral' as const } } },
+      }),
   };
 };
 

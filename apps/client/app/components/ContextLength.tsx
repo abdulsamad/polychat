@@ -61,6 +61,11 @@ const ContextLength = ({ open, value, onChange, freeModel = false }: ContextLeng
           {freeModel
             ? `Free models always remember the last ${HOSTED_CONTEXT_MESSAGES}. Own-key models use this setting.`
             : `Applies to own-key models. Free models always remember the last ${HOSTED_CONTEXT_MESSAGES}.`}
+          {!freeModel && value !== 'all' && (
+            <span className="block">
+              Older messages are dropped a few at a time, which can make long chats cheaper.
+            </span>
+          )}
           {!freeModel && value === 'all' && (
             <span className="block">
               A whole chat can outgrow a model&apos;s limit when it gets very long.

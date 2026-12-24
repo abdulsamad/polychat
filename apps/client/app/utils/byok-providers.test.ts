@@ -10,6 +10,7 @@ import { afterEach, test } from 'node:test';
 import type { ChatStreamPart } from 'utils';
 import { PythonLibraryError } from './python/results';
 import { forgetSearchRefusals, streamByokText } from './byok-providers';
+import { buildContextMessages } from './chat-context';
 import { getWebAccess } from './model-capabilities';
 
 // A 1x1 PNG, so the SDK detects image/png from the bytes.
@@ -308,6 +309,44 @@ test('a thinking level reaches each provider in its own request field', async ()
   // Auto sends nothing, so the provider's own default applies.
   assert.equal((await send('openai', 'gpt-5')).reasoning_effort, undefined);
   assert.equal((await send('openrouter', 'openai/gpt-5')).reasoning, undefined);
+});
+
+test('Claude is asked to cache the chat before the new prompt, and nothing else is', async () => {
+  const send = async (provider: 'anthropic' | 'openrouter' | 'openai', model: string) => {
+    const calls = stubFetch(() => textReply('Hi'));
+    await readAll(
+      await streamByokText({
+        model,
+        provider,
+        apiKey: 'test-not-a-real-key',
+        profile: 'normal',
+        language: 'en-US',
+        messages: buildContextMessages(
+          [
+            { role: 'user', content: 'q0' },
+            { role: 'assistant', content: 'a0' },
+          ],
+          'q1',
+          undefined,
+          { hosted: false }
+        ),
+        maxRetries: 0,
+      })
+    ).catch(() => []);
+    return calls[0].body;
+  };
+
+  const claude = await send('anthropic', 'claude-opus-5-6');
+  assert.deepEqual(claude.messages[1].content, [
+    { type: 'text', text: 'a0', cache_control: { type: 'ephemeral' } },
+  ]);
+  assert.equal(JSON.stringify(claude).split('cache_control').length - 1, 1);
+  for (const [provider, model] of [
+    ['openrouter', 'anthropic/claude-opus-5.6'],
+    ['openai', 'gpt-5'],
+  ] as const) {
+    assert.ok(!/cache_control|isCacheable/.test(JSON.stringify(await send(provider, model))));
+  }
 });
 
 test('ignored sampling is left out and the reply limit stays within the model', async () => {
