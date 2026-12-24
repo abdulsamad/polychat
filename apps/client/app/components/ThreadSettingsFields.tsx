@@ -32,7 +32,7 @@ import {
   getWebSearchService,
   pythonUnavailableText,
 } from '@/utils/model-capabilities';
-import { getVideoSettingOptions } from '@/utils/video-settings';
+import { getVideoPrice, getVideoSettingOptions, getVideoSettings } from '@/utils/video-settings';
 import { useProviderKeyStatus } from '@/hooks/useProviderKeyStatus';
 import type { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
 import { Button } from '@/components/ui/button';
@@ -207,6 +207,8 @@ const ThreadSettingsFields = ({
     resolutions: resolutionOptions,
     aspectRatios: aspectRatioOptions,
   } = getVideoSettingOptions(videoCapabilities);
+  const videoSettings = getVideoSettings(modelConfig, videoCapabilities);
+  const videoPrice = getVideoPrice(modelConfig, videoCapabilities);
   const updateModelConfig = (update: Record<string, unknown>) =>
     onChange({ modelConfig: { ...modelConfig, ...update } } as Partial<ThreadSettings>);
   // Model settings reset when the model changes, so defaults name the model they are for.
@@ -417,14 +419,16 @@ const ThreadSettingsFields = ({
               <div className="grid gap-1">
                 <p className="text-sm font-medium">Video output</p>
                 <p className="text-xs text-muted-foreground">
-                  Choose the clip settings supported by this model.
+                  {videoPrice
+                    ? `This clip: ${videoPrice}.`
+                    : 'This model lists no price for this clip.'}
                 </p>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <label className="grid gap-1 text-xs text-muted-foreground">
                   Duration
                   <Select
-                    value={String(modelConfig.duration ?? durationOptions[0])}
+                    value={String(videoSettings.duration)}
                     onValueChange={(value) => updateModelConfig({ duration: Number(value) })}>
                     <SelectTrigger>
                       <SelectValue />
@@ -441,7 +445,7 @@ const ThreadSettingsFields = ({
                 <label className="grid gap-1 text-xs text-muted-foreground">
                   Resolution
                   <Select
-                    value={modelConfig.resolution ?? resolutionOptions[0]}
+                    value={videoSettings.resolution}
                     onValueChange={(value) => updateModelConfig({ resolution: value })}>
                     <SelectTrigger>
                       <SelectValue />
@@ -459,7 +463,7 @@ const ThreadSettingsFields = ({
               <label className="grid gap-1 text-xs text-muted-foreground">
                 Aspect ratio
                 <Select
-                  value={modelConfig.aspectRatio ?? aspectRatioOptions[0]}
+                  value={videoSettings.aspectRatio}
                   onValueChange={(value) => updateModelConfig({ aspectRatio: value })}>
                   <SelectTrigger>
                     <SelectValue />
@@ -476,7 +480,7 @@ const ThreadSettingsFields = ({
               <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-border/60 bg-background/50 px-3 py-2 text-xs text-muted-foreground">
                 Generate audio
                 <Checkbox
-                  checked={modelConfig.generateAudio ?? videoCapabilities?.generateAudio ?? false}
+                  checked={videoSettings.generateAudio}
                   disabled={videoCapabilities?.generateAudio === false}
                   onCheckedChange={(value) => updateModelConfig({ generateAudio: value === true })}
                 />

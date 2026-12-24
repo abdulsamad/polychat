@@ -14,6 +14,7 @@ import {
   pausedChatQueuesAtom,
   queuedChatJobsAtom,
   queuedPromptsSessionEffect,
+  readyVideoChatsAtom,
   reloadChatFromStorageAtom,
   resetChatQueueAtom,
   threadAtom,
@@ -29,6 +30,7 @@ import {
   type ChatLockLoss,
   waitUntilChatFree,
 } from '@/utils/chat-tab-locks';
+import { useLocation, useNavigate } from 'react-router';
 import { toast } from 'sonner';
 import { getActiveWorkspaceAccount } from '@/utils/lforage';
 import {
@@ -57,6 +59,11 @@ const ChatQueueProvider = () => {
   useAtomValue(assistantsSyncEffect);
   useAtomValue(assistantDraftsSessionEffect);
   const store = useStore();
+  const navigate = useNavigate();
+  const navigateRef = useRef(navigate);
+  useEffect(() => {
+    navigateRef.current = navigate;
+  }, [navigate]);
   const workspaceReady = useAtomValue(workspaceReadyAtom);
 
   // Chats another tab is sending in wait here until it's done, then load again from storage.
@@ -150,6 +157,7 @@ const ChatQueueProvider = () => {
           timestamp: job.createdAt,
           requestId: job.id,
           requestState: 'streaming',
+          videoKey: job.videoKey,
         },
       },
     });
@@ -163,6 +171,29 @@ const ChatQueueProvider = () => {
         // they wait for the person instead of going out on their own.
         if (result.status === 'failed' || result.status === 'cancelled') {
           pauseChatQueue(job.threadId, result.status === 'failed' ? 'failed' : 'stopped');
+        }
+
+        // A video takes minutes, so the person may be reading another chat or page by now. One
+        // they stopped waiting for has nothing to report.
+        if (
+          job.thread.settings.modelType === 'video' &&
+          !controller.signal.aborted &&
+          window.location.pathname !== `/${job.threadId}`
+        ) {
+          const options = {
+            id: `video-${job.id}`,
+            description: job.rename?.to ?? job.thread.metadata.name,
+            duration: 15_000,
+            action: { label: 'Open', onClick: () => navigateRef.current(`/${job.threadId}`) },
+          };
+          if (result.status === 'completed') {
+            store.set(readyVideoChatsAtom, (chats) => ({ ...chats, [job.threadId]: true }));
+            toast.success('Your video is ready', options);
+          } else if (result.status === 'failed') {
+            toast.error("Your video couldn't be made", options);
+          } else {
+            toast.info("Your video isn't here yet. Checking it is free.", options);
+          }
         }
 
         if (result.status === 'failed') {
@@ -181,6 +212,7 @@ const ChatQueueProvider = () => {
                 timestamp: job.createdAt,
                 requestId: job.id,
                 requestState: 'failed',
+                videoKey: result.videoKey,
               },
             },
           });
@@ -200,6 +232,7 @@ const ChatQueueProvider = () => {
               profile: null,
               timestamp: job.createdAt,
               requestId: job.id,
+              videoKey: 'videoKey' in result ? result.videoKey : undefined,
             },
           },
         });
@@ -208,7 +241,12 @@ const ChatQueueProvider = () => {
         clearActiveStream(controller);
         setActiveJob((current) => (current?.id === job.id ? null : current));
       });
-  }, [activeJob, pauseChatQueue, setActiveJob, setErrors, upsertThreadMessage]);
+  }, [activeJob, pauseChatQueue, setActiveJob, setErrors, store, upsertThreadMessage]);
+
+  const { pathname } = useLocation();
+  useEffect(() => {
+    store.set(readyVideoChatsAtom, ({ [pathname.slice(1)]: _seen, ...rest }) => rest);
+  }, [pathname, store]);
 
   const openThreadId = useAtomValue(threadAtom)?.id;
   useEffect(() => setPythonChat(openThreadId), [openThreadId]);

@@ -51,7 +51,8 @@ import {
   textSelectionMessageIdAtom,
   toggleSelectedMessageAtom,
   threadAtom,
-  upsertThreadMessageAtom,
+  threadBusyElsewhereAtom,
+  updateVideoReplyAtom,
 } from '@/store';
 import { UserInfo } from '@/components/Thread';
 import {
@@ -89,6 +90,10 @@ import Video from './Video';
 const revealedActionsAtom = atom<string | null>(null);
 
 /** A press on a link belongs to the link, so the browser's own menu can open or copy it. */
+/** The player's controls take presses of their own, such as holding to move through the clip. */
+const isOnPlayer = (target: EventTarget) =>
+  target instanceof Element && target.closest('video') !== null;
+
 const isOnLink = (target: EventTarget) =>
   target instanceof Element && target.closest('a[href]') !== null;
 
@@ -115,6 +120,14 @@ interface ExtraProps extends IMessageCommons {
   onRegenerate?: (id: string) => boolean;
   /** Set with `onRegenerate`: asks another of `regenerateModels` for it. */
   onRegenerateWith?: (id: string, model: ModelOption) => void;
+  /** What asking again does, when it isn't replacing the reply: a new video, at a price. */
+  regenerateLabel?: string;
+  /** What asking again costs, for the actions that pay for a video. */
+  retryPrice?: string;
+  /** What sending an edit does, when it isn't replacing what follows. */
+  editNote?: string;
+  /** This video's prompt still waits in the chat's queue. */
+  isWaitingTurn?: boolean;
   regenerateModels?: readonly ModelOption[];
   /** False while a reply is running or queued. */
   canResend?: boolean;
@@ -179,6 +192,10 @@ const MessageContent = ({
   onRegenerate,
   onRegenerateWith,
   regenerateModels,
+  regenerateLabel = 'Regenerate reply',
+  retryPrice,
+  editNote,
+  isWaitingTurn = false,
   canResend = true,
   onFork,
   canForkIncognito = false,
@@ -208,9 +225,10 @@ const MessageContent = ({
   const forgetPreviousReply = useSetAtom(forgetPreviousReplyAtom);
   const store = useStore();
   const restoreThreadMessage = useSetAtom(restoreThreadMessageAtom);
-  const upsertThreadMessage = useSetAtom(upsertThreadMessageAtom);
+  const updateVideoReply = useSetAtom(updateVideoReplyAtom);
   const selectMessage = useSetAtom(selectMessageAtom);
   const toggleSelectedMessage = useSetAtom(toggleSelectedMessageAtom);
+  const isBusyElsewhere = useAtomValue(threadBusyElsewhereAtom);
   const isSelectionMode = useAtomValue(selectionModeAtom);
   const isSelected = useAtomValue(selectedMessageAtom(id));
   const isSelectingText = useAtomValue(isTextSelectionMessageAtom(id));
@@ -448,7 +466,11 @@ const MessageContent = ({
       !selection.isCollapsed &&
       selection.rangeCount > 0 &&
       selection.getRangeAt(0).intersectsNode(event.currentTarget);
-    if (!isSelectionMode && !isEditing && isOnLink(event.target)) {
+    if (
+      !isSelectionMode &&
+      !isEditing &&
+      (isOnLink(event.target) || (isOnPlayer(event.target) && event.pointerType !== 'mouse'))
+    ) {
       // Cancelling a touch press also skips the menu trigger's own long-press timer; it keeps
       // the tap and the browser's long-press menu.
       if (event.pointerType !== 'mouse') event.preventDefault();
@@ -678,18 +700,11 @@ const MessageContent = ({
                     id={id}
                     video={video}
                     model={model}
+                    isKept={Boolean(thread && !thread.metadata.incognito)}
+                    isQueued={isWaitingTurn || requestState === 'unsent'}
+                    checksOnOpen={!isBusyElsewhere}
                     onChange={(next) =>
-                      upsertThreadMessage({
-                        threadId: thread?.id || '',
-                        message: {
-                          id,
-                          content: '',
-                          role: 'assistant',
-                          type: 'video_url',
-                          video_url: next,
-                          metadata: { ...metadata, requestState: undefined },
-                        },
-                      })
+                      updateVideoReply({ threadId: thread?.id || '', id, video: next })
                     }
                   />
                 ) : (
@@ -729,6 +744,7 @@ const MessageContent = ({
                         <MessageEditor
                           initialValue={content}
                           messagesAfter={messagesAfter}
+                          note={editNote}
                           canSend={canResend}
                           waitHint={waitHint}
                           onCancel={() => {
@@ -840,7 +856,7 @@ const MessageContent = ({
                 className={clsx(
                   'flex min-w-0 max-w-full flex-wrap items-center gap-x-1 pt-1.5 text-xs text-muted-foreground',
                   isUser ? 'justify-end' : 'justify-start',
-                  !isImage && (isUser ? 'sm:pr-[4.25rem]' : 'sm:pl-[4.25rem]')
+                  !isImage && !isVideo && (isUser ? 'sm:pr-[4.25rem]' : 'sm:pl-[4.25rem]')
                 )}>
                 {isImage && modelPicker}
                 {canEdit && !isEditing && (
@@ -928,7 +944,8 @@ const MessageContent = ({
                     Cancelled
                   </span>
                 )}
-                {requestState === 'failed' && (
+                {/* A video's card says so itself. */}
+                {requestState === 'failed' && !isVideo && (
                   <span className="inline-flex items-center rounded-full border border-destructive/30 bg-destructive/10 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-destructive">
                     Response failed
                   </span>
@@ -1027,6 +1044,7 @@ const MessageContent = ({
                     )}
                     {requestState === 'unsent' ? 'Send' : 'Retry'}
                     {retryFollowers ? ' all' : ''}
+                    {!retryFollowers && retryPrice && ` - ${retryPrice}`}
                   </Button>
                 )}
               </div>
@@ -1046,20 +1064,25 @@ const MessageContent = ({
             event.preventDefault();
             setIsEditing(true);
           }}>
-          <ContextMenuItem
-            className="gap-2 [&>svg]:size-3.5 [&>svg]:shrink-0"
-            disabled={!shareText}
-            onSelect={() => void copyMessage()}>
-            <CopyIcon />
-            Copy message
-          </ContextMenuItem>
-          <ContextMenuItem
-            className="gap-2 [&>svg]:size-3.5 [&>svg]:shrink-0"
-            disabled={!shareText}
-            onSelect={() => void shareMessage()}>
-            <ShareIcon />
-            Share message
-          </ContextMenuItem>
+          {/* A video has no text to copy; its card shares and downloads the file. */}
+          {!isVideo && (
+            <>
+              <ContextMenuItem
+                className="gap-2 [&>svg]:size-3.5 [&>svg]:shrink-0"
+                disabled={!shareText}
+                onSelect={() => void copyMessage()}>
+                <CopyIcon />
+                Copy message
+              </ContextMenuItem>
+              <ContextMenuItem
+                className="gap-2 [&>svg]:size-3.5 [&>svg]:shrink-0"
+                disabled={!shareText}
+                onSelect={() => void shareMessage()}>
+                <ShareIcon />
+                Share message
+              </ContextMenuItem>
+            </>
+          )}
           {canEdit && (
             <ContextMenuItem
               className="gap-2 [&>svg]:size-3.5 [&>svg]:shrink-0"
@@ -1077,7 +1100,7 @@ const MessageContent = ({
               disabled={!canResend}
               onSelect={() => onRegenerate(id)}>
               <RefreshCwIcon />
-              Regenerate reply
+              {regenerateLabel}
             </ContextMenuItem>
           )}
           {canPickModel && (

@@ -27,12 +27,14 @@ import {
   threadChatErrorsAtom,
   threadChatStateAtom,
   threadMessagesAtom,
+  updateVideoReplyAtom,
   upsertThreadMessageAtom,
   type ChatJob,
   type IMessage,
 } from '@/store';
 
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
+import { getRetryRun } from '@/utils/retry-run';
 
 const job = (thread: ReturnType<typeof getDefaultThread>, id: string, messages: IMessage[] = []) =>
   ({
@@ -379,4 +381,77 @@ test('a prompt sent after the retry is a go-ahead that cancelling the retry keep
   finish(store);
   store.set(dequeueNextChatJobAtom);
   assert.equal(store.get(activeChatJobAtom)?.id, 'waiting');
+});
+
+const videoReply = (
+  of: string,
+  video: Partial<Extract<IMessage, { type: 'video_url' }>['video_url']>
+) =>
+  ({
+    id: `${of}-reply`,
+    role: 'assistant',
+    type: 'video_url',
+    content: '',
+    video_url: { url: '', mediaType: 'video/mp4', size: 0, status: 'failed', ...video },
+    metadata: { model: 'm', profile: null, timestamp: 2, requestId: of },
+  }) as unknown as IMessage;
+const videoPrompt = (id: string, requestState?: IMessage['metadata']['requestState']) =>
+  ({
+    id,
+    role: 'user',
+    type: 'text',
+    content: id,
+    metadata: { model: 'm', profile: null, timestamp: 1, requestId: id, requestState },
+  }) as unknown as IMessage;
+
+test('a reload offers no Retry on a video the provider accepted', () => {
+  const retryable = (messages: IMessage[]) =>
+    getRetryRun(interruptPendingRequests({ chat: messages }).chat, new Set()).retryableMessage?.id;
+
+  assert.equal(
+    retryable([
+      videoPrompt('a', 'streaming'),
+      videoReply('a', { status: 'generating', jobId: 'j' }),
+    ]),
+    undefined
+  );
+  // Chats saved before this rule.
+  assert.equal(retryable([videoPrompt('a', 'failed'), videoReply('a', { jobId: 'j' })]), undefined);
+  // No job was made, or the provider gave up on it: Retry is the only way on.
+  assert.equal(
+    retryable([videoPrompt('a', 'streaming'), videoReply('a', { status: 'generating' })]),
+    'a'
+  );
+  assert.equal(
+    retryable([videoPrompt('a', 'failed'), videoReply('a', { jobId: 'j', terminal: true })]),
+    'a'
+  );
+});
+
+test("a video's card settles its own prompt, and fails it once the provider gives up", () => {
+  const store = createStore();
+  store.set(threadMessagesAtom, {
+    chat: [
+      videoPrompt('a', 'interrupted'),
+      videoReply('a', { jobId: 'j' }),
+      videoPrompt('b', 'unsent'),
+    ],
+  });
+  const states = () =>
+    store.get(threadMessagesAtom).chat.map(({ metadata }) => metadata.requestState);
+  const video = { url: '', mediaType: 'video/mp4', size: 0, jobId: 'j' };
+
+  store.set(updateVideoReplyAtom, {
+    threadId: 'chat',
+    id: 'a-reply',
+    video: { ...video, status: 'ready' },
+  });
+  assert.deepEqual(states(), [undefined, undefined, 'unsent']);
+
+  store.set(updateVideoReplyAtom, {
+    threadId: 'chat',
+    id: 'a-reply',
+    video: { ...video, status: 'failed', terminal: true },
+  });
+  assert.deepEqual(states(), ['failed', undefined, 'unsent']);
 });

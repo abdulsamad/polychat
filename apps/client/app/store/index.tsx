@@ -42,6 +42,7 @@ import {
   type UnsavedAssistant,
   type AssistantRef,
 } from '@/utils/assistants';
+import { getVideoShape } from '@/utils/video-settings';
 import type { ContextMessageLimit } from '@/utils/chat-context';
 import { forgetNewChat, rememberNewChat } from '@/utils/new-chat-session';
 import { canModelReadFiles } from '@/utils/message-actions';
@@ -141,6 +142,11 @@ export interface IMessageCommons {
      * that queued it closed, so it never went out.
      */
     requestState?: 'queued' | 'streaming' | 'failed' | 'interrupted' | 'unsent';
+    /**
+     * On a prompt for a video, until the provider answers whether it took it. Sent again with the
+     * same key, it returns that video instead of making and billing another.
+     */
+    videoKey?: string;
     emptyResponse?: boolean;
     reasoningComplete?: boolean;
     /**
@@ -177,6 +183,9 @@ export interface IVideoMessage {
     size: number;
     sourceUrl?: string;
     thumbnail?: string;
+    /** The clip's size, or just its shape (16 by 9) until it is made. */
+    width?: number;
+    height?: number;
     status?: 'generating' | 'ready' | 'expired' | 'failed';
     expiresAt?: number;
     jobId?: string;
@@ -661,6 +670,8 @@ export interface ChatJob {
   rename?: { from: string; to: string };
   /** The first prompt of a chat with nothing in it yet (not an edit or resend of one). */
   isFirstPrompt?: boolean;
+  /** See the prompt's `metadata.videoKey`. */
+  videoKey?: string;
   /** Set when the last question is asked again: the answer it replaces. In memory only. */
   replaces?: ReplacedAnswer;
   /** Set on a retry that ended the chat's pause: why it was paused. In memory only. */
@@ -668,6 +679,8 @@ export interface ChatJob {
 }
 
 export const activeChatJobAtom = atom<ChatJob | null>(null);
+/** Chats whose video finished while another chat or page was open, until they are opened. */
+export const readyVideoChatsAtom = atom<Partial<Record<ThreadId, true>>>({});
 /** The page has brought back the prompts its tab had waiting (or found none to bring back). */
 export const chatQueueRestoredAtom = atom(false);
 /** Every chat's waiting prompts, oldest first. A chat can queue follow-ups behind its own reply. */
@@ -747,6 +760,7 @@ export const enqueueChatJobAtom = atom(
           timestamp: job.createdAt,
           requestId: job.id,
           requestState: activeJob || queuedJobs.length ? 'queued' : 'streaming',
+          videoKey: job.videoKey,
         },
         type: 'text',
       },
@@ -764,6 +778,7 @@ export const enqueueChatJobAtom = atom(
             mediaType: 'video/mp4',
             size: 0,
             status: 'generating',
+            ...getVideoShape(job.thread.settings.modelConfig.aspectRatio),
           },
           metadata: {
             model: job.thread.settings.model,
@@ -1030,6 +1045,61 @@ const endPendingRequest = (message: IMessage): IMessage => {
   };
 };
 
+/**
+ * A video the provider accepted is checked again from its card, for free. Its prompt was sent and
+ * is not offered as a Retry, which would start and bill another one.
+ */
+const settleVideoPrompts = (threadMessages: IMessage[]) => {
+  const accepted = new Set(
+    threadMessages.flatMap((message) =>
+      message.type === 'video_url' && message.video_url.jobId && !message.video_url.terminal
+        ? (message.metadata.requestId ?? [])
+        : []
+    )
+  );
+  if (!accepted.size) return threadMessages;
+  return threadMessages.map((message) =>
+    message.metadata.requestState && accepted.has(message.metadata.requestId ?? '')
+      ? { ...message, metadata: { ...message.metadata, requestState: undefined } }
+      : message
+  );
+};
+
+/**
+ * Saves what a video's card found. A video the provider gave up on fails its prompt, so Retry is
+ * offered; any other result settles it.
+ */
+export const updateVideoReplyAtom = atom(
+  null,
+  (get, set, update: { threadId: ThreadId; id: string; video: IVideoMessage['video_url'] }) => {
+    const messages = get(threadMessagesAtom)[update.threadId] || [];
+    const reply = messages.find(({ id }) => id === update.id);
+    // The tab using the chat saves it, and this result would come back over its replies.
+    if (reply?.type !== 'video_url' || get(chatsBusyElsewhereAtom)[update.threadId]) return;
+    const { requestId } = reply.metadata;
+    set(threadMessagesAtom, {
+      ...get(threadMessagesAtom),
+      [update.threadId]: messages.map((message) => {
+        if (message === reply) {
+          return {
+            ...reply,
+            video_url: update.video,
+            metadata: { ...reply.metadata, requestState: undefined },
+          };
+        }
+        if (!requestId || message.role !== 'user' || message.metadata.requestId !== requestId) {
+          return message;
+        }
+        const requestState = update.video.terminal ? ('failed' as const) : undefined;
+        return {
+          ...message,
+          metadata: { ...message.metadata, requestState, videoKey: undefined },
+        };
+      }),
+    });
+  }
+);
+
 /** When `unsent` came in. Prompts sent since are marked as they really ended. */
 const UNSENT_INTRODUCED_AT = Date.parse('2026-12-19T06:46:53Z');
 
@@ -1056,7 +1126,7 @@ export const interruptPendingRequests = (messagesByThread: Record<ThreadId, IMes
   Object.fromEntries(
     Object.entries(messagesByThread).map(([id, threadMessages]) => [
       id,
-      markOldUnsentPrompts(threadMessages.map(endPendingRequest)),
+      markOldUnsentPrompts(settleVideoPrompts(threadMessages.map(endPendingRequest))),
     ])
   ) as Record<ThreadId, IMessage[]>;
 
@@ -1066,11 +1136,13 @@ export const resetChatQueueAtom = atom(null, (get, set) => {
   const interruptedMessages = Object.fromEntries(
     Object.entries(currentMessages).map(([threadId, messages]) => [
       threadId,
-      messages.map((message) => {
-        const ended = endPendingRequest(message);
-        if (ended !== message) didInterruptMessage = true;
-        return ended;
-      }),
+      settleVideoPrompts(
+        messages.map((message) => {
+          const ended = endPendingRequest(message);
+          if (ended !== message) didInterruptMessage = true;
+          return ended;
+        })
+      ),
     ])
   );
 

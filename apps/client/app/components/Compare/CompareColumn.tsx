@@ -29,6 +29,7 @@ import {
 import { motion, useReducedMotion } from 'motion/react';
 
 import { modelProviderLabels } from 'utils';
+import { VIDEO_REQUEST_LOST } from '@/utils/video-jobs';
 import type { ByokProvider } from '@/utils/byok-vault';
 import { cn, isDrawableImage } from '@/utils';
 import type { PythonUnavailable } from '@/utils/model-capabilities';
@@ -388,6 +389,7 @@ const CompareColumn = ({
       onChange={(next) => onVideoChange(id, next)}
       onPlaybackUrlChange={handlePlaybackChange}
       isPaused={isViewerOpen}
+      isCostHidden={isIdentityHidden}
     />
   ) : null;
   const isPrunedOutput = isMediaPruned && Boolean(image || video);
@@ -779,7 +781,12 @@ const CompareColumn = ({
               <AlertCircleIcon className="size-4" />
               <AlertTitle>{status === 'failed' ? 'Request failed' : 'No answer'}</AlertTitle>
               <AlertDescription>
-                <p>{error}</p>
+                {/* The provider's own words can name the model. */}
+                <p>
+                  {isIdentityHidden && outputType === 'video' && error !== VIDEO_REQUEST_LOST
+                    ? 'The provider could not make this video.'
+                    : error}
+                </p>
                 {status === 'failed' && onRetry && (
                   <Button
                     type="button"
