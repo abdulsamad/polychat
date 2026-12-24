@@ -20,7 +20,7 @@ const demoWinterPoster = '/demo/night-bites-winter.jpg';
 // https://commons.wikimedia.org/wiki/File:Dieffenbachia_seguine_-_Comigo_Ninguem_Pode.jpg
 const demoHouseplant = '/demo/houseplant.jpg';
 // Raise when the demo set changes, so visitors who have the older set get the new one.
-const DEMO_SET_VERSION = 11;
+const DEMO_SET_VERSION = 12;
 // The set version each demo first appeared in. Demos not listed arrived in version 1.
 const demoIntroducedIn: Record<string, number> = {
   'demo-search': 4,
@@ -298,20 +298,20 @@ Order 1027 has no quantity, so it isn't counted. Tell me the number and I'll add
   );
   const cup = createDemo(
     'cup',
-    'Who wins the cup?',
+    'Simulate a cup final',
     [
       message(
         'demo-cup-user',
         'user',
-        'Argentina vs Spain in a cup final. Who wins, and what decides it?',
+        'Spain beat Argentina 1-0 in extra time in the 2026 final. If two equal teams replayed it 20,000 times, what would happen?',
         now - 12_000
       ),
       message(
         'demo-cup-assistant',
         'assistant',
-        `**Too close to call.** Between two equal teams it's a coin flip. What tips it is the first goal: whoever scores first wins nearly **4 times in 5**.
+        `**A coin flip.** Each team wins about half. A winner in extra time, like Spain's, comes in about **1 final in 8**, and whoever scores first wins nearly **4 times in 5**.
 
-Press **Run** to play the final 20,000 times and see how Argentina's chances change minute by minute. The first run downloads about 21 MB.
+Press **Run** to play it 20,000 times and see how Argentina's chances change by the minute. The first run downloads about 21 MB.
 
 \`\`\`python final.py
 import numpy as np
@@ -349,6 +349,7 @@ def show(label, hits):
 show("Argentina win", won)
 show("Spain win", ~won)
 show("Extra time", extra)
+show("Extra time winner", extra & ~pens)
 show("Penalties", pens)
 show("First to score wins", held[first != 0])
 
@@ -366,7 +367,7 @@ show_chart(chart, "line",
            title="Argentina's chance (%)")
 \`\`\`
 
-This isn't a prediction: I gave both teams the same strength, 1.35 goals a match. Ask with your own numbers to make one of them the favourite.`,
+This isn't a prediction or a verdict on the real match: I gave both teams the same strength, 1.35 goals per 90 minutes. Ask with your own numbers to make one the favourite.`,
         now - 11_000
       ),
     ],
