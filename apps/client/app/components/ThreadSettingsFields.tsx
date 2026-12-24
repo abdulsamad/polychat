@@ -32,7 +32,7 @@ import {
   getWebSearchService,
   pythonUnavailableText,
 } from '@/utils/model-capabilities';
-import { getVideoSettingOptions } from '@/utils/video-settings';
+import { getVideoDuration, getVideoSettingOptions } from '@/utils/video-settings';
 import { useProviderKeyStatus } from '@/hooks/useProviderKeyStatus';
 import type { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
 import { Button } from '@/components/ui/button';
@@ -424,7 +424,7 @@ const ThreadSettingsFields = ({
                 <label className="grid gap-1 text-xs text-muted-foreground">
                   Duration
                   <Select
-                    value={String(modelConfig.duration ?? durationOptions[0])}
+                    value={String(getVideoDuration(modelConfig.duration, videoCapabilities))}
                     onValueChange={(value) => updateModelConfig({ duration: Number(value) })}>
                     <SelectTrigger>
                       <SelectValue />

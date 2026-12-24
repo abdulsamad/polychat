@@ -1030,6 +1030,57 @@ const endPendingRequest = (message: IMessage): IMessage => {
   };
 };
 
+/**
+ * A video the provider accepted is checked again from its card, for free. Its prompt was sent and
+ * is not offered as a Retry, which would start and bill another one.
+ */
+const settleVideoPrompts = (threadMessages: IMessage[]) => {
+  const accepted = new Set(
+    threadMessages.flatMap((message) =>
+      message.type === 'video_url' && message.video_url.jobId && !message.video_url.terminal
+        ? (message.metadata.requestId ?? [])
+        : []
+    )
+  );
+  if (!accepted.size) return threadMessages;
+  return threadMessages.map((message) =>
+    message.metadata.requestState && accepted.has(message.metadata.requestId ?? '')
+      ? { ...message, metadata: { ...message.metadata, requestState: undefined } }
+      : message
+  );
+};
+
+/**
+ * Saves what a video's card found. A video the provider gave up on fails its prompt, so Retry is
+ * offered; any other result settles it.
+ */
+export const updateVideoReplyAtom = atom(
+  null,
+  (get, set, update: { threadId: ThreadId; id: string; video: IVideoMessage['video_url'] }) => {
+    const messages = get(threadMessagesAtom)[update.threadId] || [];
+    const reply = messages.find(({ id }) => id === update.id);
+    if (reply?.type !== 'video_url') return;
+    const { requestId } = reply.metadata;
+    set(threadMessagesAtom, {
+      ...get(threadMessagesAtom),
+      [update.threadId]: messages.map((message) => {
+        if (message === reply) {
+          return {
+            ...reply,
+            video_url: update.video,
+            metadata: { ...reply.metadata, requestState: undefined },
+          };
+        }
+        if (!requestId || message.role !== 'user' || message.metadata.requestId !== requestId) {
+          return message;
+        }
+        const requestState = update.video.terminal ? ('failed' as const) : undefined;
+        return { ...message, metadata: { ...message.metadata, requestState } };
+      }),
+    });
+  }
+);
+
 /** When `unsent` came in. Prompts sent since are marked as they really ended. */
 const UNSENT_INTRODUCED_AT = Date.parse('2026-12-19T06:46:53Z');
 
@@ -1056,7 +1107,7 @@ export const interruptPendingRequests = (messagesByThread: Record<ThreadId, IMes
   Object.fromEntries(
     Object.entries(messagesByThread).map(([id, threadMessages]) => [
       id,
-      markOldUnsentPrompts(threadMessages.map(endPendingRequest)),
+      markOldUnsentPrompts(settleVideoPrompts(threadMessages.map(endPendingRequest))),
     ])
   ) as Record<ThreadId, IMessage[]>;
 
@@ -1066,11 +1117,13 @@ export const resetChatQueueAtom = atom(null, (get, set) => {
   const interruptedMessages = Object.fromEntries(
     Object.entries(currentMessages).map(([threadId, messages]) => [
       threadId,
-      messages.map((message) => {
-        const ended = endPendingRequest(message);
-        if (ended !== message) didInterruptMessage = true;
-        return ended;
-      }),
+      settleVideoPrompts(
+        messages.map((message) => {
+          const ended = endPendingRequest(message);
+          if (ended !== message) didInterruptMessage = true;
+          return ended;
+        })
+      ),
     ])
   );
 

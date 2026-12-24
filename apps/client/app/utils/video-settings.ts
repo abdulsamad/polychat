@@ -10,3 +10,18 @@ export const getVideoSettingOptions = (capabilities?: VideoModelCapabilities) =>
     ? capabilities.aspectRatios
     : ['16:9', '9:16', '1:1'],
 });
+
+/**
+ * The clip length to use: the one chosen, unless the model is known not to offer it. Chats saved
+ * before `-1` ("let the model decide") was left out of the lengths may still hold it.
+ */
+export const getVideoDuration = (
+  duration: number | undefined,
+  capabilities?: VideoModelCapabilities
+) => {
+  const { durations } = getVideoSettingOptions(capabilities);
+  const isOffered =
+    duration !== undefined &&
+    (capabilities?.durations?.length ? durations.includes(duration) : duration >= 1);
+  return isOffered ? duration : durations[0];
+};

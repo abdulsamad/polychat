@@ -26,9 +26,18 @@ interface VideoProps {
   onPlaybackUrlChange?: (url: string | undefined) => void;
   /** Pauses this player while another one takes over, such as the compare viewer. */
   isPaused?: boolean;
+  /** Leaves the price out, which can give away the model in a blind comparison. */
+  isCostHidden?: boolean;
 }
 
-const Video = ({ id, video, onChange: save, onPlaybackUrlChange, isPaused }: VideoProps) => {
+const Video = ({
+  id,
+  video,
+  onChange: save,
+  onPlaybackUrlChange,
+  isPaused,
+  isCostHidden,
+}: VideoProps) => {
   const { user } = useUser();
   const accountId = user?.id ?? getAnonymousWorkspaceAccount();
   const apiKey = useSyncExternalStore(
@@ -248,7 +257,9 @@ const Video = ({ id, video, onChange: save, onPlaybackUrlChange, isPaused }: Vid
       )}
       <p className="text-xs text-muted-foreground">
         Video links are temporary. Download to keep a copy.
-        {typeof video.cost === 'number' && ` Provider cost: $${video.cost.toFixed(4)}.`}
+        {!isCostHidden &&
+          typeof video.cost === 'number' &&
+          ` Provider cost: $${video.cost.toFixed(4)}.`}
       </p>
     </section>
   );
