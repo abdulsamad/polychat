@@ -4,7 +4,12 @@ import type { IThreadSettings } from '@/store';
 import { providerForModel } from './byok-providers';
 import { getProviderKeyStatus, type VaultKeyId } from './byok-vault';
 import type { CompareSlotSettings } from './lforage';
-import { getPythonUnavailable, getWebAccess, getWebSearchService } from './model-capabilities';
+import {
+  getPythonUnavailable,
+  getWebAccess,
+  getWebSearchService,
+  isWebSearchOn,
+} from './model-capabilities';
 
 /**
  * The saved keys a chat's next request uses: its model's, and Firecrawl's when the chat searches
@@ -12,19 +17,16 @@ import { getPythonUnavailable, getWebAccess, getWebSearchService } from './model
  */
 export const getRequestKeys = (
   accountId: string,
-  { model, modelProvider, modelType, modelConfig }: IThreadSettings<enabledModelsType>,
+  { model, modelProvider, modelType, modelConfig, profile }: IThreadSettings<enabledModelsType>,
   supportsTools?: boolean
 ): VaultKeyId[] => {
   const provider = providerForModel(model, modelProvider);
+  const webAccess = getWebAccess(provider, model, supportsTools);
   const searchesWithFirecrawl =
-    modelConfig.webSearch === true &&
+    isWebSearchOn(modelConfig, webAccess, profile) &&
     (modelType ?? 'text') === 'text' &&
     getProviderKeyStatus(accountId, provider) !== 'missing' &&
-    getWebSearchService(
-      getWebAccess(provider, model, supportsTools),
-      modelConfig.searchWith,
-      supportsTools
-    ) === 'firecrawl';
+    getWebSearchService(webAccess, modelConfig.searchWith, supportsTools) === 'firecrawl';
   return searchesWithFirecrawl ? [provider, 'firecrawl'] : [provider];
 };
 
@@ -39,12 +41,13 @@ export const canRunPython = (
 ) => {
   if ((modelType ?? 'text') !== 'text' || modelConfig.pythonTool === false) return false;
   const provider = providerForModel(model, modelProvider);
+  const webAccess = getWebAccess(provider, model, supportsTools);
   return !getPythonUnavailable({
     hasOwnKey: getProviderKeyStatus(accountId, provider) !== 'missing',
-    webAccess: getWebAccess(provider, model, supportsTools),
+    webAccess,
     supportsTools,
     profile,
-    webSearch: modelConfig.webSearch,
+    webSearch: isWebSearchOn(modelConfig, webAccess, profile),
     searchWith: modelConfig.searchWith,
   });
 };

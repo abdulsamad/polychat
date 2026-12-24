@@ -21,7 +21,7 @@ const VaultLockedChip = ({ providers }: { providers: readonly VaultKeyId[] }) =>
       title="Your saved keys are locked"
       aria-label="Unlock your saved keys"
       disabled={isUnlocking}
-      className="h-9 shrink-0 gap-1.5 rounded-full px-3 text-sm font-medium text-muted-foreground hover:text-foreground active:scale-[0.97]"
+      className="h-9 shrink-0 gap-1.5 rounded-full px-3 @max-sm:px-2.5 text-sm font-medium text-muted-foreground hover:text-foreground active:scale-[0.97]"
       onClick={async () => {
         setIsUnlocking(true);
         try {
@@ -31,7 +31,8 @@ const VaultLockedChip = ({ providers }: { providers: readonly VaultKeyId[] }) =>
         }
       }}>
       <LockKeyholeIcon aria-hidden="true" className="size-4" />
-      Unlock
+      {/* Only the lock in a narrow composer, which has Stop and Send to fit as well. */}
+      <span className="@max-sm:hidden">Unlock</span>
     </Button>
   );
 };
