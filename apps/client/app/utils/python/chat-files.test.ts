@@ -76,7 +76,7 @@ test('a chart must fit its series, and scatter needs numbers across', () => {
     { ...chart, rows: [['x', 'text']] },
     { ...chart, rows: [['x', Infinity]] },
     { ...chart, kind: 'scatter' },
-    { ...chart, kind: 'pie' },
+    { ...chart, kind: 'funnel' },
     { ...chart, rows: Array.from({ length: 1001 }, () => ['x', 1]) },
   ]) {
     assert.equal(pythonChartSchema.safeParse(bad).success, false);

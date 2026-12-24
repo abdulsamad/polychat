@@ -23,3 +23,22 @@ test('the CSV names units, and gives each target a column', () => {
   const shares = createChartCsv({ ...chart, kind: 'stacked100', unit: '$' });
   assert.ok(shares.startsWith('\ufeff"quarter","Orders ($)","Goal (%)"'));
 });
+
+test('the CSV of a combo gives each scale its unit, and that of flows keeps both names', () => {
+  const chart = { title: '', x: 'month', series: ['Sales', 'Growth'] };
+  assert.equal(
+    createChartCsv({
+      ...chart,
+      kind: 'combo',
+      rows: [['Jan', 1200, 8.3]],
+      unit: '$',
+      lines: { from: 1, unit: '%' },
+    }),
+    '\ufeff"month","Sales ($)","Growth (%)"\r\n"Jan",1200,8.3'
+  );
+  const flows = { ...chart, kind: 'sankey' as const, x: 'from', series: ['n'], text: 'to' };
+  assert.equal(
+    createChartCsv({ ...flows, rows: [['Pay', 5, '=Rent']] }),
+    '\ufeff"from","to","n"\r\n"Pay","\'=Rent",5'
+  );
+});

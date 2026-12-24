@@ -18,24 +18,30 @@ import type { PythonChart as PythonChartData } from 'utils';
 import { ChartContainer, type ChartConfig } from '@/components/ui/chart';
 import {
   boxNames,
-  chartNames,
   createBinFormat,
   createChartFormat,
   createLabelFormat,
+  createNameFormats,
   createPlaceFormat,
   createUnitFormat,
   formatRange,
   formatShare,
   formatShareBriefly,
   formatValue,
+  getChartName,
+  getStepType,
   getTimes,
   isNumber,
   nameAxis,
+  nameWithUnit,
+  SO_FAR,
+  stepNames,
   sum,
 } from '@/utils/python/chart-format';
-import { canWrap, fitNames, wrapText } from '@/utils/python/chart-labels';
+import { areTimeNames, canWrap, fitNames, wrapText } from '@/utils/python/chart-labels';
 import {
   doTouch,
+  getComboTicks,
   getForecast,
   getLegend,
   getNotes,
@@ -43,11 +49,16 @@ import {
   getTicks,
   getValueTicks,
   isTargetInside,
+  lineMarks,
+  placeDotNames,
   placeTargetLabels,
   plotColor,
   plotInk,
+  stepColors,
   type Box,
 } from '@/utils/python/chart-marks';
+import { getRunningTotals } from '@/utils/python/chart-parts';
+import { Boxes, Part, Point, SizedDots, SizeKey, Step, Steps } from './PythonChartMarks';
 import {
   AxisTitles,
   fitText,
@@ -66,6 +77,7 @@ import {
 } from './PythonChartParts';
 import { Pointable, useWidth, type Mark, type TipEntry } from './PythonChartPointer';
 import PythonHeatmap from './PythonHeatmap';
+import PythonPartsChart from './PythonPartsChart';
 
 const MAX_DOTS = 40;
 const MAX_LYING_HEIGHT = 1_280;
@@ -85,136 +97,11 @@ const AXIS_HEIGHT = 30;
 const EDGE = 20;
 /** How far from a point it still answers, which a finger needs. */
 const POINT_REACH = 24;
+/** Of the dots that show a number as their area, with fewer than 15 of them. */
+const MAX_RADIUS = 26;
+const MIN_RADIUS = 2.5;
 
 type Row = PythonChartData['rows'][number];
-
-const Point = ({ cx, cy, fill }: { cx?: number; cy?: number; fill?: string }) =>
-  cx == null || cy == null ? null : <circle cx={cx} cy={cy} r={4} fill={fill} />;
-
-/** One group's counts over another's: a tint with its top drawn, so all of them show. */
-const Step = ({ x = 0, y = 0, width = 0, height = 0, fill = '' }) =>
-  height > 0 ? (
-    <g>
-      <rect x={x} y={y} width={width} height={height} fill={fill} fillOpacity={0.18} />
-      <line x1={x} x2={x + width} y1={y} y2={y} stroke={fill} strokeWidth={2.5} />
-    </g>
-  ) : null;
-
-/** A part of a stacked bar. A gap sets it off from the next, unless that would hide a small one. */
-const Part = ({
-  isLying,
-  text,
-  avoid,
-  ink,
-  fill,
-  ...bar
-}: {
-  isLying: boolean;
-  text?: string;
-  avoid: Box[];
-  ink: string;
-  fill?: string;
-  x?: number;
-  y?: number;
-  width?: number;
-  height?: number;
-}) => {
-  const [width, height] = [Math.abs(bar.width ?? 0), Math.abs(bar.height ?? 0)];
-  const x = Math.min(bar.x ?? 0, (bar.x ?? 0) + (bar.width ?? 0));
-  const y = Math.min(bar.y ?? 0, (bar.y ?? 0) + (bar.height ?? 0));
-  const [length, thickness] = isLying ? [width, height] : [height, width];
-  const drawn = length >= 4 ? length - 1.5 : Math.max(1, length);
-  const inset = (length - drawn) / 2;
-  const [middleX, middleY] = [x + width / 2, y + height / 2];
-  const size = text ? measureText(text) : 0;
-  const box = { x: middleX - size / 2, y: middleY - 7, width: size, height: 13 };
-  const isTextIn =
-    (isLying ? size + 8 <= drawn && thickness >= 14 : size + 4 <= thickness && drawn >= 16) &&
-    !avoid.some((other) => doTouch(box, other));
-  return (
-    <g>
-      <rect
-        {...(isLying
-          ? { x: x + inset, y, width: drawn, height }
-          : { x, y: y + inset, width, height: drawn })}
-        fill={fill}
-      />
-      {text && isTextIn && (
-        <text
-          x={middleX}
-          y={middleY}
-          textAnchor="middle"
-          dominantBaseline="central"
-          style={{ fill: ink }}>
-          {text}
-        </text>
-      )}
-    </g>
-  );
-};
-
-const Boxes = ({
-  rows,
-  outliers = [],
-  isLying,
-  step,
-  start,
-  toPlace,
-}: Pick<PythonChartData, 'rows' | 'outliers'> & {
-  isLying: boolean;
-  step: number;
-  start: number;
-  toPlace: (value: number) => number;
-}) => {
-  const half = Math.min(step * 0.6, 44) / 2;
-  const line = (from: number, to: number, fromValue: number, toValue: number, width: number) => {
-    const [a, b] = [toPlace(fromValue), toPlace(toValue)];
-    const ends = isLying ? { x1: a, x2: b, y1: from, y2: to } : { x1: from, x2: to, y1: a, y2: b };
-    return <line {...ends} strokeWidth={width} />;
-  };
-  return (
-    <g stroke={plotColor(0)} aria-hidden="true">
-      {rows.map(([, , , ...numbers], row) => {
-        const [low, first, median, third, high] = numbers.map(Number);
-        const middle = start + (row + 0.5) * step;
-        const box = Math.abs(toPlace(third) - toPlace(first));
-        const edge = Math.min(toPlace(third), toPlace(first));
-        return (
-          <g key={row}>
-            {line(middle, middle, low, first, 1.5)}
-            {line(middle, middle, third, high, 1.5)}
-            {line(middle - half / 2, middle + half / 2, low, low, 1.5)}
-            {line(middle - half / 2, middle + half / 2, high, high, 1.5)}
-            <rect
-              {...(isLying
-                ? { x: edge, width: box, y: middle - half, height: half * 2 }
-                : { y: edge, height: box, x: middle - half, width: half * 2 })}
-              rx={3}
-              fill={plotColor(0)}
-              fillOpacity={0.22}
-              strokeWidth={1.5}
-            />
-            {line(middle - half, middle + half, median, median, 3)}
-          </g>
-        );
-      })}
-      {outliers.map(([row, value], key) => {
-        const middle = start + (row + 0.5) * step;
-        return (
-          <circle
-            key={key}
-            cx={isLying ? toPlace(value) : middle}
-            cy={isLying ? middle : toPlace(value)}
-            r={2.5}
-            fill={plotColor(0)}
-            fillOpacity={0.35}
-            strokeOpacity={0.7}
-          />
-        );
-      })}
-    </g>
-  );
-};
 
 /** The numbers under a histogram: at its bins' edges, or in the middle of those around one number. */
 const getEdgeLabels = (rows: Row[], bins?: ReturnType<typeof createBinFormat>) => {
@@ -225,17 +112,23 @@ const getEdgeLabels = (rows: Row[], bins?: ReturnType<typeof createBinFormat>) =
   return { edges, texts: edges.map(bins.edge) };
 };
 
+const lineDashes = { line: undefined, dashed: '7 4', dotted: '0.1 5' };
+
 const Drawing = ({ chart, width }: { chart: PythonChartData; width: number }) => {
-  const { kind, title, x, series, rows, band, outliers } = chart;
+  const { kind, title, x, series, rows, band, outliers, lines } = chart;
   const targets = (chart.targets ?? []).filter(({ value }) => isTargetInside(chart, value));
   const isHistogram = kind === 'histogram';
   const isBox = kind === 'box';
   const isScatter = kind === 'scatter';
   const isLine = kind === 'line' || kind === 'area';
   const isShare = kind === 'stacked100';
+  const isWaterfall = kind === 'waterfall';
+  const isSized = chart.size !== undefined;
+  /** Where a combo's lines start among the series. */
+  const lineStart = lines?.from ?? series.length;
   const isStacked = kind === 'stacked' || isShare;
   const isBars = kind === 'bar' || kind === 'barh' || isStacked;
-  const isBanded = isBars || isBox || isHistogram;
+  const isBanded = isBars || isBox || isHistogram || isWaterfall || kind === 'combo';
 
   // Series get keys of the app's own: their names come from the data and would end up in CSS.
   const keys = series.map((_, at) => `s${at}`);
@@ -246,6 +139,11 @@ const Drawing = ({ chart, width }: { chart: PythonChartData; width: number }) =>
 
   const units = createChartFormat(chart);
   const axisUnits = createUnitFormat(isShare ? '%' : isHistogram ? undefined : chart.unit);
+  /** Two scales share their 0, so one can reach below it without having such numbers. */
+  const leaveOutBelow = (write: (value: number) => string, from: number, to?: number) => {
+    const hasNegative = rows.some((row) => row.slice(from, to).some((value) => Number(value) < 0));
+    return (value: number) => (value < 0 && !hasNegative ? '' : write(value));
+  };
   const labels = rows.map(([label]) => label);
   const labelFormat = createLabelFormat(labels, isScatter);
   const bins = isHistogram ? createBinFormat(rows, chart.unit) : undefined;
@@ -258,15 +156,19 @@ const Drawing = ({ chart, width }: { chart: PythonChartData; width: number }) =>
   const isScaleAcross = isNumberAcross || times !== undefined;
   const labelAt = new Map(times?.map((time, at) => [time, labels[at]]));
 
-  const barTotals =
-    isBars &&
-    !isShare &&
-    (series.length === 1 ||
-      (isStacked && rows.every((row) => row.slice(1).every((value) => Number(value) >= 0))))
+  const soFar = isWaterfall ? getRunningTotals(rows, chart.totals) : [];
+  const barTotals = isWaterfall
+    ? rows.map(([, value]) => Number(value))
+    : isBars &&
+        !isShare &&
+        (series.length === 1 ||
+          (isStacked && rows.every((row) => row.slice(1).every((value) => Number(value) >= 0))))
       ? rows.map(([, ...values]) => (values.includes(null) ? null : sum(values)))
       : undefined;
   const totals = barTotals?.filter(isNumber) ?? [];
-  const writeTotal = units.labels(totals);
+  const writeAmount = units.labels(totals);
+  const writeTotal = (total: number, row: number) =>
+    `${isWaterfall && total > 0 && !chart.totals?.includes(row) ? '+' : ''}${writeAmount(total)}`;
 
   // Names are all shown: in two lines under their bars, or else beside them, with the bars lying.
   const hasNames =
@@ -275,22 +177,37 @@ const Drawing = ({ chart, width }: { chart: PythonChartData; width: number }) =>
     !labelFormat.isDates &&
     labels.some((label) => !isNumber(label) || Math.abs(label) >= MIN_ID);
   const names = labels.map(labelFormat.short);
-  const standingTicks = getValueTicks(chart);
+  // A combo's lines can have a scale of their own, on the other side.
+  const standingScales = getComboTicks(chart);
+  const standingTicks = standingScales?.bars ?? getValueTicks(chart);
   const standingSide = getWidest(standingTicks.map(axisUnits.ticks(standingTicks))) + 16;
+  const writeLineTicks = (own: number[]) =>
+    own.map(leaveOutBelow(units.ownUnits!.ticks(own), lineStart + 1));
+  const lineSide = standingScales ? getWidest(writeLineTicks(standingScales.lines)) + 10 : 0;
   const standingStep =
-    (width - standingSide - EDGE) / (isBanded ? rows.length : Math.max(1, rows.length - 1));
+    (width - standingSide - Math.max(EDGE, lineSide)) /
+    (isBanded ? rows.length : Math.max(1, rows.length - 1));
   const nameRoom = Math.min(standingStep - 8, isBanded ? Infinity : 2 * standingSide);
-  const canStand = !hasNames || canWrap(names, (text) => measureText(text) <= nameRoom, 2);
-  const isOneBarEach = isStacked || isBox || series.length === 1;
-  const tightestRow = isOneBarEach ? 16 : series.length * 6 + 6;
+  const canStand =
+    (!hasNames || canWrap(names, (text) => measureText(text) <= nameRoom, 2)) &&
+    // Its labels say which way each change goes.
+    (!isWaterfall || getWidest(totals.map(writeTotal)) + 4 <= standingStep);
+  const isOneBarEach = isStacked || isBox || lineStart === 1;
+  const tightestRow = isOneBarEach ? 16 : lineStart * 6 + 6;
+  /** Time runs to the right, so its names are thinned as dates are. */
+  const isTime = kind === 'combo' && hasNames && areTimeNames(names);
   const isLying =
     kind === 'barh' ||
-    ((isBars || isBox) && !canStand && rows.length * tightestRow <= MAX_LYING_HEIGHT);
+    (isBanded &&
+      !isHistogram &&
+      !canStand &&
+      !isTime &&
+      rows.length * tightestRow <= MAX_LYING_HEIGHT);
 
   // The first one reaches as far to the left of its mark as the axis beside it.
-  const thinnedRoom = Math.min(MAX_THINNED_NAME, 2 * standingSide);
+  const thinnedRoom = Math.min(MAX_THINNED_NAME, 2 * standingSide + (isTime ? standingStep : 0));
   const every =
-    canStand || isLying || nameRoom >= MIN_CUT_NAME
+    canStand || isLying || (nameRoom >= MIN_CUT_NAME && !isTime)
       ? 1
       : Math.ceil((Math.min(getWidest(names), thinnedRoom) + 10) / standingStep);
   const fitStanding = () => {
@@ -307,7 +224,7 @@ const Drawing = ({ chart, width }: { chart: PythonChartData; width: number }) =>
   const fitLying = () => {
     const room = Math.max(40, width * MAX_NAMES_SHARE - 14);
     const inTwo = fitNames(names, room, measureText, 2);
-    const usualRow = isStacked || isBox ? 28 : series.length * 14 + 12;
+    const usualRow = isStacked || isBox ? 28 : lineStart * 14 + 12;
     const wantedRow = [...inTwo.values()].some((lines) => lines.length > 1)
       ? Math.max(32, usualRow)
       : usualRow;
@@ -319,17 +236,28 @@ const Drawing = ({ chart, width }: { chart: PythonChartData; width: number }) =>
   const nameLines = [...(shownNames?.values() ?? [])];
   const widestName = getWidest(nameLines.flat());
 
-  const measure = series.length === 1 && series[0] !== 'value' ? series[0] : undefined;
-  const valueTitle = axisUnits.title(
-    nameAxis(chart, chart.yTitle || (isShare ? undefined : measure))
+  const isNamed = series[0] !== 'value' && !(isWaterfall && series[0] === 'Amount');
+  const measure = series.length === 1 && isNamed ? series[0] : undefined;
+  const barTitle = nameWithUnit(chart.yTitle || (lineStart === 1 ? series[0] : ''), chart.unit);
+  const lineTitle = nameWithUnit(
+    lineStart === series.length - 1 ? series[lineStart] : '',
+    lines?.unit
   );
+  const valueTitle = standingScales
+    ? ['Bars', barTitle].filter(Boolean).join(': ')
+    : axisUnits.title(nameAxis(chart, chart.yTitle || (isShare ? undefined : measure)));
+  const rightTitle = [lineStart === series.length - 1 ? 'Line' : 'Lines', lineTitle]
+    .filter(Boolean)
+    .join(': ');
+  const isRightBelow = measureText(valueTitle) + measureText(rightTitle) + 16 > width;
   const labelTitle = nameAxis(
     chart,
     chart.xTitle || (isHistogram || (isNumberAcross && x !== 'index') ? x : undefined)
   );
   const labelTitleShown = isHistogram ? createUnitFormat(chart.unit).title(labelTitle) : labelTitle;
   const [leftTitle, bottomTitle] = isLying
-    ? [labelTitleShown, valueTitle]
+    ? // The lines' title and numbers stand above.
+      [standingScales ? undefined : labelTitleShown, valueTitle]
     : [valueTitle, labelTitleShown];
 
   const places = labels.filter(isNumber);
@@ -347,22 +275,33 @@ const Drawing = ({ chart, width }: { chart: PythonChartData; width: number }) =>
         ? placeExtent.map(createPlaceFormat(placeExtent))
         : [names[0], names[names.length - 1]];
 
+  const sizes = isSized ? rows.map((row) => row[series.length + 1]) : [];
+  const largest = Math.max(...sizes.filter(isNumber), 0);
+  const maxRadius = MAX_RADIUS * Math.min(1, Math.sqrt(15 / rows.length));
+  /** By area, which is what the eye compares. */
+  const getRadius = (size: number) => maxRadius * Math.sqrt(largest ? size / largest : 0);
+  const keyHeight = isSized ? maxRadius * 2 + 12 : 0;
+  /** Keeps whole dots inside the plot. */
+  const pad = isSized ? maxRadius : 0;
   const areTotalsShown =
-    totals.length > 0 && rows.length <= (isLying ? MAX_LABELED_LYING_BARS : MAX_LABELED_BARS);
+    totals.length > 0 &&
+    (isWaterfall || rows.length <= (isLying ? MAX_LABELED_LYING_BARS : MAX_LABELED_BARS));
   const areTargetsAcross = isLying || isHistogram;
   const margin = {
     top:
       8 +
       (leftTitle ? TITLE_ROOM : 0) +
+      (standingScales && (isLying || isRightBelow) ? TITLE_ROOM : 0) +
+      (standingScales && isLying ? 15 : 0) +
       (areTotalsShown && !isLying ? 10 : 0) +
       (areTargetsAcross ? targets.length * TARGET_ROOM : 0),
     right:
       isLying && areTotalsShown
         ? Math.max(EDGE, getWidest(totals.map(writeTotal)) + 10)
         : hasNames && (!isBanded || every > 1)
-          ? Math.max(EDGE, widestName / 2)
-          : Math.max(EDGE, measureText(lastLabel) / 2),
-    bottom: bottomTitle ? TITLE_ROOM : 0,
+          ? Math.max(EDGE, lineSide, widestName / 2)
+          : Math.max(EDGE, lineSide, measureText(lastLabel) / 2),
+    bottom: (bottomTitle ? TITLE_ROOM : 0) + keyHeight,
     left: 0,
   };
 
@@ -381,9 +320,20 @@ const Drawing = ({ chart, width }: { chart: PythonChartData; width: number }) =>
     }
     return create(2);
   };
-  const ticks = isLying
-    ? fitTicks((most) => getValueTicks(chart, most), axisUnits.ticks)
-    : standingTicks;
+  const fitScales = () => {
+    for (let most = 7; most > 2; most -= 1) {
+      const scales = getComboTicks(chart, most)!;
+      const texts = [scales.bars.map(axisUnits.ticks(scales.bars)), writeLineTicks(scales.lines)];
+      const widest = getWidest(texts.flat()) + 10;
+      if (widest * (scales.bars.length - 1) <= plotWidth) return scales;
+    }
+    return getComboTicks(chart, 2);
+  };
+  const comboTicks = standingScales && isLying ? fitScales() : standingScales;
+  const lineLabels = comboTicks ? writeLineTicks(comboTicks.lines) : [];
+  const ticks =
+    comboTicks?.bars ??
+    (isLying ? fitTicks((most) => getValueTicks(chart, most), axisUnits.ticks) : standingTicks);
   const axisHeight =
     isLying || !hasNames
       ? AXIS_HEIGHT
@@ -403,7 +353,13 @@ const Drawing = ({ chart, width }: { chart: PythonChartData; width: number }) =>
   const getPosition = (value: number) =>
     (value / 2 - domain[0] / 2) / (domain[1] / 2 - domain[0] / 2);
   const toX = (value: number) => plot.x + plot.width * getPosition(value);
-  const toY = (value: number) => plot.y + plot.height * (1 - getPosition(value));
+  const toY = (value: number) => plot.y + pad + (plot.height - pad * 2) * (1 - getPosition(value));
+  /** Both scales of a combo have as many steps from 0, so its lines are drawn on the bars' one. */
+  const onBarScale = (value: number, column: number) =>
+    comboTicks && column >= lineStart
+      ? (value / (comboTicks.lines[1] - comboTicks.lines[0])) *
+        (comboTicks.bars[1] - comboTicks.bars[0])
+      : value;
 
   const isWhole = places.every(Number.isInteger);
   // Points stay clear of the edges; a line runs from its first number to its last.
@@ -431,7 +387,8 @@ const Drawing = ({ chart, width }: { chart: PythonChartData; width: number }) =>
     }
     const [from, to] = acrossExtent;
     const place = times?.[row] ?? Number(labels[row]);
-    return plot.x + plot.width * (from === to ? 0.5 : (place / 2 - from / 2) / (to / 2 - from / 2));
+    const position = from === to ? 0.5 : (place / 2 - from / 2) / (to / 2 - from / 2);
+    return plot.x + pad + (plot.width - pad * 2) * position;
   };
   const centers = rows.map((_, row) => getCenter(row));
 
@@ -444,8 +401,10 @@ const Drawing = ({ chart, width }: { chart: PythonChartData; width: number }) =>
       ...Object.fromEntries(
         keys.map((key, column) => {
           if (isBox) return [key, rows[at][8]];
+          if (isWaterfall) return [key, soFar[at]];
           const value = numbers[column];
-          return [key, isShare && value !== null ? (Number(value) / (total || 1)) * 100 : value];
+          if (!isNumber(value)) return [key, value];
+          return [key, isShare ? (value / (total || 1)) * 100 : onBarScale(value, column)];
         })
       ),
       ...(band && {
@@ -457,10 +416,10 @@ const Drawing = ({ chart, width }: { chart: PythonChartData; width: number }) =>
   const isAlone = (at: number, column: number) =>
     rows[at - 1]?.[column + 1] == null && rows[at + 1]?.[column + 1] == null;
   const createDot =
-    (key: string, column: number, showsAll: boolean) =>
+    (column: number, showsAll: boolean) =>
     ({ cx, cy, index }: { cx?: number; cy?: number; index?: number }) =>
       cy != null && index !== undefined && (showsAll || isAlone(data[index].at, column)) ? (
-        <circle key={index} cx={cx} cy={cy} r={3} fill={color(key)} />
+        <circle key={index} cx={cx} cy={cy} r={3} fill={color(keys[column])} />
       ) : (
         <g key={index} />
       );
@@ -505,10 +464,12 @@ const Drawing = ({ chart, width }: { chart: PythonChartData; width: number }) =>
     ? []
     : (barTotals ?? []).flatMap((total, row) => {
         if (total === null) return [];
-        const text = writeTotal(total);
+        const text = writeTotal(total, row);
         const size = measureText(text);
         // Beside a negative bar's end there is only the axis, so its label is across the zero line.
-        const end = Math.max(0, total);
+        const end = isWaterfall
+          ? Math.max(soFar[row], chart.totals?.includes(row) ? 0 : (soFar[row - 1] ?? 0))
+          : Math.max(0, total);
         const box = isLying
           ? { x: toX(end) + 6, y: centers[row] - 7, width: size, height: 13 }
           : { x: centers[row] - size / 2, y: toY(end) - 17, width: size, height: 13 };
@@ -553,7 +514,9 @@ const Drawing = ({ chart, width }: { chart: PythonChartData; width: number }) =>
     type: 'number' as const,
     tickLine: false,
     axisLine: false,
-    tickFormatter: axisUnits.ticks(ticks),
+    tickFormatter: comboTicks
+      ? leaveOutBelow(axisUnits.ticks(ticks), 1, lineStart + 1)
+      : axisUnits.ticks(ticks),
   };
   const axes = isLying ? (
     <>
@@ -563,7 +526,7 @@ const Drawing = ({ chart, width }: { chart: PythonChartData; width: number }) =>
     </>
   ) : (
     <>
-      <CartesianGrid vertical={false} />
+      <CartesianGrid vertical={false} syncWithTicks={isSized} />
       <XAxis
         {...labelAxis}
         tick={hasNames ? nameTick : !isHistogram}
@@ -572,24 +535,25 @@ const Drawing = ({ chart, width }: { chart: PythonChartData; width: number }) =>
         ticks={times ?? acrossTicks}
         interval={times ? 'preserveStartEnd' : acrossTicks ? 0 : labelEvery - 1}
         height={axisHeight}
+        padding={{ left: pad, right: pad }}
         tickMargin={8}
         minTickGap={8}
       />
-      <YAxis {...valueAxis} width={side} />
+      <YAxis {...valueAxis} width={side} padding={{ top: pad, bottom: pad }} />
     </>
   );
 
   const items = isScatter
     ? rows
         .flatMap(([, ...values], at) =>
-          values.flatMap((value, column) =>
-            isNumber(value) && labels[at] !== null
-              ? [{ at, column, x: centers[at], y: toY(value) }]
-              : []
-          )
+          values.slice(0, series.length).flatMap((value, column) => {
+            if (!isNumber(value) || labels[at] === null || sizes[at] === null) return [];
+            const radius = isSized ? Math.max(MIN_RADIUS, getRadius(Number(sizes[at]))) : 0;
+            return [{ at, column, x: centers[at], y: toY(value), radius }];
+          })
         )
         .sort((a, b) => a.x - b.x || a.column - b.column || b.y - a.y)
-    : data.map(({ at }) => ({ at, column: 0, x: centers[at], y: 0 }));
+    : data.map(({ at }) => ({ at, column: 0, x: centers[at], y: 0, radius: 0 }));
   const find = (pointX: number, pointY: number) => {
     const isInside = isLying
       ? pointY >= plot.y && pointY <= plot.y + plot.height
@@ -599,9 +563,11 @@ const Drawing = ({ chart, width }: { chart: PythonChartData; width: number }) =>
     let nearest: number | undefined;
     let least = isScatter ? POINT_REACH : Infinity;
     items.forEach((item, at) => {
-      const away = isScatter
+      const distance = isScatter
         ? Math.hypot(item.x - pointX, item.y - pointY)
         : Math.abs(item.x - place);
+      // Of the dots around the place, the smallest: a larger one has room elsewhere.
+      const away = distance < item.radius ? -1 / item.radius : distance - item.radius;
       if (away < least) [nearest, least] = [at, away];
     });
     return nearest;
@@ -618,11 +584,24 @@ const Drawing = ({ chart, width }: { chart: PythonChartData; width: number }) =>
     const row = rows[at];
     const numbers = row.slice(isHistogram ? 2 : 1);
     if (isScatter) {
+      const { size, text } = chart;
       return {
-        title: '',
+        title: text === undefined ? '' : createNameFormats(chart).texts.full(row[row.length - 1]),
         entries: [
           { label: chart.xTitle || x, value: labelFormat.full(row[0]) },
           { label: series[column], value: units.value(numbers[column]), color: plotColor(column) },
+          ...(size === undefined ? [] : [{ label: size, value: units.size(sizes[at]) }]),
+        ],
+      };
+    }
+    if (isWaterfall) {
+      const type = getStepType(chart, at);
+      const value = type === 'total' ? units.value(row[1]) : units.change(row[1]);
+      return {
+        title: labelFormat.full(row[0]),
+        entries: [
+          { label: stepNames[type], value, color: stepColors[type] },
+          ...(type === 'total' ? [] : [{ label: SO_FAR, value: units.value(soFar[at]) }]),
         ],
       };
     }
@@ -651,7 +630,7 @@ const Drawing = ({ chart, width }: { chart: PythonChartData; width: number }) =>
           ? [{ label, value: 'No value', color: plotColor(column) }]
           : [];
       }
-      const written = isHistogram ? formatValue(value) : units.value(value);
+      const written = isHistogram ? formatValue(value) : units.of(column)(value);
       const share = isShare ? ` (${formatShare(Number(value), total)})` : '';
       return [{ label, value: `${written}${share}`, color: plotColor(column) }];
     });
@@ -671,8 +650,17 @@ const Drawing = ({ chart, width }: { chart: PythonChartData; width: number }) =>
     return { title: bins ? bins.bin(row) : labelFormat.full(row[0]), entries };
   };
   const getMark = (item: number): Mark => {
-    const { at, column, x, y } = items[item];
+    const { at, column, x, y, radius } = items[item];
     const entries = getEntries(at, column);
+    if (isSized) {
+      const across = radius * 2;
+      const arc = `a${radius} ${radius} 0 1 0`;
+      return {
+        ...entries,
+        about: { x: x - radius, y: y - radius, width: across, height: across },
+        outline: `M${x - radius} ${y}${arc} ${across} 0${arc} ${-across} 0Z`,
+      };
+    }
     if (isScatter) {
       return {
         ...entries,
@@ -698,11 +686,31 @@ const Drawing = ({ chart, width }: { chart: PythonChartData; width: number }) =>
     };
   };
 
+  const sizeTick = getTicks([0, largest]).filter((tick) => tick > 0 && tick <= largest);
+  const sizeExamples = [sizeTick[0], sizeTick[sizeTick.length - 1]]
+    .filter((size, at, all) => size !== undefined && all.indexOf(size) === at)
+    .map((size) => ({ text: units.size(size), radius: getRadius(size) }));
+  const dotNames = isSized && chart.text !== undefined ? createNameFormats(chart).texts : undefined;
+  const namedDots =
+    dotNames && items.length <= MAX_DOTS
+      ? items.map((item) => {
+          const row = rows[item.at];
+          const name = dotNames.full(row[row.length - 1]);
+          return { ...item, name, width: measureText(name) };
+        })
+      : [];
+  const placedNames = placeDotNames(namedDots, plot);
+  const hidesNames =
+    (every > 1 && !isTime) || (dotNames !== undefined && placedNames.length < items.length);
+  const enlargesDots = sizes.some(
+    (size) => isNumber(size) && size > 0 && getRadius(size) < MIN_RADIUS
+  );
+
   const shared = {
     accessibilityLayer: false,
     role: 'application',
     tabIndex: 0,
-    'aria-label': `${title || 'Chart'}, ${chartNames[kind].toLowerCase()}. Use the arrow keys to read its values.`,
+    'aria-label': `${title || 'Chart'}, ${getChartName(chart).toLowerCase()}. Use the arrow keys to read its values.`,
     data,
     margin,
   };
@@ -717,7 +725,49 @@ const Drawing = ({ chart, width }: { chart: PythonChartData; width: number }) =>
         />
       )}
       <OnTop>
-        <AxisTitles left={leftTitle} bottom={bottomTitle} {...{ plot, width, height }} />
+        <AxisTitles
+          left={leftTitle}
+          right={comboTicks && { text: rightTitle, isBelow: !isLying && isRightBelow }}
+          bottom={bottomTitle}
+          {...{ plot, width }}
+          height={height - keyHeight}
+        />
+        {comboTicks && (
+          <g className="fill-muted-foreground" aria-hidden="true">
+            {lineLabels.map((label, at) =>
+              isLying ? (
+                <text key={at} x={toX(ticks[at])} y={plot.y - 6} textAnchor="middle">
+                  {label}
+                </text>
+              ) : (
+                <text key={at} x={plot.x + plot.width + 8} y={toY(ticks[at]) + 4}>
+                  {label}
+                </text>
+              )
+            )}
+          </g>
+        )}
+        {isWaterfall && (
+          <Steps {...{ chart, isLying, step, start }} toPlace={isLying ? toX : toY} />
+        )}
+        {isSized && (
+          <>
+            <SizedDots dots={items.map((item) => ({ ...item, isEmpty: !sizes[item.at] }))} />
+            <g className="fill-foreground" aria-hidden="true">
+              {placedNames.map(({ at, box }) => (
+                <text key={at} x={box.x} y={box.y + 11}>
+                  {namedDots[at].name}
+                </text>
+              ))}
+            </g>
+            <SizeKey
+              title={`Size: ${chart.size}`}
+              examples={sizeExamples}
+              y={height - keyHeight / 2}
+              width={width}
+            />
+          </>
+        )}
         <g className="fill-muted-foreground" textAnchor="middle" aria-hidden="true">
           {getShownEdges(
             edgeLabels.edges,
@@ -780,7 +830,7 @@ const Drawing = ({ chart, width }: { chart: PythonChartData; width: number }) =>
       <Pointable
         count={items.length}
         size={{ width, height }}
-        cursor={isScatter ? 'point' : isLine ? 'line' : 'band'}
+        cursor={isSized ? 'shape' : isScatter ? 'point' : isLine ? 'line' : 'band'}
         isBeside={!isLying && !isScatter}
         find={find}
         getMark={getMark}>
@@ -790,7 +840,46 @@ const Drawing = ({ chart, width }: { chart: PythonChartData; width: number }) =>
           // A tap puts focus on a group of marks; the chart itself keeps its focus ring.
           className="aspect-auto w-full [&_g]:outline-none! [&_svg[role=application]]:rounded-md [&_svg[role=application]:focus-visible]:ring-2 [&_svg[role=application]:focus-visible]:ring-ring"
           style={{ height }}>
-          {isBanded ? (
+          {kind === 'combo' ? (
+            <ComposedChart {...shared} layout={isLying ? 'vertical' : 'horizontal'} barGap={2}>
+              {axes}
+              {keys.map((key, column) =>
+                column < lineStart ? (
+                  <Bar
+                    key={key}
+                    dataKey={key}
+                    fill={color(key)}
+                    radius={isLying ? [0, 4, 4, 0] : [4, 4, 0, 0]}
+                    maxBarSize={36}
+                    isAnimationActive={false}
+                  />
+                ) : (
+                  <Line
+                    key={key}
+                    dataKey={key}
+                    // Around the line itself, which crosses bars that can be as dark.
+                    stroke="hsl(var(--card))"
+                    strokeWidth={6.5}
+                    dot={false}
+                    {...still}
+                  />
+                )
+              )}
+              {keys.slice(lineStart).map((key, at) => (
+                <Line
+                  key={key}
+                  dataKey={key}
+                  stroke={color(key)}
+                  strokeWidth={lineMarks[at] === 'dotted' ? 3 : 2.5}
+                  strokeDasharray={lineDashes[lineMarks[at]]}
+                  strokeLinecap={lineMarks[at] === 'dotted' ? 'round' : undefined}
+                  dot={createDot(lineStart + at, rows.length <= MAX_DOTS)}
+                  {...still}
+                />
+              ))}
+              {over}
+            </ComposedChart>
+          ) : isBanded ? (
             <BarChart
               {...shared}
               layout={isLying ? 'vertical' : 'horizontal'}
@@ -803,7 +892,7 @@ const Drawing = ({ chart, width }: { chart: PythonChartData; width: number }) =>
                   key={key}
                   dataKey={key}
                   stackId={isStacked ? 'all' : undefined}
-                  fill={isBox ? 'transparent' : color(key)}
+                  fill={isBox || isWaterfall ? 'transparent' : color(key)}
                   radius={
                     isStacked || isBox
                       ? 0
@@ -845,7 +934,7 @@ const Drawing = ({ chart, width }: { chart: PythonChartData; width: number }) =>
                   stroke={color(key)}
                   strokeWidth={2}
                   strokeDasharray={column === forecast ? '6 4' : undefined}
-                  dot={createDot(key, column, rows.length <= MAX_DOTS)}
+                  dot={createDot(column, rows.length <= MAX_DOTS)}
                   {...still}
                 />
               ))}
@@ -862,7 +951,7 @@ const Drawing = ({ chart, width }: { chart: PythonChartData; width: number }) =>
                   strokeWidth={2}
                   fill={color(key)}
                   fillOpacity={series.length > MAX_FILLED_AREAS ? 0 : 0.15}
-                  dot={createDot(key, column, false)}
+                  dot={createDot(column, false)}
                   {...still}
                 />
               ))}
@@ -877,7 +966,7 @@ const Drawing = ({ chart, width }: { chart: PythonChartData; width: number }) =>
                   name={series[at]}
                   dataKey={key}
                   fill={color(key)}
-                  shape={<Point />}
+                  shape={isSized ? () => <g /> : <Point />}
                   isAnimationActive={false}
                 />
               ))}
@@ -887,7 +976,7 @@ const Drawing = ({ chart, width }: { chart: PythonChartData; width: number }) =>
         </ChartContainer>
       </Pointable>
       <Legend entries={getLegend(chart)} />
-      <Notes notes={getNotes(chart, { ticks, hidesNames: every > 1 })} />
+      <Notes notes={getNotes(chart, { ticks, hidesNames, enlargesDots })} />
     </>
   );
 };
@@ -911,6 +1000,8 @@ const PythonChart = ({
           </p>
         ) : !width ? null : chart.kind === 'heatmap' ? (
           <PythonHeatmap chart={chart} width={width} />
+        ) : chart.kind === 'treemap' || chart.kind === 'sankey' || chart.kind === 'pie' ? (
+          <PythonPartsChart chart={chart} width={width} />
         ) : (
           <Drawing chart={chart} width={width} />
         )}

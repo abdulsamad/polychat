@@ -32,6 +32,14 @@ export const cutText = (text: string, fits: Fits) => {
   return write(takeFitting(2, characters.length, write, fits));
 };
 
+/** For words, which are read from their start. */
+export const cutEnd = (text: string, fits: Fits) => {
+  if (fits(text)) return text;
+  const characters = splitCharacters(text);
+  const write = (count: number) => `${characters.slice(0, count).join('')}...`;
+  return write(takeFitting(1, characters.length, write, fits));
+};
+
 export const wrapText = (text: string, fits: Fits) => {
   const lines: string[] = [];
   for (const word of text.split(/\s+/).filter(Boolean)) {
@@ -83,3 +91,25 @@ export const fitNames = (
   };
   return new Map([...new Set(names)].map((name) => [name, fit(name)]));
 };
+
+const timeWord = (() => {
+  const months = [undefined, 'en'].flatMap((locale) =>
+    (['long', 'short'] as const).flatMap((month) => {
+      const { format } = new Intl.DateTimeFormat(locale, { month, timeZone: 'UTC' });
+      return Array.from({ length: 12 }, (_, at) => format(Date.UTC(2024, at)).toLowerCase());
+    })
+  );
+  const words = new Set([...months, 'sept', 'week', 'wk', 'month', 'quarter', 'year', 'fy']);
+  return (word: string) =>
+    words.has(word) || /^(q[1-4]|[1-4]q|h[12]|w\d{1,2}|fy\d{2,4}|(19|20)\d\d)$/.test(word);
+})();
+
+/** Names such as "Q1 2024" or "Week 12", which people expect to run from left to right. */
+export const areTimeNames = (names: string[]) =>
+  names.every((name) => {
+    const words = name
+      .toLowerCase()
+      .split(/[\s,./'-]+/)
+      .filter(Boolean);
+    return words.some(timeWord) && words.every((word) => timeWord(word) || /^\d{1,2}$/.test(word));
+  });
