@@ -9,6 +9,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { atom, useAtomValue } from 'jotai';
 import { ArrowDownIcon, CodeIcon, DownloadIcon, EyeIcon, PlayIcon } from 'lucide-react';
 import { useTheme } from 'next-themes';
@@ -21,6 +22,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { cn, downloadBlob } from '@/utils';
 import { getPreviewKind } from '@/utils/code-preview';
 import useCodeRun, { type PythonBlock } from '@/hooks/useCodeRun';
+import { moveThread, stopFollowing } from '@/hooks/useFollowLatest';
 import useLongCode, { CAPPED_CODE_HEIGHT, CAPPED_CODE_MASK } from '@/hooks/useLongCode';
 import { CodeRunContext } from './code-run';
 import CodePreview from './CodePreview';
@@ -182,9 +184,20 @@ const CodeBlock = ({
   const [view, setView] = useState<View>(isDemoThread ? 'preview' : 'code');
   // Panels fade in only after a switch, not when the reply first appears.
   const [hasSwitched, setHasSwitched] = useState(false);
+  const blockRef = useRef<HTMLElement>(null);
   const switchTo = (next: View) => {
-    setView(next);
-    setHasSwitched(true);
+    flushSync(() => {
+      setView(next);
+      setHasSwitched(true);
+    });
+    // The sticky header can be pressed far down long code, where a short preview would be off screen.
+    const block = blockRef.current;
+    const viewport = block?.closest('[data-slot="scroll-area-viewport"]');
+    if (!block || !viewport) return;
+    const distance = block.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+    if (distance >= 0) return;
+    stopFollowing(viewport);
+    moveThread(viewport, viewport.scrollTop + distance);
   };
   const panelEnter = hasSwitched && 'animate-in fade-in-0 duration-150 motion-reduce:animate-none';
   const tabsId = useId();
@@ -294,6 +307,7 @@ const CodeBlock = ({
 
   const block = (
     <figure
+      ref={blockRef}
       className={cn(
         'isolate my-4 block w-full min-w-0 max-w-full overflow-clip rounded-xl border border-code-foreground/10 bg-code text-code-foreground shadow-sm',
         isStaticExport && 'export-code'
