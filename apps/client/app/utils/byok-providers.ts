@@ -127,18 +127,17 @@ const MAX_IMAGE_SEARCHES = 3;
 const MAX_STEPS = MAX_WEB_SEARCHES + MAX_PAGE_READS + 2;
 const MAX_PYTHON_RUNS = 5;
 
-const getPythonToolDescription = (files: PythonFiles['files']) =>
-  [
-    "Run Python in the user's browser and get back what it prints. Use it whenever an answer needs calculation, data analysis, a chart or a file made from data, rather than working numbers out yourself. Do not use it for code the user only wants to read.",
-    `Available: ${AVAILABLE_PYTHON}. ${SCIPY_NOTE} There is no internet access and no other package, matplotlib included.`,
-    'Print what you need to see. Variables stay between runs in the same reply.',
-    'To show a chart, call show_chart(data, kind, x=None, y=None, title=None), which is already defined: data is a DataFrame, Series, dict or list, kind is "bar", "line", "area" or "scatter", x is a column name, and y is a column name or a list of them, one for each series. At most 1000 rows, so aggregate first. Charts appear in the reply on their own.',
-    'To give the user a file, save it in /output. It appears in the reply as a download.',
-    'The user sees the code, its output, the charts and the files. So answer with what they mean, in words, and do not repeat the code or add links to files or images.',
-    files.length
-      ? `Files in the current folder: ${files.map(({ name }) => JSON.stringify(name)).join(', ')}. Read them with code: what you see of them in the chat may be only the start.`
-      : 'The user has attached no data files.',
-  ].join(' ');
+// The same in every request: naming the chat's files here would undo Claude's cache whenever one is
+// added. The new prompt names them instead (see toModelMessage).
+const PYTHON_TOOL_DESCRIPTION = [
+  "Run Python in the user's browser and get back what it prints. Use it whenever an answer needs calculation, data analysis, a chart or a file made from data, rather than working numbers out yourself. Do not use it for code the user only wants to read.",
+  `Available: ${AVAILABLE_PYTHON}. ${SCIPY_NOTE} There is no internet access and no other package, matplotlib included.`,
+  'Print what you need to see. Variables stay between runs in the same reply.',
+  'To show a chart, call show_chart(data, kind, x=None, y=None, title=None), which is already defined: data is a DataFrame, Series, dict or list, kind is "bar", "line", "area" or "scatter", x is a column name, and y is a column name or a list of them, one for each series. At most 1000 rows, so aggregate first. Charts appear in the reply on their own.',
+  'To give the user a file, save it in /output. It appears in the reply as a download.',
+  'The user sees the code, its output, the charts and the files. So answer with what they mean, in words, and do not repeat the code or add links to files or images.',
+  'Data files from the chat are in the current folder, under the names the messages give. Read them with code: what you see of them in the chat may be only the start.',
+].join(' ');
 
 /**
  * What to do when asked for photos on the provider's own search, which finds pages but gives the
@@ -509,7 +508,7 @@ export const streamByokText = async ({
   const pythonTools = python &&
     !(webTools && webAccess?.replacesImageTool) && {
       run_python: tool({
-        description: getPythonToolDescription(python.files),
+        description: PYTHON_TOOL_DESCRIPTION,
         inputSchema: z.object({ code: z.string().describe('The Python code to run.') }),
         execute: async ({ code }): Promise<string> => {
           pythonRuns += 1;
@@ -568,13 +567,21 @@ export const streamByokText = async ({
     const webTools = toWebTools(withSearch);
     const useResponsesApi =
       keepsThinkingWithPython || Boolean(webTools && webAccess?.searchUsesResponsesApi);
+    const sentMessages = messages ?? [
+      { role: 'user' as const, content: prompt || '', imageAttachments },
+    ];
+    // The page reader is there only while the prompt has a link, and a cache belongs to its tools.
+    const canCache = !(webTools && 'web_fetch' in webTools);
     return streamText({
       model: languageModel(providerName, model, client, useResponsesApi),
       instructions: toInstructions(withSearch),
       messages: await Promise.all(
-        (messages ?? [{ role: 'user' as const, content: prompt || '', imageAttachments }]).map(
-          (message) =>
-            toModelMessage(message, python, Boolean(withOwnTools && pythonTools), providerName)
+        sentMessages.map((message, index) =>
+          toModelMessage(message, python, Boolean(withOwnTools && pythonTools), providerName, {
+            canCache,
+            // The translator would take the names for text to translate.
+            namesFiles: index === sentMessages.length - 1 && profile !== 'grammar-corrector',
+          })
         )
       ),
       temperature: ignoredSampling.temperature ? undefined : config.temperature,
@@ -1092,18 +1099,26 @@ const toModelMessage = async (
   },
   python: PythonToolOptions | undefined,
   canRunCode: boolean,
-  provider: modelProviderType
+  provider: modelProviderType,
+  { canCache, namesFiles }: { canCache: boolean; namesFiles: boolean }
 ) => {
   // Only Gemini takes a CSV as a file; the other SDKs refuse the request. None take a spreadsheet.
   const dataFiles = imageAttachments.filter(
     python || provider !== 'google' ? isDataFile : isSpreadsheet
   );
+  const described = new Set(dataFiles.map(({ id }) => python?.names.get(id)));
+  const otherFiles =
+    canRunCode && namesFiles
+      ? (python?.files ?? []).filter(({ name }) => !described.has(name))
+      : [];
   const text = [
     ...(await Promise.all(
       dataFiles.map((file) =>
         describeDataFile(file, canRunCode ? python?.names.get(file.id) : undefined)
       )
     )),
+    otherFiles.length > 0 &&
+      `[From earlier in the chat, there for Python to open: ${otherFiles.map(({ name }) => JSON.stringify(name)).join(', ')}]`,
     content,
     // Only here is it known whether the request has Python after all.
     earlierDataFiles.length > 0 &&
@@ -1121,6 +1136,7 @@ const toModelMessage = async (
     ),
     // Claude caches only what a request marks; OpenAI and Gemini do it by themselves.
     ...(isCacheable &&
+      canCache &&
       provider === 'anthropic' && {
         providerOptions: { anthropic: { cacheControl: { type: 'ephemeral' as const } } },
       }),

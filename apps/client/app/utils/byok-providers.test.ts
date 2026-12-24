@@ -349,6 +349,33 @@ test('Claude is asked to cache the chat before the new prompt, and nothing else 
   }
 });
 
+test('a prompt with a link adds a tool for one turn, so nothing is cached for it', async () => {
+  const send = async (prompt: string) => {
+    const calls = stubFetch(() => textReply('Hi'));
+    const history = [
+      { role: 'user' as const, content: 'q0' },
+      { role: 'assistant' as const, content: 'a0' },
+    ];
+    await readAll(
+      await streamByokText({
+        model: 'claude-opus-5-6',
+        provider: 'anthropic',
+        apiKey: 'test-not-a-real-key',
+        profile: 'normal',
+        language: 'en-US',
+        messages: buildContextMessages(history, prompt, undefined, { hosted: false }),
+        webAccess: { search: true, links: true },
+        maxRetries: 0,
+      })
+    ).catch(() => []);
+    return JSON.stringify(calls[0].body);
+  };
+  assert.match(await send('And now?'), /cache_control/);
+  const linked = await send('Read https://example.com/post');
+  assert.match(linked, /web_fetch/);
+  assert.doesNotMatch(linked, /cache_control/);
+});
+
 test('ignored sampling is left out and the reply limit stays within the model', async () => {
   const send = async (model: string, modelConfig: Record<string, unknown>) => {
     const calls = stubFetch(() => textReply('Hi'));
@@ -1530,7 +1557,7 @@ test('a model runs Python on an attached file, then answers from the result', as
   const [first, second] = calls;
   const sent = JSON.stringify(first.body.messages);
   assert.ok(sent.includes('sales.csv') && sent.includes('North,1') && !sent.includes('LAST'));
-  assert.match(first.body.tools[0].function.description, /current folder: "sales\.csv"/);
+  assert.match(sent, /Attached file: sales\.csv[^]*Python can open it by this name/);
   const result = second.body.messages.at(-1);
   assert.match(result.content, /1002[^]*out\.csv/);
 });
@@ -1620,6 +1647,45 @@ test('an earlier file is only offered to Python when the request has it', async 
   const [first, second] = calls.map(({ body }) => JSON.stringify(body.messages));
   assert.match(first, /still there for Python to open: sales-2\.csv/);
   assert.match(second, /not sent again: sales\.csv/);
+});
+
+test('the new prompt names the other files for Python, and the tool never changes', async () => {
+  const file = (name: string) => ({ name, size: csvFile.size, dataUrl: csvFile.dataUrl });
+  const send = async (
+    files: string[],
+    options: Partial<Parameters<typeof streamByokText>[0]> = {}
+  ) => {
+    const calls = stubFetch(() => textReply('Hi'));
+    await readAll(
+      await pythonChat(() => assert.fail(), {
+        prompt: undefined,
+        messages: [
+          { role: 'user', content: 'Clean it' },
+          { role: 'assistant', content: 'Done' },
+          { role: 'user', content: 'Total?', imageAttachments: [csvFile] },
+        ],
+        python: {
+          files: files.map(file),
+          names: new Map([['f1', 'sales.csv']]),
+          run: () => assert.fail(),
+        },
+        ...options,
+      })
+    );
+    const { messages, tools } = calls[0].body;
+    return { tools, texts: messages.slice(1).map(({ content }: any) => JSON.stringify(content)) };
+  };
+  const one = await send(['sales.csv']);
+  const two = await send(['sales.csv', 'clean.csv']);
+  assert.deepEqual(two.tools, one.tools);
+  // The attached file has its own preview, so only the other one is added.
+  assert.ok(!one.texts.some((text: string) => text.includes('From earlier')));
+  assert.deepEqual(two.texts.slice(0, 2), one.texts.slice(0, 2));
+  assert.match(two.texts[2], /From earlier in the chat[^\]]*clean\.csv[^\]]*\]/);
+  assert.doesNotMatch(two.texts[2], /From earlier in the chat[^\]]*sales\.csv/);
+
+  const translator = await send(['sales.csv', 'clean.csv'], { profile: 'grammar-corrector' });
+  assert.ok(!translator.texts.some((text: string) => text.includes('From earlier')));
 });
 
 test('GPT-5.6 keeps thinking when Python is its only tool', async () => {
