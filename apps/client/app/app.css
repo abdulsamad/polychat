@@ -63,6 +63,16 @@
     --plot-4: #f2a600;
     --plot-5: #ee7fac;
     --plot-6: #008a17;
+    --plot-ink: #05070d;
+    --plot-ink-strong: #ffffff;
+    /* Heatmaps, from no amount to the most, or below and above 0. The inks swap at the percentage
+       where the other one reads better, so text on any cell has a contrast of about 4.5. */
+    --heat-zero: #eeeff4;
+    --heat-above: #3f2fb5;
+    --heat-below: #7d2e05;
+    --heat-ink: #05070d;
+    --heat-ink-strong: #ffffff;
+    --heat-ink-swap: 69;
     --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
     /* For things moving on screen, such as a selection sliding between options. */
     --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
@@ -124,6 +134,13 @@
     --plot-4: #d28e05;
     --plot-5: #e24d8b;
     --plot-6: #0aac23;
+    --plot-ink-strong: #05070d;
+    --heat-zero: #2a3142;
+    --heat-above: #b9afff;
+    --heat-below: #f7a169;
+    --heat-ink: #ffffff;
+    --heat-ink-strong: #05070d;
+    --heat-ink-swap: 54;
   }
 
   * {

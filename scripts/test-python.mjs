@@ -330,6 +330,94 @@ show_chart(pd.DataFrame({'x': [0, 5e-324], 'y': [1, 2]}), 'line', 'x', 'y')`);
       ['x', 'y', 0, 0],
     ]
   );
+  setStep('summing data up for charts');
+  const summaries = await run(`import numpy as np, pandas as pd
+random = np.random.default_rng(1)
+d = pd.DataFrame({'price': random.gamma(3, 12, 200_000), 'shop': random.choice(['Web', 'Store'], 200_000)})
+show_chart(d, 'histogram', 'price', unit='$', target={'Mean': d['price'].mean()})
+show_chart(d, 'histogram', 'price', 'shop', bins=10)
+show_chart(d, 'box', 'shop', 'price')
+show_chart(pd.DataFrame({'v': [1, 2, 3, 4, 100, None]}), 'box', y='v')
+show_chart(pd.DataFrame({'a': [1, 2, 3], 'b': [3, 2, 1], 'c': [5, 5, 5]}).corr(), 'heatmap')
+show_chart([1, 1, 2, 5], 'histogram')`);
+  assert.equal(summaries.error, undefined);
+  const [prices, byShop, boxes, box, heatmap, whole] = summaries.charts;
+  const countAll = ({ rows }) => rows.flatMap((row) => row.slice(2)).reduce((a, b) => a + b, 0);
+  assert.deepEqual([countAll(prices), countAll(byShop), countAll(whole)], [200_000, 200_000, 4]);
+  assert.deepEqual([prices.unit, prices.targets[0].label], ['$', 'Mean']);
+  assert.deepEqual(byShop.series.toSorted(), ['Store', 'Web']);
+  assert.ok(byShop.rows.length < 30 && boxes.outliers.length <= 300);
+  assert.deepEqual(boxes.rows.map(([name]) => name).toSorted(), ['Store', 'Web']);
+  assert.deepEqual(box.rows[0].slice(1), [5, 1, 1, 2, 3, 4, 4, 100]);
+  assert.deepEqual(box.outliers, [[0, 100]]);
+  assert.deepEqual(heatmap.rows, [
+    ['a', 1, -1, null],
+    ['b', -1, 1, null],
+    ['c', null, null, null],
+  ]);
+  assert.deepEqual(whole.rows[0], [0.5, 1.5, 2]);
+
+  const others = await run(`import pandas as pd
+d = pd.DataFrame({'m': ['Jan', 'Feb'], 'a': [1, 3], 'b': [3, 1], 'lo': [0, 2], 'hi': [2, 4]})
+for kind in ['barh', 'stacked', 'stacked100']:
+    show_chart(d, kind, 'm', ['a', 'b'], x_title='Month', target=2)
+show_chart(d, 'line', 'm', ['b', 'a'], low='lo', high='hi')`);
+  assert.equal(others.error, undefined);
+  assert.deepEqual(
+    others.charts.map(({ kind, rows }) => [kind, rows[0].length]),
+    [
+      ['barh', 3],
+      ['stacked', 3],
+      ['stacked100', 3],
+      ['line', 5],
+    ]
+  );
+  assert.deepEqual(others.charts[3].band, { of: 1, low: 'lo', high: 'hi' });
+  assert.equal(others.charts[0].xTitle, 'Month');
+  const exact = await run(`import pandas as pd
+show_chart(pd.DataFrame({'id': [2**53 + 1, 2**53 + 2], 'v': [1, 2]}), 'bar', 'id', 'v')
+show_chart(pd.DataFrame({'g': [1, 1.0, 2], 'v': [1, 3, None]}), 'box', 'g', 'v')
+show_chart({'a': 2**70})`);
+  assert.equal(exact.error, undefined);
+  assert.deepEqual(
+    exact.charts.map(({ rows }) => rows.map(([label]) => label)),
+    [['9007199254740993', '9007199254740994'], ['1'], ['a']]
+  );
+  for (const [code, fix] of [
+    [`show_chart([1], 'donut')`, /use "barh" sorted by size, or "stacked100"/],
+    [`show_chart([1], color='red')`, /no option 'color'\. The options are/],
+    [`show_chart(list(range(2000)))`, /at most 1,000\). Group, resample/],
+    [`show_chart(list(range(60)), 'barh')`, /nlargest/],
+    [`show_chart([1, 2], 'heatmap')`, /df\.corr\(numeric_only=True\) or df\.pivot_table/],
+    [`show_chart({'a': [1], 'b': [-1]}, 'stacked100')`, /Use kind "stacked"/],
+    [`show_chart({'a': [1], 'b': [2]}, 'stacked100', target=0.65)`, /such as 65 for 65%/],
+    [`show_chart({'a': [1], 'b': [2]}, 'stacked100', target=101)`, /percentage from 0 to 100/],
+    [`show_chart([1, 2], 'bar', low='a', high='b')`, /with kind "line"/],
+    [`show_chart([1, 2], bins=3)`, /bins is only for kind "histogram"/],
+    [`show_chart([1, 2], x='nope')`, /no column 'nope'\. Columns:/],
+    [
+      `show_chart([1, float('inf'), -float('inf')], 'histogram')`,
+      /2 values are infinite\. Replace/,
+    ],
+    [`show_chart({'a': ['p', 'q'], 'b': [1, float('inf')]}, x='a')`, /1 value is infinite/],
+    [
+      `show_chart({'g': [1, '1', 2], 'v': [1, 100, 5]}, 'box', 'g', 'v')`,
+      /two different groups in 'g' read '1'\. .*astype\(str\)/,
+    ],
+    [
+      `import datetime
+show_chart({'g': [1, datetime.date(2026, 1, 1)], 'v': [1, 2]}, 'box', 'g', 'v')`,
+      /'g' mixes values that have no order, such as dates and numbers/,
+    ],
+    [
+      `import pandas as pd
+show_chart(pd.DataFrame([['m', 1, 2]], columns=['m', 'a', 'a']))`,
+      /two columns are named 'a'/,
+    ],
+  ]) {
+    assert.match((await run(code)).error, fix, code);
+  }
+
   const js = (code) => `from pyodide.code import run_js\nrun_js('''${code}''')`;
   for (const code of [
     'for (let at = 0; at < 1e5; at += 1) self.postMessage({ type: "running", id: "x" });',
@@ -584,6 +672,39 @@ import helpers.core`;
   await end('waiting');
   site.answer = undefined;
   assert.equal((await run('import scipy\nprint(1)')).output, '1\n');
+
+  // The files arrive whole, but the worker can't unpack them.
+  const replyId = 'unpacking';
+  await run(
+    `from pyodide.code import run_js
+run_js("self.fetch = async () => new Response(null, { status: 500 }); 1")`,
+    { replyId }
+  );
+  assert.match(
+    await refused('import sympy', { replyId }),
+    /SymPy couldn't be loaded on this device/
+  );
+  await end(replyId);
+  assert.equal(await page.evaluate(() => frames.length), 1);
+
+  setStep('starting without a worker');
+  const other = await page.context().browser().newPage();
+  await other.addInitScript(() => {
+    if (window === window.top) return;
+    window.Worker = class {
+      constructor() {
+        setTimeout(() => this.onerror({ preventDefault() {} }));
+      }
+    };
+  });
+  await other.goto(site.origin);
+  const unstarted = await other.evaluate(() =>
+    window
+      .runPython({ replyId: 'reply', files: [], code: 'print(1)', onProgress: () => {} })
+      .then(() => 'ran', String)
+  );
+  assert.match(unstarted, /Python couldn't start in this browser/);
+  await other.close();
   return '';
 };
 

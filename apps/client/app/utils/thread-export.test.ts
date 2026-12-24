@@ -52,6 +52,8 @@ test('Python is written as code, its output, and its charts as tables', () => {
             title: 'Sales',
             x: 'a|b',
             series: ['n'],
+            unit: 'k',
+            targets: [{ label: 'Goal', value: 9 }],
             rows: [
               ['x', 1],
               ['y', null],
@@ -64,6 +66,10 @@ test('Python is written as code, its output, and its charts as tables', () => {
   } as unknown as IMessage;
   const text = formatThreadForSharing('Sales', [reply]);
   assert.ok(text.includes('````python\nprint("```")\n````'));
-  assert.ok(text.includes('Chart: Sales\n\n| a\\|b | n |\n| --- | --- |\n| x | 1 |\n| y |  |'));
+  assert.ok(
+    text.includes(
+      'Chart: Sales\n\n| a\\|b | n (k) |\n| --- | --- |\n| x | 1 |\n| y |  |\n\nGoal: 9 k'
+    )
+  );
   assert.ok(text.endsWith('Done.'));
 });
