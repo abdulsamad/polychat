@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
 import { DefaultZIndexes, ZIndexLayer } from 'recharts';
 
+import { cn } from '@/utils';
 import { cutText } from '@/utils/python/chart-labels';
-import type { Box, LegendEntry } from '@/utils/python/chart-marks';
+import { getKeyLine, type Box, type LegendEntry } from '@/utils/python/chart-marks';
 
 /** What the charts Python makes share. Their text is part of the drawing, so an image has it too. */
 
@@ -62,12 +63,15 @@ export const Name = ({
 /** The title of the axis on the left goes above it, where it can be read without turning. */
 export const AxisTitles = ({
   left,
+  right,
   bottom,
   plot,
   width,
   height,
 }: {
   left?: string;
+  /** Of a second scale. It goes under the left one when there is no room beside it. */
+  right?: { text: string; isBelow: boolean };
   bottom?: string;
   plot: Box;
   width: number;
@@ -77,6 +81,11 @@ export const AxisTitles = ({
     {left && (
       <text x={0} y={12}>
         {fitText(left, width)}
+      </text>
+    )}
+    {right && (
+      <text x={width} y={right.isBelow ? 12 + TITLE_ROOM : 12} textAnchor="end">
+        {fitText(right.text, width)}
       </text>
     )}
     {bottom && (
@@ -126,34 +135,46 @@ export const TargetLines = ({
 
 export const Legend = ({ entries }: { entries: LegendEntry[] }) =>
   entries.length > 0 && (
-    <ul className="flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-foreground/85">
-      {entries.map(({ label, color, mark }, at) => (
-        <li key={at} className="flex min-w-0 items-center gap-1.5 [overflow-wrap:anywhere]">
-          <svg aria-hidden="true" width={16} height={10} className="shrink-0">
-            {mark === 'line' || mark === 'dashed' ? (
-              <line
-                x1={0}
-                x2={16}
-                y1={5}
-                y2={5}
-                stroke={color}
-                strokeWidth={2}
-                strokeDasharray={mark === 'dashed' ? '4 2' : undefined}
-              />
-            ) : (
-              <rect
-                x={3}
-                width={10}
-                height={10}
-                rx={2}
-                fill={color}
-                opacity={mark === 'range' ? 0.3 : 1}
-              />
-            )}
-          </svg>
-          {label}
-        </li>
-      ))}
+    <ul
+      data-chart-key=""
+      className="flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-foreground/85">
+      {entries.map(({ label, color, mark }, at) => {
+        const line = getKeyLine(mark);
+        return (
+          <li key={at} className="flex min-w-0 items-center gap-1.5 [overflow-wrap:anywhere]">
+            <svg
+              aria-hidden="true"
+              width={16}
+              height={10}
+              className={cn('shrink-0', mark === 'hollow' && 'overflow-visible')}>
+              {line ? (
+                <line
+                  x1={line.from}
+                  x2={16}
+                  y1={5}
+                  y2={5}
+                  stroke={color}
+                  strokeWidth={line.width}
+                  strokeDasharray={line.dash}
+                  strokeLinecap={line.cap}
+                />
+              ) : (
+                <rect
+                  x={3}
+                  width={10}
+                  height={10}
+                  rx={2}
+                  fill={color}
+                  fillOpacity={mark === 'range' ? 0.3 : mark === 'hollow' ? 0.18 : 1}
+                  stroke={mark === 'hollow' ? color : undefined}
+                  strokeWidth={1.5}
+                />
+              )}
+            </svg>
+            {label}
+          </li>
+        );
+      })}
     </ul>
   );
 

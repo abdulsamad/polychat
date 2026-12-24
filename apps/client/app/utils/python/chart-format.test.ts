@@ -16,6 +16,7 @@ import {
   getTimes,
   nameAxis,
 } from './chart-format';
+import { areTimeNames } from './chart-labels';
 
 const short = (labels: unknown[]) => labels.map((label) => createLabelFormat(labels).short(label));
 
@@ -259,6 +260,78 @@ test('every kind has a table that says what its numbers are', () => {
   );
 });
 
+test('the newer kinds have tables that say what each number is', () => {
+  const steps = read({
+    kind: 'waterfall',
+    unit: '$',
+    rows: [
+      ['Start', 100],
+      ['Rent', -30.5],
+      ['Sale', 0],
+      ['End', 69.5],
+    ],
+    totals: [0, 3],
+  });
+  assert.deepEqual(steps.head, ['group', 'Type', 'n', 'Total so far']);
+  assert.deepEqual(steps.rows, [
+    ['Start', 'Total', '$100', '$100'],
+    ['Rent', 'Decrease', '-$30.50', '$69.50'],
+    ['Sale', 'No change', '$0', '$69.50'],
+    ['End', 'Total', '$69.50', '$69.50'],
+  ]);
+  const combo = read({
+    kind: 'combo',
+    series: ['Sales', 'Growth'],
+    rows: [['Jan', 1200, 8.3]],
+    unit: '$',
+    lines: { from: 1, unit: '%' },
+  });
+  assert.deepEqual(combo.rows, [['Jan', '$1,200', '8.3%']]);
+  const dots = read({
+    kind: 'scatter',
+    x: 'gdp',
+    series: ['life'],
+    rows: [[7, 69, 1400, 'India']],
+    size: 'people',
+    text: 'country',
+  });
+  assert.deepEqual(dots.head, ['country', 'gdp', 'life', 'people']);
+  assert.deepEqual(dots.rows, [['India', '7', '69', '1,400']]);
+  const tiles = read({
+    kind: 'treemap',
+    x: 'item',
+    rows: [
+      ['Rent', 3, 'Home'],
+      ['Milk', 1, ''],
+    ],
+    text: 'area',
+  });
+  assert.deepEqual(tiles.head.slice(0, 2), ['area', 'item']);
+  assert.deepEqual(tiles.rows, [
+    ['Home', 'Rent', '3 (75%)'],
+    ['(blank)', 'Milk', '1 (25%)'],
+  ]);
+  const flows = read({
+    kind: 'sankey',
+    x: 'from',
+    rows: [
+      ['Pay', 5, 'Rent'],
+      ['Pay', null, 'Food'],
+    ],
+    text: 'to',
+  });
+  assert.deepEqual(flows.head, ['from', 'to', 'n']);
+  assert.deepEqual(flows.rows, [
+    ['Pay', 'Rent', '5'],
+    ['Pay', 'Food', '-'],
+  ]);
+  const slices = Array.from({ length: 9 }, (_, at) => [`s${at}`, at ? 1 : 92]) as [
+    string,
+    number,
+  ][];
+  assert.equal(read({ kind: 'pie', rows: slices }).rows.length, 9);
+});
+
 test('the table for files names the unit of its raw numbers', () => {
   const heads = (more: Partial<PythonChart>) => getChartTable(chart(more)).rawHead;
   assert.deepEqual(heads({ unit: 'k', series: ['Weekly stock'] }), ['group', 'Weekly stock (k)']);
@@ -283,4 +356,57 @@ test('a target on bars of shares is a percentage, whatever the unit', () => {
     '65%'
   );
   assert.equal(createChartFormat(chart({ unit: '$', targets })).target(65), '$65');
+});
+
+test('money in thousands or millions reads as one amount', () => {
+  const units = createUnitFormat('$k', [540, 12.5, -1200]);
+  assert.deepEqual([540, 12.5, -1200].map(units.value), ['$540k', '$12.5k', '-$1,200k']);
+  assert.deepEqual([0, 10_000].map(units.ticks([0, 10_000])), ['$0k', '$10,000k']);
+  assert.equal(units.labels([12_340])(12_340), '12,340');
+  assert.equal(units.title('Spend'), 'Spend');
+  assert.equal(createUnitFormat('\u20ac bn').value(3.2), '\u20ac3.2bn');
+  assert.equal(createUnitFormat('US$M').value(4), 'US$4M');
+  // Nothing else that starts with a currency sign is taken for one.
+  assert.equal(createUnitFormat('$/kg').value(4), '4 $/kg');
+  assert.equal(createUnitFormat('$').value(4.5), '$4.50');
+});
+
+test('names of months, quarters, weeks and years are times, and others are not', () => {
+  for (const names of [
+    ['Jan', 'Feb', 'Mar'],
+    ['January 2024', 'Sept 2024'],
+    ["Q1 '24", 'Q2 2024', '2024-Q3'],
+    ['Week 1', 'W12'],
+    ['2019/20', 'FY21'],
+  ]) {
+    assert.equal(areTimeNames(names), true, names.join());
+  }
+  for (const names of [
+    ['Jan', 'Total'],
+    ['Store 1', 'Store 2'],
+    ['1', '2'],
+    ['Mark', 'April'],
+    [''],
+  ]) {
+    assert.equal(areTimeNames(names), false, names.join());
+  }
+});
+
+test('percentages that are parts of a whole get no second percentage', () => {
+  const pie = (unit: string, last: number) =>
+    getChartTable({
+      kind: 'pie',
+      title: '',
+      x: 'x',
+      series: ['n'],
+      rows: [
+        ['a', 60],
+        ['b', last],
+      ],
+      unit,
+    });
+  const write = (table: ReturnType<typeof pie>) => table.format(60, 1, table.rows[0]);
+  assert.equal(write(pie('%', 40)), '60%');
+  assert.equal(write(pie('$', 40)), '$60 (60%)');
+  assert.equal(write(pie('%', 90)), '60% (40%)');
 });

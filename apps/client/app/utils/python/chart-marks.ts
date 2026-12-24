@@ -1,6 +1,17 @@
 import type { PythonChart } from 'utils';
 
-import { createChartFormat, createUnitFormat, isNumber, sum } from './chart-format';
+import {
+  createChartFormat,
+  createNameFormats,
+  createUnitFormat,
+  getStepType,
+  isNumber,
+  nameWithUnit,
+  stepNames,
+  sum,
+  type StepType,
+} from './chart-format';
+import { getFlowNodes, getRunningTotals, getSlices, getTileGroups, isLess } from './chart-parts';
 
 /*
  * What a Python chart draws: how far its axis goes, what its legend and notes say, where its labels
@@ -15,8 +26,35 @@ export const plotInk = (at: number) =>
 export interface LegendEntry {
   label: string;
   color: string;
-  mark: 'block' | 'line' | 'dashed' | 'range';
+  mark: 'block' | 'range' | 'hollow' | LineMark;
 }
+
+/** How a combo's lines differ beside their color, in their order. */
+export const lineMarks = ['line', 'dashed', 'dotted'] as const;
+type LineMark = (typeof lineMarks)[number];
+
+/** A line in the key, 16 wide, on the page and in its image. */
+export const getKeyLine = (mark: LegendEntry['mark']) =>
+  mark === 'line'
+    ? { from: 0, width: 2, dash: 'none', cap: 'butt' as const }
+    : mark === 'dashed'
+      ? { from: 0, width: 2, dash: '4 2', cap: 'butt' as const }
+      : mark === 'dotted'
+        ? { from: 2, width: 3, dash: '0.1 5.9', cap: 'round' as const }
+        : undefined;
+
+const PLOT_COLORS = 6;
+
+/** Colors tell groups apart only while there is one for each. Past that all tiles share one. */
+export const getGroupColor = (at: number, groups: number) => (groups > PLOT_COLORS ? 0 : at);
+
+/** A fall is also hollow, so its color alone doesn't tell it from a rise. */
+export const stepColors: Record<StepType, string> = {
+  total: plotColor(0),
+  rise: plotColor(2),
+  fall: plotColor(1),
+  same: plotColor(2),
+};
 
 /**
  * The line that carries on from another with a range around it, which only a forecast does: where it
@@ -36,14 +74,37 @@ export const getForecast = ({ rows, series, band }: PythonChart) => {
 };
 
 export const getLegend = (chart: PythonChart): LegendEntry[] => {
-  const { kind, series, band } = chart;
+  const { kind, series, rows, band, unit, lines, text } = chart;
+  if (kind === 'waterfall') {
+    const types = new Set(rows.map((_, at) => getStepType(chart, at)));
+    return (['total', 'rise', 'fall'] as const)
+      .filter((type) => types.has(type))
+      .map((type) => ({
+        label: stepNames[type],
+        color: stepColors[type],
+        mark: type === 'fall' ? 'hollow' : 'block',
+      }));
+  }
+  if (kind === 'treemap') {
+    const groups = getTileGroups(rows, text !== undefined);
+    const names = createNameFormats(chart).texts;
+    if (text === undefined || groups.length > PLOT_COLORS) return [];
+    return groups.map(({ name }, at) => ({
+      label: names.full(name),
+      color: plotColor(at),
+      mark: 'block',
+    }));
+  }
   if (kind === 'heatmap' || (series.length < 2 && !band)) return [];
   const forecast = getForecast(chart);
   const mark = kind === 'line' || kind === 'area' ? 'line' : 'block';
   const entries: LegendEntry[] = series.map((label, at) => ({
-    label,
+    // With two scales, the unit says which one a series goes by.
+    label:
+      lines?.unit === undefined ? label : nameWithUnit(label, at < lines.from ? unit : lines.unit),
     color: plotColor(at),
-    mark: at === forecast ? 'dashed' : mark,
+    mark:
+      at === forecast ? 'dashed' : lines && at >= lines.from ? lineMarks[at - lines.from] : mark,
   }));
   if (band) {
     const label = `Range: ${band.low} to ${band.high}`;
@@ -52,8 +113,21 @@ export const getLegend = (chart: PythonChart): LegendEntry[] => {
   return entries;
 };
 
-const getMeasured = ({ kind, rows }: PythonChart) => {
+/** Two scales of a combo, or nothing when its lines share the scale of its bars. */
+const getOwnScaleStart = ({ lines }: PythonChart) =>
+  lines?.unit === undefined ? undefined : lines.from + 1;
+
+const getMeasured = (chart: PythonChart) => {
+  const { kind, rows, totals, size, series } = chart;
   switch (kind) {
+    case 'waterfall':
+      return getRunningTotals(rows, totals);
+    case 'combo':
+      return rows.flatMap((row) => row.slice(1, getOwnScaleStart(chart))).filter(isNumber);
+    case 'scatter':
+      return rows
+        .flatMap((row) => row.slice(1, size === undefined ? undefined : series.length + 1))
+        .filter(isNumber);
     case 'stacked':
       return rows.flatMap(([, ...values]) => [
         sum(values.filter((value) => Number(value) > 0)),
@@ -100,7 +174,7 @@ export const getTicks = (
   const span = max - min;
   if (!(span > Math.max(Math.abs(min), Math.abs(max), 1e-290) * 1e-12)) return [min];
   const largest = Math.floor(Math.log10(span)) + 1;
-  let best: { cost: number; step: number; first: number; last: number } | undefined;
+  let best: { cost: number; over: number; step: number; first: number; last: number } | undefined;
   for (let power = largest; power >= largest - 2; power -= 1) {
     for (const digit of [5, 2.5, 2, 1]) {
       const step = digit * 10 ** power;
@@ -109,8 +183,10 @@ export const getTicks = (
       const last = Math.ceil(max / step - 1e-9);
       const count = last - first;
       const cost = 1 - span / step / count + 0.03 * Math.abs(count - 4.5);
-      const isBetter = !best || (count < most && cost < best.cost - 1e-9);
-      if (isBetter && Number.isFinite(count) && count > 0) best = { cost, step, first, last };
+      // With room for fewer steps than there can be, the fewest of them.
+      const over = Math.max(0, count - most + 1);
+      const isBetter = !best || over < best.over || (over === best.over && cost < best.cost - 1e-9);
+      if (isBetter && Number.isFinite(count) && count > 0) best = { cost, over, step, first, last };
     }
   }
   if (!best) return [min];
@@ -131,6 +207,56 @@ export const getValueTicks = (chart: PythonChart, most?: number) =>
         isWhole: getMeasured(chart).every(Number.isInteger),
         most,
       });
+
+const niceStep = (least: number, isWhole: boolean) => {
+  const power = 10 ** Math.floor(Math.log10(least));
+  const steps = [1, 2, 2.5, 5, 10].map((digit) => Number((digit * power).toPrecision(2)));
+  return steps.find((step) => step >= least * (1 - 1e-9) && (!isWhole || step % 1 === 0)) ?? 1;
+};
+
+/**
+ * Ticks for two scales side by side, as many above and below 0 on both. So 0 is at the same height,
+ * bars and lines start from it alike, and one set of grid lines serves both.
+ */
+export const getSharedTicks = (scales: number[][], most = 7) => {
+  const extents = scales.map((values) => {
+    const [min, max] = values.reduce(
+      ([a, b], value) => [Math.min(a, value), Math.max(b, value)],
+      [0, 0]
+    );
+    return { min, max: min || max ? max : 1, isWhole: values.every(Number.isInteger) };
+  });
+  let best: { cost: number; ticks: number[][] } | undefined;
+  for (let count = 2; count <= Math.max(2, most); count += 1) {
+    for (let down = 0; down <= count; down += 1) {
+      const up = count - down;
+      if (extents.some(({ min, max }) => (min && !down) || (max && !up))) continue;
+      const steps = extents.map(({ min, max, isWhole }) =>
+        niceStep(Math.max(down ? -min / down : 0, up ? max / up : 0), isWhole)
+      );
+      const cost = extents.reduce(
+        (total, { min, max }, at) => total + 1 - (max - min) / steps[at] / count,
+        0.06 * Math.abs(count - 4.5)
+      );
+      if (best && cost >= best.cost - 1e-9) continue;
+      const places = Array.from({ length: count + 1 }, (_, at) => at - down);
+      best = {
+        cost,
+        ticks: steps.map((step) => places.map((at) => Number((at * step).toPrecision(12)))),
+      };
+    }
+  }
+  return best!.ticks;
+};
+
+/** The ticks of a combo whose lines have a scale of their own, for its bars and for its lines. */
+export const getComboTicks = (chart: PythonChart, most?: number) => {
+  const start = getOwnScaleStart(chart);
+  if (start === undefined) return undefined;
+  const lines = chart.rows.flatMap((row) => row.slice(start)).filter(isNumber);
+  const [bars, own] = getSharedTicks([getMeasured(chart), lines], most);
+  return { bars, lines: own };
+};
 
 /**
  * Which of a histogram's evenly spaced edges to name: round ones if enough of them are, and at
@@ -177,15 +303,45 @@ export const isTargetInside = ({ kind, rows }: PythonChart, value: number) =>
   kind !== 'histogram' ||
   (value >= Number(rows[0][0]) && value <= Number(rows[rows.length - 1][1]));
 
+/** What has a row but no mark, by name, so nothing goes missing without a word. */
+const getUndrawnNote = (chart: PythonChart) => {
+  const { kind, rows, series, size } = chart;
+  if (size !== undefined) {
+    const missing = rows.filter(
+      (row) =>
+        row[0] === null ||
+        row[series.length + 1] === null ||
+        !row.slice(1, series.length + 1).some(isNumber)
+    ).length;
+    return (
+      missing > 0 &&
+      `Not drawn: ${missing} ${missing === 1 ? 'row' : 'rows'} with a missing value. Show data lists them all.`
+    );
+  }
+  if (kind !== 'pie' && kind !== 'treemap' && kind !== 'sankey') return false;
+  const { labels, texts } = createNameFormats(chart);
+  const undrawn = rows
+    .filter(([, value]) => !value)
+    .map(([label, value, text]) => {
+      const name = labels.full(label);
+      const full = kind === 'sankey' ? `${name} to ${texts.full(text)}` : name;
+      return `${full} (${value === null ? 'no value' : 0})`;
+    });
+  const more = undrawn.length > 3 ? ` and ${undrawn.length - 3} more` : '';
+  return undrawn.length > 0 && `Not drawn: ${undrawn.slice(0, 3).join(', ')}${more}.`;
+};
+
 /** What a chart doesn't say by itself, for under it and in its image. */
 export const getNotes = (
   chart: PythonChart,
   {
     ticks = getValueTicks(chart),
     hidesNames = false,
-  }: { ticks?: number[]; hidesNames?: boolean } = {}
+    hidesText = false,
+    enlargesDots = false,
+  }: { ticks?: number[]; hidesNames?: boolean; hidesText?: boolean; enlargesDots?: boolean } = {}
 ) => {
-  const { kind, rows, outliers, targets = [] } = chart;
+  const { kind, series, rows, outliers, lines, targets = [] } = chart;
   const hasGaps = rows.some((row) => row.includes(null, 1));
   const hasNegative = rows.some((row) => row.slice(1).some((value) => Number(value) < 0));
   const writeTarget = createChartFormat(chart).target;
@@ -201,10 +357,24 @@ export const getNotes = (
     kind === 'stacked' && hasGaps && !hasNegative && 'Bars with a missing value have no total.',
     kind === 'stacked100' && hasGaps && 'Bars with a missing value show shares of the rest.',
     getScaleNote(chart, ticks),
+    lines?.unit !== undefined &&
+      `The bars and the line${
+        series.length - lines.from > 1 ? 's' : ''
+      } have scales of their own, so where they cross means nothing.`,
+    kind === 'pie' &&
+      getSlices(rows).some(({ isJoined }) => isJoined) &&
+      'Other joins the smallest ones. Show data lists them all.',
+    enlargesDots &&
+      'The smallest dots are drawn a little larger than they should be, so you can see them.',
+    kind === 'sankey' &&
+      [...getFlowNodes(rows).values()].some(({ into, out }) => out > 0 && isLess(out, into)) &&
+      'Where less leaves a bar than comes in, the rest ends there.',
+    getUndrawnNote(chart),
     ...targets
       .filter(({ value }) => !isTargetInside(chart, value))
       .map(({ label, value }) => `${label}: ${writeTarget(value)} is beyond this chart.`),
     hidesNames && 'Not every name fits here. Show data lists them all.',
+    hidesText && "Some names and numbers don't fit here. Show data lists them all.",
   ].filter((note) => typeof note === 'string');
 };
 
@@ -240,6 +410,57 @@ export const placeTargetLabels = (lines: { y: number; width: number }[], plot: B
     );
     placed.push(places.find(isClear) ?? places[0]);
     return placed[placed.length - 1];
+  });
+};
+
+/** Whether a name would be read as this dot's, as the one right beside it at the same height. */
+const isBeside = (name: Box, { x, y, radius }: { x: number; y: number; radius: number }) => {
+  const away = Math.max(0, Math.abs(name.y + name.height / 2 - y) - 6);
+  if (away >= radius) return false;
+  const half = Math.sqrt(radius ** 2 - away ** 2);
+  return Math.max(name.x - x - half, x - half - name.x - name.width) < 12;
+};
+
+/**
+ * Where the names of dots go: in them or beside them, and nowhere when that would hide something or
+ * name another dot.
+ */
+export const placeDotNames = (
+  dots: { x: number; y: number; radius: number; width: number }[],
+  plot: Box
+) => {
+  const height = LABEL_HEIGHT;
+  const boxes = dots.map(({ x, y, radius }) => ({
+    x: x - radius,
+    y: y - radius,
+    width: radius * 2,
+    height: radius * 2,
+  }));
+  const placed: Box[] = [];
+  const order = dots.map((_, at) => at).sort((a, b) => dots[b].radius - dots[a].radius);
+  return order.flatMap((at) => {
+    const { x, y, radius, width } = dots[at];
+    const [middleX, middleY] = [x - width / 2, y - height / 2];
+    const places = [
+      ...(width + 6 <= radius * 2 ? [[middleX, middleY]] : []),
+      [x + radius + 4, middleY],
+      [x - radius - 4 - width, middleY],
+      [middleX, y - radius - 2 - height],
+      [middleX, y + radius + 2],
+    ].map(([left, top]) => ({ x: left, y: top, width, height }));
+    const box = places.find(
+      (place) =>
+        place.x >= plot.x &&
+        place.y >= plot.y &&
+        place.x + width <= plot.x + plot.width &&
+        place.y + height <= plot.y + plot.height &&
+        !placed.some((other) => doTouch(place, other)) &&
+        !boxes.some((other, dot) => dot !== at && doTouch(place, other)) &&
+        !dots.some((other, dot) => dot !== at && isBeside(place, other))
+    );
+    if (!box) return [];
+    placed.push(box);
+    return [{ at, box }];
   });
 };
 

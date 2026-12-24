@@ -1,5 +1,7 @@
 import type { PythonChart } from 'utils';
 
+import { getRunningTotals } from './chart-parts';
+
 /*
  * How a chart's numbers and labels read, the same in its axes, its tooltip and its table.
  */
@@ -15,7 +17,15 @@ export const chartNames: Record<PythonChart['kind'], string> = {
   histogram: 'Histogram',
   box: 'Box plot',
   heatmap: 'Heatmap',
+  combo: 'Bar and line chart',
+  waterfall: 'Waterfall chart',
+  treemap: 'Treemap',
+  sankey: 'Flow chart',
+  pie: 'Pie chart',
 };
+
+export const getChartName = ({ kind, size }: Pick<PythonChart, 'kind' | 'size'>) =>
+  size === undefined ? chartNames[kind] : 'Bubble chart';
 
 /** Numbers too large or small for their digits to be written out are given as powers of ten. */
 const numberFormat = (options: Intl.NumberFormatOptions, digits = 4) => {
@@ -130,6 +140,8 @@ const createPlaceFormatFrom = (shortFrom: number, useGrouping?: Grouping) => (pl
 };
 
 const createTickFormat = createPlaceFormatFrom(10_000);
+/** For numbers in thousands, which would read as $10Kk. */
+const createFullTickFormat = createPlaceFormatFrom(Infinity);
 /** For numbers that say where something is, such as years. Ungrouped below 10,000. */
 export const createPlaceFormat = createPlaceFormatFrom(1e6, 'min2');
 const createEdgeFormat = createPlaceFormatFrom(Infinity, 'min2');
@@ -148,12 +160,9 @@ export const formatShareBriefly = createShareFormat(wholeShare, 0.01);
 export const formatRange = (low: string, high: string) => `${low} to ${high}`;
 
 /** Short enough to stand on a bar. */
+const formatFullLabel = (value: number) => (Math.abs(value) >= 100 ? whole : brief).format(value);
 const formatLabel = (value: number) =>
-  Math.abs(value) >= 10_000
-    ? compact.format(value)
-    : Math.abs(value) >= 100
-      ? whole.format(value)
-      : brief.format(value);
+  Math.abs(value) >= 10_000 ? compact.format(value) : formatFullLabel(value);
 
 /** So 99.96% never reads as all of it. */
 const getWholes = (unit: string | undefined, values: number[]) =>
@@ -183,31 +192,40 @@ export const createCellFormat = (values: number[], isCorrelation: boolean, unit?
 const spaceWords = (text: string) => ` ${text.replace(/[^\p{L}\p{N}\p{S}%‰]+/gu, ' ').trim()} `;
 
 export const nameWithUnit = (name: string, unit = '') =>
-  !unit || spaceWords(name).includes(spaceWords(unit)) ? name : name ? `${name} (${unit})` : unit;
+  !unit || spaceWords(name).toLowerCase().includes(spaceWords(unit).toLowerCase())
+    ? name
+    : name
+      ? `${name} (${unit})`
+      : unit;
 
 /**
  * Numbers with their unit. Only short ones fit on an axis, so others go into its title. Given all
  * of a chart's numbers, those that differ also read differently.
  */
 export const createUnitFormat = (unit = '', values: number[] = []) => {
-  const isBefore = /^[A-Z]{0,3}\p{Sc}$/u.test(unit);
-  const isShort = isBefore || /^[%‰°]/.test(unit);
+  // Amounts can be in thousands or millions, as in $k.
+  const [, money, scale = ''] =
+    /^([A-Z]{0,3}\p{Sc})\s?([kKbB]|[mM]{1,2}|[mbt]n)?$/u.exec(unit) ?? [];
+  const isShort = money !== undefined || /^[%‰°]/.test(unit);
   const write = (text: string) =>
-    isBefore
-      ? text.replace(/^-?/, (sign) => `${sign}${unit}`)
+    money !== undefined
+      ? `${text.replace(/^-?/, (sign) => `${sign}${money}`)}${scale}`
       : `${text}${isShort ? '' : ' '}${unit}`;
-  const format = createValueFormat(values, isBefore, getWholes(unit, values));
+  const format = createValueFormat(values, money !== undefined && !scale, getWholes(unit, values));
   return {
     value: (value: unknown) =>
       !isNumber(value) ? formatValue(value) : unit ? write(format(value)) : format(value),
     ticks: (ticks: number[]) => {
-      const format = createTickFormat(ticks);
+      const format = (scale ? createFullTickFormat : createTickFormat)(ticks);
       return (value: number) => (isShort ? write(format(value)) : format(value));
     },
-    /** For the numbers given, which stand on bars of their own. */
+    /**
+     * For the numbers given, which stand on bars of their own. $12,340k would rarely fit there, so
+     * its unit is left to the axis.
+     */
     labels: (shown: number[]) => {
-      const short = pickFormat([formatLabel], shown) ?? format;
-      return (value: number) => (isShort ? write(short(value)) : short(value));
+      const short = pickFormat([scale ? formatFullLabel : formatLabel], shown) ?? format;
+      return (value: number) => (isShort && !scale ? write(short(value)) : short(value));
     },
     title: (name = '') => (isShort ? name : nameWithUnit(name, unit)),
   };
@@ -365,20 +383,64 @@ export const createLabelFormat = (labels: readonly unknown[], isMeasured = false
 export const sum = (values: readonly unknown[]) =>
   values.reduce<number>((total, value) => total + (typeof value === 'number' ? value : 0), 0);
 
+/** Whether the parts of a whole are percentages already, so a share of their sum would only confuse. */
+export const areShares = ({ kind, unit = '', rows }: PythonChart) =>
+  /^(%|percent)/i.test(unit) &&
+  (kind === 'treemap' || Math.abs(sum(rows.map(([, value]) => value)) - 100) < 1.0001);
+
 /** How a chart's own numbers read, and its targets among them. */
 export const createChartFormat = (chart: PythonChart) => {
-  const { kind, unit, rows, targets = [] } = chart;
+  const { kind, unit, series, rows, targets = [], lines: drawnLines, totals, size } = chart;
   const isShare = kind === 'stacked100';
+  const hasOwnScale = drawnLines?.unit !== undefined;
+  const sizeAt = series.length + 1;
+  const end = hasOwnScale ? drawnLines.from + 1 : size === undefined ? undefined : sizeAt;
   // Counts of a histogram's bins and a box's values are not in the chart's unit.
   const measured =
     kind === 'histogram'
       ? rows.flatMap((row) => row.slice(0, 2))
-      : rows.flatMap((row) => row.slice(kind === 'box' ? 2 : 1));
+      : rows.flatMap((row) => row.slice(kind === 'box' ? 2 : 1, end));
+  if (kind === 'waterfall') measured.push(...getRunningTotals(rows, totals));
   const lines = targets.map(({ value }) => value);
   const units = createUnitFormat(unit, [...measured, ...(isShare ? [] : lines)].filter(isNumber));
-  // Bars stacked to 100% are measured in percent, whatever unit their numbers have.
-  return { ...units, target: isShare ? createUnitFormat('%', lines).value : units.value };
+  const ownUnits =
+    hasOwnScale &&
+    createUnitFormat(drawnLines.unit, rows.flatMap((row) => row.slice(end)).filter(isNumber));
+  return {
+    ...units,
+    // Bars stacked to 100% are measured in percent, whatever unit their numbers have.
+    target: isShare ? createUnitFormat('%', lines).value : units.value,
+    /** The numbers of one series: a combo's lines can have a unit of their own. */
+    of: (column: number) => (ownUnits && column >= drawnLines.from ? ownUnits : units).value,
+    change: (value: unknown) => `${Number(value) > 0 ? '+' : ''}${units.value(value)}`,
+    ownUnits: ownUnits || undefined,
+    size: createUnitFormat('', rows.map((row) => row[sizeAt]).filter(isNumber)).value,
+  };
 };
+
+/** How the names at each end of a row read: a sankey's are the same names on both sides. */
+export const createNameFormats = ({ kind, rows, text }: PythonChart) => {
+  const labels = rows.map(([label]) => label);
+  const texts = text === undefined ? [] : rows.map((row) => row[row.length - 1]);
+  const all = kind === 'sankey' ? [...labels, ...texts] : undefined;
+  return {
+    labels: createLabelFormat(all ?? labels, kind === 'scatter'),
+    texts: createLabelFormat(all ?? texts),
+  };
+};
+
+export type StepType = 'total' | 'rise' | 'fall' | 'same';
+export const stepNames: Record<StepType, string> = {
+  total: 'Total',
+  rise: 'Increase',
+  fall: 'Decrease',
+  same: 'No change',
+};
+export const getStepType = ({ rows, totals }: PythonChart, at: number): StepType => {
+  const change = Number(rows[at][1]);
+  return totals?.includes(at) ? 'total' : change > 0 ? 'rise' : change < 0 ? 'fall' : 'same';
+};
+export const SO_FAR = 'Total so far';
 
 const sameText = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
@@ -404,11 +466,9 @@ export const boxNames = {
  */
 export const getChartTable = (chart: PythonChart) => {
   const { kind, x, xTitle, yTitle, series, rows, band, unit, targets = [] } = chart;
+  const { lines, totals, size, text } = chart;
   const units = createChartFormat(chart);
-  const labels = createLabelFormat(
-    rows.map(([label]) => label),
-    kind === 'scatter'
-  );
+  const { labels, texts } = createNameFormats(chart);
   const label = (value: unknown) =>
     value === null && kind === 'scatter' ? '-' : labels.full(value);
   const columns = band ? [...series, band.low, band.high] : series;
@@ -420,8 +480,10 @@ export const getChartTable = (chart: PythonChart) => {
     format: Format,
     head = [first, ...others],
     rawHead = [head[0], ...inUnit(head.slice(1))],
-    body = rows
-  ) => ({ head, rawHead, rows: body, format, notes });
+    body = rows,
+    /** How many columns at the start hold names. */
+    names = 1
+  ) => ({ head, rawHead, rows: body, format, notes, names });
 
   switch (kind) {
     case 'histogram': {
@@ -465,7 +527,69 @@ export const getChartTable = (chart: PythonChart) => {
             ? '-'
             : `${units.value(value)} (${formatShare(Number(value), sum(values))})`
       );
-    default:
-      return table((value, column) => (column ? units.value(value) : label(value)));
+    case 'waterfall': {
+      const soFar = getRunningTotals(rows, totals);
+      const types = rows.map((_, at) => stepNames[getStepType(chart, at)]);
+      return table(
+        (value, column, [, type]) =>
+          column === 0
+            ? label(value)
+            : column === 1
+              ? `${value}`
+              : column === 2 && type !== stepNames.total
+                ? units.change(value)
+                : units.value(value),
+        [first, 'Type', ...others, SO_FAR],
+        [first, 'Type', ...inUnit([...others, SO_FAR])],
+        rows.map(([name, value], at) => [name, types[at], value, soFar[at]]),
+        2
+      );
+    }
+    case 'treemap':
+    case 'pie':
+    case 'sankey': {
+      const hasText = text !== undefined;
+      const whole = sum(rows.map(([, value]) => value));
+      const amount = (value: unknown) =>
+        !isNumber(value)
+          ? '-'
+          : kind === 'sankey' || areShares(chart)
+            ? units.value(value)
+            : `${units.value(value)} (${formatShare(value, whole)})`;
+      // A group stands before what is in it, and where a flow goes after where it comes from.
+      const isGrouped = hasText && kind === 'treemap';
+      const names = !hasText ? [first] : isGrouped ? [text, first] : [first, text];
+      return table(
+        (value, column) =>
+          column >= names.length
+            ? amount(value)
+            : (column === (isGrouped ? 0 : 1) ? texts : labels).full(value),
+        [...names, ...others],
+        [...names, ...inUnit(others)],
+        hasText
+          ? rows.map(([name, value, other]) =>
+              isGrouped ? [other, name, value] : [name, other, value]
+            )
+          : rows,
+        names.length
+      );
+    }
+    default: {
+      const hasNames = text !== undefined;
+      const names = hasNames ? [text] : [];
+      const unitOf = (at: number) => (lines && at >= lines.from ? (lines.unit ?? unit) : unit);
+      const sizes = size === undefined ? [] : [size];
+      return table(
+        (value, column) => {
+          const at = column - names.length;
+          if (at < 0) return texts.full(value);
+          if (at === 0) return label(value);
+          return at > columns.length ? units.size(value) : units.of(at - 1)(value);
+        },
+        [...names, first, ...others, ...sizes],
+        [...names, first, ...others.map((name, at) => nameWithUnit(name, unitOf(at))), ...sizes],
+        hasNames ? rows.map((row) => [row[row.length - 1], ...row.slice(0, -1)]) : rows
+      );
+    }
   }
 };

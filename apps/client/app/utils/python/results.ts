@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { pythonChartKinds, type PythonChart, type PythonRun } from 'utils';
 
 import { exact } from '@/utils/backup/section';
+import { getFlowDepths, getRunningTotals } from './chart-parts';
 
 /*
  * What Python hands back, and what an imported chat claims it did, checked before the app stores
@@ -20,6 +21,11 @@ const MAX_EARLIER_FAILURES = 20;
 const MAX_HEATMAP_COLUMNS = 30;
 const MAX_OUTLIERS = 300;
 const MAX_TARGETS = 3;
+const MAX_COMBO_SERIES = 3;
+const MAX_SIZED_DOTS = 200;
+const MAX_TILE_GROUPS = 12;
+const MAX_FLOW_NAMES = 30;
+const MAX_FLOW_COLUMNS = 5;
 const BOX_COLUMNS = 9;
 /** Kinds whose drawing grows with every row. A histogram can get a few bins over the 60 asked for. */
 const MAX_ROWS: Partial<Record<PythonChart['kind'], number>> = {
@@ -27,6 +33,11 @@ const MAX_ROWS: Partial<Record<PythonChart['kind'], number>> = {
   histogram: 64,
   box: 30,
   heatmap: 40,
+  combo: 60,
+  waterfall: 40,
+  treemap: 100,
+  sankey: 40,
+  pie: 30,
 };
 
 /** A list whose length is checked before its items, so a huge one costs nothing to refuse. */
@@ -50,12 +61,58 @@ const isNumber = (value: unknown) => typeof value === 'number';
 const isRising = (values: unknown[]) =>
   values.every((value, at) => isNumber(value) && (!at || Number(values[at - 1]) <= Number(value)));
 
+const partKinds: readonly PythonChart['kind'][] = ['treemap', 'sankey', 'pie'];
+
+/** What `combo`, `waterfall` and the parts of a whole need beyond a label and numbers. */
+const fitsNewerKind = ({ kind, series, rows, lines, totals, text }: PythonChart) => {
+  if (kind === 'combo') {
+    const from = lines?.from ?? 0;
+    const count = series.length - from;
+    return from > 0 && from <= MAX_COMBO_SERIES && count > 0 && count <= MAX_COMBO_SERIES;
+  }
+  if (kind === 'waterfall') {
+    const isTotal = (at: number) => totals?.includes(at);
+    const largest = Math.max(...rows.map(([, value]) => Math.abs(Number(value))));
+    const soFar = getRunningTotals(rows, totals);
+    return (
+      totals !== undefined &&
+      rows.every(
+        ([, value], at) =>
+          isNumber(value) &&
+          (!at || !isTotal(at) || Math.abs(Number(value) - soFar[at - 1]) <= largest * 1e-9)
+      ) &&
+      soFar.every((value) => Math.abs(value) <= 1e300)
+    );
+  }
+  if (!rows.every(([, value]) => Number(value) >= 0) || !rows.some(([, value]) => value)) {
+    return false;
+  }
+  const texts = new Set(rows.map(([, , text]) => text));
+  if (kind === 'treemap') return texts.size <= MAX_TILE_GROUPS;
+  if (kind === 'pie') return text === undefined;
+  const depths = text === undefined ? undefined : getFlowDepths(rows);
+  return (
+    depths !== undefined &&
+    depths.size <= MAX_FLOW_NAMES &&
+    Math.max(...depths.values()) < MAX_FLOW_COLUMNS
+  );
+};
+
 /** What each kind needs of its rows, so drawing one never meets a shape it doesn't expect. */
-const fitsKind = ({ kind, series, rows, band, targets, outliers }: PythonChart) => {
+const fitsKind = (chart: PythonChart) => {
+  const { kind, series, rows, band, targets, outliers, lines, totals, size, text } = chart;
+  const isPart = partKinds.includes(kind);
   if (series.length > (kind === 'heatmap' ? MAX_HEATMAP_COLUMNS : MAX_CHART_SERIES)) return false;
   if (rows.length > (MAX_ROWS[kind] ?? MAX_CHART_POINTS)) return false;
   if (band && (kind !== 'line' || band.of >= series.length)) return false;
-  if (targets?.length && kind === 'heatmap') return false;
+  if (targets?.length && (kind === 'heatmap' || isPart || lines?.unit !== undefined)) return false;
+  if (lines && kind !== 'combo') return false;
+  if (totals && (kind !== 'waterfall' || totals.some((at) => at >= rows.length))) return false;
+  if (size !== undefined && (kind !== 'scatter' || rows.length > MAX_SIZED_DOTS)) return false;
+  if (text !== undefined && size === undefined && kind !== 'treemap' && kind !== 'sankey') {
+    return false;
+  }
+  if ((isPart || kind === 'waterfall') && series.length !== 1) return false;
   if (outliers?.some(([row]) => kind !== 'box' || row >= rows.length)) return false;
   if (kind === 'histogram') {
     return rows.every(
@@ -74,13 +131,20 @@ const fitsKind = ({ kind, series, rows, band, targets, outliers }: PythonChart) 
       rows.every((row) => row.length === BOX_COLUMNS && isNumber(row[1]) && isRising(row.slice(2)))
     );
   }
-  return rows.every(
-    ([label, ...values]) =>
-      values.length === series.length + (band ? 2 : 0) &&
+  const hasText = text !== undefined;
+  const hasFittingRows = rows.every(([label, ...cells]) => {
+    const values = hasText ? cells.slice(0, -1) : cells;
+    return (
+      values.length === series.length + (band ? 2 : 0) + (size === undefined ? 0 : 1) &&
       values.every((value) => typeof value !== 'string') &&
+      (!hasText || typeof cells.at(-1) === 'string') &&
       (kind !== 'scatter' || typeof label !== 'string') &&
-      (kind !== 'stacked100' || values.every((value) => Number(value) >= 0))
-  );
+      (kind !== 'stacked100' || values.every((value) => Number(value) >= 0)) &&
+      (size === undefined || Number(values.at(-1)) >= 0)
+    );
+  });
+  const isNewer = kind === 'combo' || kind === 'waterfall' || isPart;
+  return hasFittingRows && (!isNewer || fitsNewerKind(chart));
 };
 
 // `exact` fails the typecheck when a chart or a run gains a field that isn't read here, which an
@@ -107,6 +171,13 @@ export const pythonChartSchema = exact<PythonChart>({
     high: z.string().max(100),
   }).optional(),
   outliers: list(z.tuple([z.number().int().nonnegative(), chartNumber]), MAX_OUTLIERS).optional(),
+  lines: exact<NonNullable<PythonChart['lines']>>({
+    from: z.number().int().nonnegative(),
+    unit: z.string().max(20).optional(),
+  }).optional(),
+  totals: list(z.number().int().nonnegative(), 40).optional(),
+  size: z.string().max(100).optional(),
+  text: z.string().max(100).optional(),
 }).refine(fitsKind);
 
 export const pythonRunSchema = exact<PythonRun>({
