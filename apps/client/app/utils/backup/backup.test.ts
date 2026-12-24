@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { beforeEach, test } from 'node:test';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { createStore } from 'jotai';
-import { MOVIE_SAMPLES, type MovieTake } from 'utils';
+import { MOVIE_SAMPLES, resolveAiBehaviour, shouldAutoConfirm, type MovieTake } from 'utils';
 
 import {
   assistantsAtom,
@@ -575,6 +575,37 @@ test('a take made without touching its universe still comes along', async () => 
   assert.equal(summaries(result).movies, '1 already here');
   assert.equal(result.hasDifferent, true);
   assert.equal(describeRestore(result).title, 'Nothing was added');
+});
+
+test('a restored universe asks before it spends, whatever limit the file has', async () => {
+  await fillWorkspace();
+  const [universe] = await getMovieUniverses();
+  await saveMovieUniverse({
+    ...universe,
+    ai: { ...universe.ai, spend: 'auto-all-under-limit', autoConfirmLimit: 500 },
+  });
+  const { stories, scenes } = await getMovieStories(universe.id);
+  await saveMovieStories(universe.id, {
+    scenes,
+    stories: stories.map((story) => ({
+      ...story,
+      aiOverride: { spend: 'auto-all-under-limit', autoConfirmLimit: 900 },
+    })),
+  });
+  const file = await backUp();
+  // Here, where the person allowed it, it stays, and is no difference.
+  const same = await restoreBackup(file, { store: createStore(), replacing: new Set() });
+  assert.equal(same.hasDifferent, false);
+  assert.equal((await getMovieUniverses())[0].ai.autoConfirmLimit, 500);
+
+  const store = openWorkspace('new');
+  await restoreBackup(file, { store, replacing: new Set() });
+  const [restored] = await getMovieUniverses();
+  const [story] = (await getMovieStories(restored.id)).stories;
+  const behaviour = resolveAiBehaviour(restored, story);
+  assert.equal(behaviour.spend, 'auto-all-under-limit');
+  assert.equal(shouldAutoConfirm(behaviour, 'render', 0.01), false);
+  assert.equal(shouldAutoConfirm(resolveAiBehaviour(restored), 'render', 0.01), false);
 });
 
 test('a copied universe keeps its spend and the videos still being made', async () => {
