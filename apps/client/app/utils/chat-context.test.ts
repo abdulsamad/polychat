@@ -243,3 +243,62 @@ test('a reply of files alone is carried by their names', () => {
   );
   assert.equal(context[1].content, '[Made files: clean.csv]');
 });
+
+const cacheable = (messages: ContextMessage[]) =>
+  messages.flatMap(({ isCacheable }, index) => (isCacheable ? [index] : []));
+
+test('own-key chats mark the last earlier message for caching, never the new prompt', () => {
+  const own = { hosted: false };
+  assert.deepEqual(cacheable(buildContextMessages([], 'one-off', undefined, own)), []);
+
+  // The photo goes out once, then becomes a note, so it must stay after the marked part.
+  const attachments = [photo('cat.png')];
+  const history = [user('q0'), reply('a0')];
+  const sent = buildContextMessages(history, 'look', attachments, own);
+  assert.deepEqual(cacheable(sent), [1]);
+
+  // What was marked is sent again unchanged, or the cached copy would never be read.
+  const next = buildContextMessages(
+    [...history, user('look', attachments), reply('cute')],
+    'and now?',
+    undefined,
+    own
+  );
+  assert.deepEqual(cacheable(next), [3]);
+  const texts = (messages: ContextMessage[]) =>
+    messages.slice(0, 2).map(({ role, content }) => [role, content]);
+  assert.deepEqual(texts(next), texts(sent));
+});
+
+test('over its limit, an own-key chat keeps the same start for several turns', () => {
+  const starts = (maxMessages: 10 | 20 | 50 | 100) =>
+    Array.from({ length: 12 }, (_, turn) => {
+      const count = maxMessages / 2 + turn;
+      const sent = buildContextMessages(exchanges(count), 'next', undefined, {
+        hosted: false,
+        maxMessages,
+      });
+      const kept = sent.length - 1;
+      assert.ok(kept <= maxMessages && kept > maxMessages - 10, `${maxMessages}: ${kept}`);
+      // The newest messages are always there, and the marked one is the last of them.
+      assert.equal(sent.at(-2)?.content, `a${count - 1}`);
+      assert.deepEqual(cacheable(sent), [kept - 1]);
+      return sent[0].content;
+    });
+
+  assert.deepEqual(starts(20), ['q0', ...Array(5).fill('q5'), ...Array(5).fill('q10'), 'q15']);
+  assert.deepEqual(starts(10).slice(0, 5), ['q0', 'q2', 'q2', 'q4', 'q4']);
+  assert.equal(new Set(starts(100)).size, 4);
+});
+
+test('an empty reply does not move where the history starts', () => {
+  const options = { hosted: false, maxMessages: 20 as const };
+  const history = exchanges(12);
+  const [first] = buildContextMessages(history, 'next', undefined, options);
+  const [same] = buildContextMessages([...history, reply(' ')], 'next', undefined, options);
+  assert.equal(same.content, first.content);
+});
+
+test('free models mark nothing, since the server checks the message shape', () => {
+  assert.deepEqual(cacheable(buildContextMessages(exchanges(2), 'next')), []);
+});

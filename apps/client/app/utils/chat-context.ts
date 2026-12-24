@@ -21,6 +21,13 @@ export const DEFAULT_CONTEXT_MESSAGES: ContextMessageLimit = 20;
  */
 export const HOSTED_CONTEXT_MESSAGES = 10;
 
+/**
+ * How many of the oldest messages an own-key chat drops at a time once it is over its limit. The
+ * history then starts at the same message for several turns, so providers can reuse their cached
+ * copy of it; dropping one exchange per turn would change its start every time.
+ */
+const getDropBatch = (limit: number) => Math.min(10, 2 * Math.floor(limit / 4));
+
 /** A chat's setting, or the default for chats saved before the setting existed. */
 export const getContextMessageLimit = (value: unknown): ContextMessageLimit =>
   CONTEXT_MESSAGE_LIMITS.find((limit) => limit === value) ?? DEFAULT_CONTEXT_MESSAGES;
@@ -34,6 +41,8 @@ export interface ContextMessage {
   pythonRuns?: PythonRun[];
   fileAttachments?: Pick<ImageAttachment, 'name'>[];
   earlierDataFiles?: { name: string; pythonName: string }[];
+  /** The chat up to here is sent the same way next time, so a provider can cache it. */
+  isCacheable?: boolean;
 }
 
 export const getContextText = ({
@@ -98,7 +107,8 @@ interface ContextOptions {
  * The messages a new prompt is sent with when context is on, bounded so cost and request size
  * stay in check:
  * - the newest earlier messages, up to the chat's count (and, on hosted models, within the
- *   server's limits);
+ *   server's limits). Over the count, own-key chats drop the oldest in batches ({@link
+ *   getDropBatch}), so they send a few less than it at times;
  * - starting from a user message, since some providers reject a history that opens with a reply;
  * - files only on the new message: earlier ones become a note naming them, so a few photos never
  *   push every later request past the hosted upload limit or get paid for again each turn.
@@ -113,12 +123,15 @@ export const buildContextMessages = (
   const messageLimit = hosted ? Math.min(chosen, HOSTED_CONTEXT_MESSAGES) : chosen;
   const recent: ContextMessage[] = [];
   let budget = hosted ? MAX_CHAT_CONTENT_CHARS - prompt.length : Infinity;
+  // A failed or cancelled reply leaves nothing to carry forward.
+  const usable = history.filter(
+    (message) => getContextText(message).trim() || message.imageAttachments?.length
+  );
+  const batch = hosted ? 1 : getDropBatch(messageLimit);
+  const dropped = Math.max(0, Math.ceil((usable.length - messageLimit) / batch) * batch);
 
-  for (let index = history.length - 1; index >= 0; index -= 1) {
-    if (recent.length === messageLimit) break;
-    const message = history[index];
-    // A failed or cancelled reply leaves nothing to carry forward.
-    if (!getContextText(message).trim() && !message.imageAttachments?.length) continue;
+  for (let index = usable.length - 1; index >= dropped; index -= 1) {
+    const message = usable[index];
     const content = toContextContent(message, hosted, pythonFileNames);
     if (content.length > budget) break;
     budget -= content.length;
@@ -134,6 +147,10 @@ export const buildContextMessages = (
   }
 
   while (recent[0] && recent[0].role !== 'user') recent.shift();
+
+  // Not the new prompt: its files and notes go out only once, so a cached copy would go unread.
+  const latest = recent.at(-1);
+  if (latest && !hosted) latest.isCacheable = true;
 
   return [...recent, { role: 'user', content: prompt, imageAttachments }];
 };
