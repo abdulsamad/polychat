@@ -211,7 +211,7 @@ const readMessage = (exported: z.infer<typeof message>, newId: () => string): IM
     foundImages: rest.foundImages
       ?.filter(
         ({ url, pageUrl }, index, images) =>
-          /^https:\/\//i.test(url) &&
+          (/^https:\/\//i.test(url) || isSitePath(url)) &&
           isWebUrl(pageUrl) &&
           images.findIndex((image) => image.url === url) === index
       )

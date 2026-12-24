@@ -539,6 +539,12 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
 
   // A demo captured with an API key shows what free models can't do, so its bar leads to a key.
   const demoKeyModel = thread?.metadata.isDemo ? thread.metadata.demoKeyModel : undefined;
+  // Photo search runs on Firecrawl, which has a key of its own.
+  const demoNeedsFirecrawl =
+    thread?.metadata.isDemo && thread.settings.modelConfig.searchWith === 'firecrawl';
+  const demoKeyNote = demoNeedsFirecrawl
+    ? 'Made with a model key and a Firecrawl key. Add yours.'
+    : 'Made with an API key. Add yours.';
   // Signed out, a demo offers sign-in or a key right away instead of a new chat that asks again.
   const composerState = selectedMessageIds.length
     ? 'selection'
@@ -598,9 +604,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
                     <div className="flex min-w-0 items-center gap-3">
                       <SparklesIcon className="size-4 shrink-0 text-primary" />
                       <p className="text-sm text-muted-foreground">
-                        {demoKeyModel
-                          ? 'Made with an API key. Add yours.'
-                          : 'Try it with your own question.'}
+                        {demoKeyModel ? demoKeyNote : 'Try it with your own question.'}
                       </p>
                     </div>
                     {/* Free models can't search or make images, so the key is the way in here. */}
@@ -608,7 +612,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
                       {demoKeyModel && (
                         <Button type="button" onClick={() => openKeySettings()}>
                           <KeyRoundIcon className="size-4" />
-                          Add your key
+                          {demoNeedsFirecrawl ? 'Add your keys' : 'Add your key'}
                         </Button>
                       )}
                       <Button
@@ -625,7 +629,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
                     <div className="flex items-center justify-between gap-4">
                       <p className="text-sm text-foreground">
                         {demoKeyModel
-                          ? 'Made with an API key. Add yours.'
+                          ? demoKeyNote
                           : thread?.metadata.isDemo
                             ? 'Try it with your own question.'
                             : 'Sign in to start chatting.'}
@@ -636,7 +640,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
                           className="shrink-0"
                           onClick={() => openKeySettings()}>
                           <KeyRoundIcon className="size-4" />
-                          Add your key
+                          {demoNeedsFirecrawl ? 'Add your keys' : 'Add your key'}
                         </Button>
                       ) : (
                         <Button

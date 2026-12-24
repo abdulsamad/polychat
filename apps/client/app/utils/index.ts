@@ -58,7 +58,7 @@ export const getFileMediaType = ({ name, type }: Pick<File, 'name' | 'type'>) =>
       ? XLSX_MEDIA_TYPE
       : type || (/\.json$/i.test(name) ? 'application/json' : '');
 
-export const readFileAsDataUrl = (file: File) =>
+export const readFileAsDataUrl = (file: Blob) =>
   new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
