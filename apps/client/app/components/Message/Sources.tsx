@@ -1,10 +1,12 @@
 import { useId, useState, type FocusEvent, type PointerEvent } from 'react';
+import { useAtomValue, useSetAtom } from 'jotai';
 import { AlertCircleIcon } from 'lucide-react';
 import type { ChatSource, WebActivity, WebProblem } from 'utils';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { cn } from '@/utils';
 import { FIRECRAWL_BILLING_URL } from '@/utils/firecrawl';
+import { threadAtom, threadBusyElsewhereAtom, updateThreadSettingsAtom } from '@/store';
 import useOpenByokSettings from '@/hooks/useOpenByokSettings';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
@@ -269,6 +271,7 @@ const problemText: Record<WebProblem, string> = {
   locked: "Your Firecrawl key was locked, so this reply didn't search the web.",
   'no-key': "Firecrawl needs your key, so this reply didn't search the web.",
   'no-tools': "This model can't use Firecrawl, so this reply didn't search the web.",
+  refused: "This reply didn't search the web. The provider didn't allow it with this key or model.",
 };
 
 const noticeActionClassName = 'h-auto p-0 text-xs pointer-coarse:min-h-11';
@@ -300,16 +303,58 @@ const WebProblemAction = ({ problem }: { problem: WebProblem }) => {
   return null;
 };
 
+/** Turns search off where the provider refuses it, for this chat or for new ones. */
+const RefusedSearchActions = () => {
+  const thread = useAtomValue(threadAtom);
+  const isBusyElsewhere = useAtomValue(threadBusyElsewhereAtom);
+  const updateThreadSettings = useSetAtom(updateThreadSettingsAtom);
+  const openDefaults = useOpenByokSettings('defaults');
+
+  if (!thread || isBusyElsewhere || thread.settings.modelConfig.webSearch === false) return null;
+  return (
+    <>
+      <Button
+        type="button"
+        variant="link"
+        className={noticeActionClassName}
+        onClick={() =>
+          updateThreadSettings({
+            modelConfig: { ...thread.settings.modelConfig, webSearch: false },
+          })
+        }>
+        Turn off for this chat
+      </Button>
+      <Button type="button" variant="link" className={noticeActionClassName} onClick={openDefaults}>
+        Change for new chats
+      </Button>
+    </>
+  );
+};
+
 /** The search service failed, so the reply may not have what the web would have added. */
-export const WebProblemNotice = ({ problem }: { problem: WebProblem }) => {
+export const WebProblemNotice = ({
+  problem,
+  isLatest = false,
+}: {
+  problem: WebProblem;
+  isLatest?: boolean;
+}) => {
   // An exported file can't fix anything, so it only says what happened.
   const isStaticExport = useIsStaticExport();
+  // It can be true of every reply in a chat, so only the newest one explains it.
+  if (problem === 'refused' && !isLatest) {
+    return <p className="text-xs text-muted-foreground">Didn&apos;t search the web.</p>;
+  }
   return (
     <Alert className={noticeClassName}>
       <AlertCircleIcon aria-hidden="true" />
       <AlertDescription className="flex flex-wrap items-center gap-x-2">
         <span>{problemText[problem]}</span>
-        {isStaticExport ? null : <WebProblemAction problem={problem} />}
+        {isStaticExport ? null : problem === 'refused' ? (
+          <RefusedSearchActions />
+        ) : (
+          <WebProblemAction problem={problem} />
+        )}
       </AlertDescription>
     </Alert>
   );

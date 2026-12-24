@@ -1,6 +1,7 @@
 import type { enabledModelsType } from 'utils';
 
 import type { IThread } from '@/store';
+import { THREAD_VERSION } from './lforage';
 
 /**
  * The open new chat's record, kept for this tab until its first message, so a reload doesn't
@@ -43,7 +44,8 @@ export const forgetNewChat = (threadId: string) => {
 /** The new chat this tab kept for `threadId`, if it belongs to the account. */
 export const getRememberedNewChat = (accountId: string, threadId: string) => {
   const saved = read();
-  return saved && saved.accountId === accountId && saved.thread.id === threadId
-    ? saved.thread
-    : null;
+  if (!saved || saved.accountId !== accountId || saved.thread.id !== threadId) return null;
+  // Nothing was sent in it, so it is as new as one made now, even across an update of the app.
+  const { metadata } = saved.thread;
+  return { ...saved.thread, metadata: { ...metadata, version: THREAD_VERSION } };
 };

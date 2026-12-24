@@ -310,12 +310,17 @@ const toolInput = (input: unknown): { query?: string; url?: string } => {
 const webSearchToolNames = new Set(['web_search', 'google_search', 'image_search']);
 const pageReadToolNames = new Set(['web_fetch', 'url_context']);
 
+/** The status of a provider's answer, also after its retries ran out, as on a 429. */
+const statusOf = (thrown: unknown) => {
+  const error = RetryError.isInstance(thrown) ? thrown.lastError : thrown;
+  return APICallError.isInstance(error) ? error.statusCode : undefined;
+};
+
 /** Turns a provider failure into a message that says what to fix. */
 const describeProviderError = (provider: ByokProvider, credential: string, thrown: unknown) => {
   const label = modelProviderLabels[provider];
-  // After its retries run out (as on a 429), the SDK wraps the provider's last answer.
   const error = RetryError.isInstance(thrown) ? thrown.lastError : thrown;
-  const status = APICallError.isInstance(error) ? error.statusCode : undefined;
+  const status = statusOf(thrown);
 
   if (status === undefined) {
     // Some providers (OpenAI) leave CORS headers off error responses, so the browser reports
@@ -359,6 +364,31 @@ type PythonPart = Extract<ChatStreamPart, { type: 'python-progress' | 'python-ru
 // Models that cannot call tools answer a request that includes them with a 400, 404 or 422.
 const isToolRejection = (error: unknown) =>
   APICallError.isInstance(error) && [400, 404, 422].includes(error.statusCode ?? 0);
+
+/**
+ * Searches refused in a row, by key and model. After two, replies stop asking for a while instead
+ * of each waiting for a refusal; one alone may be a passing limit.
+ */
+const searchRefusals = new Map<string, { count: number; at: number }>();
+const SEARCH_REFUSED_MS = 10 * 60 * 1000;
+
+/** Asks again from the next reply on. The person turned search on, perhaps with billing added. */
+export const forgetSearchRefusals = () => searchRefusals.clear();
+
+/**
+ * Whether a request the provider never began to answer may have failed for its web search alone:
+ * a model or setting that can't be used with it, a Google key without billing (429), or
+ * OpenRouter without credit (402).
+ */
+const isSearchRefusal = (provider: ByokProvider, error: unknown) => {
+  const status = statusOf(error);
+  // OpenAI's refusals reach the browser as network failures (see describeProviderError).
+  if (status === undefined) return provider === 'openai';
+  if (status === 429) return provider === 'google';
+  if (status === 402) return provider === 'openrouter';
+  if (status === 400 && /api[ _]key/i.test(String((error as Error).message))) return false;
+  return [400, 403, 404, 422].includes(status);
+};
 
 export const streamByokText = async ({
   model,
@@ -427,12 +457,14 @@ export const streamByokText = async ({
     ? (messages.filter(({ role }) => role === 'user').at(-1)?.content ?? '')
     : prompt || '';
   const usesBuiltInSearch = Boolean(!firecrawlKey && webAccess?.search && modelConfig?.webSearch);
-  const webTools = firecrawlKey
-    ? undefined
-    : getWebTools(providerName, model, client, {
-        search: usesBuiltInSearch,
-        links: Boolean(webAccess?.links && hasWebLink(latestUserText)),
-      });
+  const toWebTools = (search: boolean) =>
+    firecrawlKey
+      ? undefined
+      : getWebTools(providerName, model, client, {
+          search,
+          links: Boolean(webAccess?.links && hasWebLink(latestUserText)),
+        });
+  const webTools = toWebTools(usesBuiltInSearch);
   const firecrawlTools =
     firecrawlKey &&
     createFirecrawlTools({
@@ -512,11 +544,10 @@ export const streamByokText = async ({
         },
       }),
     };
-  const useResponsesApi = Boolean(
-    (webTools && webAccess?.searchUsesResponsesApi) ||
-    // Its Chat API drops these models' thinking once a request has a tool. Chats accept that for
-    // the image tool, but in Compare it would change the answers being judged.
-    (pythonTools && !imageTools && getThinkingUnavailable(providerName, model))
+  // OpenAI's Chat API drops these models' thinking once a request has a tool. Chats accept that for
+  // the image tool, but in Compare it would change the answers being judged.
+  const keepsThinkingWithPython = Boolean(
+    pythonTools && !imageTools && getThinkingUnavailable(providerName, model)
   );
   // Tools this app runs itself, unlike the provider's web tools.
   const ownTools =
@@ -529,14 +560,17 @@ export const streamByokText = async ({
     steps.some(({ toolCalls }) => toolCalls.some(({ toolName }) => toolName === 'generate_image'));
   // First, so the person's own instructions and the reply language still have the last word. The
   // translator returns only the revised text, so a request for photos is text to translate there.
-  const instructions =
-    usesBuiltInSearch && profile !== 'grammar-corrector'
+  const toInstructions = (withSearch: boolean) =>
+    withSearch && profile !== 'grammar-corrector'
       ? `${getPhotoSearchNote(!webAccess?.mayLackSources)}\n\n${config.prompt}`
       : config.prompt;
-  const startStream = async (withOwnTools: boolean) =>
-    streamText({
+  const startStream = async (withOwnTools: boolean, withSearch: boolean) => {
+    const webTools = toWebTools(withSearch);
+    const useResponsesApi =
+      keepsThinkingWithPython || Boolean(webTools && webAccess?.searchUsesResponsesApi);
+    return streamText({
       model: languageModel(providerName, model, client, useResponsesApi),
-      instructions,
+      instructions: toInstructions(withSearch),
       messages: await Promise.all(
         (messages ?? [{ role: 'user' as const, content: prompt || '', imageAttachments }]).map(
           (message) =>
@@ -569,8 +603,16 @@ export const streamByokText = async ({
       presencePenalty: config.presencePenalty,
       abortSignal: signal,
       stopSequences: config.stopSequences,
-      maxRetries,
-      reasoning: providerName === 'openrouter' ? undefined : config.reasoning,
+      // A key without search answers 429 every time, so waiting through each retry is for nothing.
+      maxRetries:
+        withSearch && providerName === 'google' ? Math.min(maxRetries ?? 2, 1) : maxRetries,
+      reasoning:
+        providerName === 'openrouter'
+          ? undefined
+          : // In chat these answer without thinking (see getThinkingUnavailable), searching or not.
+            withSearch && getThinkingUnavailable(providerName, model)
+            ? 'none'
+            : config.reasoning,
       providerOptions:
         providerName === 'google'
           ? {
@@ -595,6 +637,7 @@ export const streamByokText = async ({
                 }
               : undefined,
     } as any);
+  };
 
   return new ReadableStream<ChatStreamPart>({
     async start(controller) {
@@ -604,6 +647,8 @@ export const streamByokText = async ({
       let finishReason: string | undefined;
       let costUsd: number | undefined;
       let hasOutput = false;
+      // The provider took the request, so what fails after this is not a refusal.
+      let hasBegun = false;
       const send = (part: ChatStreamPart) => {
         hasOutput = true;
         controller.enqueue(part);
@@ -686,12 +731,13 @@ export const streamByokText = async ({
       const withImageTokens = (chatTokens: number | undefined, imageTokens: number) =>
         chatTokens === undefined ? undefined : chatTokens + imageTokens;
 
-      const pump = async (withOwnTools: boolean) => {
-        for await (const part of (await startStream(withOwnTools)).fullStream) {
+      const pump = async (withOwnTools: boolean, withSearch: boolean) => {
+        for await (const part of (await startStream(withOwnTools, withSearch)).fullStream) {
           if (part.type === 'text-delta') {
             replyText += part.text;
             send({ type: 'text', text: part.text });
           } else if (part.type === 'start-step') {
+            hasBegun = true;
             stepStart = replyText.length;
             stepCitations = [];
           } else if (part.type === 'text-start') {
@@ -872,16 +918,40 @@ export const streamByokText = async ({
       };
 
       let withOwnTools = Boolean(ownTools);
+      const searchKey = `${providerName} ${model} ${apiKey}`;
+      const refused = searchRefusals.get(searchKey);
+      let withSearch =
+        usesBuiltInSearch &&
+        !(refused && refused.count > 1 && Date.now() - refused.at < SEARCH_REFUSED_MS);
+      let wasRefused = false;
       for (;;) {
         try {
-          await pump(withOwnTools);
+          await pump(withOwnTools, withSearch);
+          if (withSearch) searchRefusals.delete(searchKey);
+          else if (usesBuiltInSearch) {
+            controller.enqueue({ type: 'web-problem', problem: 'refused' });
+            if (wasRefused) {
+              searchRefusals.set(searchKey, { count: (refused?.count ?? 0) + 1, at: Date.now() });
+            }
+          }
           sendUnreadPages();
           break;
         } catch (error) {
+          const canAskAgain = !hasOutput && !signal?.aborted;
+          // Search is on by default, so a key or model it doesn't work for must still answer.
+          if (withSearch && canAskAgain && !hasBegun && isSearchRefusal(providerName, error)) {
+            if (pendingImages) setPendingImages(0);
+            withSearch = false;
+            wasRefused = true;
+            continue;
+          }
           // A model that cannot call tools still gets to answer, just without our tools.
-          if (withOwnTools && !hasOutput && !signal?.aborted && isToolRejection(error)) {
+          if (withOwnTools && canAskAgain && isToolRejection(error)) {
             if (pendingImages) setPendingImages(0);
             withOwnTools = false;
+            // They were what it refused, so search may work after all.
+            withSearch ||= wasRefused;
+            wasRefused = false;
             if (firecrawlTools) controller.enqueue({ type: 'web-problem', problem: 'no-tools' });
             continue;
           }

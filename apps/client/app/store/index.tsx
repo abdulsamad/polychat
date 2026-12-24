@@ -75,7 +75,7 @@ export const composerAttachmentsAtom = atom<ImageAttachment[]>([]);
 
 export const speechPlaybackAtom = atom(false);
 export const threadSettingsOpenAtom = atom(false);
-export const userSettingsScrollTargets = ['assistants', 'byok', 'tools'] as const;
+export const userSettingsScrollTargets = ['assistants', 'byok', 'tools', 'defaults'] as const;
 export type UserSettingsScrollTarget = (typeof userSettingsScrollTargets)[number];
 export const userSettingsScrollTargetAtom = atom<UserSettingsScrollTarget | null>(null);
 // The provider whose key to add next, picked in Settings when it opens at the keys. 'any' readies
@@ -461,7 +461,7 @@ export interface IBaseModelConfig {
   frequencyPenalty?: number;
   presencePenalty?: number;
   reasoning?: ReasoningLevel;
-  /** Search the web for the reply, on models that can. Off unless turned on. */
+  /** Search the web for the reply. Unset is on where the model has its own search. */
   webSearch?: boolean;
   /** Search with Firecrawl on a model that has its own search. Unset uses the model's own. */
   searchWith?: 'firecrawl';
@@ -1251,8 +1251,11 @@ export const getSettingsForModel = (
     modelType: option?.type,
     modelConfig: {
       ...getDefaultModelConfig(name, option?.imageCapabilities, option?.videoCapabilities),
-      // Turned off, it stays off: it is a choice about the chat, not a setting of the model.
+      // Turned off, these stay off: they are choices about the chat, not settings of the model.
       ...(settings.modelConfig.pythonTool === false && { pythonTool: false }),
+      ...(settings.modelConfig.webSearch === false && { webSearch: false }),
+      // Who searches, too: the next model's own search would send the queries to someone else.
+      ...(settings.modelConfig.searchWith && { searchWith: settings.modelConfig.searchWith }),
     },
   }) as IThreadSettings<enabledModelsType>;
 
