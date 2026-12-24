@@ -3,6 +3,7 @@ import { getTime } from 'date-fns';
 import { useAtomValue, useSetAtom, useStore } from 'jotai';
 import { useUser } from '@clerk/react-router';
 import { toast } from 'sonner';
+import { getVideoSettings } from '@/utils/video-settings';
 import { BUSY_ELSEWHERE_REFUSAL } from '@/utils/chat-tab-locks';
 
 import {
@@ -34,7 +35,7 @@ import { getProviderKey } from '@/utils/byok-vault';
 import { canRunPython, getRequestKeys, hasLockedRequestKey } from '@/utils/request-keys';
 import { findAssistant, getActiveProfile } from '@/utils/assistants';
 import { getRetryRun } from '@/utils/retry-run';
-import { canModelReadFiles } from '@/utils/message-actions';
+import { canModelReadFiles, isPaidVideo } from '@/utils/message-actions';
 import { keepReplacedReply, toReplySettings, type ReplacedAnswer } from '@/utils/previous-reply';
 import { getActiveWorkspaceAccount, getAnonymousWorkspaceAccount } from '@/utils/lforage';
 import { getNameFromPrompt } from '@/utils/thread-forks';
@@ -93,11 +94,14 @@ const useSubmitMessage = () => {
         retry,
         switchTo,
         replaces,
+        videoKey,
       }: {
         retry?: { of: IMessage['id']; after?: IMessage['id'] };
         switchTo?: ModelSwitch;
         /** The answer this asks for again, put back if the request is cancelled while it waits. */
         replaces?: ReplacedAnswer;
+        /** Of the prompt this sends again, if the provider never answered it. */
+        videoKey?: string;
       } = {}
     ): IMessage['id'] | null => {
       const prompt = rawPrompt.trim();
@@ -130,7 +134,8 @@ const useSubmitMessage = () => {
       }
       if (model?.type === 'video' && model.videoCapabilities) {
         const capabilities = model.videoCapabilities;
-        const settings = requestSettings.modelConfig;
+        // As they are shown and sent, which corrects a length older chats may hold.
+        const settings = getVideoSettings(requestSettings.modelConfig, capabilities);
         const unsupported =
           (settings.duration !== undefined &&
             capabilities.durations?.length &&
@@ -191,6 +196,7 @@ const useSubmitMessage = () => {
           config,
           createdAt,
           replaces,
+          videoKey: videoKey ?? (model?.type === 'video' ? id : undefined),
           rename: promptName ? { from: thread.metadata.name, to: promptName } : undefined,
           // An edited first message also has no history, but its chat had content before. One
           // sent again in place (`retry`) with nothing before it is still the first thing asked,
@@ -263,7 +269,8 @@ const useSubmitMessage = () => {
   /**
    * Sends a user message again, as written or with `content` in its place, with the thread's
    * current settings. It and everything after it are replaced only once the new request is
-   * queued, so a rejected resend keeps the conversation as it was.
+   * queued, so a rejected resend keeps the conversation as it was. When that would replace a
+   * video the person paid for, it goes at the end of the chat instead.
    */
   const resendFrom = useCallback(
     (userMessageId: string, content?: string, switchTo?: ModelSwitch) => {
@@ -275,6 +282,17 @@ const useSubmitMessage = () => {
       if (!userMessage || userMessage.role !== 'user') return false;
 
       const staleMessages = messages.slice(index);
+      if (staleMessages.some(isPaidVideo)) {
+        return Boolean(
+          enqueuePrompt(
+            content ?? userMessage.content,
+            userMessage.imageAttachments ?? [],
+            messages,
+            true,
+            { switchTo }
+          )
+        );
+      }
       const isEdited = content !== undefined && content.trim() !== userMessage.content.trim();
       // The same question asked again keeps the answer it replaces, unless later prompts went too.
       const keepsAnswer = !isEdited && !staleMessages.slice(1).some(({ role }) => role === 'user');
@@ -285,6 +303,7 @@ const useSubmitMessage = () => {
         isEdited,
         {
           switchTo,
+          videoKey: userMessage.metadata.videoKey,
           replaces: keepsAnswer
             ? {
                 messages: staleMessages,
@@ -367,7 +386,11 @@ const useSubmitMessage = () => {
           message.imageAttachments ?? [],
           messages.slice(0, index),
           false,
-          { retry: { of: message.id, after: previous }, switchTo }
+          {
+            retry: { of: message.id, after: previous },
+            switchTo,
+            videoKey: message.metadata.videoKey,
+          }
         );
         if (!accepted) {
           if (position > 0) {

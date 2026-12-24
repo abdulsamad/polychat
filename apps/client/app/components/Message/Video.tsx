@@ -1,19 +1,38 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { DownloadIcon, FilmIcon, RefreshCwIcon } from 'lucide-react';
+import {
+  DownloadIcon,
+  FilmIcon,
+  KeyRoundIcon,
+  LockKeyholeIcon,
+  RefreshCwIcon,
+  ShareIcon,
+} from 'lucide-react';
 import { useUser } from '@clerk/react-router';
 import { useSetAtom } from 'jotai';
+import { toast } from 'sonner';
 import { fetchVideoApi, VideoApiError } from 'utils';
 
 import type { IVideoMessage } from '@/store';
 import { byokProviderRequestAtom } from '@/store';
-import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
+import { getAnonymousWorkspaceAccount, getSavedVideo, saveVideo } from '@/utils/lforage';
 import { getProviderKey, subscribeVault } from '@/utils/byok-vault';
+import { canShareFile, shareWithFiles } from '@/utils/share-message';
 import { finishVideoJob, isVideoJobActive } from '@/utils/video-jobs';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Spinner } from '@/components/ui/spinner';
+import { getPlayerStyle } from '@/utils/video-settings';
+import VideoWaiting from './VideoWaiting';
+import { useProviderKeyStatus } from '@/hooks/useProviderKeyStatus';
+import { useVaultUnlock } from '@/hooks/useVaultUnlock';
 import useScreenWakeLock, { REPLY_AWAKE_LIMIT_MS } from '@/hooks/useScreenWakeLock';
 import { useSettingsPanel } from '@/hooks/useUrlPanel';
+
+/**
+ * The example's clip is a file of this site: it plays without a key and never expires. Only the
+ * app writes such a path, as the importer takes web and data addresses only.
+ */
+const isHostedClip = (url: string) => url.startsWith('/demo/');
 
 interface VideoProps {
   /** The message or compare column the video belongs to. */
@@ -26,6 +45,12 @@ interface VideoProps {
   onPlaybackUrlChange?: (url: string | undefined) => void;
   /** Pauses this player while another one takes over, such as the compare viewer. */
   isPaused?: boolean;
+  /** Saves the clip in this browser, so it plays again without the provider. */
+  isKept?: boolean;
+  /** Its prompt still waits in the chat's queue, or never left it. */
+  isQueued?: boolean;
+  /** Asks after a video that was still being made when the page closed, without a press. */
+  checksOnOpen?: boolean;
   /** Leaves the price out, which can give away the model in a blind comparison. */
   isCostHidden?: boolean;
 }
@@ -36,6 +61,9 @@ const Video = ({
   onChange: save,
   onPlaybackUrlChange,
   isPaused,
+  isKept = false,
+  isQueued = false,
+  checksOnOpen = false,
   isCostHidden,
 }: VideoProps) => {
   const { user } = useUser();
@@ -47,11 +75,18 @@ const Video = ({
   );
   const { openSettings: openSettingsAt } = useSettingsPanel();
   const setProviderRequest = useSetAtom(byokProviderRequestAtom);
+  const getKeyStatus = useProviderKeyStatus();
+  const { unlockProviders } = useVaultUnlock();
+  const [measuredRatio, setMeasuredRatio] = useState<number>();
   const [playbackUrl, setPlaybackUrl] = useState<string | null>(null);
   const [error, setError] = useState<string>();
   const [checking, setChecking] = useState(false);
   useScreenWakeLock(checking, REPLY_AWAKE_LIMIT_MS);
   const [reload, setReload] = useState(0);
+  const [savedState, setSavedState] = useState<Awaited<ReturnType<typeof saveVideo>>>();
+  /** Players fail for passing reasons too, so only a second failure doubts the saved copy. */
+  const savedCopyFailures = useRef(0);
+  const [didPlayerFail, setDidPlayerFail] = useState(false);
   const resumeController = useRef<AbortController | null>(null);
   const playerRef = useRef<HTMLVideoElement>(null);
 
@@ -65,12 +100,33 @@ const Video = ({
   useEffect(() => {
     setPlaybackUrl(null);
     setError(undefined);
-    if (video.status === 'generating' || video.status === 'failed' || video.status === 'expired')
+    setSavedState(undefined);
+    setDidPlayerFail(false);
+    if (video.status === 'generating' || video.status === 'failed') return;
+    if (isHostedClip(video.url)) {
+      setPlaybackUrl(video.url);
       return;
+    }
     const controller = new AbortController();
     let localUrl: string | undefined;
     const load = async () => {
       try {
+        const saved =
+          video.jobId && savedCopyFailures.current < 2
+            ? await getSavedVideo(video.jobId).catch(() => null)
+            : null;
+        controller.signal.throwIfAborted();
+        if (video.status === 'expired') {
+          // Marked before its saved copy could be read: the copy plays all the same.
+          if (saved) save({ ...video, status: 'ready' });
+          return;
+        }
+        if (saved) {
+          localUrl = URL.createObjectURL(saved);
+          setPlaybackUrl(localUrl);
+          setSavedState('saved');
+          return;
+        }
         let response: Response;
         if (video.url.startsWith('blob:')) {
           try {
@@ -90,10 +146,21 @@ const Video = ({
           throw new Error('This file could not be played as a video.');
         localUrl = URL.createObjectURL(blob);
         setPlaybackUrl(localUrl);
+        if (!isKept || !video.jobId) return;
+        const result = await saveVideo(video.jobId, blob);
+        if (!controller.signal.aborted) setSavedState(result);
       } catch (error) {
         if (controller.signal.aborted) return;
         if (error instanceof VideoApiError && (error.status === 404 || error.status === 410)) {
-          save({ ...video, status: 'expired' });
+          // Gone from the provider only: a copy that is here, or can't be ruled out, may still play.
+          const hasCopy =
+            video.jobId && (await getSavedVideo(video.jobId).then(Boolean, () => true));
+          if (controller.signal.aborted) return;
+          if (hasCopy) {
+            savedCopyFailures.current = 0;
+            setDidPlayerFail(true);
+            setError('Your browser could not play this video. Try loading it again.');
+          } else save({ ...video, status: 'expired' });
         } else {
           setError(error instanceof Error ? error.message : 'Could not load the video. Try again.');
         }
@@ -104,7 +171,17 @@ const Video = ({
       controller.abort();
       if (localUrl) URL.revokeObjectURL(localUrl);
     };
-  }, [video.url, video.sourceUrl, video.status, apiKey, reload, accountId, id]);
+  }, [
+    video.url,
+    video.sourceUrl,
+    video.status,
+    video.jobId,
+    apiKey,
+    isKept,
+    reload,
+    accountId,
+    id,
+  ]);
 
   useEffect(() => {
     onPlaybackUrlChange?.(playbackUrl ?? undefined);
@@ -147,120 +224,270 @@ const Video = ({
     }
   };
 
+  // A video left being made when the page closed: asking after it is free, so it isn't a chore.
+  const checksNext = useRef(video.status === 'generating');
+  useEffect(() => {
+    if (!checksOnOpen) {
+      // Another tab is using the chat, and asks for itself.
+      resumeController.current?.abort();
+      return;
+    }
+    if (!checksNext.current || !apiKey) return;
+    checksNext.current = false;
+    void resume();
+  }, [apiKey, checksOnOpen]);
+
+  const isHosted = isHostedClip(video.url);
   const generating = video.status === 'generating';
   const expired = video.status === 'expired';
   const failed = video.status === 'failed';
   const active = checking || !!(video.jobId && isVideoJobActive(video.jobId));
   const canResume = !!video.jobId && !video.terminal && !active && (generating || failed);
-  const needsKey = !apiKey && (canResume || !!error);
-  const title = checking
-    ? 'Checking existing video...'
-    : expired
-      ? 'This video is no longer available'
-      : failed
-        ? 'Could not finish loading your video'
-        : canResume
-          ? 'Your video can be checked again'
-          : video.jobStatus === 'completed'
-            ? 'Downloading video...'
-            : video.jobStatus === 'pending'
-              ? 'Video queued...'
-              : 'Generating video...';
+  const needsKey = !apiKey && !isHosted && !didPlayerFail && (canResume || !!error);
+  const isLocked = getKeyStatus('openrouter') === 'locked';
+  const isMaking = generating && !canResume && !checking;
+  const isWaiting = isMaking || checking;
+  // Asked after soon enough that it is most likely still being made, not just being fetched.
+  const isCheckingNew =
+    checking && generating && Date.now() - (video.startedAt ?? 0) < 15 * 60 * 1000;
+  const [hasWaited, setHasWaited] = useState(false);
+  useEffect(() => {
+    if (isWaiting) setHasWaited(true);
+  }, [isWaiting]);
 
-  if (generating || failed || expired || error) {
-    return (
-      <Card className="w-full min-w-0 max-w-[52rem] bg-muted shadow-none">
-        <CardContent
-          className="flex min-h-48 flex-col items-center justify-center gap-3 p-5 text-center"
-          aria-live="polite">
-          {(generating && !canResume) || checking ? (
-            <Spinner className="size-7 text-primary" aria-hidden="true" />
-          ) : (
-            <FilmIcon className="size-7 text-muted-foreground" aria-hidden="true" />
-          )}
-          {expired && video.thumbnail && (
-            <img
-              src={video.thumbnail}
-              alt="Generated video preview"
-              className="max-h-40 w-full rounded-lg object-contain"
-            />
-          )}
-          <p className="text-sm font-medium">
-            {error && !failed ? 'Could not load the video' : title}
-          </p>
-          <p className="max-w-md text-xs text-muted-foreground break-words">
-            {error ||
-              video.error ||
-              (expired
-                ? 'Download completed videos to keep a permanent copy.'
-                : canResume
-                  ? 'Check the existing job without starting or paying for another generation.'
-                  : 'This can take several minutes. Your job is saved once the provider accepts it.')}
-          </p>
-          {needsKey ? (
-            <Button variant="outline" size="sm" onClick={openSettings}>
-              Open key settings
-            </Button>
-          ) : canResume ? (
-            <Button variant="outline" size="sm" onClick={() => void resume()}>
-              <RefreshCwIcon aria-hidden="true" />
-              Check existing video
-            </Button>
-          ) : error && !failed && !expired ? (
-            <Button variant="outline" size="sm" onClick={() => setReload((value) => value + 1)}>
-              Retry loading
-            </Button>
-          ) : null}
-          {checking && (
-            <Button variant="ghost" size="sm" onClick={() => resumeController.current?.abort()}>
-              Stop checking
-            </Button>
-          )}
-        </CardContent>
-      </Card>
-    );
-  }
+  const title = isMaking
+    ? isQueued
+      ? 'Your video is waiting its turn'
+      : video.jobStatus === 'completed'
+        ? 'Downloading your video'
+        : 'Making your video'
+    : isCheckingNew
+      ? 'Making your video'
+      : checking
+        ? 'Checking your video'
+        : expired
+          ? 'This video is no longer available'
+          : needsKey || (canResume && !failed)
+            ? canResume
+              ? 'Your video may be ready'
+              : 'Your video is with the provider'
+            : failed
+              ? canResume
+                ? "Your video isn't here yet"
+                : "Your video couldn't be made"
+              : 'Could not load the video';
+  const detail = expired
+    ? 'Download completed videos to keep a permanent copy.'
+    : checking
+      ? 'Checking is free.'
+      : needsKey
+        ? isLocked
+          ? 'Unlock your API key to watch this video.'
+          : 'Add your OpenRouter key to watch this video.'
+        : // Compare hides a blind model's price, and the provider's own words can name it.
+          (isCostHidden && video.terminal
+            ? 'The provider could not make this video.'
+            : error || video.error) || 'Checking is free.';
+  const isPlayer = !(generating || failed || expired || error);
+  const announcement = !isPlayer ? title : hasWaited && playbackUrl ? 'Your video is ready.' : '';
+
+  const ratio =
+    video.width && video.height ? video.width / video.height : (measuredRatio ?? 16 / 9);
+  const playerStyle = getPlayerStyle(ratio);
+  const file = {
+    id,
+    name: `polychat-video-${id}.${video.mediaType === 'video/webm' ? 'webm' : 'mp4'}`,
+    mediaType: video.mediaType,
+    size: video.size,
+  };
+  const canShare = playbackUrl && canShareFile(file.name, file.mediaType);
+  const share = async (dataUrl: string) => {
+    try {
+      await shareWithFiles('', [{ ...file, dataUrl }], file.name);
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return;
+      console.error('Failed to share the video:', error);
+      toast.error("Couldn't share the video. Download it instead.");
+    }
+  };
+
+  const stopChecking = (
+    <Button
+      variant="ghost"
+      size="sm"
+      className="pointer-coarse:h-11"
+      onClick={() => resumeController.current?.abort()}>
+      Stop checking
+    </Button>
+  );
+  // Only a clip that can still be lost needs to stand out.
+  const [keepWarning, keepNote] =
+    savedState === 'saved'
+      ? ['', 'Saved in this browser only. Download it to keep it safe.']
+      : savedState === 'full'
+        ? ['Not saved.', "There's no room left for videos, so download it now to keep it."]
+        : savedState === 'failed'
+          ? ['Not saved.', 'Download it now to keep it.']
+          : isKept
+            ? ['', '']
+            : ["This video isn't saved.", 'Download it now to keep it.'];
+  const cost =
+    !isCostHidden && typeof video.cost === 'number'
+      ? `Cost: $${video.cost.toFixed(video.cost < 0.01 ? 4 : 2)}.`
+      : '';
 
   return (
     <section
-      className="flex w-full min-w-0 max-w-[52rem] flex-col gap-2"
+      className="relative flex w-full min-w-0 max-w-[52rem] flex-col gap-2"
       aria-label="Generated video">
-      {playbackUrl ? (
-        <video
-          ref={playerRef}
-          className="video-playback-entry max-h-[min(70vh,40rem)] w-full rounded-xl border border-border bg-muted object-contain"
-          src={playbackUrl}
-          controls
-          playsInline
-          preload="metadata"
-          onError={() => setError('Your browser could not play this video. Try loading it again.')}
-        />
-      ) : (
-        <Card className="bg-muted shadow-none">
-          <CardContent
-            className="flex aspect-video items-center justify-center p-4"
-            role="status"
-            aria-label="Loading video">
-            <Spinner className="size-6 text-primary" aria-hidden="true" />
+      <p role="status" className="sr-only">
+        {announcement}
+      </p>
+      {isMaking && isQueued ? (
+        <Card className="bg-muted shadow-none" style={playerStyle}>
+          <CardContent className="flex h-full items-center justify-center p-5 text-center text-sm font-medium">
+            {title}
           </CardContent>
         </Card>
+      ) : isMaking || isCheckingNew ? (
+        <VideoWaiting
+          title={title}
+          note={
+            checking
+              ? 'Checking is free.'
+              : video.jobStatus === 'completed'
+                ? undefined
+                : 'This can take a few minutes.'
+          }
+          startedAt={video.startedAt}
+          ratio={ratio}>
+          {checking && stopChecking}
+        </VideoWaiting>
+      ) : !isPlayer ? (
+        <Card className="w-full min-w-0 bg-muted shadow-none">
+          <CardContent className="flex min-h-48 flex-col items-center justify-center gap-3 p-5 text-center">
+            {(expired || needsKey) && video.thumbnail ? (
+              <img
+                src={video.thumbnail}
+                alt="First picture of the video"
+                className="max-h-40 max-w-full rounded-lg object-contain"
+              />
+            ) : checking ? (
+              <Spinner className="size-7 text-primary" aria-hidden="true" />
+            ) : (
+              <FilmIcon className="size-7 text-muted-foreground" aria-hidden="true" />
+            )}
+            <p className="text-sm font-medium">{title}</p>
+            <p className="max-w-md text-xs text-muted-foreground break-words">{detail}</p>
+            {checking ? (
+              stopChecking
+            ) : needsKey ? (
+              <Button
+                variant="outline"
+                size="sm"
+                className="pointer-coarse:h-11"
+                onClick={() => {
+                  // The key was asked for to get this video, so it goes on by itself.
+                  checksNext.current = canResume;
+                  if (isLocked) void unlockProviders(['openrouter']);
+                  else openSettings();
+                }}>
+                {isLocked ? (
+                  <LockKeyholeIcon aria-hidden="true" />
+                ) : (
+                  <KeyRoundIcon aria-hidden="true" />
+                )}
+                {isLocked ? 'Unlock' : 'Add key'}
+              </Button>
+            ) : canResume ? (
+              <Button
+                variant="outline"
+                size="sm"
+                className="pointer-coarse:h-11"
+                onClick={() => void resume()}>
+                <RefreshCwIcon aria-hidden="true" />
+                Check now
+              </Button>
+            ) : error && !failed && !expired ? (
+              <Button
+                variant="outline"
+                size="sm"
+                className="pointer-coarse:h-11"
+                onClick={() => setReload((value) => value + 1)}>
+                Retry loading
+              </Button>
+            ) : null}
+          </CardContent>
+        </Card>
+      ) : playbackUrl ? (
+        <video
+          ref={playerRef}
+          className="video-playback-entry rounded-xl border border-border bg-muted object-contain"
+          style={playerStyle}
+          src={playbackUrl}
+          poster={video.thumbnail}
+          controls
+          playsInline
+          // The example loads its clip only when played.
+          preload={isHosted ? 'none' : 'metadata'}
+          onLoadedMetadata={({ currentTarget: { videoWidth, videoHeight } }) => {
+            if (videoWidth && videoHeight) setMeasuredRatio(videoWidth / videoHeight);
+          }}
+          onError={() => {
+            if (savedState === 'saved') savedCopyFailures.current += 1;
+            setDidPlayerFail(true);
+            setError('Your browser could not play this video. Try loading it again.');
+          }}
+        />
+      ) : (
+        <div
+          className="relative flex items-center justify-center overflow-hidden rounded-xl border border-border bg-muted"
+          style={playerStyle}
+          role="status"
+          aria-label="Loading video">
+          {video.thumbnail && (
+            <img
+              src={video.thumbnail}
+              alt=""
+              className="absolute inset-0 size-full object-contain"
+            />
+          )}
+          <Spinner className="relative size-6 text-primary" aria-hidden="true" />
+        </div>
       )}
-      {playbackUrl && (
-        <Button variant="outline" size="sm" className="video-playback-entry self-start" asChild>
-          <a
-            href={playbackUrl}
-            download={`polychat-video-${id}.${video.mediaType === 'video/webm' ? 'webm' : 'mp4'}`}>
-            <DownloadIcon aria-hidden="true" />
-            Download video
-          </a>
-        </Button>
+      {isPlayer && playbackUrl && (
+        <div className="video-playback-entry flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" className="pointer-coarse:h-11" asChild>
+            <a href={playbackUrl} download={file.name}>
+              <DownloadIcon aria-hidden="true" />
+              Download
+            </a>
+          </Button>
+          {canShare && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="pointer-coarse:h-11"
+              onClick={() => void share(playbackUrl)}>
+              <ShareIcon aria-hidden="true" />
+              Share
+            </Button>
+          )}
+        </div>
       )}
-      <p className="text-xs text-muted-foreground">
-        Video links are temporary. Download to keep a copy.
-        {!isCostHidden &&
-          typeof video.cost === 'number' &&
-          ` Provider cost: $${video.cost.toFixed(4)}.`}
-      </p>
+      {isPlayer && !isHosted && (
+        <p className="min-h-4 text-xs text-muted-foreground">
+          {keepWarning ? (
+            <span className="text-foreground">
+              <strong className="font-semibold">{keepWarning}</strong> {keepNote}
+            </span>
+          ) : (
+            keepNote
+          )}
+          {cost && ` ${cost}`}
+        </p>
+      )}
     </section>
   );
 };

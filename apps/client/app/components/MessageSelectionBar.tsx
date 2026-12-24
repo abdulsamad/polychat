@@ -17,6 +17,8 @@ import {
   XIcon,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
+import { getVideoPrice, withPrice } from '@/utils/video-settings';
 import { BUSY_ELSEWHERE_REFUSAL } from '@/utils/chat-tab-locks';
 
 import {
@@ -126,6 +128,7 @@ const MessageSelectionBar = () => {
   const selectedIds = useAtomValue(selectedMessageIdsAtom);
   const messages = useAtomValue(messagesAtom);
   const thread = useAtomValue(threadAtom);
+  const { findModel } = useByokModelAvailability();
   const clearSelection = useSetAtom(clearSelectedMessagesAtom);
   const removeMessages = useSetAtom(removeThreadMessagesByIdAtom);
   const queuedJobs = useAtomValue(queuedChatJobsAtom);
@@ -184,6 +187,17 @@ const MessageSelectionBar = () => {
   const forkableId = canForkMessage(only) ? only?.id : undefined;
   const regenerableId = only && getRegenerableId(messages) === only.id ? only.id : undefined;
   // As in the message's own menu, videos offer no choice of model.
+  const regenerateLabel =
+    thread?.settings.modelType === 'video'
+      ? withPrice(
+          'Make another video',
+          getVideoPrice(
+            thread.settings.modelConfig,
+            findModel(thread.settings.model)?.videoCapabilities,
+            messages.findLast(({ role }) => role === 'user')?.imageAttachments
+          )
+        )
+      : 'Regenerate reply';
   const canPickModel = Boolean(regenerableId) && only?.type !== 'video_url';
   const editableId = canEditPrompt(
     only,
@@ -402,7 +416,7 @@ const MessageSelectionBar = () => {
                       else if (regenerateReply(regenerableId)) clearSelection();
                     }}>
                     <RefreshCwIcon />
-                    Regenerate reply
+                    {regenerateLabel}
                   </DropdownMenuItem>
                 )}
                 {canPickModel && (

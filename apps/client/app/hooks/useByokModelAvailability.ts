@@ -507,7 +507,10 @@ export const useByokModelAvailability = () => {
     const discoveredByName = new Map<string, ModelOption>();
     for (const model of discoveredModels) {
       const existing = discoveredByName.get(model.name);
-      if (!existing || model.imageCapabilities) discoveredByName.set(model.name, model);
+      // One listed as a text model too is offered for the pictures or videos it makes.
+      if (!existing || model.imageCapabilities || model.videoCapabilities) {
+        discoveredByName.set(model.name, model);
+      }
     }
 
     return [

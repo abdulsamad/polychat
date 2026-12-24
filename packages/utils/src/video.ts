@@ -105,6 +105,9 @@ export const fetchVideoApi = async (url: string, apiKey: string, init: RequestIn
     },
   });
   if (!response.ok) {
+    // A request it can't take, such as a setting the model or its provider refuses, says why.
+    const refusal =
+      response.status === 400 || response.status === 422 ? await readOpenRouterError(response) : '';
     const fallback =
       response.status === 401 || response.status === 403
         ? describeOpenRouterRefusal(response.status, await readOpenRouterError(response), 'video')
@@ -114,7 +117,9 @@ export const fetchVideoApi = async (url: string, apiKey: string, init: RequestIn
             ? 'OpenRouter is rate limiting requests. Wait a moment and try checking again.'
             : response.status === 404 || response.status === 410
               ? 'This video is unavailable or its link has expired.'
-              : `The video service returned an error (${response.status}). Try checking again.`;
+              : refusal
+                ? describeOpenRouterRefusal(response.status, refusal, 'video')
+                : `The video service returned an error (${response.status}). Try checking again.`;
     throw new VideoApiError(fallback, response.status);
   }
   return response;

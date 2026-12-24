@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useRef } from 'react';
 import { useAtom, useAtomValue, useSetAtom, useStore } from 'jotai';
 import { SlidersHorizontal } from 'lucide-react';
 import { toast } from 'sonner';
@@ -41,6 +41,7 @@ const SettingsDropdown = () => {
   const setByokProviderRequest = useSetAtom(byokProviderRequestAtom);
   const availability = useByokModelAvailability();
   const isMobile = useIsMobile();
+  const openedFrom = useRef<Element | null>(null);
   const [pendingUserSettingsTarget, setPendingUserSettingsTarget] =
     useState<UserSettingsScrollTarget | null>(null);
 
@@ -150,6 +151,21 @@ const SettingsDropdown = () => {
         className="flex max-h-[var(--radix-popover-content-available-height)] w-[calc(100vw-1rem)] max-w-sm flex-col rounded-2xl border-border/70 bg-popover/95 p-0 shadow-xl backdrop-blur"
         align="end"
         sideOffset={4}
+        // Opened from elsewhere, such as the composer, it gives focus back there.
+        onOpenAutoFocus={() => {
+          openedFrom.current = document.activeElement;
+        }}
+        // A press elsewhere, such as in the message box, keeps the focus it took.
+        onInteractOutside={() => {
+          openedFrom.current = null;
+        }}
+        onCloseAutoFocus={(event) => {
+          const opener = openedFrom.current;
+          if (!(opener instanceof HTMLElement) || opener === document.body || !opener.isConnected)
+            return;
+          event.preventDefault();
+          opener.focus();
+        }}
         // Keeps the box 8px inside the window and the tail off the rounded corner. Radix hides a
         // tail it cannot center on the button: the button's center sits 26px from the box's
         // furthest right edge, so a 20px tail allows at most 16, and 14 leaves room for rounding.

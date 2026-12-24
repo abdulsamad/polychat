@@ -20,6 +20,8 @@ interface MessageEditorProps {
   initialValue: string;
   /** How many messages come after this one; sending replaces them. */
   messagesAfter: number;
+  /** Said instead, when sending does something else. */
+  note?: string;
   /** False while a reply is running or queued. */
   canSend: boolean;
   /** Why sending waits, when it does. */
@@ -29,15 +31,16 @@ interface MessageEditorProps {
   onSend: (content: string) => boolean;
 }
 
-const describeReplaced = (count: number) =>
+export const describeReplaced = (count: number, subject = 'Sending') =>
   count === 1
-    ? 'Sending replaces the reply after this.'
-    : `Sending replaces the ${count} messages after this.`;
+    ? `${subject} replaces the reply after this.`
+    : `${subject} replaces the ${count} messages after this.`;
 
 /** Edits a sent message in place. Cmd or Ctrl+Enter sends, Escape cancels. */
 const MessageEditor = ({
   initialValue,
   messagesAfter,
+  note = messagesAfter > 0 ? describeReplaced(messagesAfter) : undefined,
   canSend,
   waitHint = 'Wait for the current reply to finish',
   onCancel,
@@ -87,14 +90,14 @@ const MessageEditor = ({
           }
         }}
         aria-label="Edit message"
-        aria-describedby={messagesAfter > 0 ? warningId : undefined}
+        aria-describedby={note ? warningId : undefined}
         rows={3}
         className="max-h-80 min-h-20 resize-none border-0 bg-transparent px-2 shadow-none [field-sizing:content] focus-visible:ring-0"
       />
       <div className="flex flex-wrap items-center justify-between gap-2 px-1 pt-1">
-        {messagesAfter > 0 && (
+        {note && (
           <p id={warningId} className="text-xs text-muted-foreground">
-            {describeReplaced(messagesAfter)}
+            {note}
           </p>
         )}
         <div className="ml-auto flex gap-2">

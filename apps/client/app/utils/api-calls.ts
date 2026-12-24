@@ -354,6 +354,8 @@ export const getGeneratedVideo = async ({
   inputReferences,
   frameImages,
   signal,
+  submitSignal,
+  requestKey,
   onJob,
 }: {
   prompt: string;
@@ -364,6 +366,8 @@ export const getGeneratedVideo = async ({
   inputReferences?: ImageAttachment[];
   frameImages?: VideoFrameImage[];
   signal?: AbortSignal;
+  submitSignal?: AbortSignal;
+  requestKey?: string;
   onJob?: (job: VideoJob, downloading: boolean) => void;
 }): Promise<
   | {
@@ -372,6 +376,8 @@ export const getGeneratedVideo = async ({
       size: number;
       sourceUrl?: string;
       thumbnail?: string;
+      width?: number;
+      height?: number;
       jobId?: string;
       cost?: number;
       status?: 'generating' | 'ready' | 'expired' | 'failed';
@@ -407,6 +413,8 @@ export const getGeneratedVideo = async ({
     inputReferences,
     frameImages,
     signal,
+    submitSignal,
+    requestKey,
     onJob,
   });
 };

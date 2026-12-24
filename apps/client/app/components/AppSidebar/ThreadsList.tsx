@@ -51,6 +51,8 @@ import {
   replaceMessagesAtom,
   threadAtom,
   threadChatErrorsAtom,
+  previousRepliesAtom,
+  readyVideoChatsAtom,
   threadChatStateAtom,
   threadMessagesAtom,
   threadsRefreshAtom,
@@ -82,6 +84,7 @@ import {
   getActiveWorkspaceAccount,
   getThreads,
   setThreads as setStoredThreads,
+  removeVideosOf,
   updateMessages,
 } from '@/utils/lforage';
 import { Button } from '@/components/ui/button';
@@ -228,6 +231,7 @@ const ThreadsList = () => {
   }, [openRootId]);
   const threadsRefresh = useAtomValue(threadsRefreshAtom);
   const threadChatState = useAtomValue(threadChatStateAtom);
+  const readyVideoChats = useAtomValue(readyVideoChatsAtom);
   const busyElsewhere = useAtomValue(chatsBusyElsewhereAtom);
   const threadChatErrors = useAtomValue(threadChatErrorsAtom);
   const workspaceReady = useAtomValue(workspaceReadyAtom);
@@ -432,15 +436,27 @@ const ThreadsList = () => {
         const deletedIdSet = new Set(deletedIds);
         const nextThreads = (storedThreads || []).filter(({ id }) => !deletedIdSet.has(id));
         let remainingMessages: Record<string, IMessage[]> = {};
+        let deletedMessages: IMessage[] = [];
 
         await Promise.all([
           updateMessages((messages) => {
             remainingMessages = { ...messages };
+            deletedMessages = deletedIds.flatMap((id) => messages[id] ?? []);
             deletedIds.forEach((id) => delete remainingMessages[id]);
             return remainingMessages;
           }),
           setStoredThreads(nextThreads),
         ]);
+        // The chat is gone either way; a video left behind goes with the next sweep.
+        const inMemory = [
+          ...Object.entries(store.get(threadMessagesAtom)),
+          ...Object.entries(store.get(previousRepliesAtom)).map(
+            ([id, previous]) => [id, previous?.messages ?? []] as const
+          ),
+        ].flatMap(([id, messages]) => (deletedIdSet.has(id) ? [] : messages));
+        await removeVideosOf(deletedMessages, inMemory).catch((error) =>
+          console.error('Failed to remove saved videos', error)
+        );
         // Removing an example chat is a choice: an empty list must not bring them all back.
         if (targetThread?.metadata.isDemo) await dismissDemoThreads();
 
@@ -811,6 +827,14 @@ const ThreadsList = () => {
                               className="size-3.5 shrink-0 text-sidebar-primary"
                             />
                           ))}
+                        {!activity && !error && readyVideoChats[id] && (
+                          <span
+                            role="img"
+                            aria-label="Video ready"
+                            title="Video ready"
+                            className="size-2 shrink-0 rounded-full bg-sidebar-primary"
+                          />
+                        )}
                         {!activity && error && (
                           <AlertCircleIcon
                             aria-label="Response failed"
