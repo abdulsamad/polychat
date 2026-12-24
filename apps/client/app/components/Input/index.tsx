@@ -23,6 +23,7 @@ import useSpeechSynthesis from '@/hooks/useSpeechSynthesis';
 import FreeModelNotice from '@/components/FreeModelNotice';
 import Voice from '@/components/Input/Voice';
 import { Button } from '@/components/ui/button';
+import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible';
 import ImageAttachment from '@/components/Message/ImageAttachment';
 import AttachmentViewer from '@/components/Message/AttachmentViewer';
 import ModelPicker from '@/components/Input/ModelPicker';
@@ -117,6 +118,13 @@ const Text = () => {
 
   return (
     <>
+      {/* Above the message box, which stays where it is as these come and go. */}
+      <Collapsible open={isFreeModel}>
+        <CollapsibleContent>
+          <FreeModelNotice className="pt-0 pb-1.5" />
+        </CollapsibleContent>
+      </Collapsible>
+      <WebSearchNotice model={selectedModel} />
       <form
         ref={dropTargetRef}
         data-file-drop={fileDrop ? (fileDrop.refused ? 'refuse' : 'accept') : undefined}
@@ -287,8 +295,6 @@ const Text = () => {
         </p>
         <FileDropOverlay state={fileDrop} />
       </form>
-      {isFreeModel && <FreeModelNotice />}
-      <WebSearchNotice model={selectedModel} />
       <AttachmentViewer
         attachment={previewAttachment}
         onClose={() => setPreviewAttachment(undefined)}
