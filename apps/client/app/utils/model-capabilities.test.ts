@@ -226,14 +226,20 @@ test('Web access follows what each provider offers through its own tools', () =>
     assert.equal(getWebAccess('openai', id).search, false, id);
   }
   // DeepSeek searches only on the models its Responses API serves, and may not list sources.
-  for (const id of ['deepseek-flash', 'deepseek-v4-pro', 'deepseek-v5.1-pro']) {
+  for (const id of ['deepseek-v4-pro', 'deepseek-v5.1-pro']) {
     assert.deepEqual(
       getWebAccess('deepseek', id),
       { search: true, links: false, mayLackSources: true, searchUsesResponsesApi: true },
       id
     );
   }
-  for (const id of ['deepseek-v4-flash', 'deepseek-chat', 'deepseek-v4-flash-vision-exp']) {
+  // Flash takes the search tool and ignores it.
+  for (const id of [
+    'deepseek-flash',
+    'deepseek-v4-flash',
+    'deepseek-chat',
+    'deepseek-v4-flash-vision-exp',
+  ]) {
     assert.equal(getWebAccess('deepseek', id).search, false, id);
   }
   // Mistral searches only through its agents API, and Ollama not at all.

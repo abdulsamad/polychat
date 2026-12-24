@@ -246,9 +246,9 @@ const supportsOpenAiWebSearch = (modelId: string) => {
   return gpt5OrLater.test(id) || /^gpt-4o|^gpt-4\.1/.test(id) || /^o3(?!-mini)|^o4/.test(id);
 };
 
-/** DeepSeek's Responses API, and so its web search, serves only its Flash and Pro lines. */
+/** DeepSeek's Responses API takes the web search tool on its Pro models and ignores it on Flash. */
 const supportsDeepSeekWebSearch = (modelId: string) =>
-  /^deepseek-(?:flash|v\d+(?:\.\d+)?-pro)$/i.test(modelId);
+  /^deepseek-v\d+(?:\.\d+)?-pro$/i.test(modelId);
 
 /**
  * What a model can do on the web with the user's own key, through the provider's own tools: the
@@ -296,6 +296,20 @@ export const getWebSearchService = (
   if (webAccess.search && searchWith !== 'firecrawl') return 'built-in';
   return supportsTools === false ? undefined : 'firecrawl';
 };
+
+/**
+ * Whether a chat searches the web. Unless the chat says otherwise, it does with a model that has
+ * its own search, or once Firecrawl was picked for it: Firecrawl never starts by itself, since it
+ * is another company with its own bill. The translator only does when asked to: it would answer the
+ * text it was given to revise.
+ */
+export const isWebSearchOn = (
+  { webSearch, searchWith }: { webSearch?: boolean; searchWith?: 'firecrawl' },
+  webAccess: WebAccess,
+  profile: string
+) =>
+  webSearch ??
+  (profile !== 'grammar-corrector' && (webAccess.search || searchWith === 'firecrawl'));
 
 /** Claude 4.6 and later take the newer web tools, which filter results before reading them. */
 export const usesLatestClaudeWebTools = (modelId: string) => {

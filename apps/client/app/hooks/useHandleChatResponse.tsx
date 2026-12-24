@@ -30,7 +30,7 @@ import {
   getGeneratedVideo,
 } from '@/utils/api-calls';
 import { buildContextMessages, getContextMessageLimit } from '@/utils/chat-context';
-import { getWebAccess } from '@/utils/model-capabilities';
+import { getWebAccess, isWebSearchOn } from '@/utils/model-capabilities';
 import { canRunPython, getRequestKeys } from '@/utils/request-keys';
 import { getVideoSettings, getVideoShape } from '@/utils/video-settings';
 import { startPythonReply } from '@/utils/python';
@@ -334,6 +334,7 @@ const useHandleChatResponse = () => {
           ) ?? providerImageModels[0];
 
         const supportsTools = findModel(thread.settings.model)?.supportsTools;
+        const webAccess = getWebAccess(provider, thread.settings.model, supportsTools);
         const searchesWithFirecrawl = getRequestKeys(
           accountId,
           thread.settings,
@@ -392,11 +393,16 @@ const useHandleChatResponse = () => {
           profile: thread.settings.profile,
           language,
           customInstructions: thread.settings.profile === 'custom' ? customInstructions : undefined,
-          modelConfig,
+          modelConfig: apiKey
+            ? {
+                ...modelConfig,
+                webSearch: isWebSearchOn(modelConfig, webAccess, thread.settings.profile),
+              }
+            : modelConfig,
           maxOutputTokens: findModel(thread.settings.model)?.maxOutputTokens,
           webAccess: apiKey
             ? {
-                ...getWebAccess(provider, thread.settings.model, supportsTools),
+                ...webAccess,
                 // The chat picked Firecrawl, so without its key nothing else searches instead.
                 ...(searchesWithFirecrawl && { search: false }),
               }

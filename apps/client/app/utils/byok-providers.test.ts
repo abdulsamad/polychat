@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import type { ChatStreamPart } from 'utils';
 import { PythonLibraryError } from './python/results';
-import { streamByokText } from './byok-providers';
+import { forgetSearchRefusals, streamByokText } from './byok-providers';
 import { getWebAccess } from './model-capabilities';
 
 // A 1x1 PNG, so the SDK detects image/png from the bytes.
@@ -1367,9 +1367,9 @@ test('built-in search tells the model to link pages when asked for photos', asyn
     assert.doesNotMatch(await sent(provider, model, { webAccess }), note, `${provider}, off`);
   }
   // DeepSeek's searches may come back without pages to list.
-  const deepseek = await sent('deepseek', 'deepseek-flash', {
+  const deepseek = await sent('deepseek', 'deepseek-v4-pro', {
     webSearch: true,
-    webAccess: getWebAccess('deepseek', 'deepseek-flash'),
+    webAccess: getWebAccess('deepseek', 'deepseek-v4-pro'),
   });
   assert.match(deepseek, note);
   assert.doesNotMatch(deepseek, listed);
@@ -1633,5 +1633,159 @@ test('without Python, a data file is sent as text to providers that refuse the f
     ).catch(() => []);
     assert.equal(calls.length, 1, provider);
     assert.match(JSON.stringify(calls[0].body.messages), /sales\.csv[^]*a,b\\\\?n1,2/);
+  }
+});
+
+const geminiReply = (text: string) =>
+  sse([{ candidates: [{ content: { role: 'model', parts: [{ text }] }, finishReason: 'STOP' }] }]);
+const textOf = (parts: ChatStreamPart[]) =>
+  parts.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('');
+const problemsOf = (parts: ChatStreamPart[]) =>
+  parts.flatMap((part) => (part.type === 'web-problem' ? [part.problem] : []));
+const refusal = (status: number, message = 'refused') =>
+  Response.json({ error: { message, code: status, status: 'REFUSED' } }, { status });
+
+test('a key without web search still gets its answers, and after two stops asking', async () => {
+  const calls = stubFetch(({ body }) => (body.tools ? refusal(429) : geminiReply('From memory.')));
+  const ask = async () => {
+    const before = calls.length;
+    const parts = await readAll(await webChat('google', 'gemini-3.9-refused', { webSearch: true }));
+    assert.equal(textOf(parts), 'From memory.');
+    assert.deepEqual(problemsOf(parts), ['refused']);
+    assert.ok(!parts.some(({ type }) => type === 'error'));
+    return calls.length - before;
+  };
+  // One refusal may be a passing limit, so the next reply asks again.
+  assert.deepEqual([await ask(), await ask(), await ask()], [2, 2, 1]);
+  // Turned on again, perhaps after adding billing.
+  forgetSearchRefusals();
+  assert.equal(await ask(), 2);
+});
+
+test('a search that worked in between starts the count again', async () => {
+  let isRefusing = true;
+  const calls = stubFetch(({ body }) =>
+    body.tools && isRefusing ? refusal(429) : geminiReply('Hi')
+  );
+  const ask = async () =>
+    problemsOf(await readAll(await webChat('google', 'gemini-3.9-limited', { webSearch: true })));
+  await ask();
+  isRefusing = false;
+  assert.deepEqual(await ask(), []);
+  isRefusing = true;
+  await ask();
+  const before = calls.length;
+  await ask();
+  assert.equal(calls.length - before, 2);
+});
+
+test('an OpenAI search that fails once it began is an error, not a refusal', async () => {
+  const calls = stubFetch(() =>
+    responsesSse([
+      { type: 'response.created', response: { id: 'r', created_at: 1, model: 'gpt-5' } },
+      {
+        type: 'error',
+        sequence_number: 1,
+        error: { type: 'server_error', code: 'server_error', message: 'Oops', param: null },
+      },
+    ])
+  );
+  const parts = await readAll(
+    await webChat('openai', 'gpt-5', {
+      webSearch: true,
+      webAccess: { search: true, links: false, searchUsesResponsesApi: true },
+    })
+  );
+  assert.equal(calls.length, 1);
+  assert.equal(parts.at(-1)?.type, 'error');
+  assert.deepEqual(problemsOf(parts), []);
+});
+
+test('GPT-5.6 answers without thinking in chat, also while it can search', async () => {
+  const webAccess = { search: true, links: false, searchUsesResponsesApi: true };
+  const bodyFor = async (model: string) => {
+    const calls = stubFetch(() => textReply('Hi'));
+    await readAll(await webChat('openai', model, { webSearch: true, webAccess })).catch(() => []);
+    return calls[0].body;
+  };
+  const body = await bodyFor('gpt-5.6');
+  assert.equal(body.reasoning?.effort, 'none');
+  assert.equal(typeof body.temperature, 'number');
+  assert.equal((await bodyFor('gpt-5.2')).reasoning?.effort, undefined);
+});
+
+test('a refused search keeps the pages the person linked', async () => {
+  const calls = stubFetch(({ body }) =>
+    toolTypes(body).includes('googleSearch') ? refusal(400) : geminiReply('Read it.')
+  );
+  const parts = await readAll(
+    await webChat('google', 'gemini-3.8-flash', {
+      prompt: 'Summarise https://example.com/post please',
+      webSearch: true,
+    })
+  );
+  assert.equal(textOf(parts), 'Read it.');
+  assert.deepEqual(toolTypes(calls[1].body), ['urlContext']);
+});
+
+test('OpenRouter without credit for search still answers', async () => {
+  stubFetch(({ body }) => (body.tools ? refusal(402) : textReply('Free answer.')));
+  const parts = await readAll(
+    await webChat('openrouter', 'some/model-refused', {
+      webSearch: true,
+      webAccess: { search: true, links: false },
+    })
+  );
+  assert.equal(textOf(parts), 'Free answer.');
+  assert.deepEqual(problemsOf(parts), ['refused']);
+});
+
+test('an OpenAI refusal, which the browser hides, is asked again through the Chat API', async () => {
+  const calls = stubFetch(({ url }) => {
+    if (/\/responses$/.test(url)) throw new TypeError('Failed to fetch');
+    return textReply('Answer.');
+  });
+  const parts = await readAll(
+    await webChat('openai', 'gpt-5', {
+      webSearch: true,
+      webAccess: { search: true, links: false, searchUsesResponsesApi: true },
+    })
+  );
+  assert.equal(textOf(parts), 'Answer.');
+  assert.match(calls.at(-1)!.url, /\/chat\/completions$/);
+  assert.deepEqual(problemsOf(parts), ['refused']);
+});
+
+test('a model that refuses our own tools keeps its web search', async () => {
+  const calls = stubFetch(({ body }) =>
+    JSON.stringify(body.tools ?? []).includes('generate_image')
+      ? refusal(400)
+      : textReply('Searched.')
+  );
+  const parts = await readAll(
+    await webChat('openrouter', 'some/model', {
+      webSearch: true,
+      webAccess: { search: true, links: false },
+      imageTool: { model: 'gpt-image-test' } as never,
+    })
+  );
+  assert.equal(textOf(parts), 'Searched.');
+  assert.deepEqual(problemsOf(parts), []);
+  assert.equal(calls.length, 3);
+  assert.equal(toolTypes(calls[2].body).length, 1);
+});
+
+test('failures that search did not cause are reported, not tried without it', async () => {
+  for (const [provider, status, message] of [
+    ['anthropic', 401, 'bad key'],
+    ['anthropic', 429, 'slow down'],
+    ['anthropic', 500, 'oops'],
+    ['google', 400, 'API key not valid. Please pass a valid API key.'],
+  ] as const) {
+    const calls = stubFetch(() => refusal(status, message));
+    const parts = await readAll(await webChat(provider, 'claude-sonnet-4-6', { webSearch: true }));
+    assert.equal(calls.length, 1, `${provider} ${status}`);
+    assert.equal(parts.at(-1)?.type, 'error');
+    assert.deepEqual(problemsOf(parts), []);
   }
 });

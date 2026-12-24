@@ -35,9 +35,10 @@ import { migrateCustomInstructions, type Assistant } from '@/utils/assistants';
 /**
  * Stored thread format. Version 3 stopped saving a temperature with every chat, so a profile's
  * own temperature applies until the chat sets one. Version 4 did the same for the 3000-token reply
- * limit, so the chat's limit is Auto until it picks one.
+ * limit, so the chat's limit is Auto until it picks one. Version 5 turned web search on by default
+ * for new chats; older ones keep it as it was.
  */
-export const THREAD_VERSION = 4;
+export const THREAD_VERSION = 5;
 
 /**
  * Drops the values older versions saved with every text chat in place of "unset": temperature 0.5
@@ -55,6 +56,18 @@ const dropSavedDefaults = <T extends { temperature?: number; maxTokens?: number 
     ...(maxTokens !== undefined && !(version < 4 && maxTokens === 3000) && { maxTokens }),
   } as T;
 };
+
+/**
+ * Search used to be offered on DeepSeek Flash, which ignores it. Left on there, it would now mean
+ * Firecrawl, which nobody picked and which bills for itself.
+ */
+const searchedInVain = ({
+  model,
+  modelConfig,
+}: Partial<Pick<IThreadSettings<enabledModelsType>, 'model' | 'modelConfig'>>) =>
+  model === ('deepseek-flash' as string) &&
+  modelConfig?.webSearch === true &&
+  !modelConfig.searchWith;
 
 export const settingsKey = 'config';
 export const threadsKey = 'threads';
@@ -179,6 +192,7 @@ export const getThreads = async (): Promise<IThreads | null> => {
   return stored.map((thread) => {
     const isLegacy = (thread.metadata?.version ?? 0) < THREAD_VERSION;
     const storedConfig = thread.settings.modelConfig ?? {};
+    const searchedOnRequest = (thread.metadata?.version ?? 0) < 5;
     return {
       ...thread,
       settings: {
@@ -186,6 +200,9 @@ export const getThreads = async (): Promise<IThreads | null> => {
         modelConfig: {
           ...getDefaultModelConfig(thread.settings.model),
           ...(isLegacy ? dropSavedDefaults(storedConfig, thread.metadata?.version) : storedConfig),
+          ...(searchedOnRequest && {
+            webSearch: storedConfig.webSearch === true && !searchedInVain(thread.settings),
+          }),
         },
         profile: profiles.some(({ code }) => code === thread.settings.profile)
           ? thread.settings.profile
@@ -216,7 +233,12 @@ export const getUserSettings = async (): Promise<Partial<
     ...settings,
     // Defaults offer no temperature or reply-limit control, so a stored 0.5 or 3000 is the old
     // automatic value. When defaults gain these controls, version these settings like threads.
-    ...(settings.modelConfig && { modelConfig: dropSavedDefaults(settings.modelConfig) }),
+    ...(settings.modelConfig && {
+      modelConfig: {
+        ...dropSavedDefaults(settings.modelConfig),
+        ...(searchedInVain(settings) && { webSearch: undefined }),
+      },
+    }),
     profile:
       settings.profile && profiles.some(({ code }) => code === settings.profile)
         ? settings.profile

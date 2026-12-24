@@ -19,6 +19,7 @@ import {
   type Assistant,
 } from '@/utils/assistants';
 import { cn, IS_SPEECH_SYNTHESIS_SUPPORTED } from '@/utils';
+import { forgetSearchRefusals } from '@/utils/byok-providers';
 import type { ByokProvider } from '@/utils/byok-vault';
 import { getContextMessageLimit } from '@/utils/chat-context';
 import {
@@ -30,6 +31,7 @@ import {
   getThinkingUnavailable,
   getWebAccess,
   getWebSearchService,
+  isWebSearchOn,
   pythonUnavailableText,
 } from '@/utils/model-capabilities';
 import { getVideoPrice, getVideoSettingOptions, getVideoSettings } from '@/utils/video-settings';
@@ -174,25 +176,46 @@ const ThreadSettingsFields = ({
     modelConfig.searchWith,
     selectedModel?.supportsTools
   );
+  const hasAnyKey = models.some(({ provider }) => isProviderAvailable(provider));
   const hasFirecrawlKey = useProviderKeyStatus()('firecrawl') !== 'missing';
   const usesFirecrawl = isByokModelAvailable && searchService === 'firecrawl';
   const canSearch =
     isByokModelAvailable && (searchService === 'built-in' || (usesFirecrawl && hasFirecrawlKey));
+  // On is only ever saved for a model without its own search when Firecrawl does it.
+  const isFirecrawlPicked =
+    modelConfig.searchWith === 'firecrawl' || (!webAccess.search && modelConfig.webSearch === true);
+  // The default model may not search, but its new chats can move to one that does.
+  const setsSearchForLater =
+    isDefaults && (!isByokModelAvailable || (!webAccess.search && !isFirecrawlPicked));
+  // Still on after its key is gone, and each reply says so: it can be turned off here.
+  const isSearchOn = setsSearchForLater
+    ? modelConfig.webSearch !== false
+    : (canSearch || usesFirecrawl) && isWebSearchOn(modelConfig, webAccess, profile);
+  const setSearch = (webSearch: boolean) => {
+    if (webSearch) forgetSearchRefusals();
+    updateModelConfig(
+      setsSearchForLater
+        ? { webSearch: webSearch ? undefined : false }
+        : {
+            webSearch,
+            // Kept with the chat, so its next model doesn't hand the queries to another company.
+            ...(webSearch && usesFirecrawl && { searchWith: 'firecrawl' }),
+          }
+    );
+  };
   // Stays while Firecrawl is picked, so the chat can go back after its key is removed.
   // Hidden while search is off, where picking a service would look like turning it on.
   const canPickSearchService =
     isByokModelAvailable &&
-    webAccess.search &&
+    (webAccess.search || isDefaults) &&
     selectedModel?.supportsTools !== false &&
-    (hasFirecrawlKey ? modelConfig.webSearch === true : modelConfig.searchWith === 'firecrawl');
-  // Still on after its key is gone, and each reply says so: it can be turned off here.
-  const isSearchOn = (canSearch || usesFirecrawl) && modelConfig.webSearch === true;
+    (hasFirecrawlKey ? isSearchOn : modelConfig.searchWith === 'firecrawl');
   const pythonUnavailable = getPythonUnavailable({
     hasOwnKey: isByokModelAvailable,
     webAccess,
     supportsTools: selectedModel?.supportsTools,
     profile,
-    webSearch: isSearchOn,
+    webSearch: isSearchOn && !setsSearchForLater,
     searchWith: modelConfig.searchWith,
   });
   const maxOutputTokens = modelProvider
@@ -567,24 +590,28 @@ const ThreadSettingsFields = ({
               {toggleRow(
                 'web-search',
                 'Web search',
-                !isByokModelAvailable
-                  ? "Free models answer from what they already know and can't open links."
-                  : !searchService
-                    ? "This model can't search the web."
-                    : usesFirecrawl
-                      ? hasFirecrawlKey
-                        ? 'Searches the web, finds images and opens links with Firecrawl, using your Firecrawl credits.'
-                        : webAccess.search
-                          ? 'Firecrawl needs your key to search.'
-                          : 'This model has no web search of its own. Firecrawl can search for it.'
-                      : webAccess.mayLackSources
-                        ? 'Finds current information. The provider may charge for each search.'
-                        : 'Finds current information and lists its sources. The provider may charge for each search.',
+                setsSearchForLater
+                  ? isByokModelAvailable
+                    ? 'For new chats that use a model with its own search, which this one lacks. The provider may charge for each search.'
+                    : "For new chats that use a model on your own key. The provider may charge for each search. Free models don't search."
+                  : !isByokModelAvailable
+                    ? "Free models answer from what they already know and can't open links."
+                    : !searchService
+                      ? "This model can't search the web."
+                      : usesFirecrawl
+                        ? hasFirecrawlKey
+                          ? 'Searches the web, finds images and opens links with Firecrawl, using your Firecrawl credits.'
+                          : webAccess.search
+                            ? 'Firecrawl needs your key to search.'
+                            : 'This model has no web search of its own. Firecrawl can search for it.'
+                        : webAccess.mayLackSources
+                          ? 'Finds current information. The provider may charge for each search.'
+                          : 'Finds current information and lists its sources. The provider may charge for each search.',
                 isSearchOn,
-                (checked) => updateModelConfig({ webSearch: checked }),
-                !canSearch && !isSearchOn
+                setSearch,
+                !setsSearchForLater && !canSearch && !isSearchOn
               )}
-              {!isByokModelAvailable && (
+              {!isByokModelAvailable && !(isDefaults && hasAnyKey) && (
                 <Button
                   type="button"
                   variant="link"
@@ -608,10 +635,12 @@ const ThreadSettingsFields = ({
                     Search with
                   </span>
                   <Select
-                    value={modelConfig.searchWith ?? 'built-in'}
+                    value={usesFirecrawl && isFirecrawlPicked ? 'firecrawl' : 'built-in'}
                     onValueChange={(value) =>
                       updateModelConfig({
                         searchWith: value === 'firecrawl' ? value : undefined,
+                        // Without a search of its own, on would still mean Firecrawl.
+                        ...(value !== 'firecrawl' && !webAccess.search && { webSearch: undefined }),
                       })
                     }>
                     <SelectTrigger
