@@ -706,6 +706,7 @@ const MessageContent = ({
                         reasoning={reasoning}
                         isStreaming={requestState === 'streaming'}
                         reasoningComplete={reasoningComplete}
+                        defaultOpen={thread?.metadata.isDemo}
                       />
                     )}
                     {/* Above the answer, which is written after them: the thread follows its end. */}
