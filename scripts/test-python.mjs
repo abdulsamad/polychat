@@ -247,7 +247,7 @@ totals`,
     assert.match((await run(code)).error, /^This code can't use the internet/, code);
   }
   assert.match((await run('open("none.csv")')).error, /FileNotFoundError/);
-  assert.match((await run('show_chart({"a": [1]}, "pie")')).error, /kind must be one of/);
+  assert.match((await run('show_chart({"a": [1]}, "funnel")')).error, /kind must be one of/);
   assert.match(
     (await run('while True: print("x" * 1000)'.replace('while True', 'for _ in range(200)')))
       .output,
@@ -383,8 +383,122 @@ show_chart({'a': 2**70})`);
     exact.charts.map(({ rows }) => rows.map(([label]) => label)),
     [['9007199254740993', '9007199254740994'], ['1'], ['a']]
   );
+  const newer = await run(`import pandas as pd
+m = pd.DataFrame({'month': ['Jan', 'Feb'], 'sales': [1200, 1500], 'growth': [None, 25], 'plan': [1000, 1600]})
+show_chart(m, 'combo', 'month', 'sales', line='growth', line_unit='%', unit='$')
+show_chart(m, 'combo', 'month', 'sales', line=['plan'], unit='$', line_unit='$', target=1300)
+show_chart({'Start': 0.1, 'Up': 0.2, 'Half': None, 'Down': -0.05, 'End': 0.25}, 'waterfall', totals=['Start', 'Half', 'End'])
+g = pd.DataFrame({'country': ['India', 'Chad'], 'gdp': [7, 1.5], 'life': [69, 54], 'people': [1400, None]})
+show_chart(g, 'bubble', 'gdp', 'life', size='people')
+show_chart(pd.DataFrame({'area': ['Food', None], 'item': ['Milk', 'Rent'], 'spent': [20, 900]}), 'treemap', 'item', 'spent', group='area')
+show_chart(pd.DataFrame({'from': ['Pay', 'Budget'], 'to': ['Budget', 'Rent'], 'n': [100, 60]}), 'sankey', 'from', 'n', to='to')`);
+  assert.equal(newer.error, undefined);
+  const [combo, oneScale, steps, bubble, tiles, flows] = newer.charts;
+  assert.deepEqual(
+    [combo.series, combo.rows, combo.lines],
+    [
+      ['sales', 'growth'],
+      [
+        ['Jan', 1200, null],
+        ['Feb', 1500, 25],
+      ],
+      { from: 1, unit: '%' },
+    ]
+  );
+  assert.deepEqual([oneScale.lines, oneScale.targets.length], [{ from: 1 }, 1]);
+  assert.deepEqual(
+    [steps.totals, steps.rows[2]],
+    [
+      [0, 2, 4],
+      ['Half', 0.3],
+    ]
+  );
+  assert.deepEqual(
+    [bubble.kind, bubble.size, bubble.text, bubble.rows],
+    [
+      'scatter',
+      'people',
+      'country',
+      [
+        [7, 69, 1400, 'India'],
+        [1.5, 54, null, 'Chad'],
+      ],
+    ]
+  );
+  assert.deepEqual([tiles.text, tiles.rows[1]], ['area', ['Rent', 900, '']]);
+  assert.deepEqual([flows.text, flows.rows[0]], ['to', ['Pay', 100, 'Budget']]);
+  const pie = await run(`show_chart({'a': 5, 'b': None, 'c': 0}, 'donut')`);
+  assert.deepEqual([pie.error, pie.charts[0].kind], [undefined, 'pie']);
+  assert.deepEqual([pie.charts[0].x, pie.charts[0].series], ['Name', ['Amount']]);
+  const allowed = await run(`show_chart({'a': 33.3, 'b': 33.3, 'c': 33.3}, 'pie', unit='%')
+show_chart({'a': 45, 'b': 30}, 'treemap', unit='%')
+show_chart({'m': ['a', 'b'], 'Balance change': [9, 12]}, 'waterfall', totals=[])
+show_chart({'m': ['a', 'b'], 'Running costs': [9, 12]}, 'waterfall', totals=[])
+show_chart({'Start': 12345678901.23, **{f'd{i}': 0.04 for i in range(10)}, 'End': None}, 'waterfall', totals=['Start', 'End'])
+show_chart({'m': ['a', 'b'], 'Balance': [9, -12]}, 'waterfall', totals=['a'])`);
+  assert.deepEqual([allowed.error, allowed.charts.length], [undefined, 6]);
+  assert.equal(allowed.charts[4].rows.at(-1)[1], 12345678901.63);
+
   for (const [code, fix] of [
-    [`show_chart([1], 'donut')`, /use "barh" sorted by size, or "stacked100"/],
+    [`show_chart({'a': 1}, 'combo')`, /needs line=/],
+    [
+      `show_chart({'m': ['x'], 'a': [5000], 'b': [3]}, 'combo', 'm', 'a', line='b')`,
+      /'b' is far smaller than the bars.*line_unit="%"/,
+    ],
+    [
+      `show_chart({'m': ['x'], 'a': [50], 'b': [30]}, 'combo', 'm', 'a', line='b', unit='$')`,
+      /say what the line is measured in.*line_unit="%".*or line_unit="\$" if it is in \$ too/,
+    ],
+    [
+      `show_chart({'m': ['x'], 'a': [5], 'b': [3]}, 'combo', 'm', 'a', line='b', line_unit='%', target=2)`,
+      /two scales takes no target/,
+    ],
+    [`show_chart({'a': 1}, 'waterfall')`, /needs totals=/],
+    [`show_chart({'a': 1}, 'waterfall', totals='b')`, /no row is named 'b'.*Rows: a/],
+    [
+      `show_chart({'a': 1000, 'b': 5, 'c': 1006}, 'waterfall', totals=['a', 'c'])`,
+      /total 'c' is 1,006, but the rows before it come to 1,005/,
+    ],
+    [`show_chart({'a': 1, 'b': None}, 'waterfall', totals='a')`, /change 'b' has no value/],
+    [
+      `show_chart({'m': ['a', 'b'], 'Closing balance': [9, 12]}, 'waterfall', totals=[])`,
+      /'Closing balance' reads like the balance after each\. Use \.diff\(\)/,
+    ],
+    [`show_chart({'x': [1], 'y': [2]}, 'bubble', 'x', 'y')`, /needs size=/],
+    [`show_chart([1], 'bubble', size='n', label='a')`, /first column of text names the dots/],
+    [`show_chart([1], 'bubble', size='n', group='a')`, /first column of text names the dots/],
+    [
+      `show_chart({'x': [1], 'y': [2], 'n': [-1]}, 'scatter', 'x', 'y', size='n')`,
+      /negative numbers/,
+    ],
+    [`show_chart({'a': 1, 'b': -1}, 'pie')`, /no negative numbers\. Use kind "barh"/],
+    [
+      `show_chart({'a': 62, 'b': 48, 'c': 35}, 'pie', unit='%')`,
+      /add up to 145%, not 100%, so they are not parts of one whole/,
+    ],
+    [
+      `show_chart({'a': 45, 'b': 30}, 'pie', unit='%')`,
+      /add up to 75%, not 100%, so a pie would show other numbers/,
+    ],
+    [`show_chart({'a': 0.6, 'b': 0.4}, 'treemap', unit='%')`, /Multiply these fractions by 100/],
+    [`show_chart({'a': 0}, 'treemap')`, /needs a number above 0/],
+    [
+      `import pandas as pd
+show_chart(pd.Series(1, index=range(30)), 'pie')`,
+      /more than half of this pie would be Other/,
+    ],
+    [`show_chart({str(at): 1 for at in range(31)}, 'pie')`, /at most 30 rows fit in a pie/],
+    [`show_chart({'a': ['x', 'x'], 'n': [1, 2]}, 'treemap')`, /two rows are named 'x'/],
+    [`show_chart({'a': float('inf')}, 'pie')`, /1 value is infinite/],
+    [
+      `show_chart({'a': ['x'], 'b': ['y'], 'n': [1]}, 'sankey', 'a', 'n', target='b')`,
+      /goes to with to=, not target=/,
+    ],
+    [
+      `show_chart({'a': ['x', 'y'], 'b': ['y', 'x'], 'n': [1, 2]}, 'sankey', 'a', 'n', to='b')`,
+      /round in a loop, but this one does: x > y > x/,
+    ],
+    [`show_chart([1], 'bar', size='a')`, /size is only for kind "scatter"/],
     [`show_chart([1], color='red')`, /no option 'color'\. The options are/],
     [`show_chart(list(range(2000)))`, /at most 1,000\). Group, resample/],
     [`show_chart(list(range(60)), 'barh')`, /nlargest/],
