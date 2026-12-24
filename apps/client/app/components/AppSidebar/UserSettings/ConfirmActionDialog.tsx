@@ -1,5 +1,8 @@
-import { Spinner } from '@/components/ui/spinner';
+import { useRef } from 'react';
+import { useAtomValue } from 'jotai';
 
+import { workspaceReadyAtom } from '@/store';
+import { Spinner } from '@/components/ui/spinner';
 import { Button } from '@/components/ui/button';
 import {
   AlertDialog,
@@ -12,11 +15,14 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { useReturnFocus } from '@/hooks/useReturnFocus';
+import { InlineButton } from '@/components/AppSidebar/UserSettings/BackupShared';
 import type { ConfirmState } from '@/components/AppSidebar/UserSettings/shared';
 
 interface ConfirmActionDialogProps {
   confirm: ConfirmState;
   onConfirm: () => void;
+  /** Opens the backup, offered before chats are deleted. */
+  onBackUp: () => void;
   /** Takes focus when the confirmed action removed the button that asked. */
   getFallbackFocus: () => HTMLElement | null;
 }
@@ -24,10 +30,14 @@ interface ConfirmActionDialogProps {
 const ConfirmActionDialog = ({
   confirm,
   onConfirm,
+  onBackUp,
   getFallbackFocus,
 }: ConfirmActionDialogProps) => {
   const returnFocus = useReturnFocus(getFallbackFocus);
   const { dangerAction, providerToRemove, isPending } = confirm;
+  const isReady = useAtomValue(workspaceReadyAtom);
+  const wantsBackup = useRef(false);
+  const deletesChats = dangerAction === 'delete-chats' || dangerAction === 'reset-data';
 
   return (
     <AlertDialog
@@ -38,7 +48,14 @@ const ConfirmActionDialog = ({
           confirm.setProviderToRemove(null);
         }
       }}>
-      <AlertDialogContent {...returnFocus}>
+      <AlertDialogContent
+        {...returnFocus}
+        onCloseAutoFocus={(event) => {
+          returnFocus.onCloseAutoFocus(event);
+          // Once focus is back on the delete button, where closing the backup returns it.
+          if (wantsBackup.current) onBackUp();
+          wantsBackup.current = false;
+        }}>
         <AlertDialogHeader>
           <AlertDialogTitle>
             {providerToRemove === 'openrouter'
@@ -64,6 +81,20 @@ const ConfirmActionDialog = ({
                     ? 'Every chat and message will be permanently deleted from this browser.'
                     : 'Every chat, assistant, saved setting, theme preference, and your own keys will be permanently deleted from this browser.'}
           </AlertDialogDescription>
+          {deletesChats && isReady && (
+            <p className="text-sm">
+              Want a copy first?{' '}
+              <InlineButton
+                disabled={isPending}
+                onClick={() => {
+                  wantsBackup.current = true;
+                  confirm.setDangerAction(null);
+                }}>
+                Back up everything
+              </InlineButton>
+              .
+            </p>
+          )}
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel asChild>

@@ -1,7 +1,8 @@
 import { MAX_CHAT_CONTENT_CHARS, MAX_CHAT_MESSAGE_CHARS, type ImageAttachment } from 'utils';
 
 import { XLSX_MEDIA_TYPE } from '@/utils';
-import { AVAILABLE_PYTHON, SCIPY_NOTE } from './libraries';
+import { decodeDataUrl } from '@/utils/data-url';
+import { AVAILABLE_PYTHON, SCIPY_NOTE, SHOW_CHART_NOTE } from './libraries';
 import { readSpreadsheet } from './spreadsheet';
 
 /** Files Python opens in place of the model: it gets them whole, and the model reads a preview. */
@@ -14,6 +15,9 @@ export const isSpreadsheet = ({ mediaType }: Pick<ImageAttachment, 'mediaType'>)
 
 export const isDataFile = ({ mediaType }: Pick<ImageAttachment, 'mediaType'>) =>
   (DATA_FILE_TYPES as readonly string[]).includes(mediaType);
+
+export const isTextFile = ({ mediaType }: Pick<ImageAttachment, 'mediaType'>) =>
+  mediaType === 'text/plain' || mediaType === 'text/markdown';
 
 const PREVIEW_CHARS = 4_000;
 const MAX_FULL_TEXT_CHARS = 400_000;
@@ -56,17 +60,21 @@ export const collectPythonFiles = (
   return { files: [...byName.values()], names };
 };
 
-const decodeBytes = (dataUrl: string) =>
-  Uint8Array.from(atob(dataUrl.slice(dataUrl.indexOf(',') + 1)), (char) => char.charCodeAt(0));
+/** Bytes that hold more than `chars` characters: three each at most, a BOM and one cut in half. */
+const getBytesToRead = (chars: number) => chars * 3 + 8;
 
 const readContent = async (
-  file: Pick<ImageAttachment, 'dataUrl' | 'mediaType'>,
+  { dataUrl, mediaType }: Pick<ImageAttachment, 'dataUrl' | 'mediaType'>,
   maxChars: number
 ) => {
-  const bytes = decodeBytes(file.dataUrl);
-  if (isSpreadsheet(file)) return readSpreadsheet(bytes, maxChars);
-  const text = new TextDecoder().decode(bytes);
-  return { text: text.slice(0, maxChars), isWhole: text.length <= maxChars };
+  if (isSpreadsheet({ mediaType })) return readSpreadsheet(decodeDataUrl(dataUrl), maxChars);
+  const maxBytes = getBytesToRead(maxChars);
+  const bytes = decodeDataUrl(dataUrl, maxBytes);
+  // `stream` leaves out a character the cut went through.
+  const text = new TextDecoder().decode(bytes, { stream: bytes.length >= maxBytes });
+  if (text.length <= maxChars) return { text, isWhole: true };
+  // Nor half of a character that takes two, such as an emoji.
+  return { text: text.slice(0, maxChars).replace(/[\ud800-\udbff]$/, ''), isWhole: false };
 };
 
 export const canOpenSpreadsheet = (file: Pick<ImageAttachment, 'dataUrl' | 'mediaType'>) =>
@@ -161,6 +169,7 @@ export const getRunnablePythonNote = (
       ({ name, pythonName }) =>
         `The ${JSON.stringify(name)} attached to this message is ${JSON.stringify(pythonName)} there.`
     ),
-    'For a chart, do not use matplotlib: call show_chart(data, kind, x=None, y=None, title=None), which is already defined, where data is a DataFrame of at most 1000 rows, kind is "bar", "line", "area" or "scatter", x is a column name and y is a column name or a list of them. To give the user a file, save it in /output. You will not see the result. Do not mention this note.]',
+    `For a chart, do not use matplotlib: ${SHOW_CHART_NOTE}`,
+    'To give the user a file, save it in /output. You will not see the result. Do not mention this note.]',
   ].join(' ');
 };

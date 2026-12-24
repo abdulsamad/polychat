@@ -64,7 +64,7 @@ import { getRetryRun } from '@/utils/retry-run';
 import { BUSY_ELSEWHERE_TEXT, takeOverChat } from '@/utils/chat-tab-locks';
 import { getActiveWorkspaceAccount } from '@/utils/lforage';
 import ForkDivider from './ForkDivider';
-import { ChatImageViewer } from './ChatImageViewer';
+import { ChatViewers } from './ChatViewers';
 import { getDisplayName } from '@/components/ModelCombobox';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
 
@@ -482,7 +482,7 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
 
   return (
     <CodeRunContext value={codeRunSource}>
-      <ChatImageViewer messages={messages}>
+      <ChatViewers messages={messages} chatId={threadId} onAsk={codeRunSource.addToMessage}>
         <div className={clsx('relative min-w-0', className)}>
           <ScrollArea
             ref={rootRef}
@@ -682,7 +682,7 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
             )}
           </AnimatePresence>
         </div>
-      </ChatImageViewer>
+      </ChatViewers>
     </CodeRunContext>
   );
 };

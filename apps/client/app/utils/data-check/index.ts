@@ -1,0 +1,145 @@
+/*
+ * Runs checks in the browser, one at a time, each in a worker of its own that is ended afterwards.
+ * Results are kept with the attachment in memory only: never in the chat, in storage or in a log.
+ */
+import type { ImageAttachment } from 'utils';
+
+import { isTouchDevice } from '@/utils';
+import { isDataFile, isSpreadsheet } from '@/utils/python/chat-files';
+import type { DataCheckRequest, DataCheckResult } from './types';
+
+/** Bigger files wait to be asked for, so attaching one costs a phone nothing. */
+const MAX_UNASKED_BYTES = 5 * 1024 * 1024;
+/** A CSV file is read up to here. The others can only be read whole. */
+const MAX_BYTES = 24 * 1024 * 1024;
+const TIME_LIMIT_MS = 30_000;
+
+export type DataCheckState =
+  { status: 'waiting' | 'checking' | 'stopped' } | { status: 'done'; result: DataCheckResult };
+
+/** The table that opens first is kept under no number. */
+type States = ReadonlyMap<number | undefined, DataCheckState>;
+
+const none: States = new Map();
+const checks = new WeakMap<ImageAttachment, States>();
+const listeners = new Set<() => void>();
+
+interface Job {
+  attachment: ImageAttachment;
+  table?: number;
+}
+let queue: Job[] = [];
+/** One for each view that shows a check, so closing one of two doesn't stop it. */
+let waiting: Job[] = [];
+let running: (Job & { end: () => void }) | undefined;
+
+export const subscribeToDataChecks = (listener: () => void) => {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+};
+
+export const getDataChecks = (attachment?: ImageAttachment): States =>
+  (attachment && checks.get(attachment)) || none;
+
+const setState = ({ attachment, table }: Job, state?: DataCheckState) => {
+  const states = new Map(checks.get(attachment));
+  if (state) states.set(table, state);
+  else states.delete(table);
+  checks.set(attachment, states);
+  for (const listener of listeners) listener();
+};
+
+const isSame = (a: Job, b: Job) => a.attachment === b.attachment && a.table === b.table;
+
+export const canCheckData = (attachment: ImageAttachment) =>
+  isDataFile(attachment) && attachment.dataUrl.startsWith('data:');
+
+export const isCheckedUnasked = (attachment: ImageAttachment) =>
+  canCheckData(attachment) && attachment.size <= MAX_UNASKED_BYTES;
+
+const createRequest = ({ attachment, table }: Job): DataCheckRequest | undefined => {
+  const { dataUrl, mediaType } = attachment;
+  const kind = isSpreadsheet(attachment) ? 'xlsx' : mediaType === 'text/csv' ? 'csv' : 'json';
+  const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
+  const size =
+    Math.floor((base64.length * 3) / 4) - (/=*$/.exec(base64.slice(-2))?.[0].length ?? 0);
+  if (size <= MAX_BYTES) return { kind, base64, size, table, isTouch: isTouchDevice() };
+  return kind === 'csv' ? { kind, base64: base64.slice(0, (MAX_BYTES / 3) * 4), size } : undefined;
+};
+
+const runNext = () => {
+  if (running) return;
+  const job = queue.shift();
+  if (!job) return;
+
+  let worker: Worker | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const end = () => {
+    clearTimeout(timer);
+    worker?.terminate();
+    running = undefined;
+    // After whatever ended it has set its state.
+    queueMicrotask(runNext);
+  };
+  running = { ...job, end };
+  const finish = (result: DataCheckResult) => {
+    if (running?.end !== end) return;
+    end();
+    setState(job, { status: 'done', result });
+  };
+
+  const request = createRequest(job);
+  if (!request) return finish({ failure: 'too-big' });
+  setState(job, { status: 'checking' });
+  try {
+    worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+    worker.onmessage = ({ data }: MessageEvent<DataCheckResult>) => finish(data);
+    // The app may have been updated since this tab opened, or the browser is out of memory.
+    worker.onerror = () => finish({ failure: 'unavailable' });
+    timer = setTimeout(() => finish({ failure: 'too-slow' }), TIME_LIMIT_MS);
+    worker.postMessage(request);
+  } catch {
+    finish({ failure: 'unavailable' });
+  }
+};
+
+/** Checks a file unless that is done already. One that someone is looking at goes first. */
+export const requestDataCheck = (job: Job, isWaitedFor = false) => {
+  const state = checks.get(job.attachment)?.get(job.table);
+  if (
+    state?.status === 'done' &&
+    !('failure' in state.result && state.result.failure === 'unavailable')
+  )
+    return;
+  if (state?.status === 'checking' || !canCheckData(job.attachment)) return;
+  if (state?.status === 'stopped' && !isWaitedFor) return;
+  queue = queue.filter((other) => !isSame(other, job));
+  if (isWaitedFor) queue.unshift(job);
+  else queue.push(job);
+  setState(job, { status: 'waiting' });
+  // Not in the middle of a render or of attaching the file.
+  setTimeout(runNext);
+};
+
+const stop = (job: Job, state?: DataCheckState) => {
+  const status = checks.get(job.attachment)?.get(job.table)?.status;
+  if (status !== 'waiting' && status !== 'checking') return;
+  queue = queue.filter((other) => !isSame(other, job));
+  if (running && isSame(running, job)) running.end();
+  setState(job, state);
+};
+
+/** Stops a check because someone asked, so it doesn't start again by itself. */
+export const stopDataCheck = (job: Job) => stop(job, { status: 'stopped' });
+
+/** Checks a file for as long as something waits for it: call the function this returns to leave. */
+export const waitForDataCheck = (job: Job, isWaitedFor = false) => {
+  waiting.push(job);
+  requestDataCheck(job, isWaitedFor);
+  return () => {
+    waiting = waiting.filter((other) => other !== job);
+    if (!waiting.some((other) => isSame(other, job))) stop(job);
+  };
+};

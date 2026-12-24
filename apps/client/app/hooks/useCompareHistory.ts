@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useAtomValue } from 'jotai';
 
-import { enqueuePersistence } from '@/store';
+import { enqueuePersistence, restoredCountAtom } from '@/store';
 import {
   clearCompareRuns,
   deleteCompareRuns,
@@ -17,6 +18,8 @@ const useCompareHistory = (isWorkspaceReady: boolean) => {
   const mountedRef = useRef(true);
   /** Bumped by every refresh and write; a load that finishes under an older generation is dropped. */
   const generationRef = useRef(0);
+
+  const restoredCount = useAtomValue(restoredCountAtom);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -54,7 +57,7 @@ const useCompareHistory = (isWorkspaceReady: boolean) => {
       return;
     }
     void refresh();
-  }, [isWorkspaceReady, refresh]);
+  }, [isWorkspaceReady, refresh, restoredCount]);
 
   const remove = useCallback(
     async (runIds: readonly string[]) => {

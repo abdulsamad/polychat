@@ -83,6 +83,58 @@ test('a chart must fit its series, and scatter needs numbers across', () => {
   }
 });
 
+test('each new kind is taken only in the shape it is drawn from', () => {
+  const base = { title: '', x: 'a', series: ['b'] };
+  const box = ['x', 9, 1, 2, 3, 4, 5, 6, 7];
+  const band = { of: 0, low: 'lo', high: 'hi' };
+  const fits = (chart: object) => pythonChartSchema.safeParse({ ...base, ...chart }).success;
+  for (const good of [
+    { kind: 'barh', rows: [['x', 1]], unit: '$', targets: [{ label: 'Goal', value: 2 }] },
+    { kind: 'stacked', rows: [['x', -1]] },
+    { kind: 'stacked100', rows: [['x', 1]] },
+    { kind: 'line', rows: [['x', 1, 0, 2]], band },
+    {
+      kind: 'histogram',
+      rows: [
+        [0, 1, 4],
+        [1, 2, 0],
+      ],
+    },
+    { kind: 'box', rows: [box], outliers: [[0, 1]] },
+    { kind: 'heatmap', series: Array(30).fill('b'), rows: [['x', ...Array(30).fill(null)]] },
+  ]) {
+    assert.ok(fits(good), JSON.stringify(good));
+  }
+  for (const bad of [
+    { kind: 'barh', rows: Array(51).fill(['x', 1]) },
+    { kind: 'bar', series: Array(7).fill('b'), rows: [['x', 1, 1, 1, 1, 1, 1, 1]] },
+    { kind: 'stacked100', rows: [['x', -1]] },
+    { kind: 'line', rows: [['x', 1]], band },
+    { kind: 'line', rows: [['x', 1, 0, 2]], band: { ...band, of: 1 } },
+    { kind: 'bar', rows: [['x', 1, 0, 2]], band },
+    {
+      kind: 'histogram',
+      rows: [
+        [0, 1, 4],
+        [2, 3, 1],
+      ],
+    },
+    { kind: 'histogram', rows: [[1, 0, 4]] },
+    { kind: 'histogram', rows: [[0, 1, -4]] },
+    { kind: 'box', rows: [box.toReversed()] },
+    { kind: 'box', rows: [box.slice(0, 8)] },
+    { kind: 'box', rows: [box], outliers: [[1, 1]] },
+    { kind: 'box', rows: [box], outliers: Array(301).fill([0, 1]) },
+    { kind: 'bar', rows: [['x', 1]], outliers: [[0, 1]] },
+    { kind: 'heatmap', rows: Array(41).fill(['x', 1]) },
+    { kind: 'heatmap', rows: [['x', 1]], targets: [{ label: 'a', value: 1 }] },
+    { kind: 'bar', rows: [['x', 1]], targets: Array(4).fill({ label: 'a', value: 1 }) },
+    { kind: 'bar', rows: [['x', 1]], unit: 'x'.repeat(21) },
+  ]) {
+    assert.equal(fits(bad), false, JSON.stringify(bad).slice(0, 200));
+  }
+});
+
 test('a long list is refused before its items are read', () => {
   const chart = { kind: 'bar', title: '', x: 'a', series: ['b'] };
   let reads = 0;

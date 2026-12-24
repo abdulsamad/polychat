@@ -21,13 +21,13 @@ import { formatList } from '@/hooks/useFileDrop';
 import {
   getActiveWorkspaceAccount,
   getMessages,
-  getThreads,
-  setThreads,
+  removeChats,
   THREAD_VERSION,
-  updateMessages,
+  updateThreads,
 } from '@/utils/lforage';
 import { readFileAsDataUrl } from '@/utils';
 import {
+  isBackupFile,
   isJsonFile,
   MAX_IMPORT_FILE_BYTES,
   parseThreadExport,
@@ -75,6 +75,12 @@ const embedExampleFiles = (messages: readonly IMessage[]) =>
 const shortName = (name: string) => (name.length > 24 ? `${name.slice(0, 23).trimEnd()}…` : name);
 
 const readFile = async (file: File): Promise<ThreadImportResult> => {
+  if (isBackupFile(file)) {
+    return {
+      ok: false,
+      reason: 'looks like a PolyChat backup, which you can restore in Settings > Backup',
+    };
+  }
   if (!isJsonFile(file)) return { ok: false, reason: "isn't a JSON file" };
   if (file.size > MAX_IMPORT_FILE_BYTES) return { ok: false, reason: 'is larger than 50 MB' };
   try {
@@ -154,10 +160,9 @@ export const useThreadImport = ({ onDone }: { onDone?: () => void } = {}) => {
             ...current,
             ...Object.fromEntries(imported.map(({ thread, messages }) => [thread.id, messages])),
           }));
-          await enqueuePersistence(async () => {
-            const threads = (await getThreads()) || [];
-            await setThreads([...imported.map(({ thread }) => thread), ...threads]);
-          });
+          await enqueuePersistence(() =>
+            updateThreads((threads) => [...imported.map(({ thread }) => thread), ...threads])
+          );
           // Messages on disk too, so the chat opens from storage like any other. The message save
           // reports no failure of its own (a full disk, say), so what is stored is checked.
           await waitForPersistence();
@@ -167,13 +172,9 @@ export const useThreadImport = ({ onDone }: { onDone?: () => void } = {}) => {
           console.error('Failed to import chats', error);
           // Nothing half-imported is kept: no record without its messages, nor the reverse.
           for (const id of ids) store.set(removeThreadMessagesAtom, id);
-          await enqueuePersistence(async () => {
-            const threads = (await getThreads()) || [];
-            await setThreads(threads.filter(({ id }) => !ids.has(id)));
-            await updateMessages((messages) =>
-              Object.fromEntries(Object.entries(messages).filter(([id]) => !ids.has(id)))
-            );
-          }).catch((cleanupError) => console.error('Failed to undo an import', cleanupError));
+          await enqueuePersistence(() => removeChats(() => [...ids])).catch((cleanupError) =>
+            console.error('Failed to undo an import', cleanupError)
+          );
           if (!isStale()) {
             onDone?.();
             toast.error(

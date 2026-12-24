@@ -173,6 +173,17 @@ export const saveAssistantDraft = (
   };
 };
 
+const withNumber = (name: string, count: number) => {
+  const suffix = ` (${count})`;
+  return name.slice(0, MAX_ASSISTANT_NAME - suffix.length).trimEnd() + suffix;
+};
+
+/** Whether `name` is what `restoreAssistant` makes of `original` when that is taken. */
+export const isNumberedName = (name: string, original: string) => {
+  const count = Number(/ \((\d+)\)$/.exec(name)?.[1]);
+  return count >= 2 && name === withNumber(original, count);
+};
+
 /** The list with a deleted assistant back, renamed if its name was taken meanwhile. */
 export const restoreAssistant = (assistants: readonly Assistant[], deleted: Assistant) => {
   const existing = assistants.find(({ id }) => id === deleted.id);
@@ -183,8 +194,7 @@ export const restoreAssistant = (assistants: readonly Assistant[], deleted: Assi
   const taken = new Set(assistants.map(({ name }) => name.toLowerCase()));
   let { name } = deleted;
   for (let count = 2; taken.has(name.toLowerCase()); count += 1) {
-    const suffix = ` (${count})`;
-    name = deleted.name.slice(0, MAX_ASSISTANT_NAME - suffix.length).trimEnd() + suffix;
+    name = withNumber(deleted.name, count);
   }
   const restored = { ...deleted, name };
   return { restored, assistants: sortAssistants([restored, ...assistants]) };
