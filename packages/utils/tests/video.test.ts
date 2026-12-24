@@ -84,6 +84,13 @@ test('a refused video says why, and only a 401 blames the key', async () => {
         error.message ===
           'OpenRouter refused this video: Your request was flagged by the provider. (self-harm)'
     );
+    reply(400, { error: { message: 'Storage is off for this project.', code: 400 } });
+    await assert.rejects(
+      fetchVideoApi('/api/v1/videos', 'user-key'),
+      /OpenRouter refused this video: Storage is off for this project\./
+    );
+    reply(400, 'not json');
+    await assert.rejects(fetchVideoApi('/api/v1/videos', 'user-key'), /error \(400\)/);
     reply(403, 'not json');
     await assert.rejects(fetchVideoApi('/api/v1/videos', 'user-key'), /content filter may have/);
     reply(401, { error: { message: 'No auth credentials found' } });

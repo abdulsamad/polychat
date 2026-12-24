@@ -32,7 +32,7 @@ import {
 import { buildContextMessages, getContextMessageLimit } from '@/utils/chat-context';
 import { getWebAccess } from '@/utils/model-capabilities';
 import { canRunPython, getRequestKeys } from '@/utils/request-keys';
-import { getVideoDuration } from '@/utils/video-settings';
+import { getVideoSettings, getVideoShape } from '@/utils/video-settings';
 import { startPythonReply } from '@/utils/python';
 import {
   collectPythonFiles,
@@ -44,7 +44,7 @@ import { isDiscardedStream } from '@/utils/chat-stream-registry';
 import { endPythonRuns, toFileAttachment, upsertPythonRun } from '@/utils/reply-parts';
 import { readReplyPart, REPLY_IDLE_MESSAGE } from '@/utils/reply-stream';
 import { markStartedToastAsSeen } from '@/utils/lforage';
-import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
+import { getAnonymousWorkspaceAccount, saveVideo } from '@/utils/lforage';
 import { useByokModelAvailability } from './useByokModelAvailability';
 import useSpeechSynthesis from './useSpeechSynthesis';
 
@@ -64,13 +64,19 @@ const describeSharedFailure = (message: string, status?: number) => {
 };
 
 /** A failed reply, and whether it ran on the free shared server (so the alert can offer a key). */
-const failed = (message: string, isSharedApiRequest: boolean, status?: number) => {
+const failed = (
+  message: string,
+  isSharedApiRequest: boolean,
+  status?: number,
+  videoKey?: string
+) => {
   // Only quota, missing-model and server failures are helped by the user's own key.
   const sharedServer =
     isSharedApiRequest &&
     (status === undefined || status === 404 || status === 429 || status >= 500);
   return {
     status: 'failed' as const,
+    videoKey,
     error: {
       message: isSharedApiRequest ? describeSharedFailure(message, status) : message,
       ...(sharedServer ? { sharedServer } : {}),
@@ -80,6 +86,9 @@ const failed = (message: string, isSharedApiRequest: boolean, status?: number) =
 
 /** A failure the stream already explained in words for the user, shown as it is. */
 class ReplyError extends Error {}
+
+/** How long a stopped video request may still wait for the provider's answer. */
+const STOPPED_REQUEST_LIMIT_MS = 20_000;
 
 interface handleChatResponseProps {
   job: ChatJob;
@@ -152,23 +161,37 @@ const useHandleChatResponse = () => {
       if (signal?.aborted) return { status: 'cancelled' as const };
 
       if (isVideoModel) {
+        // Stopped before the provider answers, the request still finishes: it may be billed either
+        // way, and only its answer lets the video be fetched later.
+        const submit = new AbortController();
+        signal?.addEventListener(
+          'abort',
+          () => {
+            if (isDiscardedStream(signal)) submit.abort();
+            else if (!videoJob) {
+              toast.info('Stopping. Asking the provider if it has the video.');
+              // Every chat's prompts wait for this one to end.
+              setTimeout(() => submit.abort(), STOPPED_REQUEST_LIMIT_MS);
+            }
+          },
+          { once: true }
+        );
+        const videoSettings = getVideoSettings(
+          modelConfig,
+          findModel(thread.settings.model)?.videoCapabilities
+        );
         const videoResponse = await getGeneratedVideo({
           prompt,
           model: thread.settings.model,
           provider,
           apiKey,
-          modelConfig:
-            modelConfig.duration === undefined
-              ? modelConfig
-              : {
-                  ...modelConfig,
-                  duration: getVideoDuration(
-                    modelConfig.duration,
-                    findModel(thread.settings.model)?.videoCapabilities
-                  ),
-                },
+          modelConfig: {
+            ...modelConfig,
+            ...videoSettings,
+          },
           inputReferences: imageAttachments,
           onJob: (providerJob, downloading) => {
+            if (isDiscardedStream(signal)) return;
             videoJob = providerJob;
             upsertThreadMessage({
               threadId: thread.id,
@@ -183,6 +206,7 @@ const useHandleChatResponse = () => {
                   size: 0,
                   status: 'generating',
                   jobId: providerJob.id,
+                  ...getVideoShape(videoSettings.aspectRatio),
                   startedAt: videoStartedAt,
                   jobStatus: downloading
                     ? 'completed'
@@ -200,11 +224,21 @@ const useHandleChatResponse = () => {
             });
           },
           signal,
+          submitSignal: submit.signal,
+          requestKey: job.videoKey,
         });
         if (!('url' in videoResponse)) {
           throw Object.assign(new Error(videoResponse.err), { status: videoResponse.status });
         }
         if (signal?.aborted) return { status: 'cancelled' as const };
+        // Saved here too, not only by its card: the chat may not be open.
+        const { jobId, url } = videoResponse;
+        if (jobId && !thread.metadata.incognito) {
+          void fetch(url)
+            .then((response) => response.blob())
+            .then((blob) => saveVideo(jobId, blob))
+            .catch((error) => console.error('Failed to save the video', error));
+        }
         startTransition(() => {
           upsertThreadMessage({
             threadId: thread.id,
@@ -681,6 +715,13 @@ const useHandleChatResponse = () => {
     } catch (err) {
       const isStopped = Boolean(signal?.aborted);
       if (!isStopped) console.error(err);
+      // Unless the provider refused it, it may have the video: sent again, the prompt asks for that.
+      const videoKey =
+        isVideoModel && !videoJob && !(err instanceof VideoApiError && err.status)
+          ? job.videoKey
+          : undefined;
+
+      if (isStopped && isDiscardedStream(signal)) return { status: 'cancelled' as const, videoKey };
 
       // The provider has the job, so its card checks it again for free. Failing the prompt would
       // offer a Retry, which starts and bills another video.
@@ -702,7 +743,7 @@ const useHandleChatResponse = () => {
               error:
                 !isStopped && err instanceof Error
                   ? err.message
-                  : 'Stopped checking. The provider may still be generating your video.',
+                  : 'You stopped waiting. The provider may still finish and charge for it. Checking is free.',
             },
             metadata: {
               model: thread.settings.model,
@@ -717,11 +758,15 @@ const useHandleChatResponse = () => {
 
       if (isStopped) {
         // Stopped before the provider answered: there is no job to check, so no card to show.
-        if (isVideoModel && !isDiscardedStream(signal)) {
+        if (isVideoModel) {
           removeThreadMessage({ threadId: thread.id, id: job.assistantMessageId });
-          toast.info('Stopped. The provider may still make and charge for this video.');
+          toast.info(
+            err instanceof VideoApiError && err.status && err.status < 500
+              ? 'Stopped. No video was made.'
+              : 'Stopped. The provider may still make and charge for this video.'
+          );
         }
-        return { status: 'cancelled' as const };
+        return { status: 'cancelled' as const, videoKey };
       }
 
       if (isVideoModel) {
@@ -765,6 +810,9 @@ const useHandleChatResponse = () => {
       }
 
       if (err instanceof ReplyError) return failed(err.message, isSharedApiRequest);
+      if (err instanceof VideoApiError) {
+        return failed(err.message, isSharedApiRequest, err.status, videoKey);
+      }
 
       if (err instanceof Error) {
         const message = /fetch|network|load failed|connection|closed|stream/i.test(err.message)
@@ -775,7 +823,8 @@ const useHandleChatResponse = () => {
         return failed(
           message,
           isSharedApiRequest,
-          'status' in err && typeof err.status === 'number' ? err.status : undefined
+          'status' in err && typeof err.status === 'number' ? err.status : undefined,
+          videoKey
         );
       }
 

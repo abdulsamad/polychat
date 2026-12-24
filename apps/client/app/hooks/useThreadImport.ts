@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import {
   assistantsAtom,
   enqueuePersistence,
+  interruptPendingRequests,
   getDefaultThread,
   refreshThreadsAtom,
   removeThreadMessagesAtom,
@@ -141,7 +142,8 @@ export const useThreadImport = ({ onDone }: { onDone?: () => void } = {}) => {
               version: Math.min(version ?? THREAD_VERSION, THREAD_VERSION),
             },
           },
-          messages,
+          // A video the provider had already taken is not offered as a Retry, which bills another.
+          messages: interruptPendingRequests({ chat: messages }).chat,
         });
       });
 

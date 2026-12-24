@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { finishVideoJob, isVideoJobActive } from './video-jobs';
-import { getVideoDuration } from './video-settings';
+import { finishVideoJob, isVideoJobActive, submitVideoJob } from './video-jobs';
+import {
+  getVideoDuration,
+  getVideoPrice,
+  getVideoSettings,
+  getVideoShape,
+  withPrice,
+} from './video-settings';
 
 test('checking an existing job never submits generation and releases its lock on abort', async () => {
   const original = globalThis.fetch;
@@ -159,12 +165,147 @@ test('an unsafe address from the provider fails without a request', async () => 
   });
 });
 
-test('a length the model does not offer falls back to its first one', () => {
+test('a length the model does not offer falls back to its default', () => {
   const capabilities = { durations: [4, 5, 6] };
   assert.equal(getVideoDuration(5, capabilities), 5);
-  assert.equal(getVideoDuration(-1, capabilities), 4);
-  assert.equal(getVideoDuration(undefined, capabilities), 4);
+  assert.equal(getVideoDuration(-1, capabilities), 5);
+  assert.equal(getVideoDuration(undefined, capabilities), 5);
   // Not listed yet, right after a reload: the choice stands unless it is no length at all.
   assert.equal(getVideoDuration(30), 30);
-  assert.equal(getVideoDuration(-1), 4);
+  assert.equal(getVideoDuration(-1), 5);
+});
+
+test('a clip is near 5 seconds, 720p and wide unless chosen, and only what the model offers', () => {
+  const capabilities = {
+    durations: [4, 6, 8],
+    resolutions: ['1080p', '720p'],
+    aspectRatios: ['9:16', '16:9'],
+    generateAudio: true,
+  };
+  assert.deepEqual(getVideoSettings({}, capabilities), {
+    duration: 4,
+    resolution: '720p',
+    aspectRatio: '16:9',
+    generateAudio: true,
+  });
+  assert.deepEqual(
+    getVideoSettings(
+      { duration: 8, resolution: '1080p', aspectRatio: '9:16', generateAudio: false },
+      capabilities
+    ),
+    { duration: 8, resolution: '1080p', aspectRatio: '9:16', generateAudio: false }
+  );
+  assert.equal(getVideoSettings({}, { resolutions: ['480p'] }).resolution, '480p');
+});
+
+test('the price before sending is never under what the clip should cost', () => {
+  const settings = { duration: 5, resolution: '720p', aspectRatio: '16:9', generateAudio: true };
+  const price = (pricingSkus: Record<string, string>, files: { mediaType: string }[] = []) =>
+    getVideoPrice(settings, { pricingSkus }, files);
+  assert.equal(price({ duration_seconds_with_audio_720p: '0.1' }), 'about $0.50');
+  assert.equal(price({ duration_seconds_720p: '0.1001' }), 'about $0.51');
+  assert.equal(price({ duration_seconds_720p: '0.0001' }), 'about $0.01');
+  assert.equal(
+    price({
+      text_to_video_duration_seconds_720p: '0.1',
+      image_to_video_duration_seconds_720p: '0.2',
+    }),
+    'up to $1.00'
+  );
+  assert.equal(price({ video_tokens: '0.000001' }), undefined);
+  assert.equal(price({ duration_seconds_720p: '0.1' }, [{ mediaType: 'video/mp4' }]), undefined);
+  assert.equal(getVideoPrice(settings, undefined), undefined);
+  assert.equal(withPrice('Retry', 'about $0.50'), 'Retry - about $0.50');
+  assert.equal(withPrice('Retry'), 'Retry');
+});
+
+test('a shape is read from its ratio, and an unknown one is left out', () => {
+  assert.deepEqual(getVideoShape('9:16'), { width: 9, height: 16 });
+  assert.deepEqual(getVideoShape('auto'), {});
+  assert.deepEqual(getVideoShape(), {});
+});
+
+const withSubmits = async (
+  answers: Array<() => Response>,
+  run: (keys: Array<string | null>) => Promise<unknown>
+) => {
+  const original = globalThis.fetch;
+  const originalTimeout = globalThis.setTimeout;
+  const keys: Array<string | null> = [];
+  globalThis.fetch = async (_input, init) => {
+    keys.push(new Headers(init?.headers).get('Idempotency-Key'));
+    return answers[keys.length - 1]();
+  };
+  globalThis.setTimeout = ((callback: () => void) =>
+    originalTimeout(callback, 0)) as typeof setTimeout;
+  try {
+    await run(keys);
+  } finally {
+    globalThis.fetch = original;
+    globalThis.setTimeout = originalTimeout;
+  }
+};
+const lost = () => {
+  throw new TypeError('Failed to fetch');
+};
+const answer =
+  (body: object, status = 200) =>
+  () =>
+    Response.json(body, { status });
+
+test('a request whose answer is lost is sent again under the same key', () =>
+  withSubmits(
+    [lost, answer({ error: { message: 'busy' } }, 409), answer({ id: 'job', status: 'pending' })],
+    async (keys) => {
+      assert.equal((await submitVideoJob({ prompt: 'x' }, 'key')).id, 'job');
+      assert.equal(keys.length, 3);
+      assert.ok(keys[0]);
+      assert.equal(new Set(keys).size, 1);
+    }
+  ));
+
+test('a request the provider is still taking is waited for, not given up on', () =>
+  withSubmits(
+    [
+      lost,
+      ...Array.from({ length: 8 }, () => answer({}, 409)),
+      answer({ id: 'job', status: 'pending' }),
+    ],
+    async (keys) => {
+      assert.equal((await submitVideoJob({}, 'key')).id, 'job');
+      assert.equal(new Set(keys).size, 1);
+    }
+  ));
+
+test('the same prompt asks under its own key again, and a changed request under another', () =>
+  withSubmits(
+    Array.from({ length: 3 }, () => answer({ id: 'job', status: 'pending' })),
+    async (keys) => {
+      await submitVideoJob({ prompt: 'x' }, 'key', undefined, 'prompt');
+      await submitVideoJob({ prompt: 'x' }, 'key', undefined, 'prompt');
+      await submitVideoJob({ prompt: 'y' }, 'key', undefined, 'prompt');
+      assert.equal(keys[0], keys[1]);
+      assert.notEqual(keys[0], keys[2]);
+      assert.ok(keys[0]!.length <= 255);
+    }
+  ));
+
+test('only a refusal has a status, since a lost answer leaves it open', async () => {
+  const statusOf = (error: unknown) => (error as { status?: number }).status;
+  await withSubmits([lost, answer({}, 429), answer({}, 429)], () =>
+    assert.rejects(submitVideoJob({}, 'key'), (error) => statusOf(error) === undefined)
+  );
+  await withSubmits([answer({}, 429), answer({}, 429), answer({}, 429)], () =>
+    assert.rejects(submitVideoJob({}, 'key'), (error) => statusOf(error) === 429)
+  );
+});
+
+test('a refused request is not sent again, and one never answered says it may be billed', async () => {
+  await withSubmits([answer({ error: { message: 'No' } }, 400)], async (keys) => {
+    await assert.rejects(submitVideoJob({}, 'key'), /No/);
+    assert.equal(keys.length, 1);
+  });
+  await withSubmits([lost, lost, lost], async () => {
+    await assert.rejects(submitVideoJob({}, 'key'), /may still make and charge/);
+  });
 });

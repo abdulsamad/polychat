@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { IMessage } from '@/store';
-import { canEditPrompt, getRegenerableId } from '@/utils/message-actions';
+import { canEditPrompt, getRegenerableId, isPaidVideo } from '@/utils/message-actions';
 
 const prompt = (id: string, requestState?: IMessage['metadata']['requestState'], content = id) =>
   ({
@@ -33,4 +33,16 @@ test('a sent prompt can be edited; a waiting or following one cannot', () => {
   assert.equal(canEditPrompt(prompt('a', undefined, ' '), none, none), false);
   assert.equal(canEditPrompt(reply('a1'), none, none), false);
   assert.equal(canEditPrompt(undefined, none, none), false);
+});
+
+test('a video counts as paid for unless the provider gave up on it or never took it', () => {
+  const video = (video_url: object) => ({ ...reply('v', 'video_url'), video_url }) as IMessage;
+  assert.equal(isPaidVideo(video({ url: 'blob:x', status: 'ready' })), true);
+  assert.equal(isPaidVideo(video({ url: '', status: 'failed', jobId: 'job' })), true);
+  assert.equal(
+    isPaidVideo(video({ url: '', status: 'failed', jobId: 'job', terminal: true })),
+    false
+  );
+  assert.equal(isPaidVideo(video({ url: '', status: 'failed' })), false);
+  assert.equal(isPaidVideo(reply('a')), false);
 });

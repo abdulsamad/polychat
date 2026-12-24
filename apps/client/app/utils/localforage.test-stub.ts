@@ -13,6 +13,7 @@ const createInstance = ({ name, storeName }: { name?: string; storeName?: string
       store.set(key, structuredClone(value));
       return value;
     },
+    keys: async () => [...store.keys()],
     removeItem: async (key: string) => {
       store.delete(key);
     },

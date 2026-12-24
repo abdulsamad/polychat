@@ -532,6 +532,25 @@ export const imageDimensions = (size: string): [number, number] => {
   return resolution > 0 ? [resolution * 1024, resolution * 1024] : [1024, 1024];
 };
 
+/**
+ * The clip a video model makes unless told otherwise: near 5 seconds, 720p and widescreen where it
+ * offers them, since the first of each list can be its shortest, smallest or longest.
+ */
+export const getVideoDefaults = ({
+  durations,
+  resolutions,
+  aspectRatios,
+  generateAudio,
+}: VideoModelCapabilities = {}) => ({
+  duration: durations?.length
+    ? durations.reduce((best, value) => (Math.abs(value - 5) < Math.abs(best - 5) ? value : best))
+    : 5,
+  resolution:
+    resolutions?.find((value) => value.toLowerCase() === '720p') ?? resolutions?.[0] ?? '720p',
+  aspectRatio: aspectRatios?.includes('16:9') ? '16:9' : (aspectRatios?.[0] ?? '16:9'),
+  generateAudio: generateAudio ?? false,
+});
+
 export const getDefaultModelConfig = (
   model: string,
   capabilities?: ImageModelCapabilities,
@@ -556,12 +575,9 @@ export const getDefaultModelConfig = (
   }
 
   if (videoCapabilities) {
-    return {
-      duration: videoCapabilities.durations?.[0] ?? 4,
-      resolution: videoCapabilities.resolutions?.[0] ?? '480p',
-      aspectRatio: videoCapabilities.aspectRatios?.[0] ?? '16:9',
-      generateAudio: videoCapabilities.generateAudio ?? false,
-    };
+    const { duration, resolution, aspectRatio, generateAudio } =
+      getVideoDefaults(videoCapabilities);
+    return { duration, resolution, aspectRatio, generateAudio };
   }
 
   // Nothing saved: the profile supplies temperature and top P, and the reply limit is Auto.

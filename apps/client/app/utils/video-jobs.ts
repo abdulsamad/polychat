@@ -31,6 +31,63 @@ const isPassingFailure = (error: unknown) =>
     : error instanceof TypeError ||
       (error instanceof DOMException && error.name === 'TimeoutError');
 
+const SUBMIT_ATTEMPTS = 3;
+/** How long the provider may still be taking a request it has. */
+const SUBMIT_IN_PROGRESS_MS = 15 * 60 * 1000;
+export const VIDEO_REQUEST_LOST =
+  'The connection to the provider was lost. It may still make and charge for this video.';
+
+const toHash = async (text: string) =>
+  Array.from(
+    new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))),
+    (byte) => byte.toString(16).padStart(2, '0')
+  ).join('');
+
+/**
+ * Asks for a video. A connection lost after sending doesn't say whether the provider took it, so
+ * it is sent again under the same key, which returns that video's job instead of billing another.
+ * The same `requestKey` does so for a day, for as long as the request itself is the same.
+ */
+export const submitVideoJob = async (
+  request: object,
+  apiKey: string,
+  signal?: AbortSignal,
+  requestKey: string = crypto.randomUUID()
+) => {
+  const body = JSON.stringify(request);
+  const init = {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      // One key is refused for two different requests.
+      'Idempotency-Key': `${requestKey}-${await toHash(body)}`,
+    },
+    body,
+    signal,
+  };
+  const startedAt = Date.now();
+  let failures = 0;
+  let mayBeTaken = false;
+  for (;;) {
+    let isBeingTaken = false;
+    try {
+      return parseVideoJob(await (await fetchVideoApi('/api/v1/videos', apiKey, init)).json());
+    } catch (error) {
+      signal?.throwIfAborted();
+      const status = error instanceof VideoApiError ? error.status : undefined;
+      isBeingTaken = status === 409;
+      if (!isPassingFailure(error) && !isBeingTaken) throw error;
+      mayBeTaken ||= status !== 429;
+      const givesUp = isBeingTaken
+        ? Date.now() - startedAt > SUBMIT_IN_PROGRESS_MS
+        : ++failures >= SUBMIT_ATTEMPTS;
+      // Without a status: whether there is a video isn't known.
+      if (givesUp) throw mayBeTaken ? new VideoApiError(VIDEO_REQUEST_LOST) : error;
+    }
+    await waitForPoll(isBeingTaken ? 5000 : failures * 2000, signal);
+  }
+};
+
 const DOWNLOAD_ATTEMPTS = 4;
 
 const downloadVideo = async (url: string, apiKey: string, signal?: AbortSignal) => {
@@ -50,6 +107,7 @@ const downloadVideo = async (url: string, apiKey: string, signal?: AbortSignal) 
   }
 };
 
+/** The clip's first picture and its shape, so its player can be laid out before it loads. */
 const createVideoThumbnail = async (blob: Blob) => {
   const video = document.createElement('video');
   const objectUrl = URL.createObjectURL(blob);
@@ -78,7 +136,7 @@ const createVideoThumbnail = async (blob: Blob) => {
     const context = canvas.getContext('2d');
     if (!context) throw new Error('Canvas is not available');
     context.drawImage(video, 0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL('image/jpeg', 0.78);
+    return { thumbnail: canvas.toDataURL('image/jpeg', 0.78), width, height };
   } finally {
     URL.revokeObjectURL(objectUrl);
     video.removeAttribute('src');
@@ -137,10 +195,10 @@ export const finishVideoJob = async (
     );
     if (!blob.type.startsWith('video/') || !blob.size)
       throw new VideoApiError('The video service returned invalid video content.');
-    const thumbnail = await createVideoThumbnail(blob).catch(() => undefined);
+    const preview = await createVideoThumbnail(blob).catch(() => undefined);
     signal?.throwIfAborted();
     return {
-      ...(thumbnail ? { thumbnail } : {}),
+      ...preview,
       url: URL.createObjectURL(blob),
       sourceUrl,
       jobId: job.id,
