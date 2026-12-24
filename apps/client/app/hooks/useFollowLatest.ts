@@ -10,6 +10,19 @@ const INPUT_HOLD_MS = 150;
 /** A reply's actions and final code block can land just after it ends. */
 const REPLY_END_GRACE_MS = 1000;
 
+const STOP_FOLLOWING_EVENT = 'thread:stop-following';
+const MOVED_EVENT = 'thread:moved';
+
+/** For something the reader opens to read, which following would leave. */
+export const stopFollowing = (viewport: Element) =>
+  viewport.dispatchEvent(new Event(STOP_FOLLOWING_EVENT));
+
+/** Makes up for content changing size, without it passing for the reader scrolling. */
+export const moveThread = (viewport: Element, position: number) => {
+  viewport.scrollTop = position;
+  viewport.dispatchEvent(new Event(MOVED_EVENT));
+};
+
 interface FollowLatestOptions {
   rootRef: RefObject<HTMLElement | null>;
   contentRef: RefObject<HTMLElement | null>;
@@ -179,8 +192,15 @@ const useFollowLatest = ({
       else readerChangedContentRef.current = true;
     };
 
+    const handleStopFollowing = () => setFollowing(false);
+    const handleMoved = () => {
+      positionRef.current = viewport.scrollTop;
+    };
+
     const handleScroll = () => {
       if (!isPlacedRef.current) return;
+      // Shorter content pulls the scroll back with it, before the resize callback runs.
+      endRef.current = viewport.scrollHeight - viewport.clientHeight;
       // iOS bounces past the end and back up.
       const position = Math.min(viewport.scrollTop, endRef.current);
       const moved = position - positionRef.current;
@@ -203,6 +223,7 @@ const useFollowLatest = ({
     const resizeObserver = new ResizeObserver(() => {
       const shrunkBy = heightRef.current - viewport.clientHeight;
       const isRewrapped = widthRef.current !== viewport.clientWidth;
+      const previousEnd = endRef.current;
       measure(viewport);
       if (!isPlacedRef.current) return;
       if (!hasMessagesRef.current) {
@@ -217,7 +238,10 @@ const useFollowLatest = ({
 
       if (!isFollowingRef.current || isReaderGrowth) {
         positionRef.current = viewport.scrollTop;
-        setFollowing(endRef.current - positionRef.current <= 1);
+        // Only content getting shorter brings a reader who left back to the end. Code that opens
+        // has not grown by a whole pixel yet in its first frame.
+        const canFollow = isFollowingRef.current || endRef.current < previousEnd;
+        setFollowing(canFollow && endRef.current - positionRef.current <= 1);
         return;
       }
       if (!isReplyGrowth || (isRewrapped && !isHeld())) {
@@ -239,6 +263,8 @@ const useFollowLatest = ({
     root.addEventListener('touchstart', hold, { passive: true });
     root.addEventListener('wheel', handleWheel, { passive: true });
     root.addEventListener('keydown', hold);
+    viewport.addEventListener(STOP_FOLLOWING_EVENT, handleStopFollowing);
+    viewport.addEventListener(MOVED_EVENT, handleMoved);
     viewport.addEventListener('scroll', handleScroll, { passive: true });
     document.addEventListener('visibilitychange', handleVisibility);
     resizeObserver.observe(content);
@@ -252,6 +278,8 @@ const useFollowLatest = ({
       root.removeEventListener('touchstart', hold);
       root.removeEventListener('wheel', handleWheel);
       root.removeEventListener('keydown', hold);
+      viewport.removeEventListener(STOP_FOLLOWING_EVENT, handleStopFollowing);
+      viewport.removeEventListener(MOVED_EVENT, handleMoved);
       viewport.removeEventListener('scroll', handleScroll);
       document.removeEventListener('visibilitychange', handleVisibility);
     };

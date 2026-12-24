@@ -362,6 +362,13 @@
   }
 }
 
+/* How much shows of the code past the cut in a long block. Registered so it can be animated. */
+@property --code-rest {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
+
 /* Everything that expands and collapses. Overflow is cut only while moving, so an open one never
    clips focus rings. */
 .collapse-content:not([hidden]) {
