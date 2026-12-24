@@ -13,12 +13,14 @@ import {
   PencilRulerIcon,
   ScanSearchIcon,
   TrophyIcon,
+  WorkflowIcon,
   type LucideIcon,
 } from 'lucide-react';
 
 import { threadsRefreshAtom, workspaceReadyAtom, type IThreads } from '@/store';
 import { DEMO_COMPARE_PARAM } from '@/utils/demo-compare';
 import { demoSummaries } from '@/utils/demo-threads';
+import { cn } from '@/utils';
 import { getThreads } from '@/utils/lforage';
 
 const demoIcons: Record<string, LucideIcon> = {
@@ -27,6 +29,7 @@ const demoIcons: Record<string, LucideIcon> = {
   'demo-think': BrainCircuitIcon,
   'demo-saturn': ImagesIcon,
   'demo-cup': TrophyIcon,
+  'demo-diagram': WorkflowIcon,
   'demo-search': GlobeIcon,
   'demo-image': ImageIcon,
   'demo-photo': ScanSearchIcon,
@@ -37,6 +40,8 @@ interface DemoCard {
   name: string;
   href: string;
   summary?: string;
+  /** Set on a card that fills a row of three, with room to say more. */
+  wideSummary?: string;
   Icon: LucideIcon;
 }
 
@@ -49,6 +54,8 @@ const compareCard: DemoCard = {
   summary: 'One question, 3 answers',
   Icon: Columns3Icon,
 };
+
+const compareWideSummary = 'Gemini, GPT and Claude answer the same question side by side';
 
 /**
  * The example chats as cards on the empty home screen. Phones keep the sidebar closed, so without
@@ -88,7 +95,8 @@ const DemoCards = () => {
   if (!demos.length) return null;
 
   const cards: DemoCard[] = [
-    compareCard,
+    // Filling the first row keeps the rows below it full, so no card is left alone on the last one.
+    demos.length % 3 ? compareCard : { ...compareCard, wideSummary: compareWideSummary },
     ...demos.map(({ id, metadata: { name } }) => ({
       id,
       name,
@@ -99,24 +107,27 @@ const DemoCards = () => {
   ];
 
   return (
-    <section className="mt-6 w-full max-w-3xl" aria-labelledby="demo-cards-heading">
+    <section className="@container mt-6 w-full max-w-3xl" aria-labelledby="demo-cards-heading">
       <h2
         id="demo-cards-heading"
-        className="mb-2 text-left text-sm font-medium text-foreground sm:my-3 sm:text-center sm:text-base sm:font-semibold">
+        className="mb-2 text-left text-sm font-medium text-foreground @min-[30.5rem]:my-3 @min-[30.5rem]:text-center @min-[30.5rem]:text-base @min-[30.5rem]:font-semibold">
         Explore examples
       </h2>
       {/* Phones scroll two rows of cards sideways above the composer; wider screens wrap them in
-          centered rows. role="list" keeps Safari announcing a list once Tailwind removes the markers. */}
+          centered rows. Sized by this section, not the window: the sidebar takes part of that. role="list" keeps Safari announcing a list once Tailwind removes the markers. */}
       <ul
         role="list"
-        className="-mx-4 grid auto-cols-[15rem] grid-flow-col grid-rows-2 snap-x snap-mandatory scroll-px-4 gap-2 overflow-x-auto overscroll-x-contain px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex sm:flex-wrap sm:justify-center sm:overflow-visible sm:px-0 sm:pb-0 [&::-webkit-scrollbar]:hidden">
-        {cards.map(({ id, name, href, summary, Icon }, index) => {
+        className="-mx-4 grid auto-cols-[15rem] grid-flow-col grid-rows-2 snap-x snap-mandatory scroll-px-4 gap-2 overflow-x-auto overscroll-x-contain px-4 py-1 [scrollbar-width:none] @min-[30.5rem]:mx-0 @min-[30.5rem]:flex @min-[30.5rem]:flex-wrap @min-[30.5rem]:justify-center @min-[30.5rem]:overflow-visible @min-[30.5rem]:p-0 [&::-webkit-scrollbar]:hidden">
+        {cards.map(({ id, name, href, summary, wideSummary, Icon }, index) => {
           const titleId = `${idPrefix}-${id}-title`;
           const summaryId = `${idPrefix}-${id}-summary`;
           return (
             <li
               key={id}
-              className="min-w-0 shrink-0 snap-start sm:w-[calc(50%-0.25rem)] lg:w-[calc(33.333%-0.334rem)]">
+              className={cn(
+                'min-w-0 shrink-0 snap-start @min-[30.5rem]:w-[calc(50%-0.25rem)]',
+                wideSummary ? '@min-[46rem]:w-full' : '@min-[46rem]:w-[calc(33.333%-0.334rem)]'
+              )}>
               <Link
                 to={href}
                 aria-labelledby={titleId}
@@ -132,7 +143,10 @@ const DemoCards = () => {
                   </span>
                   {summary && (
                     <span id={summaryId} className="text-xs text-muted-foreground">
-                      {summary}
+                      <span className={cn(wideSummary && '@min-[46rem]:hidden')}>{summary}</span>
+                      {wideSummary && (
+                        <span className="hidden @min-[46rem]:inline">{wideSummary}</span>
+                      )}
                     </span>
                   )}
                 </span>

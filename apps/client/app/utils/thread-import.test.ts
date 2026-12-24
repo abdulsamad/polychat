@@ -165,6 +165,9 @@ test('every example chat, exported, imports again', () => {
       newId
     );
     assert.ok(result.ok, `${thread.metadata.name}: ${!result.ok && result.reason}`);
+    const images = (list: readonly { foundImages?: unknown[] }[]) =>
+      list.flatMap((m) => m.foundImages ?? []).length;
+    assert.equal(images(result.chat.messages), images(messages[thread.id] ?? []));
   }
 });
 

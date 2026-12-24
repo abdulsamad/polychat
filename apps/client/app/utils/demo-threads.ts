@@ -20,17 +20,18 @@ const demoWinterPoster = '/demo/night-bites-winter.jpg';
 // https://commons.wikimedia.org/wiki/File:Dieffenbachia_seguine_-_Comigo_Ninguem_Pode.jpg
 const demoHouseplant = '/demo/houseplant.jpg';
 // Raise when the demo set changes, so visitors who have the older set get the new one.
-const DEMO_SET_VERSION = 8;
+const DEMO_SET_VERSION = 10;
 // The set version each demo first appeared in. Demos not listed arrived in version 1.
 const demoIntroducedIn: Record<string, number> = {
   'demo-search': 4,
   'demo-spreadsheet': 5,
   'demo-image': 5,
-  'demo-photo': 8,
-  'demo-sketch': 8,
-  'demo-think': 8,
-  'demo-saturn': 8,
-  'demo-cup': 8,
+  'demo-photo': 10,
+  'demo-sketch': 10,
+  'demo-think': 10,
+  'demo-saturn': 10,
+  'demo-cup': 10,
+  'demo-diagram': 10,
 };
 const demoMessageId = (id: string) => id as IMessage['id'];
 
@@ -99,6 +100,7 @@ const photoCitations: ChatCitation[] = [
 ];
 
 const thinkModel = 'deepseek/deepseek-v4.1-flash';
+const sketchModel = 'gemini-3.8-flash';
 const imageModel = 'google/gemini-nano-banana-3';
 
 const demoTimerSketch = '/demo/timer-sketch.jpg';
@@ -183,11 +185,11 @@ const createDemo = (
 };
 
 /**
- * Example chats for a first visit, in the order the home screen shows them. Each shows something a
- * plain chat can't: Python that cleans a workbook and makes an Excel report, a sketch turned into a
- * working page, Python that plays out a tournament, and five that need an API key: a math problem solved
- * with the thinking shown, a photo search, a photo it identifies and looks up, a poster it makes and then
- * edits, and a cited web search.
+ * Example chats for a first visit, in the order the home screen shows them: the two that show their
+ * result at once come first. Each shows something a plain chat can't. Four need no key: a sketch
+ * turned into a working page, Python that makes an Excel report, a diagram, and Python that plays
+ * out a tournament. Five need one: a poster it makes and then edits, a photo search, a photo it
+ * identifies and looks up, a math problem with the thinking shown, and a cited web search.
  */
 export const createDemoWorkspace = (): {
   threads: IThreads;
@@ -292,7 +294,7 @@ Order 1027 has no quantity, so it isn't counted. Tell me the number and I'll add
         now - 8_000
       ),
     ],
-    0
+    1_000
   );
   const cup = createDemo(
     'cup',
@@ -309,7 +311,7 @@ Order 1027 has no quantity, so it isn't counted. Tell me the number and I'll add
         'assistant',
         `**A lot.** With their star, the Falcons win about **1 cup in 3**. Without, it's about **1 in 7**, and the Tigers become favourites.
 
-Press **Run** to play the cup 10,000 times each way and see every team's chances. The first run downloads about 21 MB.
+Press **Run** to play the cup 10,000 times each way and see the top teams' chances. The first run downloads about 21 MB.
 
 \`\`\`python cup.py
 import random
@@ -366,11 +368,50 @@ show_chart(chart, "bar",
            title="Chance to win (%)")
 \`\`\`
 
-The teams and their strengths are made up. Each 400 points of strength makes a team 10 times as likely to win a match, as in chess ratings. Change the numbers to try your own cup.`,
+The teams and their strengths are made up. A team 400 points stronger is 10 times as likely to win as its opponent, as in chess ratings. Ask with your own teams to get a cup of your own.`,
         now - 11_000
       ),
     ],
-    2_000
+    3_500
+  );
+  const diagram = createDemo(
+    'diagram',
+    'Draw a diagram',
+    [
+      message(
+        'demo-diagram-user',
+        'user',
+        'What happens when I tap my card to pay? Draw it.',
+        now - 14_000
+      ),
+      message(
+        'demo-diagram-assistant',
+        'assistant',
+        `Your tap asks **your own bank** for a yes or no, usually in a couple of seconds. The money itself moves later.
+
+\`\`\`mermaid card-payment.mmd
+flowchart TD
+  accTitle: What happens when you tap your card to pay
+  accDescr: Your card makes a one-time code. The shop's bank and the card network pass it to your bank. If it says yes, the payment is approved in seconds and your bank pays the shop's bank days later. If not, it is declined.
+  tap([You tap your card]) --> code[Card makes a one-time code]
+  code --> net[Shop's bank and card network pass it on]
+  net --> check{Does your bank say yes?}
+  check -->|Yes| ok([Approved in seconds])
+  check -->|No| no([Declined])
+  ok -.->|Days later| paid[Your bank pays the shop's bank]
+  classDef start fill:#6d5ae6,stroke:#6d5ae6,color:#fff
+  classDef yes fill:#15803d,stroke:#15803d,color:#fff
+  classDef stop fill:#b91c1c,stroke:#b91c1c,color:#fff
+  class tap start
+  class ok yes
+  class no stop
+\`\`\`
+
+The one-time code is why a copied tap is little use to a thief: it works for a single payment.`,
+        now - 13_000
+      ),
+    ],
+    3_000
   );
   // Captured with a key, but free users get this model too, so the example doesn't ask for one.
   const sketch = createDemo(
@@ -392,12 +433,15 @@ The teams and their strengths are made up. Each 400 points of strength makes a t
               demoTimerSketch
             ),
           ],
+          metadata: { profile: null, model: sketchModel, timestamp: now - 15_000 },
         }
       ),
-      message('demo-sketch-assistant', 'assistant', demoSketchReply, now - 13_000),
+      message('demo-sketch-assistant', 'assistant', demoSketchReply, now - 13_000, {
+        metadata: { profile: 'normal', model: sketchModel, timestamp: now - 13_000 },
+      }),
     ],
-    250,
-    { model: 'gemini-3.8-flash' }
+    0,
+    { model: sketchModel }
   );
   const think = createDemo(
     'think',
@@ -430,7 +474,7 @@ The teams and their strengths are made up. Each 400 points of strength makes a t
         },
       }),
     ],
-    350,
+    2_500,
     {
       model: thinkModel,
       modelProvider: 'openrouter',
@@ -479,7 +523,7 @@ The teams and their strengths are made up. Each 400 points of strength makes a t
         }
       ),
     ],
-    450,
+    1_500,
     {
       model: searchModel,
       modelProvider: 'openrouter',
@@ -488,8 +532,8 @@ The teams and their strengths are made up. Each 400 points of strength makes a t
     },
     { demoKeyModel: 'GPT-6.2 Sol' }
   );
-  // This and the two below are captured from real own-key runs on OpenRouter on 2026-12-23. Free models can't search or
-  // make images, so these demos say they used an API key.
+  // This and the two below are captured from real own-key runs on OpenRouter on 2026-12-23 and 24.
+  // Free models can't search or make images, so these demos say they used an API key.
   const search = createDemo(
     'search',
     'Search the web',
@@ -521,7 +565,7 @@ The teams and their strengths are made up. Each 400 points of strength makes a t
         },
       }),
     ],
-    3_000,
+    4_000,
     {
       model: searchModel,
       modelProvider: 'openrouter',
@@ -564,7 +608,7 @@ The teams and their strengths are made up. Each 400 points of strength makes a t
         },
       }),
     ],
-    500,
+    2_000,
     {
       model: searchModel,
       modelProvider: 'openrouter',
@@ -625,7 +669,7 @@ The teams and their strengths are made up. Each 400 points of strength makes a t
         },
       }),
     ],
-    750,
+    500,
     {
       model: imageModel,
       modelProvider: 'openrouter',
@@ -635,7 +679,7 @@ The teams and their strengths are made up. Each 400 points of strength makes a t
     },
     { demoKeyModel: 'Nano Banana 3' }
   );
-  const demos = [spreadsheet, sketch, think, saturn, photo, image, cup, search];
+  const demos = [sketch, image, spreadsheet, saturn, photo, think, diagram, cup, search];
   return {
     threads: demos.map(({ messages: _messages, ...thread }) => thread),
     messages: Object.fromEntries(demos.map(({ id, messages }) => [id, messages])),
@@ -674,8 +718,9 @@ export const demoSummaries: Record<string, string> = {
   'demo-spreadsheet': 'From 3 messy sheets',
   'demo-sketch': 'Draw it, then use it',
   'demo-think': 'Thinks first - API key',
-  'demo-saturn': 'From NASA - API key',
+  'demo-saturn': 'On the web - API key',
   'demo-cup': 'Python plays it out',
+  'demo-diagram': 'From a plain question',
   'demo-search': 'With sources - API key',
   'demo-image': 'Then edit it - API key',
   'demo-photo': 'Looks it up - API key',

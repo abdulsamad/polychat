@@ -1,4 +1,5 @@
-// Gemini 3.8 Flash's reply to the sketch example, captured on 2026-12-24 and kept word for word.
+// Gemini 3.8 Flash's reply to the sketch example, captured on 2026-12-24. One line is
+// corrected (setPreset): choosing 5 min also lit up 15 and 25 min.
 export const demoSketchReply = `This single-file HTML page faithfully recreates your hand-drawn focus timer with selectable durations, a progress ring that fills up over time, start/pause and reset controls, and a completed session counter.
 
 \`\`\`html
@@ -247,7 +248,7 @@ export const demoSketchReply = `This single-file HTML page faithfully recreates 
 
     function setPreset(minutes) {
       document.querySelectorAll('.presets button').forEach(b => {
-        b.classList.toggle('active', b.textContent.includes(\`\${minutes} min\`));
+        b.classList.toggle('active', b.textContent === \`\${minutes} min\`);
       });
       totalSeconds = minutes * 60;
       resetTimer();
