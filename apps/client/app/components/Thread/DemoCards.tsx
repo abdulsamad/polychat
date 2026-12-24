@@ -2,14 +2,17 @@ import { useEffect, useId, useState } from 'react';
 import { Link } from 'react-router';
 import { useAtomValue } from 'jotai';
 import {
-  CalculatorIcon,
+  BrainCircuitIcon,
   ChartLineIcon,
   ChevronRightIcon,
   Columns3Icon,
   FileSpreadsheetIcon,
   GlobeIcon,
   ImageIcon,
+  ImagesIcon,
   MessageSquareIcon,
+  PencilRulerIcon,
+  ScanSearchIcon,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -20,10 +23,13 @@ import { getThreads } from '@/utils/lforage';
 
 const demoIcons: Record<string, LucideIcon> = {
   'demo-spreadsheet': FileSpreadsheetIcon,
-  'demo-loan': ChartLineIcon,
-  'demo-tool': CalculatorIcon,
+  'demo-sketch': PencilRulerIcon,
+  'demo-think': BrainCircuitIcon,
+  'demo-saturn': ImagesIcon,
+  'demo-doors': ChartLineIcon,
   'demo-search': GlobeIcon,
   'demo-image': ImageIcon,
+  'demo-photo': ScanSearchIcon,
 };
 
 interface DemoCard {
