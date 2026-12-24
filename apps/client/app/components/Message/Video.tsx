@@ -12,6 +12,7 @@ import { finishVideoJob, isVideoJobActive } from '@/utils/video-jobs';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Spinner } from '@/components/ui/spinner';
+import useScreenWakeLock, { REPLY_AWAKE_LIMIT_MS } from '@/hooks/useScreenWakeLock';
 import { useSettingsPanel } from '@/hooks/useUrlPanel';
 
 interface VideoProps {
@@ -40,6 +41,7 @@ const Video = ({ id, video, onChange: save, onPlaybackUrlChange, isPaused }: Vid
   const [playbackUrl, setPlaybackUrl] = useState<string | null>(null);
   const [error, setError] = useState<string>();
   const [checking, setChecking] = useState(false);
+  useScreenWakeLock(checking, REPLY_AWAKE_LIMIT_MS);
   const [reload, setReload] = useState(0);
   const resumeController = useRef<AbortController | null>(null);
   const playerRef = useRef<HTMLVideoElement>(null);
