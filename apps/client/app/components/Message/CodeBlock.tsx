@@ -3,6 +3,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent,
@@ -20,6 +21,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { cn, downloadBlob } from '@/utils';
 import { getPreviewKind } from '@/utils/code-preview';
 import useCodeRun, { type PythonBlock } from '@/hooks/useCodeRun';
+import useLongCode, { CAPPED_CODE_HEIGHT, CAPPED_CODE_MASK } from '@/hooks/useLongCode';
 import { CodeRunContext } from './code-run';
 import CodePreview from './CodePreview';
 import CodeRunResult, { describeCodeRun } from './CodeRunResult';
@@ -36,6 +38,8 @@ interface CodeBlockProps {
   index: number;
   /** Whether the block's closing fence has arrived. Previews wait for it. */
   isComplete?: boolean;
+  /** Whether the reply is still adding to it. A stopped one may never get its closing fence. */
+  isWriting?: boolean;
   /** Part of a reply's text, so its Python can be run. Code a model already ran is not. */
   isRunnable?: boolean;
   /** The reply's Python before this block. What this one needs of it runs first. */
@@ -126,6 +130,7 @@ const CodeBlock = ({
   filename,
   index,
   isComplete = true,
+  isWriting = false,
   isRunnable = false,
   earlierPython,
   language = 'text',
@@ -205,8 +210,38 @@ const CodeBlock = ({
     document.getElementById(tabId(next))?.focus();
   };
 
+  const lineCount = code.split('\n').length;
+  const longCode = useLongCode(lineCount, isWriting);
+  // An exported file has no button to show the rest with.
+  const isLong = longCode.isLong && !isStaticExport;
+  const isCapped = longCode.isCapped && !isStaticExport;
+
   const downloadCode = () =>
     downloadBlob(new Blob([code], { type: 'text/plain;charset=utf-8' }), downloadName);
+
+  // Kept between renders: highlighting long code again would hold up the press that opens it.
+  const highlightedCode = useMemo(
+    () => (
+      <SyntaxHighlighter
+        wrapLongLines={false}
+        PreTag="div"
+        CodeTag="code"
+        customStyle={{
+          background: 'transparent',
+          margin: 0,
+          minWidth: 'max-content',
+          padding: '1rem',
+        }}
+        codeTagProps={{ className: 'font-mono text-[0.8125rem] leading-6' }}
+        language={normalizedLanguage}
+        // An export colors its tokens from a stylesheet, so they follow the reader's theme.
+        useInlineStyles={!isStaticExport}
+        style={codeTheme}>
+        {code}
+      </SyntaxHighlighter>
+    ),
+    [code, codeTheme, isStaticExport, normalizedLanguage]
+  );
 
   const panels =
     showsPreview && previewKind ? (
@@ -219,32 +254,43 @@ const CodeBlock = ({
       </div>
     ) : (
       <div
-        {...(previewKind
-          ? { id: panelId, role: 'tabpanel', 'aria-labelledby': tabId('code') }
-          : {})}
+        ref={longCode.panelRef}
+        id={panelId}
+        {...(previewKind ? { role: 'tabpanel', 'aria-labelledby': tabId('code') } : {})}
+        onScroll={longCode.revealScrolled}
+        style={isCapped ? { height: CAPPED_CODE_HEIGHT } : undefined}
         className={cn(
           'block w-full min-w-0 max-w-full overflow-x-auto overscroll-x-contain [contain:inline-size] [scrollbar-gutter:stable]',
+          isLong && 'overflow-y-hidden',
           panelEnter
         )}>
-        <SyntaxHighlighter
-          wrapLongLines={false}
-          PreTag="div"
-          CodeTag="code"
-          customStyle={{
-            background: 'transparent',
-            margin: 0,
-            minWidth: 'max-content',
-            padding: '1rem',
-          }}
-          codeTagProps={{ className: 'font-mono text-[0.8125rem] leading-6' }}
-          language={normalizedLanguage}
-          // An export colors its tokens from a stylesheet, so they follow the reader's theme.
-          useInlineStyles={!isStaticExport}
-          style={codeTheme}>
-          {code}
-        </SyntaxHighlighter>
+        <div
+          // Paper wraps long lines, so an export's code can't be held to its longest one.
+          className={cn(!isStaticExport && 'w-max min-w-full')}
+          style={isCapped ? { maskImage: CAPPED_CODE_MASK } : undefined}>
+          {highlightedCode}
+        </div>
       </div>
     );
+
+  const content = (
+    <>
+      {panels}
+      {isLong && !showsPreview && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-expanded={longCode.isExpanded}
+          aria-controls={panelId}
+          aria-label={`${longCode.isExpanded ? 'Show less' : `Show all ${lineCount} lines`} of ${downloadName}`}
+          onClick={longCode.toggle}
+          className="h-9 w-full rounded-none border-t border-code-foreground/10 text-code-foreground/80 tabular-nums hover:bg-code-foreground/10 hover:text-code-foreground active:scale-100 active:bg-code-foreground/15 focus-visible:ring-inset focus-visible:ring-offset-0 pointer-coarse:h-11">
+          {longCode.isExpanded ? 'Show less' : `Show all ${lineCount} lines`}
+        </Button>
+      )}
+    </>
+  );
 
   const block = (
     <figure
@@ -377,7 +423,15 @@ const CodeBlock = ({
           </div>
         )}
       </figcaption>
-      {previewKind ? <SmoothHeight enabled={isComplete}>{panels}</SmoothHeight> : panels}
+      {previewKind ? (
+        // Long code runs its own glide, and once open it is too tall for this one.
+        <SmoothHeight
+          enabled={isComplete && (showsPreview || !isLong || (isCapped && !longCode.isGliding))}>
+          {content}
+        </SmoothHeight>
+      ) : (
+        content
+      )}
     </figure>
   );
 

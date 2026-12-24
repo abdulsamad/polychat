@@ -90,36 +90,40 @@ const remarkCodeFilenames = () => (tree: MarkdownNode) => {
  * preview never runs code that is still streaming in. Python blocks also get the ones before them,
  * whose variables they may use. All of it lands on the block's `code` element.
  */
-const remarkCodeBlocks = () => (tree: MarkdownNode, file: { value?: unknown }) => {
-  const source = String(file.value ?? '');
-  let blockIndex = 0;
-  const python: PythonBlock[] = [];
+const remarkCodeBlocks =
+  ({ isStreaming = false } = {}) =>
+  (tree: MarkdownNode, file: { value?: unknown }) => {
+    const source = String(file.value ?? '');
+    let blockIndex = 0;
+    const python: PythonBlock[] = [];
 
-  const visit = (node: MarkdownNode) => {
-    if (node.type === 'code') {
-      blockIndex += 1;
-      const start = node.position?.start.offset;
-      const end = node.position?.end.offset;
-      node.data = {
-        ...node.data,
-        hProperties: {
-          ...node.data?.hProperties,
-          dataBlockIndex: blockIndex,
-          dataComplete:
-            start !== undefined && end !== undefined && hasClosingFence(source.slice(start, end)),
-          ...(isPython(node.lang) && { dataEarlierPython: [...python] }),
-        },
-      };
-      if (isPython(node.lang)) {
-        const name = getCodeFilename(getFilename(node.meta ?? undefined), node.lang!, blockIndex);
-        python.push({ name, code: node.value ?? '' });
+    const visit = (node: MarkdownNode) => {
+      if (node.type === 'code') {
+        blockIndex += 1;
+        const start = node.position?.start.offset;
+        const end = node.position?.end.offset;
+        const isComplete =
+          start !== undefined && end !== undefined && hasClosingFence(source.slice(start, end));
+        node.data = {
+          ...node.data,
+          hProperties: {
+            ...node.data?.hProperties,
+            dataBlockIndex: blockIndex,
+            dataComplete: isComplete,
+            dataWriting: isStreaming && !isComplete && !source.slice(end).trim(),
+            ...(isPython(node.lang) && { dataEarlierPython: [...python] }),
+          },
+        };
+        if (isPython(node.lang)) {
+          const name = getCodeFilename(getFilename(node.meta ?? undefined), node.lang!, blockIndex);
+          python.push({ name, code: node.value ?? '' });
+        }
       }
-    }
-    node.children?.forEach(visit);
-  };
+      node.children?.forEach(visit);
+    };
 
-  visit(tree);
-};
+    visit(tree);
+  };
 
 const getFilename = (meta?: string) => {
   if (!meta) return undefined;
@@ -165,6 +169,7 @@ const markdownComponents: Components = {
           filename={getFilename(meta)}
           index={Number(node?.properties.dataBlockIndex) || 1}
           isComplete={node?.properties.dataComplete === true}
+          isWriting={node?.properties.dataWriting === true}
           isRunnable
           earlierPython={node?.properties.dataEarlierPython as unknown as PythonBlock[] | undefined}
           language={match?.[1] || 'text'}
@@ -275,12 +280,14 @@ const markdownComponents: Components = {
 };
 
 // Single dollars stay text; normalizeMath turns math written with them into `$$`.
-const remarkPlugins: Options['remarkPlugins'] = [
+const getRemarkPlugins = (isStreaming: boolean): NonNullable<Options['remarkPlugins']> => [
   remarkGfm,
   [remarkMath, { singleDollarTextMath: false }],
   remarkCodeFilenames,
-  remarkCodeBlocks,
+  [remarkCodeBlocks, { isStreaming }],
 ];
+const settledPlugins = getRemarkPlugins(false);
+const streamingPlugins = getRemarkPlugins(true);
 
 /**
  * A link in a message, opened in a new tab: the reply's markdown links and the user's own. The
@@ -329,7 +336,7 @@ const Text = ({
     );
     return {
       numberOf: new Map(numbered.map(({ url, number }) => [url, number])),
-      plugins: [...remarkPlugins!, [remarkCitations, { targets }]] as Options['remarkPlugins'],
+      citationPlugin: [remarkCitations, { targets }] as [typeof remarkCitations, object],
     };
   }, [isUser, citations, sources]);
   const markdown = useMemo(() => {
@@ -341,6 +348,10 @@ const Text = ({
         : text
     );
   }, [isUser, message, citations, citationMarks]);
+  const remarkPlugins = useMemo(() => {
+    const plugins = isStreaming ? streamingPlugins : settledPlugins;
+    return citationMarks ? [...plugins, citationMarks.citationPlugin] : plugins;
+  }, [citationMarks, isStreaming]);
   const fade = useStreamFade(markdown, isStreaming);
   const rehypePlugins = useMemo<Options['rehypePlugins']>(
     () => (fade ? [[rehypeStreamFade, fade]] : []),
@@ -372,7 +383,7 @@ const Text = ({
       ) : (
         <ErrorBoundary fallbackRender={fallbackRender}>
           <Markdown
-            remarkPlugins={citationMarks?.plugins ?? remarkPlugins}
+            remarkPlugins={remarkPlugins}
             rehypePlugins={rehypePlugins}
             components={markdownComponents}>
             {markdown}
