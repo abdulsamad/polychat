@@ -20,18 +20,18 @@ const demoWinterPoster = '/demo/night-bites-winter.jpg';
 // https://commons.wikimedia.org/wiki/File:Dieffenbachia_seguine_-_Comigo_Ninguem_Pode.jpg
 const demoHouseplant = '/demo/houseplant.jpg';
 // Raise when the demo set changes, so visitors who have the older set get the new one.
-const DEMO_SET_VERSION = 10;
+const DEMO_SET_VERSION = 11;
 // The set version each demo first appeared in. Demos not listed arrived in version 1.
 const demoIntroducedIn: Record<string, number> = {
   'demo-search': 4,
   'demo-spreadsheet': 5,
   'demo-image': 5,
-  'demo-photo': 10,
-  'demo-sketch': 10,
-  'demo-think': 10,
-  'demo-saturn': 10,
-  'demo-cup': 10,
-  'demo-diagram': 10,
+  'demo-photo': 11,
+  'demo-sketch': 11,
+  'demo-think': 11,
+  'demo-saturn': 11,
+  'demo-cup': 11,
+  'demo-diagram': 11,
 };
 const demoMessageId = (id: string) => id as IMessage['id'];
 
@@ -188,7 +188,7 @@ const createDemo = (
  * Example chats for a first visit, in the order the home screen shows them: the two that show their
  * result at once come first. Each shows something a plain chat can't. Four need no key: a sketch
  * turned into a working page, Python that makes an Excel report, a diagram, and Python that plays
- * out a tournament. Five need one: a poster it makes and then edits, a photo search, a photo it
+ * out a cup final. Five need one: a poster it makes and then edits, a photo search, a photo it
  * identifies and looks up, a math problem with the thinking shown, and a cited web search.
  */
 export const createDemoWorkspace = (): {
@@ -303,72 +303,70 @@ Order 1027 has no quantity, so it isn't counted. Tell me the number and I'll add
       message(
         'demo-cup-user',
         'user',
-        '16 teams, one knockout cup. The Falcons are favourites, but their star player might miss it. How much does that change their chances?',
+        'Argentina vs Spain in a cup final. Who wins, and what decides it?',
         now - 12_000
       ),
       message(
         'demo-cup-assistant',
         'assistant',
-        `**A lot.** With their star, the Falcons win about **1 cup in 3**. Without, it's about **1 in 7**, and the Tigers become favourites.
+        `**Too close to call.** Between two equal teams it's a coin flip. What tips it is the first goal: whoever scores first wins nearly **4 times in 5**.
 
-Press **Run** to play the cup 10,000 times each way and see the top teams' chances. The first run downloads about 21 MB.
+Press **Run** to play the final 20,000 times and see how Argentina's chances change minute by minute. The first run downloads about 21 MB.
 
-\`\`\`python cup.py
-import random
-from collections import Counter
+\`\`\`python final.py
+import numpy as np
 import pandas as pd
 
-random.seed(7)
-cups = 10_000
-rounds = ["Last 8", "Last 4",
-          "Final", "Win"]
+rng = np.random.default_rng(7)
+finals = 20_000
+# Goals each team scores in 90 minutes
+goals = {"Argentina": 1.35, "Spain": 1.35}
 
-# Each team's strength, in draw order
-teams = {
-    "Falcons": 1900, "Otters": 1540,
-    "Comets": 1690, "Badgers": 1670,
-    "Wolves": 1780, "Herons": 1600,
-    "Pirates": 1720, "Foxes": 1650,
-    "Tigers": 1840, "Moles": 1560,
-    "Rockets": 1700, "Owls": 1660,
-    "Sharks": 1800, "Geese": 1580,
-    "Knights": 1740, "Bears": 1630,
-}
+# Who scores in each of 120 minutes
+arg, spa = [
+    rng.random((finals, 120)) < g / 90
+    for g in goals.values()
+]
+lead = (arg * 1 - spa * 1).cumsum(axis=1)
 
-def winner(teams, a, b):
-    gap = teams[b] - teams[a]
-    chance = 1 / (1 + 10 ** (gap / 400))
-    wins = random.random() < chance
-    return a if wins else b
+# Level after 90? Play extra time
+extra = lead[:, 89] == 0
+end = np.where(
+    extra, lead[:, 119], lead[:, 89])
+# Still level? Penalties, a coin flip
+pens = end == 0
+flip = rng.random(finals) < 0.5
+won = np.where(pens, flip, end > 0)
 
-def play(teams):
-    got = {r: Counter() for r in rounds}
-    for _ in range(cups):
-        left = list(teams)
-        for r in rounds:
-            home, away = left[::2], left[1::2]
-            left = [winner(teams, a, b) for
-                    a, b in zip(home, away)]
-            got[r].update(left)
-    table = pd.DataFrame(got).fillna(0)
-    return table * 100 / cups
+# Did the first team to score win?
+at = (lead != 0).argmax(axis=1)
+first = lead[np.arange(finals), at]
+held = (first > 0) == won
 
-full = play(teams)
-hurt = play({**teams, "Falcons": 1780})
+def show(label, hits):
+    print(f"{label:<19}{hits.mean():>5.0%}")
 
-print("Full squad, chance to reach (%)")
-print(full.nlargest(6, "Win").round(1))
+show("Argentina win", won)
+show("Spain win", ~won)
+show("Extra time", extra)
+show("Penalties", pens)
+show("First to score wins", held[first != 0])
 
-chart = pd.DataFrame({
-    "Full squad": full["Win"],
-    "Falcons star out": hurt["Win"],
-}).nlargest(6, "Full squad")
-chart = chart.rename_axis("Team").round(1)
-show_chart(chart, "bar",
-           title="Chance to win (%)")
+rows = {}
+for minute in range(5, 91, 5):
+    now = lead[:, minute - 1]
+    rows[minute] = {
+        "1 goal up": won[now == 1].mean(),
+        "Level": won[now == 0].mean(),
+        "1 goal down": won[now == -1].mean(),
+    }
+chart = pd.DataFrame(rows).T * 100
+chart = chart.rename_axis("Minute").round(1)
+show_chart(chart, "line",
+           title="Argentina's chance (%)")
 \`\`\`
 
-The teams and their strengths are made up. A team 400 points stronger is 10 times as likely to win as its opponent, as in chess ratings. Ask with your own teams to get a cup of your own.`,
+This isn't a prediction: I gave both teams the same strength, 1.35 goals a match. Ask with your own numbers to make one of them the favourite.`,
         now - 11_000
       ),
     ],
@@ -718,8 +716,8 @@ export const demoSummaries: Record<string, string> = {
   'demo-spreadsheet': 'From 3 messy sheets',
   'demo-sketch': 'Draw it, then use it',
   'demo-think': 'Thinks first - API key',
-  'demo-saturn': 'On the web - API key',
-  'demo-cup': 'Python plays it out',
+  'demo-saturn': 'On the web - 2 API keys',
+  'demo-cup': 'Argentina vs Spain',
   'demo-diagram': 'From a plain question',
   'demo-search': 'With sources - API key',
   'demo-image': 'Then edit it - API key',
