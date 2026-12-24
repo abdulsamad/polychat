@@ -1,4 +1,10 @@
-import { fetchVideoApi, parseVideoJob, VideoApiError, type VideoJob } from 'utils';
+import {
+  fetchVideoApi,
+  parseVideoJob,
+  resolveVideoApiUrl,
+  VideoApiError,
+  type VideoJob,
+} from 'utils';
 
 const activeJobs = new Set<string>();
 export const isVideoJobActive = (id: string) => activeJobs.has(id);
@@ -17,6 +23,32 @@ const waitForPoll = (milliseconds: number, signal?: AbortSignal) =>
     }, milliseconds);
     signal?.addEventListener('abort', abort, { once: true });
   });
+
+/** A dropped connection, a slow answer or a busy service: worth asking again, unlike a refusal. */
+const isPassingFailure = (error: unknown) =>
+  error instanceof VideoApiError
+    ? error.status === 429 || (error.status ?? 0) >= 500
+    : error instanceof TypeError ||
+      (error instanceof DOMException && error.name === 'TimeoutError');
+
+const DOWNLOAD_ATTEMPTS = 4;
+
+const downloadVideo = async (url: string, apiKey: string, signal?: AbortSignal) => {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const response = await fetchVideoApi(url, apiKey, { signal });
+      return { blob: await response.blob(), url: response.url || url };
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (!isPassingFailure(error)) throw error;
+      if (attempt >= DOWNLOAD_ATTEMPTS)
+        throw new VideoApiError(
+          "Your video is ready, but it couldn't be downloaded. Checking it again is free."
+        );
+    }
+    await waitForPoll(attempt * 2000, signal);
+  }
+};
 
 const createVideoThumbnail = async (blob: Blob) => {
   const video = document.createElement('video');
@@ -67,7 +99,10 @@ export const finishVideoJob = async (
   try {
     let job = initialJob;
     const deadline = Date.now() + 15 * 60 * 1000;
-    const pollingUrl = job.polling_url || `/api/v1/videos/${encodeURIComponent(job.id)}`;
+    // Resolved first: an unsafe address must fail here, not be asked again until the deadline.
+    const pollingUrl = resolveVideoApiUrl(
+      job.polling_url || `/api/v1/videos/${encodeURIComponent(job.id)}`
+    );
     let interval = 3000;
     while (job.status !== 'completed') {
       signal?.throwIfAborted();
@@ -87,19 +122,19 @@ export const finishVideoJob = async (
           throw new VideoApiError('The video service returned a different job.');
         job = nextJob;
       } catch (error) {
-        if (
-          !(error instanceof VideoApiError) ||
-          (error.status !== 429 && (error.status ?? 0) < 500)
-        )
-          throw error;
+        signal?.throwIfAborted();
+        if (!isPassingFailure(error)) throw error;
       }
       interval = Math.min(30000, interval * 1.5);
     }
     onProgress?.(job, true);
-    const sourceUrl =
-      job.unsigned_urls?.[0] || `/api/v1/videos/${encodeURIComponent(job.id)}/content?index=0`;
-    const response = await fetchVideoApi(sourceUrl, apiKey, { signal });
-    const blob = await response.blob();
+    const { blob, url: sourceUrl } = await downloadVideo(
+      resolveVideoApiUrl(
+        job.unsigned_urls?.[0] || `/api/v1/videos/${encodeURIComponent(job.id)}/content?index=0`
+      ),
+      apiKey,
+      signal
+    );
     if (!blob.type.startsWith('video/') || !blob.size)
       throw new VideoApiError('The video service returned invalid video content.');
     const thumbnail = await createVideoThumbnail(blob).catch(() => undefined);
@@ -107,7 +142,7 @@ export const finishVideoJob = async (
     return {
       ...(thumbnail ? { thumbnail } : {}),
       url: URL.createObjectURL(blob),
-      sourceUrl: response.url || sourceUrl,
+      sourceUrl,
       jobId: job.id,
       mediaType: blob.type,
       size: blob.size,

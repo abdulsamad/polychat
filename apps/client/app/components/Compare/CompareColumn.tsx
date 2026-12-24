@@ -388,6 +388,7 @@ const CompareColumn = ({
       onChange={(next) => onVideoChange(id, next)}
       onPlaybackUrlChange={handlePlaybackChange}
       isPaused={isViewerOpen}
+      isCostHidden={isIdentityHidden}
     />
   ) : null;
   const isPrunedOutput = isMediaPruned && Boolean(image || video);

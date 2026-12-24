@@ -51,7 +51,7 @@ import {
   textSelectionMessageIdAtom,
   toggleSelectedMessageAtom,
   threadAtom,
-  upsertThreadMessageAtom,
+  updateVideoReplyAtom,
 } from '@/store';
 import { UserInfo } from '@/components/Thread';
 import {
@@ -208,7 +208,7 @@ const MessageContent = ({
   const forgetPreviousReply = useSetAtom(forgetPreviousReplyAtom);
   const store = useStore();
   const restoreThreadMessage = useSetAtom(restoreThreadMessageAtom);
-  const upsertThreadMessage = useSetAtom(upsertThreadMessageAtom);
+  const updateVideoReply = useSetAtom(updateVideoReplyAtom);
   const selectMessage = useSetAtom(selectMessageAtom);
   const toggleSelectedMessage = useSetAtom(toggleSelectedMessageAtom);
   const isSelectionMode = useAtomValue(selectionModeAtom);
@@ -679,17 +679,7 @@ const MessageContent = ({
                     video={video}
                     model={model}
                     onChange={(next) =>
-                      upsertThreadMessage({
-                        threadId: thread?.id || '',
-                        message: {
-                          id,
-                          content: '',
-                          role: 'assistant',
-                          type: 'video_url',
-                          video_url: next,
-                          metadata: { ...metadata, requestState: undefined },
-                        },
-                      })
+                      updateVideoReply({ threadId: thread?.id || '', id, video: next })
                     }
                   />
                 ) : (

@@ -203,7 +203,8 @@ const parseOpenRouterVideoModels = (response: VideoModelResponse): ModelOption[]
           )
         : undefined;
     const videoCapabilities = {
-      durations: getNumberArray(entry.supported_durations),
+      // Some models list -1 for "let the model decide", which is no length to offer or send.
+      durations: getNumberArray(entry.supported_durations)?.filter((seconds) => seconds >= 1),
       resolutions: getStringArray(entry.supported_resolutions),
       aspectRatios: getStringArray(entry.supported_aspect_ratios),
       ...(typeof entry.generate_audio === 'boolean' ? { generateAudio: entry.generate_audio } : {}),

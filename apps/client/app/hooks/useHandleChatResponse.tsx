@@ -3,6 +3,7 @@ import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { getTime } from 'date-fns';
 import { useAuth, useUser } from '@clerk/react-router';
 import axios from 'axios';
+import { toast } from 'sonner';
 import useSound from 'use-sound';
 
 import {
@@ -31,6 +32,7 @@ import {
 import { buildContextMessages, getContextMessageLimit } from '@/utils/chat-context';
 import { getWebAccess } from '@/utils/model-capabilities';
 import { canRunPython, getRequestKeys } from '@/utils/request-keys';
+import { getVideoDuration } from '@/utils/video-settings';
 import { startPythonReply } from '@/utils/python';
 import {
   collectPythonFiles,
@@ -155,7 +157,16 @@ const useHandleChatResponse = () => {
           model: thread.settings.model,
           provider,
           apiKey,
-          modelConfig,
+          modelConfig:
+            modelConfig.duration === undefined
+              ? modelConfig
+              : {
+                  ...modelConfig,
+                  duration: getVideoDuration(
+                    modelConfig.duration,
+                    findModel(thread.settings.model)?.videoCapabilities
+                  ),
+                },
           inputReferences: imageAttachments,
           onJob: (providerJob, downloading) => {
             videoJob = providerJob;
@@ -668,37 +679,50 @@ const useHandleChatResponse = () => {
         return { status: signal?.aborted ? ('cancelled' as const) : ('completed' as const) };
       }
     } catch (err) {
-      if (signal?.aborted) {
-        if (isVideoModel && videoJob) {
-          upsertThreadMessage({
-            threadId: thread.id,
-            message: {
-              id: job.assistantMessageId,
-              content: '',
-              role: 'assistant',
-              type: 'video_url',
-              video_url: {
-                url: '',
-                mediaType: 'video/mp4',
-                size: 0,
-                status: 'failed',
-                jobId: videoJob.id,
-                startedAt: videoStartedAt,
-                error: 'Stopped checking. The provider may still be generating your video.',
-              },
-              metadata: {
-                model: thread.settings.model,
-                profile: thread.settings.profile,
-                timestamp: videoStartedAt,
-                requestId: job.id,
-              },
+      const isStopped = Boolean(signal?.aborted);
+      if (!isStopped) console.error(err);
+
+      // The provider has the job, so its card checks it again for free. Failing the prompt would
+      // offer a Retry, which starts and bills another video.
+      if (videoJob && (isStopped || !(err instanceof VideoApiError && err.terminal))) {
+        upsertThreadMessage({
+          threadId: thread.id,
+          message: {
+            id: job.assistantMessageId,
+            content: '',
+            role: 'assistant',
+            type: 'video_url',
+            video_url: {
+              url: '',
+              mediaType: 'video/mp4',
+              size: 0,
+              status: 'failed',
+              jobId: videoJob.id,
+              startedAt: videoStartedAt,
+              error:
+                !isStopped && err instanceof Error
+                  ? err.message
+                  : 'Stopped checking. The provider may still be generating your video.',
             },
-          });
-        }
+            metadata: {
+              model: thread.settings.model,
+              profile: thread.settings.profile,
+              timestamp: videoStartedAt,
+              requestId: job.id,
+            },
+          },
+        });
         return { status: 'cancelled' as const };
       }
 
-      console.error(err);
+      if (isStopped) {
+        // Stopped before the provider answered: there is no job to check, so no card to show.
+        if (isVideoModel && !isDiscardedStream(signal)) {
+          removeThreadMessage({ threadId: thread.id, id: job.assistantMessageId });
+          toast.info('Stopped. The provider may still make and charge for this video.');
+        }
+        return { status: 'cancelled' as const };
+      }
 
       if (isVideoModel) {
         upsertThreadMessage({
