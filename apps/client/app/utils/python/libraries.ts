@@ -19,6 +19,14 @@ export const AVAILABLE_PYTHON =
 export const SCIPY_NOTE =
   'Some pandas options need SciPy, such as Series.corr(method="spearman") and interpolate(method="cubic"): add "import scipy" when using one.';
 
+/** How to call show_chart in prelude.py. The same in every request, so Claude's cache stays usable. */
+export const SHOW_CHART_NOTE = [
+  'call show_chart(data, kind, x=None, y=None, title=None, unit=None, target=None), which is already defined: data is a DataFrame, Series, dict or list, x is a column name, and y is a column name or a list of them, one for each series.',
+  'Kinds: "bar", "barh" (sideways, for rankings and long names), "stacked" and "stacked100" (y has a column for each part), "line" (low= and high= name the columns of a range around it, such as a forecast\'s), "area", "scatter", "histogram" (x is the raw column, y groups it, bins= about how many), "box" (y is the raw column, x groups it) and "heatmap" (a wide table such as df.corr(numeric_only=True) or a pivot table).',
+  'histogram and box summarize any number of rows themselves. The others take at most 1000, so aggregate first.',
+  'Always give a title, and rename columns to plain words, since people see them. unit is such as "$" or "%"; with "%", 25 means 25%, so multiply fractions by 100. target draws a line at a number, or at each one in a dict such as {"Goal": 100}. y_title names the numbers and x_title the categories, in barh too, where the first row is at the top.',
+].join(' ');
+
 /** Unclosed strings match too: trying again from every quote in one would freeze the page. */
 const TEXT =
   /("""|''')(?:\\(?:[^]|$)|(?!\1)[^\\])*(?:\1|$)|"(?:\\(?:[^]|$)|[^"\\\n])*"?|'(?:\\(?:[^]|$)|[^'\\\n])*'?|#.*/g;

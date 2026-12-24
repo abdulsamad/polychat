@@ -1,6 +1,7 @@
 import type { ImageAttachment, PythonProgress } from 'utils';
 
-import { XLSX_MEDIA_TYPE } from '@/utils';
+import { isTouchDevice, XLSX_MEDIA_TYPE } from '@/utils';
+import { decodeDataUrl } from '@/utils/data-url';
 import manifest from './files.json';
 import { safeName } from './chat-files';
 import { describeLibraries, findPythonLibraries, type PythonLibrary } from './libraries';
@@ -147,10 +148,6 @@ const toBase64 = (bytes: ArrayBuffer) => {
   return btoa(binary);
 };
 
-const fromDataUrl = (dataUrl: string) =>
-  Uint8Array.from(atob(dataUrl.slice(dataUrl.indexOf(',') + 1)), (char) => char.charCodeAt(0))
-    .buffer;
-
 const parseJson = (json: string): unknown => {
   try {
     return JSON.parse(json);
@@ -161,7 +158,7 @@ const parseJson = (json: string): unknown => {
 
 const readInput = ({ name, dataUrl }: PythonRequest['files'][number]) => {
   try {
-    return [{ name, bytes: fromDataUrl(dataUrl) }];
+    return [{ name, bytes: decodeDataUrl(dataUrl).buffer }];
   } catch {
     return [];
   }
@@ -196,7 +193,7 @@ interface Place {
 }
 
 /** Each Python takes a few hundred MB, so Compare's columns take turns, and phones hold one. */
-const getMaxPlaces = () => (window.matchMedia('(pointer: coarse)').matches ? 1 : 2);
+const getMaxPlaces = () => (isTouchDevice() ? 1 : 2);
 /** Sent again while a reply waits, or the wait would look like a reply that stopped arriving. */
 const WAITING_REPEAT_MS = 60_000;
 

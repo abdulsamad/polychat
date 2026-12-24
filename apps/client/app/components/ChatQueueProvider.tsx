@@ -17,6 +17,7 @@ import {
   readyVideoChatsAtom,
   reloadChatFromStorageAtom,
   resetChatQueueAtom,
+  restoreSyncEffect,
   threadAtom,
   threadChatErrorsAtom,
   upsertThreadMessageAtom,
@@ -57,6 +58,7 @@ const ChatQueueProvider = () => {
   // go only once it is.
   useAtomValue(messageSaveEffect);
   useAtomValue(assistantsSyncEffect);
+  useAtomValue(restoreSyncEffect);
   useAtomValue(assistantDraftsSessionEffect);
   const store = useStore();
   const navigate = useNavigate();

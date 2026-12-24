@@ -2,6 +2,8 @@ import localforage from 'localforage';
 
 import type { modelProviderType } from 'utils';
 
+import type { DeclaredStore } from '@/utils/storage-keys';
+
 import {
   createPasskey,
   forgetPasskey,
@@ -101,13 +103,13 @@ export type ReadyPasskeyDraft = PasskeyDraft & { prfOutput: Uint8Array };
 
 const ITERATIONS = 600_000;
 const PASSKEY_WRAP_INFO = new TextEncoder().encode('polychat:byok:v5:passkey-wrap');
-const vaultStore = localforage.createInstance({
+const vaultStore: DeclaredStore = localforage.createInstance({
   name: 'polychat-secrets',
   storeName: 'byok_vault',
   description: 'Encrypted PolyChat provider credentials',
 });
-const metadataKey = (accountId: string) => `byok-meta:${accountId}`;
-const storageKey = (accountId: string) => `byok-vault:${accountId}`;
+const metadataKey = (accountId: string) => `byok-meta:${accountId}` as const;
+const storageKey = (accountId: string) => `byok-vault:${accountId}` as const;
 const sessionVaultKey = (accountId: string) => `byok-session:${accountId}`;
 // Unchanged since v3 so every older payload and wrapped key still decrypts.
 const vaultContext = (accountId: string, purpose: 'payload' | 'vault-key') =>

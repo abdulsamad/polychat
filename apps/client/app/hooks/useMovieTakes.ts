@@ -9,7 +9,6 @@ import {
   getMovieWorld,
   saveMovieTakes,
   saveMovieWorld,
-  sweepMovieStorage,
 } from '@/utils/lforage';
 import {
   cancelMovieRender,
@@ -17,6 +16,7 @@ import {
   resumeMovieTakes,
   subscribeMovieRuns,
 } from '@/utils/movie-runner';
+import { enqueueMovieWrite } from '@/utils/movie-writes';
 
 /** A story's takes, kept current while renders run, with resume after a reload. */
 const useMovieTakes = (
@@ -75,7 +75,7 @@ const useMovieTakes = (
   const addTake = useCallback(
     async (take: MovieTake) => {
       if (!storyId) throw new Error('No story is open.');
-      await enqueuePersistence(async () => {
+      await enqueueMovieWrite(async () => {
         const stored = await getMovieTakes(storyId);
         await saveMovieTakes(storyId, [...stored, take]);
       });
@@ -88,7 +88,7 @@ const useMovieTakes = (
   const updateTake = useCallback(
     async (takeId: string, change: (take: MovieTake) => MovieTake) => {
       if (!storyId) return;
-      await enqueuePersistence(async () => {
+      await enqueueMovieWrite(async () => {
         const stored = await getMovieTakes(storyId);
         if (!stored.some(({ id }) => id === takeId)) return;
         await saveMovieTakes(
@@ -106,20 +106,24 @@ const useMovieTakes = (
     async (takeId: string) => {
       if (!storyId) return;
       if (getRenderState(takeId)) cancelMovieRender(takeId);
-      await enqueuePersistence(async () => {
-        const stored = await getMovieTakes(storyId);
-        const now = Date.now();
-        const next = stored.map((take) => (take.id === takeId ? softDeleteTake(take, now) : take));
-        await saveMovieTakes(storyId, next);
-        const removed = stored.filter(({ id }) => id === takeId);
-        if (universeId) {
-          // The take's own first and last frames go too, unless another take continued from them.
-          const world = await getMovieWorld(universeId);
-          const pruned = removeTakeFrames(world, removed, next);
-          if (pruned !== world) await saveMovieWorld(universeId, pruned);
-        }
-        await sweepMovieStorage();
-      });
+      await enqueueMovieWrite(
+        async () => {
+          const stored = await getMovieTakes(storyId);
+          const now = Date.now();
+          const next = stored.map((take) =>
+            take.id === takeId ? softDeleteTake(take, now) : take
+          );
+          await saveMovieTakes(storyId, next);
+          const removed = stored.filter(({ id }) => id === takeId);
+          if (universeId) {
+            // The take's own first and last frames go too, unless another take continued from them.
+            const world = await getMovieWorld(universeId);
+            const pruned = removeTakeFrames(world, removed, next);
+            if (pruned !== world) await saveMovieWorld(universeId, pruned);
+          }
+        },
+        { sweep: true }
+      );
       await load();
     },
     [load, storyId, universeId]

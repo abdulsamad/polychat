@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useAtomValue } from 'jotai';
 
 import {
   createMovieUniverse,
@@ -10,7 +11,7 @@ import {
   type MovieUniverse,
   type MovieUniverseBundle,
 } from 'utils';
-import { enqueuePersistence } from '@/store';
+import { enqueuePersistence, restoredCountAtom } from '@/store';
 import {
   deleteMovieUniverse,
   getActiveWorkspaceAccount,
@@ -21,6 +22,7 @@ import {
 } from '@/utils/lforage';
 import { cancelMovieRenders } from '@/utils/movie-runner';
 import { prepareSample } from '@/utils/movie-samples';
+import { enqueueMovieWrite } from '@/utils/movie-writes';
 
 const newId = () => crypto.randomUUID();
 
@@ -37,6 +39,8 @@ const useMovieLibrary = (isWorkspaceReady: boolean) => {
   const mountedRef = useRef(true);
   /** Bumped by every refresh; a load that finishes under an older generation is dropped. */
   const generationRef = useRef(0);
+
+  const restoredCount = useAtomValue(restoredCountAtom);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -73,12 +77,12 @@ const useMovieLibrary = (isWorkspaceReady: boolean) => {
       return;
     }
     void refresh();
-  }, [isWorkspaceReady, refresh]);
+  }, [isWorkspaceReady, refresh, restoredCount]);
 
   /** Builds a bundle inside the persistence queue, saves it and returns the new universe id. */
   const create = useCallback(
     async (build: () => MovieUniverseBundle | Promise<MovieUniverseBundle>) => {
-      const bundle = await enqueuePersistence(async () => {
+      const bundle = await enqueueMovieWrite(async () => {
         const next = await build();
         await saveMovieBundle(next);
         return next;
@@ -144,7 +148,7 @@ const useMovieLibrary = (isWorkspaceReady: boolean) => {
   const remove = useCallback(
     async (universeId: string) => {
       cancelMovieRenders({ universeId });
-      await enqueuePersistence(() => deleteMovieUniverse(universeId));
+      await enqueueMovieWrite(() => deleteMovieUniverse(universeId), { sweep: true });
       await refresh();
     },
     [refresh]

@@ -1,4 +1,4 @@
-import { useSetAtom } from 'jotai';
+import { useSetAtom, useStore } from 'jotai';
 import { useTheme } from 'next-themes';
 import { toast } from 'sonner';
 
@@ -20,6 +20,7 @@ import {
   type IThreadSettings,
 } from '@/store';
 import { clearLocalData, deleteAllChats, getUserSettings } from '@/utils/lforage';
+import { stopRestore } from '@/utils/backup/running-restore';
 import { abortAllStreams } from '@/utils/chat-stream-registry';
 import { lockVault, resetVault } from '@/utils/byok-vault';
 import type { ConfirmState } from '@/components/AppSidebar/UserSettings/shared';
@@ -47,8 +48,10 @@ export const useDangerActions = ({
   const clearThreadMessages = useSetAtom(clearThreadMessagesAtom);
   const refreshThreads = useSetAtom(refreshThreadsAtom);
   const { setTheme } = useTheme();
+  const store = useStore();
 
   const handleDeleteAllChats = async () => {
+    await stopRestore(store);
     abortAllStreams();
     resetChatQueue();
     clearThreadMessages();
@@ -63,6 +66,7 @@ export const useDangerActions = ({
   };
 
   const handleResetAllData = async () => {
+    await stopRestore(store);
     abortAllStreams();
     resetChatQueue();
     clearThreadMessages();

@@ -22,7 +22,7 @@ import {
 } from '@/utils';
 import { getProviderKey, getProviderKeyStatus } from '@/utils/byok-vault';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
-import { isDataFile } from '@/utils/python/chat-files';
+import { canModelReadFiles } from '@/utils/message-actions';
 import { describeUnsupportedFiles, readAttachments } from '@/utils/read-attachments';
 import { canRunPython } from '@/utils/request-keys';
 import { useByokModelAvailability } from './useByokModelAvailability';
@@ -109,15 +109,10 @@ const useCustomEditor = () => {
     getProviderKeyStatus(accountId, selectedModel.provider) === 'missing'
   );
   const canAttachType = useCallback(
-    (mediaType: string) => {
-      const kind = getAttachmentKind(mediaType);
-      return kind === 'image'
-        ? canAttachImages
-        : kind === 'video'
-          ? canAttachVideos
-          : kind === 'document' && (canAttachFiles || (canAttachData && isDataFile({ mediaType })));
-    },
-    [canAttachData, canAttachFiles, canAttachImages, canAttachVideos]
+    (mediaType: string) =>
+      Boolean(getAttachmentKind(mediaType)) &&
+      canModelReadFiles(selectedModel, [{ mediaType }], canAttachData),
+    [canAttachData, selectedModel]
   );
 
   const addImageFiles = useCallback(
@@ -172,7 +167,7 @@ const useCustomEditor = () => {
       }
 
       const { attachments, problem } = await readAttachments(acceptedFiles);
-      if (problem) toast.error(problem);
+      if (problem) toast.error(problem, { duration: 8000 });
       setImageAttachments((current) => [...current, ...attachments]);
     },
     [canAttachData, canAttachImages, canAttachType, canAttachVideos, imageAttachments, isByok]

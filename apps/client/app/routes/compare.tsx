@@ -65,6 +65,7 @@ import {
 } from '@/utils/compare-slots';
 import { buildSuiteReport, getSuiteExecutions } from '@/utils/compare-suite-report';
 import { pageMeta } from '@/utils/seo';
+import { getDeviceStorage } from '@/utils/storage-keys';
 import useCompareHistory from '@/hooks/useCompareHistory';
 import { createDemoCompareRun, DEMO_COMPARE_PARAM } from '@/utils/demo-compare';
 import useCompareVotes from '@/hooks/useCompareVotes';
@@ -134,7 +135,7 @@ const blindPreferenceKey = 'polychat-compare-blind';
 
 const readBlindPreference = () => {
   try {
-    return window.localStorage.getItem(blindPreferenceKey) === '1';
+    return getDeviceStorage().getItem(blindPreferenceKey) === '1';
   } catch {
     return false;
   }
@@ -642,7 +643,7 @@ const Compare = () => {
     try {
       const { attachments, problem } = await readAttachments(accepted);
       if (accountRef.current !== accountId) return;
-      if (problem) toast.error(problem);
+      if (problem) toast.error(problem, { duration: 8000 });
       setFiles((current) => [...current, ...attachments]);
     } catch (error) {
       console.error('Failed to read compare files', error);
@@ -675,7 +676,7 @@ const Compare = () => {
     // The current run follows too until it is voted on: off reveals names, on hides them.
     setBlind(next);
     try {
-      window.localStorage.setItem(blindPreferenceKey, next ? '1' : '0');
+      getDeviceStorage().setItem(blindPreferenceKey, next ? '1' : '0');
     } catch {
       // A per-viewer convenience; the toggle still works for this visit.
     }
