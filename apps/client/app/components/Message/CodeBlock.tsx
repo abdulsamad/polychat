@@ -295,10 +295,15 @@ const CodeBlock = ({
   const block = (
     <figure
       className={cn(
-        'my-4 block w-full min-w-0 max-w-full overflow-hidden rounded-xl border border-code-foreground/10 bg-code text-code-foreground shadow-sm',
+        'isolate my-4 block w-full min-w-0 max-w-full overflow-clip rounded-xl border border-code-foreground/10 bg-code text-code-foreground shadow-sm',
         isStaticExport && 'export-code'
       )}>
-      <figcaption className="@container flex min-h-10 items-center justify-between gap-3 border-b border-code-foreground/10 bg-code-header px-2.5 py-1.5 pointer-coarse:py-1 pointer-coarse:pr-1 sm:px-3">
+      <figcaption
+        className={cn(
+          '@container flex min-h-10 items-center justify-between gap-3 border-b border-code-foreground/10 bg-code-header px-2.5 py-1.5 pointer-coarse:py-1 pointer-coarse:pr-1 sm:px-3',
+          // Cut code too, so the header doesn't drop out of view as the block closes.
+          isLong && !showsPreview && 'sticky top-0 z-10'
+        )}>
         <div className="flex min-w-0 items-center gap-2 font-mono text-xs">
           <span className="truncate text-code-foreground" title={downloadName}>
             {downloadName}
