@@ -18,7 +18,7 @@ const Nav = () => {
         <div className="absolute left-1/2 flex -translate-x-1/2 items-center gap-2 text-lg leading-6 font-semibold tracking-tight text-foreground lg:text-xl">
           <img src="/polychat-navbar.png" alt="" className="size-7" aria-hidden="true" />
           <span>
-            <span className="font-mono text-primary">Poly</span>Chat
+            <span className="font-mono text-(--color-primary)">Poly</span>Chat
           </span>
         </div>
         {!isCompareRoute && !isMovieRoute && (

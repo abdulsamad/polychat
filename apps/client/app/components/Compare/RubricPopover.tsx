@@ -48,7 +48,7 @@ const RubricPopover = ({ label, rubric, disabled, onRate }: RubricPopoverProps) 
               : `Rate ${label}, currently ${average.toFixed(1)} out of 5`
           }>
           <StarIcon
-            className={cn('size-3.5', average !== undefined && 'fill-primary text-primary')}
+            className={cn('size-3.5', average !== undefined && 'fill-current text-primary')}
           />
           <span className="tabular-nums">
             {average === undefined ? 'Rate' : average.toFixed(1)}
