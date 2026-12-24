@@ -70,6 +70,7 @@ import { createDemoCompareRun, DEMO_COMPARE_PARAM } from '@/utils/demo-compare';
 import useCompareVotes from '@/hooks/useCompareVotes';
 import useCompareWorkspace from '@/hooks/useCompareWorkspace';
 import useModelPricing from '@/hooks/useModelPricing';
+import useScreenWakeLock, { REPLY_AWAKE_LIMIT_MS } from '@/hooks/useScreenWakeLock';
 import {
   formatCost,
   getBests,
@@ -217,6 +218,7 @@ const Compare = () => {
     onVoteSaved: votes.refresh,
     onRunSaved: history.refresh,
   });
+  useScreenWakeLock(isRunning, REPLY_AWAKE_LIMIT_MS);
   const suites = useCompareSuites(isReady);
   /** The suite execution whose results sheet is open, by suiteRunId; in the address as `suite`. */
   const { value: suiteView, open: openSuiteView, close: closeSuiteView } = useUrlPanel('suite');

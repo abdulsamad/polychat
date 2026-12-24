@@ -1,13 +1,28 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+
+/** How long one reply may keep the screen on: a stuck image request has no time limit of its own. */
+export const REPLY_AWAKE_LIMIT_MS = 20 * 60 * 1000;
+/** Kept on a little after the end, or the screen could go dark just as the result lands. */
+const HOLD_AFTER_MS = 30 * 1000;
 
 /**
- * Keeps the screen on while `active`, so a phone does not lock and suspend the page mid-task.
- * The browser drops the lock when the page is hidden, so it is taken again on return. Where the
- * API is missing or the lock is refused (low battery, for one), nothing changes.
+ * Keeps the screen on while `active` (at most `limitMs`) and shortly after, so a phone does not
+ * lock and suspend the page mid-task. The browser drops the lock when the page is hidden, so it is
+ * taken again on return. Where the API is missing or the lock is refused (low battery, for one),
+ * nothing changes.
  */
-const useScreenWakeLock = (active: boolean) => {
+const useScreenWakeLock = (active: boolean, limitMs?: number) => {
+  const [isAwake, setIsAwake] = useState(false);
   useEffect(() => {
-    if (!active || typeof navigator === 'undefined' || !('wakeLock' in navigator)) return;
+    if (active) setIsAwake(true);
+    const timeLeft = active ? limitMs : HOLD_AFTER_MS;
+    if (timeLeft === undefined) return;
+    const timer = setTimeout(() => setIsAwake(false), timeLeft);
+    return () => clearTimeout(timer);
+  }, [active, limitMs]);
+
+  useEffect(() => {
+    if (!isAwake || typeof navigator === 'undefined' || !('wakeLock' in navigator)) return;
     let sentinel: WakeLockSentinel | undefined;
     let pending = false;
     let done = false;
@@ -37,7 +52,7 @@ const useScreenWakeLock = (active: boolean) => {
       document.removeEventListener('visibilitychange', onVisibilityChange);
       void sentinel?.release();
     };
-  }, [active]);
+  }, [isAwake]);
 };
 
 export default useScreenWakeLock;
