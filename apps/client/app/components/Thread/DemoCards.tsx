@@ -4,6 +4,7 @@ import { useAtomValue } from 'jotai';
 import {
   BrainCircuitIcon,
   ChevronRightIcon,
+  ClapperboardIcon,
   Columns3Icon,
   FileSpreadsheetIcon,
   GlobeIcon,
@@ -33,6 +34,7 @@ const demoIcons: Record<string, LucideIcon> = {
   'demo-search': GlobeIcon,
   'demo-image': ImageIcon,
   'demo-photo': ScanSearchIcon,
+  'demo-video': ClapperboardIcon,
 };
 
 interface DemoCard {

@@ -54,6 +54,7 @@ import {
   hasDismissedDemoThreads,
   markEmptyChatsCleared,
   removeDemoThreads,
+  sweepSavedVideos,
   updateMessages,
   setActiveWorkspaceAccount,
   setThreads,
@@ -486,6 +487,18 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
           );
         }
         setThread(threadData);
+        if (isAccountChange) {
+          void enqueuePersistence(async () => {
+            if (getActiveWorkspaceAccount() === workspaceAccountId) {
+              await sweepSavedVideos([
+                ...Object.values(store.get(threadMessagesAtom)).flat(),
+                ...Object.values(store.get(previousRepliesAtom)).flatMap(
+                  (reply) => reply?.messages ?? []
+                ),
+              ]);
+            }
+          }).catch((error) => console.error('Failed to remove unused videos', error));
+        }
         setWorkspaceReady(true);
         setIsWorkspaceLoaded(true);
 
@@ -674,7 +687,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
                             onClick={() => void clerk.redirectToSignIn()}>
                             sign in to chat free
                           </button>
-                          , without web search or images.
+                          , without web search, images or videos.
                         </>
                       ) : thread?.metadata.isDemo ? (
                         <>

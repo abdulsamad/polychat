@@ -3,6 +3,10 @@ import type { ImageAttachment } from 'utils';
 const canShareFiles = (files: File[]) =>
   files.length > 0 && typeof navigator.canShare === 'function' && navigator.canShare({ files });
 
+/** Whether the device's share sheet takes a file of this kind. */
+export const canShareFile = (name: string, type: string) =>
+  typeof navigator.share === 'function' && canShareFiles([new File([''], name, { type })]);
+
 /**
  * Opens the system share sheet with a message's text and the files the device can share. Files it
  * can't are named in the text. `summary` is shared when no file can be, so it should name them all.

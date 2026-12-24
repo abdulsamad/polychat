@@ -33,6 +33,7 @@ import {
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useSidebar } from '@/components/ui/sidebar';
 import Message from '@/components/Message';
+import { describeReplaced } from '@/components/Message/MessageEditor';
 import RegenerateWith from '@/components/Message/RegenerateWith';
 import { CodeRunContext, type CodeRunSource } from '@/components/Message/code-run';
 import { Button } from '@/components/ui/button';
@@ -44,7 +45,7 @@ import { collectPythonFiles } from '@/utils/python/chat-files';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
 import { getProviderKey } from '@/utils/byok-vault';
 import { providerForModel } from '@/utils/byok-providers';
-import { profiles, type profilesType } from 'utils';
+import { type ImageAttachment, profiles, type profilesType } from 'utils';
 import { supportedImageModels } from 'utils';
 
 import { MESSAGE_CLASS_NAMES } from './message-class-names';
@@ -57,7 +58,8 @@ import useOpenByokSettings from '@/hooks/useOpenByokSettings';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { useThreadFamily, useThreadForks } from '@/hooks/useThreadForks';
 import { canForkMessage } from '@/utils/thread-forks';
-import { canEditPrompt, getRegenerableId } from '@/utils/message-actions';
+import { canEditPrompt, getRegenerableId, isPaidVideo } from '@/utils/message-actions';
+import { getVideoPrice, withPrice } from '@/utils/video-settings';
 import { getRetryRun } from '@/utils/retry-run';
 import { BUSY_ELSEWHERE_TEXT, takeOverChat } from '@/utils/chat-tab-locks';
 import { getActiveWorkspaceAccount } from '@/utils/lforage';
@@ -166,15 +168,22 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
     // Its button goes with the error.
     requestAnimationFrame(focusComposerWithMouse);
   }, [messages, retryMessage, retryableMessageId]);
-  const regenerate = useCallback((id: string) => {
-    const sent = resendActions.current.regenerateReply(id);
-    if (sent) {
-      setReplyNotice('Regenerating the reply');
-      // Its button goes with the reply it replaces.
-      requestAnimationFrame(focusComposerWithMouse);
-    }
-    return sent;
-  }, []);
+  const regenerate = useCallback(
+    (id: string) => {
+      const sent = resendActions.current.regenerateReply(id);
+      if (sent) {
+        setReplyNotice(
+          store.get(threadAtom)?.settings.modelType === 'video'
+            ? 'Making another video'
+            : 'Regenerating the reply'
+        );
+        // Its button goes with the reply it replaces.
+        requestAnimationFrame(focusComposerWithMouse);
+      }
+      return sent;
+    },
+    [store]
+  );
   const regenerateWith = useCallback((id: string, model: ModelOption) => {
     void resendActions.current.regenerateReplyWith(id, model).then((sent) => {
       if (sent) setReplyNotice(`Regenerating with ${getDisplayName(model)}`);
@@ -270,6 +279,36 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
     thread?.settings.modelType === 'image' ||
     supportedImageModels.some(({ name }) => name === thread?.settings.model);
 
+  const isVideoModel = thread?.settings.modelType === 'video';
+  /** What the chat's next video costs with these files, for the actions that pay for one. */
+  const getNextVideoPrice = (files?: ImageAttachment[]) =>
+    isVideoModel
+      ? getVideoPrice(
+          thread.settings.modelConfig,
+          findModel?.(thread.settings.model)?.videoCapabilities,
+          files
+        )
+      : undefined;
+  const lastPromptFiles = messages.findLast(({ role }) => role === 'user')?.imageAttachments;
+  /** The video the alert is about, whatever model the chat has moved to since. */
+  const failedReply =
+    chatError && retryableMessageId
+      ? messages[messages.findIndex(({ id }) => id === retryableMessageId) + 1]
+      : undefined;
+  const failedVideoId = failedReply?.type === 'video_url' ? failedReply.id : undefined;
+  const describeEdit = (index: number, replaced: number) => {
+    const keepsVideo = messages.slice(index + 1).some(isPaidVideo);
+    if (!isVideoModel)
+      return keepsVideo ? 'Sending adds a new message. Your video stays.' : undefined;
+    const price = getNextVideoPrice(messages[index].imageAttachments);
+    return [
+      `Sending makes a new video${price ? `, ${price}` : ''}.`,
+      keepsVideo ? 'The old one stays.' : replaced > 0 && describeReplaced(replaced, 'It'),
+    ]
+      .filter(Boolean)
+      .join(' ');
+  };
+
   // Queue controls per waiting prompt, kept stable so streamed tokens don't re-render them.
   const queuedProps = useMemo(
     () =>
@@ -354,24 +393,20 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
     : messages.findLastIndex(({ metadata }) => !queuedProps.has(metadata.requestId ?? ''));
 
   // As when regenerating, videos offer no choice of model.
-  const tryAnotherModel = thread &&
-    models &&
-    chatError &&
-    retryableMessageId &&
-    thread.settings.modelType !== 'video' && (
-      <RegenerateWith
-        messageId={retryableMessageId}
-        type={isImageModel ? 'image' : 'text'}
-        value={thread.settings.model}
-        models={models}
-        open={tryingId === retryableMessageId}
-        onOpenChange={(open) => setTryingId(open ? retryableMessageId : null)}
-        followerIds={unsentFollowerIds}
-        onPick={retryWith}
-        canResend={canRetry}
-        trigger="failure"
-      />
-    );
+  const tryAnotherModel = thread && models && chatError && retryableMessageId && !isVideoModel && (
+    <RegenerateWith
+      messageId={retryableMessageId}
+      type={isImageModel ? 'image' : 'text'}
+      value={thread.settings.model}
+      models={models}
+      open={tryingId === retryableMessageId}
+      onOpenChange={(open) => setTryingId(open ? retryableMessageId : null)}
+      followerIds={unsentFollowerIds}
+      onPick={retryWith}
+      canResend={canRetry}
+      trigger="failure"
+    />
+  );
 
   // Gone with its error or its chat, the picker must not open by itself when one comes back.
   const canTryAnotherModel = Boolean(tryAnotherModel);
@@ -394,13 +429,17 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
                 : undefined
             }
           />
-        ) : messages[statusAnchorIndex]?.webActivity ||
+        ) : // A video's card shows its own progress.
+        messages[statusAnchorIndex]?.type === 'video_url' ||
+          messages[statusAnchorIndex]?.webActivity ||
           messages[statusAnchorIndex]?.pythonProgress ? null : (
           <Typing />
         ))}
       {chatError && !isImageModel && (
         <Alert variant="destructive" className="my-4">
-          <AlertTitle>Generation failed</AlertTitle>
+          <AlertTitle>
+            {failedVideoId ? "Your video couldn't be made" : 'Generation failed'}
+          </AlertTitle>
           <AlertDescription>
             <p>{chatError.message}</p>
             {isQueuePaused && waitingCount > 0 && (
@@ -419,7 +458,7 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
                   disabled={!canRetry}
                   onClick={retryRun}>
                   <RotateCcwIcon />
-                  Retry
+                  {withPrice('Retry', getNextVideoPrice(lastPromptFiles))}
                 </Button>
               )}
               {tryAnotherModel}
@@ -468,47 +507,68 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
                     // sent; editing waits until it has gone.
                     const queued =
                       role === 'user' ? queuedProps.get(metadata.requestId ?? '') : undefined;
+                    // The alert below it says why it failed and offers Retry.
+                    // The first of a run not sent replaces only its own cut-off reply.
+                    const messagesAfter =
+                      hasUnsentRun && chat.id === retryableMessageId
+                        ? cutOffReplies
+                        : messages.length - index - 1;
+                    const isToldByAlert = chat.id === failedVideoId;
                     return (
                       <Fragment key={chat.id}>
-                        <Message
-                          {...userInfo(metadata)[role]}
-                          {...chat}
-                          modelOption={
-                            role === 'assistant' ? findModel?.(metadata.model) : undefined
-                          }
-                          {...(isRetryTarget
-                            ? { onRetry: retryRun, canRetry, retryFollowers }
-                            : {})}
-                          {...(chat.id === latestAssistantId ? { isLatest: true } : {})}
-                          {...(queued ? { queued } : {})}
-                          {...(elsewhereIds.has(chat.id) ? { inAnotherTab: true } : {})}
-                          {...(canEditMessages &&
-                          canEditPrompt(chat, queuedProps, unsentFollowerSet)
-                            ? {
-                                onEdit: editMessage,
-                                // The first of a run not sent replaces only its own cut-off reply.
-                                messagesAfter:
-                                  hasUnsentRun && chat.id === retryableMessageId
-                                    ? cutOffReplies
-                                    : messages.length - index - 1,
-                                canResend,
-                              }
-                            : {})}
-                          {...(canEditMessages && chat.id === regenerableId
-                            ? {
-                                onRegenerate: regenerate,
-                                onRegenerateWith: regenerateWith,
-                                regenerateModels: models,
-                                canResend,
-                              }
-                            : {})}
-                          {...(canEditMessages && canForkMessage(chat)
-                            ? { onFork: fork, canForkIncognito: !thread?.metadata.incognito }
-                            : {})}
-                          {...(linksByMessage.has(chat.id)
-                            ? { forkLinks: linksByMessage.get(chat.id) }
-                            : {})}
-                        />
+                        {!isToldByAlert && (
+                          <Message
+                            {...userInfo(metadata)[role]}
+                            {...chat}
+                            modelOption={
+                              role === 'assistant' ? findModel?.(metadata.model) : undefined
+                            }
+                            {...(isRetryTarget
+                              ? {
+                                  onRetry: retryRun,
+                                  canRetry,
+                                  retryFollowers,
+                                  retryPrice: getNextVideoPrice(chat.imageAttachments),
+                                }
+                              : {})}
+                            {...(chat.id === latestAssistantId ? { isLatest: true } : {})}
+                            {...(queued ? { queued } : {})}
+                            {...(chat.type === 'video_url' &&
+                            queuedProps.has(metadata.requestId ?? '')
+                              ? { isWaitingTurn: true }
+                              : {})}
+                            {...(elsewhereIds.has(chat.id) ? { inAnotherTab: true } : {})}
+                            {...(canEditMessages &&
+                            canEditPrompt(chat, queuedProps, unsentFollowerSet)
+                              ? {
+                                  onEdit: editMessage,
+                                  editNote: describeEdit(index, messagesAfter),
+                                  messagesAfter,
+                                  canResend,
+                                }
+                              : {})}
+                            {...(canEditMessages && chat.id === regenerableId
+                              ? {
+                                  onRegenerate: regenerate,
+                                  ...(isVideoModel && {
+                                    regenerateLabel: withPrice(
+                                      'Make another video',
+                                      getNextVideoPrice(lastPromptFiles)
+                                    ),
+                                  }),
+                                  onRegenerateWith: regenerateWith,
+                                  regenerateModels: models,
+                                  canResend,
+                                }
+                              : {})}
+                            {...(canEditMessages && canForkMessage(chat)
+                              ? { onFork: fork, canForkIncognito: !thread?.metadata.incognito }
+                              : {})}
+                            {...(linksByMessage.has(chat.id)
+                              ? { forkLinks: linksByMessage.get(chat.id) }
+                              : {})}
+                          />
+                        )}
                         {thread?.metadata.fork?.messageId === chat.id && (
                           <ForkDivider lineage={lineage} />
                         )}

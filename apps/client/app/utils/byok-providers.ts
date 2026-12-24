@@ -41,7 +41,7 @@ import {
   type VideoFrameImage,
   type VideoJob,
 } from 'utils';
-import { finishVideoJob } from './video-jobs';
+import { finishVideoJob, submitVideoJob } from './video-jobs';
 import type { ByokProvider } from './byok-vault';
 import type { IBaseModelConfig } from '@/store';
 import type { ContextMessage } from './chat-context';
@@ -1112,6 +1112,8 @@ export const generateByokVideo = async ({
   inputReferences = [],
   frameImages = [],
   signal,
+  submitSignal = signal,
+  requestKey,
   onJob,
 }: {
   model: string;
@@ -1121,12 +1123,14 @@ export const generateByokVideo = async ({
   inputReferences?: ImageAttachment[];
   frameImages?: VideoFrameImage[];
   signal?: AbortSignal;
+  /** Ends the request itself. `signal` only ends waiting for the video, once this differs. */
+  submitSignal?: AbortSignal;
+  /** Asked again with the same one, the provider returns the video it has already taken. */
+  requestKey?: string;
   onJob?: (job: VideoJob, downloading: boolean) => void;
 }) => {
-  const response = await fetchVideoApi('/api/v1/videos', apiKey, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
+  const job = await submitVideoJob(
+    {
       model,
       prompt,
       ...(inputReferences.length
@@ -1154,9 +1158,12 @@ export const generateByokVideo = async ({
         ? { generate_audio: modelConfig.generateAudio }
         : {}),
       ...(modelConfig?.seed !== undefined ? { seed: modelConfig.seed } : {}),
-    }),
-    signal,
-  });
-  const job = parseVideoJob(await response.json());
+    },
+    apiKey,
+    submitSignal,
+    requestKey
+  );
+  // Reported even once stopped: the provider has it, so it can be fetched later for free.
+  onJob?.(job, false);
   return finishVideoJob(job, apiKey, signal, onJob);
 };

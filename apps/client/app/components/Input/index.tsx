@@ -26,6 +26,7 @@ import { Button } from '@/components/ui/button';
 import ImageAttachment from '@/components/Message/ImageAttachment';
 import AttachmentViewer from '@/components/Message/AttachmentViewer';
 import ModelPicker from '@/components/Input/ModelPicker';
+import VideoSettingsChip from '@/components/Input/VideoSettingsChip';
 import FileDropOverlay from '@/components/Input/FileDropOverlay';
 import VaultLockedChip from '@/components/Vault/VaultLockedChip';
 
@@ -77,6 +78,11 @@ const Text = () => {
   const showVoice = !hasDraft && IS_SPEECH_RECOGNITION_SUPPORTED();
   const isQueuePaused = useAtomValue(threadQueuePausedAtom);
   const isBusyElsewhere = useAtomValue(threadBusyElsewhereAtom);
+  // It can't stop the provider, which finishes and charges for the video either way.
+  const stopLabel =
+    useAtomValue(activeChatJobAtom)?.thread.settings.modelType === 'video'
+      ? 'Stop waiting'
+      : 'Stop generating';
   const sendLabel = isBusyElsewhere
     ? 'In use in another tab'
     : isChatLoading
@@ -93,6 +99,13 @@ const Text = () => {
     animate: { opacity: 1, scale: 1, filter: 'blur(0px)' },
     transition: { duration: 0.18, ease: [0.23, 1, 0.32, 1] },
   } as const;
+  const videoSettings = thread && selectedModel?.type === 'video' && (
+    <VideoSettingsChip
+      model={selectedModel}
+      modelConfig={thread.settings.modelConfig}
+      attachments={imageAttachments}
+    />
+  );
   const acceptedTypes = [
     ...(canAttachImages ? ATTACHMENT_TYPES.image : []),
     ...(canAttachVideos ? ATTACHMENT_TYPES.video : []),
@@ -105,7 +118,7 @@ const Text = () => {
       <form
         ref={dropTargetRef}
         data-file-drop={fileDrop ? (fileDrop.refused ? 'refuse' : 'accept') : undefined}
-        className="composer-shell file-drop-target relative flex min-w-0 flex-col gap-1 rounded-[1.4rem] border border-input bg-card/95 p-1.5 shadow-[0_12px_36px_hsl(var(--foreground)/0.08)] focus-within:border-ring focus-within:shadow-[0_0_0_3px_hsl(var(--ring)/0.18)] sm:p-2"
+        className="composer-shell file-drop-target @container relative flex min-w-0 flex-col gap-1 rounded-[1.4rem] border border-input bg-card/95 p-1.5 shadow-[0_12px_36px_hsl(var(--foreground)/0.08)] focus-within:border-ring focus-within:shadow-[0_0_0_3px_hsl(var(--ring)/0.18)] sm:p-2"
         onSubmit={(event) => {
           event.preventDefault();
           void handleSubmit();
@@ -131,6 +144,8 @@ const Text = () => {
             settings.
           </p>
         )}
+        {/* A row of its own where the composer has no room for it beside the model. */}
+        {videoSettings && <div className="flex min-w-0 @2xl:hidden">{videoSettings}</div>}
         <div className="flex min-w-0 items-center gap-1">
           {(canAttachImages || canAttachVideos || canAttachData) && (
             <>
@@ -159,6 +174,7 @@ const Text = () => {
             </>
           )}
           <ModelPicker models={models} selectedModel={selectedModel} />
+          {videoSettings && <div className="hidden min-w-0 @2xl:flex">{videoSettings}</div>}
           {/* Said before typing a long prompt, not only once Send is refused. */}
           {isBusyElsewhere && (
             <span
@@ -209,8 +225,8 @@ const Text = () => {
                   <Button
                     id="text-stop-btn"
                     type="button"
-                    title="Stop generating"
-                    aria-label="Stop generating"
+                    title={stopLabel}
+                    aria-label={stopLabel}
                     className="size-10 rounded-full border border-destructive/30 bg-destructive/15 p-0 text-destructive shadow-sm hover:bg-destructive/25 focus-visible:ring-destructive/30 sm:size-11"
                     onPointerDown={() => {
                       aimedJobRef.current = {
@@ -233,7 +249,7 @@ const Text = () => {
                       stopChat();
                     }}>
                     <Square className="size-4 fill-current" />
-                    <span className="sr-only">Stop generating</span>
+                    <span className="sr-only">{stopLabel}</span>
                   </Button>
                 </motion.span>
               )}

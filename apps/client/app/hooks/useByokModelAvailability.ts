@@ -203,7 +203,8 @@ const parseOpenRouterVideoModels = (response: VideoModelResponse): ModelOption[]
           )
         : undefined;
     const videoCapabilities = {
-      durations: getNumberArray(entry.supported_durations),
+      // Some models list -1 for "let the model decide", which is no length to offer or send.
+      durations: getNumberArray(entry.supported_durations)?.filter((seconds) => seconds >= 1),
       resolutions: getStringArray(entry.supported_resolutions),
       aspectRatios: getStringArray(entry.supported_aspect_ratios),
       ...(typeof entry.generate_audio === 'boolean' ? { generateAudio: entry.generate_audio } : {}),
@@ -506,7 +507,10 @@ export const useByokModelAvailability = () => {
     const discoveredByName = new Map<string, ModelOption>();
     for (const model of discoveredModels) {
       const existing = discoveredByName.get(model.name);
-      if (!existing || model.imageCapabilities) discoveredByName.set(model.name, model);
+      // One listed as a text model too is offered for the pictures or videos it makes.
+      if (!existing || model.imageCapabilities || model.videoCapabilities) {
+        discoveredByName.set(model.name, model);
+      }
     }
 
     return [

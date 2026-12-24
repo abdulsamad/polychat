@@ -93,6 +93,8 @@ const message = z
         size: z.number().catch(0),
         sourceUrl: optional(mediaUrl),
         thumbnail: optional(mediaUrl),
+        width: optional(z.number().positive()),
+        height: optional(z.number().positive()),
         status: optional(z.enum(['generating', 'ready', 'expired', 'failed'])),
         expiresAt: optional(z.number()),
         jobId: optional(z.string()),

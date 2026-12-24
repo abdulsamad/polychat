@@ -86,6 +86,11 @@ export const movieStoriesKey = 'movie-stories';
 export const movieTakesKey = 'movie-takes';
 export const movieBlobKey = 'movie-blob';
 const movieKeys = [movieUniversesKey, movieWorldKey, movieStoriesKey, movieTakesKey, movieBlobKey];
+/** Videos made in chats: one record per provider job, so a chat and its forks share it. */
+export const savedVideoKey = 'chat-video';
+/** When each saved video was first found unused, by provider job. */
+export const unusedVideosKey = 'chat-videos-unused';
+export const MAX_SAVED_VIDEO_BYTES = 500 * 1024 * 1024;
 const anonymousWorkspaceKey = 'anonymous-workspace-account';
 
 export const lforage = localforage.createInstance({
@@ -320,6 +325,7 @@ export const deleteAllChats = async () => {
       .filter((key): key is string => Boolean(key))
       .map((key) => lforage.removeItem(key))
   );
+  await removeSavedVideos(() => true);
 };
 
 export type CompareWinner = enabledModelsType | 'tie' | 'none';
@@ -594,6 +600,7 @@ export const clearLocalData = async () => {
     compareVotesKey,
     compareRunsKey,
     compareSuitesKey,
+    unusedVideosKey,
   ]
     .map(scopedKey)
     .filter((key): key is string => Boolean(key));
@@ -602,6 +609,7 @@ export const clearLocalData = async () => {
     ? (await lforage.keys()).filter((key) => isMovieKeyOf(key, accountId))
     : [];
   await Promise.all([...keys, ...movieRecordKeys].map((key) => lforage.removeItem(key)));
+  await removeSavedVideos(() => true);
 };
 
 /*
@@ -656,6 +664,110 @@ const recordIdsFor = (keys: readonly string[], key: string) => {
         .filter((stored) => stored.startsWith(prefix))
         .map((stored) => stored.slice(prefix.length))
     : [];
+};
+
+/** Saves and deletes take turns across tabs, so the space used is always counted right. */
+const withSavedVideos = async <T>(run: () => Promise<T>) =>
+  typeof navigator !== 'undefined' && navigator.locks
+    ? ((await navigator.locks.request(`polychat-${scopedKey(savedVideoKey)}`, run)) as T)
+    : run();
+
+export const getSavedVideo = async (jobId: string) => {
+  const key = recordKey(savedVideoKey, jobId);
+  return key ? lforage.getItem<Blob>(key) : null;
+};
+
+/**
+ * Keeps a finished video, up to `limit` bytes for all of them. It counts as saved only once it
+ * reads back whole: until then, and whenever the copy is missing, the provider's own is used, so
+ * never drop a message's `jobId` or `sourceUrl`. Nothing is removed to make room, since the
+ * person paid for it.
+ */
+export const saveVideo = async (
+  jobId: string,
+  blob: Blob,
+  limit = MAX_SAVED_VIDEO_BYTES
+): Promise<'saved' | 'full' | 'failed'> => {
+  const key = recordKey(savedVideoKey, jobId);
+  if (!key) return 'failed';
+  return withSavedVideos(async () => {
+    try {
+      if (await lforage.getItem(key)) return 'saved';
+      let used = 0;
+      for (const id of recordIdsFor(await lforage.keys(), savedVideoKey)) {
+        used += (await getSavedVideo(id))?.size ?? 0;
+      }
+      if (used + blob.size > limit) return 'full';
+      await lforage.setItem(key, blob);
+      const copy = await lforage.getItem<Blob>(key);
+      if (copy?.size === blob.size && (await copy.slice(-1).arrayBuffer()).byteLength === 1) {
+        return 'saved';
+      }
+    } catch (error) {
+      console.error('Failed to save a video', error);
+      if (error instanceof DOMException && error.name === 'QuotaExceededError') return 'full';
+    }
+    await lforage.removeItem(key).catch(() => undefined);
+    return 'failed';
+  });
+};
+
+const removeSavedVideos = async (isRemoved: (jobId: string) => boolean) => {
+  if (!activeWorkspaceAccount) return;
+  await withSavedVideos(async () => {
+    for (const id of recordIdsFor(await lforage.keys(), savedVideoKey)) {
+      const key = recordKey(savedVideoKey, id);
+      if (key && isRemoved(id)) await lforage.removeItem(key);
+    }
+  });
+};
+
+const videoJobIds = (messages: readonly IMessage[]) =>
+  messages.flatMap((message) =>
+    message.type === 'video_url' && message.video_url.jobId ? [message.video_url.jobId] : []
+  );
+
+/** The videos some message shows: stored ones, and `inMemory`, such as an incognito chat's. */
+const usedVideoJobIds = async (inMemory: readonly IMessage[]) =>
+  new Set([
+    ...videoJobIds(Object.values((await getMessages()) ?? {}).flat()),
+    ...videoJobIds(inMemory),
+  ]);
+
+/** Removes the videos of deleted messages, except those another chat, such as a fork, shows. */
+export const removeVideosOf = async (
+  deleted: readonly IMessage[],
+  inMemory: readonly IMessage[] = []
+) => {
+  const jobIds = new Set(videoJobIds(deleted));
+  if (!jobIds.size) return;
+  const used = await usedVideoJobIds(inMemory);
+  await removeSavedVideos((jobId) => jobIds.has(jobId) && !used.has(jobId));
+};
+
+const UNUSED_VIDEO_KEPT_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Removes the videos no message has shown for a day. Until then their message may not be stored
+ * yet, or may still come back, from Undo or in another tab.
+ */
+export const sweepSavedVideos = async (inMemory: readonly IMessage[] = [], now = Date.now()) => {
+  const key = scopedKey(unusedVideosKey);
+  // Read first: most people have no saved videos, and every message is a lot to read.
+  const saved = recordIdsFor(await lforage.keys(), savedVideoKey);
+  if (!key || !saved.length) return;
+  const used = await usedVideoJobIds(inMemory);
+  const known = (await lforage.getItem<Record<string, number>>(key)) ?? {};
+  const unused = Object.fromEntries(
+    saved.filter((jobId) => !used.has(jobId)).map((jobId) => [jobId, known[jobId] ?? now])
+  );
+  const isExpired = (jobId: string) =>
+    jobId in unused && now - unused[jobId] > UNUSED_VIDEO_KEPT_MS;
+  await removeSavedVideos(isExpired);
+  await lforage.setItem(
+    key,
+    Object.fromEntries(Object.entries(unused).filter(([jobId]) => !isExpired(jobId)))
+  );
 };
 
 const arrayOrEmpty = <T>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);

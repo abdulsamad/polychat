@@ -24,6 +24,11 @@ export const canModelReadFiles = (
           (model.supportsFiles || (runsPython && isDataFile({ mediaType })))
   );
 
+/** A video that was paid for and can still be watched or fetched. No resend may replace it. */
+export const isPaidVideo = (message: IMessage) =>
+  message.type === 'video_url' &&
+  Boolean(message.video_url.url || (message.video_url.jobId && !message.video_url.terminal));
+
 /**
  * The reply Regenerate can replace: the newest one, and only while it is the chat's last message.
  * A prompt still waiting after it, say one that failed, would be replaced along with it. A video
