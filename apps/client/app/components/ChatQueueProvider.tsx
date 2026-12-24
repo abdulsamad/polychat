@@ -39,9 +39,12 @@ import {
 } from '@/utils/chat-stream-registry';
 import { setPythonChat } from '@/utils/python';
 import useHandleChatResponse from '@/hooks/useHandleChatResponse';
+import useScreenWakeLock, { REPLY_AWAKE_LIMIT_MS } from '@/hooks/useScreenWakeLock';
 
 const ChatQueueProvider = () => {
   const [activeJob, setActiveJob] = useAtom(activeChatJobAtom);
+  // A phone that locks would suspend the page and cut the reply off.
+  useScreenWakeLock(Boolean(activeJob), REPLY_AWAKE_LIMIT_MS);
   const queuedJobs = useAtomValue(queuedChatJobsAtom);
   const pausedQueues = useAtomValue(pausedChatQueuesAtom);
   const busyElsewhere = useAtomValue(chatsBusyElsewhereAtom);
