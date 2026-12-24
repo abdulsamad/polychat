@@ -4,6 +4,7 @@ import { useStore } from 'jotai';
 import { toast } from 'sonner';
 
 import {
+  assistantsAtom,
   enqueuePersistence,
   getDefaultThread,
   refreshThreadsAtom,
@@ -14,6 +15,7 @@ import {
   type IMessage,
   type IThreads,
 } from '@/store';
+import { getActiveProfile } from '@/utils/assistants';
 import { formatList } from '@/hooks/useFileDrop';
 import {
   getActiveWorkspaceAccount,
@@ -91,6 +93,11 @@ export const useThreadImport = ({ onDone }: { onDone?: () => void } = {}) => {
         }
         const { name, settings, version, messages } = result.chat;
         const base = getDefaultThread(settings);
+        // The file only names its assistant: the chat uses it when it is saved here too.
+        const profile = getActiveProfile(store.get(assistantsAtom), base.settings);
+        if (profile !== base.settings.profile) {
+          base.settings = { ...base.settings, profile, assistant: undefined };
+        }
         imported.push({
           name,
           thread: {

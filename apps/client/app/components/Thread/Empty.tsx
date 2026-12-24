@@ -6,7 +6,14 @@ import { HatGlassesIcon } from 'lucide-react';
 import { profiles } from 'utils';
 
 import useSubmitMessage from '@/hooks/useSubmitMessage';
-import { byokProviderRequestAtom, threadAtom, threadSettingsOpenAtom } from '@/store';
+import {
+  assistantsAtom,
+  byokProviderRequestAtom,
+  threadAssistantAtom,
+  threadAtom,
+  threadSettingsOpenAtom,
+} from '@/store';
+import { getActiveProfile } from '@/utils/assistants';
 import { Button } from '@/components/ui/button';
 import { useSettingsPanel } from '@/hooks/useUrlPanel';
 import DemoCards from './DemoCards';
@@ -20,7 +27,7 @@ const emptyTips = [
   {
     before: 'Open ',
     link: 'chat settings',
-    after: ' to change the assistant profile.',
+    after: ' to change the assistant.',
     target: 'thread',
   },
   {
@@ -60,7 +67,10 @@ const hiddenClass = 'pointer-events-none opacity-0 blur-[2px]';
 
 const Empty = ({ name, showHints }: IEmpty) => {
   const thread = useAtomValue(threadAtom);
-  const profile = thread?.settings.profile;
+  const assistants = useAtomValue(assistantsAtom);
+  const assistant = useAtomValue(threadAssistantAtom);
+  const profile = thread && getActiveProfile(assistants, thread.settings);
+  const isTextModel = (thread?.settings.modelType ?? 'text') === 'text';
   const setThreadSettingsOpen = useSetAtom(threadSettingsOpenAtom);
   const { openSettings } = useSettingsPanel();
   const setByokProviderRequest = useSetAtom(byokProviderRequestAtom);
@@ -69,10 +79,12 @@ const Empty = ({ name, showHints }: IEmpty) => {
   const isIncognito = Boolean(thread?.metadata.incognito);
 
   const hints = useMemo(() => profiles.find(({ code }) => code === profile)?.hints, [profile]);
-  const description = useMemo(
+  const profileDescription = useMemo(
     () => profiles.find(({ code }) => code === profile)?.description,
     [profile]
   );
+  const description =
+    assistant && isTextModel ? `Chatting with ${assistant.name}` : profileDescription;
   const [tip, setTip] = useState<(typeof emptyTips)[number]>(emptyTips[0]);
   const [shouldWave] = useState(() => !hasWaved());
 
@@ -90,6 +102,7 @@ const Empty = ({ name, showHints }: IEmpty) => {
   }, []);
 
   const showPrompts = Boolean(description && hints?.length);
+  const showDescription = showPrompts || Boolean(assistant && isTextModel);
 
   // Phones keep the greeting centered and the prompts just above the composer, within thumb reach.
   return (
@@ -125,17 +138,21 @@ const Empty = ({ name, showHints }: IEmpty) => {
           <p className="mx-auto mt-4 max-w-2xl text-muted-foreground sm:mt-6">
             Chat with many AI models in one place.
           </p>
-        ) : showPrompts || isIncognito ? (
+        ) : showDescription || isIncognito ? (
           <div className="mx-auto mt-4 grid max-w-2xl text-muted-foreground sm:mt-6">
-            {showPrompts && (
+            {showDescription && (
               <blockquote
                 aria-hidden={isIncognito || undefined}
-                className={clsx(swapClass, 'italic', isIncognito && hiddenClass)}>
+                className={clsx(
+                  swapClass,
+                  assistant ? '[overflow-wrap:anywhere]' : 'italic',
+                  isIncognito && hiddenClass
+                )}>
                 {description}
               </blockquote>
             )}
             {/* With no description to swap with, the hidden line would only leave a gap. */}
-            {(showPrompts || isIncognito) && (
+            {(showDescription || isIncognito) && (
               <p
                 aria-hidden={!isIncognito || undefined}
                 className={clsx(swapClass, 'text-balance', !isIncognito && hiddenClass)}>

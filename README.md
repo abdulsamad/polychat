@@ -11,10 +11,10 @@ PolyChat is a model evaluation app for focused conversations and creative work.
 - **Save prompt suites** - Store up to 20 prompts as a suite and run them in sequence against the selected models. Browse run history, filter by suite run, view a per-model summary, and export runs as JSON or CSV.
 - **Choose the right model** - Switch between supported language, image, and video models from a single conversation workspace.
 - **Tune each thread** - Choose a supported model, assistant profile, response language, and whether to send previous messages as multi-turn context, and how many: 10, 20, 50, 100, or all on your own keys (20 by default), while free models remember the last 10.
-- **Use focused profiles** - Switch between Normal, Developer, Snarky Bot, Grammar Corrector, Doctor, Teacher, Historian, Chef, Data Scientist, Legal Advisor, and Custom profiles.
-- **Personalize responses** - Save up to 4,000 characters of custom instructions locally and use them with the Custom profile.
+- **Use focused profiles** - Switch between Normal, Developer, Snarky Bot, Grammar Corrector, Doctor, Teacher, Historian, Chef, Data Scientist, and Legal Advisor profiles.
+- **Create your own assistants** - Save up to 20 assistants, each with a name, instructions, and an optional preferred model, and pick one for any chat.
 - **Inspect usage** - Turn on detailed usage to see each reply's model and its input, output, thinking, and cached tokens. Replies that used Firecrawl also show the credits it reported. From the second reply on, a chat summary adds up the tokens and credits and shows the average speed and the typical wait for the first token.
-- **Keep your work close** - Store threads, messages, generated images, preferences, and custom instructions locally in your browser.
+- **Keep your work close** - Store threads, messages, generated images, preferences, and assistants locally in your browser.
 - **Manage local data** - Rename or delete individual threads, delete all chats, or reset all local data from Settings.
 - **Bring your own keys** - Use Google Gemini, OpenAI, Anthropic, Mistral, DeepSeek, or OpenRouter keys through a browser-local session key or encrypted vault, with no account needed. Adding a key discovers the models available to it from that provider. Your key is kept only in your browser and requests go straight to the provider: it never reaches PolyChat's servers, whether you are signed in or not.
 - **Search the web** - Turn on Web search in a chat that uses your own key, and replies list the pages they drew on. Models with their own search use it; the others can search and read links with your [Firecrawl](https://www.firecrawl.dev) key, added under **Settings > Tools**. See [Web search and tools](#web-search-and-tools).

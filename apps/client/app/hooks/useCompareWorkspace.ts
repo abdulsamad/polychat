@@ -9,6 +9,8 @@ import {
   defaultConfig,
   hydrateThreadMessagesAtom,
   interruptPendingRequests,
+  loadAssistantsAtom,
+  resetAssistantsAtom,
   resetChatQueueAtom,
   threadAtom,
   threadSettingsOpenAtom,
@@ -38,6 +40,8 @@ const useCompareWorkspace = () => {
   const workspaceReady = useAtomValue(workspaceReadyAtom);
   const setWorkspaceReady = useSetAtom(workspaceReadyAtom);
   const setConfig = useSetAtom(configAtom);
+  const loadAssistants = useSetAtom(loadAssistantsAtom);
+  const resetAssistants = useSetAtom(resetAssistantsAtom);
   const setThread = useSetAtom(threadAtom);
   const hydrateThreadMessages = useSetAtom(hydrateThreadMessagesAtom);
   const clearThreadMessages = useSetAtom(clearThreadMessagesAtom);
@@ -73,6 +77,7 @@ const useCompareWorkspace = () => {
         clearSelectedMessages();
         clearThreadMessages();
         setConfig(defaultConfig);
+        resetAssistants();
         try {
           await waitForPersistence();
         } catch (error) {
@@ -83,7 +88,11 @@ const useCompareWorkspace = () => {
 
       setActiveWorkspaceAccount(accountId);
       try {
-        const [messages, savedConfig] = await Promise.all([getMessages(), getConfig()]);
+        const [messages, savedConfig] = await Promise.all([
+          getMessages(),
+          getConfig(),
+          loadAssistants(),
+        ]);
         if (cancelled) return;
         setConfig({ ...defaultConfig, ...savedConfig });
         hydrateThreadMessages(interruptPendingRequests(messages || {}));
@@ -105,6 +114,8 @@ const useCompareWorkspace = () => {
     closeSettings,
     hydrateThreadMessages,
     isLoaded,
+    loadAssistants,
+    resetAssistants,
     resetChatQueue,
     setConfig,
     setThread,

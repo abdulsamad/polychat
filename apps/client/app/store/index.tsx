@@ -31,7 +31,17 @@ import {
   setConfig,
   setThreads,
   THREAD_VERSION,
+  updateAssistants,
 } from '@/utils/lforage';
+import {
+  findAssistant,
+  saveAssistantDraft,
+  restoreAssistant,
+  LEGACY_ASSISTANT_ID,
+  type Assistant,
+  type UnsavedAssistant,
+  type AssistantRef,
+} from '@/utils/assistants';
 import type { ContextMessageLimit } from '@/utils/chat-context';
 import { forgetNewChat, rememberNewChat } from '@/utils/new-chat-session';
 import { canModelReadFiles } from '@/utils/message-actions';
@@ -44,6 +54,11 @@ import {
   type ReplacedAnswer,
 } from '@/utils/previous-reply';
 import { endPythonRuns } from '@/utils/reply-parts';
+import {
+  readAssistantDrafts,
+  saveAssistantDrafts,
+  type AssistantDrafts,
+} from '@/utils/assistant-drafts-session';
 import { saveQueuedPrompts } from '@/utils/queued-prompts-session';
 import { holdChatLock, releaseChatLock } from '@/utils/chat-tab-locks';
 import { discardThreadStream } from '@/utils/chat-stream-registry';
@@ -59,7 +74,7 @@ export const composerAttachmentsAtom = atom<ImageAttachment[]>([]);
 
 export const speechPlaybackAtom = atom(false);
 export const threadSettingsOpenAtom = atom(false);
-export const userSettingsScrollTargets = ['custom-instructions', 'byok', 'tools'] as const;
+export const userSettingsScrollTargets = ['assistants', 'byok', 'tools'] as const;
 export type UserSettingsScrollTarget = (typeof userSettingsScrollTargets)[number];
 export const userSettingsScrollTargetAtom = atom<UserSettingsScrollTarget | null>(null);
 // The provider whose key to add next, picked in Settings when it opens at the keys. 'any' readies
@@ -106,6 +121,8 @@ export interface IMessageCommons {
   webProblem?: WebProblem;
   metadata: {
     profile: null | profilesType; // null is for self
+    /** The saved assistant that replied, as it was named then. */
+    assistantName?: string;
     timestamp: number;
     model: enabledModelsType;
     usage?: IMessageUsage;
@@ -481,6 +498,8 @@ export interface IThreadSettings<T extends enabledModelsType> {
   modelProvider?: modelProviderType;
   modelType?: 'text' | 'image' | 'video';
   profile: profilesType;
+  /** The saved assistant in use, with the `custom` profile. Read it through findAssistant. */
+  assistant?: AssistantRef;
   conversationContextMode: ConversationContextMode;
   /**
    * How many earlier messages context sends. Optional so chats saved before it existed load;
@@ -635,6 +654,8 @@ export interface ChatJob {
   thread: IThread<enabledModelsType>;
   messages: IMessage[];
   config: IConfig;
+  /** The saved assistant this was sent to, as it was then: later edits don't reach it. */
+  assistant?: Pick<Assistant, 'name' | 'instructions'>;
   createdAt: number;
   /** The name the chat had before this prompt named it, so cancelling the prompt can undo it. */
   rename?: { from: string; to: string };
@@ -804,7 +825,18 @@ export const moveWaitingPromptsAtom = atom(
         job.threadId === threadId &&
         job.thread.settings.model === from &&
         canModelReadFiles(option, job.imageAttachments, runsPython)
-          ? { ...job, thread: { ...job.thread, settings } }
+          ? {
+              ...job,
+              thread: {
+                ...job.thread,
+                // The model changes; who answers stays as it was sent.
+                settings: {
+                  ...settings,
+                  profile: job.thread.settings.profile,
+                  assistant: job.thread.settings.assistant,
+                },
+              },
+            }
           : job
       )
     );
@@ -1559,6 +1591,7 @@ export interface IConfig {
   imageSize: ImageSizeType;
   quality: 'standard' | 'hd';
   style: 'vivid' | 'natural';
+  /** From before assistants could be saved: only read to make the first one (updateAssistants). */
   customInstructions: string;
 }
 
@@ -1580,4 +1613,140 @@ export const configSaveEffect = atomEffect((get) => {
   void enqueuePersistence(() => setConfig(config)).catch((err) =>
     console.error('Failed to save config', err)
   );
+});
+
+// Assistants
+
+export const assistantsAtom = atom<Assistant[]>([]);
+
+/** The saved assistant the open chat uses. */
+export const threadAssistantAtom = atom((get) => {
+  const thread = get(threadAtom);
+  return thread ? findAssistant(get(assistantsAtom), thread.settings) : undefined;
+});
+
+const ASSISTANTS_CHANNEL = 'polychat-assistants';
+
+/** Has the account's other tabs load its assistants again. */
+export const announceAssistants = (accountId = getActiveWorkspaceAccount()) => {
+  if (typeof BroadcastChannel === 'undefined') return;
+  const channel = new BroadcastChannel(ASSISTANTS_CHANNEL);
+  channel.postMessage(accountId);
+  channel.close();
+};
+
+const changeAssistantsAtom = atom(
+  null,
+  async (_get, set, change?: (assistants: Assistant[]) => Assistant[]) => {
+    const accountId = getActiveWorkspaceAccount();
+    const assistants = await updateAssistants(change);
+    if (getActiveWorkspaceAccount() === accountId) set(assistantsAtom, assistants);
+    if (change) announceAssistants(accountId);
+  }
+);
+
+/** Never rejects: chats must open even when the assistants can't be read. */
+export const loadAssistantsAtom = atom(null, async (get, set) => {
+  // As an account's workspace loads, the text this tab had unsaved comes back.
+  if (!get(workspaceReadyAtom))
+    set(assistantDraftsAtom, readAssistantDrafts(getActiveWorkspaceAccount()));
+  try {
+    await set(changeAssistantsAtom);
+  } catch (error) {
+    console.error('Failed to load assistants', error);
+  }
+});
+
+/** Saves a draft over `id`, or as a new assistant. Rejects when it can't be stored. */
+export const saveAssistantAtom = atom(
+  null,
+  async (_get, set, { draft, id }: { draft: UnsavedAssistant; id?: string }) => {
+    const newId = crypto.randomUUID();
+    let saved!: Assistant;
+    await set(changeAssistantsAtom, (assistants) => {
+      const result = saveAssistantDraft(assistants, draft, { id, newId, now: Date.now() });
+      saved = result.saved;
+      return result.assistants;
+    });
+    return saved;
+  }
+);
+
+export const deleteAssistantAtom = atom(null, async (_get, set, id: Assistant['id']) => {
+  await set(changeAssistantsAtom, (assistants) => assistants.filter((other) => other.id !== id));
+  // The text it was made from goes with it.
+  if (id === LEGACY_ASSISTANT_ID)
+    set(configAtom, (config) => ({ ...config, customInstructions: '' }));
+});
+
+/** Puts a deleted assistant back, under the id its chats still refer to. */
+export const restoreAssistantAtom = atom(null, async (_get, set, assistant: Assistant) => {
+  let restored!: Assistant;
+  await set(changeAssistantsAtom, (assistants) => {
+    const result = restoreAssistant(assistants, assistant);
+    restored = result.restored;
+    return result.assistants;
+  });
+  return restored;
+});
+
+/** Loads the assistants again when another tab changes them. */
+export const assistantsSyncEffect = atomEffect((get, set) => {
+  if (!get(workspaceReadyAtom) || typeof BroadcastChannel === 'undefined') return;
+  const accountId = getActiveWorkspaceAccount();
+  const channel = new BroadcastChannel(ASSISTANTS_CHANNEL);
+  channel.onmessage = ({ data }) => {
+    if (data === accountId && data === getActiveWorkspaceAccount()) {
+      void set(loadAssistantsAtom);
+    }
+  };
+  return () => channel.close();
+});
+
+/** The assistant being written: a new one, or `id`. From a chat, saving a new one uses it there. */
+export interface AssistantForm {
+  id?: Assistant['id'];
+  threadId?: ThreadId;
+  /** Set when a press asked for the form, which then takes focus. */
+  focus?: boolean;
+}
+
+export const assistantFormAtom = atom<AssistantForm | null>(null);
+/** Unsaved text per assistant ('' for a new one). Kept in the tab, so a reload doesn't lose it. */
+export const assistantDraftsAtom = atom<AssistantDrafts>({});
+
+export const assistantDraftsSessionEffect = atomEffect((get) => {
+  const drafts = get(assistantDraftsAtom);
+  if (get(workspaceReadyAtom)) saveAssistantDrafts(getActiveWorkspaceAccount(), drafts);
+});
+
+/** What happened to a chat's model when its assistant was picked. */
+export interface AssistantNotice {
+  text: string;
+  /** Offers to add this provider's key. */
+  provider?: modelProviderType;
+}
+
+export const assistantNoticeAtom = atom<
+  (AssistantNotice & { threadId: ThreadId; assistantId?: string; model: string }) | null
+>(null);
+
+/** The notice about the open chat, while it still has the assistant and model it is about. */
+export const threadAssistantNoticeAtom = atom((get) => {
+  const notice = get(assistantNoticeAtom);
+  const thread = get(threadAtom);
+  return notice &&
+    notice.threadId === thread?.id &&
+    notice.assistantId === thread.settings.assistant?.id &&
+    notice.model === thread.settings.model
+    ? notice
+    : null;
+});
+
+/** Forgets one account's assistants before another's load, or once everything is deleted. */
+export const resetAssistantsAtom = atom(null, (_get, set) => {
+  set(assistantsAtom, []);
+  set(assistantFormAtom, null);
+  set(assistantDraftsAtom, {});
+  set(assistantNoticeAtom, null);
 });

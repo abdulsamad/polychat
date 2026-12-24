@@ -4,7 +4,14 @@ import { toast } from 'sonner';
 
 import type { enabledModelsType } from 'utils';
 
-import { getSettingsForModel, type IThreadSettings, type UserSettingsScrollTarget } from '@/store';
+import {
+  getSettingsForModel,
+  type AssistantNotice,
+  type IThreadSettings,
+  type UserSettingsScrollTarget,
+} from '@/store';
+import { toAssistantSettings, type Assistant } from '@/utils/assistants';
+import { useAssistantPicker } from '@/hooks/useAssistantPicker';
 import type { ByokProvider } from '@/utils/byok-vault';
 import { cn } from '@/utils';
 import { setUserSettings } from '@/utils/lforage';
@@ -21,7 +28,7 @@ interface ThreadDefaultsSectionProps {
   /** The saved default model when it can't be used right now. */
   unavailableModel: string | null;
   availability: Pick<ModelAvailability, 'models' | 'findModel' | 'isProviderAvailable'>;
-  customInstructions: string;
+  onOpenAssistantForm: (id?: string) => void;
   onOpenSettings: (target: UserSettingsScrollTarget) => void;
   onAddProviderKey: (provider: ByokProvider) => void;
 }
@@ -32,7 +39,7 @@ const ThreadDefaultsSection = ({
   isLoading,
   unavailableModel,
   availability,
-  customInstructions,
+  onOpenAssistantForm,
   onOpenSettings,
   onAddProviderKey,
 }: ThreadDefaultsSectionProps) => {
@@ -50,7 +57,14 @@ const ThreadDefaultsSection = ({
     }, 1500);
   };
 
+  const { preparePreferredModel } = useAssistantPicker(availability);
+  const [assistantNotice, setAssistantNotice] = useState<AssistantNotice | null>(null);
+  const latestSettings = useRef(threadSettings);
+  latestSettings.current = threadSettings;
+
   const save = async (nextSettings: ThreadSettings) => {
+    setAssistantNotice(null);
+    latestSettings.current = nextSettings;
     setThreadSettings(nextSettings);
     try {
       await setUserSettings(nextSettings);
@@ -67,6 +81,19 @@ const ThreadDefaultsSection = ({
   const changeModel = (model: string) => {
     const selectedModel = availability.findModel(model);
     void save(getSettingsForModel(threadSettings, model, selectedModel) as ThreadSettings);
+  };
+
+  const pickAssistant = async (assistant: Assistant) => {
+    const currentModel = threadSettings.model;
+    void save({ ...threadSettings, ...toAssistantSettings(assistant) });
+    const { model } = assistant;
+    if (!model || model.name === currentModel) return;
+    const { option, notice } = await preparePreferredModel(model, currentModel);
+    // Changed again while a key was being unlocked.
+    const latest = latestSettings.current;
+    if (latest.assistant?.id !== assistant.id || latest.model !== currentModel) return;
+    if (option) void save(getSettingsForModel(latest, model.name, option));
+    setAssistantNotice(notice);
   };
 
   return (
@@ -98,7 +125,10 @@ const ThreadDefaultsSection = ({
             : undefined
         }
         availability={availability}
-        customInstructions={customInstructions}
+        assistantNotice={assistantNotice}
+        onPickAssistant={(assistant) => void pickAssistant(assistant)}
+        onPickProfile={(profile) => void save({ ...threadSettings, profile, assistant: undefined })}
+        onOpenAssistantForm={onOpenAssistantForm}
         onModelChange={changeModel}
         onChange={(update) => void save({ ...threadSettings, ...update })}
         onOpenSettings={onOpenSettings}

@@ -201,6 +201,7 @@ const MessageContent = ({
     requestState,
     emptyResponse,
     reasoningComplete,
+    assistantName,
   } = metadata;
   const thread = useAtomValue(threadAtom);
   const removeThreadMessage = useSetAtom(removeThreadMessageAtom);
@@ -252,6 +253,12 @@ const MessageContent = ({
   ) : null;
   const modelLabel = displayModel && (
     <span className="inline-flex min-w-0 max-w-full items-center gap-1">
+      {/* Phones hide the name beside the reply. */}
+      {assistantName && (
+        <span className="mr-1 max-w-[45%] shrink-0 truncate text-[11px] font-medium text-muted-foreground sm:hidden">
+          {assistantName}
+        </span>
+      )}
       {modelOption && !thread?.metadata.isDemo && (
         <ModelLogo model={modelOption} className="size-3.5" />
       )}
@@ -646,7 +653,12 @@ const MessageContent = ({
                       <ProfileAvatar profile={assistantProfile ?? 'normal'} />
                     )}
                     {/* 11px fits every profile's longest word in the column; long names take two lines. */}
-                    <span className="line-clamp-2 w-14 text-center text-[11px] leading-[14px] text-muted-foreground capitalize [overflow-wrap:anywhere]">
+                    <span
+                      className={clsx(
+                        'line-clamp-2 w-14 text-center text-[11px] leading-[14px] text-muted-foreground [overflow-wrap:anywhere]',
+                        // An assistant's name shows as it was typed.
+                        !assistantName && 'capitalize'
+                      )}>
                       {name}
                     </span>
                   </div>

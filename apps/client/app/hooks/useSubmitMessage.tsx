@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { BUSY_ELSEWHERE_REFUSAL } from '@/utils/chat-tab-locks';
 
 import {
+  assistantsAtom,
   cancelQueuedChatJobAtom,
   clearThreadChatErrorAtom,
   configAtom,
@@ -31,6 +32,7 @@ import type { enabledModelsType, ImageAttachment } from 'utils';
 import { abortThreadStream } from '@/utils/chat-stream-registry';
 import { getProviderKey } from '@/utils/byok-vault';
 import { canRunPython, getRequestKeys, hasLockedRequestKey } from '@/utils/request-keys';
+import { findAssistant, getActiveProfile } from '@/utils/assistants';
 import { getRetryRun } from '@/utils/retry-run';
 import { canModelReadFiles } from '@/utils/message-actions';
 import { keepReplacedReply, toReplySettings, type ReplacedAnswer } from '@/utils/previous-reply';
@@ -162,6 +164,8 @@ const useSubmitMessage = () => {
       const id = crypto.randomUUID();
       const assistantMessageId = crypto.randomUUID();
       const createdAt = getTime(new Date());
+      const assistants = store.get(assistantsAtom);
+      const assistant = findAssistant(assistants, requestSettings);
       const accepted = enqueueChatJob(
         {
           id,
@@ -171,7 +175,18 @@ const useSubmitMessage = () => {
           imageAttachments,
           userMessageId: retry?.of ?? id,
           assistantMessageId,
-          thread: switchTo ? { ...thread, settings: requestSettings } : thread,
+          thread: {
+            ...thread,
+            // A chat whose assistant was deleted answers as Normal.
+            settings: {
+              ...requestSettings,
+              profile: getActiveProfile(assistants, requestSettings),
+            },
+          },
+          assistant: assistant && {
+            name: assistant.name,
+            instructions: assistant.instructions,
+          },
           messages: history,
           config,
           createdAt,
@@ -214,6 +229,7 @@ const useSubmitMessage = () => {
       isBusyElsewhere,
       messages,
       setThread,
+      store,
       thread,
       unlockProviders,
     ]
