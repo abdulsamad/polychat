@@ -290,6 +290,13 @@ const renderDiagram = async (code: string, theme: 'default' | 'dark', id: string
   return toSvgImage(svg);
 };
 
+/** What the diagram says it shows, when its code has a title or description for screen readers. */
+const describeDiagram = (code: string) =>
+  ['accTitle', 'accDescr']
+    .map((name) => new RegExp(`^\\s*${name}\\s*:\\s*(.+)$`, 'm').exec(code)?.[1].trim())
+    .filter(Boolean)
+    .join('. ') || 'Diagram drawn from the Mermaid code';
+
 type DiagramState =
   | { status: 'loading' }
   | { status: 'ready'; image: SvgImage }
@@ -332,6 +339,7 @@ const MermaidPreview = ({ code, name }: { code: string; name: string }) => {
   }
 
   const { image } = state;
+  const alt = describeDiagram(code);
   // Saved files keep the background the diagram was drawn for.
   const background = () =>
     canvasRef.current ? getComputedStyle(canvasRef.current).backgroundColor : '#ffffff';
@@ -357,7 +365,7 @@ const MermaidPreview = ({ code, name }: { code: string; name: string }) => {
           src={image.src}
           width={image.width}
           height={image.height}
-          alt="Diagram drawn from the Mermaid code"
+          alt={alt}
           draggable={false}
           className="h-auto max-w-full"
         />
@@ -380,7 +388,7 @@ const MermaidPreview = ({ code, name }: { code: string; name: string }) => {
         open={isFullScreen}
         onOpenChange={setIsFullScreen}
         src={image.src}
-        alt="Diagram drawn from the Mermaid code"
+        alt={alt}
         width={image.width}
         height={image.height}
       />
