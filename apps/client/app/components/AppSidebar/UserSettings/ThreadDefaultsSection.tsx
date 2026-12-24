@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type Ref } from 'react';
 import { SlidersHorizontalIcon } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -22,6 +22,7 @@ type ModelAvailability = ReturnType<typeof useByokModelAvailability>;
 type ThreadSettings = IThreadSettings<enabledModelsType>;
 
 interface ThreadDefaultsSectionProps {
+  sectionRef: Ref<HTMLElement>;
   threadSettings: ThreadSettings;
   setThreadSettings: (settings: ThreadSettings) => void;
   isLoading: boolean;
@@ -34,6 +35,7 @@ interface ThreadDefaultsSectionProps {
 }
 
 const ThreadDefaultsSection = ({
+  sectionRef,
   threadSettings,
   setThreadSettings,
   isLoading,
@@ -97,7 +99,9 @@ const ThreadDefaultsSection = ({
   };
 
   return (
-    <section className="rounded-xl border border-primary/20 bg-primary/[0.035] p-4">
+    <section
+      ref={sectionRef}
+      className="rounded-xl border border-primary/20 bg-primary/[0.035] p-4">
       <div className="mb-4 flex items-start gap-3">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
           <SlidersHorizontalIcon className="size-4" />

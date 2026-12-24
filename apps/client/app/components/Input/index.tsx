@@ -27,6 +27,8 @@ import ImageAttachment from '@/components/Message/ImageAttachment';
 import AttachmentViewer from '@/components/Message/AttachmentViewer';
 import ModelPicker from '@/components/Input/ModelPicker';
 import VideoSettingsChip from '@/components/Input/VideoSettingsChip';
+import WebSearchNotice from '@/components/Input/WebSearchNotice';
+import WebSearchToggle from '@/components/Input/WebSearchToggle';
 import FileDropOverlay from '@/components/Input/FileDropOverlay';
 import VaultLockedChip from '@/components/Vault/VaultLockedChip';
 
@@ -174,6 +176,7 @@ const Text = () => {
             </>
           )}
           <ModelPicker models={models} selectedModel={selectedModel} />
+          {selectedModel && <WebSearchToggle model={selectedModel} />}
           {videoSettings && <div className="hidden min-w-0 @2xl:flex">{videoSettings}</div>}
           {/* Said before typing a long prompt, not only once Send is refused. */}
           {isBusyElsewhere && (
@@ -190,7 +193,7 @@ const Text = () => {
               providers={getRequestKeys(accountId, thread.settings, selectedModel?.supportsTools)}
             />
           )}
-          <div className="ml-auto flex shrink-0 items-center gap-2">
+          <div className="ml-auto flex shrink-0 items-center gap-1 @sm:gap-2">
             {isSpeaking && (
               <Button
                 type="button"
@@ -285,6 +288,7 @@ const Text = () => {
         <FileDropOverlay state={fileDrop} />
       </form>
       {isFreeModel && <FreeModelNotice />}
+      <WebSearchNotice model={selectedModel} />
       <AttachmentViewer
         attachment={previewAttachment}
         onClose={() => setPreviewAttachment(undefined)}

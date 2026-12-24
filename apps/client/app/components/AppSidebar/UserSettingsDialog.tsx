@@ -92,6 +92,7 @@ const UserSettingsDialog = ({
   const assistantsRef = useRef<HTMLElement>(null);
   const byokRef = useRef<HTMLElement>(null);
   const toolsRef = useRef<HTMLElement>(null);
+  const defaultsRef = useRef<HTMLElement>(null);
   const store = useStore();
   const [dangerAction, setDangerAction] = useState<DangerAction | null>(null);
   const [providerToRemove, setProviderToRemove] = useState<VaultKeyId | null>(null);
@@ -146,6 +147,7 @@ const UserSettingsDialog = ({
         assistants: assistantsRef,
         byok: byokRef,
         tools: toolsRef,
+        defaults: defaultsRef,
       }[scrollTarget];
       target.current?.scrollIntoView({
         behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
@@ -316,6 +318,7 @@ const UserSettingsDialog = ({
       {user ? keysSection : null}
       <LanguageSection />
       <ThreadDefaultsSection
+        sectionRef={defaultsRef}
         threadSettings={threadSettings}
         setThreadSettings={setThreadSettings}
         isLoading={isLoading}

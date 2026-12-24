@@ -70,6 +70,7 @@ export const webProblems = [
   'locked',
   'no-key',
   'no-tools',
+  'refused',
 ] as const;
 export type WebProblem = (typeof webProblems)[number];
 
