@@ -76,9 +76,7 @@ const RunDetails = ({
           aria-hidden="true"
         />
       </CollapsibleTrigger>
-      <CollapsibleContent className={cn('overflow-hidden', bodyClassName)}>
-        {body}
-      </CollapsibleContent>
+      <CollapsibleContent className={cn('overflow-clip', bodyClassName)}>{body}</CollapsibleContent>
     </Collapsible>
   );
 };
