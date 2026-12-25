@@ -68,6 +68,7 @@ import {
   DOCUMENT_NOTE,
   SCIPY_NOTE,
   SHOW_CHART_NOTE,
+  STATSMODELS_NOTE,
 } from './python/libraries';
 import {
   describeResult,
@@ -144,7 +145,7 @@ const MAX_PYTHON_RUNS = 5;
 // added. The new prompt names them instead (see toModelMessage).
 const PYTHON_TOOL_DESCRIPTION = [
   "Run Python in the user's browser and get back what it prints. Use it whenever an answer needs calculation, data analysis, a chart or a file made from data, rather than working numbers out yourself. Do not use it for code the user only wants to read.",
-  `Available: ${AVAILABLE_PYTHON}. ${SCIPY_NOTE} There is no internet access and no other package, matplotlib included.`,
+  `Available: ${AVAILABLE_PYTHON}. ${SCIPY_NOTE} ${STATSMODELS_NOTE} There is no internet access and no other package, matplotlib included.`,
   'Print what you need to see. Variables stay between runs in the same reply.',
   `To show a chart, ${SHOW_CHART_NOTE} Charts appear in the reply on their own.`,
   `To give the user a file, save it in /output. It appears in the reply as a download. ${DOCUMENT_NOTE}`,
