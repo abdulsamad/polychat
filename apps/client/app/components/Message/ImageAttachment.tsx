@@ -1,18 +1,11 @@
-import {
-  DownloadIcon,
-  FileSpreadsheetIcon,
-  FileTextIcon,
-  FileTypeIcon,
-  ImageOffIcon,
-  PresentationIcon,
-  XIcon,
-} from 'lucide-react';
+import { DownloadIcon, ImageOffIcon, XIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 
 import type { ImageAttachment as ImageAttachmentData } from 'utils';
 import { Button } from '@/components/ui/button';
 import DataFileButton from '@/components/DataCheck/DataFileButton';
+import FileTypeIcon from '@/components/FileTypeIcon';
 import { useIsFileMissing } from '@/hooks/useIsFileMissing';
 import { cn, downloadBlob, isDrawableImage } from '@/utils';
 import { canCheckData } from '@/utils/data-check';
@@ -40,12 +33,18 @@ const formatBytes = (bytes: number) => {
 
 /** By extension, which is what the person's computer opens a file by. */
 const FILE_KINDS = [
-  { extension: /\.docx?$/i, label: 'Word', Icon: FileTextIcon },
-  { extension: /\.pptx$/i, label: 'PowerPoint', Icon: PresentationIcon },
-  { extension: /\.pdf$/i, label: 'PDF', Icon: FileTypeIcon },
-  { extension: /\.xlsx$/i, label: 'Excel', Icon: FileSpreadsheetIcon },
-  { extension: /\.csv$/i, label: 'CSV', Icon: FileSpreadsheetIcon },
+  { extension: /\.docx?$/i, label: 'Word' },
+  { extension: /\.pptx$/i, label: 'PowerPoint' },
+  { extension: /\.pdf$/i, label: 'PDF' },
+  { extension: /\.xlsx$/i, label: 'Excel' },
+  { extension: /\.csv$/i, label: 'CSV' },
 ];
+
+/** Spreads the button that opens a file over its whole card. */
+const COVERS_CARD =
+  'after:absolute after:inset-0 after:rounded-xl focus-visible:ring-0 focus-visible:outline-none focus-visible:after:z-[2] focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset';
+/** Keeps the card's other buttons above the one that covers it. */
+const ABOVE_CARD = 'relative z-10';
 
 const ImageAttachment = ({
   attachment,
@@ -58,12 +57,10 @@ const ImageAttachment = ({
   const isImage = isDrawableImage(attachment);
   const isStaticExport = useIsStaticExport();
   const kind = FILE_KINDS.find(({ extension }) => extension.test(attachment.name));
-  const FileIcon = kind?.Icon ?? FileTextIcon;
   const isMissing = useIsFileMissing(attachment);
   const isCheckable = Boolean(onCheck) && canCheckData(attachment) && !isMissing;
-  /** The whole card downloads a file, unless a press on it does something else. */
-  const isAllLink = compact && !isImage && !isCheckable && !onRemove;
   const [imageError, setImageError] = useState(!attachment.dataUrl);
+  const canOpen = isCheckable || (isImage && !imageError && Boolean(onOpen));
 
   useEffect(() => {
     setImageError(!attachment.dataUrl);
@@ -86,8 +83,9 @@ const ImageAttachment = ({
       alt={attachment.name}
       className={
         compact
-          ? 'size-14 shrink-0 rounded-lg object-cover'
-          : 'block max-h-80 w-full object-contain'
+          ? 'size-14 shrink-0 rounded-lg object-cover transition-[scale] duration-150 ease-[var(--ease-out)] group-active/open:scale-[0.96] motion-reduce:group-active/open:scale-100'
+          : // Above the cover, so it can still be dragged out of the page.
+            'relative z-[1] block max-h-80 w-full object-contain'
       }
       loading="lazy"
       draggable={!compact}
@@ -97,11 +95,15 @@ const ImageAttachment = ({
 
   return (
     <figure
-      className={
+      className={cn(
         compact
-          ? 'relative flex w-full max-w-[22rem] items-center gap-2 overflow-hidden rounded-xl border border-border/70 bg-muted/50 p-1.5'
-          : 'w-full max-w-[28rem] overflow-hidden rounded-xl border border-border/70 bg-muted/40'
-      }>
+          ? 'relative isolate flex w-full max-w-[22rem] items-center gap-2 overflow-hidden rounded-xl border border-border/70 bg-muted/50 p-1.5'
+          : 'relative isolate w-full max-w-[28rem] overflow-hidden rounded-xl border border-border/70 bg-muted/40',
+        // Only while a press would open the file, not over the download button.
+        canOpen &&
+          compact &&
+          'transition-colors duration-150 [@media(hover:hover)]:has-[>button:hover]:bg-accent/70'
+      )}>
       {isCheckable ? (
         <DataFileButton
           attachment={attachment}
@@ -109,11 +111,12 @@ const ImageAttachment = ({
           // Only one that can still be removed was just attached.
           isUnasked={Boolean(onRemove)}
           onOpen={onCheck!}
+          className={cn('gap-3', COVERS_CARD)}
           iconClassName="size-11 self-start sm:size-14"
         />
       ) : !isImage ? (
-        <div className="flex size-14 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-          <FileIcon className="size-5" aria-hidden="true" />
+        <div className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-muted sm:size-14">
+          <FileTypeIcon name={attachment.name} className="size-9 sm:size-10" />
         </div>
       ) : imageError ? (
         <div
@@ -132,11 +135,7 @@ const ImageAttachment = ({
           onClick={onOpen}
           {...(viewerId ? { [VIEWER_IMAGE_ATTRIBUTE]: viewerId } : {})}
           aria-label={`View ${attachment.name} full screen`}
-          className={
-            compact
-              ? 'block shrink-0 overflow-hidden rounded-lg transition-[scale] duration-150 ease-[var(--ease-out)] active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:active:scale-100'
-              : 'block w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset'
-          }>
+          className={cn('group/open block', compact ? 'shrink-0' : 'w-full', COVERS_CARD)}>
           {picture}
         </button>
       ) : (
@@ -173,14 +172,16 @@ const ImageAttachment = ({
           </span>
         )}
         {isImage && (
-          <>
-            <span className="min-w-0 truncate text-foreground">
-              {imageError ? 'Image unavailable' : attachment.name}
-            </span>
+          <span
+            className={cn(
+              'flex min-w-0',
+              compact ? 'flex-1 flex-col gap-0.5' : 'items-center gap-2'
+            )}>
+            <span className="min-w-0 truncate text-foreground">{attachment.name}</span>
             <span className="shrink-0 text-xs text-muted-foreground">
-              {formatBytes(attachment.size)}
+              {imageError ? 'Image unavailable' : formatBytes(attachment.size)}
             </span>
-          </>
+          </span>
         )}
         {/* An exported picture is already in the page, so only a file gets the link there. */}
         {attachment.dataUrl && !(isStaticExport && isImage) && (
@@ -188,8 +189,8 @@ const ImageAttachment = ({
             href={attachment.dataUrl}
             download={attachment.name}
             className={cn(
-              'inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-11',
-              isAllLink && 'after:absolute after:inset-0'
+              ABOVE_CARD,
+              'inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-11'
             )}
             title={`Download ${attachment.name}`}
             aria-label={`Download ${attachment.name}`}>
@@ -201,8 +202,8 @@ const ImageAttachment = ({
             type="button"
             variant="ghost"
             className={cn(
-              'size-7 shrink-0 rounded-md p-0 text-muted-foreground hover:text-foreground pointer-coarse:size-11',
-              isAllLink && 'after:absolute after:inset-0'
+              ABOVE_CARD,
+              'size-7 shrink-0 rounded-md p-0 text-muted-foreground hover:text-foreground pointer-coarse:size-11'
             )}
             title={`Download ${attachment.name}`}
             aria-label={`Download ${attachment.name}`}
@@ -216,7 +217,10 @@ const ImageAttachment = ({
             variant="ghost"
             title={`Remove ${attachment.name}`}
             aria-label={`Remove ${attachment.name}`}
-            className="-mr-1 size-6 shrink-0 rounded-full p-0 pointer-coarse:size-11"
+            className={cn(
+              ABOVE_CARD,
+              '-mr-1 size-6 shrink-0 rounded-full p-0 pointer-coarse:size-11'
+            )}
             onClick={onRemove}>
             <XIcon className="size-3.5" />
           </Button>

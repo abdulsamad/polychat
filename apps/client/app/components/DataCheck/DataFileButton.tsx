@@ -1,6 +1,7 @@
-import { ChevronRightIcon, FileTextIcon, TableIcon } from 'lucide-react';
+import { ChevronRightIcon } from 'lucide-react';
 import type { ImageAttachment } from 'utils';
 
+import FileTypeIcon from '@/components/FileTypeIcon';
 import { useDataCheckHint } from '@/hooks/useDataCheck';
 import { cn } from '@/utils';
 import { cleanText } from '@/utils/data-check/values';
@@ -32,7 +33,6 @@ const DataFileButton = ({
   const hint = useDataCheckHint(attachment, isUnasked);
   const words = (hint ?? (size ? `${size}, see what's in it` : "See what's in it")).split(' ');
   const last = words.pop();
-  const Icon = hint ? TableIcon : FileTextIcon;
 
   return (
     <button
@@ -46,10 +46,10 @@ const DataFileButton = ({
       )}>
       <span
         className={cn(
-          'flex shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground transition-colors duration-150 group-hover/file:bg-accent group-hover/file:text-accent-foreground',
+          'flex shrink-0 items-center justify-center rounded-lg bg-muted transition-colors duration-150 group-hover/file:bg-accent',
           iconClassName
         )}>
-        <Icon className="size-5" aria-hidden="true" />
+        <FileTypeIcon name={attachment.name} className="size-9 sm:size-10" />
       </span>
       <span className="flex min-w-0 flex-col gap-0.5">
         <span className="truncate text-foreground">{name}</span>
