@@ -14,7 +14,12 @@ import { getDefaultThread, type IMessage } from '@/store';
 import { deleteAllChats, setActiveWorkspaceAccount, updateMessages } from '@/utils/lforage';
 import { storeFiles } from './stored-files';
 import { stubFileReader } from './stored-files.test-stub';
-import { exportThreadJson, formatThreadForSharing } from './thread-export';
+import {
+  exportThreadJson,
+  formatThreadForSharing,
+  getExportedThinking,
+  isExported,
+} from './thread-export';
 import { parseThreadExport } from './thread-import';
 
 test('found pictures are listed as links to their pages, never as the pictures', () => {
@@ -145,4 +150,37 @@ test('a JSON export holds its files, counts what is missing, and imports elsewhe
   const result = parseThreadExport(await exported!.text());
   assert.ok(result.ok);
   assert.deepEqual(result.chat.messages[0].imageAttachments, [file, gone]);
+});
+
+const reply = (metadata: object, more: object = {}) =>
+  ({
+    id: 'r',
+    role: 'assistant',
+    type: 'text',
+    content: 'Hi',
+    reasoning: 'Think',
+    metadata: { model: 'm', timestamp: 1, profile: 'normal', ...metadata },
+    ...more,
+  }) as unknown as IMessage;
+
+test('thinking leaves with a page only when a built-in assistant wrote it', () => {
+  assert.equal(getExportedThinking(reply({})), 'Think');
+  assert.equal(getExportedThinking(reply({ profile: 'developer' })), 'Think');
+  // Its own assistants, in new chats and in those from before their names were kept.
+  assert.equal(getExportedThinking(reply({ profile: 'custom', assistantName: 'Mine' })), undefined);
+  assert.equal(getExportedThinking(reply({ profile: 'custom' })), undefined);
+  assert.equal(getExportedThinking(reply({ assistantName: 'Mine' })), undefined);
+  // It can't be told who wrote it.
+  assert.equal(getExportedThinking(reply({ profile: null })), undefined);
+  assert.equal(getExportedThinking(reply({ profile: undefined })), undefined);
+  assert.equal(getExportedThinking(reply({}, { reasoning: ' ' })), undefined);
+  assert.equal(getExportedThinking(reply({}, { role: 'user' })), undefined);
+});
+
+test('only what was part of the exchange is in a page', () => {
+  const states = [undefined, 'streaming', 'interrupted', 'failed', 'unsent', 'queued'];
+  assert.deepEqual(
+    states.filter((requestState) => isExported(reply({ requestState }))),
+    [undefined, 'streaming', 'interrupted']
+  );
 });
