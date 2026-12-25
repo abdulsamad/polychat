@@ -9,6 +9,8 @@ import type { FinishedRun } from '@/utils/saved-reports/choose';
 export interface CodeRunOutcome {
   result: PythonResult;
   fileNames: string[];
+  /** Files this browser no longer has, by the names the code knows them by. */
+  missingNames: string[];
   /** Names of the earlier blocks that ran first, in order. */
   earlierNames: string[];
   earlierFailures: { name: string; error: string }[];
@@ -41,14 +43,13 @@ const useCodeRun = (
 
   const run = async () => {
     if (!source || stopRef.current) return;
-    const files = source.getFiles();
     const controller = new AbortController();
     const { signal } = controller;
-    const python = startPythonReply({ threadId: source.threadId, files, signal });
+    let python: ReturnType<typeof startPythonReply> | undefined;
     // Ended at once: one still waiting for its turn would otherwise hold on to it.
     const stop = () => {
       controller.abort();
-      python.end();
+      python?.end();
       stopRef.current = undefined;
     };
     stopRef.current = stop;
@@ -57,6 +58,9 @@ const useCodeRun = (
       setState({ status: 'running', progress, previous });
     showProgress({ phase: 'starting' });
     try {
+      const { files, missing } = await source.getFiles();
+      if (signal.aborted) return;
+      python = startPythonReply({ threadId: source.threadId, files, signal });
       const result = await python.run(
         code,
         (progress) => {
@@ -81,6 +85,7 @@ const useCodeRun = (
               names[at] ? [{ name: names[at], error: nameBlocks(error) }] : []
             ),
             fileNames: files.map(({ name }) => name),
+            missingNames: missing,
             runs: [
               ...earlier.slice(0, names.length).map((block, index): FinishedRun => {
                 const failure = result.earlierFailures?.find(({ at }) => at === index);

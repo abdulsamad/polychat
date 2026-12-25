@@ -1,4 +1,5 @@
 /* The words for a check as a whole. Those for each finding are in findings.ts. */
+import { FILE_MISSING_TEXT } from '@/utils/stored-files';
 import { formatShare, type FindingText } from './findings';
 import { countOf } from './hint';
 import type { ColumnSummary, ColumnType, DataCheck, DataCheckFailure } from './types';
@@ -45,6 +46,8 @@ export const describeFailure = (failure: DataCheckFailure) => {
   switch (failure) {
     case 'empty':
       return { title: 'This file is empty', detail: 'There is nothing in it to check.' };
+    case 'missing':
+      return { title: FILE_MISSING_TEXT, detail: 'Attach it again to check it.' };
     case 'damaged':
       return {
         title: "This file can't be opened",

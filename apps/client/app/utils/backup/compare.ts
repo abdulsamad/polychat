@@ -87,6 +87,7 @@ const columnSchema = exact<ICompareRunColumn>({
         size: z.number(),
         // History keeps only the names of files Python made.
         dataUrl: z.string().transform(() => ''),
+        fileId: z.unknown().transform(() => undefined),
       })
     )
   ),

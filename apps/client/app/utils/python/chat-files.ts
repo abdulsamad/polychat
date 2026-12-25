@@ -31,6 +31,11 @@ export interface PythonFiles {
   names: ReadonlyMap<string, string>;
 }
 
+export interface ChatFiles extends PythonFiles {
+  /** Files this browser no longer has, by the names Python knew them by. */
+  missing: string[];
+}
+
 /** Without folders, or the invisible characters that can make one extension look like another. */
 export const safeName = (name: string) => {
   const safe = name
@@ -39,25 +44,34 @@ export const safeName = (name: string) => {
   return /^\.*$/.test(safe) ? 'file' : safe;
 };
 
+/** Load the messages' files first (`withFiles`). */
 export const collectPythonFiles = (
   messages: readonly { imageAttachments?: ImageAttachment[]; fileAttachments?: ImageAttachment[] }[]
-): PythonFiles => {
-  const byName = new Map<string, PythonFile>();
+): ChatFiles => {
+  const byName = new Map<string, PythonFile & { content?: string }>();
   const names = new Map<string, string>();
   for (const { imageAttachments = [], fileAttachments = [] } of messages) {
     for (const attachment of [...imageAttachments, ...fileAttachments]) {
       if (!isDataFile(attachment)) continue;
-      const { id, dataUrl, size } = attachment;
+      const { id, dataUrl, size, fileId } = attachment;
+      const content = dataUrl || fileId;
       const [, stem, extension] = /^(.+?)(\.[^.]*)?$/s.exec(safeName(attachment.name))!;
       let name = `${stem}${extension ?? ''}`;
-      for (let at = 2; byName.has(name) && byName.get(name)?.dataUrl !== dataUrl; at += 1) {
+      for (let at = 2; byName.has(name) && byName.get(name)?.content !== content; at += 1) {
         name = `${stem}-${at}${extension ?? ''}`;
       }
-      byName.set(name, { name, dataUrl, size });
-      names.set(id, name);
+      byName.set(name, { name, dataUrl, size, content });
+      if (dataUrl) names.set(id, name);
     }
   }
-  return { files: [...byName.values()], names };
+  // One gone from this browser keeps its name, so the others keep theirs, but can't be opened.
+  const files: PythonFile[] = [];
+  const missing: string[] = [];
+  for (const { name, dataUrl, size } of byName.values()) {
+    if (dataUrl) files.push({ name, dataUrl, size });
+    else missing.push(name);
+  }
+  return { files, names, missing };
 };
 
 /** Bytes that hold more than `chars` characters: three each at most, a BOM and one cut in half. */

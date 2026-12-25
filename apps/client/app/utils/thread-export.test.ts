@@ -2,13 +2,20 @@
 // so bundle first (esbuild reads the alias from the tsconfig), then run with node's test runner. The
 // HTML renderer is left out: it loads only when asked, and needs Vite.
 //   esbuild apps/client/app/utils/thread-export.test.ts --bundle --platform=node --format=esm \
-//     --tsconfig=apps/client/tsconfig.json '--external:node:*' \
+//     --tsconfig=apps/client/tsconfig.json '--external:node:*' '--define:import.meta.env={}' \
+//     "--banner:js=import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" \
+//     --alias:localforage=./apps/client/app/utils/localforage.test-stub.ts \
 //     '--external:@/components/*' --outfile=/tmp/thread-export.test.mjs
 //   node --test /tmp/thread-export.test.mjs
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { IMessage } from '@/store';
-import { formatThreadForSharing } from './thread-export';
+import type { ImageAttachment } from 'utils';
+import { getDefaultThread, type IMessage } from '@/store';
+import { deleteAllChats, setActiveWorkspaceAccount, updateMessages } from '@/utils/lforage';
+import { storeFiles } from './stored-files';
+import { stubFileReader } from './stored-files.test-stub';
+import { exportThreadJson, formatThreadForSharing } from './thread-export';
+import { parseThreadExport } from './thread-import';
 
 test('found pictures are listed as links to their pages, never as the pictures', () => {
   const reply = {
@@ -72,4 +79,68 @@ test('Python is written as code, its output, and its charts as tables', () => {
     )
   );
   assert.ok(text.endsWith('Done.'));
+});
+
+const attach = (id: string, content = id): ImageAttachment => ({
+  id,
+  name: `${id}.csv`,
+  mediaType: 'text/csv',
+  size: content.length,
+  dataUrl: `data:text/csv;base64,${btoa(content)}`,
+});
+const gone: ImageAttachment = { ...attach('gone'), dataUrl: '', fileId: 'f'.repeat(64) };
+
+test('a JSON export holds its files, counts what is missing, and imports elsewhere', async () => {
+  stubFileReader();
+  setActiveWorkspaceAccount('exports');
+  const file = attach('a', 'content');
+  let pointer = file;
+  await updateMessages(async (stored) => {
+    const { stored: kept } = await storeFiles({
+      chat: [
+        { id: 'm', role: 'user', type: 'text', imageAttachments: [file] } as unknown as IMessage,
+      ],
+    });
+    pointer = kept.chat[0].imageAttachments![0];
+    return stored;
+  });
+  assert.equal(pointer.dataUrl, '');
+  let exported: Blob | undefined;
+  Object.assign(globalThis, {
+    document: {
+      createElement: () => ({ click: () => {}, remove: () => {} }),
+      body: { appendChild: () => {} },
+    },
+    window: { setTimeout: () => 0 },
+  });
+  const { createObjectURL } = URL;
+  URL.createObjectURL = (blob) => {
+    exported = blob as Blob;
+    return 'blob:export';
+  };
+  const { pinned: _pinned, ...metadata } = getDefaultThread().metadata;
+  const thread = { ...getDefaultThread(), metadata };
+  const metadataOf = { timestamp: 1, model: 'claude-x', profile: null };
+  const own = [
+    {
+      id: 'm',
+      role: 'user',
+      type: 'text',
+      content: 'm',
+      metadata: metadataOf,
+      imageAttachments: [pointer, gone],
+    },
+  ] as unknown as IMessage[];
+  try {
+    assert.equal(await exportThreadJson('Chat', thread, own), 1);
+  } finally {
+    URL.createObjectURL = createObjectURL;
+    delete (globalThis as { document?: unknown }).document;
+    delete (globalThis as { window?: unknown }).window;
+  }
+  // As in another browser.
+  await deleteAllChats();
+  const result = parseThreadExport(await exported!.text());
+  assert.ok(result.ok);
+  assert.deepEqual(result.chat.messages[0].imageAttachments, [file, gone]);
 });
