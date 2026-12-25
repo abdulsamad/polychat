@@ -28,8 +28,8 @@ const problems: Record<FileTextProblem, { title: string; detail: string }> = {
   },
 };
 
-const countPictures = (count: number) =>
-  count === 1 ? '1 picture' : `${count.toLocaleString()} pictures`;
+const countPictures = (count: number, hasRepeats: boolean) =>
+  count === 1 ? '1 picture' : `${count.toLocaleString()} ${hasRepeats ? 'different ' : ''}pictures`;
 
 const Problem = ({ title, detail }: { title: string; detail?: string }) => (
   <div className="flex flex-1 flex-col items-center justify-center gap-1 px-4 text-center">
@@ -40,12 +40,12 @@ const Problem = ({ title, detail }: { title: string; detail?: string }) => (
 
 /** What the text lacks, so nobody takes it for the whole file. */
 const Notes = ({ text }: { text: Text }) => {
-  const { pictures, hasChanges, authors, hasHiddenText, chars } = text;
+  const { pictures, hasRepeatedPictures, hasChanges, authors, hasHiddenText, chars } = text;
   const notes = [
     pictures > 0 && (
       <>
-        {countPictures(pictures)} not shown. Models can&apos;t see {pictures === 1 ? 'it' : 'them'}{' '}
-        either.
+        {countPictures(pictures, hasRepeatedPictures)} not shown. On your own key, models that read
+        images can see most pictures.
       </>
     ),
     hasChanges && (
@@ -161,7 +161,7 @@ const FileText = ({ attachment }: { attachment: ImageAttachment }) => {
           title={isPlain ? 'This file is empty' : 'There is no text in this file'}
           detail={
             text.pictures
-              ? `It has ${countPictures(text.pictures)}, which can't be shown here. Download the file to see ${text.pictures === 1 ? 'it' : 'them'}.`
+              ? `It has ${countPictures(text.pictures, text.hasRepeatedPictures)}, which can't be shown here. Download the file to see ${text.pictures === 1 ? 'it' : 'them'}.`
               : undefined
           }
         />

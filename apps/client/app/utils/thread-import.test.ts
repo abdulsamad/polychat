@@ -30,6 +30,7 @@ const reply = {
     { url: 'javascript:alert(1)', start: 6, end: 9 },
   ],
   unreadLinks: ['https://example.org', 'javascript:alert(2)'],
+  arePicturesLeftOut: true,
   webActivity: { activity: 'search' },
   metadata: { profile: null, timestamp: 2, model: 'claude-x', requestState: 'streaming' },
 };
@@ -90,6 +91,7 @@ test('drops links that could run script, and the citations that pointed at them'
   assert.deepEqual(answer.sources, [{ url: 'https://example.com', title: 'Example' }]);
   assert.deepEqual(answer.citations, [{ url: 'https://example.com', start: 0, end: 5 }]);
   assert.deepEqual(answer.unreadLinks, ['https://example.org']);
+  assert.equal(answer.arePicturesLeftOut, true);
 });
 
 test('a reply still streaming at export comes back interrupted, without live fields', () => {

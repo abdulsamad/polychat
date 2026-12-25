@@ -43,6 +43,7 @@ import {
 import { canCompareRunPython, getComparePythonUnavailable } from '@/utils/request-keys';
 import { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
 import usePartlyReadNote from '@/hooks/usePartlyReadNote';
+import usePicturesNote from '@/hooks/usePicturesNote';
 import useCompareRun, {
   isSettledStatus,
   type CompareColumnState,
@@ -439,6 +440,17 @@ const Compare = () => {
       : [];
   const partlyReadNote = usePartlyReadNote(shownFiles, {
     isFree: fileTargets.some(({ model }) => isSharedModel(model)),
+    runsPython: fileTargets.every(canRunPython),
+  });
+  const canSeePictures = (model: string) =>
+    !isSharedModel(model) && Boolean(findModel(model)?.supportsVision);
+  const ownKeyTargets = fileTargets.filter(({ model }) => !isSharedModel(model));
+  const { picturesNote, filesWithPictures } = usePicturesNote(shownFiles, {
+    count: canAttachType(DOCX_MEDIA_TYPE) ? fileTargets.length : 0,
+    seeing: fileTargets.filter(({ model }) => canSeePictures(model)).length,
+    areFree: !ownKeyTargets.length,
+    isAdviceGiven: Boolean(partlyReadNote),
+    sentAlong: isFollowingUp ? run?.imageAttachments : undefined,
     runsPython: fileTargets.every(canRunPython),
   });
   const canSubmit =
@@ -1316,6 +1328,11 @@ const Compare = () => {
                       isShared={isSharedModel(slot.model)}
                       pythonUnavailable={getPythonUnavailable(slot)}
                       isWithoutPython={someSlotRunsPython && Boolean(getPythonUnavailable(slot))}
+                      unseenPictureFiles={
+                        isBlind || isIdentityHidden || canSeePictures(slot.model)
+                          ? 0
+                          : filesWithPictures
+                      }
                       canEdit={canEditSlots}
                       canRemove={canRemovePane}
                       maxSamples={maxSamplesFor(slot)}
@@ -1448,6 +1465,13 @@ const Compare = () => {
               {partlyReadNote && (
                 <p role="status" className="mb-2 px-1 text-xs text-muted-foreground">
                   {partlyReadNote}
+                </p>
+              )}
+              {picturesNote && (
+                <p
+                  role="status"
+                  className="mb-2 px-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                  {picturesNote}
                 </p>
               )}
               <CompareComposer

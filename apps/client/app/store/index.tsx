@@ -140,6 +140,8 @@ export interface IMessageCommons {
   searchService?: 'firecrawl';
   /** Why the reply may lack web results: its search service failed. */
   webProblem?: WebProblem;
+  /** The pictures inside an attached document couldn't be sent, so the reply uses only its text. */
+  arePicturesLeftOut?: true;
   metadata: {
     profile: null | profilesType; // null is for self
     /** The saved assistant that replied, as it was named then. */

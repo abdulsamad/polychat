@@ -161,6 +161,7 @@ export const messageSchema = z
       oneOf<NonNullable<IMessageCommons['searchService']>>({ firecrawl: true })
     ),
     webProblem: optional(z.enum(webProblems)),
+    arePicturesLeftOut: optional(z.literal(true)),
     image_url: imageSchema.optional(),
     video_url: videoSchema.optional(),
     metadata: z.object({

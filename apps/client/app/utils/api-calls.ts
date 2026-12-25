@@ -69,6 +69,8 @@ interface IGetGeneratedTextBase {
   /** Only used with the user's own key; the hosted server has no image models. */
   imageTool?: ImageToolOptions;
   python?: PythonToolOptions;
+  readPictures?: Parameters<typeof streamByokText>[0]['readPictures'];
+  idsWithoutPictures?: Parameters<typeof streamByokText>[0]['idsWithoutPictures'];
   /** The model's reply limit from the provider's model list, for own-key requests. */
   maxOutputTokens?: number;
   /** What the model can do on the web, for own-key requests. */
@@ -114,6 +116,8 @@ export const getGeneratedText = async ({
   imageAttachments,
   imageTool,
   python,
+  readPictures,
+  idsWithoutPictures,
   maxOutputTokens,
   webAccess,
   firecrawlKey,
@@ -170,6 +174,8 @@ export const getGeneratedText = async ({
         imageAttachments,
         imageTool,
         python,
+        readPictures,
+        idsWithoutPictures,
         apiKey,
         maxOutputTokens,
         webAccess,

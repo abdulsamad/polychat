@@ -21,6 +21,7 @@ export interface FileText {
   hasWords: boolean;
   isWhole: boolean;
   pictures: number;
+  hasRepeatedPictures: boolean;
   hasChanges: boolean;
   hasHiddenText: boolean;
   /** Who made the tracked changes. */
@@ -104,6 +105,7 @@ const readPlainText = (bytes: Uint8Array<ArrayBuffer>, maxChars: number): FileTe
     hasWords: Boolean(text.trim()),
     isWhole: whole.length <= maxChars,
     pictures: 0,
+    hasRepeatedPictures: false,
     hasChanges: false,
     hasHiddenText: false,
     authors: [],
@@ -119,16 +121,16 @@ export const readFileText = async ({
   const bytes =
     typeof file === 'string' ? decodeDataUrl(file) : new Uint8Array(await file.arrayBuffer());
   if (kind === 'text') return readPlainText(bytes, maxChars);
-  const { text, pieces, authors, isWhole, pictures, hasChanges, hasHiddenText } =
-    await readDocument(bytes, kind, maxChars);
+  const { text, pieces, authors, isWhole, ...facts } = await readDocument(bytes, kind, maxChars);
   return {
     parts: toParts(pieces),
     chars: text.length,
     hasWords: hasWords(text),
     isWhole,
-    pictures,
-    hasChanges,
-    hasHiddenText,
+    pictures: facts.pictures,
+    hasRepeatedPictures: facts.hasRepeatedPictures,
+    hasChanges: facts.hasChanges,
+    hasHiddenText: facts.hasHiddenText,
     authors: [...authors],
   };
 };

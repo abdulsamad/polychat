@@ -29,6 +29,7 @@ import {
 import { motion, useReducedMotion } from 'motion/react';
 
 import { modelProviderLabels } from 'utils';
+import { PICTURES_LEFT_OUT_TEXT } from '@/utils/document-pictures/describe';
 import { VIDEO_REQUEST_LOST } from '@/utils/video-jobs';
 import type { ByokProvider } from '@/utils/byok-vault';
 import { cn, isDrawableImage } from '@/utils';
@@ -417,7 +418,11 @@ const CompareColumn = ({
   );
   const thinking = thinkingMs(column);
   const words = hasContent ? wordCount(content) : 0;
-  const finishNotice = column.finishReason ? finishNotices[column.finishReason] : undefined;
+  const notices = [
+    column.finishReason && finishNotices[column.finishReason],
+    // It would narrow down a blind model.
+    column.arePicturesLeftOut && !isIdentityHidden && PICTURES_LEFT_OUT_TEXT,
+  ].filter((notice) => typeof notice === 'string');
   const totalMetric: Metric = {
     label: 'Total',
     value: isLive ? liveDuration : formatDuration(column.totalMs),
@@ -808,12 +813,14 @@ const CompareColumn = ({
       </ScrollArea>
 
       <footer className="flex min-w-0 flex-col gap-2 border-t border-border/70 px-3 py-2.5 lg:gap-3 lg:px-4 lg:py-3">
-        {finishNotice && (
-          <p className="flex min-w-0 items-start gap-1.5 rounded-lg bg-muted px-2.5 py-1.5 text-xs text-muted-foreground duration-200 ease-[var(--ease-out)] animate-in fade-in-0 motion-safe:slide-in-from-bottom-1">
+        {notices.map((notice) => (
+          <p
+            key={notice}
+            className="flex min-w-0 items-start gap-1.5 rounded-lg bg-muted px-2.5 py-1.5 text-xs text-muted-foreground duration-200 ease-[var(--ease-out)] animate-in fade-in-0 motion-safe:slide-in-from-bottom-1">
             <TriangleAlertIcon className="mt-px size-3.5 shrink-0" aria-hidden="true" />
-            <span className="min-w-0">{finishNotice}</span>
+            <span className="min-w-0">{notice}</span>
           </p>
-        )}
+        ))}
         {isWithoutPython && !isIdentityHidden && (
           <p className="px-0.5 text-xs text-muted-foreground">
             Answered without Python, which other models here used.

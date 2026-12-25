@@ -37,6 +37,7 @@ import {
 } from '@/utils/read-attachments';
 import { canRunPython } from '@/utils/request-keys';
 import usePartlyReadNote from './usePartlyReadNote';
+import usePicturesNote, { useCountedPictures } from './usePicturesNote';
 import useReadFiles, { describeReading } from './useReadFiles';
 import { useByokModelAvailability } from './useByokModelAvailability';
 import useFileDrop, {
@@ -422,14 +423,36 @@ const useCustomEditor = () => {
   );
 
   const partlyReadNote = usePartlyReadNote(imageAttachments, { isFree: isFreeModel, runsPython });
+  const { picturesNote } = usePicturesNote(imageAttachments, {
+    count: canAttachDocuments ? 1 : 0,
+    seeing: canAttachImages ? 1 : 0,
+    areFree: isFreeModel,
+    isAdviceGiven: Boolean(partlyReadNote),
+    runsPython,
+  });
   // Python opens files from earlier, where the chat sends its history. Nothing else reaches them.
   const canOpenEarlier = runsPython && thread?.settings.conversationContextMode === 'multi-turn';
-  const filesLeftOut = useAtomValue(earlierFilesAtom).filter(
+  const earlierFiles = useAtomValue(earlierFilesAtom).filter(
     (file) =>
       canAttachType(file.mediaType) &&
-      !(canOpenEarlier && isPythonFile(file)) &&
       ![...imageAttachments, ...readingFiles].some(({ name }) => name === file.name)
   );
+  const isOpenedByPython = (file: ImageAttachment) => canOpenEarlier && isPythonFile(file);
+  const unreachedFiles = earlierFiles.filter((file) => !isOpenedByPython(file));
+  // Python has no use for the pictures in them.
+  const earlierPictures = useCountedPictures(
+    canAttachImages && canAttachDocuments && !isFreeModel
+      ? earlierFiles.filter(isOpenedByPython)
+      : [],
+    runsPython
+  );
+  const filesLeftOut = [
+    ...unreachedFiles,
+    ...earlierFiles.filter(({ id }) =>
+      earlierPictures?.some((counted) => counted.id === id && counted.sent > 0)
+    ),
+  ];
+  const areOnlyPicturesLeftOut = !unreachedFiles.length;
 
   return {
     editor,
@@ -445,7 +468,9 @@ const useCustomEditor = () => {
     cancelReading,
     hasUnreadableFiles,
     partlyReadNote,
+    picturesNote,
     filesLeftOut,
+    areOnlyPicturesLeftOut,
     canAttach,
     canAttachPictures: canAttachImages || canAttachVideos,
     attachLabel: `Attach ${formatList(attachableKinds)}`,

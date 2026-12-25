@@ -577,6 +577,8 @@ export interface ICompareRunColumn {
   hasPython?: true;
   ranPython?: true;
   pythonRuns?: PythonRun[];
+  /** The pictures inside an attached document couldn't be sent, so the answer uses only its text. */
+  arePicturesLeftOut?: true;
   /** Files Python made. History keeps their names, not their data. */
   fileAttachments?: ImageAttachment[];
   error?: string;
