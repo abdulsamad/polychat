@@ -43,6 +43,9 @@ const listParts = (part: SvgPart): SvgPart[] => [
 /** Whether it can repeat parts in a way `countDrawnParts` doesn't see. */
 export const hasUncountedParts = (root: SvgPart) => {
   const parts = listParts(root);
+  const ids = new Set(parts.map(({ id }) => id));
+  /** Browsers also find an id by its encoded form. One not found here may be found there. */
+  const isUnknown = (id: string) => !ids.has(id.trim());
   const isPlain = (id: string) =>
     parts.every((part) => part.id !== id || PLAIN_TARGETS.test(part.localName));
   return parts.some((part) => {
@@ -51,12 +54,14 @@ export const hasUncountedParts = (root: SvgPart) => {
       // Escapes can spell "url", and a custom property can carry one elsewhere.
       if (/\\|@import|--[\w-]+\s*:[^;}]*url/i.test(css)) return true;
       const links = css.match(/url\(/gi) ?? [];
-      const ids = Array.from(css.matchAll(LINKED_IDS), ([, id]) => id.trim());
-      return ids.length !== links.length || !ids.every(isPlain);
+      const linked = Array.from(css.matchAll(LINKED_IDS), ([, id]) => id.trim());
+      return linked.length !== links.length || linked.some(isUnknown) || !linked.every(isPlain);
     }
     return Array.from(part.attributes).some(
       ({ name, value }) =>
-        (/url|style/i.test(value + name) && /\\|--[\w-]+\s*:[^;]*url/i.test(value)) ||
+        /\\[^(]*\(|--[\w-]+\s*:[^;]*url/i.test(value) ||
+        Array.from(value.matchAll(LINKED_IDS), ([, id]) => id).some(isUnknown) ||
+        (/href$/i.test(name) && /^\s*#./.test(value) && isUnknown(value.trim().slice(1))) ||
         // A drawing inside the drawing.
         /data:image\/svg/i.test(value.replace(/\s/g, '')) ||
         (name === 'attributeName' && /href/i.test(value))
@@ -86,8 +91,8 @@ export const countDrawnParts = (root: SvgPart) => {
   const count = (part: SvgPart): number => {
     const known = counts.get(part);
     if (known !== undefined) return known;
-    // One that shows itself is drawn without that.
-    counts.set(part, 0);
+    // One that shows itself can't be counted: what it comes to depends on where it is met first.
+    counts.set(part, Infinity);
     const countTarget = (id?: string) => {
       const target = id && parts.get(id);
       return target ? count(target) : 0;
@@ -99,7 +104,7 @@ export const countDrawnParts = (root: SvgPart) => {
       if (/href$/i.test(name)) total += countTarget(/^\s*#(.+?)\s*$/.exec(value)?.[1]);
       else for (const [, id] of value.matchAll(LINKED_IDS)) linked += countTarget(id);
     }
-    total += total * linked;
+    if (linked) total += total * linked;
     counts.set(part, total);
     return total;
   };
