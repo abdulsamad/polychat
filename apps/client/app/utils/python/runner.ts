@@ -4,7 +4,12 @@ import { DOCX_MEDIA_TYPE, isTouchDevice, XLSX_MEDIA_TYPE } from '@/utils';
 import { decodeDataUrl } from '@/utils/data-url';
 import manifest from './files.json';
 import { safeName } from './chat-files';
-import { describeLibraries, findPythonLibraries, type PythonLibrary } from './libraries';
+import {
+  describeLibraries,
+  findPythonLibraries,
+  pythonFonts,
+  type PythonLibrary,
+} from './libraries';
 import {
   CLEARED_NOTE,
   MAX_CREATED_BYTES,
@@ -285,6 +290,10 @@ const getMissingFiles = ({ libraryFiles }: Session, names: readonly PythonLibrar
   return manifest.libraryFiles.filter(({ name }) => wanted.has(name) && !libraryFiles.has(name));
 };
 
+/** Until this has passed, files the browser already has are not called a download. */
+const getQuietMs = (list: readonly HostedFile[]) =>
+  list.every(({ name }) => cachedFiles.has(name)) ? REFETCH_MS : CACHED_LOAD_MS;
+
 const addLibraries = async (
   session: Session,
   names: readonly PythonLibrary[],
@@ -298,7 +307,7 @@ const addLibraries = async (
   );
   const isLarge = missing.reduce((total, { size }) => total + size, 0) > LARGE_LIBRARY_BYTES;
   const shownLibrary = isLarge ? library : undefined;
-  const quietMs = missing.every(({ name }) => cachedFiles.has(name)) ? REFETCH_MS : CACHED_LOAD_MS;
+  const quietMs = getQuietMs(missing);
   const startedAt = performance.now();
   const signals = [signal, session.closing.signal];
   const packages = await downloadPython(missing, signals, (progress) => {
@@ -320,6 +329,28 @@ const addLibraries = async (
     cachedFiles.add(name);
   }
   return shownLibrary;
+};
+
+/** Hands a run the font it waits for, or word that it can't have it: a PDF comes out without one. */
+const addFont = async (
+  session: Session,
+  name: string,
+  signal: AbortSignal | undefined,
+  onProgress: PythonRequest['onProgress']
+) => {
+  if (session.isClosed || signal?.aborted) return;
+  const list = manifest.libraryFiles.filter((file) => file.name === name);
+  const quietMs = getQuietMs(list);
+  const startedAt = performance.now();
+  const files = await downloadPython(list, [signal, session.closing.signal], (progress) => {
+    if (progress.phase === 'downloading' && performance.now() - startedAt > quietMs) {
+      onProgress({ ...progress, library: `${pythonFonts[name]} for the PDF` });
+    }
+  }).catch(() => undefined);
+  if (session.isClosed || signal?.aborted) return;
+  if (files) cachedFiles.add(name);
+  const bytes = files?.[name];
+  session.sandbox.post({ type: 'font', name, bytes }, bytes && [bytes]);
 };
 
 const admit = () => {
@@ -451,7 +482,15 @@ const run = async (place: Place, request: PythonRequest): Promise<PythonResult> 
   return new Promise<PythonResult>((resolve, reject) => {
     const id = crypto.randomUUID();
     let timer: ReturnType<typeof setTimeout>;
+    let endsAt = 0;
+    const setLimit = (ms: number, onEnd: () => void) => {
+      clearTimeout(timer);
+      endsAt = performance.now() + ms;
+      timer = setTimeout(onEnd, ms);
+    };
+    let isSettled = false;
     const settle = () => {
+      isSettled = true;
       clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);
       current.onMessage = undefined;
@@ -471,14 +510,13 @@ const run = async (place: Place, request: PythonRequest): Promise<PythonResult> 
       reject(error);
     };
     const start = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => {
+      setLimit(START_LIMIT_MS, () =>
         failToStart(
           new PythonUnavailableError(
             library ? `${library} took too long to load on this device. Try again.` : CANNOT_START
           )
-        );
-      }, START_LIMIT_MS);
+        )
+      );
       current.sandbox.post({
         type: 'run',
         id,
@@ -499,6 +537,10 @@ const run = async (place: Place, request: PythonRequest): Promise<PythonResult> 
       resolve({ error: `${error} ${CLEARED_NOTE}` });
     };
 
+    const endAtLimit = () =>
+      refuse(`Stopped after ${RUN_LIMIT_MS / 1000} seconds, the limit for one run.`);
+    /** Once each, or the code could keep putting its own time limit off by asking. */
+    const askedFonts = new Set<string>();
     let isRunning = false;
     current.onMessage = (data) => {
       const parsed = sandboxMessageSchema.safeParse(data);
@@ -534,10 +576,24 @@ const run = async (place: Place, request: PythonRequest): Promise<PythonResult> 
         if (isRunning) return;
         isRunning = true;
         onProgress({ phase: 'running' });
+        setLimit(RUN_LIMIT_MS, endAtLimit);
+      } else if (message.type === 'needs-font') {
+        const { font } = message;
+        if (!isRunning || !Object.hasOwn(pythonFonts, font) || askedFonts.has(font)) return;
+        askedFonts.add(font);
+        const left = endsAt - performance.now();
         clearTimeout(timer);
-        timer = setTimeout(() => {
-          refuse(`Stopped after ${RUN_LIMIT_MS / 1000} seconds, the limit for one run.`);
-        }, RUN_LIMIT_MS);
+        /** Code can end its run without waiting for the font. */
+        const report = (progress: PythonProgress) => {
+          if (!isSettled) onProgress(progress);
+        };
+        void libraryDownloads
+          .joinAsReply(report, () => addFont(current, font, signal, report))
+          .then(() => {
+            if (isSettled) return;
+            onProgress({ phase: 'running' });
+            setLimit(left, endAtLimit);
+          });
       } else {
         const text = pythonOutputSchema.safeParse(parseJson(message.json));
         if (!text.success) {
@@ -545,7 +601,7 @@ const run = async (place: Place, request: PythonRequest): Promise<PythonResult> 
           return;
         }
         settle();
-        const { output, error, charts, earlier: ran, earlierFailures } = text.data;
+        const { output, note, error, charts, earlier: ran, earlierFailures } = text.data;
         // The worker keeps to this limit too, but the code could have sent the result itself.
         const created = message.files.filter(({ bytes }) => {
           if (current.createdBytes + bytes.byteLength > MAX_CREATED_BYTES) return false;
@@ -554,6 +610,7 @@ const run = async (place: Place, request: PythonRequest): Promise<PythonResult> 
         });
         resolve({
           ...(output && { output }),
+          ...(note && { note }),
           ...(error && { error }),
           ...(charts.length && { charts }),
           ...(ran && { earlier: ran }),

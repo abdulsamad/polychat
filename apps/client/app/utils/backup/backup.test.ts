@@ -182,7 +182,7 @@ const richChat: IMessage[] = [
     sources: [{ url: 'https://example.com', title: 'Cats' }],
     citations: [{ url: 'https://example.com', start: 0, end: 5 }],
     searchQueries: ['cat'],
-    pythonRuns: [{ id: '0', code: 'print(1)', status: 'done', output: '1' }],
+    pythonRuns: [{ id: '0', code: 'print(1)', status: 'done', output: '1', note: 'No font' }],
     metadata: {
       profile: 'normal',
       timestamp: 2,

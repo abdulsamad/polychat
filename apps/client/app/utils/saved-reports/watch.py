@@ -64,6 +64,9 @@ def on_event(event, args):
     if event != "open":
         return
     try:
+        # The app reads the files too, to choose a PDF's fonts (documents.py).
+        if sys._getframe(1).f_code.co_name == "_run_text":
+            return
         path, mode = args[0], args[1]
         path = os.path.abspath(path) if isinstance(path, str) else ""
         if not path.startswith(WORK):

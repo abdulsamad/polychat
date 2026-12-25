@@ -170,6 +170,54 @@
       "url": "https://raw.githubusercontent.com/notofonts/notofonts.github.io/1409e184a48efb0d93ce4513f9ae5b4e07716afd/fonts/NotoSansArabic/hinted/ttf/NotoSansArabic-Regular.ttf"
     },
     {
+      "name": "NotoSansDevanagari-Bold.ttf",
+      "size": 250176,
+      "sha256": "6a09c8d797cfc803d32cdc731e809424d74cbaff59f503de34ade421a08e5bc2",
+      "url": "https://raw.githubusercontent.com/notofonts/notofonts.github.io/1409e184a48efb0d93ce4513f9ae5b4e07716afd/fonts/NotoSansDevanagari/hinted/ttf/NotoSansDevanagari-Bold.ttf"
+    },
+    {
+      "name": "NotoSansArabic-Bold.ttf",
+      "size": 261460,
+      "sha256": "4e5462d2e8be880317b9f49b5b2da109ddb6a3563d91cc604b67f3535832a555",
+      "url": "https://raw.githubusercontent.com/notofonts/notofonts.github.io/1409e184a48efb0d93ce4513f9ae5b4e07716afd/fonts/NotoSansArabic/hinted/ttf/NotoSansArabic-Bold.ttf"
+    },
+    {
+      "name": "DejaVuSans.ttf",
+      "size": 757076,
+      "sha256": "7da195a74c55bef988d0d48f9508bd5d849425c1770dba5d7bfc6ce9ed848954",
+      "url": "https://cdn.jsdelivr.net/npm/dejavu-fonts-ttf@2.37.3/ttf/DejaVuSans.ttf"
+    },
+    {
+      "name": "NotoEmoji_400Regular.ttf",
+      "size": 886572,
+      "sha256": "24aaa2a20c9c06ffe9bf04284bfd1f14376a329d10122f902abe2770817eb504",
+      "url": "https://cdn.jsdelivr.net/npm/@expo-google-fonts/noto-emoji@0.4.8/400Regular/NotoEmoji_400Regular.ttf"
+    },
+    {
+      "name": "NotoSansSC_400Regular.ttf",
+      "size": 10559284,
+      "sha256": "d45f67f0a7c0ca3f256950777ce6a61cc7ce5f9696d02900cbbaac25f8aa7d16",
+      "url": "https://cdn.jsdelivr.net/npm/@expo-google-fonts/noto-sans-sc@0.4.4/400Regular/NotoSansSC_400Regular.ttf"
+    },
+    {
+      "name": "NotoSansTC_400Regular.ttf",
+      "size": 7109460,
+      "sha256": "add35d53f70727657b4509531677c4e3712b67df3d54661efdee5d3a0c16d954",
+      "url": "https://cdn.jsdelivr.net/npm/@expo-google-fonts/noto-sans-tc@0.4.4/400Regular/NotoSansTC_400Regular.ttf"
+    },
+    {
+      "name": "NotoSansJP_400Regular.ttf",
+      "size": 5731428,
+      "sha256": "6255ea4692e97ef27330304fb96fd650f9111f868cd585fcf2802d42823930e5",
+      "url": "https://cdn.jsdelivr.net/npm/@expo-google-fonts/noto-sans-jp@0.4.4/400Regular/NotoSansJP_400Regular.ttf"
+    },
+    {
+      "name": "NotoSansKR_400Regular.ttf",
+      "size": 6191364,
+      "sha256": "b4a747e78805bc25b610dcfc3003cb5fb2e2ec034763774b24216ed15889eef4",
+      "url": "https://cdn.jsdelivr.net/npm/@expo-google-fonts/noto-sans-kr@0.4.4/400Regular/NotoSansKR_400Regular.ttf"
+    },
+    {
       "name": "pypdf-7.4.2-py3-none-any.whl",
       "size": 441183,
       "sha256": "50c057d2928b337757944aff50d9da4f72666381f9f94f3684f490f1380bd3f7",

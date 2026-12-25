@@ -10,7 +10,7 @@ import { toFileAttachment } from '@/utils/reply-parts';
 import SaveReportButton from '@/components/SavedReports/SaveReportButton';
 import { describeMissingFiles, type CodeRunSource } from './code-run';
 import ImageAttachment from './ImageAttachment';
-import { ChartFigure, describeProgress, Output, PythonStatus } from './PythonOutput';
+import { ChartFigure, describeProgress, Output, PythonStatus, RunNote } from './PythonOutput';
 
 /** Named while that stays short: file names can be long, and there can be many. */
 const describeBlocks = (names: string[]) => {
@@ -89,7 +89,7 @@ const AddToMessage = ({
 
 const Outcome = ({ outcome, source }: { outcome: CodeRunOutcome; source: CodeRunSource }) => {
   const { result, fileNames, missingNames, earlierFailures } = outcome;
-  const { output, error, charts, files } = result;
+  const { output, note, error, charts, files } = result;
   const attachments = useMemo(() => files?.map(toFileAttachment), [files]);
   const missing = missingNames.filter((name) => error?.includes(name));
 
@@ -123,6 +123,7 @@ const Outcome = ({ outcome, source }: { outcome: CodeRunOutcome; source: CodeRun
       {charts?.map((chart, at) => (
         <ChartFigure key={at} chart={chart} />
       ))}
+      {note && <RunNote>{note}</RunNote>}
       {attachments?.map((attachment) => (
         <ImageAttachment
           key={attachment.id}

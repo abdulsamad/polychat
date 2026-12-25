@@ -5,7 +5,7 @@ import type { PythonProgress, PythonRun } from 'utils';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { cn } from '@/utils';
 import CodeBlock from './CodeBlock';
-import { ChartFigure, Output, PythonStatus } from './PythonOutput';
+import { ChartFigure, Output, PythonStatus, RunNote } from './PythonOutput';
 import { useIsStaticExport } from './static-export';
 
 const statusLabels: Record<PythonRun['status'], string> = {
@@ -84,10 +84,12 @@ const RunDetails = ({
 const PythonRuns = ({
   runs,
   progress,
+  isStreaming,
   isAnnounced = true,
 }: {
   runs: PythonRun[];
   progress?: PythonProgress;
+  isStreaming?: boolean;
   /** Off in Compare, where up to eight answers would talk over each other. */
   isAnnounced?: boolean;
 }) => (
@@ -98,12 +100,19 @@ const PythonRuns = ({
         {run.status === 'unavailable' && run.error && (
           <p className="text-xs text-destructive">{run.error}</p>
         )}
+        {run.note && <RunNote>{run.note}</RunNote>}
         {run.charts?.map((chart, at) => (
           <ChartFigure key={at} chart={chart} />
         ))}
       </div>
     ))}
     {progress && <PythonStatus progress={progress} isAnnounced={isAnnounced} />}
+    {/* Only as it happens: a chat opened later has the warnings to read. */}
+    {isStreaming && isAnnounced && (
+      <span role="status" className="sr-only">
+        {runs.at(-1)?.note}
+      </span>
+    )}
   </>
 );
 

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useRef, useState, type RefObject } from 'react';
-import { DownloadIcon, ImageIcon, TableIcon } from 'lucide-react';
+import { DownloadIcon, ImageIcon, TableIcon, TriangleAlertIcon } from 'lucide-react';
 import { ErrorBoundary } from 'react-error-boundary';
 import { toast } from 'sonner';
 import type { PythonChart as PythonChartData, PythonProgress } from 'utils';
@@ -28,7 +28,8 @@ import { useIsStaticExport } from './static-export';
 
 const PythonChart = lazy(() => import('./PythonChart'));
 
-const toMegabytes = (bytes: number) => Math.round(bytes / 1e6);
+/** Small downloads get a decimal, or a font would be 0 of 0 MB. */
+const toMegabytes = (bytes: number, total = bytes) => (bytes / 1e6).toFixed(total < 10e6 ? 1 : 0);
 
 const isFirefox = () => typeof navigator !== 'undefined' && /firefox/i.test(navigator.userAgent);
 
@@ -83,7 +84,7 @@ export const PythonStatus = ({
       </span>
       {progress.phase === 'downloading' && (
         <span className="ml-auto shrink-0 tabular-nums">
-          {toMegabytes(progress.loaded)} of {toMegabytes(progress.total)} MB
+          {toMegabytes(progress.loaded, progress.total)} of {toMegabytes(progress.total)} MB
         </span>
       )}
     </p>
@@ -97,6 +98,17 @@ export const PythonStatus = ({
     )}
     {progress.phase === 'downloading' && <p>Downloaded once, then kept in this browser.</p>}
   </div>
+);
+
+/** What is wrong with a file the code made. Always in view, as the file may look fine until opened. */
+export const RunNote = ({ children }: { children: string }) => (
+  <p className="flex w-full max-w-[48rem] min-w-0 items-start gap-2 text-xs text-foreground/85">
+    <TriangleAlertIcon
+      aria-hidden="true"
+      className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400"
+    />
+    <span className="min-w-0 [overflow-wrap:anywhere]">{children}</span>
+  </p>
 );
 
 const ChartTable = ({ chart }: { chart: PythonChartData }) => {

@@ -1,9 +1,14 @@
 # Runs in the sandbox after prelude.py, in the same namespace: what Word, PowerPoint and PDF files
-# need beyond their libraries. worker.js sets draw_chart, from chart-image.js.
+# need beyond their libraries. worker.js sets draw_chart, from chart-image.js, and ask_font, which has
+# the app download a font. FONT_LABELS, from libraries.ts, names those it can.
+import collections
 import struct
 import unicodedata
 import warnings
+import zipfile
 import zlib
+
+from pyodide.ffi import can_run_sync, run_sync
 
 FONTS = "/fonts"
 PICTURE_KINDS = ("bar", "barh", "stacked", "stacked100", "line", "area", "scatter", "histogram", "pie")
@@ -68,6 +73,179 @@ def _png(width, height, pixels):
     )
 
 
+HANGUL = re.compile("[\u1100-\u11ff\u3130-\u318f\ua960-\ua97f\uac00-\ud7ff]")
+KANA = re.compile("[\u3041-\u30ff\u31f0-\u31ff\uff66-\uff9f]")
+# Chinese characters, which Japanese and Korean use too, and the punctuation of all three.
+HAN = re.compile(
+    "[\u2e80-\u3040\u3100-\u312f\u3190-\u31ef\u3200-\u4dbf\u4e00-\u9fff\uf900-\ufaff\ufe30-\ufe4f"
+    "\uff00-\uff65\uffe0-\uffee\U00020000-\U0003ffff]"
+)
+# The older ones among them are those the symbols font lacks.
+EMOJI = re.compile(
+    "[\u231a\u231b\u23e9-\u23f3\u23f8-\u23fa\u24c2\u26bd\u26be\u26c4\u26c5\u26c8\u26ce\u26cf\u26d1\u26d3"
+    "\u26d4\u26e9\u26ea\u26f0-\u26f5\u26f7-\u26fa\u26fd\u2705\u270a\u270b\u2728\u274c\u274e\u2753-\u2755\u2757"
+    "\u2795-\u2797\u2934\u2935\u27b0\u27bf\u2b1b\u2b1c\u2b50\u2b55\U0001f000-\U0001faff]"
+)
+# Without color, a skin tone would be a box of its own, and so would the frame of a keycap.
+EMOJI_PARTS = re.compile("[\u20e3\U0001f3fb-\U0001f3ff]")
+JAPANESE, KOREAN = "NotoSansJP_400Regular.ttf", "NotoSansKR_400Regular.ttf"
+CHINESE, TRADITIONAL_CHINESE = "NotoSansSC_400Regular.ttf", "NotoSansTC_400Regular.ttf"
+SYMBOLS, EMOJIS = "DejaVuSans.ttf", "NotoEmoji_400Regular.ttf"
+UNREAD = "\ufffd"
+# The codes of characters that are never seen, such as a zero-width space.
+UNSEEN = [*range(0x200B, 0x2010), *range(0x202A, 0x202F), *range(0x2060, 0x2065), *range(0x2066, 0x2070)]
+Shaped = collections.namedtuple("Shaped", "codepoint cluster")
+
+_run_blocks = []
+_run_text_is_read = False
+# What the PDFs of a run lack, by the font it would take.
+_unwritten = {}
+_failed_fonts = set()
+# Those that this browser couldn't wait for, so they were never asked for.
+_missed_fonts = set()
+_letters_seen = set()
+_scripts = set()
+
+
+async def start_fonts(blocks):
+    """
+    Called before each run. A PDF gets a font when its text first needs one: Python then waits, in
+    the middle of the run, while the app downloads it. Browsers from before 2026 can't make it wait,
+    so there, fonts for what the code and the person's files hold are fetched ahead.
+    """
+    global _run_blocks, _run_text_is_read
+    _run_blocks, _run_text_is_read = blocks, False
+    _failed_fonts.clear()
+    if can_run_sync() or not _pdf_is_ready or not any(re.search("pdf", block, re.I) for block in blocks):
+        return
+    found = _run_text()
+    _see(found)
+    for char in sorted(found):
+        for name in _more_fonts(char, _han_font(char))[:1]:
+            if not os.path.exists(f"{FONTS}/{name}") and name not in _failed_fonts:
+                if not await ask_font(name):
+                    _failed_fonts.add(name)
+
+
+def _get_font(name):
+    """Whether a font is there, after downloading it if need be."""
+    if os.path.exists(f"{FONTS}/{name}"):
+        return True
+    if name in _failed_fonts:
+        return False
+    # It can't wait in a function that the browser itself calls, either.
+    if not can_run_sync():
+        _missed_fonts.add(name)
+        return False
+    is_here = run_sync(ask_font(name))
+    if not is_here:
+        _failed_fonts.add(name)
+    return is_here
+
+
+def pdf_note():
+    """For the person, when a file came out without some of its characters."""
+    if not _unwritten:
+        return None
+    chars = [char for lost in _unwritten.values() for char in lost]
+    shown = " ".join(chars[:10]) + (f" and {len(chars) - 10} more" if len(chars) > 10 else "")
+    *names, last = (FONT_LABELS[name].removeprefix("the ").removesuffix(" font") for name in _unwritten)
+    fonts = f"the {', '.join(names)} and {last} fonts" if names else f"the {last} font"
+    # It is read again later, in the chat or an export, so it says what happened and how to fix that.
+    if _unwritten.keys() <= _missed_fonts:
+        why = f"this browser couldn't get {fonts} while Python ran. A newer version of it can."
+    else:
+        why = (
+            f"{fonts} couldn't be downloaded. To fix it, check your connection or reload the page, "
+            "then make the PDF again."
+        )
+    return f"The PDF shows a {UNREAD} mark in place of {shown}, because {why}"
+
+
+def _run_text():
+    """The characters in the strings of the code that runs and in the person's files."""
+    found = set()
+    for block in _run_blocks:
+        tree = _parse(block)
+        for node in ast.walk(tree) if tree else []:
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                found.update(node.value)
+            elif isinstance(node, ast.Call) and getattr(node.func, "id", None) == "chr" and node.args:
+                code = getattr(node.args[0], "value", None)
+                if isinstance(code, int) and 0 <= code < 0x110000:
+                    found.add(chr(code))
+    for name in os.listdir(WORK):
+        # Opened here and not by zipfile: a saved report's watch knows this function by its name.
+        try:
+            with open(f"{WORK}/{name}", "rb") as file:
+                parts = [file.read()]
+            if name.lower().endswith((".xlsx", ".docx", ".pptx")):
+                with zipfile.ZipFile(io.BytesIO(parts[0])) as book:
+                    parts = [book.read(part) for part in book.namelist() if part.endswith(".xml")]
+            texts = [part.decode() for part in parts]
+        except Exception:
+            # Such as a picture, whose bytes would read as letters of any language.
+            continue
+        for text in texts:
+            found.update(text)
+            found.update(chr(int(code, 16)) for code in re.findall(r"\\u([0-9a-fA-F]{4})", text))
+    return {char for char in found if char > "\x7f" and not "\ud800" <= char <= "\udfff"}
+
+
+def _encodes(char, codec):
+    try:
+        char.encode(codec)
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _see(letters):
+    """Notes which languages the text of a reply is in: a Chinese character alone doesn't tell."""
+    for char in set(letters) - _letters_seen:
+        _letters_seen.add(char)
+        if KANA.match(char):
+            _scripts.add("kana")
+        elif HANGUL.match(char):
+            _scripts.add("hangul")
+        elif HAN.match(char):
+            is_simplified, is_traditional = _encodes(char, "gb2312"), _encodes(char, "big5")
+            if is_simplified and not is_traditional and not _encodes(char, "euc_jp"):
+                _scripts.add("simplified")
+            elif is_traditional and not is_simplified:
+                _scripts.add("traditional")
+
+
+def _han_font(text):
+    """The same character is drawn differently in Japan, Korea, Taiwan and mainland China."""
+    fits = lambda codec: all(_encodes(char, codec) for char in text if HAN.match(char))
+    if KANA.search(text):
+        return JAPANESE
+    if HANGUL.search(text):
+        return KOREAN
+    if "simplified" in _scripts:
+        return CHINESE
+    if "kana" in _scripts and fits("euc_jp"):
+        return JAPANESE
+    if "hangul" in _scripts and fits("euc_kr"):
+        return KOREAN
+    return TRADITIONAL_CHINESE if "traditional" in _scripts else CHINESE
+
+
+def _more_fonts(char, han):
+    """The fonts to download for a character Noto Sans lacks, in the order to try them."""
+    if HANGUL.match(char):
+        return [KOREAN]
+    if KANA.match(char):
+        return [JAPANESE]
+    if HAN.match(char):
+        return [han] if han == CHINESE else [han, CHINESE]
+    if EMOJI.match(char):
+        return [EMOJIS, SYMBOLS]
+    is_symbol = "\u2000" <= char <= "\u2bff" and unicodedata.category(char)[0] in "NPS"
+    return [SYMBOLS] if is_symbol or char == "\u0e3f" else []
+
+
 _pdf_is_ready = False
 
 
@@ -81,16 +259,21 @@ def set_up_pdf():
         return
     _pdf_is_ready = True
     from fpdf import FPDF, FPDFException
-    from fpdf.fonts import TTFFont
+    from fpdf.fonts import SubsetMap, TTFFont
+    from fpdf.line_break import CurrentLine, Fragment, SpaceHint
+    from fpdf.text_region import Paragraph
 
     # Models know its older names for things, which work. A warning for each would fill the reply.
     warnings.simplefilter("ignore", DeprecationWarning)
     set_font, add_font, normalize_text, draw_text, draw_picture, draw_table = (
         FPDF.set_font, FPDF.add_font, FPDF.normalize_text, FPDF.text, FPDF._raster_image, FPDF.table
     )
-    draw_line = FPDF._render_styled_text_line
+    get_fallback_font, split_text, add_character, draw_line = (
+        FPDF.get_fallback_font, FPDF._parse_chars, CurrentLine.add_character, FPDF._render_styled_text_line
+    )
 
-    measure, widths = TTFFont.shaped_text_width, {}
+    output, write_part, measure = FPDF.output, Paragraph.write, TTFFont.shaped_text_width
+    shape, pick_glyph = TTFFont.perform_harfbuzz_shaping, SubsetMap.pick_glyph
 
     def add_noto(pdf, family, style):
         weight = "Bold" if "B" in style else "Regular"
@@ -123,50 +306,168 @@ def set_up_pdf():
             return
         add_font(self, family, style, fname, **options)
 
+    def family_of(name):
+        return f"fallback{re.split('[-_.]', name)[0].lower()}"
+
     def normalize_text_here(self, text):
+        global _run_text_is_read
         font = self.current_font
         if not self.is_ttf_font:
             try:
                 return normalize_text(self, text)
             except FPDFException as error:
                 raise ValueError(f'{error} Or use set_font("Helvetica"), which has more letters.') from None
+        text = EMOJI_PARTS.sub("", text)
         lacking = {char for char in text if ord(char) not in font.cmap and not _is_invisible(char)}
-        for name in ("NotoSans", "NotoSansDevanagari", "NotoSansArabic"):
-            family = f"fallback{name.lower()}"
-            if lacking and family not in self._fallback_font_ids:
-                if family not in self.fonts:
-                    self.fonts[family] = TTFFont(self, f"{FONTS}/{name}-Regular.ttf", family, "")
-                self.set_fallback_fonts([*self._fallback_font_ids, family], exact_match=False)
+        for name in ("NotoSans-Regular.ttf", "NotoSansDevanagari-Regular.ttf", "NotoSansArabic-Regular.ttf"):
             if lacking:
-                lacking = {char for char in lacking if ord(char) not in self.fonts[family].cmap}
-        if lacking:
-            shown = " ".join(sorted(lacking)[:10])
+                letters = letters_in(self, name)
+                lacking = {char for char in lacking if ord(char) not in letters}
+        if not lacking:
+            return finish(self, text)
+
+        if any(HAN.match(char) for char in lacking):
+            if not _run_text_is_read:
+                _run_text_is_read = True
+                _see(_run_text())
+            _see(text)
+            self._han_font = _han_font(text)
+        unknown, lost = set(), set()
+        for char in dict.fromkeys(char for char in text if char in lacking):
+            for name in _more_fonts(char, getattr(self, "_han_font", CHINESE)):
+                if not _get_font(name):
+                    self._unwritten = getattr(self, "_unwritten", {})
+                    self._unwritten.setdefault(name, {})[char] = True
+                    lost.add(char)
+                    break
+                if ord(char) in letters_in(self, name):
+                    break
+            else:
+                unknown.add(char)
+        if unknown:
+            shown = " ".join(sorted(unknown)[:10])
             raise ValueError(
-                f"PDF: no font here has {shown}. PDFs can have European languages, Hindi and Arabic. Write "
-                "other symbols in plain characters everywhere in the file, such as ->, >= and •, and leave "
-                "out emoji. For Chinese, Japanese, Korean or another script, make a Word file with "
-                "python-docx instead"
+                f"PDF: no font here has {shown}. PDFs can have European languages, Hindi, Arabic, Chinese, "
+                "Japanese, Korean, symbols and emoji. Leave out other characters everywhere in the file, "
+                "or for another script, make a Word file with python-docx instead"
             )
+        return finish(self, "".join(UNREAD if char in lost else char for char in text))
+
+    def letters_in(self, name):
+        """The codes of a hosted font's characters, which this PDF can use from then on."""
+        family = family_of(name)
+        if family not in self._fallback_font_ids:
+            if family not in self.fonts:
+                self.fonts[family] = TTFFont(self, f"{FONTS}/{name}", family, "")
+            # Given a family, it adds the bold and italic ones too.
+            families = [key.rstrip("BI") for key in self._fallback_font_ids]
+            self.set_fallback_fonts([*families, family], exact_match=False)
+        return self.fonts[family].cmap
+
+    def finish(self, text):
         if _needs_shaping(text):
             self.set_text_shaping(True)
+        elif self.text_shaping:
+            # The number of a list item in HTML would keep the last text's direction, as ".2".
+            self.text_shaping.update(fragment_direction=None, paragraph_direction=None)
         return text.replace("\t", "    ")
+
+    def output_here(self, *args, **options):
+        made = output(self, *args, **options)
+        # Only now is there a file that lacks them, maybe runs after the text was added.
+        for name, chars in getattr(self, "_unwritten", {}).items():
+            _unwritten.setdefault(name, {}).update(chars)
+        return made
+
+    def write_part_here(self, text, link=None):
+        # HTML and columns skip fpdf2's step for direction: Arabic words came out in the wrong order,
+        # and English after them backwards.
+        if not self.pdf.font_family:
+            return write_part(self, text, link)
+        for part in self.pdf._preload_bidirectional_text(self.pdf.normalize_text(text).replace("\r", ""), False):
+            part.link = link or part.link
+            self._text_fragments.append(part)
 
     def text_here(self, x, y, text="", txt=None):
         text = text if txt is None else txt
-        self.normalize_text(text)
         if self.is_ttf_font and (
-            _needs_shaping(text) or any(ord(char) not in self.current_font.cmap for char in text)
+            _needs_shaping(text)
+            or any(ord(char) not in self.current_font.cmap and not _is_invisible(char) for char in text)
         ):
-            raise ValueError("PDF: text() can't write Hindi or Arabic. Use set_xy() and cell() instead")
+            raise ValueError(
+                "PDF: text() writes only European languages. Use set_xy() and cell() for other scripts and symbols"
+            )
         return draw_text(self, x, y, text)
+
+    def get_fallback_font_here(self, char, style=""):
+        han = family_of(getattr(self, "_han_font", CHINESE))
+        if HAN.match(char) and han in self._fallback_font_ids and ord(char) in self.fonts[han].cmap:
+            family = han
+        else:
+            family = get_fallback_font(self, char, style)
+        self._is_bold_fallback = "B" in style
+        if not family or family.endswith("B") or "B" not in style:
+            return family
+        name = {
+            "fallbacknotosans": "NotoSans-Bold.ttf",
+            "fallbacknotosansdevanagari": "NotoSansDevanagari-Bold.ttf",
+            "fallbacknotosansarabic": "NotoSansArabic-Bold.ttf",
+        }.get(family)
+        if not name or not _get_font(name):
+            return family
+        if family + "B" not in self.fonts:
+            self.fonts[family + "B"] = TTFFont(self, f"{FONTS}/{name}", family + "B", "B")
+        if family + "B" not in self._fallback_font_ids:
+            self._fallback_font_ids.append(family + "B")
+        return family + "B"
+
+    class Thickened(Fragment):
+        """Bold text in a font without a bold of its own, whose outlines are drawn as well."""
+
+        def render_pdf_text(self, *args, **options):
+            text = super().render_pdf_text(*args, **options)
+            ink, line = (color.serialize().upper() for color in (self.text_color, self.draw_color))
+            return (
+                f"2 Tr {self.font_size_pt * 0.03:.2f} w {ink} {text} "
+                f"0 Tr {self.line_width * self.k:.2f} w {line}"
+            )
+
+    def split_text_here(self, *args, **options):
+        for part in split_text(self, *args, **options):
+            family = getattr(part.font, "fontkey", "")
+            if (
+                family.startswith("fallback")
+                and not family.endswith("B")
+                and family != family_of(EMOJIS)  # The lines of a small picture would run together.
+                and self._is_bold_fallback
+            ):
+                part = Thickened(part.characters, part.graphics_state, part.k, part.link)
+            yield part
 
     def draw_line_here(self, line, *args, **options):
         is_page_break = draw_line(self, line, *args, **options)
         if line.fragments and line.fragments[0].font.fontkey in self._fallback_font_ids:
             # fpdf2 takes the page's own font as set, but undoes that at the end of such a line, and
-            # the next one would come out as other letters or none.
+            # the next one would come out as other letters.
             self.current_font_is_set_on_page = False
         return is_page_break
+
+    def add_character_here(self, char, width, part, part_index, index, *args, **options):
+        # Chinese and Japanese have no spaces, so fpdf2 finds no place to end a line but the last space.
+        before = self.fragments[-1].characters[-1:] if self.fragments else []
+        if (
+            before
+            and before[0] not in " \u3000([{\u3008\u300a\u300c\u300e\u3010\u3014\uff08\u201c\u2018"
+            and (HAN.match(char) or KANA.match(char) or HAN.match(before[0]) or KANA.match(before[0]))
+            and char not in " \u3000\u30fc\u2026" and unicodedata.category(char) not in ("Pe", "Pf", "Po")
+        ):
+            last = self.fragments[-1]
+            # The width only decides between this and a soft hyphen.
+            width_here = self.width if self.hyphen_break_hint else 0
+            self.space_break_hint = SpaceHint(
+                part_index, index - 1, len(self.fragments), len(last.characters), width_here, self.number_of_spaces
+            )
+        add_character(self, char, width, part, part_index, index, *args, **options)
 
     def draw_picture_here(self, name, img, info, x=None, y=None, w=0, h=0, *args, **options):
         if not w and not h:
@@ -180,10 +481,40 @@ def set_up_pdf():
 
     def measure_here(self, text, size, shaping):
         # fpdf2 measures the words of a line again for each letter. Five pages of Hindi took a minute.
-        key = self, text, size, str(shaping)
+        # They are kept with the font, so both go when its PDF does.
+        widths = vars(self.ttfont).setdefault("_widths", {})
+        key = text, size, str(shaping)
         if key not in widths:
             widths[key] = measure(self, text, size, shaping)
         return widths[key]
+
+    def shape_here(self, text, *args, **options):
+        # One letter can take several glyphs, such as an Arabic letter and its dots. fpdf2 gives its text
+        # to the first, often a dot, and then words are copied with gaps and searches miss them. Here the
+        # wide ones share it in reading order, and dots and marks leave theirs to the letter before.
+        # A glyph gets the text from its cluster up to the next one there is, so none beyond the end.
+        glyphs, places = shape(self, text, *args, **options)
+        starts = sorted({glyph.cluster for glyph in glyphs})
+        ends, following = dict(zip(starts, [*starts[1:], len(text)])), {}
+        clusters = [len(text) + at for at in range(len(glyphs))]
+        in_order = range(len(glyphs))
+        if glyphs and glyphs[0].cluster > glyphs[-1].cluster:
+            in_order = reversed(in_order)
+        for at in in_order:
+            start = glyphs[at].cluster
+            letter = following.get(start, start)
+            if places[at].x_advance and letter < ends[start]:
+                clusters[at], following[start] = letter, letter + 1
+        return [Shaped(glyph.codepoint, cluster) for glyph, cluster in zip(glyphs, clusters)], places
+
+    def pick_glyph_here(self, glyph):
+        # pdf.js, as in Firefox, takes the code of a glyph without text for a character. It skips these.
+        codes = self._char_id_per_glyph
+        if glyph and not glyph.unicode and glyph not in codes:
+            free = {*UNSEEN} - {*codes.values()}
+            if free:
+                codes[glyph] = min(free)
+        return pick_glyph(self, glyph)
 
     def draw_table_here(self, *args, **options):
         # Justified, as fpdf2 has it, two words in a cell end up at its two sides.
@@ -192,8 +523,11 @@ def set_up_pdf():
     FPDF.set_font, FPDF.add_font, FPDF.normalize_text, FPDF.text, FPDF._raster_image, FPDF.table = (
         set_font_here, add_font_here, normalize_text_here, text_here, draw_picture_here, draw_table_here
     )
-    FPDF._render_styled_text_line = draw_line_here
-    TTFFont.shaped_text_width = measure_here
+    FPDF.get_fallback_font, FPDF._parse_chars, CurrentLine.add_character, FPDF._render_styled_text_line = (
+        get_fallback_font_here, split_text_here, add_character_here, draw_line_here
+    )
+    FPDF.output, Paragraph.write, TTFFont.shaped_text_width = output_here, write_part_here, measure_here
+    TTFFont.perform_harfbuzz_shaping, SubsetMap.pick_glyph = shape_here, pick_glyph_here
 
 
 _slides_are_ready = False
