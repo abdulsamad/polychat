@@ -6,17 +6,19 @@ import ImageEditorDialog from '@/components/Message/ImageEditorDialog';
 interface AttachmentViewerProps {
   /** The picture to show; none keeps the viewer closed. */
   attachment?: ImageAttachment;
+  /** With the edits and export a picture in a chat has, for one that a model or code made. */
+  canEdit?: boolean;
   onClose: () => void;
 }
 
-/** One attached picture full screen, to look at before it is sent. */
-const AttachmentViewer = ({ attachment, onClose }: AttachmentViewerProps) => (
+/** One picture full screen, such as one to look at before it is sent. */
+const AttachmentViewer = ({ attachment, canEdit = false, onClose }: AttachmentViewerProps) => (
   <ImageEditorDialog
     images={attachment ? [attachmentToViewerImage(attachment)] : []}
     index={0}
     open={Boolean(attachment)}
-    // Not sent yet, so it is only looked at: no edits, crop or export.
-    viewOnly
+    // One not sent yet is only looked at: no edits, crop or export.
+    viewOnly={!canEdit}
     onOpenChange={(open) => {
       if (!open) onClose();
     }}

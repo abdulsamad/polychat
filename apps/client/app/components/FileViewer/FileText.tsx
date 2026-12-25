@@ -1,0 +1,183 @@
+import { startTransition, useEffect, useState } from 'react';
+import { DownloadIcon, InfoIcon } from 'lucide-react';
+import type { ImageAttachment } from 'utils';
+
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
+import { downloadAttachment } from '@/utils/download-attachment';
+import { readTextOfFile } from '@/utils/file-text';
+import type { FileText as Text, FileTextProblem, FileTextResult } from '@/utils/file-text/read';
+import { HOSTED_DOCUMENT_CHARS, isTextFile } from '@/utils/python/chat-files';
+import { FILE_MISSING_TEXT } from '@/utils/stored-files';
+import { FilePart, markClassNames } from './pieces';
+
+const problems: Record<FileTextProblem, { title: string; detail: string }> = {
+  missing: { title: FILE_MISSING_TEXT, detail: 'Attach it again to read it.' },
+  damaged: {
+    title: "This file can't be read",
+    detail: 'It may be damaged or locked with a password. You can still download it.',
+  },
+  'too-slow': {
+    title: 'This took too long, so it was stopped',
+    detail: 'You can still download the file.',
+  },
+  unavailable: {
+    title: "The file couldn't be opened here",
+    detail: 'Reload the page and try again, or download the file.',
+  },
+};
+
+const countPictures = (count: number) =>
+  count === 1 ? '1 picture' : `${count.toLocaleString()} pictures`;
+
+const Problem = ({ title, detail }: { title: string; detail?: string }) => (
+  <div className="flex flex-1 flex-col items-center justify-center gap-1 px-4 text-center">
+    <h3 className="font-semibold">{title}</h3>
+    {detail && <p className="text-sm text-muted-foreground">{detail}</p>}
+  </div>
+);
+
+/** What the text lacks, so nobody takes it for the whole file. */
+const Notes = ({ text }: { text: Text }) => {
+  const { pictures, hasChanges, authors, hasHiddenText, chars } = text;
+  const notes = [
+    pictures > 0 && (
+      <>
+        {countPictures(pictures)} not shown. Models can&apos;t see {pictures === 1 ? 'it' : 'them'}{' '}
+        either.
+      </>
+    ),
+    hasChanges && (
+      <>
+        Tracked changes
+        {authors.length > 0 && (
+          <>
+            {' by '}
+            <bdi>{authors.slice(0, 3).join(', ')}</bdi>
+            {authors.length > 3 && ' and others'}
+          </>
+        )}
+        : <ins className={markClassNames.added}>added</ins> and{' '}
+        <del className={markClassNames.deleted}>deleted</del> text.
+      </>
+    ),
+    hasHiddenText && 'Text that is hidden in the file is left out, here and for models.',
+    chars > HOSTED_DOCUMENT_CHARS && 'A long text: some models get only the start of it.',
+  ].filter(Boolean);
+  if (!notes.length) return null;
+  return (
+    <ul className="grid gap-1 text-sm text-muted-foreground">
+      {notes.map((note, at) => (
+        <li key={at} className="[overflow-wrap:anywhere]">
+          {note}
+        </li>
+      ))}
+    </ul>
+  );
+};
+
+const PartNote = () => (
+  <Alert role="note">
+    <InfoIcon aria-hidden="true" className="size-4" />
+    <AlertDescription>
+      This is only the start of the file. Download it to read the rest.
+    </AlertDescription>
+  </Alert>
+);
+
+/** Parts are added a few at a time, so a long file never holds up the page. */
+const useGrowingCount = (total: number) => {
+  const [count, setCount] = useState(2);
+  useEffect(() => {
+    if (count >= total) return;
+    const timer = setTimeout(() => startTransition(() => setCount(count + 3)), 20);
+    return () => clearTimeout(timer);
+  }, [count, total]);
+  return Math.min(count, total);
+};
+
+const Parts = ({ parts }: Pick<Text, 'parts'>) => {
+  const count = useGrowingCount(parts.length);
+  return (
+    <div className="min-w-0 text-[0.9375rem] leading-relaxed">
+      {parts.slice(0, count).map((pieces, at) => (
+        <FilePart key={at} pieces={pieces} />
+      ))}
+    </div>
+  );
+};
+
+const FileText = ({ attachment }: { attachment: ImageAttachment }) => {
+  const [result, setResult] = useState<FileTextResult>();
+  const isPlain = isTextFile(attachment);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const show = (next: FileTextResult) => {
+      if (!controller.signal.aborted) setResult(next);
+    };
+    readTextOfFile(attachment, controller.signal).then(show, (error) => {
+      console.error('Failed to open a file:', error);
+      show({ problem: 'unavailable' });
+    });
+    return () => controller.abort();
+  }, [attachment]);
+
+  const problem = result && 'problem' in result ? result.problem : undefined;
+  const text = result && 'parts' in result ? result : undefined;
+  const isEmpty = text && !text.hasWords;
+  return (
+    <>
+      <p role="status" className="sr-only">
+        {problem ? problems[problem].title : text ? '' : 'Reading the file'}
+      </p>
+      {!result && (
+        <p
+          aria-hidden="true"
+          className="m-auto flex items-center gap-2 text-sm text-muted-foreground">
+          <Spinner className="size-4" />
+          Reading the file
+        </p>
+      )}
+      {result && problem !== 'missing' && (
+        <div className="mb-5 grid gap-3">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="w-fit gap-1.5 pointer-coarse:h-11"
+            onClick={() => void downloadAttachment(attachment)}>
+            <DownloadIcon className="size-4" aria-hidden="true" />
+            Download
+          </Button>
+          {text && !isEmpty && <Notes text={text} />}
+          {text && !text.isWhole && <PartNote />}
+        </div>
+      )}
+      {problem && <Problem {...problems[problem]} />}
+      {isEmpty && (
+        <Problem
+          title={isPlain ? 'This file is empty' : 'There is no text in this file'}
+          detail={
+            text.pictures
+              ? `It has ${countPictures(text.pictures)}, which can't be shown here. Download the file to see ${text.pictures === 1 ? 'it' : 'them'}.`
+              : undefined
+          }
+        />
+      )}
+      {text && !isEmpty && (
+        <>
+          <Parts parts={text.parts} />
+          {!text.isWhole && (
+            <div className="mt-6">
+              <PartNote />
+            </div>
+          )}
+        </>
+      )}
+    </>
+  );
+};
+
+export default FileText;

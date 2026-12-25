@@ -1,5 +1,6 @@
 import { Outlet } from 'react-router';
 
+import FileViewer from '@/components/FileViewer';
 import Nav from '@/components/Nav';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import AppSidebar from '@/components/AppSidebar';
@@ -19,6 +20,7 @@ const Home = () => {
           <Outlet />
         </div>
       </main>
+      <FileViewer />
     </SidebarProvider>
   );
 };

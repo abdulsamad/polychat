@@ -1,8 +1,9 @@
 /*
- * Reads the text of a Word (.docx) or PowerPoint (.pptx) file for models, as Markdown. The file is
- * outside input: `office-file.ts` never unpacks past a limit, and nothing read here is ever shown as
- * HTML or opened as an address. Both formats name their paragraphs, tables and pictures alike, so
- * one reader (`createBlockReader`) covers the two.
+ * Reads the text of a Word (.docx) or PowerPoint (.pptx) file: as Markdown for models, and as pieces
+ * for the person (`components/FileViewer`), so the page never has to guess what in that Markdown the
+ * file itself said. The file is outside input: `office-file.ts` never unpacks past a limit, and
+ * nothing read here is ever shown as HTML or opened as an address. Both formats name their
+ * paragraphs, tables and pictures alike, so one reader (`createBlockReader`) covers the two.
  */
 import {
   createNumbering,
@@ -39,6 +40,8 @@ type Get = (name: string) => string | undefined;
 
 interface Block {
   text: string;
+  /** The same for the person. */
+  piece: DocumentPiece;
   /** On one line, for a table inside the cell of another. */
   inline?: string;
   /** List items stand together, without empty lines between them. */
@@ -61,6 +64,50 @@ const toLine = (text: string, maxChars: number) =>
   text.replace(/\s+/g, ' ').trim().slice(0, maxChars);
 
 type Mark = '' | 'added' | 'deleted' | 'struck';
+
+export interface DocumentComment {
+  text: string;
+  author?: string;
+  /** The start of the words it is about. */
+  about?: string;
+}
+
+export interface DocumentSpan {
+  text: string;
+  mark: Mark;
+  /** What it stands for, when it isn't the file's own words. */
+  apart?:
+    | { kind: 'picture' | 'object'; name: string }
+    | { kind: 'footnote'; number: number }
+    | { kind: 'comment'; comment: DocumentComment };
+}
+
+export interface DocumentCell {
+  pieces: DocumentPiece[];
+  /** Part of a merged cell that starts there. */
+  sameAs?: 'above' | 'left';
+}
+
+/** One part of a document, from the same reading as its Markdown. */
+export type DocumentPiece =
+  | { kind: 'paragraph'; spans: DocumentSpan[] }
+  | { kind: 'heading'; level: number; label?: string; spans: DocumentSpan[] }
+  | { kind: 'item'; level: number; label: string; spans: DocumentSpan[] }
+  /** Its first row names the columns, or is one title over all of them. */
+  | { kind: 'table'; rows: DocumentCell[][]; columns: number; hasTitle: boolean }
+  | { kind: 'chart'; title: string; rows: string[][]; isCut: boolean }
+  | { kind: 'box' | 'speaker-notes'; pieces: DocumentPiece[] }
+  | { kind: 'footnote'; number: number; pieces: DocumentPiece[] }
+  | { kind: 'comment'; comment: DocumentComment }
+  | { kind: 'slide'; number: number; title: string; isHidden: boolean }
+  | { kind: 'edge'; edge: string; text: string };
+
+const toParagraph = (text: string, apart?: DocumentSpan['apart']): DocumentPiece => ({
+  kind: 'paragraph',
+  spans: [{ text, mark: '', apart }],
+});
+const getPieces = (blocks: readonly Block[]) => blocks.map(({ piece }) => piece);
+
 const marks: Record<Mark, [string, string]> = {
   '': ['', ''],
   added: ['{++', '++}'],
@@ -68,8 +115,24 @@ const marks: Record<Mark, [string, string]> = {
   struck: ['~~', '~~'],
 };
 
+/** Neighbours with one mark share its brackets. */
+const joinSpans = (spans: readonly DocumentSpan[]) => {
+  let joined = '';
+  let at = 0;
+  while (at < spans.length) {
+    const { mark } = spans[at];
+    let text = '';
+    for (; spans[at]?.mark === mark; at += 1) text += spans[at].text;
+    joined += text.trim() ? marks[mark][0] + text + marks[mark][1] : text;
+  }
+  return joined;
+};
+
+/** An equation has a place for a power or an index even where it shows none. */
+const cleanMath = (text: string) => text.replace(/[\^_]\(\)|\[\]|, (?=; )/g, '');
+
 interface Paragraph {
-  parts: { text: string; mark: Mark }[];
+  parts: DocumentSpan[];
   /** What it holds that stands apart: text boxes, charts and footnotes. */
   after: Block[];
   run?: { isStruck?: boolean; isHidden?: boolean };
@@ -82,8 +145,12 @@ interface Paragraph {
   hasMath?: boolean;
 }
 
+interface Cell extends DocumentCell {
+  text: string;
+}
+
 interface Table {
-  rows: string[][];
+  rows: Cell[][];
   /** The blocks of every cell, for a table that only frames its content. */
   blocks: Block[];
   span: number;
@@ -161,24 +228,27 @@ export interface DocumentFacts {
 interface Note {
   text: string;
   author?: string;
+  pieces?: DocumentPiece[];
 }
 
 const MAX_OPEN_COMMENTS = 20;
 const MAX_ABOUT_CHARS = 80;
 
-const toComment = ({ text, author }: Note, about = '') => {
-  const words = toLine(about, MAX_ABOUT_CHARS + 1);
-  const start = words.length > MAX_ABOUT_CHARS ? `${words.slice(0, MAX_ABOUT_CHARS)}...` : words;
-  return `Comment${author ? ` by ${author}` : ''}${start && ` on "${start}"`}: ${text.replace(/\s+/g, ' ')}`;
+const toComment = ({ text, author }: Note, commented = ''): DocumentComment => {
+  const words = toLine(commented, MAX_ABOUT_CHARS + 1);
+  const about = words.length > MAX_ABOUT_CHARS ? `${words.slice(0, MAX_ABOUT_CHARS)}...` : words;
+  return { text: text.replace(/\s+/g, ' '), author, about };
 };
+const describeComment = ({ text, author, about }: DocumentComment) =>
+  `[Comment${author ? ` by ${author}` : ''}${about ? ` on "${about}"` : ''}: ${text}]`;
 
 interface BlockReaderOptions {
   facts: DocumentFacts;
   maxChars: number;
   numbering?: Numbering;
   /** Charts and diagrams by the id a part refers to them by. */
-  objects?: ReadonlyMap<string, string>;
-  footnotes?: ReadonlyMap<string, string>;
+  objects?: ReadonlyMap<string, Block>;
+  footnotes?: ReadonlyMap<string, Note>;
   comments?: ReadonlyMap<string, Note>;
 }
 
@@ -223,35 +293,35 @@ const createBlockReader = ({
     containers.at(-1)!.push(block);
   };
   /** What stands beside the paragraph it is in, or alone. */
-  const addApart = (text: string) => {
-    chars += text.length;
-    (paragraphs.at(-1)?.after ?? containers.at(-1)!).push({ text });
+  const addApart = (block: Block) => {
+    chars += block.text.length;
+    (paragraphs.at(-1)?.after ?? containers.at(-1)!).push(block);
   };
-  const add = (text: string) => {
+  const add = (text: string, apart?: DocumentSpan['apart']) => {
     const paragraph = paragraphs.at(-1);
     if (!text) return;
     chars += text.length;
     if (!paragraph) {
-      addBlock({ text });
+      addBlock({ text, piece: toParagraph(text, apart) });
       return;
     }
     const mark = deleted ? 'deleted' : added ? 'added' : paragraph.run?.isStruck ? 'struck' : '';
     if (mark === 'deleted' || mark === 'added') facts.hasChanges = true;
     const last = paragraph.parts.at(-1);
-    if (last?.mark === mark) last.text += text;
-    else paragraph.parts.push({ text, mark });
+    if (last?.mark === mark && !last.apart && !apart) last.text += text;
+    else paragraph.parts.push({ text, mark, apart });
   };
   const endParagraph = () => {
     const paragraph = paragraphs.pop();
     if (!paragraph) return;
     addToCommented(' ');
     const { parts, after, style: styleId } = paragraph;
-    let text = parts
-      .map(({ text, mark }) => (text.trim() ? marks[mark][0] + text + marks[mark][1] : text))
-      .join('')
-      .trim();
-    // An equation has a place for a power or an index even where it shows none.
-    if (paragraph.hasMath) text = text.replace(/[\^_]\(\)|\[\]|, (?=; )/g, '');
+    let text = joinSpans(parts).trim();
+    let spans = parts;
+    if (paragraph.hasMath) {
+      text = cleanMath(text);
+      spans = parts.map((part) => (part.apart ? part : { ...part, text: cleanMath(part.text) }));
+    }
     if (numbering) {
       const style = numbering.getStyle(styleId ?? '');
       const heading = paragraph.heading ?? style.heading;
@@ -265,10 +335,23 @@ const createBlockReader = ({
         const label = item?.label ? `${item.label} ` : '';
         if (heading) {
           const inline = `${item?.label === '-' ? '' : label}${text}`;
-          addBlock({ text: `${'#'.repeat(Math.min(heading, 6))} ${inline}`, inline });
+          addBlock({
+            text: `${'#'.repeat(Math.min(heading, 6))} ${inline}`,
+            inline,
+            piece: {
+              kind: 'heading',
+              level: heading,
+              label: item?.label === '-' ? undefined : item?.label,
+              spans,
+            },
+          });
         } else if (item) {
-          addBlock({ text: `${'  '.repeat(item.level)}${label}${text}`, isItem: true });
-        } else addBlock({ text });
+          addBlock({
+            text: `${'  '.repeat(item.level)}${label}${text}`,
+            isItem: true,
+            piece: { kind: 'item', level: item.level, label: item.label, spans },
+          });
+        } else addBlock({ text, piece: { kind: 'paragraph', spans } });
       }
     } else if (text) {
       const level = Math.min(Math.max(paragraph.level ?? 0, 0), 8);
@@ -279,18 +362,34 @@ const createBlockReader = ({
       }
       const label =
         typeof bullet === 'object' ? toAutoLabel(autoNumbers[level], bullet.type) : bullet;
-      if (label) addBlock({ text: `${'  '.repeat(level)}${label} ${text}`, isItem: true });
-      else addBlock({ text, level, canBullet: bullet === undefined });
+      if (label) {
+        addBlock({
+          text: `${'  '.repeat(level)}${label} ${text}`,
+          isItem: true,
+          piece: { kind: 'item', level, label, spans },
+        });
+      } else {
+        addBlock({
+          text,
+          level,
+          canBullet: bullet === undefined,
+          piece: { kind: 'paragraph', spans },
+        });
+      }
     }
     after.forEach(addBlock);
   };
 
-  const skipColumns = (count: number, mark = '') => {
+  const skipColumns = (count: number, { isPart = false, isNamed = false } = {}) => {
     const row = tables.at(-1)?.rows.at(-1);
     for (let left = count; row && left > 0 && row.length < MAX_TABLE_COLUMNS; left -= 1) {
       // Empty cells take room as well.
       chars += 3;
-      row.push(mark);
+      row.push({
+        text: isNamed ? '[as left]' : '',
+        pieces: [],
+        sameAs: isPart ? 'left' : undefined,
+      });
     }
   };
 
@@ -307,15 +406,20 @@ const createBlockReader = ({
     const row = table.rows.at(-1);
     chars += 3;
     // Below the headings a blank says enough, but each column needs a name.
-    const beside = table.rows.length === 1 ? '[as left]' : '';
-    row?.push(text || (table.isBelow ? '[as above]' : table.isBeside ? beside : ''));
-    skipColumns(table.span - 1, text && beside);
+    const isHeading = table.rows.length === 1;
+    const beside = isHeading ? '[as left]' : '';
+    row?.push({
+      text: text || (table.isBelow ? '[as above]' : table.isBeside ? beside : ''),
+      pieces: getPieces(blocks),
+      sameAs: text ? undefined : table.isBeside ? 'left' : table.isBelow ? 'above' : undefined,
+    });
+    skipColumns(table.span - 1, { isPart: true, isNamed: Boolean(text) && isHeading });
   };
 
   const endTable = () => {
     const table = tables.pop();
     if (!table) return;
-    const rows = table.rows.filter((row) => row.some(Boolean));
+    const rows = table.rows.filter((row) => row.some(({ text }) => text));
     if (!rows.length) return;
     const columns = rows.reduce((most, row) => Math.max(most, row.length), 0);
     if (columns === 1) {
@@ -324,14 +428,24 @@ const createBlockReader = ({
     }
     const [head, ...body] = rows;
     // One cell across the whole table is a title, and names no column.
-    const isTitle = head.filter((cell) => cell && cell !== '[as left]').length === 1;
-    const names = isTitle ? head.map((cell) => (cell === '[as left]' ? '' : cell)) : head;
-    const heading = [...names, ...Array<string>(columns - head.length).fill('')];
+    const toTexts = (row: readonly Cell[]) => row.map(({ text }) => text);
+    const names = toTexts(head);
+    const hasTitle = names.filter((cell) => cell && cell !== '[as left]').length === 1;
+    const heading = [
+      ...(hasTitle ? names.map((cell) => (cell === '[as left]' ? '' : cell)) : names),
+      ...Array<string>(columns - head.length).fill(''),
+    ];
     addBlock({
-      text: [heading, Array<string>(columns).fill('---'), ...body]
+      text: [heading, Array<string>(columns).fill('---'), ...body.map(toTexts)]
         .map((row) => `| ${row.map((cell) => cell.replace(/\|/g, '\\|')).join(' | ')} |`)
         .join('\n'),
-      inline: `[Table: ${rows.map((row) => row.join(' / ')).join('; ')}]`,
+      inline: `[Table: ${rows.map((row) => toTexts(row).join(' / ')).join('; ')}]`,
+      piece: {
+        kind: 'table',
+        rows: rows.map((row) => row.map(({ pieces, sameAs }) => ({ pieces, sameAs }))),
+        columns,
+        hasTitle,
+      },
     });
   };
 
@@ -341,7 +455,10 @@ const createBlockReader = ({
     if (!text) return;
     // Counted when it was read.
     chars -= text.length;
-    addApart(blocks.length > 1 ? `[Text box:\n\n${text}\n\n]` : `[Text box: ${text}]`);
+    addApart({
+      text: blocks.length > 1 ? `[Text box:\n\n${text}\n\n]` : `[Text box: ${text}]`,
+      piece: { kind: 'box', pieces: getPieces(blocks) },
+    });
   };
 
   const endShape = () => {
@@ -356,8 +473,13 @@ const createBlockReader = ({
     // The layout decides what is a list, and it makes one of the main text box.
     const isList = /^(?:body|obj)$/.test(type ?? '') && blocks.length > 1;
     const shown = blocks.map(({ text, level = 0, canBullet, ...block }): Block =>
-      isList && canBullet
-        ? { place, text: `${'  '.repeat(level)}- ${text}`, isItem: true }
+      isList && canBullet && block.piece.kind === 'paragraph'
+        ? {
+            place,
+            text: `${'  '.repeat(level)}- ${text}`,
+            isItem: true,
+            piece: { kind: 'item', level, label: '-', spans: block.piece.spans },
+          }
         : { ...block, place, text }
     );
     // Shapes come in the order they were drawn. Alike ones in a row, as the steps of a timeline,
@@ -440,17 +562,23 @@ const createBlockReader = ({
       case 'footnoteReference':
       case 'endnoteReference': {
         const id = get(prefixed('id'));
-        const text = footnotes?.get(`${tag.replace('Reference', '')} ${id}`);
-        if (!text) break;
+        const note = footnotes?.get(`${tag.replace('Reference', '')} ${id}`);
+        if (!note?.text) break;
         notes += 1;
-        add(`[^${notes}]`);
-        addApart(`[^${notes}]: ${text}`);
+        add(`[^${notes}]`, { kind: 'footnote', number: notes });
+        addApart({
+          text: `[^${notes}]: ${note.text}`,
+          piece: { kind: 'footnote', number: notes, pieces: note.pieces ?? [] },
+        });
         break;
       }
       case 'commentReference': {
         const id = get(prefixed('id')) ?? '';
-        const comment = comments?.get(id);
-        if (comment) add(` [${toComment(comment, commented.get(id)?.text)}]`);
+        const note = comments?.get(id);
+        if (note) {
+          const comment = toComment(note, commented.get(id)?.text);
+          add(` ${describeComment(comment)}`, { kind: 'comment', comment });
+        }
         commented.delete(id);
         break;
       }
@@ -542,13 +670,14 @@ const createBlockReader = ({
       const text = /\.(?:png|jpe?g|gif|bmp|tiff?|[ew]mf|svg|webp)$/i.test(alt)
         ? ''
         : toLine(alt, MAX_ALT_CHARS);
-      add(text ? `[Picture: ${text}]` : '[Picture]');
+      add(text ? `[Picture: ${text}]` : '[Picture]', { kind: 'picture', name: text });
       alt = '';
     } else if (tag === 'chart' || tag === 'relIds') {
       const id = get(tag === 'chart' ? '[\\w.-]+:id' : '[\\w.-]+:dm');
-      addApart(objects?.get(id ?? '') ?? (tag === 'chart' ? '[Chart]' : '[Diagram]'));
+      addApart(objects?.get(id ?? '') ?? toObject(tag === 'chart' ? '[Chart]' : '[Diagram]'));
     } else if (tag === 'textpath') add(get('string') ?? '');
-    else if (embedded[tag]) add(embedded[tag]);
+    else if (embedded[tag])
+      add(embedded[tag], { kind: 'object', name: embedded[tag].slice(1, -1) });
     else if (math) openMath(tag, get);
     const paragraph = paragraphs.at(-1);
     if (paragraph) openInParagraph(tag, get, paragraph);
@@ -642,16 +771,23 @@ const readNotes = (xml = '', tag: string, options: BlockReaderOptions) => {
         reader?.close(name);
         return;
       }
-      const text = joinBlocks(reader.end().blocks);
-      if (text) notes.set(id, { text, author });
+      const { blocks } = reader.end();
+      const text = joinBlocks(blocks);
+      if (text) notes.set(id, { text, author, pieces: getPieces(blocks) });
       reader = undefined;
     },
   });
   return notes;
 };
 
+/** What is named in brackets, in place of what can't be shown. */
+const toObject = (text: string): Block => ({
+  text,
+  piece: toParagraph(text, { kind: 'object', name: text.slice(1, -1) }),
+});
+
 /** The numbers behind a chart, as the file keeps them for showing it. */
-const readChart = (xml: string) => {
+const readChart = (xml: string): Block => {
   let kind = '';
   let title = '';
   let place = '';
@@ -703,20 +839,29 @@ const readChart = (xml: string) => {
   });
   const shown = series.slice(0, MAX_CHART_SERIES);
   const name = kind ? `${kind[0].toUpperCase()}${kind.slice(1)} chart` : 'Chart';
-  const heading = `[${[name, toLine(title, MAX_ALT_CHARS)].filter(Boolean).join(': ')}]`;
+  const heading = [name, toLine(title, MAX_ALT_CHARS)].filter(Boolean).join(': ');
   const count = Math.max(0, ...shown.map(({ values }) => values.length));
-  if (!count) return heading;
-  const toRow = (cells: string[]) =>
-    `| ${cells.map((cell) => toLine(cell, MAX_ALT_CHARS).replace(/\|/g, '\\|')).join(' | ')} |`;
-  return [
-    heading,
-    toRow(['', ...shown.map(({ name }) => name)]),
-    toRow(['---', ...shown.map(() => '---')]),
-    ...Array.from({ length: count }, (_, row) =>
-      toRow([labels[row] ?? String(row + 1), ...shown.map(({ values }) => values[row] ?? '')])
-    ),
-    ...(isCut ? ['[The chart has more numbers than these]'] : []),
-  ].join('\n');
+  if (!count) return toObject(`[${heading}]`);
+  const rows = [
+    ['', ...shown.map(({ name }) => name)],
+    ...Array.from({ length: count }, (_, row) => [
+      labels[row] ?? String(row + 1),
+      ...shown.map(({ values }) => values[row] ?? ''),
+    ]),
+  ].map((cells) => cells.map((cell) => toLine(cell, MAX_ALT_CHARS)));
+  const [names, ...body] = rows.map(
+    (cells) => `| ${cells.map((cell) => cell.replace(/\|/g, '\\|')).join(' | ')} |`
+  );
+  return {
+    text: [
+      `[${heading}]`,
+      names,
+      `| ${rows[0].map(() => '---').join(' | ')} |`,
+      ...body,
+      ...(isCut ? ['[The chart has more numbers than these]'] : []),
+    ].join('\n'),
+    piece: { kind: 'chart', title: heading, rows, isCut },
+  };
 };
 
 const readDiagram = (xml: string) => {
@@ -735,12 +880,12 @@ const readDiagram = (xml: string) => {
     },
   });
   const shown = boxes.map((box) => toLine(box, MAX_ALT_CHARS)).filter(Boolean);
-  return shown.length ? `[Diagram: ${shown.join('; ')}]` : '[Diagram]';
+  return toObject(shown.length ? `[Diagram: ${shown.join('; ')}]` : '[Diagram]');
 };
 
 /** The charts and diagrams of a part, read before it since it only points to them. */
 const readObjects = async ({ read }: Parts, relations: Relations) => {
-  const objects = new Map<string, string>();
+  const objects = new Map<string, Block>();
   for (const [id, { type, path }] of relations) {
     if (objects.size >= MAX_OBJECTS) break;
     if (type !== 'chart' && type !== 'diagramData') continue;
@@ -756,23 +901,25 @@ const readWord = async (parts: Parts, maxChars: number, facts: DocumentFacts) =>
   const readPart = async (type: string) => (await read(findPath(relations, type)))?.text;
   const [styles, numbering] = [await readPart('styles'), await readPart('numbering')];
   const options = { facts, maxChars };
-  const footnotes = new Map<string, string>();
+  const footnotes = new Map<string, Note>();
   for (const kind of ['footnote', 'endnote']) {
-    for (const [id, { text }] of readNotes(await readPart(`${kind}s`), kind, options)) {
-      footnotes.set(`${kind} ${id}`, text);
+    for (const [id, note] of readNotes(await readPart(`${kind}s`), kind, options)) {
+      footnotes.set(`${kind} ${id}`, note);
     }
   }
   const comments = readNotes(await readPart('comments'), 'comment', options);
 
-  const edges = new Set<string>();
+  const edges = new Map<string, Block>();
   for (const { type, path } of [...relations.values()].slice(0, MAX_SLIDES)) {
     if ((type !== 'header' && type !== 'footer') || edges.size > MAX_OBJECTS) continue;
     const reader = createBlockReader(options);
     await parts.readInto(path, reader);
     const text = toLine(joinBlocks(reader.end().blocks), MAX_HEADER_CHARS);
     // A page number alone says nothing.
-    if (/\p{L}/u.test(text.replace(/\[Text box|\b(?:page|of)\b/gi, '')))
-      edges.add(`[Page ${type}: ${text}]`);
+    if (!/\p{L}/u.test(text.replace(/\[Text box|\b(?:page|of)\b/gi, ''))) continue;
+    const edge = `Page ${type}`;
+    const line = `[${edge}: ${text}]`;
+    edges.set(line, { text: line, isItem: true, piece: { kind: 'edge', edge, text } });
   }
 
   const reader = createBlockReader({
@@ -785,10 +932,8 @@ const readWord = async (parts: Parts, maxChars: number, facts: DocumentFacts) =>
   const main = await parts.readInto(mainPath, reader);
   const { blocks, root } = reader.end();
   if (!main || root !== 'document') throw new Error('Not a Word file');
-  return {
-    text: joinBlocks([...[...edges].map((text) => ({ text, isItem: true })), ...blocks]),
-    isWhole: main.isWhole,
-  };
+  const all = [...edges.values(), ...blocks];
+  return { text: joinBlocks(all), pieces: getPieces(all), isWhole: main.isWhole };
 };
 
 const readSlideComments = (xml: string, authors: ReadonlyMap<string, string>) => {
@@ -813,7 +958,7 @@ const readSlideComments = (xml: string, authors: ReadonlyMap<string, string>) =>
       if (tag === 'cm' || tag === 'reply') openComments.pop();
     },
   });
-  return comments.flatMap((comment) => (comment.text ? `[${toComment(comment)}]` : []));
+  return comments.flatMap((comment) => (comment.text ? toComment(comment) : []));
 };
 
 const readSlides = async (parts: Parts, maxChars: number, facts: DocumentFacts) => {
@@ -844,6 +989,7 @@ const readSlides = async (parts: Parts, maxChars: number, facts: DocumentFacts) 
   }
 
   const slides: string[] = [];
+  const pieces: DocumentPiece[] = [];
   let isWhole = true;
   let chars = 0;
   for (const [at, id] of ids.entries()) {
@@ -855,7 +1001,7 @@ const readSlides = async (parts: Parts, maxChars: number, facts: DocumentFacts) 
     if (!path) continue;
     const own = await parts.readRelations(path);
     const room = maxChars - chars;
-    const readBlocks = async (from: string, objects?: ReadonlyMap<string, string>) => {
+    const readBlocks = async (from: string, objects?: ReadonlyMap<string, Block>) => {
       const reader = createBlockReader({ facts, maxChars: room, objects });
       const part = await parts.readInto(from, reader);
       if (part && !part.isWhole) isWhole = false;
@@ -863,7 +1009,8 @@ const readSlides = async (parts: Parts, maxChars: number, facts: DocumentFacts) 
     };
     const { blocks, title, isHidden } = await readBlocks(path, await readObjects(parts, own));
     const notesPath = findPath(own, 'notesSlide');
-    const notes = notesPath ? joinBlocks((await readBlocks(notesPath)).blocks) : '';
+    const notes = notesPath ? (await readBlocks(notesPath)).blocks : [];
+    const notesText = joinBlocks(notes);
     const comments = readSlideComments(
       (await read(findPath(own, 'comments')))?.text ?? '',
       authors
@@ -871,23 +1018,34 @@ const readSlides = async (parts: Parts, maxChars: number, facts: DocumentFacts) 
     const text = [
       `## Slide ${at + 1}${isHidden ? ' (hidden)' : ''}${title ? `: ${title}` : ''}`,
       joinBlocks(blocks),
-      notes && `Speaker notes: ${notes}`,
-      ...comments,
+      notesText && `Speaker notes: ${notesText}`,
+      ...comments.map(describeComment),
     ]
       .filter(Boolean)
       .join('\n\n');
     chars += text.length;
     slides.push(text);
+    pieces.push({ kind: 'slide', number: at + 1, title, isHidden }, ...getPieces(blocks));
+    if (notesText) pieces.push({ kind: 'speaker-notes', pieces: getPieces(notes) });
+    for (const comment of comments) pieces.push({ kind: 'comment', comment });
   }
-  return { text: slides.join('\n\n'), isWhole };
+  return { text: slides.join('\n\n'), pieces, isWhole };
 };
 
 export interface DocumentText extends DocumentFacts {
   text: string;
+  /** All that was read, which can end a little after the text does. */
+  pieces: DocumentPiece[];
   isWhole: boolean;
   /** Saved in the rare strict format, which the Python libraries can't open. */
   isStrict: boolean;
 }
+
+/** Slides have a heading each, and pictures a mark, also where nothing is written. */
+export const hasWords = (text: string) =>
+  /[\p{L}\p{N}]/u.test(
+    text.replace(/^## Slide \d+(?: \(hidden\))?$|\[(?:\d+ pictures|Picture[^\]]*)\]/gm, '')
+  );
 
 /** The start of a document as Markdown, in at most `maxChars`. Throws if it can't be opened. */
 export const readDocument = async (

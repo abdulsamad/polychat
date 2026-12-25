@@ -11,26 +11,9 @@ import {
 } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
 import type { ImageAttachment } from 'utils';
-import { XIcon } from 'lucide-react';
 
-import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
-import {
-  Drawer,
-  DrawerClose,
-  DrawerContent,
-  DrawerDescription,
-  DrawerHeader,
-  DrawerTitle,
-} from '@/components/ui/drawer';
+import FileSheet from '@/components/FileSheet';
 import { Spinner } from '@/components/ui/spinner';
-import { useIsMobile } from '@/hooks/use-mobile';
 import { waitForDataCheck } from '@/utils/data-check';
 import { cleanText } from '@/utils/data-check/values';
 import { DATA_FILE_ATTRIBUTE } from './DataFileButton';
@@ -57,7 +40,6 @@ interface DataCheckProps {
 
 /** What is in a data file and what looks odd in it: a dialog, or a sheet on phones. */
 const DataCheck = ({ attachment, onClose, onAsk }: DataCheckProps) => {
-  const isMobile = useIsMobile();
   const [table, setTable] = useState<number>();
   const question = useRef<string | undefined>(undefined);
   // Keeps the content in place while it animates out.
@@ -99,73 +81,37 @@ const DataCheck = ({ attachment, onClose, onAsk }: DataCheckProps) => {
       ?.focus({ preventScroll: true });
   };
 
-  if (!shown) return null;
-  const title = cleanText(shown.name, 200);
-  const description =
-    "This check runs in your browser. It sends nothing and doesn't change your file.";
-  const report = (
-    <ErrorBoundary
-      fallback={
-        <p className="p-5 text-sm text-muted-foreground">
-          The check couldn&apos;t start. Reload the page and try again.
-        </p>
-      }>
-      <Suspense
-        fallback={
-          <div className="flex flex-1 items-center justify-center">
-            <Spinner className="size-4 text-muted-foreground" />
-          </div>
-        }>
-        <DataCheckReport
-          key={shown.id}
-          attachment={shown}
-          table={table}
-          onTableChange={setTable}
-          onAsk={onAsk && ask}
-        />
-      </Suspense>
-    </ErrorBoundary>
-  );
-  const change = (open: boolean) => {
-    if (!open) onClose();
-  };
-
-  if (isMobile) {
-    return (
-      // Without autoFocus, focus stays on the chip behind the sheet.
-      <Drawer open={Boolean(attachment)} onOpenChange={change} autoFocus>
-        <DrawerContent className="h-[92dvh]" onCloseAutoFocus={onCloseAutoFocus}>
-          <DrawerHeader className="relative border-b pr-14 text-left">
-            <DrawerTitle className="leading-snug [overflow-wrap:anywhere]">{title}</DrawerTitle>
-            <DrawerDescription>{description}</DrawerDescription>
-            <DrawerClose asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="Close"
-                className="absolute top-1 right-1 size-11">
-                <XIcon />
-              </Button>
-            </DrawerClose>
-          </DrawerHeader>
-          {report}
-        </DrawerContent>
-      </Drawer>
-    );
-  }
-
   return (
-    <Dialog open={Boolean(attachment)} onOpenChange={change}>
-      <DialogContent
-        className="flex h-[min(85dvh,52rem)] max-w-3xl flex-col gap-0 overflow-hidden rounded-2xl p-0"
-        onCloseAutoFocus={onCloseAutoFocus}>
-        <DialogHeader className="border-b py-4 pr-12 pl-5">
-          <DialogTitle className="leading-snug [overflow-wrap:anywhere]">{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
-        </DialogHeader>
-        {report}
-      </DialogContent>
-    </Dialog>
+    <FileSheet
+      open={Boolean(attachment)}
+      onClose={onClose}
+      title={cleanText(shown?.name ?? '', 200)}
+      description="This check runs in your browser. It sends nothing and doesn't change your file."
+      onCloseAutoFocus={onCloseAutoFocus}>
+      <ErrorBoundary
+        fallback={
+          <p className="p-5 text-sm text-muted-foreground">
+            The check couldn&apos;t start. Reload the page and try again.
+          </p>
+        }>
+        <Suspense
+          fallback={
+            <div className="flex flex-1 items-center justify-center">
+              <Spinner className="size-4 text-muted-foreground" />
+            </div>
+          }>
+          {shown && (
+            <DataCheckReport
+              key={shown.id}
+              attachment={shown}
+              table={table}
+              onTableChange={setTable}
+              onAsk={onAsk && ask}
+            />
+          )}
+        </Suspense>
+      </ErrorBoundary>
+    </FileSheet>
   );
 };
 

@@ -21,6 +21,7 @@ import AttachmentViewer from '@/components/Message/AttachmentViewer';
 import DataCheck, { useCheckedFile } from '@/components/DataCheck';
 import DataFileButton from '@/components/DataCheck/DataFileButton';
 import FileTypeIcon from '@/components/FileTypeIcon';
+import OpenFileButton from '@/components/FileViewer/OpenFileButton';
 import { Textarea } from '@/components/ui/textarea';
 import EarlierFilesNotice from '@/components/Input/EarlierFilesNotice';
 import FileDropOverlay from '@/components/Input/FileDropOverlay';
@@ -39,7 +40,12 @@ import {
   MAX_IMAGE_ATTACHMENTS,
 } from '@/utils';
 import { canCheckData } from '@/utils/data-check';
-import { DATA_FILE_ACCEPT, DOCUMENT_ACCEPT, isPythonFile } from '@/utils/python/chat-files';
+import {
+  DATA_FILE_ACCEPT,
+  DOCUMENT_ACCEPT,
+  isDocument,
+  isPythonFile,
+} from '@/utils/python/chat-files';
 import { OLD_OFFICE_ACCEPT } from '@/utils/read-attachments';
 
 /** Mirrors the server-side prompt limit in `chatRequestSchema`. */
@@ -71,6 +77,11 @@ interface CompareComposerProps {
     onToggle: () => void;
   };
 }
+
+const CHIP_BUTTON =
+  'rounded-xl pr-9 text-sm transition-colors duration-150 hover:bg-accent/70 focus-visible:ring-inset';
+/** Clear, or it covers the focus ring. */
+const CHIP_ICON = 'h-full w-11 bg-transparent group-hover/file:bg-transparent';
 
 const CompareComposer = ({
   value,
@@ -221,7 +232,7 @@ const CompareComposer = ({
                   'composer-attachment-entry relative h-14 shrink-0 overflow-hidden rounded-xl border border-border/70 bg-muted',
                   isDrawableImage(attachment)
                     ? 'w-14'
-                    : canCheckData(attachment)
+                    : canCheckData(attachment) || isDocument(attachment)
                       ? 'flex max-w-72'
                       : 'flex max-w-52 items-center gap-2 pr-8 pl-3'
                 )}>
@@ -243,9 +254,15 @@ const CompareComposer = ({
                     attachment={attachment}
                     isUnasked
                     onOpen={() => setCheckedFile(attachment)}
-                    className="rounded-xl pr-9 text-sm transition-colors duration-150 hover:bg-accent/70 focus-visible:ring-inset"
-                    // Clear, or it covers the focus ring.
-                    iconClassName="h-full w-11 bg-transparent group-hover/file:bg-transparent"
+                    className={CHIP_BUTTON}
+                    iconClassName={CHIP_ICON}
+                  />
+                ) : isDocument(attachment) ? (
+                  <OpenFileButton
+                    attachment={attachment}
+                    opening="text"
+                    className={CHIP_BUTTON}
+                    iconClassName={CHIP_ICON}
                   />
                 ) : (
                   <>
