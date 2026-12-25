@@ -11,9 +11,11 @@ import math
 import os
 import re
 import shutil
+import site
 import symtable
 import sys
 import traceback
+import warnings
 from decimal import Decimal
 
 from pyodide.code import eval_code_async
@@ -81,6 +83,9 @@ class _Output(io.TextIOBase):
         return True
 
     def write(self, text):
+        # Some fits repeat a warning at every step, which would bury the result.
+        if self.parts[-1:] == [text] and re.match(r"\S+:\d+: \w*Warning: ", text):
+            return len(text)
         kept = text[: max(0, MAX_OUTPUT - self.size)]
         if kept:
             self.parts.append(kept)
@@ -887,6 +892,11 @@ def _describe(error):
             "This code can't use the internet. Attach the data as a CSV, Excel or JSON file, "
             "or put it in the code instead."
         )
+    if type(error).__name__ == "X13NotFoundError":
+        return (
+            "X-13 is a separate program that can't run here. Use STL or seasonal_decompose from "
+            "statsmodels.tsa.seasonal instead."
+        )
     _own_frames(summary)
     text = "".join(summary.format()).strip()
     folder = os.path.dirname(str(getattr(error, "filename", None) or ""))
@@ -1133,8 +1143,58 @@ def needs_earlier(code, earlier):
     return bool(blocks) and _needs_earlier(code, blocks)
 
 
+# Faults of statsmodels 0.14.6 and patsy 1.0.2, corrected in their files.
+_CORRECTIONS = {
+    # Holt-Winters forecasts used an old seasonal value for the last step of each season, and a wrong
+    # start for a damped multiplicative trend. As fixed in statsmodels after 0.15.0, by
+    # https://github.com/statsmodels/statsmodels/pull/10230 and 10294.
+    "statsmodels/tsa/holtwinters/model.py": (
+        (
+            "s[nobs + m - 1 :] = [s[(nobs - 1) + j % m] for j in range(h + 1 + 1)]",
+            "s[nobs + m :] = [s[nobs + j % m] for j in range(h + 1)]",
+        ),
+        ("b[0] = initial_trend\n", "b[0] = initial_trend; initial_b = b[0]\n"),
+        ("b[0] / phi if phi > 0 else 0", "initial_b"),
+        ("lvls[0], b[0], phi]", "lvls[0], initial_b, phi]"),
+    ),
+    # Python lists the names in a formula to suggest one for a name it doesn't know, which failed
+    # here and took the worker with it.
+    "patsy/eval.py": (
+        (
+            "[key] = value\n\n    def __contains__",
+            "[key] = value\n\n    def __iter__(self):\n"
+            "        return iter({name for names in self._dicts for name in names})\n\n    def __contains__",
+        ),
+    ),
+}
+
+
+def correct_statsmodels():
+    """Before its import, so it holds however the code imports it."""
+    packages = site.getsitepackages()[0]
+    if "patsy" in sys.modules or not os.path.isdir(f"{packages}/statsmodels"):
+        return
+    for name, corrections in _CORRECTIONS.items():
+        with open(f"{packages}/{name}", encoding="utf-8") as file:
+            source = file.read()
+        for wrong, right in corrections:
+            source = source.replace(wrong, right)
+        with open(f"{packages}/{name}", "w", encoding="utf-8") as file:
+            file.write(source)
+
+
+def set_up_statsmodels():
+    """After its import, which sets warning filters of its own."""
+    if "statsmodels" not in sys.modules:
+        return
+    # Said of ordinary fits, and read as a fault.
+    for said in ("No frequency information was provided, so inferred", "Non-(stationary|invertible) starting"):
+        warnings.filterwarnings("ignore", said)
+
+
 def import_libraries(code):
     """Does a block's imports of the big libraries ahead of its run, so its time limit doesn't count them."""
+    correct_statsmodels()
     tree = _parse(code)
     for node in ast.walk(tree) if tree else []:
         if isinstance(node, ast.Import):
@@ -1150,7 +1210,7 @@ def import_libraries(code):
                 except Exception:
                     # The run itself will say what is wrong.
                     pass
-    for set_up in (set_up_pdf, set_up_slides):
+    for set_up in (set_up_pdf, set_up_slides, set_up_statsmodels):
         try:
             set_up()
         except Exception:

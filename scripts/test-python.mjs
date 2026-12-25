@@ -2,8 +2,9 @@
 // code inside the sandbox can't reach the network, storage or the page. Playwright is not one of
 // this repo's dependencies, so point it at a copy whose browsers are installed:
 //   PLAYWRIGHT=/path/to/node_modules/playwright-core node scripts/test-python.mjs [browser...] [part...]
-// The parts are core, loading, fonts, saved-reports and the libraries (scipy, scikit-learn, sympy,
-// python-docx, python-pptx, fpdf2 and pypdf). Without any, all run, one after another.
+// The parts are core, loading, fonts, saved-reports and the libraries (scipy, scikit-learn,
+// statsmodels, sympy, python-docx, python-pptx, fpdf2 and pypdf). Without any, all run, one after
+// another.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -27,6 +28,7 @@ const parts = chosen([
   'saved-reports',
   'scipy',
   'scikit-learn',
+  'statsmodels',
   'sympy',
   'python-docx',
   'python-pptx',
@@ -659,6 +661,97 @@ print(RandomForestClassifier(n_jobs=-1, random_state=0).fit(a, c).score(b, d) > 
     output: 'True\n',
     module: 'sklearn',
   },
+  // The Longley regression has NIST's certified values, the Spector and Mazzeo logit is in Greene's
+  // Econometric Analysis, and the SARIMAX model of USAccDeaths is in R's help for arima. The variance
+  // inflation factors and the Holt-Winters numbers come from their equations in a program of our own.
+  statsmodels: {
+    code: `import time
+import numpy as np
+import pandas as pd
+import statsmodels.api as sm
+import statsmodels.formula.api as smf
+from statsmodels.stats.outliers_influence import variance_inflation_factor
+from statsmodels.tsa.holtwinters import ExponentialSmoothing
+longley = sm.datasets.longley.load_pandas().data
+X = sm.add_constant(longley.drop(columns='TOTEMP'))
+arrays = sm.OLS(longley['TOTEMP'].values, X.values).fit()
+formula = smf.ols('TOTEMP ~ GNPDEFL + GNP + UNEMP + ARMED + POP + YEAR', longley).fit()
+print(np.allclose(arrays.params, formula.params))
+print(formula.params.round(3).tolist(), round(formula.bse['YEAR'], 3), round(formula.rsquared, 6))
+print(formula.conf_int().loc['YEAR'].round(2).tolist())
+print([round(float(variance_inflation_factor(X.values, at)), 2) for at in range(1, 7)])
+logit = smf.logit('GRADE ~ GPA + TUCE + PSI', sm.datasets.spector.load_pandas().data).fit(disp=0)
+print(logit.params.round(3).tolist(), logit.bse.round(3).tolist(), logit.conf_int().loc['PSI'].round(2).tolist())
+deaths = pd.Series([9007, 8106, 8928, 9137, 10017, 10826, 11317, 10744, 9713, 9938, 9161, 8927,
+    7750, 6981, 8038, 8422, 8714, 9512, 10120, 9823, 8743, 9129, 8710, 8680, 8162, 7306, 8124, 7870,
+    9387, 9556, 10093, 9620, 8285, 8466, 8160, 8034, 7717, 7461, 7767, 7925, 8623, 8945, 10078, 9179,
+    8037, 8488, 7874, 8647, 7792, 6957, 7726, 8106, 8890, 9299, 10625, 9302, 8314, 8850, 8265, 8796,
+    7836, 6892, 7791, 8192, 9115, 9434, 10484, 9827, 9110, 9070, 8633, 9240]) / 1000
+deaths.index = pd.to_datetime([f'{1973 + at // 12}-{at % 12 + 1:02}-01' for at in range(72)])
+started = time.perf_counter()
+sarimax = sm.tsa.SARIMAX(deaths, order=(0, 1, 1), seasonal_order=(0, 1, 1, 12)).fit(disp=0)
+forecast = sarimax.get_forecast(12)
+print(sarimax.params.round(2).tolist()[:2], len(forecast.conf_int()))
+print(forecast.predicted_mean.round(2).tolist()[:6], forecast.se_mean.round(2).tolist()[:6])
+smoothing = ExponentialSmoothing(deaths, trend='add', seasonal='add', seasonal_periods=12)
+print(smoothing.fit().forecast(12).round(2).tolist())
+known = ExponentialSmoothing(deaths, trend='add', seasonal='add', seasonal_periods=12,
+    initialization_method='known', initial_level=9, initial_trend=-0.01,
+    initial_seasonal=[-0.8, -1.5, -0.7, -0.5, 0.3, 0.6, 1.7, 0.9, -0.05, 0.2, -0.2, 0.05])
+known = known.fit(smoothing_level=0.4, smoothing_trend=0.1, smoothing_seasonal=0.3, optimized=False)
+print(known.forecast(12).round(3).tolist())
+season = [0.92, 0.85, 0.93, 0.95, 1.03, 1.06, 1.17, 1.09, 0.995, 1.02, 0.98, 1.005]
+damped = ExponentialSmoothing(deaths, trend='mul', damped_trend=True, seasonal='mul', seasonal_periods=12,
+    initialization_method='known', initial_level=9, initial_trend=1.01, initial_seasonal=season)
+damped = damped.fit(smoothing_level=0.4, smoothing_trend=0.1, smoothing_seasonal=0.3, damping_trend=0.9, optimized=False)
+print(damped.forecast(12).round(3).tolist())
+print(time.perf_counter() - started < 20)`,
+    output: `True
+[-3482258.635, 15.062, -0.036, -2.02, -1.033, -0.051, 1829.151] 455.478 0.995479
+[798.79, 2859.52]
+[135.53, 1788.51, 33.62, 3.59, 399.15, 758.98]
+[-13.021, 2.826, 0.095, 2.379] [4.931, 1.263, 0.142, 1.065] [0.29, 4.47]
+[-0.43, -0.55] 12
+[8.34, 7.53, 8.31, 8.62, 9.49, 9.86] [0.32, 0.36, 0.41, 0.44, 0.48, 0.51]
+[8.3, 7.54, 8.32, 8.53, 9.38, 9.85, 10.71, 10.0, 8.96, 9.25, 8.72, 8.98]
+[8.363, 7.634, 8.47, 8.778, 9.65, 10.041, 11.088, 10.276, 9.343, 9.601, 9.16, 9.624]
+[8.335, 7.579, 8.47, 8.792, 9.697, 10.068, 11.126, 10.198, 9.163, 9.404, 8.913, 9.387]
+True
+`,
+    mistakes: [
+      [
+        `from statsmodels.tsa.seasonal import seasonal_decompose
+seasonal_decompose(deaths).plot()`,
+        /No module named 'matplotlib'.*use show_chart/,
+      ],
+      ['sm.qqplot(formula.resid)', /No module named 'matplotlib'.*use show_chart/],
+      [
+        'smf.ols("TOTEMP ~ price", longley)',
+        /NameError: name 'price' is not defined\n +TOTEMP ~ price/,
+      ],
+      ['sm.datasets.get_rdataset("mtcars")', /^This code can't use the internet/],
+      ['sm.tsa.x13_arima_analysis(deaths)', /^X-13 is a separate program that can't run here/],
+    ],
+    remarks: [
+      [
+        `from statsmodels.tsa.seasonal import seasonal_decompose, STL
+season = np.array([5, 3, 1, 0, -2, -4, -6, -3, -1, 1, 2, 4])
+made = pd.Series(100 + 2.0 * np.arange(48) + np.tile(season, 4), index=deaths.index[:48])
+print(np.allclose(seasonal_decompose(made).seasonal[:12], season), np.allclose(STL(made).fit().trend[:3], [100, 102, 104]))`,
+        /^True True\n$/,
+      ],
+      ['print(max(map(len, str(formula.summary()).splitlines()[:24])))', /^78\n$/],
+      // Warnings that matter stay, but one that a fit repeats at every step is said once.
+      [
+        'x = np.arange(12)\nsm.Logit(x > 5, sm.add_constant(x)).fit(disp=0); None',
+        /^(?!(?:[^]*PerfectSeparationWarning: ){2})[^]*PerfectSeparationWarning: Perfect separation/,
+      ],
+      [
+        'sm.tsa.SARIMAX(deaths.drop(deaths.index[5])).fit(disp=0); None',
+        /ValueWarning: A date index has been provided, but it has no associated frequency/,
+      ],
+    ],
+  },
   sympy: {
     code: `import sympy
 from mpmath import mp
@@ -975,7 +1068,7 @@ const checkLoading = async ({ page, site, setStep, run, end }) => {
   const unknown = await run('import torch');
   assert.match(
     unknown.error,
-    /No module named 'torch'\. Only .*scipy, scikit-learn, sympy, .* and pypdf are available\.$/
+    /No module named 'torch'\. Only .*scipy, scikit-learn, statsmodels, sympy, .* and pypdf are available\.$/
   );
   const hidden = `import pandas as pd\nprint(pd.Series([1, 2, 3]).corr(pd.Series([1, 3, 2]), method='spearman'))`;
   assert.match((await run(hidden)).error, /'scipy'.*add "import scipy" at the top/);
