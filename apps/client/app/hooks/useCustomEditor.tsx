@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { Placeholder } from '@tiptap/extensions';
-import { useAtom } from 'jotai';
+import { useAtom, useStore } from 'jotai';
 import { useUser } from '@clerk/react-router';
 import { toast } from 'sonner';
 
@@ -10,6 +10,8 @@ import {
   composerAttachmentsAtom,
   earlierFilesAtom,
   editorAtom,
+  messagesAtom,
+  readingFilesAtom,
   threadAssistantAtom,
   threadAtom,
 } from '@/store/index';
@@ -28,12 +30,14 @@ import { canModelReadFiles } from '@/utils/message-actions';
 import { DATA_FILE_ACCEPT, DOCUMENT_ACCEPT, isPythonFile } from '@/utils/python/chat-files';
 import {
   describeUnsupportedFiles,
+  fitInChat,
   getUploadBytes,
   OLD_OFFICE_ACCEPT,
-  readAttachments,
+  type FileToAttach,
 } from '@/utils/read-attachments';
 import { canRunPython } from '@/utils/request-keys';
 import usePartlyReadNote from './usePartlyReadNote';
+import useReadFiles, { describeReading } from './useReadFiles';
 import { useByokModelAvailability } from './useByokModelAvailability';
 import useFileDrop, {
   formatList,
@@ -85,6 +89,8 @@ const useCustomEditor = () => {
   const accountId = user?.id ?? getAnonymousWorkspaceAccount();
   const { models, findModel } = useByokModelAvailability();
   const [imageAttachments, setImageAttachments] = useAtom(composerAttachmentsAtom);
+  const store = useStore();
+  const { readingFiles, readFiles, cancelReading } = useReadFiles(readingFilesAtom);
   const { isChatLoading, submitMessage, unlockThreadKey, stopChat } = useSubmitMessage();
 
   const selectedModel = thread ? findModel(thread.settings.model) : undefined;
@@ -123,17 +129,30 @@ const useCustomEditor = () => {
     [canAttachData, selectedModel]
   );
 
+  /** What Python would open, with the files it made. */
+  const getChatFiles = useCallback(
+    () =>
+      store
+        .get(messagesAtom)
+        .flatMap(({ imageAttachments: files = [], fileAttachments = [] }) => [
+          ...files,
+          ...fileAttachments,
+        ]),
+    [store]
+  );
+
   const addImageFiles = useCallback(
-    async (files: File[] | FileList) => {
+    async (files: FileToAttach[] | FileList) => {
       if (!canAttach) {
         toast.error('This model does not accept attachments.');
         return;
       }
 
-      const selectedFiles = Array.from(files);
+      const selectedFiles: FileToAttach[] = Array.from(files);
+      const held = [...store.get(composerAttachmentsAtom), ...store.get(readingFilesAtom)];
       const remainingSlots = isByok
         ? Number.POSITIVE_INFINITY
-        : MAX_IMAGE_ATTACHMENTS - imageAttachments.length;
+        : MAX_IMAGE_ATTACHMENTS - held.length;
       if (!isByok && remainingSlots <= 0) {
         toast.error(`You can attach up to ${MAX_IMAGE_ATTACHMENTS} files.`);
         return;
@@ -158,10 +177,7 @@ const useCustomEditor = () => {
         toast.error(`You can attach up to ${MAX_IMAGE_ATTACHMENTS} files.`);
       }
 
-      const currentBytes = imageAttachments.reduce(
-        (total, attachment) => total + getUploadBytes(attachment),
-        0
-      );
+      const currentBytes = held.reduce((total, file) => total + getUploadBytes(file), 0);
       let acceptedBytes = currentBytes;
       const acceptedFiles = filesToAdd.filter((file) => {
         if (isByok) return true;
@@ -177,11 +193,13 @@ const useCustomEditor = () => {
         );
       }
 
-      const { attachments, problem } = await readAttachments(acceptedFiles);
+      const { fitting, problem } = fitInChat(acceptedFiles, [...getChatFiles(), ...held]);
       if (problem) toast.error(problem, { duration: 8000 });
+
+      const attachments = await readFiles(fitting);
       setImageAttachments((current) => [...current, ...attachments]);
     },
-    [canAttach, canAttachType, imageAttachments, isByok]
+    [canAttach, canAttachType, getChatFiles, isByok, readFiles, setImageAttachments, store]
   );
 
   const attachableKinds = [
@@ -312,9 +330,23 @@ const useCustomEditor = () => {
 
   const handleSubmit = useCallback(async () => {
     if (!editor) return false;
+    // The message would go without the file.
+    if (readingFiles.length) {
+      toast.info(describeReading(readingFiles));
+      return false;
+    }
 
     const prompt = editor.getText({ blockSeparator: '\n' }).trim();
     if (!prompt && imageAttachments.length === 0) return false;
+    // They may have been attached in another chat, which had more room.
+    const { problem } = fitInChat(
+      imageAttachments.map(({ name, size, mediaType }) => ({ name, size, type: mediaType })),
+      getChatFiles()
+    );
+    if (problem) {
+      toast.error(problem, { duration: 8000 });
+      return false;
+    }
     // A locked key: Send opens the unlock prompt, then the message goes as written.
     if (!(await unlockThreadKey())) return false;
 
@@ -327,7 +359,15 @@ const useCustomEditor = () => {
     editor.commands.focus('end');
 
     return true;
-  }, [editor, imageAttachments, setEditorState, submitMessage, unlockThreadKey]);
+  }, [
+    editor,
+    getChatFiles,
+    imageAttachments,
+    readingFiles,
+    setEditorState,
+    submitMessage,
+    unlockThreadKey,
+  ]);
 
   useEffect(() => {
     placeholderState.isReplying = isChatLoading;
@@ -388,7 +428,7 @@ const useCustomEditor = () => {
     (file) =>
       canAttachType(file.mediaType) &&
       !(canOpenEarlier && isPythonFile(file)) &&
-      !imageAttachments.some(({ name }) => name === file.name)
+      ![...imageAttachments, ...readingFiles].some(({ name }) => name === file.name)
   );
 
   return {
@@ -401,6 +441,8 @@ const useCustomEditor = () => {
     isChatLoading,
     stopChat,
     imageAttachments,
+    readingFiles,
+    cancelReading,
     hasUnreadableFiles,
     partlyReadNote,
     filesLeftOut,

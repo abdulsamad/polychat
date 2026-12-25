@@ -16,6 +16,7 @@ import {
   messageSaveEffect,
   previousRepliesAtom,
   queuedChatJobsAtom,
+  readingFilesAtom,
   removeThreadMessageAtom,
   reloadChatFromStorageAtom,
   retryUnsaved,
@@ -569,7 +570,14 @@ test('the check of a missing file says so', async () => {
   });
 });
 
-test('sharing sends the files themselves and names a missing one', async () => {
+test('files still being read are left out of the next account', () => {
+  const store = createStore();
+  store.set(readingFilesAtom, [attach('a', 'content')]);
+  store.set(clearThreadMessagesAtom);
+  assert.deepEqual(store.get(readingFilesAtom), []);
+});
+
+test('sharing sends the files themselves and names a missing one', async (t) => {
   const pointer = await keep(attach('a', 'content'));
   let shared: ShareData = {};
   Object.assign(navigator, {
@@ -578,9 +586,11 @@ test('sharing sends the files themselves and names a missing one', async () => {
       shared = data;
     },
   });
-  await shareWithFiles('Look', [pointer, gone], 'Look, a.csv, gone.csv');
+  // As Safari does with a large data URL.
+  t.mock.method(globalThis, 'fetch', () => Promise.reject(new TypeError('Load failed')));
+  await shareWithFiles('Look', [pointer, gone, attach('b', 'new')], 'Look, a.csv, gone.csv');
   assert.equal(shared.text, 'Look\ngone.csv');
-  assert.deepEqual(await Promise.all(shared.files!.map((file) => file.text())), ['content']);
+  assert.deepEqual(await Promise.all(shared.files!.map((file) => file.text())), ['content', 'new']);
   assert.equal(shared.files![0].name, 'a.csv');
 });
 

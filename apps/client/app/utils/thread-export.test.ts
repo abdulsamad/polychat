@@ -139,7 +139,15 @@ test('a JSON export holds its files, counts what is missing, and imports elsewhe
     },
   ] as unknown as IMessage[];
   try {
-    assert.equal(await exportThreadJson('Chat', thread, own), 1);
+    const large = [{ ...own[0], imageAttachments: [], content: 'x'.repeat(150 * 1024 * 1024) }];
+    assert.deepEqual(await exportThreadJson('Chat', thread, large), {
+      missingFiles: 0,
+      canImport: false,
+    });
+    assert.deepEqual(await exportThreadJson('Chat', thread, own), {
+      missingFiles: 1,
+      canImport: true,
+    });
   } finally {
     URL.createObjectURL = createObjectURL;
     delete (globalThis as { document?: unknown }).document;

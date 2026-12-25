@@ -25,11 +25,12 @@ import {
   THREAD_VERSION,
   updateThreads,
 } from '@/utils/lforage';
-import { readFileAsDataUrl } from '@/utils';
+import { isTouchDevice, readFileAsDataUrl } from '@/utils';
 import {
   isBackupFile,
   isJsonFile,
-  MAX_IMPORT_FILE_BYTES,
+  MAX_IMPORT_MB,
+  MAX_TOUCH_IMPORT_MB,
   parseThreadExport,
   type ThreadImportResult,
 } from '@/utils/thread-import';
@@ -82,7 +83,10 @@ const readFile = async (file: File): Promise<ThreadImportResult> => {
     };
   }
   if (!isJsonFile(file)) return { ok: false, reason: "isn't a JSON file" };
-  if (file.size > MAX_IMPORT_FILE_BYTES) return { ok: false, reason: 'is larger than 50 MB' };
+  const maxMegabytes = isTouchDevice() ? MAX_TOUCH_IMPORT_MB : MAX_IMPORT_MB;
+  if (file.size > maxMegabytes * 1024 * 1024) {
+    return { ok: false, reason: `is larger than ${maxMegabytes} MB` };
+  }
   try {
     return parseThreadExport(await file.text());
   } catch {

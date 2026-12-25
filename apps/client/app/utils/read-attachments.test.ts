@@ -5,7 +5,9 @@ import { beforeEach, test } from 'node:test';
 import { DOCX_MEDIA_TYPE, getFileMediaType, PPTX_MEDIA_TYPE, XLSX_MEDIA_TYPE } from '@/utils';
 import { wordFile } from './python/workbook.test-helper';
 import {
+  attachAgain,
   describeUnsupportedFiles,
+  fitInChat,
   getFormatToSaveAs,
   getUploadBytes,
   readAttachments,
@@ -24,17 +26,25 @@ beforeEach(() => {
 Object.assign(globalThis, {
   window: { matchMedia: () => ({ matches: isTouch }) },
   FileReader: class {
-    result = `data:;base64,${content}`;
+    result = '';
     onload?: () => void;
-    readAsDataURL({ name }: File) {
+    onerror?: () => void;
+    readAsDataURL({ name, type }: File) {
       read.push(name);
+      if (name?.startsWith('gone')) return queueMicrotask(() => this.onerror?.());
+      this.result = `data:${type};base64,${content}`;
       queueMicrotask(() => this.onload?.());
     }
   },
 });
 
 const file = (name: string, megabytes: number, type = '') =>
-  ({ name, size: megabytes * MB, type }) as File;
+  ({
+    name,
+    size: megabytes * MB,
+    type,
+    slice: (_start: number, _end: number, newType: string) => ({ name, type: newType }),
+  }) as unknown as File;
 const attach = async (...files: File[]) => {
   const { attachments, problem } = await readAttachments(files);
   return { names: attachments.map(({ name }) => name), problem };
@@ -42,11 +52,11 @@ const attach = async (...files: File[]) => {
 
 test('each data and Office file has its limit, lower on touch devices, and one over it is never read', async () => {
   for (const [name, desktop, touch] of [
-    ['a.csv', 25, 10],
-    ['a.json', 25, 10],
+    ['a.csv', 100, 10],
+    ['a.json', 100, 10],
     ['a.xlsx', 10, 5],
-    ['a.docx', 10, 5],
-    ['a.pptx', 10, 5],
+    ['a.docx', 25, 5],
+    ['a.pptx', 25, 5],
   ] as const) {
     for (const [touchDevice, limit] of [
       [false, desktop],
@@ -65,14 +75,93 @@ test('each data and Office file has its limit, lower on touch devices, and one o
   }
 });
 
+test('a chat holds so much, and a file attached again counts once', () => {
+  const held = [
+    { name: 'a.csv', mediaType: 'text/csv', size: 90 * MB },
+    { name: 'a.csv', mediaType: 'text/csv', size: 90 * MB },
+    { name: 'film.mp4', mediaType: 'video/mp4', size: 900 * MB },
+  ];
+  const fit = (files: File[]) => {
+    const { fitting, problem } = fitInChat(files, held);
+    return [fitting.map(({ name }) => name), problem];
+  };
+  assert.deepEqual(fit([file('a.csv', 90), file('b.csv', 100), file('c.docx', 10)]), [
+    ['a.csv', 'b.csv', 'c.docx'],
+    undefined,
+  ]);
+  assert.deepEqual(
+    fit([file('b.csv', 100), file('c.docx', 11), file('d.json', 90), file('e.png', 9)]),
+    [
+      ['b.csv', 'e.png'],
+      'A chat can hold up to 200 MB of data, Word and PowerPoint files. To use c.docx and 1 more, start a new chat.',
+    ]
+  );
+});
+
+test('a file too large for any chat is told its own limit, and takes no room from the others', async () => {
+  const files = [file('huge.csv', 212), file('b.csv', 100), file('c.json', 100)];
+  const { fitting, problem } = fitInChat(files, []);
+  assert.deepEqual([fitting, problem], [files, undefined]);
+  assert.ok((await attach(...fitting)).problem?.startsWith('huge.csv is 212 MB. CSV files'));
+});
+
 test('a file listed under another type by Windows is still held to its limit', async () => {
-  const { problem } = await attach(file('A.CSV', 30, 'application/vnd.ms-excel'));
+  const { problem } = await attach(file('A.CSV', 130, 'application/vnd.ms-excel'));
   assert.equal(
     problem,
-    'A.CSV is 30 MB. CSV files can be up to 25 MB. Keep only the columns or rows you need, then attach it again.'
+    'A.CSV is 130 MB. CSV files can be up to 100 MB. Keep only the columns or rows you need, then attach it again.'
   );
   assert.ok((await attach(file('b.xlsx', 11, XLSX_MEDIA_TYPE))).problem?.includes('Excel'));
-  assert.ok((await attach(file('c.json', 26))).problem?.includes('records'));
+  assert.ok((await attach(file('c.json', 101))).problem?.includes('records'));
+});
+
+test('one is read after the other, under its own type, and not once it is no longer wanted', async () => {
+  const [first, second, third] = ['1.CSV', '2.csv', '3.csv'].map((name) =>
+    file(name, 1, 'application/vnd.ms-excel')
+  );
+  const { attachments, problem } = await readAttachments(
+    [first, second, third],
+    // Taken out while it is read, and before.
+    (one) => one === first || (one === second && !read.includes('2.csv'))
+  );
+  assert.deepEqual(read, ['1.CSV', '2.csv']);
+  assert.deepEqual(
+    [attachments.map(({ dataUrl }) => dataUrl), problem],
+    [['data:text/csv;base64,YQ=='], undefined]
+  );
+});
+
+test('one taken out once it was read, while a later one is, stays out', async () => {
+  const [first, second] = [file('1.csv', 1), file('2.csv', 1)];
+  const { attachments } = await readAttachments(
+    [first, second],
+    (one) => one === second || !read.includes('2.csv')
+  );
+  assert.deepEqual(
+    attachments.map(({ name }) => name),
+    ['2.csv']
+  );
+});
+
+test('one that cannot be read is named, and the others are attached', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  assert.deepEqual(await attach(file('a.csv', 1), file('gone.csv', 1), file('b.csv', 1)), {
+    names: ['a.csv', 'b.csv'],
+    problem: "Couldn't read gone.csv. Check that you can still open it, then try again.",
+  });
+});
+
+test('a file of an earlier message is attached again, unless this browser lost it', async () => {
+  const earlier = { id: 'a', name: 'a.csv', mediaType: 'text/csv', size: 1 } as const;
+  const { attachments, problem } = await readAttachments([
+    attachAgain({ ...earlier, dataUrl: 'data:text/csv;base64,YQ==' }),
+    attachAgain({ ...earlier, id: 'b', name: 'b.csv', dataUrl: '', fileId: '0'.repeat(64) }),
+  ]);
+  assert.deepEqual(
+    [attachments.map(({ name, size }) => [name, size]), problem],
+    [[['a.csv', 1]], 'This file is no longer in this browser.']
+  );
+  assert.notEqual(attachments[0].id, 'a');
 });
 
 test('the files that fit are attached, and the message covers each kind that does not', async () => {
