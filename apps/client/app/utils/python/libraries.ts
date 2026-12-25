@@ -6,6 +6,7 @@ export const pythonLibraries = [
   { name: 'openpyxl', label: 'Excel support', modules: ['openpyxl'] },
   { name: 'scipy', label: 'SciPy', modules: ['scipy'] },
   { name: 'scikit-learn', label: 'scikit-learn', modules: ['sklearn', 'joblib'] },
+  { name: 'statsmodels', label: 'statsmodels', modules: ['statsmodels', 'patsy'] },
   { name: 'sympy', label: 'SymPy', modules: ['sympy', 'mpmath'] },
   { name: 'python-docx', label: 'Word support', modules: ['docx'] },
   { name: 'python-pptx', label: 'PowerPoint support', modules: ['pptx'] },
@@ -32,11 +33,14 @@ export const pythonFonts: Record<string, string> = {
 
 /** Said to the models and in the error for any other import. */
 export const AVAILABLE_PYTHON =
-  'the standard library, numpy, pandas, openpyxl (Excel files), scipy, scikit-learn, sympy, python-docx (import docx), python-pptx (import pptx), fpdf2 (import fpdf) and pypdf';
+  'the standard library, numpy, pandas, openpyxl (Excel files), scipy, scikit-learn, statsmodels, sympy, python-docx (import docx), python-pptx (import pptx), fpdf2 (import fpdf) and pypdf';
 
 /** pandas needs it for some options, but only an import in the code makes the app fetch it. */
 export const SCIPY_NOTE =
   'Some pandas options need SciPy, such as Series.corr(method="spearman") and interpolate(method="cubic"): add "import scipy" when using one.';
+
+export const STATSMODELS_NOTE =
+  "Draw statsmodels charts with show_chart, since its own .plot() needs matplotlib. Its online datasets (get_rdataset) and X-13 don't work here.";
 
 /** What models can't know about Word, PowerPoint and PDF files here. As constant as the note below. */
 export const DOCUMENT_NOTE = [
