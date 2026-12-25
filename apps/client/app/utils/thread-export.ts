@@ -118,22 +118,38 @@ export const exportThreadJson = async (
   return countMissingFiles(whole);
 };
 
+/** Whether a message is part of the exchange: one that failed or never went out isn't. */
+export const isExported = ({ metadata: { requestState } }: IMessage) =>
+  requestState !== 'failed' && requestState !== 'unsent' && requestState !== 'queued';
+
 /**
- * The chat as one HTML file that reads like the chat, thinking and sources included, with its
- * pictures inside. The renderer loads only when asked, so the chat never downloads it. Resolves as
- * `exportThreadJson` does.
+ * The thinking that may leave with a chat. One of the person's own assistants can quote its
+ * instructions there, so theirs stays out, and so does that of a reply that doesn't say who wrote it.
  */
-export const exportThreadHtml = async (
+export const getExportedThinking = ({ role, reasoning, metadata }: IMessage) =>
+  role === 'assistant' &&
+  metadata.profile &&
+  metadata.profile !== 'custom' &&
+  !metadata.assistantName &&
+  reasoning?.trim()
+    ? reasoning
+    : undefined;
+
+/**
+ * Gets a chat ready to be saved as one HTML file that reads like the chat: files are read, and
+ * charts and diagrams drawn. The renderer loads only when asked, so the chat never downloads it.
+ */
+export const prepareThreadHtml = async (
   name: string,
   thread: IThreads[number],
-  messages: readonly IMessage[]
+  messages: readonly IMessage[],
+  options: { signal: AbortSignal; onProgress?: (done: number, total: number) => void }
 ) => {
-  const { renderThreadHtml } = await import('@/components/ThreadExport');
-  const whole = await withFiles(messages);
-  const html = await renderThreadHtml({ name, thread, messages: whole });
-  downloadBlob(
-    new Blob([html], { type: 'text/html;charset=utf-8' }),
-    getExportFileName(name, 'html')
-  );
-  return countMissingFiles(whole);
+  const { prepareThreadPage } = await import('@/components/ThreadExport');
+  const whole = await withFiles(messages.filter(isExported));
+  options.signal.throwIfAborted();
+  return prepareThreadPage({ name, thread, messages: whole, ...options });
 };
+
+export const saveThreadHtml = (name: string, file: Blob) =>
+  downloadBlob(file, getExportFileName(name, 'html'));

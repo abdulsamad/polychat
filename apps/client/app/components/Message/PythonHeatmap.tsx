@@ -1,4 +1,4 @@
-import { useId, useMemo } from 'react';
+import { useContext, useId, useMemo } from 'react';
 import type { PythonChart } from 'utils';
 
 import {
@@ -11,7 +11,15 @@ import {
 import { fitNames } from '@/utils/python/chart-labels';
 import { getHeatColor, getHeatScale, getNotes } from '@/utils/python/chart-marks';
 import { fitText, getWidest, measureText, Name, Notes } from './PythonChartParts';
-import { stepThrough, TipCard, usePointing } from './PythonChartPointer';
+import {
+  DrawsForFileContext,
+  FileTips,
+  stepThrough,
+  TipCard,
+  useDrawingProps,
+  usePointing,
+  type Mark,
+} from './PythonChartPointer';
 
 /** Of the chart's width, for the names of its rows. */
 const MAX_NAMES_SHARE = 0.4;
@@ -23,6 +31,8 @@ const SCALE_WIDTH = 160;
 const PythonHeatmap = ({ chart, width }: { chart: PythonChart; width: number }) => {
   const { series, rows, title, unit } = chart;
   const gradientId = useId();
+  const drawsForFile = useContext(DrawsForFileContext);
+  const drawingProps = useDrawingProps(`${title || 'Chart'}, heatmap`);
 
   const scale = useMemo(() => getHeatScale({ series, rows }), [series, rows]);
   const units = createChartFormat(chart);
@@ -132,16 +142,21 @@ const PythonHeatmap = ({ chart, width }: { chart: PythonChart; width: number }) 
       return isDown ? next * columns + column : row * columns + next;
     },
   });
-  const pointed =
-    active === undefined
-      ? undefined
-      : { row: Math.floor(active / columns), column: active % columns };
-  const about = pointed && {
-    x: left + pointed.column * cell,
-    y: top + pointed.row * cellHeight,
-    width: cell,
-    height: cellHeight,
+  const getMark = (at: number): Mark => {
+    const [row, column] = [Math.floor(at / columns), at % columns];
+    const value = rows[row][column + 1];
+    return {
+      title: `${down.full(rows[row][0])}, ${across.full(series[column])}`,
+      entries: [{ label: 'Value', value: isNumber(value) ? units.value(value) : 'No value' }],
+      about: {
+        x: left + column * cell,
+        y: top + row * cellHeight,
+        width: cell,
+        height: cellHeight,
+      },
+    };
   };
+  const pointed = active === undefined ? undefined : getMark(active);
   const legendWidth = Math.min(SCALE_WIDTH, width - left);
   const ends = [scale.min, scale.max];
   const writeEnd =
@@ -159,9 +174,7 @@ const PythonHeatmap = ({ chart, width }: { chart: PythonChart; width: number }) 
         <svg
           width={width}
           height={height}
-          role="application"
-          tabIndex={0}
-          aria-label={`${title || 'Chart'}, heatmap. Use the arrow keys to read its values.`}
+          {...drawingProps}
           className="block rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
           fontSize={12}>
           <g className="fill-muted-foreground">
@@ -205,9 +218,9 @@ const PythonHeatmap = ({ chart, width }: { chart: PythonChart; width: number }) 
             ))}
           </g>
           {cells}
-          {about && (
+          {pointed && (
             <rect
-              {...about}
+              {...pointed.about}
               rx={3}
               fill="none"
               strokeWidth={2}
@@ -267,19 +280,13 @@ const PythonHeatmap = ({ chart, width }: { chart: PythonChart; width: number }) 
             )}
           </g>
         </svg>
-        {pointed && about && (
-          <TipCard
-            title={`${down.full(rows[pointed.row][0])}, ${across.full(series[pointed.column])}`}
-            entries={[
-              {
-                label: 'Value',
-                value: isNumber(rows[pointed.row][pointed.column + 1])
-                  ? units.value(rows[pointed.row][pointed.column + 1])
-                  : 'No value',
-              },
-            ]}
-            about={about}
-            bounds={{ x: 0, y: 0, width, height }}
+        {pointed && <TipCard {...pointed} bounds={{ x: 0, y: 0, width, height }} />}
+        {drawsForFile && (
+          <FileTips
+            count={rows.length * columns}
+            size={{ width, height }}
+            shape="cell"
+            getMark={getMark}
           />
         )}
       </div>
