@@ -1,5 +1,6 @@
 // Bundle with esbuild, then run node's test runner (see chat-context.test.ts for the command).
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import manifest from './files.json';
 import { describeLibraries, findPythonLibraries, pythonLibraries } from './libraries';
@@ -23,6 +24,9 @@ test('libraries are found by their imports', () => {
     ['# Data in C:\\data\\\nimport scipy', ['scipy']],
     ['x = """a \\""" b"""\nimport scipy\ny = """c"""', ['scipy']],
     ['importlib.import_module(\\\n    "scipy")', ['scipy']],
+    ['from docx import Document\nfrom docx.shared import Pt', ['python-docx']],
+    ['import pptx.util', ['python-pptx']],
+    ['from fpdf import FPDF\nimport pypdf', ['fpdf2', 'pypdf']],
   ];
   for (const [code, expected] of cases) assert.deepEqual(findPythonLibraries(code), expected, code);
 });
@@ -42,6 +46,8 @@ test('code that only mentions a library downloads nothing', () => {
     '"""\nimport sklearn\n"""',
     'print("next: import scipy")',
     '# __import__("scipy")',
+    'doc = open("notes.docx")  # python-docx',
+    'print("a pdf, fpdf or pptx")',
   ];
   for (const code of cases) assert.deepEqual(findPythonLibraries(code), [], code);
 });
@@ -74,4 +80,13 @@ test('a download names what it is for', () => {
     describeLibraries(['sympy', 'scipy', 'scikit-learn']),
     'SciPy, scikit-learn, and SymPy'
   );
+});
+
+test('charts in files have the colors of the light theme', () => {
+  const read = (path: string) => readFileSync(`apps/client/app/${path}`, 'utf8');
+  const colors = [...read('app.css').matchAll(/--plot-[1-6]:\s*([^;]+);/g)].map(
+    ([, color]) => color
+  );
+  const [, drawn] = /PLOT_COLORS = \[([^\]]+)\]/.exec(read('utils/python/chart-image.js'))!;
+  assert.deepEqual(drawn.match(/#\w+/g), colors.slice(0, 6));
 });

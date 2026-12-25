@@ -1,6 +1,6 @@
 import type { ImageAttachment, PythonProgress } from 'utils';
 
-import { isTouchDevice, XLSX_MEDIA_TYPE } from '@/utils';
+import { DOCX_MEDIA_TYPE, isTouchDevice, XLSX_MEDIA_TYPE } from '@/utils';
 import { decodeDataUrl } from '@/utils/data-url';
 import manifest from './files.json';
 import { safeName } from './chat-files';
@@ -123,13 +123,16 @@ const downloadPython = async (
 
 const mediaTypes: Record<string, string> = {
   csv: 'text/csv',
+  docx: DOCX_MEDIA_TYPE,
   gif: 'image/gif',
   html: 'text/html',
   jpeg: 'image/jpeg',
   jpg: 'image/jpeg',
   json: 'application/json',
   md: 'text/markdown',
+  pdf: 'application/pdf',
   png: 'image/png',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   svg: 'image/svg+xml',
   txt: 'text/plain',
   webp: 'image/webp',
@@ -311,7 +314,7 @@ const addLibraries = async (
   });
   if (!packages || session.isClosed) return undefined;
   session.library = library;
-  session.sandbox.post({ type: 'install', names, packages }, Object.values(packages));
+  session.sandbox.post({ type: 'install', packages }, Object.values(packages));
   for (const { name } of missing) {
     session.libraryFiles.add(name);
     cachedFiles.add(name);
