@@ -388,7 +388,8 @@ const toTable = (grid: Grid, isSheet: boolean) => {
   const width = Math.min(
     columnCount,
     MAX_COLUMNS,
-    Math.max(1, Math.floor(MAX_CELLS / rows.length))
+    // Reading stops at the row that goes past the limit, which mustn't cost every row a column.
+    Math.max(1, Math.floor(MAX_CELLS / Math.max(1, rows.length - 1)))
   );
   const isNamed = hasHeadings(rows, width);
   const second = isNamed && hasSecondHeadings(rows, width) ? joinHeadings(rows, width) : undefined;
