@@ -174,5 +174,10 @@ export type ChatStreamPart =
   | { type: 'web-problem'; problem: WebProblem }
   /** Credits one search or page read used, as the search service reports them. */
   | { type: 'web-credits'; credits: number }
+  /**
+   * The pictures inside attached documents: being drawn, drawn, or left out of the request, since
+   * they couldn't be read here or the provider refused them.
+   */
+  | { type: 'document-pictures'; state: 'drawing' | 'drawn' | 'left-out' }
   | { type: 'metadata'; metadata: ChatResponseMetadata }
   | { type: 'error'; error: string };

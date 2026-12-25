@@ -1,12 +1,13 @@
 import { deflateRawSync } from 'node:zlib';
 
 /** A zip file of these parts, enough of one for the reader (it checks no checksums). */
-export const zip = (parts: Record<string, string>) => {
+export const zip = (parts: Record<string, string | Uint8Array>) => {
   const files: Buffer[] = [];
   const directory: Buffer[] = [];
   let offset = 0;
-  for (const [name, text] of Object.entries(parts)) {
-    const packed = deflateRawSync(Buffer.from(text));
+  for (const [name, content] of Object.entries(parts)) {
+    const bytes = Buffer.from(content as Uint8Array);
+    const packed = deflateRawSync(bytes);
     const local = Buffer.alloc(30);
     local.writeUInt32LE(0x04034b50, 0);
     local.writeUInt16LE(name.length, 26);
@@ -14,7 +15,7 @@ export const zip = (parts: Record<string, string>) => {
     central.writeUInt32LE(0x02014b50, 0);
     central.writeUInt16LE(8, 10);
     central.writeUInt32LE(packed.length, 20);
-    central.writeUInt32LE(Buffer.byteLength(text), 24);
+    central.writeUInt32LE(bytes.length, 24);
     central.writeUInt16LE(name.length, 28);
     central.writeUInt32LE(offset, 42);
     files.push(local, Buffer.from(name), packed);

@@ -55,11 +55,21 @@ import {
 import { createFirecrawlTools, type FirecrawlOutput } from './firecrawl';
 import { hasWebLink, splitWebLinks } from './web-links';
 import {
+  countSentFiles,
+  MAX_SENT_PICTURES,
+  type readDocumentPictures,
+  type SeenDocument,
+} from './document-pictures';
+import {
   describeDataFile,
+  getDocumentChars,
   hasDocument,
+  hasPicturesInside,
+  isDocument,
   isOfficeFile,
   isPythonFile,
   isTextFile,
+  labelPicture,
   type PythonFiles,
 } from './python/chat-files';
 import {
@@ -388,6 +398,10 @@ const SEARCH_REFUSED_MS = 10 * 60 * 1000;
 /** Asks again from the next reply on. The person turned search on, perhaps with billing added. */
 export const forgetSearchRefusals = () => searchRefusals.clear();
 
+/** Gemini answers a wrong key with a 400. */
+const isKeyRefusal = (status: number, error: unknown) =>
+  status === 400 && /api[ _]key/i.test(String((error as Error).message));
+
 /**
  * Whether a request the provider never began to answer may have failed for its web search alone:
  * a model or setting that can't be used with it, a Google key without billing (429), or
@@ -399,8 +413,17 @@ const isSearchRefusal = (provider: ByokProvider, error: unknown) => {
   if (status === undefined) return provider === 'openai';
   if (status === 429) return provider === 'google';
   if (status === 402) return provider === 'openrouter';
-  if (status === 400 && /api[ _]key/i.test(String((error as Error).message))) return false;
+  if (isKeyRefusal(status, error)) return false;
   return [400, 403, 404, 422].includes(status);
+};
+
+/** Other statuses say nothing about what was sent. Some servers answer 500 to a second picture. */
+const isPictureRefusal = (provider: ByokProvider, error: unknown) => {
+  const status = statusOf(error);
+  // As in isSearchRefusal.
+  if (status === undefined) return provider === 'openai';
+  if (isKeyRefusal(status, error)) return false;
+  return [400, 404, 413, 415, 422].includes(status) || (status >= 500 && provider === 'ollama');
 };
 
 export const streamByokText = async ({
@@ -414,6 +437,8 @@ export const streamByokText = async ({
   imageAttachments,
   imageTool,
   python,
+  readPictures,
+  idsWithoutPictures,
   customInstructions,
   modelConfig,
   maxOutputTokens,
@@ -437,6 +462,10 @@ export const streamByokText = async ({
   /** Lets a text-only model make pictures through an image model from the same provider. */
   imageTool?: ImageToolOptions;
   python?: PythonToolOptions;
+  /** Set for a model that reads images: it also gets the pictures inside Word and PowerPoint files. */
+  readPictures?: typeof readDocumentPictures;
+  /** Documents of older turns that are here for Python. Their pictures went with those turns. */
+  idsWithoutPictures?: ReadonlySet<string>;
   customInstructions?: string;
   modelConfig?: IBaseModelConfig;
   /** The model's reply limit from the provider's model list, when it gives one. */
@@ -577,13 +606,47 @@ export const streamByokText = async ({
     withSearch && profile !== 'grammar-corrector'
       ? `${getPhotoSearchNote(!webAccess?.mayLackSources)}\n\n${config.prompt}`
       : config.prompt;
-  const startStream = async (withOwnTools: boolean, withSearch: boolean) => {
+  const sentMessages: Parameters<typeof toModelMessage>[0][] = messages ?? [
+    { role: 'user', content: prompt || '', imageAttachments },
+  ];
+  const documents = readPictures
+    ? sentMessages.map(({ imageAttachments: files = [] }) =>
+        files.filter((file) => isDocument(file) && !idsWithoutPictures?.has(file.id))
+      )
+    : [];
+  /** By the document's id. The new prompt's come first, and the files that it had share the room. */
+  const seeDocuments = async (canRunCode: boolean) => {
+    const seen = new Map<string, SeenDocument>();
+    let room =
+      MAX_SENT_PICTURES -
+      countSentFiles(sentMessages.flatMap(({ imageAttachments: files = [] }) => files));
+    for (const files of [...documents].reverse()) {
+      if (!files.length || room <= 0) continue;
+      const read = await readPictures?.(
+        files.map((file) => ({
+          file,
+          maxChars: getDocumentChars(canRunCode && Boolean(python?.names.has(file.id))),
+        })),
+        { room }
+      );
+      if (!read) return undefined;
+      for (const [at, { id }] of files.entries()) {
+        const document = read[at];
+        if (!document) continue;
+        seen.set(id, document);
+        room -= document.sent;
+      }
+    }
+    return seen;
+  };
+  const startStream = async (
+    withOwnTools: boolean,
+    withSearch: boolean,
+    seen?: ReadonlyMap<string, SeenDocument>
+  ) => {
     const webTools = toWebTools(withSearch);
     const useResponsesApi =
       keepsThinkingWithPython || Boolean(webTools && webAccess?.searchUsesResponsesApi);
-    const sentMessages = messages ?? [
-      { role: 'user' as const, content: prompt || '', imageAttachments },
-    ];
     // The page reader is there only while the prompt has a link, and a cache belongs to its tools.
     const canCache = !(webTools && 'web_fetch' in webTools);
     return streamText({
@@ -595,6 +658,8 @@ export const streamByokText = async ({
             canCache,
             // The translator would take the names for text to translate.
             namesFiles: index === sentMessages.length - 1 && profile !== 'grammar-corrector',
+            seen,
+            readsPictures: Boolean(readPictures),
           })
         )
       ),
@@ -752,13 +817,39 @@ export const streamByokText = async ({
       const withImageTokens = (chatTokens: number | undefined, imageTokens: number) =>
         chatTokens === undefined ? undefined : chatTokens + imageTokens;
 
+      let hasPictures = documents.some(({ length }) => length > 0);
+      let withPictures = hasPictures;
+      let werePicturesSuspected = false;
+      let areMissedTold = false;
+      const drawn = new Map<boolean, ReturnType<typeof seeDocuments>>();
+      const getSeen = async (withOwnTools: boolean) => {
+        if (!withPictures) return undefined;
+        const canRunCode = Boolean(withOwnTools && pythonTools);
+        const seeing = drawn.get(canRunCode) ?? seeDocuments(canRunCode).catch(() => undefined);
+        drawn.set(canRunCode, seeing);
+        controller.enqueue({ type: 'document-pictures', state: 'drawing' });
+        const seen = await seeing;
+        controller.enqueue({ type: 'document-pictures', state: 'drawn' });
+        const read = [...(seen?.values() ?? [])];
+        hasPictures = seen
+          ? read.some(({ chosen }) => chosen > 0)
+          : (await Promise.all(documents.flat().map(hasPicturesInside))).some(Boolean);
+        withPictures = read.some(({ sent }) => sent > 0);
+        return seen;
+      };
+
       const pump = async (withOwnTools: boolean, withSearch: boolean) => {
-        for await (const part of (await startStream(withOwnTools, withSearch)).fullStream) {
+        const seen = await getSeen(withOwnTools);
+        for await (const part of (await startStream(withOwnTools, withSearch, seen)).fullStream) {
           if (part.type === 'text-delta') {
             replyText += part.text;
             send({ type: 'text', text: part.text });
           } else if (part.type === 'start-step') {
             hasBegun = true;
+            if (hasPictures && !withPictures && !areMissedTold) {
+              areMissedTold = true;
+              controller.enqueue({ type: 'document-pictures', state: 'left-out' });
+            }
             stepStart = replyText.length;
             stepCitations = [];
           } else if (part.type === 'text-start') {
@@ -959,6 +1050,17 @@ export const streamByokText = async ({
           break;
         } catch (error) {
           const canAskAgain = !hasOutput && !signal?.aborted;
+          if (hasPictures && canAskAgain && !hasBegun && isPictureRefusal(providerName, error)) {
+            const canDropMore = withSearch || withOwnTools;
+            // Pictures first, as few refusals say what they are about.
+            if (withPictures && (!werePicturesSuspected || !canDropMore)) {
+              withPictures = false;
+              werePicturesSuspected = true;
+              continue;
+            }
+            // Refused without them too, so they go again while something else is left out.
+            if (!withPictures && canDropMore) withPictures = true;
+          }
           // Search is on by default, so a key or model it doesn't work for must still answer.
           if (withSearch && canAskAgain && !hasBegun && isSearchRefusal(providerName, error)) {
             if (pendingImages) setPendingImages(0);
@@ -1083,8 +1185,12 @@ export const generateByokJson = async ({
   }
 };
 
-const toModelContent = (text: string, imageAttachments: ImageAttachment[] = []) => {
-  if (!imageAttachments.length) return text;
+const toModelContent = (
+  text: string,
+  imageAttachments: ImageAttachment[] = [],
+  pictures: readonly { label: string; data: string }[] = []
+) => {
+  if (!imageAttachments.length && !pictures.length) return text;
 
   return [
     ...(text ? [{ type: 'text' as const, text }] : []),
@@ -1094,6 +1200,10 @@ const toModelContent = (text: string, imageAttachments: ImageAttachment[] = []) 
       mediaType: attachment.mediaType,
       filename: attachment.name,
     })),
+    ...pictures.flatMap(({ label, data }) => [
+      { type: 'text' as const, text: label },
+      { type: 'file' as const, data, mediaType: 'image/jpeg' },
+    ]),
   ];
 };
 
@@ -1114,7 +1224,17 @@ const toModelMessage = async (
   python: PythonToolOptions | undefined,
   canRunCode: boolean,
   provider: modelProviderType,
-  { canCache, namesFiles }: { canCache: boolean; namesFiles: boolean }
+  {
+    canCache,
+    namesFiles,
+    seen,
+    readsPictures,
+  }: {
+    canCache: boolean;
+    namesFiles: boolean;
+    readsPictures: boolean;
+    seen?: ReadonlyMap<string, SeenDocument>;
+  }
 ) => {
   // Only Gemini takes text and CSV as files; the other SDKs refuse them. None take an Office file.
   const dataFiles = imageAttachments.filter(
@@ -1127,10 +1247,12 @@ const toModelMessage = async (
     canRunCode && namesFiles
       ? (python?.files ?? []).filter(({ name }) => !described.has(name))
       : [];
+  const getPythonName = ({ id }: ImageAttachment) =>
+    canRunCode ? python?.names.get(id) : undefined;
   const text = [
     ...(await Promise.all(
       dataFiles.map((file) =>
-        describeDataFile(file, canRunCode ? python?.names.get(file.id) : undefined)
+        describeDataFile(file, getPythonName(file), undefined, seen?.get(file.id))
       )
     )),
     otherFiles.length > 0 &&
@@ -1143,7 +1265,7 @@ const toModelMessage = async (
     // Only here is it known whether the request has Python after all.
     earlierDataFiles.length > 0 &&
       (canRunCode
-        ? `[Attached earlier, still there for Python to open: ${earlierDataFiles.map(({ pythonName }) => pythonName).join(', ')}]`
+        ? `[Attached earlier, still there for Python to open: ${earlierDataFiles.map(({ pythonName }) => pythonName).join(', ')}${readsPictures && earlierDataFiles.some(({ pythonName }) => /\.(?:docx|pptx)$/i.test(pythonName)) ? ". Pictures inside Word and PowerPoint files are not sent again. If the user asks what one shows and the chat so far doesn't say, tell them to attach the file again" : ''}]`
         : describeFilesNotSent(earlierDataFiles.map(({ name }) => name))),
   ]
     .filter(Boolean)
@@ -1152,7 +1274,13 @@ const toModelMessage = async (
     role,
     content: toModelContent(
       text,
-      imageAttachments.filter((attachment) => !dataFiles.includes(attachment))
+      imageAttachments.filter((attachment) => !dataFiles.includes(attachment)),
+      dataFiles.flatMap((file) =>
+        (seen?.get(file.id)?.images ?? []).map((picture) => ({
+          label: labelPicture(picture, getPythonName(file) ?? file.name),
+          data: picture.data,
+        }))
+      )
     ),
     // Claude caches only what a request marks; OpenAI and Gemini do it by themselves.
     ...(isCacheable &&

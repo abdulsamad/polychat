@@ -53,7 +53,7 @@ const TextViewer = ({ file, onClose }: { file?: OpenFile; onClose: () => void })
       description={
         attachment && isTextFile(attachment)
           ? 'The plain text in this file.'
-          : 'Text only, as models read it. Download the file to see its layout.'
+          : 'Text only. Download the file to see its layout.'
       }
       onOpenAutoFocus={(event) => {
         // The text, so it can be scrolled with the keyboard at once.

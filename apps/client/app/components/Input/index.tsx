@@ -64,7 +64,9 @@ const Text = () => {
     cancelReading,
     hasUnreadableFiles,
     partlyReadNote,
+    picturesNote,
     filesLeftOut,
+    areOnlyPicturesLeftOut,
     canAttach,
     canAttachPictures,
     attachLabel,
@@ -140,6 +142,7 @@ const Text = () => {
       <WebSearchNotice model={selectedModel} />
       <EarlierFilesNotice
         files={filesLeftOut}
+        areOnlyPicturesLeftOut={areOnlyPicturesLeftOut}
         onAttach={(files) => {
           editor?.commands.focus('end');
           void addImageFiles(files);
@@ -193,6 +196,13 @@ const Text = () => {
         {partlyReadNote && (
           <p role="status" className="px-2 pb-0.5 text-xs text-pretty text-muted-foreground">
             {partlyReadNote}
+          </p>
+        )}
+        {picturesNote && (
+          <p
+            role="status"
+            className="px-2 pb-0.5 text-xs text-pretty text-muted-foreground [overflow-wrap:anywhere]">
+            {picturesNote}
           </p>
         )}
         <p role="status" className="sr-only">

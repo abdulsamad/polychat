@@ -78,6 +78,7 @@ const columnSchema = exact<ICompareRunColumn>({
   hasPython: flag,
   ranPython: flag,
   pythonRuns: optional(z.array(pythonRunSchema).max(20)),
+  arePicturesLeftOut: flag,
   fileAttachments: optional(
     z.array(
       exact<ImageAttachment>({
