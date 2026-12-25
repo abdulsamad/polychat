@@ -1,10 +1,18 @@
-import { DownloadIcon, FileTextIcon, ImageOffIcon, XIcon } from 'lucide-react';
+import {
+  DownloadIcon,
+  FileSpreadsheetIcon,
+  FileTextIcon,
+  FileTypeIcon,
+  ImageOffIcon,
+  PresentationIcon,
+  XIcon,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import type { ImageAttachment as ImageAttachmentData } from 'utils';
 import { Button } from '@/components/ui/button';
 import DataFileButton from '@/components/DataCheck/DataFileButton';
-import { isDrawableImage } from '@/utils';
+import { cn, isDrawableImage } from '@/utils';
 import { canCheckData } from '@/utils/data-check';
 import { useIsStaticExport } from './static-export';
 import { VIEWER_IMAGE_ATTRIBUTE } from '@/components/Message/ImageEditorDialog';
@@ -27,6 +35,15 @@ const formatBytes = (bytes: number) => {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 };
 
+/** By extension, which is what the person's computer opens a file by. */
+const FILE_KINDS = [
+  { extension: /\.docx?$/i, label: 'Word', Icon: FileTextIcon },
+  { extension: /\.pptx$/i, label: 'PowerPoint', Icon: PresentationIcon },
+  { extension: /\.pdf$/i, label: 'PDF', Icon: FileTypeIcon },
+  { extension: /\.xlsx$/i, label: 'Excel', Icon: FileSpreadsheetIcon },
+  { extension: /\.csv$/i, label: 'CSV', Icon: FileSpreadsheetIcon },
+];
+
 const ImageAttachment = ({
   attachment,
   compact = false,
@@ -37,7 +54,11 @@ const ImageAttachment = ({
 }: ImageAttachmentProps) => {
   const isImage = isDrawableImage(attachment);
   const isStaticExport = useIsStaticExport();
+  const kind = FILE_KINDS.find(({ extension }) => extension.test(attachment.name));
+  const FileIcon = kind?.Icon ?? FileTextIcon;
   const isCheckable = Boolean(onCheck) && canCheckData(attachment);
+  /** The whole card downloads a file, unless a press on it does something else. */
+  const isAllLink = compact && !isImage && !isCheckable && !onRemove;
   const [imageError, setImageError] = useState(!attachment.dataUrl);
 
   useEffect(() => {
@@ -63,7 +84,7 @@ const ImageAttachment = ({
     <figure
       className={
         compact
-          ? 'flex w-full max-w-[22rem] items-center gap-2 overflow-hidden rounded-xl border border-border/70 bg-muted/50 p-1.5'
+          ? 'relative flex w-full max-w-[22rem] items-center gap-2 overflow-hidden rounded-xl border border-border/70 bg-muted/50 p-1.5'
           : 'w-full max-w-[28rem] overflow-hidden rounded-xl border border-border/70 bg-muted/40'
       }>
       {isCheckable ? (
@@ -77,7 +98,7 @@ const ImageAttachment = ({
         />
       ) : !isImage ? (
         <div className="flex size-14 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-          <FileTextIcon className="size-5" aria-hidden="true" />
+          <FileIcon className="size-5" aria-hidden="true" />
         </div>
       ) : imageError ? (
         <div
@@ -114,7 +135,18 @@ const ImageAttachment = ({
               ? 'flex min-w-0 flex-1 items-center gap-2 px-1'
               : 'flex max-w-full items-center gap-2 px-2.5 py-1.5 text-xs text-muted-foreground'
         }>
-        {!isCheckable && (
+        {!isCheckable && !isImage && (
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="truncate text-foreground" title={attachment.name}>
+              {attachment.name}
+            </span>
+            <span className="text-xs text-muted-foreground">
+              {kind && `${kind.label}, `}
+              {formatBytes(attachment.size)}
+            </span>
+          </span>
+        )}
+        {isImage && (
           <>
             <span className="min-w-0 truncate text-foreground">
               {imageError ? 'Image unavailable' : attachment.name}
@@ -129,7 +161,10 @@ const ImageAttachment = ({
           <a
             href={attachment.dataUrl}
             download={attachment.name}
-            className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-11"
+            className={cn(
+              'inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-11',
+              isAllLink && 'after:absolute after:inset-0'
+            )}
             title={`Download ${attachment.name}`}
             aria-label={`Download ${attachment.name}`}>
             <DownloadIcon className="size-4" aria-hidden="true" />

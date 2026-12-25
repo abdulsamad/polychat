@@ -1,7 +1,11 @@
+import chartImage from './chart-image.js?raw';
+import documents from './documents.py?raw';
 import prelude from './prelude.py?raw';
 import { AVAILABLE_PYTHON, pythonLibraries } from './libraries';
 import { MAX_CREATED_FILES } from './results';
-import workerSource from './worker.js?raw';
+import worker from './worker.js?raw';
+
+const workerSource = `${worker}\n${chartImage}`;
 
 /**
  * Where model-written Python runs: a worker inside a hidden iframe with an opaque origin, so it
@@ -118,7 +122,7 @@ export const openPythonSandbox = (
       {
         type: 'start',
         files,
-        prelude,
+        prelude: `${prelude}\n${documents}`,
         available: AVAILABLE_PYTHON,
         libraryModules: ['numpy', 'pandas', ...pythonLibraries.flatMap(({ modules }) => modules)],
       },

@@ -61,7 +61,7 @@ import {
   isTextFile,
   type PythonFiles,
 } from './python/chat-files';
-import { AVAILABLE_PYTHON, SCIPY_NOTE, SHOW_CHART_NOTE } from './python/libraries';
+import { AVAILABLE_PYTHON, DOCUMENT_NOTE, SCIPY_NOTE, SHOW_CHART_NOTE } from './python/libraries';
 import {
   describeResult,
   MAX_CODE_CHARS,
@@ -140,7 +140,7 @@ const PYTHON_TOOL_DESCRIPTION = [
   `Available: ${AVAILABLE_PYTHON}. ${SCIPY_NOTE} There is no internet access and no other package, matplotlib included.`,
   'Print what you need to see. Variables stay between runs in the same reply.',
   `To show a chart, ${SHOW_CHART_NOTE} Charts appear in the reply on their own.`,
-  'To give the user a file, save it in /output. It appears in the reply as a download.',
+  `To give the user a file, save it in /output. It appears in the reply as a download. ${DOCUMENT_NOTE}`,
   'The user sees the code, its output, the charts and the files. So answer with what they mean, in words, and do not repeat the code or add links to files or images.',
   'Data files from the chat are in the current folder, under the names the messages give. Read them with code: what you see of them in the chat may be only the start.',
 ].join(' ');

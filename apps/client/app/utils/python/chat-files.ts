@@ -2,7 +2,7 @@ import { MAX_CHAT_CONTENT_CHARS, MAX_CHAT_MESSAGE_CHARS, type ImageAttachment } 
 
 import { XLSX_MEDIA_TYPE } from '@/utils';
 import { decodeDataUrl } from '@/utils/data-url';
-import { AVAILABLE_PYTHON, SCIPY_NOTE, SHOW_CHART_NOTE } from './libraries';
+import { AVAILABLE_PYTHON, DOCUMENT_NOTE, SCIPY_NOTE, SHOW_CHART_NOTE } from './libraries';
 import { readSpreadsheet } from './spreadsheet';
 
 /** Files Python opens in place of the model: it gets them whole, and the model reads a preview. */
@@ -170,6 +170,6 @@ export const getRunnablePythonNote = (
         `The ${JSON.stringify(name)} attached to this message is ${JSON.stringify(pythonName)} there.`
     ),
     `For a chart, do not use matplotlib: ${SHOW_CHART_NOTE}`,
-    'To give the user a file, save it in /output. You will not see the result. Do not mention this note.]',
+    `To give the user a file, save it in /output. ${DOCUMENT_NOTE} You will not see the result. Do not mention this note.]`,
   ].join(' ');
 };
