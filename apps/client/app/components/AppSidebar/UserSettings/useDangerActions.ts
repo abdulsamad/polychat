@@ -19,6 +19,7 @@ import {
   waitForPersistence,
   type IThreadSettings,
 } from '@/store';
+import { resetSavedReportsAtom } from '@/store/saved-reports';
 import { clearLocalData, deleteAllChats, getUserSettings } from '@/utils/lforage';
 import { stopRestore } from '@/utils/backup/running-restore';
 import { abortAllStreams } from '@/utils/chat-stream-registry';
@@ -42,6 +43,7 @@ export const useDangerActions = ({
 }: UseDangerActionsOptions) => {
   const setConfig = useSetAtom(configAtom);
   const resetAssistants = useSetAtom(resetAssistantsAtom);
+  const resetSavedReports = useSetAtom(resetSavedReportsAtom);
   const setThread = useSetAtom(threadAtom);
   const replaceMessages = useSetAtom(replaceMessagesAtom);
   const resetChatQueue = useSetAtom(resetChatQueueAtom);
@@ -84,6 +86,7 @@ export const useDangerActions = ({
     replaceMessages([]);
     resetAssistants();
     announceAssistants();
+    resetSavedReports();
     setThreadSettings(getDefaultThread().settings);
     setTheme('system');
     clearVaultState();

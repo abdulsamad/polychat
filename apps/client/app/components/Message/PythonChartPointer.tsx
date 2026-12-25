@@ -86,7 +86,11 @@ export const usePointing = ({
     onFocus: ({ target }: FocusEvent) => {
       if (target.matches(':focus-visible')) setPointed((shown) => shown ?? 0);
     },
-    onBlur: () => setPointed(undefined),
+    // Once focus has moved on: a dialog that sees the tip go before then takes focus back itself.
+    onBlur: () =>
+      setTimeout(() => {
+        if (!ref.current?.contains(document.activeElement)) setPointed(undefined);
+      }),
     // A dialog around the chart leaves Escape to an open tip.
     ...(isOpen && { [OWN_ESCAPE_ATTRIBUTE]: '' }),
     onKeyDown: (event: KeyboardEvent) => {
