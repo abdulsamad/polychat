@@ -1195,7 +1195,7 @@ const useCompareRun = ({
       { imageAttachments: latest },
       { fileAttachments: madeFilesRef.current.get(columnId) },
       { fileAttachments: column?.fileAttachments?.filter(({ dataUrl }) => dataUrl) },
-    ]).files;
+    ]);
   }, []);
 
   return {

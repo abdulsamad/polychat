@@ -33,7 +33,7 @@ import { VIDEO_REQUEST_LOST } from '@/utils/video-jobs';
 import type { ByokProvider } from '@/utils/byok-vault';
 import { cn, isDrawableImage } from '@/utils';
 import type { PythonUnavailable } from '@/utils/model-capabilities';
-import type { PythonFile } from '@/utils/python/chat-files';
+import type { ChatFiles } from '@/utils/python/chat-files';
 import {
   formatCost,
   formatSpeed,
@@ -211,7 +211,7 @@ interface CompareColumnProps {
   /** Saves a video card's own update (a resumed, expired or failed check) to the column. */
   onVideoChange: (columnId: string, video: IVideoMessage['video_url']) => void;
   /** The data files Run can open for this column's code. */
-  getFiles: (columnId: string) => PythonFile[];
+  getFiles: (columnId: string) => ChatFiles;
   /** A run opened from history had files, and only their names were kept. */
   areFilesGone: boolean;
   outputType: CompareOutputType;

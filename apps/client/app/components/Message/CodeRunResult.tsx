@@ -8,7 +8,7 @@ import { isDrawableImage } from '@/utils';
 import { describeResult } from '@/utils/python/results';
 import { toFileAttachment } from '@/utils/reply-parts';
 import SaveReportButton from '@/components/SavedReports/SaveReportButton';
-import type { CodeRunSource } from './code-run';
+import { describeMissingFiles, type CodeRunSource } from './code-run';
 import ImageAttachment from './ImageAttachment';
 import { ChartFigure, describeProgress, Output, PythonStatus } from './PythonOutput';
 
@@ -88,9 +88,10 @@ const AddToMessage = ({
 };
 
 const Outcome = ({ outcome, source }: { outcome: CodeRunOutcome; source: CodeRunSource }) => {
-  const { result, fileNames, earlierFailures } = outcome;
+  const { result, fileNames, missingNames, earlierFailures } = outcome;
   const { output, error, charts, files } = result;
   const attachments = useMemo(() => files?.map(toFileAttachment), [files]);
+  const missing = missingNames.filter((name) => error?.includes(name));
 
   return (
     <>
@@ -107,11 +108,13 @@ const Outcome = ({ outcome, source }: { outcome: CodeRunOutcome; source: CodeRun
       )}
       {error && /\bFileNotFoundError\b/.test(error) && (
         <p>
-          {fileNames.length
-            ? `Files this code can open: ${fileNames.join(', ')}.`
-            : source.areFilesGone
-              ? "History doesn't keep attached files, so this code can't open them. Compare again with the file to run it."
-              : 'Python can open CSV, Excel and JSON files attached to this conversation. There are none yet.'}
+          {missing.length
+            ? `${describeMissingFiles(missing)} Attach ${missing.length === 1 ? 'it' : 'them'} again to run this code.`
+            : fileNames.length
+              ? `Files this code can open: ${fileNames.join(', ')}.`
+              : source.areFilesGone
+                ? "History doesn't keep attached files, so this code can't open them. Compare again with the file to run it."
+                : 'Python can open CSV, Excel and JSON files attached to this conversation. There are none yet.'}
         </p>
       )}
       {error?.startsWith('ModuleNotFoundError') && source.addToMessage && (

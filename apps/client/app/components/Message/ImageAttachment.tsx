@@ -8,12 +8,15 @@ import {
   XIcon,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { toast } from 'sonner';
 
 import type { ImageAttachment as ImageAttachmentData } from 'utils';
 import { Button } from '@/components/ui/button';
 import DataFileButton from '@/components/DataCheck/DataFileButton';
-import { cn, isDrawableImage } from '@/utils';
+import { useIsFileMissing } from '@/hooks/useIsFileMissing';
+import { cn, downloadBlob, isDrawableImage } from '@/utils';
 import { canCheckData } from '@/utils/data-check';
+import { FILE_MISSING_TEXT, isPointer, readStoredFile } from '@/utils/stored-files';
 import { useIsStaticExport } from './static-export';
 import { VIEWER_IMAGE_ATTRIBUTE } from '@/components/Message/ImageEditorDialog';
 
@@ -56,7 +59,8 @@ const ImageAttachment = ({
   const isStaticExport = useIsStaticExport();
   const kind = FILE_KINDS.find(({ extension }) => extension.test(attachment.name));
   const FileIcon = kind?.Icon ?? FileTextIcon;
-  const isCheckable = Boolean(onCheck) && canCheckData(attachment);
+  const isMissing = useIsFileMissing(attachment);
+  const isCheckable = Boolean(onCheck) && canCheckData(attachment) && !isMissing;
   /** The whole card downloads a file, unless a press on it does something else. */
   const isAllLink = compact && !isImage && !isCheckable && !onRemove;
   const [imageError, setImageError] = useState(!attachment.dataUrl);
@@ -64,6 +68,17 @@ const ImageAttachment = ({
   useEffect(() => {
     setImageError(!attachment.dataUrl);
   }, [attachment.dataUrl]);
+
+  const download = async () => {
+    try {
+      const file = await readStoredFile(attachment);
+      if (file) downloadBlob(file, attachment.name);
+      else toast.error(FILE_MISSING_TEXT);
+    } catch (error) {
+      console.error('Failed to download a file:', error);
+      toast.error("Couldn't download the file");
+    }
+  };
 
   const picture = (
     <img
@@ -141,8 +156,19 @@ const ImageAttachment = ({
               {attachment.name}
             </span>
             <span className="text-xs text-muted-foreground">
-              {kind && `${kind.label}, `}
-              {formatBytes(attachment.size)}
+              {isMissing ? (
+                // An export is read in other browsers.
+                isStaticExport ? (
+                  'This file was missing when the chat was exported'
+                ) : (
+                  FILE_MISSING_TEXT
+                )
+              ) : (
+                <>
+                  {kind && `${kind.label}, `}
+                  {formatBytes(attachment.size)}
+                </>
+              )}
             </span>
           </span>
         )}
@@ -169,6 +195,20 @@ const ImageAttachment = ({
             aria-label={`Download ${attachment.name}`}>
             <DownloadIcon className="size-4" aria-hidden="true" />
           </a>
+        )}
+        {isPointer(attachment) && !isMissing && (
+          <Button
+            type="button"
+            variant="ghost"
+            className={cn(
+              'size-7 shrink-0 rounded-md p-0 text-muted-foreground hover:text-foreground pointer-coarse:size-11',
+              isAllLink && 'after:absolute after:inset-0'
+            )}
+            title={`Download ${attachment.name}`}
+            aria-label={`Download ${attachment.name}`}
+            onClick={() => void download()}>
+            <DownloadIcon className="size-4" aria-hidden="true" />
+          </Button>
         )}
         {onRemove && (
           <Button

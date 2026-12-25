@@ -13,6 +13,7 @@ import {
   clearSelectedMessagesAtom,
   forgetSyncedMessages,
   hydrateThreadMessagesAtom,
+  fileHoldersAtom,
   incognitoThreadsAtom,
   loadAssistantsAtom,
   resetAssistantsAtom,
@@ -55,6 +56,7 @@ import {
   hasDismissedDemoThreads,
   markEmptyChatsCleared,
   removeDemoThreads,
+  removeUnusedFiles,
   sweepSavedVideos,
   updateMessages,
   setActiveWorkspaceAccount,
@@ -501,8 +503,9 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
                   (reply) => reply?.messages ?? []
                 ),
               ]);
+              await removeUnusedFiles(() => store.get(fileHoldersAtom));
             }
-          }).catch((error) => console.error('Failed to remove unused videos', error));
+          }).catch((error) => console.error('Failed to remove unused videos and files', error));
         }
         setWorkspaceReady(true);
         setIsWorkspaceLoaded(true);
