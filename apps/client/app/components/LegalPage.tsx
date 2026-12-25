@@ -5,7 +5,7 @@ import { POLYCHAT_CONTACT_PARTS } from 'utils';
 import Wordmark from '@/components/Wordmark';
 
 /** When the privacy and terms pages last changed. Update it with their text. */
-const LAST_UPDATED = 'December 25, 2026';
+const LAST_UPDATED = 'December 26, 2026';
 
 const linkClass =
   'rounded-sm text-primary underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none';
