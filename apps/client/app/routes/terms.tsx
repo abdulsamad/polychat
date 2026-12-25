@@ -106,6 +106,13 @@ const Terms = () => (
       </p>
     </LegalSection>
 
+    <LegalSection title="Software made by others">
+      <p>
+        Python in PolyChat runs on open source software that has its own licenses.{' '}
+        <ExternalLink href="/python-licenses.txt">See the software and its licenses</ExternalLink>.
+      </p>
+    </LegalSection>
+
     <LegalSection title="Stopping and changes">
       <p>
         You can stop using PolyChat at any time. When these terms change, we update the date at the
