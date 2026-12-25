@@ -2,7 +2,8 @@
 // code inside the sandbox can't reach the network, storage or the page. Playwright is not one of
 // this repo's dependencies, so point it at a copy whose browsers are installed:
 //   PLAYWRIGHT=/path/to/node_modules/playwright-core node scripts/test-python.mjs [browser...] [part...]
-// The parts are core, loading, saved-reports, scipy, scikit-learn and sympy. Without any, all run, one after another.
+// The parts are core, loading, saved-reports and the libraries (scipy, scikit-learn, sympy,
+// python-docx, python-pptx, fpdf2 and pypdf). Without any, all run, one after another.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -19,7 +20,18 @@ const chosen = (all) => {
   return named.length ? named : all;
 };
 const browsers = chosen(['chromium', 'firefox', 'webkit']);
-const parts = chosen(['core', 'loading', 'saved-reports', 'scipy', 'scikit-learn', 'sympy']);
+const parts = chosen([
+  'core',
+  'loading',
+  'saved-reports',
+  'scipy',
+  'scikit-learn',
+  'sympy',
+  'python-docx',
+  'python-pptx',
+  'fpdf2',
+  'pypdf',
+]);
 
 const manifest = JSON.parse(
   await readFile(join(root, 'apps/client/app/utils/python/files.json'), 'utf8')
@@ -237,7 +249,7 @@ totals`,
 
   assert.match(
     (await run('import matplotlib')).error,
-    /Only the standard library, numpy, pandas, .*sympy are available/
+    /Only the standard library, numpy, pandas, .*pypdf are available/
   );
   for (const code of [
     'import urllib.request\nurllib.request.urlopen("https://example.com")',
@@ -649,6 +661,180 @@ x = sympy.symbols('x')
 print(sympy.solve(x**2 - 5*x + 6), sympy.integrate(x * sympy.cos(x), x), mp.sqrt(16))`,
     output: '[2, 3] x*sin(x) + cos(x) 4.0\n',
   },
+  'python-docx': {
+    code: `from docx import Document
+from docx.shared import Inches
+doc = Document()
+doc.add_heading('Sales \u2013 \u092c\u093f\u0915\u094d\u0930\u0940', 0)
+table = doc.add_table(rows=1, cols=2, style='Table Grid')
+table.rows[0].cells[0].text = 'North'
+kinds = 'bar barh stacked stacked100 line area scatter histogram pie'.split()
+data = {'Jan': [1, 2, 4], 'Feb': [3, 1, 2]}
+for kind in kinds:
+    doc.add_picture(chart_image(data if kind.startswith('stacked') else data['Jan'], kind, title=kind))
+doc.save('/output/Sales report.docx')
+back = Document('/output/Sales report.docx')
+print(back.paragraphs[0].text, back.tables[0].cell(0, 0).text)
+print(len(back.inline_shapes), {round(shape.width / Inches(1), 2) for shape in back.inline_shapes})`,
+    output: 'Sales \u2013 \u092c\u093f\u0915\u094d\u0930\u0940 North\n9 {6.0}\n',
+    module: 'docx',
+    file: ['Sales report.docx', /wordprocessingml\.document$/],
+    mistakes: [
+      ['import python_docx', /No module named 'python_docx'\. Only .*python-docx \(import docx\)/],
+      [
+        'from docx import Document\nDocument().save("/mnt/data/a.docx")',
+        /There is no folder '\/mnt\/data'.*the user go in \/output/,
+      ],
+      ['chart_image({"a": 1}, "box")', /a box chart can't be put in a file\. Use kind "bar"/],
+      ['chart_image({"a": 1}, "heatmap")', /Use a table instead/],
+      ['chart_image({"a": 1}, "funnel")', /^Traceback[^]*chart_image: kind must be one of/],
+      ['chart_image({f"n{at}": at for at in range(45)}, "barh")', /too tall for a page/],
+      [
+        `from pyodide.code import run_js
+run_js("self.kept = self.OffscreenCanvas; self.OffscreenCanvas = undefined; 1")
+try:
+    chart_image({"a": 1})
+finally:
+    run_js("self.OffscreenCanvas = self.kept; 1")`,
+        /this browser can't draw charts for files .*Put a table/,
+      ],
+    ],
+    remarks: [
+      // What the last of these errors suggests has to fit.
+      [
+        `import pandas as pd
+for bars, series in ((30, 1), (10, 6)):
+    data = pd.DataFrame({f's{at}': range(bars) for at in range(series)})
+    chart_image(data, 'barh', title='Sales', unit='$')
+print('both fit')`,
+        /^both fit\n$/,
+      ],
+      // A word for each of these would be more than a result may hold.
+      [
+        `for at in range(400):
+    open(f'certificate for a person with a rather long name {at}.docx', 'w').close()
+print('made')`,
+        /^made\n\[certificate .*\.docx and 399 more were saved outside \/output, so .* them\.\]$/,
+      ],
+      // Something else under a library's name must not take Python down in the next run.
+      ['import sys, types; sys.modules["fpdf"] = types.ModuleType("fpdf"); print(1)', /^1\n$/],
+      ['print(2)', /^2\n$/],
+    ],
+  },
+  'python-pptx': {
+    code: `from pptx import Presentation
+from pptx.chart.data import CategoryChartData
+from pptx.enum.chart import XL_CHART_TYPE
+from pptx.util import Inches
+deck = Presentation()
+for at in range(5):
+    slide = deck.slides.add_slide(deck.slide_layouts[5])
+    slide.shapes.title.text = f'Slide {at + 1}'
+data = CategoryChartData()
+data.categories = ['Q1', 'Q2']
+data.add_series('Sales', (1, 2.5))
+slide.shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, Inches(1), Inches(2), Inches(8), Inches(4), data)
+slide.shapes.add_picture(chart_image({'a': 1}), Inches(1), Inches(2), width=Inches(2))
+deck.save('/output/deck.pptx')
+back = Presentation('/output/deck.pptx')
+chart = next(shape.chart for shape in back.slides[4].shapes if shape.has_chart)
+book = chart.part.chart_workbook.xlsx_part.blob
+print(len(back.slides), list(chart.plots[0].categories), list(chart.series[0].values), book[:2])`,
+    output: "5 ['Q1', 'Q2'] [1.0, 2.5] b'PK'\n",
+    module: 'pptx',
+    file: ['deck.pptx', /presentationml\.presentation$/],
+    remarks: [
+      ['import pandas; print(pandas.get_option("io.excel.xlsx.writer"))', /^openpyxl/],
+      [
+        `deck = Presentation()
+deck.slide_width, deck.slide_height = Inches(13.333), Inches(5.625)
+slide = deck.slides.add_slide(deck.slide_layouts[1])
+for box in slide.placeholders:
+    print(round((box.left * 2 + box.width) / deck.slide_width, 2), box.top + box.height < deck.slide_height)`,
+        /^1\.0 True\n1\.0 True\n$/,
+      ],
+    ],
+  },
+  fpdf2: {
+    code: `from fpdf import FPDF
+pdf = FPDF()
+pdf.add_page()
+for style in ('', 'B', 'I', 'BI'):
+    pdf.set_font('Arial', style, 12)
+    pdf.cell(0, 8, 'Total \u2013 \u20ac5 \u2022 \u0141\u00f3d\u017a \u041f\u0440\u0438\u0432\u0435\u0442', new_x='LMARGIN', new_y='NEXT')
+pdf.multi_cell(0, 8, '\u0928\u092e\u0938\u094d\u0924\u0947 \u0645\u0631\u062d\u0628\u0627')
+print(sorted(pdf.fonts), pdf.text_shaping is not None)
+print(round(pdf.image(chart_image({'a': 1})).rendered_width) <= round(pdf.epw))
+pdf.output('/output/invoice.pdf')
+print(open('/output/invoice.pdf', 'rb').read(5))`,
+    output:
+      "['fallbacknotosans', 'fallbacknotosansarabic', 'fallbacknotosansdevanagari', 'helvetica', 'helveticaB', 'helveticaBI', 'helveticaI'] True\nTrue\nb'%PDF-'\n",
+    module: 'fpdf',
+    file: ['invoice.pdf', /^application\/pdf$/],
+    mistakes: [
+      ['import fpdf2', /No module named 'fpdf2'\. Only .*fpdf2 \(import fpdf\)/],
+      ...['\u4f60\u597d', '\u3053\u3093', '\uc548\ub155', '\u{1f600}', '\u2713'].map((text) => [
+        `pdf = FPDF(); pdf.add_page(); pdf.set_font("Helvetica", size=12); pdf.cell(0, 8, "${text}")`,
+        /PDF: no font here has .*plain characters everywhere.*make a Word file with python-docx/,
+      ]),
+      [
+        'pdf = FPDF(); pdf.add_page(); pdf.set_font("Times", size=12); pdf.cell(0, 8, "\u2013")',
+        /use set_font\("Helvetica"\)/,
+      ],
+      [
+        'pdf = FPDF(); pdf.add_page(); pdf.set_font("Arial", size=12); pdf.text(9, 9, "\u0928\u092e")',
+        /text\(\) can't write Hindi or Arabic/,
+      ],
+    ],
+    remarks: [
+      [
+        'pdf.add_font("Deja", "", "/usr/share/Deja.ttf", uni=True); pdf.set_font("Deja", size=9)',
+        /^\[There is no font file \/usr\/share\/Deja\.ttf, so deja is Noto Sans\.\]/,
+      ],
+      [
+        'pdf.set_font("Arial", size=9); pdf.cell(0, 8, txt="Old names", ln=True); print(1)',
+        /^1\n$/,
+      ],
+      ['with pdf.table() as table: table.row(["a"])\nprint(table._text_align)', /^LEFT\n$/],
+      ['pdf.output("lost.pdf"); None', /^\[lost\.pdf was saved outside \/output, so .* it\.\]$/],
+      [
+        `letter = FPDF(format='Letter')
+letter.add_page()
+letter.set_font('Helvetica', size=9)
+picture = chart_image({f'Name {at}': at for at in range(33)}, 'barh', title='Sales')
+size = letter.image(picture, w=letter.epw)
+print(size.rendered_height <= letter.eph, size.rendered_width < letter.epw)`,
+        /^True True\n$/,
+      ],
+      ['letter.text(10, 20, txt="Its older name"); print("written")', /^written\n$/],
+      [
+        `import fpdf.fonts
+hb, shape, calls = fpdf.fonts.hb, fpdf.fonts.hb.shape, []
+hb.shape = lambda *args: (calls.append(1), shape(*args))
+letter.multi_cell(0, 5, '\u0928\u092e\u0938\u094d\u0924\u0947 \u0926\u0941\u0928\u093f\u092f\u093e ' * 100)
+hb.shape = shape
+print(len(calls) < 1000 or len(calls))`,
+        /^True\n$/,
+      ],
+      [
+        `letter.cell(0, 8, '\u0928\u092e')
+letter.set_fallback_fonts([])
+letter.cell(0, 8, '\u0928\u092e')
+print('fallbacknotosansdevanagari' in letter._fallback_font_ids)`,
+        /^True\n$/,
+      ],
+    ],
+  },
+  pypdf: {
+    code: `from pypdf import PdfReader, PdfWriter
+book = PdfWriter()
+for width in (100, 200):
+    book.add_blank_page(width, 300)
+book.write('/output/pages.pdf')
+print([int(page.mediabox.width) for page in PdfReader('/output/pages.pdf').pages])`,
+    output: '[100, 200]\n',
+    file: ['pages.pdf', /^application\/pdf$/],
+  },
 };
 
 const checkLibrary =
@@ -659,7 +845,14 @@ const checkLibrary =
         .splice(0)
         .filter((file) => libraryFiles.has(file))
         .sort();
-    const { code, output, module = library } = libraryChecks[library];
+    const {
+      code,
+      output,
+      module = library,
+      file,
+      mistakes = [],
+      remarks = [],
+    } = libraryChecks[library];
     const ready = await run(library === 'scikit-learn' ? 'import scipy' : 'print(1)');
     assert.equal(ready.error, undefined);
     const had = getNew();
@@ -670,6 +863,21 @@ const checkLibrary =
     assert.deepEqual(getNew(), files);
     const second = await run(code);
     assert.deepEqual([second.output, getNew()], [output, []]);
+    // A library's own files must stay out of the folder with the person's.
+    assert.equal((await run('import os; print(os.listdir())')).output, '[]\n');
+    if (file) {
+      assert.equal(first.files.length, 1);
+      assert.equal(first.files[0].name, file[0]);
+      assert.match(first.files[0].mediaType, file[1]);
+    }
+    for (const [mistake, error] of mistakes) {
+      assert.match((await run(mistake)).error ?? 'no error', error, mistake);
+    }
+    for (const [lines, remark] of remarks) {
+      const { error, output: said } = await run(lines);
+      assert.equal(error, undefined, lines);
+      assert.match(said, remark);
+    }
     await tryEscapes();
     await end('reply');
     const next = await run(`import ${module}\nprint(1)`, { replyId: 'next' });
@@ -691,7 +899,7 @@ const checkLoading = async ({ page, site, setStep, run, end }) => {
   const unknown = await run('import torch');
   assert.match(
     unknown.error,
-    /No module named 'torch'\. Only .*scipy, scikit-learn and sympy are available\.$/
+    /No module named 'torch'\. Only .*scipy, scikit-learn, sympy, .* and pypdf are available\.$/
   );
   const hidden = `import pandas as pd\nprint(pd.Series([1, 2, 3]).corr(pd.Series([1, 3, 2]), method='spearman'))`;
   assert.match((await run(hidden)).error, /'scipy'.*add "import scipy" at the top/);

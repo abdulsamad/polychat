@@ -36,6 +36,7 @@ const start = async ({ prelude, available, libraryModules }) => {
   const app = pyodide.globals.get('dict')();
   app.set('AVAILABLE', available);
   app.set('LIBRARY_MODULES', pyodide.toPy(libraryModules));
+  app.set('draw_chart', drawChart);
   pyodide.runPython(prelude, { globals: app });
   python = {
     pyodide,
@@ -44,6 +45,7 @@ const start = async ({ prelude, available, libraryModules }) => {
     needsEarlier: app.get('needs_earlier'),
     importLibraries: app.get('import_libraries'),
     findImports: pyodide.pyimport('pyodide.code').find_imports,
+    sitePackages: pyodide.runPython('import site; site.getsitepackages()[0]'),
   };
 };
 
@@ -62,7 +64,8 @@ const loadPackages = async (code) => {
   python.pyodide.runPython(`import ${name}`, { globals: python.pyodide.globals.get('dict')() });
   if (name === 'pandas') {
     python.pyodide.runPython(
-      'import pandas; pandas.set_option("display.width", 160, "display.max_columns", 30)',
+      // XlsxWriter, which PowerPoint needs, would otherwise take over from openpyxl.
+      'import pandas; pandas.set_option("display.width", 160, "display.max_columns", 30, "io.excel.xlsx.writer", "openpyxl")',
       { globals: python.pyodide.globals.get('dict')() }
     );
   }
@@ -79,23 +82,35 @@ const handlers = {
       python.pyodide.FS.writeFile(`/work/${name}`, new Uint8Array(bytes));
     }
   },
-  install: async ({ names, packages }) => {
-    const { lockfile, loadPackage, unpackArchive } = python.pyodide;
+  install: async ({ packages }) => {
+    const { FS, loadPackage, lockfile, unpackArchive } = python.pyodide;
     Object.assign(files, packages);
-    const known = names.filter((name) => lockfile.packages[name]);
-    const quiet = () => {};
-    if (known.length) await loadPackage(known, { messageCallback: quiet, errorCallback: quiet });
     const listed = new Map(
-      Object.values(lockfile.packages).map(({ name, file_name }) => [file_name, name])
+      Object.entries(lockfile.packages).map(([key, { name, file_name }]) => [
+        file_name,
+        { key, name },
+      ])
     );
-    for (const file of Object.keys(packages)) {
+    const known = Object.keys(packages).flatMap((file) => listed.get(file) ?? []);
+    const quiet = () => {};
+    if (known.length) {
+      await loadPackage(
+        known.map(({ key }) => key),
+        { messageCallback: quiet, errorCallback: quiet }
+      );
+    }
+    for (const { name } of known) {
       // Pyodide only logs a package it couldn't unpack, even one the others need.
-      if (listed.has(file) && !python.pyodide.loadedPackages[listed.get(file)]) {
-        throw new Error(`${file} could not be unpacked`);
-      }
+      if (!python.pyodide.loadedPackages[name]) throw new Error(`${name} could not be unpacked`);
     }
     for (const [name, bytes] of Object.entries(packages)) {
-      if (!listed.has(name)) unpackArchive(bytes, 'wheel');
+      if (name.endsWith('.ttf')) {
+        FS.mkdirTree('/fonts');
+        FS.writeFile(`/fonts/${name}`, new Uint8Array(bytes));
+      } else if (!listed.has(name)) {
+        // Otherwise it would land in the working folder, among the person's files.
+        unpackArchive(bytes, 'wheel', { extractDir: python.sitePackages });
+      }
       // Unpacked by now, and a phone has little memory to spare.
       delete files[name];
     }
