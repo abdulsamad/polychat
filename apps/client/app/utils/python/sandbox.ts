@@ -1,7 +1,7 @@
 import chartImage from './chart-image.js?raw';
 import documents from './documents.py?raw';
 import prelude from './prelude.py?raw';
-import { AVAILABLE_PYTHON, pythonLibraries } from './libraries';
+import { AVAILABLE_PYTHON, pythonFonts, pythonLibraries } from './libraries';
 import { MAX_CREATED_FILES } from './results';
 import worker from './worker.js?raw';
 
@@ -71,6 +71,7 @@ const relay = `(() => {
               type: text(type, 20),
               id: text(data?.id, 100),
               step: text(data?.step, 20),
+              font: text(data?.font, 100),
               message: text(data?.message, 500),
             },
             '*'
@@ -124,6 +125,7 @@ export const openPythonSandbox = (
         files,
         prelude: `${prelude}\n${documents}`,
         available: AVAILABLE_PYTHON,
+        fontLabels: pythonFonts,
         libraryModules: ['numpy', 'pandas', ...pythonLibraries.flatMap(({ modules }) => modules)],
       },
       Object.values(files),

@@ -2,7 +2,7 @@
 // code inside the sandbox can't reach the network, storage or the page. Playwright is not one of
 // this repo's dependencies, so point it at a copy whose browsers are installed:
 //   PLAYWRIGHT=/path/to/node_modules/playwright-core node scripts/test-python.mjs [browser...] [part...]
-// The parts are core, loading, saved-reports and the libraries (scipy, scikit-learn, sympy,
+// The parts are core, loading, fonts, saved-reports and the libraries (scipy, scikit-learn, sympy,
 // python-docx, python-pptx, fpdf2 and pypdf). Without any, all run, one after another.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -23,6 +23,7 @@ const browsers = chosen(['chromium', 'firefox', 'webkit']);
 const parts = chosen([
   'core',
   'loading',
+  'fonts',
   'saved-reports',
   'scipy',
   'scikit-learn',
@@ -37,6 +38,9 @@ const manifest = JSON.parse(
   await readFile(join(root, 'apps/client/app/utils/python/files.json'), 'utf8')
 );
 const libraryFiles = new Set(manifest.libraryFiles.map(({ name }) => name));
+const ownedFiles = new Set(Object.values(manifest.libraries).flat());
+/** Those no library brings along. */
+const pythonFonts = [...libraryFiles].filter((name) => !ownedFiles.has(name));
 
 const { outputFiles } = await esbuild.build({
   stdin: {
@@ -768,22 +772,22 @@ print(round(pdf.image(chart_image({'a': 1})).rendered_width) <= round(pdf.epw))
 pdf.output('/output/invoice.pdf')
 print(open('/output/invoice.pdf', 'rb').read(5))`,
     output:
-      "['fallbacknotosans', 'fallbacknotosansarabic', 'fallbacknotosansdevanagari', 'helvetica', 'helveticaB', 'helveticaBI', 'helveticaI'] True\nTrue\nb'%PDF-'\n",
+      "['fallbacknotosans', 'fallbacknotosansarabic', 'fallbacknotosansarabicB', 'fallbacknotosansdevanagari', 'fallbacknotosansdevanagariB', 'helvetica', 'helveticaB', 'helveticaBI', 'helveticaI'] True\nTrue\nb'%PDF-'\n",
     module: 'fpdf',
     file: ['invoice.pdf', /^application\/pdf$/],
     mistakes: [
       ['import fpdf2', /No module named 'fpdf2'\. Only .*fpdf2 \(import fpdf\)/],
-      ...['\u4f60\u597d', '\u3053\u3093', '\uc548\ub155', '\u{1f600}', '\u2713'].map((text) => [
-        `pdf = FPDF(); pdf.add_page(); pdf.set_font("Helvetica", size=12); pdf.cell(0, 8, "${text}")`,
-        /PDF: no font here has .*plain characters everywhere.*make a Word file with python-docx/,
-      ]),
+      [
+        'pdf = FPDF(); pdf.add_page(); pdf.set_font("Helvetica", size=12); pdf.cell(0, 8, "\u0e01 \u05d0")',
+        /PDF: no font here has \u05d0 \u0e01\. .*make a Word file with python-docx/,
+      ],
       [
         'pdf = FPDF(); pdf.add_page(); pdf.set_font("Times", size=12); pdf.cell(0, 8, "\u2013")',
         /use set_font\("Helvetica"\)/,
       ],
       [
         'pdf = FPDF(); pdf.add_page(); pdf.set_font("Arial", size=12); pdf.text(9, 9, "\u0928\u092e")',
-        /text\(\) can't write Hindi or Arabic/,
+        /text\(\) writes only European languages/,
       ],
     ],
     remarks: [
@@ -872,7 +876,11 @@ const checkLibrary =
     const first = await run(code);
     assert.deepEqual([first.error, first.output], [undefined, output]);
     const files = manifest.libraries[library].filter((file) => !had.includes(file)).sort();
-    assert.deepEqual(getNew(), files);
+    // The fonts of a PDF's text have a part of their own.
+    assert.deepEqual(
+      getNew().filter((name) => !pythonFonts.includes(name)),
+      files
+    );
     const second = await run(code);
     assert.deepEqual([second.output, getNew()], [output, []]);
     // A library's own files must stay out of the folder with the person's.
@@ -1043,6 +1051,325 @@ run_js("self.fetch = async () => new Response(null, { status: 500 }); 1")`,
   return '';
 };
 
+/** Fonts that a PDF gets in the middle of a run, when its text first needs them. */
+const checkFonts = async ({ page, site, setStep, run, end }) => {
+  const getNew = () =>
+    site.files
+      .splice(0)
+      .filter((file) => libraryFiles.has(file))
+      .sort();
+  // Kept by the browser, as from the real host.
+  const keep = (response) => {
+    response.setHeader('Cache-Control', 'public, max-age=31536000');
+  };
+  site.answer = (name, file, response) => keep(response);
+
+  const start = `from fpdf import FPDF
+def write(*texts, style='', name='a'):
+    pdf = FPDF()
+    pdf.add_page()
+    pdf.set_font('Helvetica', style, 12)
+    for text in texts:
+        pdf.multi_cell(0, 8, text, new_x='LMARGIN', new_y='NEXT')
+    pdf.output(f'/output/{name}.pdf')
+    return [key.removeprefix('fallback') for key in pdf._fallback_font_ids]
+`;
+  const english = await run(`${start}
+for style in ('', 'B', 'I', 'BI'): write('Total \u2013 \u20ac5 \u2022 caf\u00e9 \u00bd', style=style)`);
+  assert.deepEqual([english.error, english.note], [undefined, undefined]);
+  assert.deepEqual(getNew(), [...manifest.libraries.fpdf2].sort());
+
+  const texts = {
+    'DejaVuSans.ttf': '\u2713 \u2192 \u2265 \u2605 \u2610 \u2500',
+    'NotoEmoji_400Regular.ttf': '\u{1f4ca} \u2705 \u{1f44d}\u{1f3fd} \u2764\ufe0f 1\ufe0f\u20e3',
+    'NotoSansKR_400Regular.ttf': '\uc548\ub155\ud558\uc138\uc694',
+    'NotoSansSC_400Regular.ttf': '\u8fd9\u662f\u62a5\u544a\u3002',
+    'NotoSansJP_400Regular.ttf': '\u58f2\u4e0a\u3067\u3059\u3002',
+  };
+  for (const [name, text] of Object.entries(texts)) {
+    const { output, error, note, files } = await run(`print(write('${text}'))`);
+    assert.deepEqual([error, note, files.length], [undefined, undefined, 1], name);
+    assert.ok(output.includes(name.split(/[-_.]/)[0].toLowerCase()), output);
+    assert.deepEqual(getNew(), [name]);
+  }
+  const again = await run(`print(write('${Object.values(texts).join(' ')}', style='B'))`);
+  assert.deepEqual([again.error, again.note, getNew()], [undefined, undefined, []]);
+  const bold = await run(
+    `print(write('\u0928\u092e\u0938\u094d\u0924\u0947', '\u0645\u0631\u062d\u0628\u0627', style='B'))`
+  );
+  assert.match(bold.output, /'notosansdevanagariB'.*'notosansarabicB'/);
+  assert.deepEqual(getNew(), ['NotoSansArabic-Bold.ttf', 'NotoSansDevanagari-Bold.ttf']);
+
+  // What was written, read back. A line after one in another script must not take its font.
+  const read = `from pypdf import PdfReader
+lines = lambda name='a': PdfReader(f'/output/{name}.pdf').pages[0].extract_text().splitlines()
+`;
+  const back =
+    await run(`${read}write('\u0928\u092e', 'After Hindi', '\u2713 \u62a5\u544a', 'After Chinese')
+print([line.strip() for line in lines()][1:])`);
+  assert.equal(back.output, "['After Hindi', '\u2713 \u62a5\u544a', 'After Chinese']\n");
+  const wrapped = await run(`write('2025 ' + '\u62a5\u544a\u62a5\u544a\u3002' * 40)
+print([(line[0] != '\u3002', len(line) > 30) for line in lines()[:2]])`);
+  assert.equal(wrapped.output, '[(True, True), (True, True)]\n', wrapped.error);
+  const arabic = '\u0645\u0631\u062d\u0628\u0627 \u0628\u0627\u0644\u0639\u0627\u0644\u0645';
+  const web = await run(`${read}pdf = FPDF()
+pdf.add_page()
+pdf.set_font('Helvetica')
+pdf.cell(0, 8, '${arabic}', new_x='LMARGIN', new_y='NEXT')
+pdf.write_html('<p>${arabic}</p><ol><li>${arabic}</li><li>After Arabic</li></ol>')
+pdf.output('/output/web.pdf')
+cell, html, *items = [' '.join(line.split()) for line in lines('web') if line.strip()]
+print(cell == html, items[-1])`);
+  assert.equal(web.output, 'True 2. After Arabic\n', web.error);
+  // Letters made of several glyphs, such as those with dots, are copied and found as whole words.
+  const words = [
+    '\u0627\u0644\u0645\u0628\u064a\u0639\u0627\u062a',
+    '\u0627\u0631\u062a\u0641\u0639\u062a',
+    '\u0939\u093f\u0902\u0926\u0940',
+    '\u0935\u0943\u0926\u094d\u0927\u093f',
+    '\u0915\u094d\u0937\u0947\u0924\u094d\u0930',
+  ];
+  const copied = await run(`import re
+${read}write('${words[0]} 2026 ${words[1]}', '${words.slice(2).join(' ')}', name='words')
+print(sorted(re.sub('[\u200b-\u200f\u202a-\u202e\u2060-\u206f]', '', ' '.join(lines('words'))).split()))`);
+  assert.equal(
+    copied.output,
+    `['2026', ${words
+      .toSorted()
+      .map((word) => `'${word}'`)
+      .join(', ')}]\n`,
+    copied.error
+  );
+  const thick = await run(`def drawn(text):
+    pdf = FPDF()
+    pdf.set_compression(False)
+    pdf.add_page()
+    pdf.set_font('Helvetica', 'B')
+    pdf.cell(0, 8, text)
+    return b'2 Tr' in pdf.output()
+print(drawn('\u62a5\u544a'), drawn('\u{1f4ca}'))`);
+  assert.equal(thick.output, 'True False\n', thick.error);
+
+  // Code can name fallback fonts of its own, in all styles, and write in one of them.
+  const own = await run(`from fpdf.fonts import TTFFont
+import gc
+pdf = FPDF()
+pdf.add_page()
+for style in ('', 'B', 'I'):
+    pdf.add_font('Mine', style, 'Mine.ttf')
+pdf.set_fallback_fonts(['mine'])
+pdf.set_font('Mine')
+pdf.cell(0, 8, 'Plain')
+pdf.cell(0, 8, '\u2713 \u62a5\u544a \u0928\u092e')
+print(len(pdf.output()) > 1000)
+del pdf
+for _ in range(3): write('\u0928\u092e \u62a5\u544a')
+gc.collect()
+print(sum(isinstance(item, TTFFont) for item in gc.get_objects()))`);
+  // A font takes many MB, so none may outlive its PDF.
+  assert.match(own.output, /True\n0\n$/, own.error);
+
+  // The same characters, in the shapes of the language around them (test-python-fonts.py has more).
+  await end('reply');
+  const traditional = await run(`${start}print(write('報告', '這個')[3:])`, { replyId: 'other' });
+  assert.equal(traditional.output, "['notosanstc']\n", traditional.error);
+  await end('other');
+  getNew();
+
+  const openOther = async (script) => {
+    // Another address, so nothing is in the browser's cache.
+    const context = await page.context().browser().newContext();
+    const other = await context.newPage();
+    if (script) await other.addInitScript(script);
+    await other.goto(site.origin);
+    const runThere = (code, options = {}) =>
+      other.evaluate(
+        async ({ code, options }) => {
+          const { stopAfter, waitAfter, ...rest } = options;
+          const controller = new AbortController();
+          const phases = [];
+          const onProgress = ({ phase, library, total }) => {
+            const said = [phase, library, total].filter(Boolean).join(' ');
+            if (phases.at(-1) !== said) phases.push(said);
+            if (stopAfter && library === stopAfter) controller.abort();
+          };
+          const { signal } = controller;
+          return window
+            .runPython({ replyId: 'reply', files: [], code, onProgress, signal, ...rest })
+            .then(
+              async (result) => {
+                await new Promise((resolve) => setTimeout(resolve, waitAfter));
+                return { ...result, phases };
+              },
+              ({ name }) => ({ name, phases })
+            );
+        },
+        { code, options }
+      );
+    const endThere = (id) => other.evaluate((id) => window.endPythonReply(id), id);
+    return { run: runThere, end: endThere, close: () => context.close() };
+  };
+  const fresh = await openOther();
+
+  setStep('a slow font');
+  site.answer = async (name, file, response) => {
+    if (!/JP/.test(name)) return false;
+    response.setHeader('Content-Length', file.length);
+    response.write(file.subarray(0, file.length >> 1));
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    response.end(file.subarray(file.length >> 1));
+    return true;
+  };
+  const count = `open('runs.txt', 'a').write('x')
+print(open('runs.txt').read())`;
+  const slow = await fresh.run(`${start}${count}\nwrite(chr(0x3055))\nprint('end')`);
+  assert.deepEqual([slow.output, slow.files.length], ['x\nend\n', 1], 'it ran once');
+  assert.deepEqual(slow.phases.slice(-3), [
+    'running',
+    'downloading the Japanese font for the PDF 5731428',
+    'running',
+  ]);
+  const korean = `write(''.join(chr(code) for code in (0xc548, 0xb155)))`;
+
+  setStep('fonts that can not be had');
+  let gone = [];
+  const lost = (name) => {
+    gone = [];
+    return (asked, file, response) => {
+      if (!name.test(asked)) return false;
+      gone.push(asked);
+      response.statusCode = name.source === 'SC' ? 404 : 200;
+      response.end(Buffer.alloc(file.length));
+      return true;
+    };
+  };
+  site.answer = lost(/SC/);
+  const missing = await fresh.run(`write('Report \u62a5\u544a', '\u2713')\n${read}print(lines())`);
+  assert.equal(missing.output, "['Report \ufffd\ufffd', '\u2713']\n", missing.error);
+  assert.equal(missing.files.length, 1);
+  assert.match(
+    missing.note,
+    /\ufffd mark in place of \u62a5 \u544a, because the Chinese font couldn't be downloaded\. To fix/
+  );
+  assert.equal(gone.length, 1);
+  site.answer = lost(/SC_/);
+  const damaged = await fresh.run(
+    `write('\u62a5\u544a' + ''.join(map(chr, range(0x4e00, 0x4e20))))`
+  );
+  assert.match(damaged.note, /and 24 more, because the Chinese font couldn't be downloaded/);
+  assert.equal(gone.length, 2, 'a wrong copy is asked past once');
+  // Asking again and again would keep putting the time limit off.
+  site.answer = lost(/KR/);
+  const repeated = await fresh.run(`from pyodide.code import run_js
+import time
+run_js('''const send = self.postMessage.bind(self);
+self.postMessage = (data, ...rest) => {
+  for (let at = 0; at < 5 && data.type === 'needs-font'; at += 1) send(data);
+  if (data.type !== 'needs-font') send(data, ...rest);
+};''')
+${korean}
+time.sleep(1)`);
+  assert.match(repeated.note, /the Korean font couldn't be downloaded/);
+  assert.equal(gone.length, 2, 'one font, asked for once in a run');
+  const later = await fresh.run('print(len(done))', { earlier: [`done = ${korean}`] });
+  assert.deepEqual([later.output, later.earlier, later.note], ['3\n', 1, undefined]);
+  // The warning is about a file, so it comes with the file.
+  site.answer = lost(/SC_/);
+  const unfinished = await fresh.run(`pdf = FPDF()
+pdf.add_page()
+pdf.set_font('Helvetica')
+pdf.cell(0, 8, '\u62a5\u544a')
+1 / 0`);
+  assert.match(unfinished.error, /ZeroDivisionError/);
+  assert.equal(unfinished.note, undefined);
+  site.answer = undefined;
+  const finished = await fresh.run(`pdf.output('/output/late.pdf')`);
+  assert.match(finished.note, /in place of \u62a5 \u544a, because the Chinese font couldn't be/);
+  const found = await fresh.run(`write('\u62a5\u544a')`);
+  assert.deepEqual([found.error, found.note, found.files.length], [undefined, undefined, 1]);
+
+  setStep('stopping while a font downloads');
+  site.answer = async (name, file, response) => {
+    if (!/KR/.test(name)) return false;
+    for (let at = 0; at < file.length && !response.destroyed; at += 200_000) {
+      response.write(file.subarray(at, at + 200_000));
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    }
+    response.end();
+    return true;
+  };
+  const stopped = await fresh.run(korean, { stopAfter: 'the Korean font for the PDF' });
+  assert.equal(stopped.name, 'AbortError');
+  await fresh.end('reply');
+  site.answer = (name, file, response) => keep(response);
+  site.files.length = 0;
+  const both = await Promise.all(
+    ['one', 'two'].map((replyId) => fresh.run(`${start}${korean}\nprint(1)`, { replyId }))
+  );
+  for (const { output, note } of both) assert.deepEqual([output, note], ['1\n', undefined]);
+  // Playwright's WebKit keeps nothing in its cache.
+  const keepsFiles = page.context().browser().browserType().name() !== 'webkit';
+  const asked = site.files.filter((name) => /KR/.test(name)).length;
+  assert.equal(asked, keepsFiles ? 1 : 2, 'once for both');
+
+  setStep('a run that ends before its font is there');
+  await fresh.end('one');
+  site.answer = async (name, file, response) => {
+    if (!/TC/.test(name)) return false;
+    for (let at = 0; at < 8; at += 1) {
+      response.write(file.subarray((at * file.length) >> 3, ((at + 1) * file.length) >> 3));
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    response.end();
+    return true;
+  };
+  const early = await fresh.run(
+    `from pyodide.code import run_js
+run_js('''const send = self.postMessage.bind(self);
+self.postMessage = (data, ...rest) => {
+  send({ type: 'needs-font', id: data.id, font: 'NotoSansTC_400Regular.ttf' });
+  send(data, ...rest);
+};''')
+print(1)`,
+    { replyId: 'early', waitAfter: 2500 }
+  );
+  assert.deepEqual([early.output, early.phases.at(-1)], ['1\n', 'running']);
+  site.answer = undefined;
+  await fresh.close();
+
+  setStep('a browser that can not wait');
+  const old = await openOther(() => {
+    if (window === window.top) return;
+    const without = 'delete WebAssembly.Suspending; delete WebAssembly.promising;';
+    const { Blob, encodeURIComponent } = window;
+    window.Blob = class extends Blob {
+      constructor(parts, options) {
+        super([without, ...parts], options);
+      }
+    };
+    window.encodeURIComponent = (text) => encodeURIComponent(without + text);
+  });
+  const names = {
+    name: 'n.csv',
+    dataUrl: `data:text/csv;base64,${Buffer.from('n\n\u3055\u304f\u3089\n').toString('base64')}`,
+  };
+  site.files.length = 0;
+  const guessed = await old.run(
+    `${start}write(open('n.csv').read(), chr(10003))\n${read}print(lines())`,
+    { files: [names] }
+  );
+  assert.equal(guessed.output, "['n', '\u3055\u304f\u3089', '\u2713']\n", guessed.error);
+  assert.deepEqual(site.files.filter((name) => pythonFonts.includes(name)).sort(), [
+    'DejaVuSans.ttf',
+    'NotoSansJP_400Regular.ttf',
+  ]);
+  const unforeseen = await old.run(korean);
+  assert.match(unforeseen.note, /this browser couldn't get the Korean font while Python ran/);
+  assert.equal(unforeseen.files.length, 1);
+  await old.close();
+  return '';
+};
+
 /** What a saved report's watch sees, and that it changes nothing (utils/saved-reports). */
 const checkSavedReports = async ({ page, end, run }) => {
   const call = (name, value) =>
@@ -1161,6 +1488,16 @@ print(load_workbook("book.xlsx").active.title)`
     { file: 'book.xlsx', sheet: 'Jan' },
   ]);
 
+  // The app reads every file to choose a PDF's fonts. A report must not ask for them all then.
+  const written = await watched(`import pandas as pd
+from fpdf import FPDF
+pdf = FPDF()
+pdf.add_page()
+pdf.set_font('Helvetica')
+pdf.cell(0, 8, f"\u62a5\u544a {len(pd.read_csv('sales.csv'))}")
+print(len(pdf.output()) > 1000)`);
+  assert.deepEqual([written.results[0].output, written.opened], ['True\n', ['sales.csv']]);
+
   // Which failed runs a report keeps: those that changed something before they stopped.
   const first = 'import pandas as pd\nd = pd.read_csv("sales.csv")';
   const keeps = async (failed, last) => {
@@ -1209,6 +1546,7 @@ for _ in range(5):
 const checks = {
   core: checkCore,
   loading: checkLoading,
+  fonts: checkFonts,
   'saved-reports': checkSavedReports,
   ...Object.fromEntries(Object.keys(libraryChecks).map((name) => [name, checkLibrary(name)])),
 };

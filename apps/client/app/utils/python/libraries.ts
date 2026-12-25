@@ -15,6 +15,21 @@ export const pythonLibraries = [
 
 export type PythonLibrary = (typeof pythonLibraries)[number]['name'];
 
+/**
+ * Fonts for text that Noto Sans, which comes with PDF support, can't write. `documents.py` says
+ * which letters each is for, and asks for one when a PDF first needs it.
+ */
+export const pythonFonts: Record<string, string> = {
+  'NotoSansDevanagari-Bold.ttf': 'the bold Hindi font',
+  'NotoSansArabic-Bold.ttf': 'the bold Arabic font',
+  'DejaVuSans.ttf': 'the symbols font',
+  'NotoEmoji_400Regular.ttf': 'the emoji font',
+  'NotoSansSC_400Regular.ttf': 'the Chinese font',
+  'NotoSansTC_400Regular.ttf': 'the Traditional Chinese font',
+  'NotoSansJP_400Regular.ttf': 'the Japanese font',
+  'NotoSansKR_400Regular.ttf': 'the Korean font',
+};
+
 /** Said to the models and in the error for any other import. */
 export const AVAILABLE_PYTHON =
   'the standard library, numpy, pandas, openpyxl (Excel files), scipy, scikit-learn, sympy, python-docx (import docx), python-pptx (import pptx), fpdf2 (import fpdf) and pypdf';
@@ -27,7 +42,7 @@ export const SCIPY_NOTE =
 export const DOCUMENT_NOTE = [
   'For a chart in a Word or PDF file, chart_image takes what show_chart does, but only the kinds bar, barh, stacked, stacked100, line, area, scatter, histogram and pie, and returns a PNG for doc.add_picture(png) or pdf.image(png, w=pdf.epw).',
   'In PowerPoint use its own charts, which stay editable.',
-  'In a PDF keep to Helvetica, without add_font: here it has European languages, Hindi and Arabic, but no emoji, arrows, check marks or signs such as \u2265. For other scripts make a Word file.',
+  'In a PDF keep to Helvetica, without add_font: here it has European languages, Hindi, Arabic, Chinese, Japanese and Korean, symbols such as \u2713, \u2192 and \u2265, and emoji without color. Arabic starts on the left unless each cell, table cell and paragraph has align="R". For other scripts make a Word file.',
   'Before a PDF heading with a chart, write: if pdf.will_page_break(130): pdf.add_page()',
 ].join(' ');
 

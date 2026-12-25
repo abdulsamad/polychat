@@ -134,6 +134,8 @@ export interface PythonRun {
    */
   status: 'running' | 'done' | 'failed' | 'stopped' | 'unavailable';
   output?: string;
+  /** What is wrong with a file it made, for the person to read. */
+  note?: string;
   error?: string;
   charts?: PythonChart[];
 }

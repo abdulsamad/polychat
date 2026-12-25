@@ -1208,11 +1208,14 @@ async def run(code, earlier="[]"):
     dropped, and one that fails doesn't stop the rest: replies show errors on purpose too.
     """
     blocks = json.loads(earlier)
+    await start_fonts([*blocks, code])
     failures = []
     for at, block in enumerate(blocks):
         _, error = await _execute(block)
         if error:
             failures.append({"at": at, "error": error})
+    # The warning is about the files handed over, and theirs are not.
+    _unwritten.clear()
     before = _files_in(OUTPUT)
     kept = _files_in(WORK)
     output, error = await _execute(code)
@@ -1233,6 +1236,7 @@ async def run(code, earlier="[]"):
     return json.dumps(
         {
             "output": output.text(),
+            "note": pdf_note(),
             "error": error,
             "charts": list(_charts),
             "files": files,

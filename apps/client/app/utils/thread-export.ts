@@ -28,10 +28,11 @@ const fenced = (text: string, language = '') => {
 const tableRow = (cells: readonly unknown[]) =>
   `| ${cells.map((cell) => `${cell ?? ''}`.replace(/\s+/g, ' ').replace(/[\\|]/g, '\\$&')).join(' | ')} |`;
 
-const formatPythonRun = ({ code, output, error, charts = [] }: PythonRun) =>
+const formatPythonRun = ({ code, output, note, error, charts = [] }: PythonRun) =>
   [
     fenced(code, 'python'),
     output?.trim() && `Output:\n\n${fenced(output)}`,
+    note,
     error && `Error:\n\n${fenced(error)}`,
     ...charts.map((chart) => {
       const { rawHead, rows, notes } = getChartTable(chart);

@@ -12,6 +12,7 @@ import { getFlowDepths, getRunningTotals } from './chart-parts';
 export const MAX_CODE_CHARS = 100_000;
 export const MAX_OUTPUT_CHARS = 25_000;
 export const MAX_ERROR_CHARS = 5_000;
+const MAX_NOTE_CHARS = 1_000;
 export const MAX_CHARTS = 6;
 export const MAX_CHART_SERIES = 6;
 export const MAX_CHART_POINTS = 1_000;
@@ -185,12 +186,14 @@ export const pythonRunSchema = exact<PythonRun>({
   code: z.string().max(MAX_CODE_CHARS),
   status: z.enum(['running', 'done', 'failed', 'stopped', 'unavailable']),
   output: z.string().max(MAX_OUTPUT_CHARS).optional().catch(undefined),
+  note: z.string().max(MAX_NOTE_CHARS).optional().catch(undefined),
   error: z.string().max(MAX_ERROR_CHARS).optional().catch(undefined),
   charts: list(pythonChartSchema, MAX_CHARTS).optional().catch(undefined),
 });
 
 export const pythonOutputSchema = z.object({
   output: z.string().max(MAX_OUTPUT_CHARS),
+  note: z.string().max(MAX_NOTE_CHARS).nullable(),
   error: z.string().max(MAX_ERROR_CHARS).nullable(),
   charts: list(pythonChartSchema, MAX_CHARTS),
   earlier: z.number().int().nonnegative(),
@@ -203,6 +206,7 @@ export const pythonOutputSchema = z.object({
 export const sandboxMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('running'), id: z.string() }),
   z.object({ type: z.literal('needs-earlier'), id: z.string() }),
+  z.object({ type: z.literal('needs-font'), id: z.string(), font: z.string() }),
   z.object({ type: z.literal('failed'), step: z.string(), message: z.string() }),
   z.object({ type: z.literal('misbehaved') }),
   z.object({
@@ -222,7 +226,7 @@ export const CLEARED_NOTE = 'Variables were cleared.';
 /** Python itself works, so a model can go on without the library. */
 export class PythonLibraryError extends Error {}
 
-export interface PythonResult extends Pick<PythonRun, 'output' | 'error' | 'charts'> {
+export interface PythonResult extends Pick<PythonRun, 'output' | 'note' | 'error' | 'charts'> {
   files?: { name: string; mediaType: string; base64: string }[];
   /** How many earlier blocks ran first: all of them, or none. */
   earlier?: number;
@@ -237,11 +241,12 @@ const shorten = (text: string) =>
     ? text
     : `${text.slice(0, 6_000)}\n[... ${text.length - MAX_MODEL_OUTPUT_CHARS} characters left out ...]\n${text.slice(-2_000)}`;
 
-export const describeResult = ({ output, error, charts, files }: PythonResult) =>
+export const describeResult = ({ output, note, error, charts, files }: PythonResult) =>
   [
     // Not trimmed at the start, where a table's header has its first spaces.
     output?.trim() && `Output:\n${shorten(output.replace(/^(?:[^\S\n]*\n)+/, '').trimEnd())}`,
     error && `Error:\n${error}`,
+    note && `Shown to the user as a warning: ${note}`,
     charts?.length &&
       `Shown to the user: ${charts.map(({ kind, title }) => `${kind} chart${title ? ` "${title}"` : ''}`).join(', ')}.`,
     files?.length && `Given to the user to download: ${files.map(({ name }) => name).join(', ')}.`,

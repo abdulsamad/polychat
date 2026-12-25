@@ -53,6 +53,7 @@ test('Python is written as code, its output, and its charts as tables', () => {
         code: 'print("```")',
         status: 'done',
         output: '```\n',
+        note: 'The PDF has no arrows.',
         charts: [
           {
             kind: 'bar',
@@ -78,6 +79,7 @@ test('Python is written as code, its output, and its charts as tables', () => {
       'Chart: Sales\n\n| a\\|b | n (k) |\n| --- | --- |\n| x | 1 |\n| y |  |\n\nGoal: 9 k'
     )
   );
+  assert.ok(text.includes('The PDF has no arrows.'));
   assert.ok(text.endsWith('Done.'));
 });
 
