@@ -2,7 +2,7 @@ import { MAX_CHAT_CONTENT_CHARS, MAX_CHAT_MESSAGE_CHARS, type ImageAttachment } 
 
 import { DOCX_MEDIA_TYPE, PPTX_MEDIA_TYPE, XLSX_MEDIA_TYPE } from '@/utils';
 import { decodeDataUrl } from '@/utils/data-url';
-import { readDocument } from './document-text';
+import { hasWords, readDocument } from './document-text';
 import {
   ATTACHED_DOCUMENT_NOTE,
   AVAILABLE_PYTHON,
@@ -44,7 +44,7 @@ export const isTextFile = ({ mediaType }: Pick<ImageAttachment, 'mediaType'>) =>
 const PREVIEW_CHARS = 4_000;
 /** Enough for about 40 pages. Code reads the rest from the text beside the file. */
 const DOCUMENT_CHARS = 100_000;
-const MAX_FULL_TEXT_CHARS = 400_000;
+export const MAX_FULL_TEXT_CHARS = 400_000;
 
 export interface PythonFile extends Pick<ImageAttachment, 'dataUrl' | 'size'> {
   name: string;
@@ -215,10 +215,7 @@ const describeDocument = async (
   const { text, isWhole, pictures, hasChanges, hasHiddenText, authors, isStrict } =
     await readDocumentFile(file, limit);
   const isWord = file.mediaType === DOCX_MEDIA_TYPE;
-  // Slides have a heading each, and pictures a mark, also where nothing is written.
-  const hasText = /[\p{L}\p{N}]/u.test(
-    text.replace(/^## Slide \d+(?: \(hidden\))?$|\[(?:\d+ pictures|Picture[^\]]*)\]/gm, '')
-  );
+  const hasText = hasWords(text);
   const library = isWord ? 'python-docx' : 'python-pptx';
   const pictureCount = pictures === 1 ? 'a picture' : `${pictures} pictures`;
   const names = [...authors]

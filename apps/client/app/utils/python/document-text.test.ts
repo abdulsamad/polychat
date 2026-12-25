@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { readDocument } from './document-text';
+import { readDocument, type DocumentPiece } from './document-text';
 import { relations, zip } from './workbook.test-helper';
 
 type Link = [id: string, type: string, target: string];
@@ -479,4 +479,132 @@ test('a file of the other kind, or without its parts, is refused', async () => {
   await assert.rejects(readDocument(slides([{ xml: '' }]), 'word', 100));
   await assert.rejects(readDocument(zip({ 'a.txt': 'x' }), 'word', 100));
   await assert.rejects(readDocument(new Uint8Array(5_000), 'word', 100));
+});
+
+/** A piece as short text, to compare what it says and how. */
+const outline = (pieces: readonly DocumentPiece[]): unknown[] =>
+  pieces.map((piece) => {
+    const spans =
+      'spans' in piece
+        ? piece.spans.map(({ text, mark, apart }) => `${apart?.kind ?? mark}|${text}`)
+        : [];
+    switch (piece.kind) {
+      case 'heading':
+        return [`h${piece.level}`, piece.label, ...spans];
+      case 'item':
+        return [`${piece.level} ${piece.label}`, ...spans];
+      case 'paragraph':
+        return spans;
+      case 'table':
+        return piece.rows.map((row) =>
+          row.map(({ pieces, sameAs }) => sameAs ?? outline(pieces).flat().join())
+        );
+      case 'chart':
+        return [piece.title, ...piece.rows];
+      case 'comment':
+        return { ...piece.comment };
+      case 'slide':
+        return `slide ${piece.number} ${piece.title} ${piece.isHidden}`;
+      case 'edge':
+        return `${piece.edge}: ${piece.text}`;
+      case 'footnote':
+        return [`note ${piece.number}`, ...outline(piece.pieces)];
+      default:
+        return [piece.kind, ...outline(piece.pieces)];
+    }
+  });
+
+test('what a person is shown says apart what the file itself only looks like', async () => {
+  const { pieces, text } = await readWord(
+    [
+      p('Rent', '<w:pStyle w:val="Clause"/>'),
+      item('Monthly', 1, 1),
+      item('Dot', 2, 0),
+      p('# Not a heading'),
+      p('- {++not added++} [Picture] [^1]'),
+      p(`${run('Pay ')}<w:ins w:author="Al">${run('500')}</w:ins>${run(' old', '<w:strike/>')}`),
+      table(
+        [cell(p('Plan')), cell(p('Price'), '<w:gridSpan w:val="2"/>')],
+        [cell(p('Pro'), '<w:vMerge w:val="restart"/>'), cell(p('| 1 |')), cell(p('2'))],
+        [cell(p(''), '<w:vMerge/>'), cell(p('3')), cell(p('4'))],
+        [cell(p('Free'), '<w:gridSpan w:val="3"/>')],
+        [cell(p(''), '<w:vMerge/><w:gridSpan w:val="2"/>'), cell(p(''))]
+      ),
+    ].join(''),
+    { 'word/styles.xml': styles, 'word/numbering.xml': numbering }
+  );
+  assert.deepEqual(outline(pieces), [
+    ['h1', '1.', '|Rent'],
+    ['1 1.1', '|Monthly'],
+    ['0 -', '|Dot'],
+    ['|# Not a heading'],
+    ['|- {++not added++} [Picture] [^1]'],
+    ['|Pay ', 'added|500', 'struck| old'],
+    [
+      ['|Plan', '|Price', 'left'],
+      ['|Pro', '|| 1 |', '|2'],
+      ['above', '|3', '|4'],
+      ['|Free', 'left', 'left'],
+      ['above', 'left', ''],
+    ],
+  ]);
+  // Models get a merged cell once, as before.
+  assert.match(text, /\| Free \| {2}\| {2}\|\n\| \[as above\] \| {2}\| {2}\|$/);
+  assert.match(text, /^# 1\. Rent\n\n {2}1\.1 Monthly\n- Dot\n\n# Not a heading/);
+});
+
+test('comments, pictures and notes stand beside the words, and share a change in the Markdown', async () => {
+  const picture = '<w:drawing><wp:docPr descr="A chart"/><a:blip/></w:drawing>';
+  const { pieces, text } = await readWord(
+    p(
+      `<w:ins w:author="Al">${run('See ')}<w:r>${picture}</w:r>${run(' here')}</w:ins><w:commentRangeStart w:id="7"/>${run(' now')}<w:commentRangeEnd w:id="7"/><w:r><w:commentReference w:id="7"/><w:footnoteReference w:id="2"/></w:r>`
+    ),
+    {
+      'word/comments.xml': `<w:comments><w:comment w:id="7" w:author="Bo">${p('Sure?')}</w:comment></w:comments>`,
+      'word/footnotes.xml': `<w:footnotes><w:footnote w:id="2">${p('From 2025')}</w:footnote></w:footnotes>`,
+    }
+  );
+  assert.equal(
+    text,
+    '{++See [Picture: A chart] here++} now [Comment by Bo on "now": Sure?][^1]\n\n[^1]: From 2025'
+  );
+  assert.deepEqual(outline(pieces), [
+    [
+      'added|See ',
+      'picture|[Picture: A chart]',
+      'added| here',
+      '| now',
+      'comment| [Comment by Bo on "now": Sure?]',
+      'footnote|[^1]',
+    ],
+    ['note 1', ['|From 2025']],
+  ]);
+});
+
+test('slides come with their number, notes and comments as pieces of their own', async () => {
+  const { pieces } = await readSlides(
+    [
+      {
+        xml: `<p:sp><p:nvPr><p:ph type="title"/></p:nvPr><a:p><a:r><a:t>Plan</a:t></a:r></a:p></p:sp><p:sp><p:nvPr><p:ph/></p:nvPr><a:p><a:r><a:t>One</a:t></a:r></a:p><a:p><a:r><a:t>Two</a:t></a:r></a:p></p:sp>`,
+        show: '0',
+        links: [
+          ['n', 'notesSlide', '../notesSlides/n.xml'],
+          ['c', 'comments', '../comments/c.xml'],
+        ],
+      },
+    ],
+    {
+      'ppt/notesSlides/n.xml':
+        '<p:notes><p:sp><p:nvPr><p:ph type="body"/></p:nvPr><a:p><a:r><a:t>Say hello</a:t></a:r></a:p></p:sp></p:notes>',
+      'ppt/comments/c.xml': '<p:cmLst><p:cm authorId="1"><p:text>Shorter</p:text></p:cm></p:cmLst>',
+      'ppt/commentAuthors.xml': '<p:cmAuthorLst><p:cmAuthor id="1" name="Bo"/></p:cmAuthorLst>',
+    }
+  );
+  assert.deepEqual(outline(pieces), [
+    'slide 1 Plan true',
+    ['0 -', '|One'],
+    ['0 -', '|Two'],
+    ['speaker-notes', ['|Say hello']],
+    { text: 'Shorter', author: 'Bo', about: '' },
+  ]);
 });
