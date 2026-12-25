@@ -32,45 +32,30 @@ interface SvgPart {
 }
 
 const LINKED_IDS = /url\(\s*["']?#([^"')]+)/gi;
-/** What a style sheet may point to: these hold no drawing of their own to repeat. */
-const PLAIN_TARGETS = /^(?:linearGradient|radialGradient|filter)$/i;
 
 const listParts = (part: SvgPart): SvgPart[] => [
   part,
   ...Array.from(part.children).flatMap(listParts),
 ];
 
-/** Whether it can repeat parts in a way `countDrawnParts` doesn't see. */
-export const hasUncountedParts = (root: SvgPart) => {
-  const parts = listParts(root);
-  const ids = new Set(parts.map(({ id }) => id));
-  /** Browsers also find an id by its encoded form. One not found here may be found there. */
-  const isUnknown = (id: string) => !ids.has(id.trim());
-  const isPlain = (id: string) =>
-    parts.every((part) => part.id !== id || PLAIN_TARGETS.test(part.localName));
-  return parts.some((part) => {
-    if (/^style$/i.test(part.localName)) {
-      const css = part.textContent ?? '';
-      // Escapes can spell "url", and a custom property can carry one elsewhere.
-      if (/\\|@import|--[\w-]+\s*:[^;}]*url/i.test(css)) return true;
-      const links = css.match(/url\(/gi) ?? [];
-      const linked = Array.from(css.matchAll(LINKED_IDS), ([, id]) => id.trim());
-      return linked.length !== links.length || linked.some(isUnknown) || !linked.every(isPlain);
-    }
-    return Array.from(part.attributes).some(
-      ({ name, value }) =>
-        /\\[^(]*\(|--[\w-]+\s*:[^;]*url/i.test(value) ||
-        Array.from(value.matchAll(LINKED_IDS), ([, id]) => id).some(isUnknown) ||
-        (/href$/i.test(name) && /^\s*#./.test(value) && isUnknown(value.trim().slice(1))) ||
-        // A drawing inside the drawing.
-        /data:image\/svg/i.test(value.replace(/\s/g, '')) ||
-        (name === 'attributeName' && /href/i.test(value))
-    );
-  });
-};
+/** CSS that loads or shows something from outside the drawing, or hides that it does. */
+const OUTSIDE_CSS = /\\|@import|image-set\(|url\((?!\s*["']?#)/i;
+
+/** Whether a diagram holds a picture. One can be an SVG that freezes whoever opens the file. */
+export const holdsPictures = (root: SvgPart) =>
+  listParts(root).some(
+    ({ localName, textContent, attributes }) =>
+      /^(?:img|image|feImage|picture|source|video|iframe|object|embed)$/i.test(localName) ||
+      (/^style$/i.test(localName) && OUTSIDE_CSS.test(textContent ?? '')) ||
+      Array.from(attributes).some(
+        ({ name, value }) =>
+          (name === 'style' && OUTSIDE_CSS.test(value)) || /url\((?!\s*["']?#)/i.test(value)
+      )
+  );
 
 /**
- * The most parts a browser could draw for it. Parts that show each other many times over make a file
+ * Roughly the most parts a browser could draw for it. A first look, which misses some: what keeps
+ * the file safe is that it gets a picture of the drawing. Parts that show each other many times over make a file
  * of one kilobyte come to billions, which freezes the tab. A fill, mask or marker counts once for
  * each part under it, as those can inherit it.
  */
@@ -102,7 +87,7 @@ export const countDrawnParts = (root: SvgPart) => {
     for (const child of part.children) total += count(child);
     for (const { name, value } of part.attributes) {
       if (/href$/i.test(name)) total += countTarget(/^\s*#(.+?)\s*$/.exec(value)?.[1]);
-      else for (const [, id] of value.matchAll(LINKED_IDS)) linked += countTarget(id);
+      else for (const [, id] of value.matchAll(LINKED_IDS)) linked += countTarget(id.trim());
     }
     if (linked) total += total * linked;
     counts.set(part, total);
