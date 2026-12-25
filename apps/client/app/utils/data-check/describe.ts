@@ -32,15 +32,20 @@ export const describeSize = ({ rows, columnCount, share }: DataCheck) =>
   `${share === undefined ? '' : 'First '}${countOf(rows, 'row')}, ${countOf(columnCount, 'column')}`;
 
 /** Said wherever only a part was read, since every count is then of that part alone. */
-export const describePart = ({ share, rows, columns, columnCount, source }: DataCheck) =>
-  [
-    share !== undefined &&
-      `Only the first ${countOf(rows, 'row')} were read${share ? `, about ${formatShare(share)} of the ${source === 'sheet' ? 'sheet' : 'file'}` : ''}. Everything here is about that part.`,
-    columns.length < columnCount &&
-      `Only the first ${columns.length.toLocaleString()} of ${countOf(columnCount, 'column')} were checked, and rows were not compared.`,
+export const describePart = ({ share, rows, columns, columnCount, source }: DataCheck) => {
+  const isCut = share !== undefined;
+  const leavesOutColumns = columns.length < columnCount;
+  if (!isCut && !leavesOutColumns) return '';
+  return [
+    isCut &&
+      `To stay fast, this check read only the first ${countOf(rows, 'row')}${share ? `, about ${formatShare(share)} of the ${source === 'sheet' ? 'sheet' : 'file'}` : ''}. Everything here is about that part.`,
+    leavesOutColumns &&
+      `${isCut ? 'It' : 'To stay fast, this check'} covers only the first ${columns.length.toLocaleString()} of ${countOf(columnCount, 'column')}, and it didn't look for repeated rows.`,
+    'When you ask about the file, Python can still read all of it.',
   ]
     .filter(Boolean)
     .join(' ');
+};
 
 export const describeFailure = (failure: DataCheckFailure) => {
   switch (failure) {
@@ -69,7 +74,10 @@ export const describeFailure = (failure: DataCheckFailure) => {
         detail: 'The check needs a list of items, and this file has none.',
       };
     case 'too-big':
-      return { title: 'This file is too big to check here', detail: 'You can still ask about it.' };
+      return {
+        title: 'This file is too big to check here',
+        detail: 'You can still ask about it. Python can read all of it.',
+      };
     case 'too-slow':
       return {
         title: 'This took too long, so it was stopped',

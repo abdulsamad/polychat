@@ -438,7 +438,10 @@ test('hostile workbooks stop at the limits, and say how much was read', async ()
   const big = await check('xlsx', workbook([{ name: 'Big', data }], { styles }));
   assert.ok(big.share! > 0.3 && big.share! < 0.9, String(big.share));
   assert.ok(big.rows < 300_000);
-  assert.match(describePart(big), /Only the first [\d,.]+ rows were read, about \d+% of the sheet/);
+  assert.match(
+    describePart(big),
+    /read only the first [\d,.]+ rows, about \d+% of the sheet\..*Python can still read all of it/
+  );
 
   // Rows far apart and one cell at the far edge must not become millions of empty cells.
   const sparse = many(
@@ -907,7 +910,7 @@ test('a wide workbook, and JSON whose columns come late', async () => {
 test('long files stop at a limit, and say how much was read', async () => {
   const lists = await check('json', `[["a","b"],${'[1,2],'.repeat(1_100_000)}[1,2]]`);
   assert.equal(lists.rows, 999_999);
-  assert.match(describePart(lists), /first 999,999 rows were read, about 91% of the file/);
+  assert.match(describePart(lists), /first 999,999 rows, about 91% of the file/);
   const row = `[${many(40, () => 1).join()}]`;
   assert.equal((await check('json', `[${`${row},`.repeat(99_999)}${row}]`)).share, 0.75);
   // In CSV, rows far shorter than the headings.
@@ -917,10 +920,15 @@ test('long files stop at a limit, and say how much was read', async () => {
   );
   assert.deepEqual([bare.rows, bare.columns.length, bare.columnCount], [900_000, 3, 500]);
   const items = await check('json', `[${'{"a":1},'.repeat(1_100_000)}{"a":1}]`);
-  assert.match(describePart(items), /first 1,000,000 rows were read, about 91% of the file/);
+  assert.match(describePart(items), /first 1,000,000 rows, about 91% of the file/);
   const item = `{${many(8, (at) => `"${at}":1`).join()}}`;
   const full = await check('json', `[${`${item},`.repeat(399_999)}${item}]`);
   assert.deepEqual([full.rows, full.columns.length, full.share], [375_000, 8, 375_000 / 400_000]);
+  // The limit falls inside a row here, and every column is still checked.
+  const nine = `${many(9, (at) => `h${at}`).join()}\n${`${many(9, (at) => at).join()}\n`.repeat(350_000)}`;
+  const uneven = await check('csv', nine);
+  assert.deepEqual([uneven.rows, uneven.columns.length, uneven.columnCount], [333_333, 9, 9]);
+  assert.doesNotMatch(describePart(uneven), /columns/);
 });
 
 test('counts by device are numbers, and phone numbers are not', async () => {
