@@ -174,6 +174,16 @@
     -webkit-user-select: none;
   }
 
+  /* The privacy and terms pages print black on white, whatever the theme, which next-themes also
+     sets inline. */
+  @media print {
+    html:has(.reading-page),
+    html:has(.reading-page) body {
+      color-scheme: light !important;
+      background: white;
+    }
+  }
+
   input,
   textarea,
   [contenteditable='true'] {

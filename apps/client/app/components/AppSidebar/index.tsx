@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { flushSync } from 'react-dom';
-import { NavLink, useLocation, useMatch, useNavigate, useNavigationType } from 'react-router';
+import { Link, NavLink, useLocation, useMatch, useNavigate, useNavigationType } from 'react-router';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import {
   LogInIcon,
@@ -25,7 +25,6 @@ import { cn, getName } from '@/utils';
 import { setActiveAccount } from '@/utils/byok-vault';
 import { abortAllStreams } from '@/utils/chat-stream-registry';
 import useFileDrop, { describeFiles, type FileDrag, type FileDropState } from '@/hooks/useFileDrop';
-import { useIsLegalPage } from '@/hooks/useIsLegalPage';
 import { useThreadImport } from '@/hooks/useThreadImport';
 import {
   Sidebar,
@@ -104,7 +103,6 @@ const AppSidebar = () => {
   const { setOpenMobile, isMobile } = useSidebar();
   const isCompareRoute = Boolean(useMatch('/compare'));
   const isMovieRoute = Boolean(useMatch('/movie/*'));
-  const isLegalPage = useIsLegalPage();
 
   // Back or forward (iPhone's edge swipe) changes the page under an open phone sidebar or chat
   // settings: show it.
@@ -117,8 +115,7 @@ const AppSidebar = () => {
   }, [locationKey, navigationType, setOpenMobile, setThreadSettingsOpen]);
 
   // Already in a new chat: it isn't listed until its first message, so New Chat stands for it.
-  const isInNewChat =
-    !hasMessages && !isIncognito && !isCompareRoute && !isMovieRoute && !isLegalPage;
+  const isInNewChat = !hasMessages && !isIncognito && !isCompareRoute && !isMovieRoute;
 
   const addNewChat = useCallback(() => {
     setOpenMobile(false);
@@ -326,15 +323,16 @@ const AppSidebar = () => {
             aria-label="Legal"
             className="-my-1 flex justify-center text-xs text-muted-foreground">
             {LEGAL_LINKS.map(({ to, label }) => (
-              <NavLink
+              // In a new tab, so people keep their place in the chat.
+              <Link
                 key={to}
                 to={to}
-                onClick={() => {
-                  if (isMobile) flushSync(() => setOpenMobile(false));
-                }}
-                className="flex h-6 items-center rounded-md px-3 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-sidebar-ring aria-[current=page]:text-foreground pointer-coarse:h-11">
+                target="_blank"
+                rel="noopener"
+                className="flex h-6 items-center rounded-md px-3 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-sidebar-ring pointer-coarse:h-11">
                 {label}
-              </NavLink>
+                <span className="sr-only"> (opens in a new tab)</span>
+              </Link>
             ))}
           </nav>
         </SidebarFooter>

@@ -7,15 +7,17 @@ export default [
   route('/manifest.webmanifest', 'routes/manifest.ts'),
   // OpenRouter's sign-in comes back here (OPENROUTER_CALLBACK_PATH in utils/openrouter-auth.ts).
   route('/connect/openrouter', 'routes/connect-openrouter.tsx'),
-  layout('./layouts/home.tsx', [
+  layout('./layouts/chats.tsx', [
     // Static routes rank above the dynamic thread route, so none of these are thread ids.
-    route('/compare', 'routes/compare.tsx'),
     route('/privacy', 'routes/privacy.tsx'),
     route('/terms', 'routes/terms.tsx'),
-    route('/movie', 'routes/movie.tsx'),
-    route('/movie/:universeId/story/:storyId', 'routes/movie-story.tsx'),
-    route('/movie/:universeId/:section?', 'routes/movie-universe.tsx'),
-    route('/:threadId?', 'routes/home.tsx'),
-    route('/*', 'routes/not-found.tsx'), // Fix for dev server error
+    layout('./layouts/home.tsx', [
+      route('/compare', 'routes/compare.tsx'),
+      route('/movie', 'routes/movie.tsx'),
+      route('/movie/:universeId/story/:storyId', 'routes/movie-story.tsx'),
+      route('/movie/:universeId/:section?', 'routes/movie-universe.tsx'),
+      route('/:threadId?', 'routes/home.tsx'),
+      route('/*', 'routes/not-found.tsx'), // Fix for dev server error
+    ]),
   ]),
 ] satisfies RouteConfig;
