@@ -1,7 +1,7 @@
 // Bundle with esbuild, then run node's test runner (see chat-context.test.ts for the command).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { countDrawnParts, cutDecimals, hasUncountedParts, toCompactSvgUrl } from './export-svg';
+import { countDrawnParts, cutDecimals, holdsPictures, toCompactSvgUrl } from './export-svg';
 
 type Part = Parameters<typeof countDrawnParts>[0];
 
@@ -66,39 +66,21 @@ test('a fill counts for each part that inherits it, and a marker for each point'
   );
 });
 
-test('drawings that repeat parts out of sight are found', () => {
+test('a diagram that holds a picture is found', () => {
+  const holds = (...children: Part[]) => holdsPictures(part({}, children));
   const style = (css: string) => part({}, [], 'style', css);
-  const gradient = part({ id: 'g' }, [part({}, [], 'stop')], 'linearGradient');
-  const pattern = part({ id: 'p' }, [part()], 'pattern');
-  const hides = (...children: Part[]) => hasUncountedParts(part({}, children));
-  assert.equal(hides(gradient, style('.a{fill:url(#g)} .b{fill:red}')), false);
-  assert.equal(hides(part({ fill: 'url(#p)', 'aria-label': 'a\\b' }), pattern), false);
-  assert.equal(hides(part({ href: 'data:image/png;base64,AAAA' })), false);
-  assert.ok(hides(pattern, style('.a{fill:url(#p)}')));
-  assert.ok(hides(pattern, style('.a{fill:u\\72l(#p)}')));
-  assert.ok(hides(gradient, style('.a{--b:url(#g)}')));
-  assert.ok(hides(part({ style: '--b:url(#p)' }), pattern));
-  assert.ok(hides(part({ fill: 'u\\72l(#p)' }), pattern));
-  assert.ok(hides(part({ href: '#%70' }), pattern));
-  assert.ok(hides(part({ fill: 'url(#%70)' }), pattern));
-  assert.ok(hides(gradient, style('.a{fill:url(#%67)}')));
-  assert.equal(hides(part({ href: '#p' }), pattern), false);
-  assert.equal(hides(part({ fill: "url('#p')" }), pattern), false);
-  assert.equal(hides(part({ href: 'https://example.com/#p' }), pattern), false);
-  for (const fill of [
-    'url(\\23 p)',
-    'url(#p )',
-    'url( #p)',
-    'url("#p" )',
-    'url(#p) url(#\\70)',
-    'url(#q)',
-  ]) {
-    assert.ok(hides(part({ fill }), pattern), fill);
-  }
-  for (const href of ['#\np', '\t#p', '#p ', '#q', '', 'data:image/svg+xml,x', 'x.svg#p']) {
-    assert.ok(hides(part({ href }), pattern), JSON.stringify(href));
-  }
-  assert.ok(hides(part({ style: 'fill:u\\72l(#p)' }), pattern));
-  assert.ok(hides(part({ href: ' data:ima\nge/svg+xml;base64,AAAA' })));
-  assert.ok(hides(part({ attributeName: 'xlink:href', to: '#p' }, [], 'set')));
+  assert.equal(
+    holds(
+      style('.edge{marker-end:url(#arrow);background-image:none}'),
+      part({ 'marker-end': 'url("#arrow")', style: 'fill:red' }),
+      part({}, [], 'div', 'metadata: x\\y')
+    ),
+    false
+  );
+  assert.ok(holds(part({ src: 'data:image/png;base64,AAAA' }, [], 'img')));
+  assert.ok(holds(part({ href: 'data:image/svg+xml,x' }, [], 'image')));
+  assert.ok(holds(part({ style: 'background:url( "data:image/svg+xml,x")' })));
+  assert.ok(holds(part({ style: 'background:u\\72l(x)' })));
+  assert.ok(holds(style("@import 'data:text/css,x'")));
+  assert.ok(holds(style(".a{background:image-set('data:image/svg+xml,x' 1x)}")));
 });

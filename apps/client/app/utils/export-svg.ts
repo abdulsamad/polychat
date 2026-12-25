@@ -31,63 +31,31 @@ interface SvgPart {
   attributes: Iterable<{ name: string; value: string }>;
 }
 
-/**
- * The only ways to write a link to a part that are followed. Browsers accept many more, with escapes,
- * encoding and spaces, so a drawing that uses any other stays code instead of being counted wrong.
- */
-const CSS_LINK = /url\((["']?)#([^\s"'()%\\#]+)\1\)/gi;
-const PART_ADDRESS = /^#([^\s"'()%\\#]+)$/;
-/** These show no part of the drawing. */
-const OTHER_ADDRESS = /^(?:https?:\/\/|mailto:|data:image\/(?:png|jpeg|gif|webp)[;,])/i;
-
-const isAddress = (name: string) => /href$/i.test(name);
-
-const findCssLinks = (css: string) => Array.from(css.matchAll(CSS_LINK), ([, , id]) => id);
-
-/** Whether text that may be CSS links to parts in a way `findCssLinks` could miss. */
-const hidesCssLinks = (css: string) =>
-  (css.includes('\\') && css.includes('(')) ||
-  (/url\(/i.test(css) &&
-    // A custom property can carry a link to somewhere else.
-    (css.includes('--') || css.match(/url\(/gi)!.length !== findCssLinks(css).length));
-
-/** What a style sheet may point to: these hold no drawing of their own to repeat. */
-const PLAIN_TARGETS = /^(?:linearGradient|radialGradient|filter)$/i;
+const LINKED_IDS = /url\(\s*["']?#([^"')]+)/gi;
 
 const listParts = (part: SvgPart): SvgPart[] => [
   part,
   ...Array.from(part.children).flatMap(listParts),
 ];
 
-/** Whether it can repeat parts in a way `countDrawnParts` doesn't see. */
-export const hasUncountedParts = (root: SvgPart) => {
-  const parts = listParts(root);
-  const ids = new Set(parts.map(({ id }) => id));
-  const isUnknown = (id: string) => !ids.has(id);
-  const isPlain = (id: string) =>
-    parts.every((part) => part.id !== id || PLAIN_TARGETS.test(part.localName));
-  return parts.some((part) => {
-    if (/^style$/i.test(part.localName)) {
-      const css = part.textContent ?? '';
-      const linked = findCssLinks(css);
-      return hidesCssLinks(css) || linked.some(isUnknown) || !linked.every(isPlain);
-    }
-    return Array.from(part.attributes).some(({ name, value }) => {
-      if (isAddress(name)) {
-        const id = PART_ADDRESS.exec(value)?.[1];
-        return id ? isUnknown(id) : !OTHER_ADDRESS.test(value);
-      }
-      return (
-        hidesCssLinks(value) ||
-        findCssLinks(value).some(isUnknown) ||
-        (name === 'attributeName' && /href/i.test(value))
-      );
-    });
-  });
-};
+/** CSS that loads or shows something from outside the drawing, or hides that it does. */
+const OUTSIDE_CSS = /\\|@import|image-set\(|url\((?!\s*["']?#)/i;
+
+/** Whether a diagram holds a picture. One can be an SVG that freezes whoever opens the file. */
+export const holdsPictures = (root: SvgPart) =>
+  listParts(root).some(
+    ({ localName, textContent, attributes }) =>
+      /^(?:img|image|feImage|picture|source|video|iframe|object|embed)$/i.test(localName) ||
+      (/^style$/i.test(localName) && OUTSIDE_CSS.test(textContent ?? '')) ||
+      Array.from(attributes).some(
+        ({ name, value }) =>
+          (name === 'style' && OUTSIDE_CSS.test(value)) || /url\((?!\s*["']?#)/i.test(value)
+      )
+  );
 
 /**
- * The most parts a browser could draw for it. Parts that show each other many times over make a file
+ * Roughly the most parts a browser could draw for it. A first look, which misses some: what keeps
+ * the file safe is that it gets a picture of the drawing. Parts that show each other many times over make a file
  * of one kilobyte come to billions, which freezes the tab. A fill, mask or marker counts once for
  * each part under it, as those can inherit it.
  */
@@ -118,8 +86,8 @@ export const countDrawnParts = (root: SvgPart) => {
     let linked = 0;
     for (const child of part.children) total += count(child);
     for (const { name, value } of part.attributes) {
-      if (isAddress(name)) total += countTarget(PART_ADDRESS.exec(value)?.[1]);
-      else for (const id of findCssLinks(value)) linked += countTarget(id);
+      if (/href$/i.test(name)) total += countTarget(/^\s*#(.+?)\s*$/.exec(value)?.[1]);
+      else for (const [, id] of value.matchAll(LINKED_IDS)) linked += countTarget(id.trim());
     }
     if (linked) total += total * linked;
     counts.set(part, total);
