@@ -41,7 +41,7 @@ export const describePart = ({ share, rows, columns, columnCount, source }: Data
       `To stay fast, this check read only the first ${countOf(rows, 'row')}${share ? `, about ${formatShare(share)} of the ${source === 'sheet' ? 'sheet' : 'file'}` : ''}. Everything here is about that part.`,
     leavesOutColumns &&
       `${isCut ? 'It' : 'To stay fast, this check'} covers only the first ${columns.length.toLocaleString()} of ${countOf(columnCount, 'column')}, and it didn't look for repeated rows.`,
-    'When you ask about the file, Python can still read all of it.',
+    'Your whole file is still attached, and Python can read all of it.',
   ]
     .filter(Boolean)
     .join(' ');

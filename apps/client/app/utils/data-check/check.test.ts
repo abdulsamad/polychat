@@ -440,7 +440,7 @@ test('hostile workbooks stop at the limits, and say how much was read', async ()
   assert.ok(big.rows < 300_000);
   assert.match(
     describePart(big),
-    /read only the first [\d,.]+ rows, about \d+% of the sheet\..*Python can still read all of it/
+    /read only the first [\d,.]+ rows, about \d+% of the sheet\..*Python can read all of it/
   );
 
   // Rows far apart and one cell at the far edge must not become millions of empty cells.
@@ -460,7 +460,10 @@ test('the start of a big CSV file says that it is only the start', async () => {
   // Its last row was cut in two, so it is not counted.
   assert.equal(result.rows, text.slice(0, 5_000).split('\n').length - 2);
   assert.ok(Math.abs(result.share! - 5_000 / text.length) < 0.01);
-  assert.match(describeHint({ check: result }) ?? '', /^first \d+ rows/);
+  assert.match(
+    describeHint({ check: result }) ?? '',
+    /(?:found|check|notes?) in the first \d+ rows$/
+  );
 });
 
 test('text from the file is shown as text, without hidden characters', async () => {
