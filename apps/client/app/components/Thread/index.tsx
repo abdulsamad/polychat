@@ -41,6 +41,7 @@ import useFollowLatest from '@/hooks/useFollowLatest';
 import useSubmitMessage from '@/hooks/useSubmitMessage';
 import { getName } from '@/utils';
 import { appendToDraft, textToEditorHtml } from '@/utils/editor-html';
+import { features } from '@/utils/features';
 import { collectPythonFiles } from '@/utils/python/chat-files';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
 import { getProviderKey } from '@/utils/byok-vault';
@@ -131,6 +132,7 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
     () => ({
       threadId,
       getFiles: () => collectPythonFiles(store.get(messagesAtom)).files,
+      canSaveReport: features.savedReports,
       // An example has no composer to add it to.
       addToMessage: isDemo
         ? undefined

@@ -28,7 +28,7 @@ export const SHOW_CHART_NOTE = [
 ].join(' ');
 
 /** Unclosed strings match too: trying again from every quote in one would freeze the page. */
-const TEXT =
+export const PYTHON_TEXT =
   /("""|''')(?:\\(?:[^]|$)|(?!\1)[^\\])*(?:\1|$)|"(?:\\(?:[^]|$)|[^"\\\n])*"?|'(?:\\(?:[^]|$)|[^'\\\n])*'?|#.*/g;
 const LINE_CONTINUATION = /\\\r?\n/g;
 const IMPORTS = /(?:^|[;:])[ \t]*(?:from[ \t]+([\w.]+)[ \t]+import\b|import[ \t]+([^;\n]+))/gm;
@@ -37,10 +37,10 @@ const DYNAMIC_IMPORTS = /\b(?:import_module|__import__)\(\s*(?:name\s*=\s*)?['"]
 const getImportedModules = (code: string) => {
   // Comments and strings often mention an import that never runs.
   const bare = code
-    .replace(TEXT, (text) => (text.startsWith('#') ? '' : '""'))
+    .replace(PYTHON_TEXT, (text) => (text.startsWith('#') ? '' : '""'))
     .replace(LINE_CONTINUATION, ' ');
   const uncommented = code
-    .replace(TEXT, (text) => (/^(#|"""|''')/.test(text) ? '' : text))
+    .replace(PYTHON_TEXT, (text) => (/^(#|"""|''')/.test(text) ? '' : text))
     .replace(LINE_CONTINUATION, ' ');
   return new Set(
     [

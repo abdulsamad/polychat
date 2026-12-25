@@ -17,6 +17,7 @@ import {
 import { useReturnFocus } from '@/hooks/useReturnFocus';
 import { InlineButton } from '@/components/AppSidebar/UserSettings/BackupShared';
 import type { ConfirmState } from '@/components/AppSidebar/UserSettings/shared';
+import { features } from '@/utils/features';
 
 interface ConfirmActionDialogProps {
   confirm: ConfirmState;
@@ -79,7 +80,7 @@ const ConfirmActionDialog = ({
                   ? 'Every saved key, including tool keys, is deleted from this browser. You can add them again later.'
                   : dangerAction === 'delete-chats'
                     ? 'Every chat and message will be permanently deleted from this browser.'
-                    : 'Every chat, assistant, saved setting, theme preference, and your own keys will be permanently deleted from this browser.'}
+                    : `Every chat, assistant, ${features.savedReports ? 'saved report, ' : ''}saved setting, theme preference, and your own keys will be permanently deleted from this browser.`}
           </AlertDialogDescription>
           {deletesChats && isReady && (
             <p className="text-sm">

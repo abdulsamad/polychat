@@ -35,6 +35,8 @@ import {
   type IThreads,
 } from '@/store';
 import type { Assistant } from '@/utils/assistants';
+import { MAX_SAVED_REPORTS } from '@/utils/saved-reports/limits';
+import type { SavedReport } from '@/utils/saved-reports/schema';
 import {
   clearLocalData,
   getCompareRuns,
@@ -72,6 +74,7 @@ import {
   sweepMovieStorage,
   updateAssistants,
   updateThreads,
+  updateSavedReports,
   type ICompareRun,
   type ICompareVote,
 } from '@/utils/lforage';
@@ -187,6 +190,74 @@ const assistant: Assistant = {
   instructions: 'Write well.',
   createdAt: 5,
 };
+/** Every field there is, so one that a backup would drop fails the tests. */
+const monthly: Required<SavedReport> = {
+  id: 'monthly',
+  name: 'Monthly sales',
+  createdAt: 6,
+  steps: [
+    { code: 'd["x"]', stopped: { line: 1 } },
+    { code: 'import pandas as pd\nprint(pd.read_csv("sales.csv"))', oldNumbers: ['1,015'] },
+  ],
+  files: [
+    {
+      name: 'sales.csv',
+      type: 'csv',
+      hash: 'a'.repeat(64),
+      isOldText: true,
+      sheets: ['October', 'Prices'],
+      tables: [
+        {
+          name: '',
+          at: 0,
+          rows: 12,
+          isPart: true,
+          totals: 1,
+          repeats: 2,
+          skipped: 3,
+          columns: [
+            {
+              name: 'Date',
+              type: 'date',
+              blank: 0,
+              dates: { count: 12, from: 1, to: 2, days: 2, order: 'day-first' },
+            },
+            {
+              name: 'Total',
+              type: 'number',
+              blank: 1,
+              isUsed: true,
+              numbers: {
+                count: 11,
+                sum: 1116.5,
+                largest: 200,
+                zero: 1,
+                negative: 2,
+                writings: ['plain', 'brackets'],
+              },
+              odd: 1,
+            },
+            {
+              name: 'Region',
+              type: 'category',
+              blank: 0,
+              kinds: 2,
+              isKey: true,
+              words: [{ text: 'North', rows: 6 }],
+            },
+          ],
+        },
+      ],
+    },
+  ],
+  did: {
+    picked: ['Total'],
+    notes: [{ kind: 'merge-left', names: ['Region'], rows: [12, 3], lost: [1, 0], more: 2 }],
+  },
+  changesEachTime: true,
+  chatId: 'chat-1',
+  lastRun: { time: 7, files: ['nov.csv'] },
+};
 const run = (value: number, extra: Partial<ICompareRun> = {}): ICompareRun => ({
   id: id(value),
   timestamp: value,
@@ -231,6 +302,7 @@ const fillWorkspace = async () => {
   );
   deviceStorage.set('theme', 'dark').set('polychat-compare-blind', '1');
   await updateAssistants(() => [assistant]);
+  await updateSavedReports(() => [monthly]);
   await setThreads([
     chat(20, {
       fork: { rootId: id(10), parentId: id(10), sourceId: id(10), messageId: id(2), depth: 1 },
@@ -257,6 +329,7 @@ const snapshot = async () => {
     language: (await getConfig())?.language,
     defaults: await getUserSettings(),
     assistants: await updateAssistants(),
+    steps: await updateSavedReports(),
     threads: await getThreads(),
     messages: await getMessages(),
     runs: await getCompareRuns(),
@@ -331,6 +404,7 @@ test('everything comes back in another browser', async () => {
     {
       settings: 'Look, language and how new chats begin',
       assistants: '1 assistant',
+      'saved-reports': '1 saved report',
       chats: '2 chats',
       videos: '1 video',
       'compare-runs': '2 runs',
@@ -384,6 +458,7 @@ test('restoring the same file twice adds nothing', async () => {
   assert.deepEqual(summaries(result), {
     settings: 'Kept yours',
     assistants: '1 already here',
+    'saved-reports': '1 already here',
     chats: '2 already here',
     videos: '1 already here',
     'compare-runs': '2 already here',
@@ -429,6 +504,43 @@ test('an assistant changed here stays, and the saved one comes in beside it, onc
       ['Writer', 'Changed.'],
     ]);
   }
+});
+
+test('saved reports changed here stay, and the ones in the file come in beside them, once', async () => {
+  await fillWorkspace();
+  const file = await backUp();
+  await updateSavedReports(() => [{ ...monthly, steps: [{ code: 'print(2)' }] }]);
+  for (const expected of ['1 added', '1 already here']) {
+    const result = await restoreBackup(file, { store: openWorkspace('old'), replacing: new Set() });
+    assert.equal(summaries(result)['saved-reports'], expected);
+  }
+  const saved = await updateSavedReports();
+  assert.deepEqual(saved.map(({ name }) => name).sort(), ['Monthly sales', 'Monthly sales (2)']);
+  const copy = saved.find(({ name }) => name === 'Monthly sales (2)')!;
+  assert.deepEqual(copy, { ...monthly, id: copy.id, name: copy.name });
+});
+
+test('saved reports in a crafted file are checked, and the list keeps its limit', async () => {
+  const lines = [
+    { ...monthly, name: 7 },
+    { ...monthly, files: [{ ...monthly.files[0], name: '../x.csv' }] },
+    { ...monthly, id: 'one', autorun: true },
+    { ...monthly, id: 'two', name: 'Second' },
+  ].map((item) => ({ section: 'saved-reports', item }));
+  await updateSavedReports(() =>
+    Array.from({ length: MAX_SAVED_REPORTS - 1 }, (_, at) => ({
+      ...monthly,
+      id: `s${at}`,
+      name: `S${at}`,
+    }))
+  );
+  const store = openWorkspace('old');
+  const result = await restoreBackup(handmade(lines), { store, replacing: new Set() });
+  const saved = await updateSavedReports();
+  assert.equal(saved.length, MAX_SAVED_REPORTS);
+  assert.ok(!('autorun' in saved.find(({ id: savedId }) => savedId === 'one')!));
+  const part = result.sections.find(({ id: section }) => section === 'saved-reports')!;
+  assert.match(part.note ?? '', /most you can keep/);
 });
 
 test('settings are replaced only when asked to', async () => {
@@ -1004,6 +1116,7 @@ test('a restore stopped part way says what is left of each section', async () =>
     assert.deepEqual(summaries(result), {
       settings: 'Kept yours',
       assistants: '1 added',
+      'saved-reports': '1 added',
       chats: '2 added',
       videos: '1 added, 2 not restored yet',
       'compare-runs': 'Not restored yet',
@@ -1241,7 +1354,7 @@ test("a chat this tab couldn't save keeps its place", async () => {
   assert.equal((await getThreads())?.length, 2);
 });
 
-test('an assistant whose name was taken comes in once', async () => {
+test('an assistant or saved report whose name was taken come in once', async () => {
   await updateAssistants(() => [assistant]);
   const file = await backUp();
   const store = openWorkspace('new');

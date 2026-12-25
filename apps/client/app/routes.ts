@@ -13,9 +13,11 @@ export default [
     route('/terms', 'routes/terms.tsx'),
     layout('./layouts/home.tsx', [
       route('/compare', 'routes/compare.tsx'),
-      route('/movie', 'routes/movie.tsx'),
-      route('/movie/:universeId/story/:storyId', 'routes/movie-story.tsx'),
-      route('/movie/:universeId/:section?', 'routes/movie-universe.tsx'),
+      layout('./layouts/movie.tsx', [
+        route('/movie', 'routes/movie.tsx'),
+        route('/movie/:universeId/story/:storyId', 'routes/movie-story.tsx'),
+        route('/movie/:universeId/:section?', 'routes/movie-universe.tsx'),
+      ]),
       route('/:threadId?', 'routes/home.tsx'),
       route('/*', 'routes/not-found.tsx'), // Fix for dev server error
     ]),

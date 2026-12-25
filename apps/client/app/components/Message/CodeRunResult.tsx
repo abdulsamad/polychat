@@ -7,6 +7,7 @@ import { formatList } from '@/hooks/useFileDrop';
 import { isDrawableImage } from '@/utils';
 import { describeResult } from '@/utils/python/results';
 import { toFileAttachment } from '@/utils/reply-parts';
+import SaveReportButton from '@/components/SavedReports/SaveReportButton';
 import type { CodeRunSource } from './code-run';
 import ImageAttachment from './ImageAttachment';
 import { ChartFigure, describeProgress, Output, PythonStatus } from './PythonOutput';
@@ -127,7 +128,10 @@ const Outcome = ({ outcome, source }: { outcome: CodeRunOutcome; source: CodeRun
         />
       ))}
       {!error && !output?.trim() && !charts?.length && !files?.length && <p>It printed nothing.</p>}
-      {source.addToMessage && <AddToMessage outcome={outcome} onAdd={source.addToMessage} />}
+      <span className="flex flex-wrap gap-2 empty:hidden">
+        {source.addToMessage && <AddToMessage outcome={outcome} onAdd={source.addToMessage} />}
+        {!error && <SaveReportButton runs={outcome.runs} />}
+      </span>
     </>
   );
 };

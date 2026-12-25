@@ -3,12 +3,15 @@ import { Outlet } from 'react-router';
 import Nav from '@/components/Nav';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import AppSidebar from '@/components/AppSidebar';
+import SavedReports from '@/components/SavedReports';
 import SaveNotice from '@/components/SaveNotice';
+import { features } from '@/utils/features';
 
 const Home = () => {
   return (
     <SidebarProvider>
       <AppSidebar />
+      {features.savedReports && <SavedReports />}
       <main className="flex h-dvh min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background pr-[env(safe-area-inset-right,0px)] pl-[env(safe-area-inset-left,0px)]">
         <Nav />
         <SaveNotice />

@@ -2,7 +2,7 @@
 // code inside the sandbox can't reach the network, storage or the page. Playwright is not one of
 // this repo's dependencies, so point it at a copy whose browsers are installed:
 //   PLAYWRIGHT=/path/to/node_modules/playwright-core node scripts/test-python.mjs [browser...] [part...]
-// The parts are core, loading, scipy, scikit-learn and sympy. Without any, all run, one after another.
+// The parts are core, loading, saved-reports, scipy, scikit-learn and sympy. Without any, all run, one after another.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -19,7 +19,7 @@ const chosen = (all) => {
   return named.length ? named : all;
 };
 const browsers = chosen(['chromium', 'firefox', 'webkit']);
-const parts = chosen(['core', 'loading', 'scipy', 'scikit-learn', 'sympy']);
+const parts = chosen(['core', 'loading', 'saved-reports', 'scipy', 'scikit-learn', 'sympy']);
 
 const manifest = JSON.parse(
   await readFile(join(root, 'apps/client/app/utils/python/files.json'), 'utf8')
@@ -31,7 +31,8 @@ const { outputFiles } = await esbuild.build({
     contents: `import { runPython, endPythonReply, setPythonChat } from './runner';
       import { describeResult } from './results';
       import { readSpreadsheet } from './spreadsheet';
-      Object.assign(window, { readSpreadsheet, runPython, endPythonReply, setPythonChat, describeResult });`,
+      import * as reportWatch from '../saved-reports/watch';
+      Object.assign(window, { reportWatch, readSpreadsheet, runPython, endPythonReply, setPythonChat, describeResult });`,
     resolveDir: join(root, 'apps/client/app/utils/python'),
     loader: 'ts',
   },
@@ -822,9 +823,173 @@ run_js("self.fetch = async () => new Response(null, { status: 500 }); 1")`,
   return '';
 };
 
+/** What a saved report's watch sees, and that it changes nothing (utils/saved-reports). */
+const checkSavedReports = async ({ page, end, run }) => {
+  const call = (name, value) =>
+    page.evaluate(([name, value]) => window.reportWatch[name](value), [name, value]);
+  const readWatch = await page.evaluate(() => window.reportWatch.READ_WATCH);
+  const text = (name, content) => ({ name, dataUrl: `data:text/csv;base64,${btoa(content)}` });
+  const files = [
+    text('sales.csv', 'Shop,Sales,Day\nA,10,2025-10-01\nB,x,2025-10-02\nC,5,\nA,1,31/10\n'),
+    text('shops.csv', 'Shop,Town\nA,Oslo\nB,Rome\nD,Bonn\n'),
+    text('other.csv', 'a\n1\n'),
+  ];
+  let count = 0;
+  const watched = async (...codes) => {
+    const replyId = `report-${(count += 1)}`;
+    await run(await call('getWatchCode', codes), { replyId, files });
+    const results = [];
+    for (const code of codes) results.push(await run(code, { replyId, files }));
+    const { output } = await run(readWatch, { replyId, files });
+    await end(replyId);
+    const plain = `plain-${count}`;
+    for (const [at, code] of codes.entries()) {
+      const { error, output } = await run(code, { replyId: plain, files });
+      assert.equal(results[at].output, output, code);
+      const unnamed = (value) => value?.replaceAll(/run-\d+/g, 'run');
+      assert.equal(unnamed(results[at].error), unnamed(error), code);
+    }
+    await end(plain);
+    const seen = await call('parseWatched', output);
+    assert.ok(seen, output);
+    return { ...seen, results };
+  };
+  const load = 'import pandas as pd\nd = pd.read_csv("sales.csv")\ns = pd.read_csv("shops.csv")\n';
+  const note = (kind, names, rows, lost, more = 0) => ({ kind, names, rows, lost, more });
+
+  const joined = await watched(
+    `${load}print(d.merge(s, on="Shop"))`,
+    'print(len(d.merge(s, on="Shop", how="left")))\nprint(d.set_index("Shop").join(s.set_index("Shop")))',
+    'print(len(d.merge(pd.concat([s, s]), on="Shop")), len(d.merge(d, on="Shop")))',
+    'print(d["Shop"].map({"A": 1}), d["Shop"].map(len))'
+  );
+  assert.deepEqual(joined.opened, ['sales.csv', 'shops.csv']);
+  assert.deepEqual(joined.sources, [
+    { file: 'sales.csv', sheet: '', rows: 4 },
+    { file: 'shops.csv', sheet: '', rows: 3 },
+  ]);
+  assert.deepEqual(joined.notes.slice(1), [
+    note('merge-left', ['Shop'], [4, 3], [1, 1]),
+    note('merge-left', [], [4, 3], [1, 1]),
+    note('map', ['Shop'], [4, 0], [2, 0]),
+  ]);
+  // Twice in one of the two is what a lookup is for. In both, rows are counted twice.
+  assert.deepEqual(joined.notes[0], note('merge-inner', ['Shop'], [12, 13], [2, 3], 4));
+
+  const cells = await watched(
+    `${load}print(pd.to_numeric(d["Sales"], errors="coerce").sum())`,
+    'd["Day"] = pd.to_datetime(d["Day"], errors="coerce")\nprint(d["Day"].max())',
+    'print(d.select_dtypes("number").sum(), d.groupby("Shop").sum(numeric_only=True))',
+    'print(d["Nope"])'
+  );
+  assert.deepEqual(cells.notes, [
+    note('number', ['Sales'], [4, 0], [1, 0]),
+    note('date', ['Day'], [3, 0], [1, 0]),
+  ]);
+  assert.deepEqual(cells.picked, []);
+  assert.ok(cells.used.includes('Sales') && cells.used.includes('Day'));
+  assert.match(cells.results[3].error, /KeyError: 'Nope'$/);
+  assert.ok(!cells.results[3].error.includes('watch'), cells.results[3].error);
+
+  const looked = await watched(
+    `${load}print(d.isna().sum(), d.notna().all())`,
+    // pandas reads many dates that repeat with a map of its own.
+    'days = pd.concat([d["Day"].where(d["Day"] < "3").ffill()] * 20)\nd["Day"] = pd.to_datetime(days).iloc[:4]\nprint(d["Day"].max())',
+    'd["Sales"] = d["Sales"].where(d["Sales"] != "5")\nprint(len(d.dropna()), len(d.dropna(subset=["Sales"])), len(d.dropna(how="all")))\nd.dropna(inplace=True)\nprint(len(d.dropna()))'
+  );
+  assert.deepEqual(looked.used, ['Day', 'Sales'], 'looking for blanks uses no column');
+  assert.deepEqual(looked.notes, [
+    note('date', ['Day'], [80, 0], [0, 0]),
+    note('dropna', [], [11, 0], [1, 0]),
+    note('dropna', ['Sales'], [4, 0], [1, 0]),
+  ]);
+
+  const parts = await watched(
+    `import glob
+import pandas as pd
+print(sum(len(pd.read_csv(name)) for name in sorted(glob.glob("s*.csv"))))
+print(len(pd.read_csv("sales.csv", nrows=2)))
+print([len(part) for part in pd.read_csv("other.csv", chunksize=1)])
+pd.DataFrame({"n": [1]}).to_csv("made.csv")
+print(pd.read_csv("made.csv"), open("shops.csv").read()[:4])`
+  );
+  assert.deepEqual(parts.opened, ['other.csv', 'sales.csv', 'shops.csv']);
+  assert.deepEqual(
+    parts.sources.map(({ file, rows }) => [file, rows]),
+    [
+      ['sales.csv', 4],
+      ['shops.csv', 3],
+      ['other.csv', 1],
+    ]
+  );
+
+  const book = await watched(
+    `import pandas as pd
+with pd.ExcelWriter("book.xlsx") as book:
+    for name in ["Jan", "Feb", "Mar"]:
+        pd.DataFrame({"n": [1, 2, 3]}).to_excel(book, sheet_name=name, index=False)`,
+    'print(pd.read_excel("book.xlsx", sheet_name=1)["n"].sum())',
+    `from openpyxl import load_workbook
+b = load_workbook("book.xlsx", read_only=True)
+print(sum(row[0] for row in b["Mar"].iter_rows(min_row=2, max_row=3, values_only=True)))
+print(load_workbook("book.xlsx").active.title)`
+  );
+  assert.deepEqual(book.opened, [], 'its own file is not one to ask for');
+  assert.deepEqual(book.sources, [
+    { file: 'book.xlsx', sheet: 'Feb', last: 0, rows: 3 },
+    { file: 'book.xlsx', sheet: 'Mar', last: 3 },
+    { file: 'book.xlsx', sheet: 'Jan' },
+  ]);
+
+  // Which failed runs a report keeps: those that changed something before they stopped.
+  const first = 'import pandas as pd\nd = pd.read_csv("sales.csv")';
+  const keeps = async (failed, last) => {
+    const runs = [first, failed, last].map((code, at) => ({ code, hasFailed: at === 1 }));
+    const { output } = await run(await call('getPickCode', runs), { replyId: 'pick' });
+    return (await call('parsePicked', output))?.includes(1);
+  };
+  const use = 'print(d["Sales"].max())';
+  for (const code of [
+    'print(d["x"])',
+    'print(d.head())\nd["x"]',
+    't = d["x"]',
+    'show_chart(d["x"])',
+  ])
+    assert.equal(await keeps(code, use), false, code);
+  for (const [code, last] of [
+    ['d["Sales"] = 1\nd["x"]', use],
+    ['d.dropna(inplace=True)\nd["x"]', use],
+    ['def fix(t): t["a"] = 1\nfix(d)\nd["x"]', use],
+    ['rate = 2\nd["x"]', 'def f(x): return x * rate\nprint(f(1))'],
+    ['from decimal import getcontext\ngetcontext().prec = 4\nd["x"]', use],
+    ['import locale\nlocale.setlocale(locale.LC_ALL, "")\nd["x"]', use],
+    ['d.to_csv("clean.csv")\nd["x"]', 'print(open("clean.csv").read())'],
+  ])
+    assert.equal(await keeps(code, last), true, code);
+  await end('pick');
+
+  const time = async (watches) => {
+    const replyId = `time-${watches}`;
+    await run('import pandas as pd, numpy as np', { replyId });
+    if (watches) await run(await call('getWatchCode', []), { replyId });
+    const { ms, error } = await run(
+      `d = pd.DataFrame({"k": np.arange(200_000) % 5_000, "v": np.arange(200_000).astype(str)})
+for _ in range(5):
+    d["n"] = pd.to_numeric(d["v"], errors="coerce")
+    d.merge(d.groupby("k")["n"].sum().reset_index(), on="k").groupby("k").sum(numeric_only=True)`,
+      { replyId }
+    );
+    assert.equal(error, undefined);
+    await end(replyId);
+    return ms;
+  };
+  return `200,000 rows took ${await time(false)} ms, and ${await time(true)} ms while watched.`;
+};
+
 const checks = {
   core: checkCore,
   loading: checkLoading,
+  'saved-reports': checkSavedReports,
   ...Object.fromEntries(Object.keys(libraryChecks).map((name) => [name, checkLibrary(name)])),
 };
 

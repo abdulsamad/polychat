@@ -4,6 +4,7 @@ import type { PythonProgress } from 'utils';
 import type { CodeRunSource } from '@/components/Message/code-run';
 import { startPythonReply } from '@/utils/python';
 import type { PythonResult } from '@/utils/python/results';
+import type { FinishedRun } from '@/utils/saved-reports/choose';
 
 export interface CodeRunOutcome {
   result: PythonResult;
@@ -11,6 +12,8 @@ export interface CodeRunOutcome {
   /** Names of the earlier blocks that ran first, in order. */
   earlierNames: string[];
   earlierFailures: { name: string; error: string }[];
+  /** All of them as they ran, for keeping them as steps. */
+  runs: FinishedRun[];
 }
 
 export interface PythonBlock {
@@ -78,6 +81,15 @@ const useCodeRun = (
               names[at] ? [{ name: names[at], error: nameBlocks(error) }] : []
             ),
             fileNames: files.map(({ name }) => name),
+            runs: [
+              ...earlier.slice(0, names.length).map((block, index): FinishedRun => {
+                const failure = result.earlierFailures?.find(({ at }) => at === index);
+                return failure
+                  ? { code: block.code, status: 'failed', error: failure.error }
+                  : { code: block.code, status: 'done' };
+              }),
+              { code, status: result.error ? 'failed' : 'done', ...result },
+            ],
           },
         });
       }
