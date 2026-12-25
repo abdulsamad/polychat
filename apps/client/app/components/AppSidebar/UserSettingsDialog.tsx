@@ -399,7 +399,7 @@ const UserSettingsDialog = ({
         onCloseAutoFocus={handleContentUnmount}>
         {/* Room for the dialog's own close button, top right. */}
         {settingsHeader(<span className="size-6 shrink-0" aria-hidden="true" />)}
-        <div className="min-h-0 flex-1 overflow-y-auto">{settingsSections}</div>
+        <div className="relative min-h-0 flex-1 overflow-y-auto">{settingsSections}</div>
       </DialogContent>
     </Dialog>
   );

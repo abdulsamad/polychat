@@ -1,6 +1,6 @@
 import { POLYCHAT_APP_NAME, POLYCHAT_OPERATOR } from 'utils';
 import LegalPage, {
-  BackupButton,
+  BackupLink,
   ContactSection,
   ExternalLink,
   LegalList,
@@ -90,7 +90,7 @@ const Terms = () => (
     <LegalSection title="Your chats are in your browser">
       <p>
         We have no copy of your chats. If you clear your browser&apos;s data or lose your device, we
-        can&apos;t bring them back. <BackupButton /> to keep a copy.
+        can&apos;t bring them back. <BackupLink /> to keep a copy.
       </p>
     </LegalSection>
 
