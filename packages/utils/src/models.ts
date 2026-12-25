@@ -389,7 +389,7 @@ export const profiles = [
     code: 'doctor',
     text: 'Doctor',
     selected: false,
-    description: 'Provides medical advice, conventional treatments, and alternative remedies.',
+    description: 'Explains symptoms, treatments and remedies in general terms.',
     category: 'general',
     hints: [
       'What are the symptoms of the flu?',
@@ -454,7 +454,7 @@ export const profiles = [
     code: 'legal-advisor',
     text: 'Legal Advisor',
     selected: false,
-    description: 'Gives legal advice on various topics.',
+    description: 'Explains legal topics in general terms.',
     category: 'general',
     hints: [
       'What are my rights if I get arrested?',
