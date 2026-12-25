@@ -1,10 +1,10 @@
 /*
- * Data files (CSV, JSON, Excel) of chats, kept apart from their messages: each once, as a Blob named
+ * Data, Word and PowerPoint files of chats, kept apart from their messages: each once, as a Blob named
  * by its SHA-256 (`chatFileKey`), with a pointer in the messages: a `fileId` and no `dataUrl`. In
  * memory an attachment may be either, and one just attached keeps its `dataUrl` until a reload, so
  * whatever needs the content gets it through `withFile` or `withFiles`.
  *
- * Pictures and documents stay in their messages: they are drawn, edited and shared straight from
+ * Pictures, PDFs and text files stay in their messages: they are drawn, edited and shared straight from
  * their data URLs, and are small enough.
  */
 import type { ImageAttachment } from 'utils';
@@ -13,7 +13,7 @@ import type { IMessage } from '@/store';
 import { readFileAsDataUrl } from '@/utils';
 import { decodeDataUrl } from '@/utils/data-url';
 import { canKeepBlobs, getChatFile, hashFile, readChatFile, saveChatFile } from '@/utils/lforage';
-import { isDataFile } from '@/utils/python/chat-files';
+import { isPythonFile } from '@/utils/python/chat-files';
 
 /**
  * Off: files are still written into their messages, as before. Turn it on only once the version
@@ -103,7 +103,7 @@ export const nameMissingFiles = <T extends WithAttachments & { content: string }
 const fileIds = new WeakMap<ImageAttachment, string>();
 
 const isStorable = (attachment: ImageAttachment) =>
-  isDataFile(attachment) && attachment.dataUrl.startsWith('data:');
+  isPythonFile(attachment) && attachment.dataUrl.startsWith('data:');
 
 /**
  * Saves the file and gives the pointer to it. A browser that can't keep Blobs keeps the file in its

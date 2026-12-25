@@ -22,9 +22,10 @@ import AttachmentViewer from '@/components/Message/AttachmentViewer';
 import DataCheck, { useCheckedFile } from '@/components/DataCheck';
 import DataFileButton from '@/components/DataCheck/DataFileButton';
 import { Textarea } from '@/components/ui/textarea';
+import EarlierFilesNotice from '@/components/Input/EarlierFilesNotice';
 import FileDropOverlay from '@/components/Input/FileDropOverlay';
 import useFileDrop, {
-  getOtherSpreadsheetDrop,
+  getOtherFormatDrop,
   summarizeDrop,
   type FileDrag,
   type FileDropState,
@@ -32,12 +33,14 @@ import useFileDrop, {
 import {
   ATTACHMENT_TYPES,
   cn,
+  DOCX_MEDIA_TYPE,
   getAttachmentKind,
   isDrawableImage,
   MAX_IMAGE_ATTACHMENTS,
 } from '@/utils';
 import { canCheckData } from '@/utils/data-check';
-import { DATA_FILE_ACCEPT, isDataFile } from '@/utils/python/chat-files';
+import { DATA_FILE_ACCEPT, DOCUMENT_ACCEPT, isPythonFile } from '@/utils/python/chat-files';
+import { OLD_OFFICE_ACCEPT } from '@/utils/read-attachments';
 
 /** Mirrors the server-side prompt limit in `chatRequestSchema`. */
 const MAX_PROMPT_LENGTH = 32_000;
@@ -52,11 +55,14 @@ interface CompareComposerProps {
   disabledReason?: string;
   children?: ReactNode;
   attachments: readonly ImageAttachment[];
+  /** From earlier turns, which a follow-up doesn't send again. */
+  filesLeftOut: readonly ImageAttachment[];
   /** Every file goes to every model in the run, so all of them must be able to read it. */
-  canAttachImages: boolean;
-  canAttachData: boolean;
+  canAttachType: (mediaType: string) => boolean;
+  /** Such as "images, CSV or Excel files", and empty when nothing can be attached. */
+  attachableNames: string;
   attachHint: string;
-  onAddFiles: (files: File[] | FileList) => void;
+  onAddFiles: (files: File[] | FileList) => Promise<void> | void;
   onRemoveFile: (id: string) => void;
   /** Present when the shown run can be continued. */
   followUp?: {
@@ -76,8 +82,9 @@ const CompareComposer = ({
   disabledReason,
   children,
   attachments,
-  canAttachImages,
-  canAttachData,
+  filesLeftOut,
+  canAttachType,
+  attachableNames,
   attachHint,
   onAddFiles,
   onRemoveFile,
@@ -93,10 +100,7 @@ const CompareComposer = ({
   );
   const isFollowingUp = Boolean(followUp?.isActive);
 
-  const canAttach = canAttachImages || canAttachData;
-  const acceptedNames = [canAttachImages && 'images', canAttachData && 'CSV, Excel or JSON files']
-    .filter(Boolean)
-    .join(', ');
+  const canAttach = Boolean(attachableNames);
   const getDropState = ({ mediaTypes }: FileDrag): FileDropState => {
     if (!canAttach) {
       return { refused: true, title: "Can't attach files here", detail: attachHint };
@@ -110,23 +114,23 @@ const CompareComposer = ({
       };
     }
     if (!mediaTypes) {
-      return { refused: false, title: 'Drop to attach', detail: acceptedNames };
+      return { refused: false, title: 'Drop to attach', detail: attachableNames };
     }
     const { usable, detail } = summarizeDrop(
       mediaTypes,
       (mediaType) =>
-        (canAttachImages && getAttachmentKind(mediaType) === 'image') ||
-        (canAttachData && isDataFile({ mediaType })),
+        canAttachType(mediaType) &&
+        (getAttachmentKind(mediaType) === 'image' || isPythonFile({ mediaType })),
       room
     );
-    const otherSpreadsheet = canAttachData && getOtherSpreadsheetDrop(mediaTypes);
-    if (!usable.length && otherSpreadsheet) return otherSpreadsheet;
+    const otherFormat = getOtherFormatDrop(mediaTypes, canAttachType);
+    if (!usable.length && otherFormat) return otherFormat;
     return usable.length
       ? { refused: false, title: 'Drop to attach', detail }
       : {
           refused: true,
           title: "These models can't all read that",
-          detail: `Drop ${acceptedNames}.`,
+          detail: `Drop ${attachableNames}.`,
         };
   };
   const fileDrag = useFileDrop(formRef, {
@@ -168,6 +172,13 @@ const CompareComposer = ({
 
   return (
     <>
+      <EarlierFilesNotice
+        files={filesLeftOut}
+        onAttach={(files) => {
+          textareaRef.current?.focus();
+          return onAddFiles(files);
+        }}
+      />
       <form
         ref={formRef}
         onSubmit={handleSubmit}
@@ -268,13 +279,17 @@ const CompareComposer = ({
             ))}
           </ul>
         )}
+        <p role="status" className="sr-only">
+          {attachments.length > 0 && `Attached: ${attachments.map(({ name }) => name).join(', ')}`}
+        </p>
         <div className="flex min-w-0 items-end gap-2">
           <input
             ref={fileInputRef}
             type="file"
             accept={[
-              ...(canAttachImages ? ATTACHMENT_TYPES.image : []),
-              ...(canAttachData ? DATA_FILE_ACCEPT : []),
+              ...(canAttachType('image/png') ? ATTACHMENT_TYPES.image : []),
+              ...(canAttachType('text/csv') ? DATA_FILE_ACCEPT : []),
+              ...(canAttachType(DOCX_MEDIA_TYPE) ? [...DOCUMENT_ACCEPT, ...OLD_OFFICE_ACCEPT] : []),
             ].join(',')}
             multiple
             hidden

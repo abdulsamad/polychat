@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { IMessage } from '@/store';
+import { DOCX_MEDIA_TYPE, PPTX_MEDIA_TYPE } from '@/utils';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import {
   canEditPrompt,
@@ -53,21 +54,24 @@ test('a video counts as paid for unless the provider gave up on it or never took
   assert.equal(isPaidVideo(reply('a')), false);
 });
 
-test('Word files go only to Gemini, the one provider that accepts them', () => {
-  const canRead = (provider: string, mediaType: string) =>
-    canModelReadFiles({ type: 'text', supportsFiles: true, provider } as ModelOption, [
+test('Word and PowerPoint files go to every text model, and an old .doc only to Gemini', () => {
+  const canRead = (provider: string, mediaType: string, more: Partial<ModelOption> = {}) =>
+    canModelReadFiles({ type: 'text', supportsFiles: true, provider, ...more } as ModelOption, [
       { mediaType },
     ]);
-  for (const word of [
-    'application/msword',
-    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  ]) {
-    assert.equal(canRead('google', word), true);
-    assert.equal(canRead('anthropic', word), false);
-    assert.equal(canRead('openai', word), false);
+  for (const mediaType of [DOCX_MEDIA_TYPE, PPTX_MEDIA_TYPE]) {
+    for (const provider of ['google', 'anthropic', 'openai', 'mistral', 'ollama']) {
+      assert.equal(canRead(provider, mediaType), true);
+      assert.equal(canRead(provider, mediaType, { supportsFiles: false }), true);
+    }
+    assert.equal(canRead('google', mediaType, { type: 'image' }), false);
   }
+  assert.equal(canRead('google', 'application/msword'), true);
+  assert.equal(canRead('anthropic', 'application/msword'), false);
+  assert.equal(canRead('openai', 'application/msword'), false);
   for (const mediaType of ['application/pdf', 'text/plain', 'text/markdown', 'text/csv']) {
     assert.equal(canRead('anthropic', mediaType), true);
     assert.equal(canRead('openai', mediaType), true);
+    assert.equal(canRead('ollama', mediaType, { supportsFiles: false }), false);
   }
 });

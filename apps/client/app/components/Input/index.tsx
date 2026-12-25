@@ -1,13 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ImageAttachment as ImageAttachmentData } from 'utils';
 import { EditorContent, useEditorState } from '@tiptap/react';
-import { AppWindowIcon, ImagePlus, SendHorizonal, Square, VolumeX } from 'lucide-react';
+import {
+  AppWindowIcon,
+  ImagePlus,
+  PaperclipIcon,
+  SendHorizonal,
+  Square,
+  VolumeX,
+} from 'lucide-react';
 import { useAtomValue, useStore } from 'jotai';
 import { useUser } from '@clerk/react-router';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 
 import useCustomTiptapEditor from '@/hooks/useCustomEditor';
-import { ATTACHMENT_TYPES, IS_SPEECH_RECOGNITION_SUPPORTED } from '@/utils';
+import { IS_SPEECH_RECOGNITION_SUPPORTED } from '@/utils';
 import {
   activeChatJobAtom,
   editorAtom,
@@ -19,7 +26,6 @@ import {
 import clsx from 'clsx';
 import { appendToDraft, textToEditorHtml } from '@/utils/editor-html';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
-import { DATA_FILE_ACCEPT } from '@/utils/python/chat-files';
 import { getRequestKeys } from '@/utils/request-keys';
 import useSpeechSynthesis from '@/hooks/useSpeechSynthesis';
 import FreeModelNotice from '@/components/FreeModelNotice';
@@ -33,6 +39,7 @@ import ModelPicker from '@/components/Input/ModelPicker';
 import VideoSettingsChip from '@/components/Input/VideoSettingsChip';
 import WebSearchNotice from '@/components/Input/WebSearchNotice';
 import WebSearchToggle from '@/components/Input/WebSearchToggle';
+import EarlierFilesNotice from '@/components/Input/EarlierFilesNotice';
 import FileDropOverlay from '@/components/Input/FileDropOverlay';
 import VaultLockedChip from '@/components/Vault/VaultLockedChip';
 
@@ -53,11 +60,12 @@ const Text = () => {
     stopChat,
     imageAttachments,
     hasUnreadableFiles,
-    canAttachImages,
-    canAttachVideos,
-    canAttachFiles,
+    partlyReadNote,
+    filesLeftOut,
+    canAttach,
+    canAttachPictures,
     attachLabel,
-    canAttachData,
+    acceptedTypes,
     addImageFiles,
     removeImageAttachment,
     dropTargetRef,
@@ -115,12 +123,6 @@ const Text = () => {
       attachments={imageAttachments}
     />
   );
-  const acceptedTypes = [
-    ...(canAttachImages ? ATTACHMENT_TYPES.image : []),
-    ...(canAttachVideos ? ATTACHMENT_TYPES.video : []),
-    ...(canAttachFiles ? ATTACHMENT_TYPES.document : []),
-    ...(canAttachData ? DATA_FILE_ACCEPT : []),
-  ].join(',');
 
   return (
     <>
@@ -131,6 +133,13 @@ const Text = () => {
         </CollapsibleContent>
       </Collapsible>
       <WebSearchNotice model={selectedModel} />
+      <EarlierFilesNotice
+        files={filesLeftOut}
+        onAttach={async (files) => {
+          editor?.commands.focus('end');
+          await addImageFiles(files);
+        }}
+      />
       <form
         ref={dropTargetRef}
         data-file-drop={fileDrop ? (fileDrop.refused ? 'refuse' : 'accept') : undefined}
@@ -161,10 +170,19 @@ const Text = () => {
             settings.
           </p>
         )}
+        {partlyReadNote && (
+          <p role="status" className="px-2 pb-0.5 text-xs text-pretty text-muted-foreground">
+            {partlyReadNote}
+          </p>
+        )}
+        <p role="status" className="sr-only">
+          {imageAttachments.length > 0 &&
+            `Attached: ${imageAttachments.map(({ name }) => name).join(', ')}`}
+        </p>
         {/* A row of its own where the composer has no room for it beside the model. */}
         {videoSettings && <div className="flex min-w-0 @2xl:hidden">{videoSettings}</div>}
         <div className="flex min-w-0 items-center gap-1">
-          {(canAttachImages || canAttachVideos || canAttachData) && (
+          {canAttach && (
             <>
               <input
                 ref={fileInputRef}
@@ -186,7 +204,11 @@ const Text = () => {
                 aria-label={attachLabel}
                 className="size-9 shrink-0 rounded-full p-0 text-muted-foreground hover:text-foreground active:scale-[0.97]"
                 onClick={() => fileInputRef.current?.click()}>
-                <ImagePlus className="size-5" />
+                {canAttachPictures ? (
+                  <ImagePlus className="size-5" />
+                ) : (
+                  <PaperclipIcon className="size-5" />
+                )}
               </Button>
             </>
           )}

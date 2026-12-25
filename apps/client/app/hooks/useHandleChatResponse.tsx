@@ -37,8 +37,8 @@ import { startPythonReply } from '@/utils/python';
 import {
   collectPythonFiles,
   getRunnablePythonNote,
-  isSpreadsheet,
-  MIN_SPREADSHEET_CHARS,
+  isOfficeFile,
+  MIN_OFFICE_FILE_CHARS,
 } from '@/utils/python/chat-files';
 import { nameMissingFiles, withFiles } from '@/utils/stored-files';
 import { isDiscardedStream } from '@/utils/chat-stream-registry';
@@ -368,9 +368,9 @@ const useHandleChatResponse = () => {
           !pythonFiles && chatFiles.files.length && thread.settings.profile !== 'grammar-corrector'
             ? `\n\n${getRunnablePythonNote(chatFiles, askedFiles)}`
             : '';
-        const spreadsheetChars = askedFiles.filter(isSpreadsheet).length * MIN_SPREADSHEET_CHARS;
+        const officeFileChars = askedFiles.filter(isOfficeFile).length * MIN_OFFICE_FILE_CHARS;
         const sentPrompt =
-          askedText.length + note.length + spreadsheetChars <= MAX_CHAT_MESSAGE_CHARS
+          askedText.length + note.length + officeFileChars <= MAX_CHAT_MESSAGE_CHARS
             ? `${askedText}${note}`
             : askedText;
 

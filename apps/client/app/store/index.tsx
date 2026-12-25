@@ -1,4 +1,5 @@
 import { atom } from 'jotai';
+import { selectAtom } from 'jotai/utils';
 import { atomEffect } from 'jotai-effect';
 import { atomFamily } from 'jotai-family';
 import { getTime, format } from 'date-fns';
@@ -225,6 +226,27 @@ export const messagesAtom = atom((get) => {
   const thread = get(threadAtom);
   return thread ? get(threadMessagesAtom)[thread.id] || [] : [];
 });
+
+const noFiles: ImageAttachment[] = [];
+
+/**
+ * The files of the open chat's latest answered message that has any, apart from pictures and videos.
+ * Messages change on every streamed token, and these don't.
+ */
+export const earlierFilesAtom = selectAtom(
+  messagesAtom,
+  (messages) => {
+    const lastReply = messages.findLastIndex(({ role }) => role === 'assistant');
+    for (let at = lastReply - 1; at >= 0; at -= 1) {
+      const files = messages[at].imageAttachments?.filter(
+        ({ mediaType }) => !/^(?:image|video)\//.test(mediaType)
+      );
+      if (files?.length) return files;
+    }
+    return noFiles;
+  },
+  (a, b) => a.length === b.length && a.every(({ id }, at) => id === b[at].id)
+);
 
 export const hasMessagesAtom = atom((get) => get(messagesAtom).length > 0);
 
