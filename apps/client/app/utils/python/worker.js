@@ -6,11 +6,30 @@ let python;
 /** Files the app handed over, by name. */
 let files;
 let queue = Promise.resolve();
+let runId;
+/** Fonts Python waits for, by name. */
+const fontsAsked = new Map();
+
+/** Resolves with whether the app could get it. */
+const askFont = (font) => {
+  if (!fontsAsked.has(font)) {
+    let answer;
+    const isHere = new Promise((resolve) => (answer = resolve));
+    fontsAsked.set(font, { isHere, answer });
+    self.postMessage({ type: 'needs-font', id: runId, font });
+  }
+  return fontsAsked.get(font).isHere;
+};
+
+const saveFont = (name, bytes) => {
+  python.pyodide.FS.mkdirTree('/fonts');
+  python.pyodide.FS.writeFile(`/fonts/${name}`, new Uint8Array(bytes));
+};
 
 const importText = (bytes) =>
   import(URL.createObjectURL(new Blob([bytes], { type: 'text/javascript' })));
 
-const start = async ({ prelude, available, libraryModules }) => {
+const start = async ({ prelude, available, fontLabels, libraryModules }) => {
   // Pyodide fetches its parts by address. There is no network here, so they come from memory.
   self.fetch = async (request) => {
     const name = String(request.url ?? request)
@@ -37,6 +56,8 @@ const start = async ({ prelude, available, libraryModules }) => {
   app.set('AVAILABLE', available);
   app.set('LIBRARY_MODULES', pyodide.toPy(libraryModules));
   app.set('draw_chart', drawChart);
+  app.set('ask_font', askFont);
+  app.set('FONT_LABELS', pyodide.toPy(fontLabels));
   pyodide.runPython(prelude, { globals: app });
   python = {
     pyodide,
@@ -83,7 +104,7 @@ const handlers = {
     }
   },
   install: async ({ packages }) => {
-    const { FS, loadPackage, lockfile, unpackArchive } = python.pyodide;
+    const { loadPackage, lockfile, unpackArchive } = python.pyodide;
     Object.assign(files, packages);
     const listed = new Map(
       Object.entries(lockfile.packages).map(([key, { name, file_name }]) => [
@@ -105,8 +126,7 @@ const handlers = {
     }
     for (const [name, bytes] of Object.entries(packages)) {
       if (name.endsWith('.ttf')) {
-        FS.mkdirTree('/fonts');
-        FS.writeFile(`/fonts/${name}`, new Uint8Array(bytes));
+        saveFont(name, bytes);
       } else if (!listed.has(name)) {
         // Otherwise it would land in the working folder, among the person's files.
         unpackArchive(bytes, 'wheel', { extractDir: python.sitePackages });
@@ -120,6 +140,7 @@ const handlers = {
   },
   warm: ({ name }) => loadPackages(`import ${name}`),
   run: async ({ id, code, earlier, lacksEarlierLibraries, maxFileBytes, maxFiles }) => {
+    runId = id;
     const isLinked = python.needsEarlier(code, JSON.stringify(earlier));
     if (isLinked && lacksEarlierLibraries) {
       self.postMessage({ type: 'needs-earlier', id });
@@ -162,6 +183,14 @@ const handlers = {
 };
 
 self.onmessage = ({ data }) => {
+  if (data.type === 'font') {
+    // Not in the queue, where the run that waits for it is.
+    const { name, bytes } = data;
+    if (bytes) saveFont(name, bytes);
+    fontsAsked.get(name)?.answer(Boolean(bytes));
+    fontsAsked.delete(name);
+    return;
+  }
   queue = queue
     .then(() => handlers[data.type](data))
     .catch((error) =>

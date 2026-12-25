@@ -337,6 +337,9 @@ const CodeBlock = ({
         {canRun && (
           <span role="status" className="sr-only">
             {describeCodeRun(runState)}
+            {runState.status === 'done' && runState.outcome.result.note && (
+              <>. {runState.outcome.result.note}</>
+            )}
           </span>
         )}
         {/* An exported file runs no script, so it has no buttons. */}

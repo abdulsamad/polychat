@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import manifest from './files.json';
-import { describeLibraries, findPythonLibraries, pythonLibraries } from './libraries';
+import { describeLibraries, findPythonLibraries, pythonFonts, pythonLibraries } from './libraries';
 
 test('libraries are found by their imports', () => {
   const cases: [string, string[]][] = [
@@ -89,4 +89,19 @@ test('charts in files have the colors of the light theme', () => {
   );
   const [, drawn] = /PLOT_COLORS = \[([^\]]+)\]/.exec(read('utils/python/chart-image.js'))!;
   assert.deepEqual(drawn.match(/#\w+/g), colors.slice(0, 6));
+});
+
+test('every font a PDF can ask for is hosted and has a name, and English needs none', () => {
+  const documents = readFileSync('apps/client/app/utils/python/documents.py', 'utf8');
+  const hosted = new Set(manifest.libraryFiles.map(({ name }) => name));
+  const named = Object.keys(pythonFonts);
+  const brought = manifest.libraries.fpdf2.filter((name) => name.endsWith('.ttf'));
+  for (const name of named) {
+    assert.ok(hosted.has(name), name);
+    assert.ok(!brought.includes(name), name);
+    assert.ok(documents.includes(`"${name}"`), name);
+  }
+  for (const [name] of documents.matchAll(/(?<=")[\w-]+\.ttf(?=")/g)) {
+    assert.ok(named.includes(name) || brought.includes(name), name);
+  }
 });
