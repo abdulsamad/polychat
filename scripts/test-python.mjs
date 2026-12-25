@@ -823,6 +823,18 @@ letter.cell(0, 8, '\u0928\u092e')
 print('fallbacknotosansdevanagari' in letter._fallback_font_ids)`,
         /^True\n$/,
       ],
+      [
+        // English after a title in Hindi or Arabic needs its own font set again, or it is not drawn.
+        `for title in ('\u0928\u092e', '\u0645\u0631'):
+    page = FPDF()
+    page.add_page()
+    page.set_font('Helvetica', size=12)
+    for line in (title, 'Sales', 'Total'):
+        page.cell(0, 8, line, new_x='LMARGIN', new_y='NEXT')
+    text = bytes(page.pages[1].contents)
+    print(text.rfind(f'/F{page.current_font.i} '.encode()) > text.find(b'Tj'))`,
+        /^True\nTrue\n$/,
+      ],
     ],
   },
   pypdf: {

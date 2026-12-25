@@ -88,6 +88,7 @@ def set_up_pdf():
     set_font, add_font, normalize_text, draw_text, draw_picture, draw_table = (
         FPDF.set_font, FPDF.add_font, FPDF.normalize_text, FPDF.text, FPDF._raster_image, FPDF.table
     )
+    draw_line = FPDF._render_styled_text_line
 
     measure, widths = TTFFont.shaped_text_width, {}
 
@@ -159,6 +160,14 @@ def set_up_pdf():
             raise ValueError("PDF: text() can't write Hindi or Arabic. Use set_xy() and cell() instead")
         return draw_text(self, x, y, text)
 
+    def draw_line_here(self, line, *args, **options):
+        is_page_break = draw_line(self, line, *args, **options)
+        if line.fragments and line.fragments[0].font.fontkey in self._fallback_font_ids:
+            # fpdf2 takes the page's own font as set, but undoes that at the end of such a line, and
+            # the next one would come out as other letters or none.
+            self.current_font_is_set_on_page = False
+        return is_page_break
+
     def draw_picture_here(self, name, img, info, x=None, y=None, w=0, h=0, *args, **options):
         if not w and not h:
             # A picture is a dot to the point then, which puts most of a big one beyond the page.
@@ -183,6 +192,7 @@ def set_up_pdf():
     FPDF.set_font, FPDF.add_font, FPDF.normalize_text, FPDF.text, FPDF._raster_image, FPDF.table = (
         set_font_here, add_font_here, normalize_text_here, text_here, draw_picture_here, draw_table_here
     )
+    FPDF._render_styled_text_line = draw_line_here
     TTFFont.shaped_text_width = measure_here
 
 
