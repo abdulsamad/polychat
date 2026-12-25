@@ -717,6 +717,11 @@
     transition-duration: 0.01ms !important;
   }
 
+  /* Mermaid measures its text here while drawing, and a transition, however short, gives it old sizes. */
+  [id^='dmermaid-'] * {
+    transition-property: none !important;
+  }
+
   .chat-message-entry,
   .empty-hint-entry {
     animation-name: chat-message-fade;
