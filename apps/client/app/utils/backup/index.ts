@@ -69,7 +69,7 @@ export const getBackupParts = async (): Promise<BackupPart[]> => {
     let count = 0;
     let bytes: number | undefined;
     if (section.media) ({ count, bytes } = await section.media.measure());
-    else for await (const _entry of section.read()) count += 1;
+    else for await (const entry of section.read()) if (isCounted(section, entry)) count += 1;
     if (count) parts.push({ id, label: section.label, content: section.describe(count), bytes });
   }
   return parts;
@@ -110,7 +110,7 @@ export const createBackup = async (
   let doneBytes = 0;
   const warnings: string[] = [];
   try {
-    for (const { id, label } of parts) {
+    for (const { id, label, bytes: mediaBytes } of parts) {
       const section = backupSections[id];
       const report = () =>
         onProgress?.({
@@ -125,7 +125,7 @@ export const createBackup = async (
         check();
         const isAdded = await writer.add(id, entry, (bytes) => {
           signal?.throwIfAborted();
-          doneBytes += bytes;
+          if (mediaBytes) doneBytes += bytes;
           report();
         });
         if (!isAdded) {

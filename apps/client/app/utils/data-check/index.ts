@@ -6,6 +6,7 @@ import type { ImageAttachment } from 'utils';
 
 import { isTouchDevice } from '@/utils';
 import { isDataFile, isSpreadsheet } from '@/utils/python/chat-files';
+import { isPointer, withFile } from '@/utils/stored-files';
 import type { DataCheckRequest, DataCheckResult } from './types';
 
 /** Bigger files wait to be asked for, so attaching one costs a phone nothing. */
@@ -54,12 +55,15 @@ const setState = ({ attachment, table }: Job, state?: DataCheckState) => {
 const isSame = (a: Job, b: Job) => a.attachment === b.attachment && a.table === b.table;
 
 export const canCheckData = (attachment: ImageAttachment) =>
-  isDataFile(attachment) && attachment.dataUrl.startsWith('data:');
+  isDataFile(attachment) && (attachment.dataUrl.startsWith('data:') || isPointer(attachment));
 
 export const isCheckedUnasked = (attachment: ImageAttachment) =>
   canCheckData(attachment) && attachment.size <= MAX_UNASKED_BYTES;
 
-const createRequest = ({ attachment, table }: Job): DataCheckRequest | undefined => {
+const createRequest = (
+  attachment: ImageAttachment,
+  table?: number
+): DataCheckRequest | undefined => {
   const { dataUrl, mediaType } = attachment;
   const kind = isSpreadsheet(attachment) ? 'xlsx' : mediaType === 'text/csv' ? 'csv' : 'json';
   const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
@@ -90,19 +94,26 @@ const runNext = () => {
     setState(job, { status: 'done', result });
   };
 
-  const request = createRequest(job);
-  if (!request) return finish({ failure: 'too-big' });
+  const check = (file: ImageAttachment) => {
+    if (running?.end !== end) return;
+    if (isPointer(file)) return finish({ failure: 'missing' });
+    const request = createRequest(file, job.table);
+    if (!request) return finish({ failure: 'too-big' });
+    setState(job, { status: 'checking' });
+    try {
+      worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+      worker.onmessage = ({ data }: MessageEvent<DataCheckResult>) => finish(data);
+      // The app may have been updated since this tab opened, or the browser is out of memory.
+      worker.onerror = () => finish({ failure: 'unavailable' });
+      timer = setTimeout(() => finish({ failure: 'too-slow' }), TIME_LIMIT_MS);
+      worker.postMessage(request);
+    } catch {
+      finish({ failure: 'unavailable' });
+    }
+  };
+  if (!isPointer(job.attachment)) return check(job.attachment);
   setState(job, { status: 'checking' });
-  try {
-    worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
-    worker.onmessage = ({ data }: MessageEvent<DataCheckResult>) => finish(data);
-    // The app may have been updated since this tab opened, or the browser is out of memory.
-    worker.onerror = () => finish({ failure: 'unavailable' });
-    timer = setTimeout(() => finish({ failure: 'too-slow' }), TIME_LIMIT_MS);
-    worker.postMessage(request);
-  } catch {
-    finish({ failure: 'unavailable' });
-  }
+  withFile(job.attachment).then(check, () => finish({ failure: 'unavailable' }));
 };
 
 /** Checks a file unless that is done already. One that someone is looking at goes first. */

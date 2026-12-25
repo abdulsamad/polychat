@@ -35,6 +35,7 @@ export const storedKeys = {
   'saved-reports': { section: 'saved-reports' },
   threads: { section: 'chats' },
   messages: { section: 'chats' },
+  'chat-file': { section: 'chats' },
   'chat-video': { section: 'videos' },
   'compare-runs': { section: 'compare-runs' },
   'compare-votes': { section: 'compare-votes' },

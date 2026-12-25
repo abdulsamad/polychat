@@ -1,0 +1,601 @@
+// Bundle with esbuild, swapping localforage for an in-memory store, then run node's test runner
+// (see chat-queue.test.ts for the command). `save-model.test.ts` tries random orders of all this.
+import assert from 'node:assert/strict';
+import { beforeEach, test } from 'node:test';
+import { createStore } from 'jotai';
+import type { ImageAttachment } from 'utils';
+
+import {
+  activeChatJobAtom,
+  clearThreadMessagesAtom,
+  composerAttachmentsAtom,
+  fileHoldersAtom,
+  getDefaultThread,
+  hydrateThreadMessagesAtom,
+  incognitoThreadsAtom,
+  messageSaveEffect,
+  previousRepliesAtom,
+  queuedChatJobsAtom,
+  removeThreadMessageAtom,
+  reloadChatFromStorageAtom,
+  retryUnsaved,
+  restoreThreadMessageAtom,
+  threadMessagesAtom,
+  waitForPersistence,
+  workspaceReadyAtom,
+  type ChatJob,
+  type IMessage,
+} from '@/store';
+import { requestDataCheck, getDataChecks } from '@/utils/data-check';
+import { decodeDataUrl } from '@/utils/data-url';
+import {
+  clearLocalData,
+  deleteAllChats,
+  getChatFile,
+  getChatFileIds,
+  getMessages,
+  lforage,
+  messagesKey,
+  readChatFile,
+  removeUnusedFiles,
+  setActiveWorkspaceAccount,
+  setMessages,
+  updateMessages,
+} from '@/utils/lforage';
+import { collectPythonFiles } from '@/utils/python/chat-files';
+import { getFailedSaves } from '@/utils/save-status';
+import { shareWithFiles } from '@/utils/share-message';
+import { parseThreadExport } from '@/utils/thread-import';
+import { stubStores } from './localforage.test-stub';
+import {
+  countMissingFiles,
+  fileStore,
+  isPointer,
+  nameMissingFiles,
+  storeFiles,
+  withFile,
+  withFiles,
+} from './stored-files';
+import { stubFileReader } from './stored-files.test-stub';
+
+stubFileReader();
+
+// An open channel would keep the test running.
+const { BroadcastChannel: Channel } = globalThis;
+globalThis.BroadcastChannel = class extends Channel {
+  constructor(name: string) {
+    super(name);
+    (this as unknown as { unref: () => void }).unref();
+  }
+};
+
+const attach = (id: string, content = id, mediaType = 'text/csv'): ImageAttachment => ({
+  id,
+  name: `${id}.csv`,
+  mediaType: mediaType as ImageAttachment['mediaType'],
+  size: content.length,
+  dataUrl: `data:${mediaType};base64,${Buffer.from(content).toString('base64')}`,
+});
+const message = (id: string, ...imageAttachments: ImageAttachment[]) =>
+  ({ id, role: 'user', type: 'text', content: id, metadata: {}, imageAttachments }) as IMessage;
+
+/** Saves a file as a message save does, and gives the pointer to it. */
+const keep = async (file: ImageAttachment) => {
+  let pointer = file;
+  await updateMessages(async (stored) => {
+    const { stored: kept } = await storeFiles({ chat: [message('m', file)] });
+    pointer = kept.chat[0].imageAttachments![0];
+    return stored;
+  });
+  assert.ok(isPointer(pointer));
+  return pointer;
+};
+
+let account = 0;
+let stop = () => {};
+/** A tab with the save of its messages running. */
+const openTab = () => {
+  const store = createStore();
+  store.set(workspaceReadyAtom, true);
+  const end = store.sub(messageSaveEffect, () => {});
+  stop = () => {
+    store.set(workspaceReadyAtom, false);
+    store.set(clearThreadMessagesAtom);
+    end();
+  };
+  return store;
+};
+const { setItem, getItem } = lforage;
+const failWrites = (kind: string, error: Error) => {
+  lforage.setItem = (async (key: Parameters<typeof setItem>[0], value: unknown) => {
+    if (key.startsWith(`${kind}:`)) throw error;
+    return setItem(key, value);
+  }) as typeof setItem;
+};
+const full = () => new DOMException('Full', 'QuotaExceededError');
+const quietly = async <T>(run: () => Promise<T>) => {
+  const { error } = console;
+  console.error = () => {};
+  try {
+    return await run();
+  } finally {
+    console.error = error;
+  }
+};
+const save = () => waitForPersistence().catch(() => undefined);
+
+beforeEach(async () => {
+  lforage.setItem = setItem;
+  lforage.getItem = getItem;
+  stop();
+  stop = () => {};
+  await save();
+  stubStores.forEach((store) => store.clear());
+  fileStore.isWriting = false;
+  setActiveWorkspaceAccount(`files-${(account += 1)}`);
+});
+
+test('a file comes back exactly as it was attached, and is stored once', async () => {
+  const bytes = Buffer.from(Array.from({ length: 5000 }, (_, at) => (at * 7) % 256)).toString(
+    'latin1'
+  );
+  const file = {
+    ...attach('a', 'x', 'text/csv'),
+    dataUrl: `data:text/csv;base64,${Buffer.from(bytes, 'latin1').toString('base64')}`,
+  };
+  const pointer = await keep(file);
+  assert.equal(pointer.dataUrl, '');
+  assert.match(pointer.fileId!, /^[0-9a-f]{64}$/);
+  // Without the id, so what is sent to a model or a server is the same too.
+  assert.deepEqual(await withFile(pointer), file);
+
+  const again = await keep({ ...file, id: 'b' });
+  assert.equal(again.fileId, pointer.fileId);
+  assert.equal((await getChatFileIds()).length, 1);
+  // The same bytes attached as another type keep their own.
+  const json = { ...file, id: 'c', mediaType: 'application/json' as const };
+  assert.match(
+    (await withFile(await keep({ ...json }))).dataUrl,
+    /^data:application\/json;base64,/
+  );
+});
+
+test('an empty file and pictures: one is kept apart, the others stay in their message', async () => {
+  const empty = attach('empty', '');
+  assert.deepEqual(await withFile(await keep(empty)), empty);
+  const others = [attach('p', 'x', 'image/png'), attach('d', 'x', 'application/pdf')];
+  const { stored } = await storeFiles({ chat: [message('m', ...others)] });
+  assert.deepEqual(stored.chat[0].imageAttachments, others);
+});
+
+test('switched off, a save writes what it always did, and leaves pointers alone', async () => {
+  const pointer = await keep(attach('kept'));
+  const store = openTab();
+  const messages = [message('a', attach('a')), message('b', pointer)];
+  store.set(threadMessagesAtom, { chat: messages });
+  await save();
+  assert.deepEqual(await getMessages(), { chat: messages });
+  assert.deepEqual(await getChatFileIds(), [pointer.fileId]);
+});
+
+test('switched on, messages are stored with pointers, and memory keeps the files', async () => {
+  fileStore.isWriting = true;
+  const store = openTab();
+  const made = attach('made');
+  const messages = [message('a', attach('a')), { ...message('b'), fileAttachments: [made] }];
+  store.set(threadMessagesAtom, { chat: messages });
+  await save();
+  const stored = (await getMessages())!.chat;
+  assert.doesNotMatch(JSON.stringify(stored), /base64/);
+  assert.deepEqual(await withFiles(stored), messages);
+  assert.equal(store.get(threadMessagesAtom).chat, messages);
+
+  // The files aren't written again with the next message.
+  let writes = 0;
+  lforage.setItem = (async (key: Parameters<typeof setItem>[0], value: unknown) => {
+    if (key.startsWith('chat-file:')) writes += 1;
+    return setItem(key, value);
+  }) as typeof setItem;
+  store.set(threadMessagesAtom, { chat: [...messages, message('c')] });
+  await save();
+  assert.equal(writes, 0);
+  assert.equal((await getMessages())!.chat.length, 3);
+});
+
+test('a file that does not fit holds back its own chat only, until there is room', async () => {
+  fileStore.isWriting = true;
+  const store = openTab();
+  await setMessages({ big: [message('before')] });
+  failWrites('chat-file', full());
+  await quietly(async () => {
+    store.set(threadMessagesAtom, {
+      big: [message('before'), message('a', attach('a'))],
+      small: [message('b')],
+    });
+    await save();
+  });
+  assert.deepEqual(await getMessages(), { big: [message('before')], small: [message('b')] });
+  assert.equal(getFailedSaves().messages, 'full');
+  // Another chat is still saved meanwhile.
+  await quietly(async () => {
+    store.set(threadMessagesAtom, (all) => ({ ...all, other: [message('c')] }));
+    await save();
+  });
+  assert.ok((await getMessages())!.other);
+
+  lforage.setItem = setItem;
+  await retryUnsaved();
+  assert.deepEqual(getFailedSaves(), {});
+  const [, sent] = await withFiles((await getMessages())!.big);
+  assert.deepEqual(sent, message('a', attach('a')));
+});
+
+test('a browser that cannot keep Blobs keeps the file in its message', async () => {
+  fileStore.isWriting = true;
+  failWrites('chat-file', new DOMException('No Blobs here', 'DataCloneError'));
+  const store = openTab();
+  store.set(threadMessagesAtom, { chat: [message('a', attach('a'))] });
+  await quietly(save);
+  assert.deepEqual(await getMessages(), { chat: [message('a', attach('a'))] });
+  assert.deepEqual(getFailedSaves(), {});
+});
+
+test('a disk that is full under another name holds back that chat only, too', async () => {
+  fileStore.isWriting = true;
+  lforage.setItem = (async (key: Parameters<typeof setItem>[0], value: unknown) => {
+    if (value instanceof Blob && value.size > 100) throw new DOMException('IOError', 'DataError');
+    return setItem(key, value);
+  }) as typeof setItem;
+  const store = openTab();
+  await quietly(async () => {
+    store.set(threadMessagesAtom, {
+      big: [message('a', attach('a', 'x'.repeat(200)))],
+      small: [message('b')],
+    });
+    await save();
+  });
+  assert.deepEqual(await getMessages(), { small: [message('b')] });
+  assert.equal(getFailedSaves().messages, 'unknown');
+  assert.deepEqual(await getChatFileIds(), []);
+});
+
+test('a crash after the file and before its message leaves only a file, which goes', async () => {
+  fileStore.isWriting = true;
+  failWrites(messagesKey, full());
+  const store = openTab();
+  const order: string[] = [];
+  const failing = lforage.setItem;
+  lforage.setItem = (async (key: Parameters<typeof setItem>[0], value: unknown) => {
+    order.push(key.split(':')[0]);
+    return failing(key, value);
+  }) as typeof setItem;
+  store.set(threadMessagesAtom, { chat: [message('a', attach('a'))] });
+  await quietly(save);
+  // The file first, so there is no moment with a message that lacks it.
+  assert.deepEqual(order, ['chat-file', messagesKey]);
+  assert.equal(await getMessages(), null);
+  assert.equal((await getChatFileIds()).length, 1);
+  await removeUnusedFiles(() => []);
+  assert.deepEqual(await getChatFileIds(), []);
+});
+
+test('a file deleted by another tab is written again with its chat', async () => {
+  fileStore.isWriting = true;
+  const store = openTab();
+  store.set(threadMessagesAtom, { chat: [message('a', attach('a'))] });
+  await save();
+  await deleteAllChats();
+  assert.deepEqual(await getChatFileIds(), []);
+  store.set(threadMessagesAtom, (all) => ({ chat: [...all.chat, message('b')] }));
+  await save();
+  assert.equal(countMissingFiles(await withFiles((await getMessages())!.chat)), 0);
+});
+
+test('a change that could not be saved survives a reload of its chat, pointer or not', async () => {
+  fileStore.isWriting = true;
+  const store = openTab();
+  const sent = message('a', attach('a'));
+  store.set(threadMessagesAtom, { chat: [sent] });
+  await save();
+  failWrites(messagesKey, full());
+  const edited = { ...sent, metadata: { ...sent.metadata, requestState: 'failed' } } as IMessage;
+  store.set(threadMessagesAtom, { chat: [edited] });
+  await quietly(save);
+  lforage.setItem = setItem;
+  await store.set(reloadChatFromStorageAtom, 'chat' as never);
+  assert.deepEqual(store.get(threadMessagesAtom).chat, [edited]);
+});
+
+test('the files of an incognito chat are never stored', async () => {
+  fileStore.isWriting = true;
+  const store = openTab();
+  const thread = getDefaultThread();
+  store.set(incognitoThreadsAtom, [
+    { ...thread, metadata: { ...thread.metadata, incognito: true } },
+  ]);
+  store.set(threadMessagesAtom, { [thread.id]: [message('a', attach('secret'))] });
+  await save();
+  assert.deepEqual(await getChatFileIds(), []);
+  assert.equal((await getMessages())?.[thread.id], undefined);
+});
+
+test('cleanup keeps a file for as long as anything names it', async () => {
+  const pointer = await keep(attach('a'));
+  const using = [message('m', pointer)];
+  const job = { id: 'job', imageAttachments: [pointer], messages: [] } as unknown as ChatJob;
+  const sweep = async (store = createStore()) => {
+    await removeUnusedFiles(() => store.get(fileHoldersAtom));
+    return (await getChatFileIds()).length;
+  };
+  const holders: Record<string, (store: ReturnType<typeof createStore>) => unknown> = {
+    'a stored chat': () => setMessages({ chat: using }),
+    'a fork, once its root is gone': () => setMessages({ fork: using }),
+    'a file Python made': () =>
+      setMessages({ chat: [{ ...using[0], fileAttachments: [pointer] }] }),
+    'an open incognito chat': (store) => store.set(threadMessagesAtom, { incognito: using }),
+    'a waiting prompt': (store) => store.set(queuedChatJobsAtom, [job]),
+    'the prompt being answered': (store) => store.set(activeChatJobAtom, job),
+    'the previous reply': (store) =>
+      store.set(previousRepliesAtom, { chat: { messages: using } } as never),
+    'the composer': (store) => store.set(composerAttachmentsAtom, [pointer]),
+    'a deleted message Undo can bring back': (store) => {
+      store.set(threadMessagesAtom, { chat: using });
+      const removed = store.set(removeThreadMessageAtom, { threadId: 'chat', id: 'm' });
+      assert.ok(removed && !store.get(threadMessagesAtom).chat.length);
+      store.set(restoreThreadMessageAtom, { threadId: 'other', ...removed });
+    },
+  };
+  for (const [name, hold] of Object.entries(holders)) {
+    await setMessages({});
+    const store = createStore();
+    await hold(store);
+    assert.equal(await sweep(store), 1, name);
+  }
+  await setMessages({});
+  assert.equal(await sweep(), 0);
+});
+
+test('deleting a chat removes its own files at once, and no others', async () => {
+  const [own, shared, loose] = [
+    await keep(attach('own')),
+    await keep(attach('shared')),
+    await keep(attach('loose')),
+  ];
+  await setMessages({ fork: [message('m', shared)] });
+  await removeUnusedFiles(() => [], new Set([own.fileId!, shared.fileId!]));
+  assert.deepEqual((await getChatFileIds()).sort(), [shared.fileId!, loose.fileId!].sort());
+});
+
+test('while another tab is open nothing is cleaned up, as it may use the file unseen', async () => {
+  await keep(attach('a'));
+  let close = () => {};
+  await new Promise<void>((opened) => {
+    void navigator.locks.request(
+      `polychat-files:files-${account}`,
+      { mode: 'shared' },
+      () =>
+        new Promise<void>((done) => {
+          close = done;
+          opened();
+        })
+    );
+  });
+  await removeUnusedFiles(() => []);
+  assert.equal((await getChatFileIds()).length, 1);
+  close();
+  await new Promise(setImmediate);
+  await removeUnusedFiles(() => []);
+  assert.equal((await getChatFileIds()).length, 0);
+});
+
+test('nothing is cleaned up when the messages cannot be read', async () => {
+  await keep(attach('a'));
+  lforage.getItem = (async (key: Parameters<typeof getItem>[0]) => {
+    if (key.startsWith(`${messagesKey}:`)) throw new Error('Unreadable');
+    return getItem(key);
+  }) as typeof getItem;
+  await assert.rejects(removeUnusedFiles(() => []));
+  assert.equal((await getChatFileIds()).length, 1);
+});
+
+test('a file that cannot be looked up is not removed over it', async () => {
+  const pointer = await keep(attach('a'));
+  lforage.getItem = (async (key: Parameters<typeof getItem>[0]) => {
+    if (key.startsWith('chat-file:')) throw new Error('Unreadable');
+    return getItem(key);
+  }) as typeof getItem;
+  failWrites('chat-file', full());
+  await quietly(() => storeFiles({ chat: [message('m', attach('a'))] }));
+  lforage.getItem = getItem;
+  assert.ok(await getChatFile(pointer.fileId!));
+});
+
+/** The browser lost a file's data: what reading it gives then differs by browser. */
+const damages: Record<string, () => Blob> = {
+  // Firefox and Safari: the size it had, and nothing in it.
+  hollow: () => {
+    const blob = new Blob(['a']);
+    blob.arrayBuffer = async () => new ArrayBuffer(0);
+    blob.slice = () => new Blob([]);
+    return blob;
+  },
+  // Chrome.
+  unreadable: () => {
+    const blob = new Blob(['a']);
+    const fail = async () => {
+      throw new DOMException('Gone', 'NotFoundError');
+    };
+    blob.arrayBuffer = fail;
+    blob.slice = () => Object.assign(new Blob([]), { arrayBuffer: fail });
+    return blob;
+  },
+  // Firefox, once the file is gone.
+  'not found': () => {
+    throw new DOMException('Failed', 'UnknownError');
+  },
+};
+
+for (const [name, damage] of Object.entries(damages)) {
+  test(`a file whose data was lost (${name}) is missing, not empty, and attaching it again repairs it`, async () => {
+    const pointer = await keep(attach('a'));
+    let isDamaged = true;
+    lforage.getItem = (async (key: Parameters<typeof getItem>[0]) =>
+      isDamaged && key.startsWith('chat-file:') ? damage() : getItem(key)) as typeof getItem;
+    assert.ok(isPointer(await quietly(() => withFile(pointer))));
+
+    // No room to repair it: the damaged one is not removed, as it may be readable again.
+    failWrites('chat-file', full());
+    const { stored } = await quietly(() => storeFiles({ chat: [message('m', attach('a'))] }));
+    assert.deepEqual(stored, {});
+    assert.deepEqual(await getChatFileIds(), [pointer.fileId]);
+
+    lforage.setItem = (async (key: Parameters<typeof setItem>[0], value: unknown) => {
+      if (key.startsWith('chat-file:')) isDamaged = false;
+      return setItem(key, value);
+    }) as typeof setItem;
+    assert.equal((await quietly(() => keep(attach('a')))).fileId, pointer.fileId);
+    assert.deepEqual(await withFile(pointer), attach('a'));
+  });
+}
+
+test('chats load when the browser never gives the lock, and that tab removes no files', async () => {
+  const { fileId } = await keep(attach('a'));
+  const { request } = navigator.locks;
+  navigator.locks.request = ((name: string, options: LockOptions, run: () => unknown) =>
+    name.startsWith('polychat-files:')
+      ? new Promise((_, reject) =>
+          options.signal?.addEventListener('abort', () => reject(options.signal?.reason))
+        )
+      : request.call(navigator.locks, name, options, run as never)) as typeof request;
+  try {
+    const accountId = `files-${account}`;
+    setActiveWorkspaceAccount(null);
+    setActiveWorkspaceAccount(accountId);
+    await quietly(async () => {
+      await getMessages();
+      await removeUnusedFiles(() => []);
+    });
+    assert.ok(await readChatFile(fileId!));
+  } finally {
+    navigator.locks.request = request;
+  }
+});
+
+test('each account has its own files, and deleting everything removes only its own', async () => {
+  const [mine, theirs] = [`files-${account}`, `files-${account}-2`];
+  for (const remove of [deleteAllChats, clearLocalData]) {
+    setActiveWorkspaceAccount(theirs);
+    const { fileId } = await keep(attach('a'));
+    setActiveWorkspaceAccount(mine);
+    assert.equal(await getChatFile(fileId!), null);
+    await keep(attach('a'));
+    await remove();
+    assert.deepEqual(await getChatFileIds(), []);
+    setActiveWorkspaceAccount(theirs);
+    assert.deepEqual(await getChatFileIds(), [fileId]);
+  }
+});
+
+test('a tab holds the files of the open account only', async () => {
+  const held = async () => {
+    await getMessages();
+    await new Promise(setImmediate);
+    const { held: locks = [] } = await navigator.locks.query();
+    return locks.map(({ name }) => name).filter((name) => name?.startsWith('polychat-files:'));
+  };
+  assert.deepEqual(await held(), [`polychat-files:files-${account}`]);
+  setActiveWorkspaceAccount('another');
+  assert.deepEqual(await held(), ['polychat-files:another']);
+  setActiveWorkspaceAccount(null);
+  assert.deepEqual(await held(), []);
+});
+
+const gone: ImageAttachment = { ...attach('gone'), dataUrl: '', fileId: 'f'.repeat(64) };
+
+test('a missing file is named to the model, and Python is not told it can open it', async () => {
+  const [asked] = await withFiles([message('What is in it?', gone, attach('there'))]);
+  const { content, imageAttachments } = nameMissingFiles(asked);
+  assert.equal(
+    content,
+    "[Attached file: gone.csv. It is no longer in the user's browser, so it can't be read.]\n\nWhat is in it?"
+  );
+  assert.deepEqual(imageAttachments, [attach('there')]);
+
+  const same = { ...attach('newer'), name: gone.name };
+  const { files, names } = collectPythonFiles([message('a', gone), message('b', same)]);
+  // The one that is there keeps the name earlier code knows it by.
+  assert.deepEqual(
+    files.map(({ name }) => name),
+    ['gone-2.csv']
+  );
+  assert.deepEqual([...names], [['newer', 'gone-2.csv']]);
+
+  // Two that are gone were still two names, or the third would take the second's.
+  const other = { ...gone, id: 'other', fileId: 'e'.repeat(64) };
+  const three = collectPythonFiles([message('a', gone, other, { ...gone, id: 'x' }, same)]);
+  assert.deepEqual(three.missing, ['gone.csv', 'gone-2.csv']);
+  assert.deepEqual([...three.names], [['newer', 'gone-3.csv']]);
+});
+
+test('Python gets the same names and bytes from pointers as from the files', async () => {
+  const [one, two] = [attach('one', 'a,b\n1,2'), { ...attach('two', 'c\n3'), name: 'one.csv' }];
+  const messages = [message('a', one), message('b', two), message('c', { ...one, id: 'three' })];
+  const pointers = await Promise.all(
+    messages.map(async (item) => message(item.id, await keep(item.imageAttachments![0])))
+  );
+  const expected = collectPythonFiles(messages);
+  const given = collectPythonFiles(await withFiles(pointers));
+  assert.deepEqual(given, expected);
+  assert.equal(new TextDecoder().decode(decodeDataUrl(given.files[1].dataUrl)), 'c\n3');
+});
+
+test('the check of a missing file says so', async () => {
+  requestDataCheck({ attachment: gone }, true);
+  const until = Date.now() + 2000;
+  while (getDataChecks(gone).get(undefined)?.status !== 'done' && Date.now() < until) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  assert.deepEqual(getDataChecks(gone).get(undefined), {
+    status: 'done',
+    result: { failure: 'missing' },
+  });
+});
+
+test('sharing sends the files themselves and names a missing one', async () => {
+  const pointer = await keep(attach('a', 'content'));
+  let shared: ShareData = {};
+  Object.assign(navigator, {
+    canShare: () => true,
+    share: async (data: ShareData) => {
+      shared = data;
+    },
+  });
+  await shareWithFiles('Look', [pointer, gone], 'Look, a.csv, gone.csv');
+  assert.equal(shared.text, 'Look\ngone.csv');
+  assert.deepEqual(await Promise.all(shared.files!.map((file) => file.text())), ['content']);
+  assert.equal(shared.files![0].name, 'a.csv');
+});
+
+test('an import cannot give a file a wrong id, or one that is not an id', async () => {
+  const thread = getDefaultThread();
+  const imageAttachments = [
+    { ...attach('a'), fileId: 'e'.repeat(64) },
+    { ...attach('b'), dataUrl: '', fileId: '../settings' },
+    { ...attach('c'), dataUrl: '' },
+  ];
+  const metadata = { timestamp: 1, model: 'claude-x', profile: null };
+  const result = parseThreadExport(
+    JSON.stringify({ thread, messages: [{ ...message('m'), metadata, imageAttachments }] })
+  );
+  assert.ok(result.ok);
+  assert.deepEqual(result.chat.messages[0].imageAttachments, [attach('a')]);
+});
+
+test('messages read from storage are used as they are when they hold their files', async () => {
+  const store = openTab();
+  const messages = [message('a', attach('a'))];
+  await setMessages({ chat: messages });
+  store.set(hydrateThreadMessagesAtom, (await getMessages())!);
+  const loaded = store.get(threadMessagesAtom).chat;
+  assert.equal((await withFiles(loaded))[0], loaded[0]);
+});

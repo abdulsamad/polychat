@@ -135,6 +135,8 @@ export const createBackupWriter = async (header: BackupHeader) => {
       let bytes: Uint8Array;
       try {
         bytes = new Uint8Array(await blob.slice(start, start + CHUNK_BYTES).arrayBuffer());
+        // Data lost on disk can read as nothing, and all that comes after it would be unreadable.
+        if (bytes.length !== Math.min(CHUNK_BYTES, blob.size - start)) throw new Error('Cut short');
       } catch (error) {
         console.error('Failed to read media for a backup', error);
         await writeLine({ dropped: true });

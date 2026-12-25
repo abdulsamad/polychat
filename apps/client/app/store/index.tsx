@@ -34,6 +34,7 @@ import {
   THREAD_VERSION,
   updateAssistants,
   LOCK_WAIT_MS,
+  collectFileIds,
 } from '@/utils/lforage';
 import {
   findAssistant,
@@ -71,6 +72,7 @@ import {
   waitForChatLock,
 } from '@/utils/chat-tab-locks';
 import { discardThreadStream } from '@/utils/chat-stream-registry';
+import { fileStore, storeFiles } from '@/utils/stored-files';
 import type { VaultError } from '@/utils/byok-vault';
 
 // Editor
@@ -425,6 +427,25 @@ export const upsertThreadMessageAtom = atom(
   }
 );
 
+/**
+ * Files wanted though no message names them. Atoms, as `fileHoldersAtom` isn't worked out again for
+ * anything else that changes.
+ */
+/** Of messages deleted one by one, which Undo may bring back. */
+export const deletedFileIdsAtom = atom<readonly string[]>([]);
+/** Of a backup being restored, whose chats come after them. */
+export const restoringFileIdsAtom = atom<readonly string[]>([]);
+
+/** Everything in this tab that may name a file of a chat, for `removeUnusedFiles`. */
+export const fileHoldersAtom = atom((get) => [
+  get(threadMessagesAtom),
+  get(previousRepliesAtom),
+  get(activeChatJobAtom),
+  get(queuedChatJobsAtom),
+  get(composerAttachmentsAtom),
+  [...get(deletedFileIdsAtom), ...get(restoringFileIdsAtom)].map((fileId) => ({ fileId })),
+]);
+
 /** Removes one message and returns it with its position, so the caller can offer Undo. */
 export const removeThreadMessageAtom = atom(
   null,
@@ -439,6 +460,7 @@ export const removeThreadMessageAtom = atom(
       ...get(threadMessagesAtom),
       [update.threadId]: messages.filter((message) => message.id !== update.id),
     });
+    set(deletedFileIdsAtom, (ids) => [...ids, ...collectFileIds(messages[index])]);
     return { message: messages[index], index };
   }
 );
@@ -1561,7 +1583,7 @@ const getMessageChanges = (pending: IPendingMessageSave) => {
     ([threadId, messages]) => isKnown(threadId) && synced.get(threadId) !== messages
   );
   return {
-    changed: changed.filter(([threadId]) => !isBusy(threadId)),
+    changed: Object.fromEntries(changed.filter(([threadId]) => !isBusy(threadId))),
     removed: [...synced.keys()].filter(
       (threadId) => isKnown(threadId) && !isBusy(threadId) && !(threadId in messagesByThread)
     ),
@@ -1589,23 +1611,35 @@ const flushPendingMessageSave = () => {
   void queueWrite(async () => {
     try {
       let changes = getMessageChanges(pending);
-      if (changes.changed.length || changes.removed.length) {
-        await updateMessages((stored) => {
-          // Again, now that the lock is here: a chat may have been taken over or loaded meanwhile.
+      let written: string[] = [];
+      let fileError: unknown;
+      if (Object.keys(changes.changed).length || changes.removed.length) {
+        await updateMessages(async (stored) => {
+          let persisted = toPersistedMessages(getMessageChanges(pending).changed);
+          if (fileStore.isWriting) {
+            ({ stored: persisted, error: fileError } = await storeFiles(persisted));
+          }
+          // Again, now that the lock is here and the files are in: a chat may have been taken over
+          // or loaded meanwhile.
           changes = getMessageChanges(pending);
           const { changed, removed } = changes;
-          if (!changed.length && !removed.length) return stored;
-          const next = { ...stored, ...toPersistedMessages(Object.fromEntries(changed)) };
+          written = Object.keys(changed).filter((threadId) => threadId in persisted);
+          changes.isHeldBack ||= written.length < Object.keys(changed).length;
+          if (!written.length && !removed.length) return stored;
+          const next = { ...stored };
+          written.forEach((threadId) => (next[threadId] = persisted[threadId]));
           removed.forEach((threadId) => delete next[threadId]);
           return next;
         });
         const synced = syncedMessagesFor(pending.accountId);
-        changes.changed.forEach(([threadId, messages]) => synced.set(threadId, messages));
+        written.forEach((threadId) => synced.set(threadId, changes.changed[threadId]));
         changes.removed.forEach((threadId) => synced.delete(threadId));
-        changes.changed.forEach(([threadId]) => {
+        written.forEach((threadId) => {
           if (unsharedChats.has(threadId)) void shareChat(threadId);
         });
       }
+      // The other chats are saved; this one is tried again like any save that failed.
+      if (fileError) throw fileError;
       if (pending.workspace === workspace) {
         if (!changes.isHeldBack) noteSaved('messages');
         releaseSavedChats();
@@ -1935,6 +1969,12 @@ export const giveUpChatAtom = atom(null, (get, set, threadId: ThreadId) => {
   return true;
 });
 
+/** To compare copies: a file never changes, but one copy may hold it and the other its id. */
+const describeMessage = (message: IMessage) =>
+  JSON.stringify(message, (key, value: unknown) =>
+    key === 'dataUrl' || key === 'fileId' ? undefined : value
+  );
+
 /**
  * Loads a chat again from storage once another tab is done with it, and lets this tab use it.
  * What that tab left pending ends as it would on a reload: cut off, or not sent.
@@ -1965,7 +2005,7 @@ export const reloadChatFromStorageAtom = atom(null, async (get, set, threadId: T
       hasUnsavedMessages(threadId)
         ? loadAs(toPersistedMessages({ [threadId]: lastSaved })[threadId]).map((message) => [
             message.id,
-            JSON.stringify(message),
+            describeMessage(message),
           ])
         : []
     );
@@ -2004,7 +2044,7 @@ export const reloadChatFromStorageAtom = atom(null, async (get, set, threadId: T
       const next = [
         ...loaded.map((message) => {
           const mine = unsaved.get(message.id);
-          if (!mine || savedCopies.get(message.id) !== JSON.stringify(message)) return message;
+          if (!mine || savedCopies.get(message.id) !== describeMessage(message)) return message;
           const { requestState } = mine.metadata;
           return requestState === 'unsent' ? withState(mine, message.metadata.requestState) : mine;
         }),

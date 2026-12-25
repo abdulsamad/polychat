@@ -4,6 +4,7 @@ import { supportedModels, type PythonRun } from 'utils';
 import type { IMessage, IThreads } from '@/store';
 import { downloadBlob } from '@/utils';
 import { getChartName, getChartTable } from '@/utils/python/chart-format';
+import { countMissingFiles, withFiles } from '@/utils/stored-files';
 
 // Hosted models have a display name in the catalog. Models from the person's own keys keep their
 // id, as the chat shows it: looking their names up would ask every provider for its model list.
@@ -97,22 +98,29 @@ export const exportThreadMarkdown = (name: string, messages: readonly IMessage[]
     getExportFileName(name, 'md')
   );
 
-/** Everything stored for the chat: its record (settings and metadata) and its messages. */
-export const exportThreadJson = (
+/**
+ * Everything stored for the chat: its record (settings and metadata) and its messages, with their
+ * files in them. Resolves to how many files this browser no longer has.
+ */
+export const exportThreadJson = async (
   name: string,
   thread: IThreads[number],
   messages: readonly IMessage[]
-) =>
+) => {
+  const whole = await withFiles(messages);
   downloadBlob(
-    new Blob([JSON.stringify({ thread, messages }, null, 2)], {
+    new Blob([JSON.stringify({ thread, messages: whole }, null, 2)], {
       type: 'application/json;charset=utf-8',
     }),
     getExportFileName(name, 'json')
   );
+  return countMissingFiles(whole);
+};
 
 /**
  * The chat as one HTML file that reads like the chat, thinking and sources included, with its
- * pictures inside. The renderer loads only when asked, so the chat never downloads it.
+ * pictures inside. The renderer loads only when asked, so the chat never downloads it. Resolves as
+ * `exportThreadJson` does.
  */
 export const exportThreadHtml = async (
   name: string,
@@ -120,9 +128,11 @@ export const exportThreadHtml = async (
   messages: readonly IMessage[]
 ) => {
   const { renderThreadHtml } = await import('@/components/ThreadExport');
-  const html = await renderThreadHtml({ name, thread, messages });
+  const whole = await withFiles(messages);
+  const html = await renderThreadHtml({ name, thread, messages: whole });
   downloadBlob(
     new Blob([html], { type: 'text/html;charset=utf-8' }),
     getExportFileName(name, 'html')
   );
+  return countMissingFiles(whole);
 };

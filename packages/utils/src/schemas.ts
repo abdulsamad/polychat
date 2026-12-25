@@ -149,7 +149,10 @@ export type ImageRequest = z.infer<typeof imageRequestSchema>;
 export type VideoRequest = z.infer<typeof videoRequestSchema>;
 export type ImageAttachment = NonNullable<
   z.infer<typeof messageSchema>['imageAttachments']
->[number];
+>[number] & {
+  /** Set, with an empty `dataUrl`, once the browser keeps the file apart (`utils/stored-files.ts`). */
+  fileId?: string;
+};
 export type ImageReference = z.infer<typeof referenceImageSchema>;
 export type VideoReference = z.infer<typeof referenceMediaSchema>;
 export type VideoFrameImage = NonNullable<VideoRequest['frameImages']>[number];

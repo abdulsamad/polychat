@@ -22,6 +22,7 @@ import { MAX_ASSISTANT_NAME, type AssistantRef } from '@/utils/assistants';
 import { exact, oneOf, text } from '@/utils/backup/section';
 import { CONTEXT_MESSAGE_LIMITS } from '@/utils/chat-context';
 import { pythonRunSchema } from '@/utils/python/results';
+import { isFileId } from '@/utils/stored-files';
 
 /**
  * Reads a chat exported as JSON (`exportThreadJson`: `{ thread, messages }`) back in as a new,
@@ -88,9 +89,15 @@ const attachment = exact<ImageAttachment>({
     .string()
     .refine(
       (url) =>
-        isSitePath(url) || /^data:[\w.+-]+\/[\w.+-]+(?:;[\w.+-]+=[\w.+-]+)*;base64,/i.test(url)
+        !url ||
+        isSitePath(url) ||
+        /^data:[\w.+-]+\/[\w.+-]+(?:;[\w.+-]+=[\w.+-]+)*;base64,/i.test(url)
     ),
-});
+  fileId: optional(z.string().refine(isFileId)),
+})
+  // A backup has the file beside the chat. An export has it in the chat, unless it was gone.
+  .refine((file) => file.dataUrl || file.fileId)
+  .transform(({ fileId, ...file }) => (file.dataUrl ? file : { ...file, fileId }));
 
 const count = optional(z.number().finite().nonnegative());
 
