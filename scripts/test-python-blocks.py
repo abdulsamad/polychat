@@ -94,6 +94,10 @@ CASES = [
     ('option with its own import', 'import pandas as pd\ndf=pd.DataFrame()\ntry:\n    n=1\nexcept ValueError:\n    n=2\nprint(n)', ['import pandas as pd\ndf=pd.DataFrame()\nn=1'], False),
     ('folder made earlier', "open('reports/a.txt','w').write('1')", ["import os\nos.makedirs('reports')"], True),
     ('names looked up by text', "print('{name}'.format(**globals()))", ["name='x'"], True),
+    ('pdf made earlier', "from pypdf import PdfReader\nprint(len(PdfReader('/output/a.pdf').pages))", ["from fpdf import FPDF\npdf=FPDF()\npdf.output('/output/a.pdf')"], True),
+    ('same pdf made again', "from fpdf import FPDF\npdf=FPDF()\npdf.output('/output/a.pdf')", ["from fpdf import FPDF\npdf=FPDF()\npdf.output('/output/a.pdf')"], False),
+    ('word file made earlier', "from docx import Document\nd=Document('a.docx')", ["from docx import Document\nd=Document()\nd.save('a.docx')"], True),
+    ('picture of a chart', "img=chart_image({'a':1})", ['print(1)'], False),
     ("star import over a builtin", "print(pow(2, 3))", ["from math import *"], True),
 ]
 
