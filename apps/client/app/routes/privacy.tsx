@@ -118,6 +118,10 @@ const Privacy = () => (
           Python runs in your browser. A model that can run it gets the start of your data file and
           the results. Other models, including the free ones, may get the whole file.
         </li>
+        <li>
+          Your browser reads Word and PowerPoint files, and models get their text, comments and
+          tracked changes: all of it, or the start of a long file. The file itself isn&apos;t sent.
+        </li>
       </LegalList>
     </LegalSection>
 
@@ -170,7 +174,7 @@ const Privacy = () => (
           Delete a chat from its menu, or use Delete everything in Settings to remove what this
           browser keeps for the account you are using.
           {fileStore.isWriting &&
-            ' A data file stays longer after you delete only its message, or its chat while PolyChat is open in several tabs. It goes when you next open PolyChat in one tab only.'}
+            ' A data, Word or PowerPoint file stays longer after you delete only its message, or its chat while PolyChat is open in several tabs. It goes when you next open PolyChat in one tab only.'}
         </li>
         <li>
           Ask us to show, correct or delete your account details. Depending on where you live, the

@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useState, type RefObject } from 'react';
 
 import { EXCEL_MEDIA_TYPE, getAttachmentKind } from '@/utils';
 import { pickDropTarget, type DropTargetCandidate } from '@/utils/file-drop-target';
+import { getFormatToSaveAs } from '@/utils/read-attachments';
 
 /**
  * A file drag in progress. Browsers reveal each file's media type mid-drag, never its contents;
@@ -52,16 +53,20 @@ export const describeFiles = (mediaTypes: readonly string[]) => {
   );
 };
 
-/** What to do with a drag of spreadsheets in older or other formats, which need saving as .xlsx. */
-export const getOtherSpreadsheetDrop = (
-  mediaTypes: readonly string[]
-): FileDropState | undefined =>
-  mediaTypes.length > 0 &&
-  mediaTypes.every((mediaType) =>
-    /^application\/vnd\.(?:ms-excel\.|oasis\.opendocument\.spreadsheet$)/i.test(mediaType)
-  )
-    ? { refused: true, title: 'Save it as .xlsx first', detail: 'Then drop the new file here.' }
+/** What to do with a drag of Office files in older or other formats, which need saving as new ones. */
+export const getOtherFormatDrop = (
+  mediaTypes: readonly string[],
+  canAttach: (mediaType: string) => boolean
+): FileDropState | undefined => {
+  const extension = getFormatToSaveAs(mediaTypes, canAttach);
+  return extension
+    ? {
+        refused: true,
+        title: `Save it as ${extension} first`,
+        detail: 'Then drop the new file here.',
+      }
     : undefined;
+};
 
 /** The detail line for a drop: what will attach, what will be skipped, and what won't fit. */
 export const summarizeDrop = (

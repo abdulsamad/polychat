@@ -1,9 +1,9 @@
 import type { ImageAttachment, PythonProgress } from 'utils';
 
-import { DOCX_MEDIA_TYPE, isTouchDevice, XLSX_MEDIA_TYPE } from '@/utils';
+import { DOCX_MEDIA_TYPE, isTouchDevice, PPTX_MEDIA_TYPE, XLSX_MEDIA_TYPE } from '@/utils';
 import { decodeDataUrl } from '@/utils/data-url';
 import manifest from './files.json';
-import { safeName } from './chat-files';
+import { getTextBeside, safeName } from './chat-files';
 import {
   describeLibraries,
   findPythonLibraries,
@@ -137,7 +137,7 @@ const mediaTypes: Record<string, string> = {
   md: 'text/markdown',
   pdf: 'application/pdf',
   png: 'image/png',
-  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  pptx: PPTX_MEDIA_TYPE,
   svg: 'image/svg+xml',
   txt: 'text/plain',
   webp: 'image/webp',
@@ -165,9 +165,13 @@ const parseJson = (json: string): unknown => {
   }
 };
 
-const readInput = ({ name, dataUrl }: PythonRequest['files'][number]) => {
+const readInput = async ({ name, dataUrl }: PythonRequest['files'][number]) => {
   try {
-    return [{ name, bytes: decodeDataUrl(dataUrl).buffer }];
+    const file = { name, bytes: decodeDataUrl(dataUrl).buffer };
+    const beside = await getTextBeside({ name, dataUrl });
+    if (!beside) return [file];
+    const text = new TextEncoder().encode(beside.text).buffer;
+    return [file, { name: beside.name, bytes: text }];
   } catch {
     return [];
   }
@@ -431,6 +435,7 @@ const checkHeld = (place: Place, signal?: AbortSignal) => {
 const getSession = async (place: Place, { files, signal, onProgress }: PythonRequest) => {
   if (place.session && !place.session.isClosed) return place.session;
   return openings.joinAsReply(onProgress, async () => {
+    const inputs = (await Promise.all(files.map(readInput))).flat();
     checkHeld(place, signal);
     let session = spare;
     if (!session) {
@@ -441,7 +446,6 @@ const getSession = async (place: Place, { files, signal, onProgress }: PythonReq
     spare = undefined;
     clearTimeout(idleTimer);
     place.session = session;
-    const inputs = files.flatMap(readInput);
     session.sandbox.post(
       { type: 'reply', files: inputs },
       inputs.map(({ bytes }) => bytes)

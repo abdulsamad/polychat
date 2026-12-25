@@ -26,6 +26,7 @@ import {
   type ChatJob,
   type IMessage,
 } from '@/store';
+import { DOCX_MEDIA_TYPE, PPTX_MEDIA_TYPE } from '@/utils';
 import { requestDataCheck, getDataChecks } from '@/utils/data-check';
 import { decodeDataUrl } from '@/utils/data-url';
 import {
@@ -166,6 +167,13 @@ test('an empty file and pictures: one is kept apart, the others stay in their me
   const others = [attach('p', 'x', 'image/png'), attach('d', 'x', 'application/pdf')];
   const { stored } = await storeFiles({ chat: [message('m', ...others)] });
   assert.deepEqual(stored.chat[0].imageAttachments, others);
+});
+
+test('Word and PowerPoint files are kept apart like data files', async () => {
+  for (const mediaType of [DOCX_MEDIA_TYPE, PPTX_MEDIA_TYPE]) {
+    const file = attach('contract', 'x', mediaType);
+    assert.deepEqual(await withFile(await keep(file)), file);
+  }
 });
 
 test('switched off, a save writes what it always did, and leaves pointers alone', async () => {

@@ -18,18 +18,20 @@ export const MAX_HOSTED_FILE_BYTES = 2 * 1024 * 1024;
 export const XLSX_MEDIA_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 export const DOCX_MEDIA_TYPE =
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+export const PPTX_MEDIA_TYPE =
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation';
 
 /**
  * Media types a message can carry, matching `chatRequestSchema` and video `inputReferences`, except
- * that a spreadsheet always reaches a model as text.
+ * that Office files always reach a model as text.
  */
 export const ATTACHMENT_TYPES = {
   image: ['image/jpeg', 'image/png', 'image/webp', 'image/gif'],
   video: ['video/mp4', 'video/webm'],
   document: [
     'application/pdf',
-    'application/msword',
     DOCX_MEDIA_TYPE,
+    PPTX_MEDIA_TYPE,
     'text/plain',
     'text/markdown',
     'text/csv',
@@ -56,12 +58,19 @@ export const isDrawableImage = ({ mediaType, dataUrl }: { mediaType: string; dat
 /** What Windows calls a CSV file once Excel is installed. Real .xls files share it. */
 export const EXCEL_MEDIA_TYPE = 'application/vnd.ms-excel';
 
-export const getFileMediaType = ({ name, type }: Pick<File, 'name' | 'type'>) =>
-  /\.csv$/i.test(name)
-    ? 'text/csv'
-    : /\.xlsx$/i.test(name)
-      ? XLSX_MEDIA_TYPE
-      : type || (/\.json$/i.test(name) ? 'application/json' : '');
+/** Types that browsers and systems get wrong or don't know. */
+const typesByExtension: Record<string, string> = {
+  csv: 'text/csv',
+  docx: DOCX_MEDIA_TYPE,
+  md: 'text/markdown',
+  pptx: PPTX_MEDIA_TYPE,
+  xlsx: XLSX_MEDIA_TYPE,
+};
+
+export const getFileMediaType = ({ name, type }: Pick<File, 'name' | 'type'>) => {
+  const extension = /\.(\w+)$/.exec(name)?.[1].toLowerCase() ?? '';
+  return typesByExtension[extension] ?? (type || (extension === 'json' ? 'application/json' : ''));
+};
 
 export const readFileAsDataUrl = (file: Blob) =>
   new Promise<string>((resolve, reject) => {

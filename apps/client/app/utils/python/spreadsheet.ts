@@ -1,174 +1,24 @@
-/*
- * Reads the start of an .xlsx file as text, for models to see. The file is outside input: a small
- * one can unpack to gigabytes, so nothing is ever unpacked past a limit.
- */
+/* Reads the start of an .xlsx file as text, for models to see. */
+// Relative, since the data check's worker loads this too.
+import { createXmlReader, findPath, openOfficeFile, walkXml } from './office-file';
 
-const MAX_PART_CHARS = 2_000_000;
 const MIN_SHEET_XML_CHARS = 100_000;
 /** Over all sheets, since reading them holds up the page. */
 const MAX_SHEETS_XML_CHARS = 3_000_000;
 /** For the data check, whose worker holds up nothing. */
 const MAX_CHECKED_XML_CHARS = 10_000_000;
 const MAX_SHARED_CHARS = 10_000_000;
-const MAX_TEXT_CHARS = 1_000_000;
 const MAX_COLUMNS = 16_384;
 const MAX_LISTED_SHEETS = 50;
 const MIN_SHEET_CHARS = 300;
-/** Small, since Safari hands over all that a piece unpacks to at once. */
-const PIECE_BYTES = 4_096;
-
-interface Entry {
-  method: number;
-  size: number;
-  /** As the file claims it. */
-  unpackedSize: number;
-  offset: number;
-}
-
-const openZip = (bytes: Uint8Array<ArrayBuffer>) => {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let end = bytes.length - 22;
-  const firstEnd = Math.max(0, end - 0xffff);
-  while (end >= firstEnd && view.getUint32(end, true) !== 0x06054b50) end -= 1;
-  if (end < firstEnd) throw new Error('Not a zip file');
-
-  const entries = new Map<string, Entry>();
-  let at = view.getUint32(end + 16, true);
-  for (let left = view.getUint16(end + 10, true); left > 0; left -= 1) {
-    if (view.getUint32(at, true) !== 0x02014b50) throw new Error('Damaged zip file');
-    const nameLength = view.getUint16(at + 28, true);
-    const name = new TextDecoder().decode(bytes.subarray(at + 46, at + 46 + nameLength));
-    entries.set(name.toLowerCase(), {
-      method: view.getUint16(at + 10, true),
-      size: view.getUint32(at + 20, true),
-      unpackedSize: view.getUint32(at + 24, true),
-      offset: view.getUint32(at + 42, true),
-    });
-    at += 46 + nameLength + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
-  }
-
-  /** With `onPiece` the text goes there as it arrives, until that returns true, and isn't kept. */
-  const read = async (
-    name: string,
-    maxChars = MAX_PART_CHARS,
-    onPiece?: (piece: string) => boolean
-  ) => {
-    const entry = entries.get(name.toLowerCase());
-    if (!entry) return undefined;
-    const { method, size, offset } = entry;
-    if (method !== 0 && method !== 8) throw new Error('Unknown compression');
-    let from = offset + 30 + view.getUint16(offset + 26, true) + view.getUint16(offset + 28, true);
-    const end = Math.min(from + size, bytes.length);
-    const packed = new ReadableStream<Uint8Array<ArrayBuffer>>(
-      {
-        pull: (controller) => {
-          if (from >= end) return controller.close();
-          controller.enqueue(bytes.slice(from, Math.min(from + PIECE_BYTES, end)));
-          from += PIECE_BYTES;
-        },
-      },
-      { highWaterMark: 0 }
-    );
-    const reader = (
-      method === 8 ? packed.pipeThrough(new DecompressionStream('deflate-raw')) : packed
-    ).getReader();
-    const decoder = new TextDecoder();
-    let text = '';
-    let length = 0;
-    while (length <= maxChars) {
-      const { done, value } = await reader.read();
-      if (done) return { text, isWhole: true };
-      const piece = decoder.decode(value, { stream: true });
-      length += piece.length;
-      if (!onPiece) text += piece;
-      else if (onPiece(piece)) break;
-    }
-    void reader.cancel().catch(() => undefined);
-    return { text: text.slice(0, maxChars), isWhole: false };
-  };
-  return { read, getSize: (name: string) => entries.get(name.toLowerCase())?.unpackedSize ?? 0 };
-};
-
-const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
-
-const decodeXml = (text: string) =>
-  text.replace(/&(?:#x([\da-f]{1,6})|#(\d{1,7})|(\w{2,4}));/gi, (whole, hex, decimal, name) => {
-    if (name) return entities[name] ?? whole;
-    const code = hex ? parseInt(hex, 16) : Number(decimal);
-    return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
-  });
 
 /** Undoes Excel's own escapes, such as _x000D_ for a carriage return. */
 const unescapeText = (text: string) =>
   text.replace(/_x([\dA-F]{4})_/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
 
-interface XmlHandlers {
-  open?: (tag: string, attributes: (name: string) => string | undefined) => void;
-  text?: (text: string) => void;
-  /** Returning true stops reading. */
-  close?: (tag: string) => boolean | void;
-}
-
-const MAX_TAG_CHARS = 2_000;
-
-/** The tag's own `>`: attributes may hold one too. */
-const findTagEnd = (xml: string, start: number) => {
-  const marks = /["'>]/g;
-  marks.lastIndex = start;
-  for (let mark = marks.exec(xml); mark; mark = marks.exec(xml)) {
-    if (mark[0] === '>') return mark.index;
-    const close = xml.indexOf(mark[0], mark.index + 1);
-    if (close < 0) return -1;
-    marks.lastIndex = close + 1;
-  }
-  return -1;
-};
-
-/**
- * Walks XML that may end anywhere. Tags come without their namespace prefix. Searches only ever
- * move forward, so crafted input can't make it slow.
- */
-const walkXml = (xml: string, { open, text, close }: XmlHandlers) => {
-  let at = 0;
-  while (at < xml.length) {
-    const start = xml.indexOf('<', at);
-    if (start !== at) text?.(decodeXml(xml.slice(at, start < 0 ? undefined : start)));
-    if (start < 0) return;
-    const [skip, ending] = xml.startsWith('<![CDATA[', start)
-      ? [9, ']]>']
-      : xml.startsWith('<!--', start)
-        ? [4, '-->']
-        : [1, '>'];
-    const end = skip === 1 ? findTagEnd(xml, start) : xml.indexOf(ending, start + skip);
-    if (end < 0) return;
-    at = end + ending.length;
-    if (skip === 9) text?.(xml.slice(start + skip, end));
-    if (skip !== 1) continue;
-    const tag = xml.slice(start + 1, Math.min(end, start + MAX_TAG_CHARS));
-    const [, slash, name] = /^(\/?)(?:[\w.-]+:)?([\w.-]+)/.exec(tag) ?? [];
-    if (!name) continue;
-    if (!slash) {
-      open?.(name, (attribute) => {
-        const found = new RegExp(`\\s${attribute}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`).exec(tag);
-        return found ? decodeXml(found[1] ?? found[2]) : undefined;
-      });
-    }
-    if ((slash || xml[end - 1] === '/') && close?.(name)) return;
-  }
-};
-
-const resolvePath = (base: string, target: string) => {
-  const parts = target.startsWith('/') ? [] : base.split('/').slice(0, -1);
-  for (const part of target.split('/')) {
-    if (part === '..') parts.pop();
-    else if (part && part !== '.') parts.push(part);
-  }
-  return parts.join('/');
-};
-
 type NumberKind = 'number' | 'date' | 'elapsed';
 
-const getFormatKind = (id: number, code?: string): NumberKind => {
+export const getFormatKind = (id: number, code?: string): NumberKind => {
   if (code === undefined) {
     if (id === 46) return 'elapsed';
     return (id >= 14 && id <= 22) ||
@@ -202,7 +52,7 @@ const readStyles = (xml: string) => {
   return kinds;
 };
 
-const formatNumber = (raw: string, kind: NumberKind, is1904: boolean) => {
+export const formatNumber = (raw: string, kind: NumberKind, is1904: boolean) => {
   const value = Number(raw);
   if (!raw.trim() || !Number.isFinite(value)) return raw;
   if (kind === 'elapsed') {
@@ -329,47 +179,32 @@ const createStringReader = (needed: ReadonlySet<number>) => {
   let last = -1;
   for (const wanted of needed) last = Math.max(last, wanted);
   const strings = new Map<number, string>();
-  let rest = '';
   let index = -1;
   let current = '';
   let isInText = false;
   let phonetic = false;
-  return {
-    strings,
-    /** Returns true once nothing more is needed. */
-    add: (piece: string) => {
-      rest += piece;
-      // Before the last tag or section that may still be cut off, so no text is split.
-      const section = rest.lastIndexOf('<![CDATA[');
-      const end =
-        section >= 0 && rest.indexOf(']]>', section) < 0 ? section : rest.lastIndexOf('<');
-      if (end <= 0) return rest.length > MAX_TEXT_CHARS;
-      const xml = rest.slice(0, end);
-      rest = rest.slice(end);
-      walkXml(xml, {
-        open: (tag) => {
-          if (tag === 'si') {
-            index += 1;
-            current = '';
-          } else if (tag === 'rPh') phonetic = true;
-          else if (tag === 't') isInText = !phonetic;
-        },
-        text: (text) => {
-          if (isInText && needed.has(index)) current += text;
-        },
-        close: (tag) => {
-          if (tag === 't') isInText = false;
-          else if (tag === 'rPh') phonetic = false;
-          else if (tag === 'si') {
-            if (needed.has(index)) strings.set(index, unescapeText(current));
-            return index >= last;
-          }
-        },
-      });
-      // No text is that long, so this isn't one.
-      return (index >= last && strings.has(last)) || rest.length > MAX_TEXT_CHARS;
+  /** Returns true once nothing more is needed. */
+  const add = createXmlReader({
+    open: (tag) => {
+      if (tag === 'si') {
+        index += 1;
+        current = '';
+      } else if (tag === 'rPh') phonetic = true;
+      else if (tag === 't') isInText = !phonetic;
     },
-  };
+    text: (text) => {
+      if (isInText && needed.has(index)) current += text;
+    },
+    close: (tag) => {
+      if (tag === 't') isInText = false;
+      else if (tag === 'rPh') phonetic = false;
+      else if (tag === 'si') {
+        if (needed.has(index)) strings.set(index, unescapeText(current));
+        return index >= last;
+      }
+    },
+  });
+  return { strings, add };
 };
 
 const toCsvCell = (text: string) =>
@@ -410,25 +245,7 @@ const writeRows = ({ rows }: SheetRows, shared: ReadonlyMap<number, string>, max
 
 /** Throws if it can't be opened. */
 const openWorkbook = async (bytes: Uint8Array<ArrayBuffer>) => {
-  const { read, getSize } = openZip(bytes);
-  const readRelations = async (path: string) => {
-    const relations = new Map<string, { type: string; path: string }>();
-    const file = path.split('/').pop();
-    const xml = await read(resolvePath(path, `_rels/${file}.rels`));
-    walkXml(xml?.text ?? '', {
-      open: (tag, get) => {
-        if (tag !== 'Relationship') return;
-        relations.set(get('Id') ?? '', {
-          type: get('Type')?.split('/').pop() ?? '',
-          path: resolvePath(path, get('Target') ?? ''),
-        });
-      },
-    });
-    return relations;
-  };
-  const findPath = (relations: Awaited<ReturnType<typeof readRelations>>, type: string) =>
-    [...relations.values()].find((relation) => relation.type === type)?.path;
-
+  const { read, getSize, readRelations } = openOfficeFile(bytes);
   const workbookPath = findPath(await readRelations(''), 'officeDocument') ?? 'xl/workbook.xml';
   const workbook = await read(workbookPath);
   if (!workbook) throw new Error('No workbook');

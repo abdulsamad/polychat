@@ -44,7 +44,7 @@ import {
 import { finishVideoJob, submitVideoJob } from './video-jobs';
 import type { ByokProvider } from './byok-vault';
 import type { IBaseModelConfig } from '@/store';
-import type { ContextMessage } from './chat-context';
+import { describeFilesNotSent, type ContextMessage } from './chat-context';
 import {
   getIgnoredSampling,
   getMaxOutputTokens,
@@ -56,12 +56,19 @@ import { createFirecrawlTools, type FirecrawlOutput } from './firecrawl';
 import { hasWebLink, splitWebLinks } from './web-links';
 import {
   describeDataFile,
-  isDataFile,
-  isSpreadsheet,
+  hasDocument,
+  isOfficeFile,
+  isPythonFile,
   isTextFile,
   type PythonFiles,
 } from './python/chat-files';
-import { AVAILABLE_PYTHON, DOCUMENT_NOTE, SCIPY_NOTE, SHOW_CHART_NOTE } from './python/libraries';
+import {
+  ATTACHED_DOCUMENT_NOTE,
+  AVAILABLE_PYTHON,
+  DOCUMENT_NOTE,
+  SCIPY_NOTE,
+  SHOW_CHART_NOTE,
+} from './python/libraries';
 import {
   describeResult,
   MAX_CODE_CHARS,
@@ -1108,10 +1115,10 @@ const toModelMessage = async (
   provider: modelProviderType,
   { canCache, namesFiles }: { canCache: boolean; namesFiles: boolean }
 ) => {
-  // Only Gemini takes text and CSV as files; the other SDKs refuse them. None take a spreadsheet.
+  // Only Gemini takes text and CSV as files; the other SDKs refuse them. None take an Office file.
   const dataFiles = imageAttachments.filter(
     (file) =>
-      (python || provider !== 'google' ? isDataFile(file) : isSpreadsheet(file)) ||
+      (python || provider !== 'google' ? isPythonFile(file) : isOfficeFile(file)) ||
       (provider !== 'google' && isTextFile(file))
   );
   const described = new Set(dataFiles.map(({ id }) => python?.names.get(id)));
@@ -1127,12 +1134,16 @@ const toModelMessage = async (
     )),
     otherFiles.length > 0 &&
       `[From earlier in the chat, there for Python to open: ${otherFiles.map(({ name }) => JSON.stringify(name)).join(', ')}]`,
+    canRunCode &&
+      namesFiles &&
+      hasDocument(python?.files ?? []) &&
+      `[Note from the app: ${ATTACHED_DOCUMENT_NOTE}]`,
     content,
     // Only here is it known whether the request has Python after all.
     earlierDataFiles.length > 0 &&
       (canRunCode
         ? `[Attached earlier, still there for Python to open: ${earlierDataFiles.map(({ pythonName }) => pythonName).join(', ')}]`
-        : `[Attached earlier, not sent again: ${earlierDataFiles.map(({ name }) => name).join(', ')}]`),
+        : describeFilesNotSent(earlierDataFiles.map(({ name }) => name))),
   ]
     .filter(Boolean)
     .join('\n\n');

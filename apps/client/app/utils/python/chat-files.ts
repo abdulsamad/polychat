@@ -1,14 +1,25 @@
 import { MAX_CHAT_CONTENT_CHARS, MAX_CHAT_MESSAGE_CHARS, type ImageAttachment } from 'utils';
 
-import { XLSX_MEDIA_TYPE } from '@/utils';
+import { DOCX_MEDIA_TYPE, PPTX_MEDIA_TYPE, XLSX_MEDIA_TYPE } from '@/utils';
 import { decodeDataUrl } from '@/utils/data-url';
-import { AVAILABLE_PYTHON, DOCUMENT_NOTE, SCIPY_NOTE, SHOW_CHART_NOTE } from './libraries';
+import { readDocument } from './document-text';
+import {
+  ATTACHED_DOCUMENT_NOTE,
+  AVAILABLE_PYTHON,
+  DOCUMENT_NOTE,
+  SCIPY_NOTE,
+  SHOW_CHART_NOTE,
+} from './libraries';
 import { readSpreadsheet } from './spreadsheet';
 
-/** Files Python opens in place of the model: it gets them whole, and the model reads a preview. */
+/** Tables of data: Python gets them whole, and the model reads a preview. */
 export const DATA_FILE_TYPES = ['text/csv', 'application/json', XLSX_MEDIA_TYPE] as const;
 /** By extension too: Windows with Excel lists CSV files under another type. */
 export const DATA_FILE_ACCEPT = [...DATA_FILE_TYPES, '.csv', '.json', '.xlsx'];
+
+/** Word and PowerPoint files, whose text every text model can read. */
+export const DOCUMENT_TYPES = [DOCX_MEDIA_TYPE, PPTX_MEDIA_TYPE] as const;
+export const DOCUMENT_ACCEPT = [...DOCUMENT_TYPES, '.docx', '.pptx'];
 
 export const isSpreadsheet = ({ mediaType }: Pick<ImageAttachment, 'mediaType'>) =>
   mediaType === XLSX_MEDIA_TYPE;
@@ -16,10 +27,23 @@ export const isSpreadsheet = ({ mediaType }: Pick<ImageAttachment, 'mediaType'>)
 export const isDataFile = ({ mediaType }: Pick<ImageAttachment, 'mediaType'>) =>
   (DATA_FILE_TYPES as readonly string[]).includes(mediaType);
 
+export const isDocument = ({ mediaType }: Pick<ImageAttachment, 'mediaType'>) =>
+  (DOCUMENT_TYPES as readonly string[]).includes(mediaType);
+
+/** Files no model is ever sent, only text from them. */
+export const isOfficeFile = (file: Pick<ImageAttachment, 'mediaType'>) =>
+  isSpreadsheet(file) || isDocument(file);
+
+/** Files that code can open, for a model that runs Python or a person who presses Run. */
+export const isPythonFile = (file: Pick<ImageAttachment, 'mediaType'>) =>
+  isDataFile(file) || isDocument(file);
+
 export const isTextFile = ({ mediaType }: Pick<ImageAttachment, 'mediaType'>) =>
   mediaType === 'text/plain' || mediaType === 'text/markdown';
 
 const PREVIEW_CHARS = 4_000;
+/** Enough for about 40 pages. Code reads the rest from the text beside the file. */
+const DOCUMENT_CHARS = 100_000;
 const MAX_FULL_TEXT_CHARS = 400_000;
 
 export interface PythonFile extends Pick<ImageAttachment, 'dataUrl' | 'size'> {
@@ -52,7 +76,7 @@ export const collectPythonFiles = (
   const names = new Map<string, string>();
   for (const { imageAttachments = [], fileAttachments = [] } of messages) {
     for (const attachment of [...imageAttachments, ...fileAttachments]) {
-      if (!isDataFile(attachment)) continue;
+      if (!isPythonFile(attachment)) continue;
       const { id, dataUrl, size, fileId } = attachment;
       const content = dataUrl || fileId;
       const [, stem, extension] = /^(.+?)(\.[^.]*)?$/s.exec(safeName(attachment.name))!;
@@ -91,20 +115,158 @@ const readContent = async (
   return { text: text.slice(0, maxChars).replace(/[\ud800-\udbff]$/, ''), isWhole: false };
 };
 
-export const canOpenSpreadsheet = (file: Pick<ImageAttachment, 'dataUrl' | 'mediaType'>) =>
-  readContent(file, 1).then(
+/** A file can't end its own block and go on as if it were the app. As long as before, for the limits. */
+const toFileBlock = (text: string) => `\n<file>\n${text.replace(/<\/file>/gi, '(/file)')}\n</file>`;
+
+const readDocumentFile = (
+  { dataUrl, mediaType }: Pick<ImageAttachment, 'dataUrl' | 'mediaType'>,
+  maxChars: number
+) =>
+  readDocument(
+    decodeDataUrl(dataUrl),
+    mediaType === DOCX_MEDIA_TYPE ? 'word' : 'powerpoint',
+    maxChars
+  );
+
+export const canOpenOfficeFile = (file: Pick<ImageAttachment, 'dataUrl' | 'mediaType'>) =>
+  (isDocument(file) ? readDocumentFile(file, MAX_FULL_TEXT_CHARS) : readContent(file, 1)).then(
     () => true,
     () => false
   );
 
+/** From the file itself, since not every name says it. */
+const getMediaType = (dataUrl: string) => /^data:([^;,]*)/.exec(dataUrl)?.[1] ?? '';
+
+export const hasDocument = (files: readonly Pick<ImageAttachment, 'dataUrl'>[]) =>
+  files.some(({ dataUrl }) => isDocument({ mediaType: getMediaType(dataUrl) }));
+
+/** A document's text for code to read, with what the libraries don't give, such as clause numbers. */
+export const getTextBeside = async ({
+  name,
+  dataUrl,
+}: Pick<ImageAttachment, 'name' | 'dataUrl'>) => {
+  const mediaType = getMediaType(dataUrl);
+  if (!isDocument({ mediaType })) return undefined;
+  const content = await readDocumentFile({ dataUrl, mediaType }, MAX_FULL_TEXT_CHARS).catch(
+    () => undefined
+  );
+  if (!content?.text) return undefined;
+  const { text, isWhole } = content;
+  return {
+    name: `${name}.md`,
+    text: isWhole ? text : `${text}\n\n[The rest is only in ${name}.]`,
+  };
+};
+
+/**
+ * Says when a model reads only the start of these documents. Without Python it can't open the rest,
+ * and a free one gets what a message has room for.
+ */
+export const describePartlyRead = async (
+  files: readonly ImageAttachment[],
+  { isFree }: { isFree: boolean }
+) => {
+  const sheets = await Promise.all(
+    (isFree ? files.filter(isSpreadsheet) : []).map((file) =>
+      describeDataFile(file, undefined, PREVIEW_CHARS)
+    )
+  );
+  const limit = isFree
+    ? HOSTED_DOCUMENT_CHARS - sheets.reduce((sum, { length }) => sum + length, 0)
+    : MAX_FULL_TEXT_CHARS;
+  const read = await Promise.all(
+    files.filter(isDocument).map(async (file) => {
+      const content = await readDocumentFile(file, MAX_FULL_TEXT_CHARS).catch(() => undefined);
+      return { file, text: content?.text ?? '', isWhole: content?.isWhole ?? true };
+    })
+  );
+  const total = read.reduce((sum, { text }) => sum + text.length, 0);
+  const isAllCounted = read.every(({ isWhole }) => isWhole);
+  // On an own key the limit is for each file.
+  const cut = isFree ? (total > limit ? read : []) : read.filter(({ isWhole }) => !isWhole);
+  if (!cut.length) return undefined;
+
+  const [{ file, text }] = cut;
+  const slides = text.match(/^## Slide \d+/gm)?.length ?? 0;
+  const slidesRead = text.slice(0, limit).match(/^## Slide \d+/gm)?.length ?? 0;
+  const share = Math.min(99, Math.max(1, Math.round((limit / total) * 100)));
+  const who = isFree ? 'Free models read' : 'Models without Python read';
+  const what =
+    cut.length > 1
+      ? `only part of these Word and PowerPoint files${isAllCounted ? `, about ${share}% in all` : ''}`
+      : `only the start of ${file.name}${
+          !isAllCounted
+            ? ''
+            : slidesRead < slides
+              ? `, about ${slidesRead} of its ${slides} slides`
+              : `, about ${share}% of it`
+        }`;
+  const advice = isFree
+    ? `To have ${cut.length > 1 ? 'all of them' : 'all of it'} read, use your own key.`
+    : 'To ask about the rest, attach that part as a file of its own.';
+  return `${who} ${what}. ${advice}`;
+};
+
+const describeDocument = async (
+  file: Pick<ImageAttachment, 'name' | 'dataUrl' | 'size' | 'mediaType'>,
+  pythonName: string | undefined,
+  limit: number
+) => {
+  const { text, isWhole, pictures, hasChanges, hasHiddenText, authors, isStrict } =
+    await readDocumentFile(file, limit);
+  const isWord = file.mediaType === DOCX_MEDIA_TYPE;
+  // Slides have a heading each, and pictures a mark, also where nothing is written.
+  const hasText = /[\p{L}\p{N}]/u.test(
+    text.replace(/^## Slide \d+(?: \(hidden\))?$|\[(?:\d+ pictures|Picture[^\]]*)\]/gm, '')
+  );
+  const library = isWord ? 'python-docx' : 'python-pptx';
+  const pictureCount = pictures === 1 ? 'a picture' : `${pictures} pictures`;
+  const names = [...authors]
+    .slice(0, 3)
+    .map((name) => `"${name.replace(/"/g, "'")}"`)
+    .join(', ');
+  const notes = [
+    `Attached file: ${pythonName ?? file.name} (${file.size.toLocaleString('en')} bytes), a ${isWord ? 'Word' : 'PowerPoint'} file.`,
+    pythonName &&
+      (isStrict
+        ? `Python can open it by this name with zipfile, but not with ${library}, since it was saved in the Strict Open XML format.`
+        : `Python can open it by this name with ${library}.`),
+    !hasText &&
+      (pictures
+        ? `It has no text, only ${pictureCount} that you can't see. Tell the user so, rather than that it is empty.`
+        : 'It has no text.'),
+    hasText &&
+      pictures > 0 &&
+      `It has ${pictureCount} that you can't see, marked as [Picture] with its description if there is one.`,
+    hasChanges &&
+      `It has tracked changes${names && ` by ${names}`} that nobody has accepted or rejected yet: {++added++} and {--deleted--} text.${pythonName ? ` ${library} leaves both out of the text it reads.` : ''}`,
+    hasHiddenText && 'Text that is hidden in the file is left out here.',
+    pythonName &&
+      hasText &&
+      'The Markdown marks, list numbers and notes in brackets are added here, so code will not find them in its text.',
+    !isWhole &&
+      (pythonName
+        ? `Only the start of its text is shown here. Read the rest from ${JSON.stringify(`${pythonName}.md`)} with Python if you need it.`
+        : 'Only the start of its text is shown here. If the answer may depend on the rest, tell the user that you got only the start.'),
+    hasText && 'Its text, as Markdown:',
+  ];
+  return `${notes.filter(Boolean).join(' ')}${text && toFileBlock(text)}`;
+};
+
 export const describeDataFile = async (
   file: Pick<ImageAttachment, 'name' | 'dataUrl' | 'size' | 'mediaType'>,
   pythonName?: string,
-  limit = pythonName ? PREVIEW_CHARS : MAX_FULL_TEXT_CHARS
+  maxChars?: number
 ) => {
   const { name, size } = file;
+  const damaged = `Attached file: ${name}. It is damaged and can't be read.`;
+  if (isDocument(file)) {
+    const limit = maxChars ?? (pythonName ? DOCUMENT_CHARS : MAX_FULL_TEXT_CHARS);
+    return describeDocument(file, pythonName, limit).catch(() => damaged);
+  }
+  const limit = maxChars ?? (pythonName ? PREVIEW_CHARS : MAX_FULL_TEXT_CHARS);
   const content = await readContent(file, limit).catch(() => undefined);
-  if (!content) return `Attached file: ${name}. It is damaged and can't be read.`;
+  if (!content) return damaged;
   const { text, isWhole } = content;
   const heading = [
     `Attached file: ${pythonName ?? name} (${size.toLocaleString('en')} bytes).`,
@@ -117,7 +279,7 @@ export const describeDataFile = async (
   ]
     .filter(Boolean)
     .join(' ');
-  return `${heading}\n<file>\n${text}\n</file>`;
+  return `${heading}${toFileBlock(text)}`;
 };
 
 interface HostedMessage {
@@ -127,32 +289,64 @@ interface HostedMessage {
 }
 
 /** Room for a file's name and what is said about it, beside its content. */
-const HEADING_CHARS = 500;
+const HEADING_CHARS = 1_200;
 const MIN_PREVIEW_CHARS = 200;
-/** The least room each spreadsheet needs in a free model's message. */
-export const MIN_SPREADSHEET_CHARS = HEADING_CHARS + MIN_PREVIEW_CHARS;
+/** The least room each Office file needs in a free model's message. */
+export const MIN_OFFICE_FILE_CHARS = HEADING_CHARS + MIN_PREVIEW_CHARS;
+/** About what a free model reads of a document, beside a short prompt and the note on Run. */
+export const HOSTED_DOCUMENT_CHARS = MAX_CHAT_MESSAGE_CHARS - 5_000;
 
 /**
- * Free models can't open a spreadsheet, so the start of each goes as text and the file itself never
- * leaves the browser. Undefined when a message is too long to leave room for that.
+ * Free models can't open Office files, so text from each goes in the message and the file itself
+ * never leaves the browser. Undefined when a message is too long to leave room for that.
  */
-export const sendSpreadsheetsAsText = async <T extends HostedMessage>(
+export const sendOfficeFilesAsText = async <T extends HostedMessage>(
   messages: readonly T[]
 ): Promise<T[] | undefined> => {
   const sent: T[] = [];
+  // In a comparison two turns can have files. They share the room, or the first would be left out.
+  const turns = messages.filter(({ imageAttachments }) => imageAttachments?.some(isOfficeFile));
+  const share =
+    turns.length > 1
+      ? Math.floor(
+          (MAX_CHAT_CONTENT_CHARS -
+            messages.reduce((sum, { content }) => sum + content.length, 0)) /
+            turns.length
+        )
+      : Infinity;
   for (const message of messages) {
-    const sheets = message.imageAttachments?.filter(isSpreadsheet) ?? [];
-    if (!sheets.length) {
+    const files = message.imageAttachments?.filter(isOfficeFile) ?? [];
+    if (!files.length) {
       sent.push(message);
       continue;
     }
-    const room =
-      Math.floor((MAX_CHAT_MESSAGE_CHARS - message.content.length) / sheets.length) - HEADING_CHARS;
-    if (room < MIN_PREVIEW_CHARS) return undefined;
-    const texts = await Promise.all(
-      sheets.map((file) => describeDataFile(file, undefined, Math.min(PREVIEW_CHARS, room)))
+    const allRoom = Math.min(
+      MAX_CHAT_MESSAGE_CHARS - message.content.length,
+      Math.max(share, files.length * MIN_OFFICE_FILE_CHARS)
     );
-    const others = message.imageAttachments?.filter((file) => !isSpreadsheet(file));
+    const room = Math.floor(allRoom / files.length) - HEADING_CHARS;
+    if (room < MIN_PREVIEW_CHARS) return undefined;
+    const read = (maxChars: number) => (file: ImageAttachment) =>
+      describeDataFile(file, undefined, maxChars);
+    const sheets = await Promise.all(
+      files.filter(isSpreadsheet).map(read(Math.min(PREVIEW_CHARS, room)))
+    );
+    // Documents get what the sheets leave, as their text matters more than later rows, and long
+    // ones what the short ones leave.
+    let left = allRoom - sheets.reduce((sum, { length }) => sum + length + 2, 0);
+    const documents = await Promise.all(
+      files.filter(isDocument).map(async (file) => ({ file, text: await read(left)(file) }))
+    );
+    const bySize = [...documents].sort((a, b) => a.text.length - b.text.length);
+    for (const [at, document] of bySize.entries()) {
+      const own = Math.floor(left / (bySize.length - at)) - 2;
+      if (document.text.length > own) {
+        document.text = await read(own - HEADING_CHARS)(document.file);
+      }
+      left -= document.text.length + 2;
+    }
+    const texts = [...documents.map(({ text }) => text), ...sheets];
+    const others = message.imageAttachments?.filter((file) => !isOfficeFile(file));
     sent.push({
       ...message,
       content: [...texts, message.content].filter(Boolean).join('\n\n'),
@@ -184,6 +378,6 @@ export const getRunnablePythonNote = (
         `The ${JSON.stringify(name)} attached to this message is ${JSON.stringify(pythonName)} there.`
     ),
     `For a chart, do not use matplotlib: ${SHOW_CHART_NOTE}`,
-    `To give the user a file, save it in /output. ${DOCUMENT_NOTE} You will not see the result. Do not mention this note.]`,
+    `To give the user a file, save it in /output. ${DOCUMENT_NOTE}${hasDocument(files) ? ` ${ATTACHED_DOCUMENT_NOTE}` : ''} You will not see the result. Do not mention this note.]`,
   ].join(' ');
 };

@@ -66,7 +66,10 @@ export const getReportToSave = (
 ): ReportToSave | undefined => {
   if (!thread || !canBecomeReport(runs, messages, messageId)) return undefined;
   const before = getMessagesBefore(messages, messageId);
-  const { files, names, missing } = collectPythonFiles(before);
+  const collected = collectPythonFiles(before);
+  const { names, missing } = collected;
+  // A report runs on tables, so a Word or PowerPoint file in the chat is none of its files.
+  const files = collected.files.filter((file) => isDataFile(toAttachment(file)));
   const isNamed = (name: string) => runs.some(({ code }) => code.includes(name));
   // Without any file left, code that names none can't run either.
   const missingFiles = files.length ? missing.filter(isNamed) : missing;

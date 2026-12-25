@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { MAX_CHAT_CONTENT_CHARS, MAX_CHAT_MESSAGE_CHARS, type ImageAttachment } from 'utils';
 import {
   buildContextMessages,
+  describeFilesNotSent,
   getContextMessageLimit,
   HOSTED_CONTEXT_MESSAGES,
   type ContextMessage,
@@ -99,7 +100,7 @@ test('earlier attachments become a note instead of being sent again', () => {
 
   assert.equal(
     messages[0].content,
-    'look at this\n\n[Attached earlier, not sent again: cat.png, dog.png]'
+    "look at this\n\n[Attached earlier, not sent again: cat.png, dog.png. You can't open them now. If the user asks for something that the chat so far doesn't say, tell them to attach the file again. Never guess what it says.]"
   );
   assert.equal(messages[0].imageAttachments, undefined);
 });
@@ -134,7 +135,7 @@ test('earlier messages stay within the per-message limit', () => {
   );
 
   assert.ok(earlier.content.length <= MAX_CHAT_MESSAGE_CHARS, `length ${earlier.content.length}`);
-  assert.ok(earlier.content.endsWith('[Attached earlier, not sent again: shot.png]'));
+  assert.ok(earlier.content.endsWith(describeFilesNotSent(['shot.png'])));
 });
 
 test('the chat chooses how many messages; free models stop at the hosted cap', () => {
@@ -213,7 +214,7 @@ test('a data file from earlier is named as Python opens it, apart from files tha
     undefined,
     { hosted: false, pythonFileNames: new Map([['a', 'sales-2.csv']]) }
   );
-  assert.equal(first.content, 'Look\n\n[Attached earlier, not sent again: cat.png]');
+  assert.equal(first.content, `Look\n\n${describeFilesNotSent(['cat.png'])}`);
   assert.deepEqual(first.earlierDataFiles, [{ name: 'sales.csv', pythonName: 'sales-2.csv' }]);
 });
 
