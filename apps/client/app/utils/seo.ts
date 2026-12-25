@@ -3,7 +3,7 @@ import type { MetaDescriptor } from 'react-router';
 import { POLYCHAT_APP_DESCRIPTION, POLYCHAT_APP_NAME, POLYCHAT_APP_URL } from 'utils';
 
 /** The pages search engines should list. Each is its own canonical address; the sitemap lists them. */
-export const INDEXED_PATHS = ['/', '/compare'] as const;
+export const INDEXED_PATHS = ['/', '/compare', '/privacy', '/terms'] as const;
 
 type IndexedPath = (typeof INDEXED_PATHS)[number];
 

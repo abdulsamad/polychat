@@ -7,7 +7,6 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   getDefaultThread,
   configAtom,
-  configSaveEffect,
   defaultConfig,
   enqueuePersistence,
   clearThreadMessagesAtom,
@@ -155,7 +154,6 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
   useAtomValue(threadSaveEffect);
   useAtomValue(messageSaveEffect);
   useAtomValue(newChatSessionEffect);
-  useAtomValue(configSaveEffect);
 
   const navigate = useNavigate();
   const location = useLocation();
