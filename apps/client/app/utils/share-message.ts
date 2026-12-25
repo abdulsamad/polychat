@@ -1,6 +1,7 @@
 import type { ImageAttachment } from 'utils';
 
-import { isPointer, withFile } from '@/utils/stored-files';
+import { isBase64Url } from '@/utils/data-url';
+import { isPointer, toFile } from '@/utils/stored-files';
 
 const canShareFiles = (files: File[]) =>
   files.length > 0 && typeof navigator.canShare === 'function' && navigator.canShare({ files });
@@ -18,24 +19,25 @@ export const shareWithFiles = async (
   attachments: readonly ImageAttachment[],
   summary: string
 ) => {
-  const whole = await Promise.all(attachments.map(withFile));
-  const files = await Promise.all(
-    whole
-      .filter((file) => !isPointer(file))
-      .map(async ({ dataUrl, name, mediaType }) => {
-        const response = await fetch(dataUrl);
-        if (!response.ok) throw new Error(`Attachment request failed: ${response.status}`);
-        const blob = await response.blob();
-        return new File([blob], name, { type: mediaType || blob.type });
-      })
+  const read = await Promise.all(
+    attachments.map(async (attachment) => {
+      const { dataUrl, name, mediaType } = attachment;
+      // Safari can't fetch a large data URL.
+      if (isPointer(attachment) || isBase64Url(dataUrl)) return toFile(attachment);
+      const response = await fetch(dataUrl);
+      if (!response.ok) throw new Error(`Attachment request failed: ${response.status}`);
+      const blob = await response.blob();
+      return new File([blob], name, { type: mediaType || blob.type });
+    })
   );
+  const files = read.filter((file) => file !== null);
   const shareable = files.filter((file) => canShareFiles([file]));
   if (!canShareFiles(shareable)) return navigator.share({ text: summary });
 
   const left = [
     ...files.filter((file) => !shareable.includes(file)),
     // Gone from this browser.
-    ...whole.filter(isPointer),
+    ...attachments.filter((_, at) => !read[at]),
   ].map(({ name }) => name);
   return navigator.share({
     text: [text.trim(), ...left].filter(Boolean).join('\n') || undefined,

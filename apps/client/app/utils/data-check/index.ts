@@ -6,13 +6,12 @@ import type { ImageAttachment } from 'utils';
 
 import { isTouchDevice } from '@/utils';
 import { isDataFile, isSpreadsheet } from '@/utils/python/chat-files';
-import { isPointer, withFile } from '@/utils/stored-files';
+import { isPointer, readStoredFile } from '@/utils/stored-files';
+import { getMaxBytes } from './limits';
 import type { DataCheckRequest, DataCheckResult } from './types';
 
 /** Bigger files wait to be asked for, so attaching one costs a phone nothing. */
 const MAX_UNASKED_BYTES = 5 * 1024 * 1024;
-/** A CSV file is read up to here. The others can only be read whole. */
-const MAX_BYTES = 24 * 1024 * 1024;
 const TIME_LIMIT_MS = 30_000;
 
 export type DataCheckState =
@@ -62,15 +61,22 @@ export const isCheckedUnasked = (attachment: ImageAttachment) =>
 
 const createRequest = (
   attachment: ImageAttachment,
+  file: Blob | string,
   table?: number
 ): DataCheckRequest | undefined => {
-  const { dataUrl, mediaType } = attachment;
+  const { mediaType } = attachment;
   const kind = isSpreadsheet(attachment) ? 'xlsx' : mediaType === 'text/csv' ? 'csv' : 'json';
-  const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
+  const isTouch = isTouchDevice();
+  const maxBytes = getMaxBytes(isTouch);
+  const start = typeof file === 'string' ? file.indexOf(',') + 1 : 0;
   const size =
-    Math.floor((base64.length * 3) / 4) - (/=*$/.exec(base64.slice(-2))?.[0].length ?? 0);
-  if (size <= MAX_BYTES) return { kind, base64, size, table, isTouch: isTouchDevice() };
-  return kind === 'csv' ? { kind, base64: base64.slice(0, (MAX_BYTES / 3) * 4), size } : undefined;
+    typeof file === 'string'
+      ? Math.floor(((file.length - start) * 3) / 4) - /=*$/.exec(file.slice(-2))![0].length
+      : file.size;
+  // A workbook's own limits are on what is unpacked.
+  if (size <= maxBytes || kind === 'xlsx') return { kind, file, size, table, isTouch };
+  const end = typeof file === 'string' ? start + Math.floor(maxBytes / 3) * 4 : maxBytes;
+  return kind === 'csv' ? { kind, file: file.slice(0, end), size } : undefined;
 };
 
 const runNext = () => {
@@ -94,10 +100,10 @@ const runNext = () => {
     setState(job, { status: 'done', result });
   };
 
-  const check = (file: ImageAttachment) => {
+  const check = (file: Blob | string | null) => {
     if (running?.end !== end) return;
-    if (isPointer(file)) return finish({ failure: 'missing' });
-    const request = createRequest(file, job.table);
+    if (!file) return finish({ failure: 'missing' });
+    const request = createRequest(job.attachment, file, job.table);
     if (!request) return finish({ failure: 'too-big' });
     setState(job, { status: 'checking' });
     try {
@@ -111,9 +117,9 @@ const runNext = () => {
       finish({ failure: 'unavailable' });
     }
   };
-  if (!isPointer(job.attachment)) return check(job.attachment);
+  if (!isPointer(job.attachment)) return check(job.attachment.dataUrl);
   setState(job, { status: 'checking' });
-  withFile(job.attachment).then(check, () => finish({ failure: 'unavailable' }));
+  readStoredFile(job.attachment).then(check, () => finish({ failure: 'unavailable' }));
 };
 
 /** Checks a file unless that is done already. One that someone is looking at goes first. */

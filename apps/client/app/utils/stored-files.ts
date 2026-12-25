@@ -45,6 +45,15 @@ export const withFile = async (attachment: ImageAttachment): Promise<ImageAttach
   return { ...file, dataUrl: await readFileAsDataUrl(blob) };
 };
 
+/** The attachment as a file of its own, or null when this browser no longer has it. */
+export const toFile = async (attachment: ImageAttachment) => {
+  const { dataUrl, name, mediaType } = attachment;
+  const content = isPointer(attachment)
+    ? await readStoredFile(attachment)
+    : dataUrl && decodeDataUrl(dataUrl);
+  return content ? new File([content], name, { type: mediaType }) : null;
+};
+
 type WithAttachments = Pick<IMessage, 'imageAttachments' | 'fileAttachments'>;
 
 const mapAttachments = async <T extends WithAttachments>(

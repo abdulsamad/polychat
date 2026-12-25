@@ -25,8 +25,8 @@ const MAX_HEADER_CHARS = 64 * 1024;
 
 export const backupLimits = {
   lineChars: 256 * MB,
-  /** A real backup is mostly media, which barely shrinks, or text that fits in memory anyway. */
-  unpackedChars: (fileBytes: number) => Math.max(1024 * MB, fileBytes * 10),
+  /** Data files can shrink to a fiftieth, so this has room for dozens of large ones. */
+  unpackedChars: (fileBytes: number) => Math.max(4096 * MB, fileBytes * 10),
 };
 
 const headerSchema = z.object({

@@ -128,8 +128,9 @@ export type DataCheckResult = { check: DataCheck } | { failure: DataCheckFailure
 
 export interface DataCheckRequest {
   kind: DataFileKind;
-  base64: string;
-  /** Of the whole file, when `base64` is only its start. */
+  /** The file, or its data URL when a message holds it. */
+  file: Blob | string;
+  /** Of the whole file, when `file` is only its start. */
   size: number;
   table?: number;
   /** A worker can't tell. */

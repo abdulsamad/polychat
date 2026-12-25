@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { beforeEach, mock, test } from 'node:test';
 import type { ImageAttachment } from 'utils';
 
+import { XLSX_MEDIA_TYPE } from '@/utils';
+
 import {
   getDataChecks,
   isCheckedUnasked,
@@ -15,6 +17,7 @@ mock.timers.enable({ apis: ['setTimeout'] });
 
 type Way = 'answers' | 'hangs' | 'breaks' | 'is refused';
 let way: Way = 'answers';
+let isTouch = false;
 let sent: string[] = [];
 let live = 0;
 let most = 0;
@@ -28,8 +31,8 @@ class FakeWorker {
     live += 1;
     most = Math.max(most, live);
   }
-  postMessage({ base64 }: { base64: string }) {
-    sent.push(base64);
+  postMessage({ file }: { file: string }) {
+    sent.push(file.slice(file.indexOf(',') + 1));
     if (this.way === 'answers')
       queueMicrotask(() => this.onmessage?.({ data: { failure: 'empty' } }));
     if (this.way === 'breaks') queueMicrotask(() => this.onerror?.());
@@ -40,7 +43,7 @@ class FakeWorker {
 }
 Object.assign(globalThis, {
   Worker: FakeWorker,
-  window: { matchMedia: () => ({ matches: false }) },
+  window: { matchMedia: () => ({ matches: isTouch }) },
 });
 
 const tick = async (ms = 1) => {
@@ -145,7 +148,7 @@ test('a check that hangs or breaks lets the next one go', async () => {
   assert.deepEqual([look(fine), look(refused), live], ['empty', 'empty', 0]);
 });
 
-test('big files wait to be asked for, and only a CSV file is read in part', async () => {
+test('big files wait to be asked for, and a CSV file is read in part', async () => {
   const most5 = 5 * 1024 * 1024;
   assert.equal(isCheckedUnasked({ ...makeFile('small'), size: most5 }), true);
   assert.equal(isCheckedUnasked({ ...makeFile('big'), size: most5 + 1 }), false);
@@ -154,11 +157,24 @@ test('big files wait to be asked for, and only a CSV file is read in part', asyn
   const json = makeFile('json', `${base64}QUFB`, 'application/json');
   const csv = makeFile('csv', `${base64}QUFB`);
   const whole = makeFile('whole', base64, 'application/json');
-  for (const attachment of [json, csv, whole]) requestDataCheck({ attachment });
+  // What is unpacked of a workbook has limits of its own.
+  const book = makeFile('book', `${base64}QUFB`, XLSX_MEDIA_TYPE);
+  for (const attachment of [json, csv, whole, book]) requestDataCheck({ attachment });
   await tick();
   assert.equal(look(json), 'too-big');
   assert.deepEqual(
     sent.map(({ length }) => length),
-    [base64.length, base64.length]
+    [base64.length, base64.length, base64.length + 4]
+  );
+
+  // A phone can hold a file from a computer, through a backup.
+  isTouch = true;
+  sent = [];
+  for (const attachment of [{ ...csv }, { ...whole }]) requestDataCheck({ attachment });
+  await tick();
+  isTouch = false;
+  assert.deepEqual(
+    sent.map((file) => Math.floor(file.length * 0.75)),
+    [10 * 1024 * 1024 - 1]
   );
 });

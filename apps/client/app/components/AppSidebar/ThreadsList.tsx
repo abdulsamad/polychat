@@ -75,6 +75,7 @@ import {
   exportThreadMarkdown,
   formatThreadForSharing,
 } from '@/utils/thread-export';
+import { MAX_IMPORT_MB } from '@/utils/thread-import';
 import {
   getListedForkName,
   groupThreadsByRoot,
@@ -201,13 +202,23 @@ const Match = ({ children }: { children: ReactNode }) => (
 const noMessagesAtom = atom<Record<string, IMessage[]>>({});
 
 /** An export has only the name of a file this browser no longer has. */
-const sayMissingFiles = (count: number) => {
-  if (!count) return;
-  toast.warning(
-    count === 1
-      ? "1 file is no longer in this browser, so it isn't in the export"
-      : `${count} files are no longer in this browser, so they aren't in the export`
-  );
+const describeJsonExport = ({
+  missingFiles,
+  canImport,
+}: Awaited<ReturnType<typeof exportThreadJson>>) => {
+  if (missingFiles) {
+    toast.warning(
+      missingFiles === 1
+        ? "1 file is no longer in this browser, so it isn't in the export"
+        : `${missingFiles} files are no longer in this browser, so they aren't in the export`
+    );
+  }
+  if (!canImport) {
+    toast.warning('This export is too large to import again', {
+      description: `On a computer, imports take up to ${MAX_IMPORT_MB} MB. To move this chat, use Settings > Backup.`,
+      duration: 10_000,
+    });
+  }
 };
 
 const ThreadsList = () => {
@@ -705,10 +716,16 @@ const ThreadsList = () => {
                   thread?.id === id ? thread : item,
                   store.get(threadMessagesAtom)[id] || []
                 )
-                  .then(sayMissingFiles)
+                  .then(describeJsonExport)
                   .catch((error: unknown) => {
                     console.error('Failed to export the chat as JSON:', error);
-                    toast.error("Couldn't export this chat");
+                    toast.error("Couldn't export this chat", {
+                      // Text can only be so long, and every file is in it.
+                      description:
+                        error instanceof RangeError
+                          ? 'Its files are too large for one JSON file. Settings > Backup can save them.'
+                          : undefined,
+                    });
                   })
               }>
               JSON (full chat)

@@ -5,6 +5,7 @@ import type { IMessage, IThreads } from '@/store';
 import { downloadBlob } from '@/utils';
 import { getChartName, getChartTable } from '@/utils/python/chart-format';
 import { countMissingFiles, withFiles } from '@/utils/stored-files';
+import { MAX_IMPORT_MB } from '@/utils/thread-import';
 
 // Hosted models have a display name in the catalog. Models from the person's own keys keep their
 // id, as the chat shows it: looking their names up would ask every provider for its model list.
@@ -109,13 +110,14 @@ export const exportThreadJson = async (
   messages: readonly IMessage[]
 ) => {
   const whole = await withFiles(messages);
-  downloadBlob(
-    new Blob([JSON.stringify({ thread, messages: whole }, null, 2)], {
-      type: 'application/json;charset=utf-8',
-    }),
-    getExportFileName(name, 'json')
-  );
-  return countMissingFiles(whole);
+  const file = new Blob([JSON.stringify({ thread, messages: whole }, null, 2)], {
+    type: 'application/json;charset=utf-8',
+  });
+  downloadBlob(file, getExportFileName(name, 'json'));
+  return {
+    missingFiles: countMissingFiles(whole),
+    canImport: file.size <= MAX_IMPORT_MB * 1024 * 1024,
+  };
 };
 
 /** Whether a message is part of the exchange: one that failed or never went out isn't. */

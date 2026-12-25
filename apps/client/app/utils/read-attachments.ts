@@ -9,19 +9,35 @@ import {
   readFileAsDataUrl,
   XLSX_MEDIA_TYPE,
 } from '@/utils';
-import { canOpenOfficeFile, isOfficeFile } from '@/utils/python/chat-files';
+import { canOpenOfficeFile, isOfficeFile, isPythonFile } from '@/utils/python/chat-files';
+import { FILE_MISSING_TEXT, toFile } from '@/utils/stored-files';
+
+type FileInfo = Pick<File, 'name' | 'type' | 'size'>;
+
+/** A file, or one from an earlier message, which is loaded only when its turn comes. */
+export type FileToAttach = File | (FileInfo & { attached: ImageAttachment });
+
+export const attachAgain = (attached: ImageAttachment): FileToAttach => ({
+  name: attached.name,
+  type: attached.mediaType,
+  size: attached.size,
+  attached,
+});
 
 const MB = 1024 * 1024;
 
 const TABLE_ADVICE = 'Keep only the columns or rows you need';
 
-/** In MB: every message save writes a chat's files again, so large ones slow the app and fill storage. */
+/**
+ * In MB, from measurements: Python holds a file and its table in memory, which phones have little of,
+ * and takes over a second a megabyte to open an Excel file, of the minute that a run has.
+ */
 const sizeLimits = [
-  { mediaType: 'text/csv', kind: 'CSV', limit: 25, touchLimit: 10, advice: TABLE_ADVICE },
+  { mediaType: 'text/csv', kind: 'CSV', limit: 100, touchLimit: 10, advice: TABLE_ADVICE },
   {
     mediaType: 'application/json',
     kind: 'JSON',
-    limit: 25,
+    limit: 100,
     touchLimit: 10,
     advice: 'Keep only the records you need',
   },
@@ -29,14 +45,14 @@ const sizeLimits = [
   {
     mediaType: DOCX_MEDIA_TYPE,
     kind: 'Word',
-    limit: 10,
+    limit: 25,
     touchLimit: 5,
     advice: 'Compress its pictures or keep only the pages you need',
   },
   {
     mediaType: PPTX_MEDIA_TYPE,
     kind: 'PowerPoint',
-    limit: 10,
+    limit: 25,
     touchLimit: 5,
     advice: 'Compress its pictures or keep only the slides you need',
   },
@@ -113,9 +129,50 @@ export const getFormatToSaveAs = (
 export const getUploadBytes = (file: Pick<ImageAttachment, 'mediaType' | 'size'>) =>
   isOfficeFile(file) ? 0 : file.size;
 
+const isTooLarge = (file: FileInfo) => {
+  const limits = sizeLimits.find(({ mediaType }) => mediaType === getFileMediaType(file));
+  return Boolean(limits && file.size > (isTouchDevice() ? limits.touchLimit : limits.limit) * MB);
+};
+
+/** Python holds all of a chat's files at once: 400 MB of them took 3 GB, more than a tab may get. */
+const MAX_CHAT_MB = 200;
+
+/**
+ * Leaves out the files that would be too much together with those the chat has. One too large for
+ * any chat stays in, as `readAttachments` says so.
+ */
+export const fitInChat = <T extends FileInfo>(
+  files: readonly T[],
+  held: readonly Pick<ImageAttachment, 'name' | 'mediaType' | 'size'>[]
+) => {
+  // One attached again is opened once.
+  const sizes = new Map<string, number>();
+  const add = ({ name, size }: { name: string; size: number }) =>
+    sizes.set(`${size} ${name}`, size);
+  held.filter(isPythonFile).forEach(add);
+  const leftOut: string[] = [];
+  const fitting = files.filter((file) => {
+    const key = `${file.size} ${file.name}`;
+    const isCounted = isPythonFile({ mediaType: getFileMediaType(file) }) && !isTooLarge(file);
+    if (!isCounted || sizes.has(key)) return true;
+    const total = [...sizes.values()].reduce((sum, size) => sum + size, file.size);
+    if (total <= MAX_CHAT_MB * MB) return Boolean(add(file));
+    leftOut.push(file.name);
+    return false;
+  });
+  const [first, ...others] = leftOut;
+  return {
+    fitting,
+    problem:
+      first &&
+      `A chat can hold up to ${MAX_CHAT_MB} MB of data, Word and PowerPoint files. To use ${first}${others.length ? ` and ${others.length} more` : ''}, start a new chat.`,
+  };
+};
+
 /** One message for each kind of file, which names the first of them. */
-const describeLargeFiles = (files: readonly File[], isTouch: boolean) =>
-  sizeLimits.flatMap(({ mediaType, kind, limit, touchLimit, advice }) => {
+const describeLargeFiles = (files: readonly FileInfo[]) => {
+  const isTouch = isTouchDevice();
+  return sizeLimits.flatMap(({ mediaType, kind, limit, touchLimit, advice }) => {
     const [first, ...others] = files.filter((file) => getFileMediaType(file) === mediaType);
     if (!first) return [];
     // Rounded up, or a file just over the limit would seem to be right on it.
@@ -127,6 +184,7 @@ const describeLargeFiles = (files: readonly File[], isTouch: boolean) =>
       `${first.name} is ${size} MB${more}. ${kind} files can be up to ${isTouch ? touchLimit : limit} MB${isTouch ? ' on phones and tablets' : ''}. ${advice}, then attach it again.`,
     ];
   });
+};
 
 const describeClosedFiles = ([first, ...others]: readonly ImageAttachment[]) => {
   if (!first) return [];
@@ -140,43 +198,66 @@ const describeClosedFiles = ([first, ...others]: readonly ImageAttachment[]) => 
   ];
 };
 
-/** Reads files for the composer, except those named in `problem`: too large, or damaged. */
-export const readAttachments = async (files: readonly File[]) => {
-  const isTouch = isTouchDevice();
-  const isTooLarge = (file: File) => {
-    const limits = sizeLimits.find(({ mediaType }) => mediaType === getFileMediaType(file));
-    return Boolean(limits && file.size > (isTouch ? limits.touchLimit : limits.limit) * MB);
-  };
-  const tooLarge = describeLargeFiles(files.filter(isTooLarge), isTouch);
-  const read = await Promise.all(
-    files
-      .filter((file) => !isTooLarge(file))
-      .map(async (file) => {
-        const mediaType = getFileMediaType(file);
-        const dataUrl = (await readFileAsDataUrl(file)).replace(
-          /^data:[^,]*,/,
-          `data:${mediaType};base64,`
-        );
-        const attachment: ImageAttachment = {
-          id: crypto.randomUUID(),
-          name: file.name,
-          mediaType,
-          size: file.size,
-          dataUrl,
-        };
-        const canOpen = !isOfficeFile(attachment) || (await canOpenOfficeFile(attachment));
-        return { attachment, canOpen };
-      })
-  );
-  const closed = read.filter(({ canOpen }) => !canOpen).map(({ attachment }) => attachment);
+const describeUnread = ([first, ...others]: readonly FileInfo[]) =>
+  first
+    ? [
+        `Couldn't read ${first.name}${others.length ? ` and ${others.length} more` : ''}. Check that you can still open ${others.length ? 'them' : 'it'}, then try again.`,
+      ]
+    : [];
+
+/**
+ * Reads files for the composer, except those named in `problem`: too large, damaged or unreadable.
+ * One after the other, so large ones take no more memory than they have to. Any no longer wanted
+ * is left out.
+ */
+export const readAttachments = async (
+  files: readonly FileToAttach[],
+  isWanted: (file: FileToAttach) => boolean = () => true
+) => {
+  const read: { file: FileToAttach; attachment: ImageAttachment; canOpen: boolean }[] = [];
+  const unread: FileToAttach[] = [];
+  let isMissing = false;
+  for (const file of files) {
+    if (isTooLarge(file) || !isWanted(file)) continue;
+    const mediaType = getFileMediaType(file);
+    try {
+      const content = 'attached' in file ? await toFile(file.attached) : file;
+      if (!content) {
+        isMissing = true;
+        continue;
+      }
+      const attachment: ImageAttachment = {
+        id: crypto.randomUUID(),
+        name: file.name,
+        mediaType,
+        size: content.size,
+        // The type goes in first: changing it in the data URL would copy a large file.
+        dataUrl: await readFileAsDataUrl(content.slice(0, content.size, mediaType)),
+      };
+      const canOpen = !isOfficeFile(attachment) || (await canOpenOfficeFile(attachment));
+      read.push({ file, attachment, canOpen });
+    } catch (error) {
+      console.error('Failed to read a file', error);
+      unread.push(file);
+    }
+  }
+  // Asked again, since a file can be taken out while a later one is read.
+  const wanted = read.filter(({ file }) => isWanted(file));
+  const closed = wanted.filter(({ canOpen }) => !canOpen).map(({ attachment }) => attachment);
   return {
-    attachments: read.flatMap(({ attachment, canOpen }) => (canOpen ? [attachment] : [])),
-    problem: [...tooLarge, ...describeClosedFiles(closed)].join(' ') || undefined,
+    attachments: wanted.filter(({ canOpen }) => canOpen).map(({ attachment }) => attachment),
+    problem:
+      [
+        ...describeLargeFiles(files.filter(isTooLarge)),
+        ...describeClosedFiles(closed),
+        ...describeUnread(unread.filter(isWanted)),
+        ...(isMissing ? [`${FILE_MISSING_TEXT}.`] : []),
+      ].join(' ') || undefined,
   };
 };
 
 /** What to tell someone whose files are of a type no model takes. */
-export const describeUnsupportedFiles = (files: readonly File[], otherwise: string) => {
+export const describeUnsupportedFiles = (files: readonly FileInfo[], otherwise: string) => {
   const unsupported = files.filter((file) => !getAttachmentKind(getFileMediaType(file)));
   let explained = 0;
   const steps = otherFormats.flatMap(({ app, extension, names, verb = 'save' }) => {

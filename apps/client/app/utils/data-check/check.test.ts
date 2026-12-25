@@ -17,7 +17,7 @@ import type { DataCheck, DataFileKind, FindingKind } from './types';
 
 const run = (kind: DataFileKind, content: string | Uint8Array, table?: number, size?: number) => {
   const bytes = Buffer.from(content as string);
-  return checkFile({ kind, base64: bytes.toString('base64'), size: size ?? bytes.length, table });
+  return checkFile({ kind, file: new Blob([bytes]), size: size ?? bytes.length, table });
 };
 const check = async (...input: Parameters<typeof run>): Promise<DataCheck> => {
   const result = await run(...input);
