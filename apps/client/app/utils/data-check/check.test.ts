@@ -442,6 +442,7 @@ test('hostile workbooks stop at the limits, and say how much was read', async ()
     describePart(big),
     /read only the first [\d,.]+ rows, about \d+% of the sheet\..*Python can read all of it/
   );
+  assert.match(describePart(big, true), /that part\. Download the file to see all of it\.$/);
 
   // Rows far apart and one cell at the far edge must not become millions of empty cells.
   const sparse = many(
@@ -679,6 +680,9 @@ test('a file that is not what its name says, or not UTF-8', async () => {
   ])
     assert.deepEqual(await run('csv', bytes), { failure: 'not-csv' });
   assert.match(describeFailure('not-csv').detail, /save it as CSV or \.xlsx/);
+  // A file that Run made has no copy to attach, and nobody to ask.
+  for (const failure of ['damaged', 'not-csv', 'too-slow'] as const)
+    assert.doesNotMatch(describeFailure(failure, true).detail, /attach|ask|save it as/i);
 
   const latin = await check('csv', Buffer.from('Stadt,n\nK\xf6ln,1\nBonn,2\n', 'latin1'));
   assert.deepEqual([things(latin), notes(latin)], [[], ['encoding']]);

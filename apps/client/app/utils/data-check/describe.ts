@@ -32,7 +32,10 @@ export const describeSize = ({ rows, columnCount, share }: DataCheck) =>
   `${share === undefined ? '' : 'First '}${countOf(rows, 'row')}, ${countOf(columnCount, 'column')}`;
 
 /** Said wherever only a part was read, since every count is then of that part alone. */
-export const describePart = ({ share, rows, columns, columnCount, source }: DataCheck) => {
+export const describePart = (
+  { share, rows, columns, columnCount, source }: DataCheck,
+  isFromRun = false
+) => {
   const isCut = share !== undefined;
   const leavesOutColumns = columns.length < columnCount;
   if (!isCut && !leavesOutColumns) return '';
@@ -41,13 +44,16 @@ export const describePart = ({ share, rows, columns, columnCount, source }: Data
       `To stay fast, this check read only the first ${countOf(rows, 'row')}${share ? `, about ${formatShare(share)} of the ${source === 'sheet' ? 'sheet' : 'file'}` : ''}. Everything here is about that part.`,
     leavesOutColumns &&
       `${isCut ? 'It' : 'To stay fast, this check'} covers only the first ${columns.length.toLocaleString()} of ${countOf(columnCount, 'column')}, and it didn't look for repeated rows.`,
-    'Your whole file is still attached, and Python can read all of it.',
+    isFromRun
+      ? 'Download the file to see all of it.'
+      : 'Your whole file is still attached, and Python can read all of it.',
   ]
     .filter(Boolean)
     .join(' ');
 };
 
-export const describeFailure = (failure: DataCheckFailure) => {
+/** A file that Run made isn't attached, and no model can be asked about it. */
+export const describeFailure = (failure: DataCheckFailure, isFromRun = false) => {
   switch (failure) {
     case 'empty':
       return { title: 'This file is empty', detail: 'There is nothing in it to check.' };
@@ -56,12 +62,16 @@ export const describeFailure = (failure: DataCheckFailure) => {
     case 'damaged':
       return {
         title: "This file can't be opened",
-        detail: 'It may be damaged. Save a new copy and attach that.',
+        detail: isFromRun
+          ? 'The code may not have written it correctly.'
+          : 'It may be damaged. Save a new copy and attach that.',
       };
     case 'not-csv':
       return {
         title: "This isn't a CSV file",
-        detail: 'Open it in Excel and save it as CSV or .xlsx.',
+        detail: isFromRun
+          ? 'The code may have saved another kind of file under this name.'
+          : 'Open it in Excel and save it as CSV or .xlsx.',
       };
     case 'not-json':
       return {
@@ -81,7 +91,9 @@ export const describeFailure = (failure: DataCheckFailure) => {
     case 'too-slow':
       return {
         title: 'This took too long, so it was stopped',
-        detail: 'You can still ask about the file.',
+        detail: isFromRun
+          ? 'Download it to open it in another app.'
+          : 'You can still ask about the file.',
       };
     case 'unavailable':
       return { title: "The check couldn't start", detail: 'Reload the page and try again.' };

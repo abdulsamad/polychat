@@ -216,9 +216,16 @@ interface DataCheckReportProps {
   table?: number;
   onTableChange: (table: number) => void;
   onAsk?: (text: string) => void;
+  isFromRun?: boolean;
 }
 
-const DataCheckReport = ({ attachment, table, onTableChange, onAsk }: DataCheckReportProps) => {
+const DataCheckReport = ({
+  attachment,
+  table,
+  onTableChange,
+  onAsk,
+  isFromRun,
+}: DataCheckReportProps) => {
   const state = useDataCheckState(attachment, table);
   // The list of sheets stays while another one is checked, and focus with it.
   const first = useDataCheckState(attachment);
@@ -227,8 +234,9 @@ const DataCheckReport = ({ attachment, table, onTableChange, onAsk }: DataCheckR
   const isSheet = isSpreadsheet(attachment);
   const result = state?.status === 'done' ? state.result : undefined;
   const check = result && 'check' in result ? result.check : undefined;
-  const failure = result && 'failure' in result ? describeFailure(result.failure) : undefined;
-  const part = check && describePart(check);
+  const failure =
+    result && 'failure' in result ? describeFailure(result.failure, isFromRun) : undefined;
+  const part = check && describePart(check, isFromRun);
   const findsSameRows = check?.findings.some(({ kind }) => /^(?:same|empty)-rows$/.test(kind));
   const isStopped = state?.status === 'stopped';
 
