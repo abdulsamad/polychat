@@ -7,6 +7,7 @@ import {
   assistantsSyncEffect,
   chatTabLocksEffect,
   chatsBusyElsewhereAtom,
+  configSaveEffect,
   dequeueNextChatJobAtom,
   messageSaveEffect,
   giveUpChatAtom,
@@ -57,6 +58,8 @@ const ChatQueueProvider = () => {
   // Saved from every page: a reply that ends on another page is kept, and its chat's lock is let
   // go only once it is.
   useAtomValue(messageSaveEffect);
+  // Settings opens from every page.
+  useAtomValue(configSaveEffect);
   useAtomValue(assistantsSyncEffect);
   useAtomValue(restoreSyncEffect);
   useAtomValue(assistantDraftsSessionEffect);

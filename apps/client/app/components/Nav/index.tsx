@@ -1,14 +1,16 @@
 import { useMatch } from 'react-router';
 
 import { SidebarTrigger } from '@/components/ui/sidebar';
+import { useIsLegalPage } from '@/hooks/useIsLegalPage';
 
 import IncognitoToggle from './IncognitoToggle';
 import SettingsDropdown from './SettingsDropdown';
 
 const Nav = () => {
-  // Thread settings act on the selected thread, which the compare and movie pages do not use.
+  // Thread settings act on the selected thread, which the other pages do not use.
   const isCompareRoute = Boolean(useMatch('/compare'));
   const isMovieRoute = Boolean(useMatch('/movie/*'));
+  const isLegalPage = useIsLegalPage();
 
   return (
     <>
@@ -21,7 +23,7 @@ const Nav = () => {
             <span className="font-mono text-(--color-primary)">Poly</span>Chat
           </span>
         </div>
-        {!isCompareRoute && !isMovieRoute && (
+        {!isCompareRoute && !isMovieRoute && !isLegalPage && (
           <div className="ml-auto flex items-center gap-1">
             <IncognitoToggle />
             <SettingsDropdown />

@@ -10,3 +10,8 @@ export const POLYCHAT_APP_URL = 'https://polychat.abdulsamad.dev';
 /** What PolyChat does, sized for a search result snippet (150-160 characters). */
 export const POLYCHAT_APP_DESCRIPTION =
   'Chat with Gemini, GPT, Claude, Mistral, DeepSeek and local Ollama models in one app. Start free or bring your own API keys. Your chats stay in your browser.';
+
+/** Who runs PolyChat and how to reach them, as the privacy and terms pages name them. */
+export const POLYCHAT_OPERATOR = 'Abdul Samad';
+/** In parts, joined only on the page, so address collectors don't find it in the code or bundle. */
+export const POLYCHAT_CONTACT_PARTS = ['hello+polychat', 'abdulsamad.dev'] as const;
