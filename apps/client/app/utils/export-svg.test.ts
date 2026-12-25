@@ -47,8 +47,10 @@ test('parts that show each other are counted as often as they are drawn', () => 
     )
   );
   assert.ok(countDrawnParts(part({}, patterns)) > 1e8);
-  // It shows itself, which browsers leave out.
-  assert.equal(countDrawnParts(part({ id: 'loop' }, [part({ href: '#loop' })])), 2);
+  // Met from A first, B would look small, and every later use of B would count too little.
+  const loop = part({ id: 'a' }, [part({ id: 'b' }, [part({ href: '#a' }), part()])]);
+  const uses = Array.from({ length: 50 }, () => part({ href: '#b' }));
+  assert.equal(countDrawnParts(part({}, [loop, ...uses])), Infinity);
   assert.equal(countDrawnParts(part({ href: 'https://example.com/#a', fill: 'url(#gone)' })), 1);
 });
 
@@ -76,6 +78,11 @@ test('drawings that repeat parts out of sight are found', () => {
   assert.ok(hides(pattern, style('.a{fill:u\\72l(#p)}')));
   assert.ok(hides(gradient, style('.a{--b:url(#g)}')));
   assert.ok(hides(part({ style: '--b:url(#p)' }), pattern));
+  assert.ok(hides(part({ fill: 'u\\72l(#p)' }), pattern));
+  assert.ok(hides(part({ href: '#%70' }), pattern));
+  assert.ok(hides(part({ fill: 'url(#%70)' }), pattern));
+  assert.ok(hides(gradient, style('.a{fill:url(#%67)}')));
+  assert.equal(hides(part({ href: '#p' }), pattern), false);
   assert.ok(hides(part({ style: 'fill:u\\72l(#p)' }), pattern));
   assert.ok(hides(part({ href: ' data:ima\nge/svg+xml;base64,AAAA' })));
   assert.ok(hides(part({ attributeName: 'xlink:href', to: '#p' }, [], 'set')));
