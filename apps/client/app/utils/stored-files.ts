@@ -16,11 +16,11 @@ import { canKeepBlobs, getChatFile, hashFile, readChatFile, saveChatFile } from 
 import { isPythonFile } from '@/utils/python/chat-files';
 
 /**
- * Off: files are still written into their messages, as before. Turn it on only once the version
- * that reads pointers has been out for a while, since an older one can't open them. The privacy
- * page then says how long a deleted file can stay: change its `LAST_UPDATED` with it.
+ * On: data, Word and PowerPoint files are kept once each, apart from their messages. Turning it off
+ * writes new ones into their messages again, and the stored ones stay readable. A version from before
+ * pointers can't open them, so never go back to one.
  */
-export const fileStore = { isWriting: false };
+export const fileStore = { isWriting: true };
 
 export const FILE_MISSING_TEXT = 'This file is no longer in this browser';
 
