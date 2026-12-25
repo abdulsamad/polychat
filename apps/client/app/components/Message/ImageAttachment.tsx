@@ -1,16 +1,19 @@
 import { DownloadIcon, ImageOffIcon, XIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { toast } from 'sonner';
 
 import type { ImageAttachment as ImageAttachmentData } from 'utils';
 import { Button } from '@/components/ui/button';
 import DataFileButton from '@/components/DataCheck/DataFileButton';
 import FileTypeIcon from '@/components/FileTypeIcon';
+import { useOpenFile } from '@/components/FileViewer';
+import OpenFileButton from '@/components/FileViewer/OpenFileButton';
 import { FullSize } from '@/components/ThreadExport/FullSize';
 import { useIsFileMissing } from '@/hooks/useIsFileMissing';
-import { cn, downloadBlob, isDrawableImage } from '@/utils';
+import { cn, isDrawableImage } from '@/utils';
 import { canCheckData } from '@/utils/data-check';
-import { FILE_MISSING_TEXT, isPointer, readStoredFile } from '@/utils/stored-files';
+import { downloadAttachment } from '@/utils/download-attachment';
+import { getFileOpening } from '@/utils/file-text';
+import { FILE_MISSING_TEXT, isPointer } from '@/utils/stored-files';
 import { useIsStaticExport } from './static-export';
 import { VIEWER_IMAGE_ATTRIBUTE } from '@/components/Message/ImageEditorDialog';
 
@@ -18,7 +21,7 @@ interface ImageAttachmentProps {
   attachment: ImageAttachmentData;
   compact?: boolean;
   onRemove?: () => void;
-  /** Opens the picture in the full screen viewer. */
+  /** Opens the picture where it can move on to others. Without it, the picture opens by itself. */
   onOpen?: () => void;
   /** Shows what is in a data file. Other files ignore it. */
   onCheck?: () => void;
@@ -64,22 +67,17 @@ const ImageAttachment = ({
   const isMissing = useIsFileMissing(attachment);
   const isCheckable = Boolean(onCheck) && canCheckData(attachment) && !isMissing;
   const [imageError, setImageError] = useState(!attachment.dataUrl);
-  const canOpen = isCheckable || (isImage && !imageError && Boolean(onOpen));
+  const openFile = useOpenFile();
+  // An export has nothing that opens.
+  const opening = isStaticExport || isMissing ? undefined : getFileOpening(attachment);
+  const opensHere = opening === 'text' || opening === 'pdf';
+  const canOpen = isCheckable || opensHere || (opening === 'picture' && !imageError);
+  // The button of one of these has the name and size.
+  const isNamed = isCheckable || opensHere;
 
   useEffect(() => {
     setImageError(!attachment.dataUrl);
   }, [attachment.dataUrl]);
-
-  const download = async () => {
-    try {
-      const file = await readStoredFile(attachment);
-      if (file) downloadBlob(file, attachment.name);
-      else toast.error(FILE_MISSING_TEXT);
-    } catch (error) {
-      console.error('Failed to download a file:', error);
-      toast.error("Couldn't download the file");
-    }
-  };
 
   const picture = (
     <img
@@ -121,6 +119,14 @@ const ImageAttachment = ({
           className={cn('gap-3', COVERS_CARD)}
           iconClassName="size-11 self-start sm:size-14"
         />
+      ) : opensHere ? (
+        <OpenFileButton
+          attachment={attachment}
+          opening={opening}
+          detail={[kind?.label, formatBytes(attachment.size)].filter(Boolean).join(', ')}
+          className={cn('gap-3', COVERS_CARD)}
+          iconClassName="size-11 self-start sm:size-14"
+        />
       ) : !isImage ? (
         <div className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-muted sm:size-14">
           <FileTypeIcon name={attachment.name} className="size-9 sm:size-10" />
@@ -136,11 +142,13 @@ const ImageAttachment = ({
           aria-label={`Image unavailable: ${attachment.name}`}>
           <ImageOffIcon className={compact ? 'size-5' : 'size-8'} aria-hidden="true" />
         </div>
-      ) : onOpen ? (
+      ) : canOpen ? (
         <button
           type="button"
-          onClick={onOpen}
-          {...(viewerId ? { [VIEWER_IMAGE_ATTRIBUTE]: viewerId } : {})}
+          onClick={(event) =>
+            onOpen ? onOpen() : openFile(attachment, 'picture', event.currentTarget)
+          }
+          {...{ [VIEWER_IMAGE_ATTRIBUTE]: viewerId ?? attachment.id }}
           aria-label={`View ${attachment.name} full screen`}
           className={cn('group/open block', compact ? 'shrink-0' : 'w-full', COVERS_CARD)}>
           {picture}
@@ -154,13 +162,13 @@ const ImageAttachment = ({
       )}
       <figcaption
         className={
-          isCheckable
+          isNamed
             ? 'flex shrink-0 items-center gap-2 px-1 pointer-coarse:gap-0'
             : compact
               ? 'flex min-w-0 flex-1 items-center gap-2 px-1'
               : 'flex max-w-full items-center gap-2 px-2.5 py-1.5 text-xs text-muted-foreground'
         }>
-        {!isCheckable && !isImage && (
+        {!isNamed && !isImage && (
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span
               dir={isStaticExport ? 'auto' : undefined}
@@ -226,7 +234,7 @@ const ImageAttachment = ({
             )}
             title={`Download ${attachment.name}`}
             aria-label={`Download ${attachment.name}`}
-            onClick={() => void download()}>
+            onClick={() => void downloadAttachment(attachment)}>
             <DownloadIcon className="size-4" aria-hidden="true" />
           </Button>
         )}
