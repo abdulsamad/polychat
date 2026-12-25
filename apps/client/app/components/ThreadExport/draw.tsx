@@ -24,11 +24,12 @@ import {
 } from '@/utils/diagram';
 import {
   countDrawnParts,
-  hasUncountedParts,
+  holdsPictures,
   shortenNumbers,
   toCompactSvgUrl,
 } from '@/utils/export-svg';
 import type { addMermaidFrame } from '@/utils/mermaid-frame';
+import { drawSvgPicture } from '@/utils/svg-picture';
 
 export type { Drawings };
 
@@ -259,6 +260,8 @@ const createDiagramDrawer = (stage: Element, signal: AbortSignal) => {
   let room: Element | undefined;
   let current: Promise<MermaidFrame> | undefined;
   let count = 0;
+  let hasLoaded = false;
+  let isUnavailable = false;
   const open = async () => {
     const { addMermaidFrame } = await import('@/utils/mermaid-frame');
     room = addRoom(stage, DIAGRAM_ROOM);
@@ -266,17 +269,21 @@ const createDiagramDrawer = (stage: Element, signal: AbortSignal) => {
   };
 
   return async (code: string): Promise<DrawnDiagram> => {
+    // One failed load is enough to wait for.
+    if (isUnavailable) throw new Error('Mermaid did not load');
     try {
       const { frame, ready } = await within((current ??= open()), LOAD_LIMIT_MS, signal);
       const mermaid = await within(ready, LOAD_LIMIT_MS, signal);
+      hasLoaded = true;
       const id = `drawn-diagram-${(count += 1)}`;
       const drawIn = async (theme: 'default' | 'dark') => {
         const image = await within(
-          drawDiagram(mermaid, code, theme, `${id}-${theme}`),
+          drawDiagram(mermaid, code, theme, `${id}-${theme}`, ['themeCSS']),
           DIAGRAM_LIMIT_MS,
           signal
         );
         const drawing = new DOMParser().parseFromString(image.markup, 'image/svg+xml');
+        if (holdsPictures(drawing.documentElement)) throw new Error('It holds a picture');
         shortenNumbers(drawing.documentElement);
         return { ...image, markup: new XMLSerializer().serializeToString(drawing) };
       };
@@ -292,32 +299,42 @@ const createDiagramDrawer = (stage: Element, signal: AbortSignal) => {
     } catch (error) {
       room?.remove();
       current = undefined;
+      isUnavailable = !hasLoaded;
       throw error;
     }
   };
 };
 
-/**
- * As the preview shows it: an image, which runs and loads nothing. The preview waits for a press,
- * while a file shows it at once, so one that could freeze the page stays code.
- */
-const drawSvg = async (code: string, signal: AbortSignal): Promise<DrawnDiagram> => {
+const ANIMATED = /<(?:animate|set\b)|@keyframes/i;
+
+/** A picture of it, so the drawing itself never reaches who opens the file. */
+const drawSvg = async (
+  code: string,
+  stage: Element,
+  signal: AbortSignal
+): Promise<DrawnDiagram> => {
   const image = toSvgImage(code);
   const { documentElement } = new DOMParser().parseFromString(image.markup, 'image/svg+xml');
-  if (hasUncountedParts(documentElement) || countDrawnParts(documentElement) > MAX_SVG_PARTS) {
-    throw new Error('It is too much to draw');
+  if (countDrawnParts(documentElement) > MAX_SVG_PARTS) throw new Error('It is too much to draw');
+  // What browsers use for one that names no size.
+  const { width = 300, height = 150 } = getSvgDisplaySize(image);
+  const { src } = toImage({ markup: image.markup, width, height });
+  const ended = new AbortController();
+  const room = addRoom(stage, DIAGRAM_ROOM);
+  try {
+    const picture = await within(
+      drawSvgPicture(
+        { src, width, height },
+        { room, isAnimated: ANIMATED.test(code), signal: ended.signal }
+      ),
+      DIAGRAM_LIMIT_MS,
+      signal
+    );
+    return { light: { src: picture, width, height }, alt: 'Image drawn from the SVG code' };
+  } finally {
+    ended.abort();
+    room.remove();
   }
-  const picture = new Image();
-  const loaded = new Promise<void>((resolve, reject) => {
-    picture.onload = () => resolve();
-    picture.onerror = () => reject(new Error('The browser could not read it as an image'));
-  });
-  picture.src = image.src;
-  await within(loaded, DIAGRAM_LIMIT_MS, signal);
-  return {
-    light: toImage({ markup: image.markup, ...getSvgDisplaySize(image) }),
-    alt: 'Image drawn from the SVG code',
-  };
 };
 
 type MermaidDrawer = ReturnType<typeof createDiagramDrawer>;
@@ -378,8 +395,11 @@ export const drawFigures = async (
     try {
       for (const { kind, code } of findDiagrams(message)) {
         const key = getDiagramKey(kind, code);
-        work.set(key, async (_stage, drawMermaid) => {
-          diagrams.set(key, await (kind === 'svg' ? drawSvg(code, signal) : drawMermaid(code)));
+        work.set(key, async (stage, drawMermaid) => {
+          diagrams.set(
+            key,
+            await (kind === 'svg' ? drawSvg(code, stage, signal) : drawMermaid(code))
+          );
         });
       }
     } catch {

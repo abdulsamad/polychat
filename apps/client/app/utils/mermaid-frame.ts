@@ -6,12 +6,14 @@
 type Mermaid = (typeof import('mermaid'))['default'];
 
 const READY = 'mermaid-ready';
+const FAILED = 'mermaid-failed';
 const FRAME_ATTRIBUTE = 'data-mermaid-frame';
 
 const holder = window.frameElement;
 if (holder?.hasAttribute(FRAME_ATTRIBUTE)) {
-  void import('mermaid').then((module) =>
-    holder.dispatchEvent(new CustomEvent<Mermaid>(READY, { detail: module.default }))
+  void import('mermaid').then(
+    (module) => holder.dispatchEvent(new CustomEvent<Mermaid>(READY, { detail: module.default })),
+    () => holder.dispatchEvent(new Event(FAILED))
   );
 }
 
@@ -22,9 +24,10 @@ export const addMermaidFrame = (room: Element) => {
   frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
   frame.tabIndex = -1;
   frame.style.cssText = 'display:block;width:100%;height:800px;border:0';
-  const policy = `default-src 'none'; script-src ${window.location.origin}; style-src 'unsafe-inline'; img-src data:`;
+  const policy = `default-src 'none'; script-src ${window.location.origin}; style-src 'unsafe-inline'`;
   frame.srcdoc = `<!doctype html><meta http-equiv="Content-Security-Policy" content="${policy}"><body><script type="module" src="${encodeURI(import.meta.url)}"></script>`;
-  const ready = new Promise<Mermaid>((resolve) => {
+  const ready = new Promise<Mermaid>((resolve, reject) => {
+    frame.addEventListener(FAILED, () => reject(new Error('Mermaid did not load')), { once: true });
     frame.addEventListener(READY, (event) => resolve((event as CustomEvent<Mermaid>).detail), {
       once: true,
     });

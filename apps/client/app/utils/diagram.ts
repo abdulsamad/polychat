@@ -62,13 +62,18 @@ export const drawDiagram = async (
   mermaid: MermaidModule,
   code: string,
   theme: 'default' | 'dark',
-  id: string
+  id: string,
+  /** What the diagram's own settings can't change, beside what Mermaid protects. */
+  protectedSettings?: string[]
 ) => {
   mermaid.initialize({
     startOnLoad: false,
     securityLevel: 'strict',
     suppressErrorRendering: true,
     theme,
+    ...(protectedSettings && {
+      secure: [...(mermaid.mermaidAPI.defaultConfig.secure ?? []), ...protectedSettings],
+    }),
   });
   const { svg } = await mermaid.render(id, code);
   return toSvgImage(svg);
