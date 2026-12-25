@@ -31,7 +31,26 @@ interface SvgPart {
   attributes: Iterable<{ name: string; value: string }>;
 }
 
-const LINKED_IDS = /url\(\s*["']?#([^"')]+)/gi;
+/**
+ * The only ways to write a link to a part that are followed. Browsers accept many more, with escapes,
+ * encoding and spaces, so a drawing that uses any other stays code instead of being counted wrong.
+ */
+const CSS_LINK = /url\((["']?)#([^\s"'()%\\#]+)\1\)/gi;
+const PART_ADDRESS = /^#([^\s"'()%\\#]+)$/;
+/** These show no part of the drawing. */
+const OTHER_ADDRESS = /^(?:https?:\/\/|mailto:|data:image\/(?:png|jpeg|gif|webp)[;,])/i;
+
+const isAddress = (name: string) => /href$/i.test(name);
+
+const findCssLinks = (css: string) => Array.from(css.matchAll(CSS_LINK), ([, , id]) => id);
+
+/** Whether text that may be CSS links to parts in a way `findCssLinks` could miss. */
+const hidesCssLinks = (css: string) =>
+  (css.includes('\\') && css.includes('(')) ||
+  (/url\(/i.test(css) &&
+    // A custom property can carry a link to somewhere else.
+    (css.includes('--') || css.match(/url\(/gi)!.length !== findCssLinks(css).length));
+
 /** What a style sheet may point to: these hold no drawing of their own to repeat. */
 const PLAIN_TARGETS = /^(?:linearGradient|radialGradient|filter)$/i;
 
@@ -44,28 +63,26 @@ const listParts = (part: SvgPart): SvgPart[] => [
 export const hasUncountedParts = (root: SvgPart) => {
   const parts = listParts(root);
   const ids = new Set(parts.map(({ id }) => id));
-  /** Browsers also find an id by its encoded form. One not found here may be found there. */
-  const isUnknown = (id: string) => !ids.has(id.trim());
+  const isUnknown = (id: string) => !ids.has(id);
   const isPlain = (id: string) =>
     parts.every((part) => part.id !== id || PLAIN_TARGETS.test(part.localName));
   return parts.some((part) => {
     if (/^style$/i.test(part.localName)) {
       const css = part.textContent ?? '';
-      // Escapes can spell "url", and a custom property can carry one elsewhere.
-      if (/\\|@import|--[\w-]+\s*:[^;}]*url/i.test(css)) return true;
-      const links = css.match(/url\(/gi) ?? [];
-      const linked = Array.from(css.matchAll(LINKED_IDS), ([, id]) => id.trim());
-      return linked.length !== links.length || linked.some(isUnknown) || !linked.every(isPlain);
+      const linked = findCssLinks(css);
+      return hidesCssLinks(css) || linked.some(isUnknown) || !linked.every(isPlain);
     }
-    return Array.from(part.attributes).some(
-      ({ name, value }) =>
-        /\\[^(]*\(|--[\w-]+\s*:[^;]*url/i.test(value) ||
-        Array.from(value.matchAll(LINKED_IDS), ([, id]) => id).some(isUnknown) ||
-        (/href$/i.test(name) && /^\s*#./.test(value) && isUnknown(value.trim().slice(1))) ||
-        // A drawing inside the drawing.
-        /data:image\/svg/i.test(value.replace(/\s/g, '')) ||
+    return Array.from(part.attributes).some(({ name, value }) => {
+      if (isAddress(name)) {
+        const id = PART_ADDRESS.exec(value)?.[1];
+        return id ? isUnknown(id) : !OTHER_ADDRESS.test(value);
+      }
+      return (
+        hidesCssLinks(value) ||
+        findCssLinks(value).some(isUnknown) ||
         (name === 'attributeName' && /href/i.test(value))
-    );
+      );
+    });
   });
 };
 
@@ -101,8 +118,8 @@ export const countDrawnParts = (root: SvgPart) => {
     let linked = 0;
     for (const child of part.children) total += count(child);
     for (const { name, value } of part.attributes) {
-      if (/href$/i.test(name)) total += countTarget(/^\s*#(.+?)\s*$/.exec(value)?.[1]);
-      else for (const [, id] of value.matchAll(LINKED_IDS)) linked += countTarget(id);
+      if (isAddress(name)) total += countTarget(PART_ADDRESS.exec(value)?.[1]);
+      else for (const id of findCssLinks(value)) linked += countTarget(id);
     }
     if (linked) total += total * linked;
     counts.set(part, total);

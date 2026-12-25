@@ -83,6 +83,21 @@ test('drawings that repeat parts out of sight are found', () => {
   assert.ok(hides(part({ fill: 'url(#%70)' }), pattern));
   assert.ok(hides(gradient, style('.a{fill:url(#%67)}')));
   assert.equal(hides(part({ href: '#p' }), pattern), false);
+  assert.equal(hides(part({ fill: "url('#p')" }), pattern), false);
+  assert.equal(hides(part({ href: 'https://example.com/#p' }), pattern), false);
+  for (const fill of [
+    'url(\\23 p)',
+    'url(#p )',
+    'url( #p)',
+    'url("#p" )',
+    'url(#p) url(#\\70)',
+    'url(#q)',
+  ]) {
+    assert.ok(hides(part({ fill }), pattern), fill);
+  }
+  for (const href of ['#\np', '\t#p', '#p ', '#q', '', 'data:image/svg+xml,x', 'x.svg#p']) {
+    assert.ok(hides(part({ href }), pattern), JSON.stringify(href));
+  }
   assert.ok(hides(part({ style: 'fill:u\\72l(#p)' }), pattern));
   assert.ok(hides(part({ href: ' data:ima\nge/svg+xml;base64,AAAA' })));
   assert.ok(hides(part({ attributeName: 'xlink:href', to: '#p' }, [], 'set')));
