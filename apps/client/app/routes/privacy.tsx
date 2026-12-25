@@ -7,6 +7,7 @@ import LegalPage, {
   LegalSection,
   PageLink,
 } from '@/components/LegalPage';
+import { features } from '@/utils/features';
 import { pageMeta } from '@/utils/seo';
 
 export const meta = () =>
@@ -41,17 +42,19 @@ const Privacy = () => (
 
     <LegalSection title="What stays in your browser">
       <p>
-        Your chats, attached files, generated images, saved videos, assistants, settings, Compare
-        history and Movie Maker projects are stored in this browser. They don&apos;t sync to other
-        devices. They aren&apos;t encrypted, so anyone who can use this browser can read them.
+        Your chats, attached files, generated images, saved videos, assistants,
+        {features.savedReports && ' saved reports,'} settings, Compare history and Movie Maker
+        projects are stored in this browser. They don&apos;t sync to other devices. They aren&apos;t
+        encrypted, so anyone who can use this browser can read them.
       </p>
       <p>
         API keys you save are encrypted and locked with your passkey or passphrase. A key you use
         without saving is gone once you close or reload the tab.
       </p>
       <p>
-        Incognito chats aren&apos;t saved. The model&apos;s provider still receives what you send in
-        them.
+        Incognito chats aren&apos;t saved
+        {features.savedReports && ', but a report you save from one is'}. The model&apos;s provider
+        still receives what you send in them.
       </p>
     </LegalSection>
 

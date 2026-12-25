@@ -67,6 +67,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import ImageGenerating from '@/components/Thread/ImageGenerating';
 import FoundImages from './FoundImages';
 import PythonRuns from './PythonRuns';
+import SaveReportButton from '@/components/SavedReports/SaveReportButton';
 import { Sources, UnreadLinks, WebActivityStatus, WebProblemNotice } from './Sources';
 
 import CopyButton from './CopyButton';
@@ -803,6 +804,9 @@ const MessageContent = ({
                         compact={isUser || !isDrawableImage(attachment)}
                       />
                     ))}
+                    {!isUser && pythonRuns?.length && requestState !== 'streaming' ? (
+                      <SaveReportButton runs={pythonRuns} messageId={id} />
+                    ) : null}
                     {/* Holds the place of each picture the reply's image tool is still making. */}
                     {requestState === 'streaming' &&
                       Array.from({ length: pendingImages }, (_, index) => (

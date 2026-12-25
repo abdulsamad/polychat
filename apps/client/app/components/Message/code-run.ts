@@ -11,6 +11,8 @@ export interface CodeRunSource {
   areFilesGone?: boolean;
   /** Puts a result in the composer, so the model can see it. False when there is no composer. */
   addToMessage?: (text: string) => boolean;
+  /** Whether Python that worked on a data file can be kept to run on another one. */
+  canSaveReport?: boolean;
 }
 
 /** Set where the Python in a reply can be run. Without it, code blocks have no Run button. */

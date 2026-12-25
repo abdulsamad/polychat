@@ -11,6 +11,7 @@ import {
   ChevronsUpDownIcon,
   Columns3Icon,
   SettingsIcon,
+  ListRestartIcon,
 } from 'lucide-react';
 import { useClerk, useAuth, useUser } from '@clerk/react-router';
 
@@ -21,9 +22,11 @@ import {
   threadSettingsOpenAtom,
   waitForPersistence,
 } from '@/store';
+import { openSavedReportsAtom, savedReportsAtom } from '@/store/saved-reports';
 import { cn, getName } from '@/utils';
 import { setActiveAccount } from '@/utils/byok-vault';
 import { abortAllStreams } from '@/utils/chat-stream-registry';
+import { features } from '@/utils/features';
 import useFileDrop, { describeFiles, type FileDrag, type FileDropState } from '@/hooks/useFileDrop';
 import { useThreadImport } from '@/hooks/useThreadImport';
 import {
@@ -94,6 +97,8 @@ const AppSidebar = () => {
   } = useSettingsPanel();
   const resetChatQueue = useSetAtom(resetChatQueueAtom);
   const setThreadSettingsOpen = useSetAtom(threadSettingsOpenAtom);
+  const hasSavedReports = Boolean(useAtomValue(savedReportsAtom)?.length) && features.savedReports;
+  const showSavedReports = useSetAtom(openSavedReportsAtom);
   const isIncognito = Boolean(useAtomValue(threadAtom)?.metadata.incognito);
 
   const navigate = useNavigate();
@@ -229,6 +234,20 @@ const AppSidebar = () => {
                 </NavLink>
               </SidebarMenuButton>
             </SidebarMenuItem>
+            {hasSavedReports && (
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  className={cn(PANEL_ROW, 'h-9')}
+                  aria-haspopup="dialog"
+                  onClick={() => {
+                    setOpenMobile(false);
+                    showSavedReports();
+                  }}>
+                  <ListRestartIcon className="mr-1" />
+                  <span>Saved reports</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            )}
           </SidebarMenu>
         </SidebarHeader>
         <SidebarContent className="overflow-hidden px-2 py-px">

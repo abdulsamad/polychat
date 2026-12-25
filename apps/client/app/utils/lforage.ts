@@ -32,6 +32,8 @@ import type {
 } from '@/store';
 import { migrateCustomInstructions, type Assistant } from '@/utils/assistants';
 import { SaveBlockedError } from '@/utils/save-status';
+import { parseSavedList } from '@/utils/saved-reports/schema';
+import type { SavedReport } from '@/utils/saved-reports/schema';
 import {
   getDeviceStorage,
   type DeclaredStore,
@@ -81,6 +83,7 @@ export const threadsKey = 'threads';
 export const userSettingsKey = 'user-settings';
 
 export const assistantsKey = 'assistants';
+export const savedReportsKey = 'saved-reports';
 export const messagesKey = 'messages';
 export const startedToastKey = 'has-seen-started-toast';
 export const demoThreadsDismissedKey = 'demo-threads-dismissed';
@@ -221,6 +224,25 @@ export const updateAssistants = async (
     return current;
   };
   return withLock(`polychat-assistants:${key}`, run);
+};
+
+/** The same for saved reports. What can't be used is left out, and goes with the next change. */
+export const updateSavedReports = async (
+  change?: (saved: SavedReport[]) => SavedReport[]
+): Promise<SavedReport[]> => {
+  const key = scopedKey(savedReportsKey);
+  if (!key) {
+    if (change) throw new Error('No workspace is open to save reports in');
+    return [];
+  }
+  const run = async () => {
+    const saved = parseSavedList(await lforage.getItem(key));
+    if (!change) return saved;
+    const next = change(saved);
+    await lforage.setItem(key, next);
+    return next;
+  };
+  return withLock(`polychat-saved-reports:${key}`, run);
 };
 
 const readThreads = async (key: StoredKey): Promise<IThreads | null> => {
@@ -807,6 +829,7 @@ export const clearLocalData = async () => {
     [
       settingsKey,
       assistantsKey,
+      savedReportsKey,
       userSettingsKey,
       startedToastKey,
       demoThreadsDismissedKey,
