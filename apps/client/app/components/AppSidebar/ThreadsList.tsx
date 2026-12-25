@@ -71,7 +71,6 @@ import {
   type SearchSnippet,
 } from '@/utils/thread-search';
 import {
-  exportThreadHtml,
   exportThreadJson,
   exportThreadMarkdown,
   formatThreadForSharing,
@@ -129,6 +128,7 @@ import {
 } from '@/components/ui/sidebar';
 
 import DeleteAlert from './DeleteAlert';
+import ExportPageDialog, { type PageExport } from './ExportPageDialog';
 import SearchResultsMotion from './SearchResultsMotion';
 
 // A chat's actions open from a right click or long press on its row, and from its More button.
@@ -229,6 +229,7 @@ const ThreadsList = () => {
   // Until the first load finishes, an empty list means "not known yet", not "no chats".
   const [hasLoaded, setHasLoaded] = useState(false);
   const [threadToDelete, setThreadToDelete] = useState<string | null>(null);
+  const [pageExport, setPageExport] = useState<PageExport | null>(null);
   const [threadToRename, setThreadToRename] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const renameInputRef = useRef<HTMLInputElement>(null);
@@ -363,6 +364,13 @@ const ThreadsList = () => {
   // Not on phones, where it would open the keyboard.
   const focusSearch = () => {
     if (!isMobile && query) searchInputRef.current?.focus({ preventScroll: true });
+  };
+  const returnFocusToChat = (event: Event) => {
+    const button = getMoreButton(returnFocusIdRef.current);
+    if (!button && !query) return;
+    event.preventDefault();
+    if (button) button.focus({ preventScroll: true });
+    else focusSearch();
   };
   const changeQuery = (value: string) => {
     // A rename left open would come back with its row and take focus from the search box.
@@ -706,24 +714,14 @@ const ThreadsList = () => {
               JSON (full chat)
             </Menu.Item>
             <Menu.Item
-              onSelect={() =>
-                // Pictures are fetched and code colored first, which can take a moment.
-                toast.promise(
-                  exportThreadHtml(
-                    displayName,
-                    thread?.id === id ? thread : item,
-                    store.get(threadMessagesAtom)[id] || []
-                  ).then(sayMissingFiles, (error: unknown) => {
-                    console.error('Failed to export the chat as HTML:', error);
-                    throw error;
-                  }),
-                  {
-                    loading: 'Preparing the HTML file...',
-                    success: 'HTML file saved',
-                    error: "Couldn't export this chat",
-                  }
-                )
-              }>
+              onSelect={() => {
+                returnFocusIdRef.current = id;
+                setPageExport({
+                  name: displayName,
+                  thread: thread?.id === id ? thread : item,
+                  messages: store.get(threadMessagesAtom)[id] || [],
+                });
+              }}>
               HTML (readable page)
             </Menu.Item>
           </Menu.SubContent>
@@ -1123,6 +1121,13 @@ const ThreadsList = () => {
                 </Button>
               </div>
             )}
+            {pageExport && (
+              <ExportPageDialog
+                chat={pageExport}
+                onClose={() => setPageExport(null)}
+                onCloseAutoFocus={returnFocusToChat}
+              />
+            )}
             <DeleteAlert
               open={threadToDelete !== null}
               isDemo={threads.some(({ id, metadata }) => id === threadToDelete && metadata.isDemo)}
@@ -1136,13 +1141,7 @@ const ThreadsList = () => {
                 if (!open) setThreadToDelete(null);
               }}
               name={threads.find(({ id }) => id === threadToDelete)?.metadata.name}
-              onCloseAutoFocus={(event) => {
-                const button = getMoreButton(returnFocusIdRef.current);
-                if (!button && !query) return;
-                event.preventDefault();
-                if (button) button.focus({ preventScroll: true });
-                else focusSearch();
-              }}
+              onCloseAutoFocus={returnFocusToChat}
               onDelete={(deleteAllDemo) => {
                 // This chat's row goes, so focus moves to the one after it, or before.
                 const rows = [...document.querySelectorAll<HTMLElement>('[data-thread-id]')];

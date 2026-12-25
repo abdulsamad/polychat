@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { ImageIcon } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
+import { FullSize } from '@/components/ThreadExport/FullSize';
+import { cn } from '@/utils';
 import { useIsStaticExport } from './static-export';
 
 /** Whether loading the image sends nothing to another site. */
@@ -12,6 +14,26 @@ const isOwnImage = (src: string) => {
     return false;
   }
 };
+
+const linkCard =
+  'my-4 flex min-w-0 max-w-full flex-col items-start gap-2 rounded-xl border border-border bg-muted/30 p-3 text-xs text-muted-foreground';
+
+/** What an exported file shows for a picture it can't hold: it never loads one from a site. */
+export const PictureLink = ({ src, alt }: { src: string; alt?: string }) => (
+  <span className={cn(linkCard, 'print-whole')}>
+    <span className="font-medium text-foreground">{alt || 'Image from another site'}</span>
+    <a
+      href={src}
+      target="_blank"
+      rel="noreferrer noopener"
+      className="text-primary underline underline-offset-4 [overflow-wrap:anywhere]">
+      {src}
+    </a>
+  </span>
+);
+
+/** Marks a picture on this site, which the export reads into the file. */
+export const SITE_PICTURE_ATTRIBUTE = 'data-site-picture';
 
 /**
  * An image a reply links to. One from another site loads only when asked for: a page the model
@@ -24,50 +46,50 @@ const MessageImage = ({ src, alt, title }: { src: string; alt?: string; title?: 
   const [allowedSrc, setAllowedSrc] = useState<string>();
 
   if (!isOwnImage(src) && allowedSrc !== src) {
+    if (isStaticExport) return <PictureLink src={src} alt={alt} />;
     return (
-      <span className="my-4 flex min-w-0 max-w-full flex-col items-start gap-2 rounded-xl border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
+      <span className={linkCard}>
         <span className="font-medium text-foreground">{alt || 'Image from another site'}</span>
-        {isStaticExport ? (
-          <a
-            href={src}
-            rel="noreferrer noopener"
-            className="text-primary underline underline-offset-4 [overflow-wrap:anywhere]">
-            {src}
-          </a>
-        ) : (
-          <>
-            <span>Loading it sends this address to that site.</span>
-            <span className="[overflow-wrap:anywhere]">{src}</span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="pointer-coarse:min-h-11"
-              onClick={(event) => {
-                // The image can sit inside a link, which this press should not open.
-                event.preventDefault();
-                setAllowedSrc(src);
-              }}>
-              <ImageIcon aria-hidden="true" />
-              Load image
-            </Button>
-          </>
-        )}
+        <span>Loading it sends this address to that site.</span>
+        <span className="[overflow-wrap:anywhere]">{src}</span>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="pointer-coarse:min-h-11"
+          onClick={(event) => {
+            // The image can sit inside a link, which this press should not open.
+            event.preventDefault();
+            setAllowedSrc(src);
+          }}>
+          <ImageIcon aria-hidden="true" />
+          Load image
+        </Button>
       </span>
     );
   }
 
+  const picture = (
+    <img
+      src={src}
+      alt={alt || 'Image from assistant response'}
+      title={title}
+      loading="lazy"
+      decoding="async"
+      referrerPolicy="no-referrer"
+      className="block h-auto max-h-[36rem] max-w-full object-contain"
+    />
+  );
+
   return (
-    <figure className="my-4 min-w-0 max-w-full overflow-hidden rounded-xl border border-border bg-muted/30">
-      <img
-        src={src}
-        alt={alt || 'Image from assistant response'}
-        title={title}
-        loading="lazy"
-        decoding="async"
-        referrerPolicy="no-referrer"
-        className="block h-auto max-h-[36rem] max-w-full object-contain"
-      />
+    <figure
+      {...(isStaticExport && { [SITE_PICTURE_ATTRIBUTE]: '' })}
+      className="my-4 min-w-0 max-w-full overflow-hidden rounded-xl border border-border bg-muted/30">
+      {isStaticExport ? (
+        <FullSize label={`Open full size: ${alt || 'image'}`}>{picture}</FullSize>
+      ) : (
+        picture
+      )}
       {alt && (
         <figcaption className="border-t border-border px-3 py-2 text-xs text-muted-foreground">
           {alt}

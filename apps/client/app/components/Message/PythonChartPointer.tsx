@@ -1,4 +1,7 @@
 import {
+  createContext,
+  Fragment,
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -11,10 +14,34 @@ import {
   type TouchEvent,
 } from 'react';
 
+import { cn } from '@/utils';
 import { OWN_ESCAPE_ATTRIBUTE } from '@/utils/back-dismiss';
+import { getHits, type HitShape } from '@/utils/python/chart-hits';
 import { placeTip, type Box } from '@/utils/python/chart-marks';
 
 /** How the charts Python makes answer to a mouse, a finger and the keyboard. */
+
+/**
+ * On while a chart is drawn for an exported file, which runs no script. The chart then holds every
+ * mark's tip at once, each behind the area it answers to, and CSS shows one
+ * (`components/ThreadExport/draw.tsx`).
+ */
+export const DrawsForFileContext = createContext(false);
+
+/** A week by the hour still gets tips. More would make the file heavy. */
+const MAX_FILE_TIPS = 168;
+
+/** How the drawing itself is announced and reached. */
+export const useDrawingProps = (name: string) => {
+  const drawsForFile = useContext(DrawsForFileContext);
+  return drawsForFile
+    ? { role: 'img', 'aria-label': `${name}. Its numbers are in the table below.` }
+    : {
+        role: 'application',
+        tabIndex: 0,
+        'aria-label': `${name}. Use the arrow keys to read its values.`,
+      };
+};
 
 export const useWidth = () => {
   const ref = useRef<HTMLDivElement>(null);
@@ -118,6 +145,9 @@ export interface TipEntry {
 
 const MAX_TIP_WIDTH = 288;
 
+const getShare = (place: number, room: number) =>
+  `${room > 0 ? Math.round(Math.max(0, place / room) * 1000) / 10 : 0}%`;
+
 export const TipCard = ({
   title,
   entries,
@@ -133,19 +163,28 @@ export const TipCard = ({
   isBeside?: boolean;
 }) => {
   const ref = useRef<HTMLDivElement>(null);
+  const drawsForFile = useContext(DrawsForFileContext);
   useLayoutEffect(() => {
     const card = ref.current;
     if (!card) return;
     const size = { width: card.offsetWidth, height: card.offsetHeight };
     const { left, top } = placeTip(about, size, bounds, isBeside);
+    if (drawsForFile) {
+      // As shares of the room left, so it stays inside a chart that is shown smaller.
+      const across = getShare(left - bounds.x, bounds.width - size.width);
+      const down = getShare(top - bounds.y, bounds.height - size.height);
+      card.style.left = across;
+      card.style.top = down;
+      card.style.translate = `-${across} -${down}`;
+      return;
+    }
     card.style.left = `${left}px`;
     card.style.top = `${top}px`;
   });
   return (
     <div
       ref={ref}
-      role="status"
-      aria-live="assertive"
+      {...(!drawsForFile && { role: 'status', 'aria-live': 'assertive' })}
       style={{ maxWidth: Math.min(MAX_TIP_WIDTH, bounds.width) }}
       className="pointer-events-none absolute z-10 grid w-max min-w-32 gap-1.5 rounded-lg border border-border/50 bg-background px-2.5 py-1.5 text-xs whitespace-normal shadow-xl [overflow-wrap:anywhere]">
       {title && <p className="font-medium text-foreground">{title}</p>}
@@ -171,7 +210,98 @@ export interface Mark {
   dots?: { x: number; y: number; color: string }[];
   /** The outline of a mark that is no band or point. */
   outline?: string;
+  isUnder?: boolean;
 }
+
+/** What shows which mark a tip is about. */
+const Cursor = ({
+  mark: { about, outline, dots },
+  size,
+  shape,
+}: {
+  mark: Mark;
+  size: { width: number; height: number };
+  shape: HitShape;
+}) => {
+  const drawsForFile = useContext(DrawsForFileContext);
+  return (
+    <svg
+      {...(drawsForFile ? { viewBox: `0 0 ${size.width} ${size.height}` } : size)}
+      aria-hidden="true"
+      className={cn(
+        'pointer-events-none absolute top-0 left-0 overflow-visible',
+        drawsForFile && 'size-full'
+      )}>
+      {shape === 'band' && <rect {...about} className="fill-foreground/7" />}
+      {shape === 'cell' && (
+        <rect {...about} rx={3} fill="none" strokeWidth={2} className="stroke-foreground" />
+      )}
+      {shape === 'line' && (
+        <line
+          x1={about.x}
+          x2={about.x}
+          y1={about.y}
+          y2={about.y + about.height}
+          className="stroke-muted-foreground"
+        />
+      )}
+      {outline && (
+        <path
+          d={outline}
+          className="fill-foreground/7 stroke-foreground"
+          strokeWidth={2}
+          strokeLinejoin="round"
+        />
+      )}
+      {dots?.map(({ x, y, color }, at) => (
+        <circle key={at} cx={x} cy={y} r={5} fill={color} className="stroke-card" strokeWidth={2} />
+      ))}
+    </svg>
+  );
+};
+
+/** Every mark's tip, for a file. Without room for that many, the table has the numbers. */
+export const FileTips = ({
+  count,
+  size,
+  shape,
+  isBeside = false,
+  getMark,
+}: {
+  count: number;
+  size: { width: number; height: number };
+  shape: HitShape;
+  isBeside?: boolean;
+  getMark: (at: number) => Mark;
+}) => {
+  if (count > MAX_FILE_TIPS) return null;
+  const marks = Array.from({ length: count }, (_, at) => getMark(at));
+  const area = (className: string, path: string) => (
+    <svg
+      viewBox={`0 0 ${size.width} ${size.height}`}
+      aria-hidden="true"
+      className={`absolute ${className}`}>
+      <path tabIndex={-1} d={path} />
+    </svg>
+  );
+  return getHits(marks, size, shape, isBeside).map(({ at, path }) => (
+    <Fragment key={at}>
+      {/* Slices and flows can be too thin to hit, so the room beside them answers too. */}
+      {shape === 'shape' && area('drawn-near', path)}
+      {area('drawn-hit', path)}
+      <div className="drawn-tip" aria-hidden="true">
+        <Cursor mark={marks[at]} size={size} shape={shape} />
+        <TipCard
+          title={marks[at].title}
+          entries={marks[at].entries}
+          about={marks[at].about}
+          bounds={{ x: 0, y: 0, ...size }}
+          isBeside={isBeside}
+        />
+      </div>
+    </Fragment>
+  ));
+};
 
 /** Marks what is pointed at on top of the drawing, so the drawing itself never changes. */
 export const Pointable = ({
@@ -185,7 +315,7 @@ export const Pointable = ({
 }: {
   count: number;
   size: { width: number; height: number };
-  cursor: 'band' | 'line' | 'point' | 'shape';
+  cursor: HitShape;
   isBeside: boolean;
   find: (x: number, y: number) => number | undefined;
   getMark: (at: number) => Mark;
@@ -196,46 +326,22 @@ export const Pointable = ({
     find,
     step: (key, from) => stepThrough(key, from, count),
   });
+  const drawsForFile = useContext(DrawsForFileContext);
+  if (drawsForFile) {
+    return (
+      <div className="relative">
+        {children}
+        <FileTips {...{ count, size, isBeside, getMark }} shape={cursor} />
+      </div>
+    );
+  }
   const mark = active === undefined ? undefined : getMark(active);
   return (
     <div ref={ref} className="relative" {...handlers}>
       {children}
       {mark && (
         <>
-          <svg
-            {...size}
-            aria-hidden="true"
-            className="pointer-events-none absolute top-0 left-0 overflow-visible">
-            {cursor === 'band' && <rect {...mark.about} className="fill-foreground/7" />}
-            {cursor === 'line' && (
-              <line
-                x1={mark.about.x}
-                x2={mark.about.x}
-                y1={mark.about.y}
-                y2={mark.about.y + mark.about.height}
-                className="stroke-muted-foreground"
-              />
-            )}
-            {mark.outline && (
-              <path
-                d={mark.outline}
-                className="fill-foreground/7 stroke-foreground"
-                strokeWidth={2}
-                strokeLinejoin="round"
-              />
-            )}
-            {mark.dots?.map(({ x, y, color }, at) => (
-              <circle
-                key={at}
-                cx={x}
-                cy={y}
-                r={5}
-                fill={color}
-                className="stroke-card"
-                strokeWidth={2}
-              />
-            ))}
-          </svg>
+          <Cursor mark={mark} size={size} shape={cursor} />
           <TipCard
             title={mark.title}
             entries={mark.entries}

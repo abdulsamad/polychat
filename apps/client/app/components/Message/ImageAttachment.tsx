@@ -6,6 +6,7 @@ import type { ImageAttachment as ImageAttachmentData } from 'utils';
 import { Button } from '@/components/ui/button';
 import DataFileButton from '@/components/DataCheck/DataFileButton';
 import FileTypeIcon from '@/components/FileTypeIcon';
+import { FullSize } from '@/components/ThreadExport/FullSize';
 import { useIsFileMissing } from '@/hooks/useIsFileMissing';
 import { cn, downloadBlob, isDrawableImage } from '@/utils';
 import { canCheckData } from '@/utils/data-check';
@@ -23,6 +24,8 @@ interface ImageAttachmentProps {
   onCheck?: () => void;
   /** The picture's id in the viewer, so closing it can return focus here. */
   viewerId?: string;
+  /** An exported file names it but doesn't hold it. */
+  isLeftOut?: boolean;
 }
 
 const formatBytes = (bytes: number) => {
@@ -53,6 +56,7 @@ const ImageAttachment = ({
   onOpen,
   onCheck,
   viewerId,
+  isLeftOut = false,
 }: ImageAttachmentProps) => {
   const isImage = isDrawableImage(attachment);
   const isStaticExport = useIsStaticExport();
@@ -84,8 +88,11 @@ const ImageAttachment = ({
       className={
         compact
           ? 'size-14 shrink-0 rounded-lg object-cover transition-[scale] duration-150 ease-[var(--ease-out)] group-active/open:scale-[0.96] motion-reduce:group-active/open:scale-100'
-          : // Above the cover, so it can still be dragged out of the page.
-            'relative z-[1] block max-h-80 w-full object-contain'
+          : cn(
+              'block max-h-80 w-full object-contain',
+              // Above the cover, so it can still be dragged out of the page.
+              !isStaticExport && 'relative z-[1]'
+            )
       }
       loading="lazy"
       draggable={!compact}
@@ -138,6 +145,10 @@ const ImageAttachment = ({
           className={cn('group/open block', compact ? 'shrink-0' : 'w-full', COVERS_CARD)}>
           {picture}
         </button>
+      ) : isStaticExport ? (
+        <FullSize label={`Open full size: ${attachment.name}`} className="mx-auto">
+          {picture}
+        </FullSize>
       ) : (
         picture
       )}
@@ -151,7 +162,10 @@ const ImageAttachment = ({
         }>
         {!isCheckable && !isImage && (
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="truncate text-foreground" title={attachment.name}>
+            <span
+              dir={isStaticExport ? 'auto' : undefined}
+              className="truncate text-foreground"
+              title={attachment.name}>
               {attachment.name}
             </span>
             <span className="text-xs text-muted-foreground">
@@ -166,6 +180,7 @@ const ImageAttachment = ({
                 <>
                   {kind && `${kind.label}, `}
                   {formatBytes(attachment.size)}
+                  {isLeftOut && ', not included'}
                 </>
               )}
             </span>
@@ -177,7 +192,11 @@ const ImageAttachment = ({
               'flex min-w-0',
               compact ? 'flex-1 flex-col gap-0.5' : 'items-center gap-2'
             )}>
-            <span className="min-w-0 truncate text-foreground">{attachment.name}</span>
+            <span
+              dir={isStaticExport ? 'auto' : undefined}
+              className="min-w-0 truncate text-foreground">
+              {attachment.name}
+            </span>
             <span className="shrink-0 text-xs text-muted-foreground">
               {imageError ? 'Image unavailable' : formatBytes(attachment.size)}
             </span>
