@@ -25,6 +25,7 @@ import { cn, getName } from '@/utils';
 import { setActiveAccount } from '@/utils/byok-vault';
 import { abortAllStreams } from '@/utils/chat-stream-registry';
 import useFileDrop, { describeFiles, type FileDrag, type FileDropState } from '@/hooks/useFileDrop';
+import { useIsLegalPage } from '@/hooks/useIsLegalPage';
 import { useThreadImport } from '@/hooks/useThreadImport';
 import {
   Sidebar,
@@ -55,6 +56,11 @@ import UserSettingsDialog from './UserSettingsDialog';
 const PANEL = 'rounded-2xl bg-card p-1 shadow-[0_0_0_1px_hsl(var(--sidebar-border))]';
 const PANEL_ROW =
   'rounded-xl transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] motion-reduce:active:scale-100 data-[active=true]:bg-accent data-[active=true]:hover:bg-accent pointer-coarse:h-11';
+
+const LEGAL_LINKS = [
+  { to: '/privacy', label: 'Privacy' },
+  { to: '/terms', label: 'Terms' },
+];
 
 const JSON_TYPE = 'application/json';
 
@@ -98,6 +104,7 @@ const AppSidebar = () => {
   const { setOpenMobile, isMobile } = useSidebar();
   const isCompareRoute = Boolean(useMatch('/compare'));
   const isMovieRoute = Boolean(useMatch('/movie/*'));
+  const isLegalPage = useIsLegalPage();
 
   // Back or forward (iPhone's edge swipe) changes the page under an open phone sidebar or chat
   // settings: show it.
@@ -110,7 +117,8 @@ const AppSidebar = () => {
   }, [locationKey, navigationType, setOpenMobile, setThreadSettingsOpen]);
 
   // Already in a new chat: it isn't listed until its first message, so New Chat stands for it.
-  const isInNewChat = !hasMessages && !isIncognito && !isCompareRoute && !isMovieRoute;
+  const isInNewChat =
+    !hasMessages && !isIncognito && !isCompareRoute && !isMovieRoute && !isLegalPage;
 
   const addNewChat = useCallback(() => {
     setOpenMobile(false);
@@ -203,10 +211,7 @@ const AppSidebar = () => {
               </SidebarMenuButton>
             </SidebarMenuItem>
             <SidebarMenuItem>
-              <SidebarMenuButton
-                asChild
-                isActive={isCompareRoute}
-                className={cn(PANEL_ROW, 'h-9')}>
+              <SidebarMenuButton asChild isActive={isCompareRoute} className={cn(PANEL_ROW, 'h-9')}>
                 <NavLink
                   to="/compare"
                   onClick={(event) => {
@@ -317,6 +322,21 @@ const AppSidebar = () => {
               </>
             )}
           </SidebarMenu>
+          <nav
+            aria-label="Legal"
+            className="-my-1 flex justify-center text-xs text-muted-foreground">
+            {LEGAL_LINKS.map(({ to, label }) => (
+              <NavLink
+                key={to}
+                to={to}
+                onClick={() => {
+                  if (isMobile) flushSync(() => setOpenMobile(false));
+                }}
+                className="flex h-6 items-center rounded-md px-3 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-sidebar-ring aria-[current=page]:text-foreground pointer-coarse:h-11">
+                {label}
+              </NavLink>
+            ))}
+          </nav>
         </SidebarFooter>
       </Sidebar>
     </aside>
