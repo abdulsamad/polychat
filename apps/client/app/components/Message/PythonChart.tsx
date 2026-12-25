@@ -75,7 +75,13 @@ import {
   TITLE_ROOM,
   type TargetLine,
 } from './PythonChartParts';
-import { Pointable, useWidth, type Mark, type TipEntry } from './PythonChartPointer';
+import {
+  Pointable,
+  useDrawingProps,
+  useWidth,
+  type Mark,
+  type TipEntry,
+} from './PythonChartPointer';
 import PythonHeatmap from './PythonHeatmap';
 import PythonPartsChart from './PythonPartsChart';
 
@@ -706,11 +712,10 @@ const Drawing = ({ chart, width }: { chart: PythonChartData; width: number }) =>
     (size) => isNumber(size) && size > 0 && getRadius(size) < MIN_RADIUS
   );
 
+  const drawingProps = useDrawingProps(`${title || 'Chart'}, ${getChartName(chart).toLowerCase()}`);
   const shared = {
     accessibilityLayer: false,
-    role: 'application',
-    tabIndex: 0,
-    'aria-label': `${title || 'Chart'}, ${getChartName(chart).toLowerCase()}. Use the arrow keys to read its values.`,
+    ...drawingProps,
     data,
     margin,
   };
@@ -830,7 +835,7 @@ const Drawing = ({ chart, width }: { chart: PythonChartData; width: number }) =>
       <Pointable
         count={items.length}
         size={{ width, height }}
-        cursor={isSized ? 'shape' : isScatter ? 'point' : isLine ? 'line' : 'band'}
+        cursor={isScatter ? 'point' : isLine ? 'line' : 'band'}
         isBeside={!isLying && !isScatter}
         find={find}
         getMark={getMark}>

@@ -97,4 +97,18 @@ export default defineConfig({
   build: {
     sourcemap: false,
   },
+  environments: {
+    client: {
+      build: {
+        rolldownOptions: {
+          output: {
+            // On its own, so the frame that draws diagrams for exports doesn't load app code with it.
+            codeSplitting: {
+              groups: [{ name: 'preload-helper', test: /vite[\\/]preload-helper/ }],
+            },
+          },
+        },
+      },
+    },
+  },
 });

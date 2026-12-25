@@ -4,7 +4,7 @@ import { getChartName } from '@/utils/python/chart-format';
 import { layOutParts, LINE } from '@/utils/python/chart-layout';
 import { getLegend, getNotes } from '@/utils/python/chart-marks';
 import { Legend, measureText, Notes } from './PythonChartParts';
-import { Pointable } from './PythonChartPointer';
+import { Pointable, useDrawingProps } from './PythonChartPointer';
 
 /** How far from a thin flow it still answers, which a finger needs. */
 const REACH = 12;
@@ -26,6 +26,7 @@ const PythonPartsChart = ({ chart, width }: { chart: PythonChart; width: number 
     width,
     measureText
   );
+  const drawingProps = useDrawingProps(`${title || 'Chart'}, ${getChartName(chart).toLowerCase()}`);
   const under = shapes.filter(({ isUnder }) => isUnder);
   const over = shapes.filter(({ isUnder }) => !isUnder);
   const find = (x: number, y: number) => {
@@ -46,9 +47,7 @@ const PythonPartsChart = ({ chart, width }: { chart: PythonChart; width: number 
         <svg
           width={width}
           height={height}
-          role="application"
-          tabIndex={0}
-          aria-label={`${title || 'Chart'}, ${getChartName(chart).toLowerCase()}. Use the arrow keys to read its values.`}
+          {...drawingProps}
           className="block rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
           fontSize={12}>
           {[...under, ...over].map(({ outline, fill, opacity, isThin }, at) => (

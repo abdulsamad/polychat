@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { isDrawableImage } from '@/utils';
+import { isDrawableImage, readFileAsDataUrl } from '@/utils';
 import { renderToStaticMarkup } from 'react-dom/server';
 import clsx from 'clsx';
 import { format } from 'date-fns';
@@ -7,12 +7,19 @@ import {
   AlertCircleIcon,
   BrainCircuitIcon,
   ChevronDownIcon,
+  ListIcon,
+  PlayIcon,
   UserIcon,
   VideoIcon,
 } from 'lucide-react';
 import { PrismAsync } from 'react-syntax-highlighter';
 import { oneDark, oneLight } from 'react-syntax-highlighter/dist/cjs/styles/prism';
-import { profiles, supportedModels } from 'utils';
+import {
+  POLYCHAT_APP_URL,
+  profiles,
+  supportedModels,
+  type ImageAttachment as Attachment,
+} from 'utils';
 
 import type { IMessage, IThreads } from '@/store';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -23,6 +30,7 @@ import Text from '@/components/Message/Text';
 import ImageAttachment from '@/components/Message/ImageAttachment';
 import { loadKatex } from '@/utils/katex';
 import FoundImages from '@/components/Message/FoundImages';
+import { PictureLink, SITE_PICTURE_ATTRIBUTE } from '@/components/Message/MessageImage';
 import PythonRuns from '@/components/Message/PythonRuns';
 import { Sources, UnreadLinks, WebProblemNotice } from '@/components/Message/Sources';
 import { StaticExportContext } from '@/components/Message/static-export';
@@ -33,13 +41,12 @@ import {
   prismThemeCss,
   pruneCss,
 } from '@/utils/export-css';
-import {
-  formatDuration,
-  formatSpeed,
-  formatTokens,
-  formatUsageTotal,
-  getThreadStats,
-} from '@/utils/thread-stats';
+import { anySignal } from '@/utils/firecrawl';
+import { getExportedThinking } from '@/utils/thread-export';
+import { isPointer } from '@/utils/stored-files';
+import { DRAWING_CSS, drawFigures, type Drawings } from './draw';
+import { FULL_SIZE_CSS, FullSize } from './FullSize';
+import { createPictureReader, type PictureReader } from './pictures';
 
 type Thread = IThreads[number];
 
@@ -51,17 +58,10 @@ const USER_NAME = 'You';
 
 const findModel = (name: string) => supportedModels.find((model) => model.name === name);
 
-/** A prompt or reply that failed or never went out was never part of the exchange. */
-const isExported = ({ metadata: { requestState } }: IMessage) =>
-  requestState !== 'failed' && requestState !== 'unsent';
-
-const chip =
-  'inline-flex items-center rounded-full border border-border/70 bg-background/70 px-2.5 py-1 font-medium shadow-sm';
-
 /** The reply's thinking, folded like the chat's, opening without script. */
 const Thinking = ({ reasoning }: { reasoning: string }) => (
   <details className="group w-full max-w-[48rem]">
-    <summary className="flex min-h-8 w-full cursor-pointer list-none items-center gap-2 rounded-lg border border-border/70 bg-muted/35 px-2.5 py-1.5 text-left text-xs text-muted-foreground group-open:rounded-b-none hover:bg-accent/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 [&::-webkit-details-marker]:hidden">
+    <summary className="flex min-h-8 w-full cursor-pointer list-none items-center gap-2 rounded-lg pointer-coarse:min-h-11 border border-border/70 bg-muted/35 px-2.5 py-1.5 text-left text-xs text-muted-foreground group-open:rounded-b-none hover:bg-accent/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 [&::-webkit-details-marker]:hidden">
       <BrainCircuitIcon className="size-3.5 shrink-0 text-primary/75" aria-hidden="true" />
       <span className="min-w-0 flex-1 truncate font-medium text-foreground/75">Thinking</span>
       <ChevronDownIcon className="size-3.5 shrink-0 group-open:rotate-180" aria-hidden="true" />
@@ -86,119 +86,142 @@ const Notice = ({ children, failed = false }: { children: ReactNode; failed?: bo
   </Alert>
 );
 
-const GeneratedImage = ({ url, alt }: { url: string; alt: string }) => (
-  <figure className="w-full min-w-0 max-w-[400px]">
-    {url ? (
-      <img
-        src={url}
-        // A caption already says what it shows, so the picture itself isn't read twice.
-        alt={alt ? '' : 'Generated image'}
-        className="block h-auto w-full rounded-2xl object-contain shadow-xl"
-      />
-    ) : (
-      <div className="flex aspect-square w-full items-center justify-center rounded-2xl border border-border/70 bg-muted/60 text-sm text-muted-foreground">
-        Image unavailable
-      </div>
-    )}
-    {/* The model is named below, with the reply's other details. */}
-    {alt && (
-      <figcaption className="mt-2 text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere]">
-        {alt}
-      </figcaption>
-    )}
-  </figure>
-);
+const isWebAddress = (url: string) => /^https?:\/\//i.test(url);
+
+const GeneratedImage = ({ url, alt }: { url: string; alt: string }) => {
+  if (isWebAddress(url)) return <PictureLink src={url} alt={alt || 'Generated image'} />;
+  return (
+    <figure className="w-full min-w-0 max-w-[400px]">
+      {url ? (
+        <FullSize label="Open the picture full size">
+          <img
+            src={url}
+            // A caption already says what it shows, so the picture itself isn't read twice.
+            alt={alt ? '' : 'Generated image'}
+            className="block h-auto w-full rounded-2xl object-contain shadow-xl"
+          />
+        </FullSize>
+      ) : (
+        <div className="flex aspect-square w-full items-center justify-center rounded-2xl border border-border/70 bg-muted/60 text-sm text-muted-foreground">
+          Image unavailable
+        </div>
+      )}
+      {/* The model is named below, with the reply's other details. */}
+      {alt && (
+        <figcaption
+          dir="auto"
+          className="mt-2 text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere]">
+          {alt}
+        </figcaption>
+      )}
+    </figure>
+  );
+};
 
 /** Videos are left out: one can weigh tens of megabytes. Its still frame stands in. */
 const VideoPlaceholder = ({ thumbnail }: { thumbnail?: string }) =>
-  thumbnail ? (
+  thumbnail && !isWebAddress(thumbnail) ? (
     <figure className="w-full min-w-0 max-w-[400px]">
-      <img
-        src={thumbnail}
-        alt="Still from the video"
-        className="block h-auto w-full rounded-2xl object-contain shadow-xl"
-      />
-      <figcaption className="mt-2 text-xs text-muted-foreground">
-        Videos aren&apos;t included in exports.
-      </figcaption>
+      <div className="relative w-fit max-w-full overflow-hidden rounded-2xl shadow-xl">
+        <img
+          src={thumbnail}
+          alt="Still from the video"
+          className="block h-auto w-full object-contain"
+        />
+        <span className="absolute inset-0 flex items-center justify-center" aria-hidden="true">
+          <span className="export-play flex size-14 items-center justify-center rounded-full bg-black/60 text-white">
+            <PlayIcon className="size-6 fill-current" />
+          </span>
+        </span>
+      </div>
+      <figcaption className="mt-2 text-xs text-muted-foreground">Video not included</figcaption>
     </figure>
   ) : (
     <p className="flex items-center gap-2 rounded-xl border border-border/70 bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
       <VideoIcon className="size-4 shrink-0" aria-hidden="true" />
-      Video not included in exports
+      Video not included
     </p>
   );
 
-const MessageFooter = ({ message, modelLabel }: { message: IMessage; modelLabel?: ReactNode }) => {
-  // Pictures and videos have no avatar column to line up with.
+const MessageFooter = ({
+  message,
+  anchor,
+  authorName,
+  modelLabel,
+}: {
+  message: IMessage;
+  anchor: string;
+  authorName: string;
+  modelLabel?: ReactNode;
+}) => {
+  // Pictures and videos have no avatar column to line up with, or to name who made them.
   const hasAvatar = message.type === 'text';
   const isUser = message.role === 'user';
-  const { usage, timing, timestamp, cancelled, imageUsageUnreported, firecrawlCredits } =
-    message.metadata;
-  const answerMs = timing && timing.totalMs - (timing.ttftMs ?? 0);
-  const speed =
-    usage?.outputTokens && answerMs && answerMs > 0
-      ? usage.outputTokens / (answerMs / 1000)
-      : undefined;
-  // One quiet line, as the chat shows it: the total stands out and the rest is detail.
-  const details = isUser
-    ? []
-    : [
-        usage?.inputTokens !== undefined && `${usage.inputTokens.toLocaleString()} in`,
-        usage?.outputTokens !== undefined && `${usage.outputTokens.toLocaleString()} out`,
-        usage?.reasoningTokens !== undefined &&
-          `${usage.reasoningTokens.toLocaleString()} thinking`,
-        usage?.cachedInputTokens !== undefined &&
-          `${usage.cachedInputTokens.toLocaleString()} cached`,
-        imageUsageUnreported && 'image not counted',
-        firecrawlCredits &&
-          `${firecrawlCredits.toLocaleString()} Firecrawl ${firecrawlCredits === 1 ? 'credit' : 'credits'}`,
-        timing?.ttftMs !== undefined && `first token ${formatDuration(timing.ttftMs)}`,
-        timing && `took ${formatDuration(timing.totalMs)}`,
-        speed !== undefined && formatSpeed(speed),
-      ].filter((detail): detail is string => Boolean(detail));
+  const { timestamp, cancelled } = message.metadata;
 
   return (
     <div
       className={clsx(
-        'flex min-w-0 max-w-full flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground',
+        'export-details flex min-w-0 max-w-full flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground',
         isUser ? 'justify-end pt-1.5' : 'justify-start pt-2',
         hasAvatar && (isUser ? 'sm:pr-[4.25rem]' : 'sm:pl-[4.25rem]')
       )}>
-      {!isUser && modelLabel && (
-        <span className="mb-0.5 flex min-h-7 min-w-0 basis-full items-center">{modelLabel}</span>
-      )}
-      {!isUser && usage?.totalTokens !== undefined && (
-        <span className={clsx(chip, 'border-primary/20 bg-primary/10 text-foreground')}>
-          <span className="mr-1 text-[10px] tracking-wide text-muted-foreground uppercase">
-            Total:
+      {!isUser && (
+        <span className="mb-0.5 flex min-h-7 min-w-0 basis-full flex-wrap items-center gap-x-2">
+          <span
+            dir="auto"
+            className={clsx(
+              'min-w-0 text-[11px] font-medium [overflow-wrap:anywhere]',
+              hasAvatar && 'sm:hidden'
+            )}>
+            {authorName}
           </span>
-          {usage.totalTokens.toLocaleString()}
+          {modelLabel}
         </span>
       )}
-      {details.length > 0 && <span className="tabular-nums">{details.join(' · ')}</span>}
       {cancelled && (
         <span className="inline-flex items-center rounded-full border border-muted-foreground/20 bg-muted/50 px-1.5 py-0.5 text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
           Cancelled
         </span>
       )}
-      <time
-        dateTime={new Date(timestamp).toISOString()}
-        className={clsx('tabular-nums', !isUser && 'basis-full')}>
-        {format(timestamp, 'MMM d, yyyy, h:mm a')}
-      </time>
+      <a
+        href={`#${anchor}`}
+        title="Link to this message"
+        className="relative rounded-sm tabular-nums pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:-inset-y-3.5 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <time dateTime={new Date(timestamp).toISOString()}>
+          {format(timestamp, 'MMM d, yyyy, h:mm a')}
+        </time>
+      </a>
     </div>
   );
 };
 
+/** What a file holds is the person's choice, made in the window that saves it. */
+interface PageChoices {
+  includeFiles: boolean;
+  includeThinking: boolean;
+}
+
+interface ExportMessageProps extends PageChoices {
+  message: IMessage;
+  thread: Thread;
+  /** Its place in the file, for links. The chat's own ids stay out of it. */
+  anchor: string;
+}
+
 /** One message, drawn as the chat draws it, without its buttons. */
-const ExportMessage = ({ message, thread }: { message: IMessage; thread: Thread }) => {
+const ExportMessage = ({
+  message,
+  thread,
+  anchor,
+  includeFiles,
+  includeThinking,
+}: ExportMessageProps) => {
   const isUser = message.role === 'user';
   const isImage = message.type === 'image_url';
   const isVideo = message.type === 'video_url';
   const {
     content,
-    reasoning,
     imageAttachments,
     fileAttachments,
     sources,
@@ -210,9 +233,13 @@ const ExportMessage = ({ message, thread }: { message: IMessage; thread: Thread 
     searchService,
     webProblem,
   } = message;
-  const { model, profile, assistantName, finishReason, emptyResponse } = message.metadata;
+  const { model, profile, assistantName, finishReason, emptyResponse, requestState } =
+    message.metadata;
+  const thinking = includeThinking ? getExportedThinking(message) : undefined;
   const known = profiles.find((item) => item.code === profile);
-  const authorName = isUser ? USER_NAME : assistantName || known?.text || 'Assistant';
+  // "Normal" and "Custom" are settings of the app, and say nothing to someone who has only the file.
+  const isNamed = known && known.code !== 'normal' && known.code !== 'custom';
+  const authorName = isUser ? USER_NAME : assistantName || (isNamed && known.text) || 'Assistant';
   const isDemo = Boolean(thread.metadata.isDemo);
   const modelOption = findModel(model);
   // Examples are not a run the reader made, so they name no model, as in the chat.
@@ -232,6 +259,7 @@ const ExportMessage = ({ message, thread }: { message: IMessage; thread: Thread 
 
   return (
     <article
+      id={anchor}
       className="chat relative my-5 flex w-full min-w-0 rounded-2xl"
       data-role={message.role}
       // Phones hide the name column, so the article says who is speaking.
@@ -249,7 +277,7 @@ const ExportMessage = ({ message, thread }: { message: IMessage; thread: Thread 
         )}>
         <div
           className={clsx(
-            'flex w-full min-w-0 items-start gap-2 overflow-hidden sm:gap-3',
+            'flex w-full min-w-0 items-start gap-2 sm:gap-3',
             isUser && 'flex-row-reverse'
           )}>
           {!isImage && !isVideo && (
@@ -261,7 +289,9 @@ const ExportMessage = ({ message, thread }: { message: IMessage; thread: Thread 
               ) : (
                 <ProfileAvatar profile={isDemo || !known ? 'normal' : known.code} />
               )}
-              <span className="line-clamp-2 w-14 text-center text-[11px] leading-[14px] text-muted-foreground [overflow-wrap:anywhere]">
+              <span
+                dir="auto"
+                className="line-clamp-2 w-14 text-center text-[11px] leading-[14px] text-muted-foreground [overflow-wrap:anywhere]">
                 {authorName}
               </span>
             </div>
@@ -279,7 +309,7 @@ const ExportMessage = ({ message, thread }: { message: IMessage; thread: Thread 
                   ? 'w-fit max-w-full rounded-2xl bg-muted/30 p-1.5'
                   : 'w-full'
               )}>
-              {!isUser && reasoning && <Thinking reasoning={reasoning} />}
+              {thinking && <Thinking reasoning={thinking} />}
               {!isUser && foundImages?.length ? (
                 <FoundImages messageId={message.id} images={foundImages} />
               ) : null}
@@ -294,14 +324,18 @@ const ExportMessage = ({ message, thread }: { message: IMessage; thread: Thread 
                   citations={citations}
                 />
               )}
-              {[...(imageAttachments ?? []), ...(fileAttachments ?? [])].map((attachment) => (
-                <ImageAttachment
-                  key={attachment.id}
-                  attachment={attachment}
-                  // No viewer to open in a file, so pictures show at full size.
-                  compact={!isDrawableImage(attachment)}
-                />
-              ))}
+              {[...(imageAttachments ?? []), ...(fileAttachments ?? [])].map((attachment) => {
+                const isPicture = isDrawableImage(attachment);
+                const isLeftOut = !isPicture && !includeFiles && !isPointer(attachment);
+                return (
+                  <ImageAttachment
+                    key={attachment.id}
+                    attachment={isLeftOut ? { ...attachment, dataUrl: '' } : attachment}
+                    compact={!isPicture}
+                    isLeftOut={isLeftOut}
+                  />
+                );
+              })}
               {!isUser && (sources?.length || searchQueries?.length) ? (
                 <Sources
                   sources={sources ?? []}
@@ -313,6 +347,9 @@ const ExportMessage = ({ message, thread }: { message: IMessage; thread: Thread 
                 <UnreadLinks urls={unreadLinks} sources={sources} />
               ) : null}
               {!isUser && webProblem ? <WebProblemNotice problem={webProblem} /> : null}
+              {!isUser && requestState === 'streaming' && (
+                <Notice>This reply was still being written when the chat was exported.</Notice>
+              )}
               {!isUser && finishReason === 'length' && (
                 <Notice>Reply stopped at the reply limit.</Notice>
               )}
@@ -333,49 +370,95 @@ const ExportMessage = ({ message, thread }: { message: IMessage; thread: Thread 
             </div>
           )}
         </div>
-        <MessageFooter message={message} modelLabel={modelLabel} />
+        <MessageFooter
+          message={message}
+          anchor={anchor}
+          authorName={authorName}
+          modelLabel={modelLabel}
+        />
       </div>
     </article>
   );
 };
 
-const ExportHeader = ({ name, messages }: { name: string; messages: IMessage[] }) => {
-  const stats = getThreadStats(messages);
-  return (
-    <header className="mb-8 border-b border-border pb-6">
-      <h1 className="text-2xl font-semibold tracking-tight text-balance sm:text-3xl">{name}</h1>
-      <p className="mt-2 text-sm text-muted-foreground">
-        Exported from PolyChat on {format(new Date(), 'MMMM d, yyyy')} ·{' '}
-        {messages.length === 1 ? '1 message' : `${messages.length} messages`}
-      </p>
-      {stats.replies > 0 && (
-        <p className="mt-3 flex flex-wrap gap-1.5 text-xs text-muted-foreground">
-          <span className={chip}>{formatUsageTotal(stats)}</span>
-          {stats.reasoningTokens > 0 && (
-            <span className={chip}>{formatTokens(stats.reasoningTokens)} thinking</span>
-          )}
-          {stats.averageTokensPerSecond !== undefined && (
-            <span className={chip}>Average {formatSpeed(stats.averageTokensPerSecond)}</span>
-          )}
-          {stats.medianTtftMs !== undefined && (
-            <span className={chip}>First token in {formatDuration(stats.medianTtftMs)}</span>
-          )}
-        </p>
-      )}
-    </header>
-  );
+const ExportHeader = ({ name, messages }: { name: string; messages: readonly IMessage[] }) => (
+  <header className="mb-8 border-b border-border pb-6">
+    <h1
+      dir="auto"
+      className="text-2xl font-semibold tracking-tight text-balance [overflow-wrap:anywhere] sm:text-3xl">
+      {name}
+    </h1>
+    <p className="mt-2 text-sm text-muted-foreground">
+      Exported from PolyChat on {format(new Date(), 'MMMM d, yyyy')} ·{' '}
+      {messages.length === 1 ? '1 message' : `${messages.length} messages`}
+    </p>
+  </header>
+);
+
+/** From this many prompts up, the page starts with a list of them. */
+const MIN_LISTED_PROMPTS = 5;
+
+/** A prompt in one line. One without text goes by what is attached. */
+const describePrompt = ({ content, imageAttachments = [], fileAttachments = [] }: IMessage) => {
+  const text = content.trim().replace(/\s+/g, ' ');
+  // By code point, so no character is cut in half.
+  if (text) return text.length > 140 ? `${Array.from(text).slice(0, 140).join('')}...` : text;
+  return [...imageAttachments, ...fileAttachments].map(({ name }) => name).join(', ') || 'Prompt';
 };
 
-// Each message renders on its own, so a prefix keeps the ids React makes unique in the page.
-const renderStatic = (node: ReactNode, identifierPrefix: string) =>
-  renderToStaticMarkup(<StaticExportContext.Provider value>{node}</StaticExportContext.Provider>, {
-    identifierPrefix,
-  });
+const ContentsList = ({ prompts }: { prompts: { anchor: string; text: string }[] }) => (
+  <nav aria-label="In this chat" className="export-contents mb-8">
+    <details className="group rounded-xl border border-border/70 bg-muted/35">
+      <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-xl px-3 py-2 text-sm hover:bg-accent/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
+        <ListIcon className="size-4 shrink-0 text-primary/75" aria-hidden="true" />
+        <span className="min-w-0 flex-1 font-medium">In this chat</span>
+        <ChevronDownIcon
+          className="size-4 shrink-0 text-muted-foreground group-open:rotate-180"
+          aria-hidden="true"
+        />
+      </summary>
+      <ol className="px-1.5 pb-1.5 text-sm">
+        {prompts.map(({ anchor, text }) => (
+          <li key={anchor}>
+            <a
+              href={`#${anchor}`}
+              dir="auto"
+              className="line-clamp-2 rounded-lg px-2 py-1.5 text-muted-foreground [overflow-wrap:anywhere] hover:bg-accent/45 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:py-2.5">
+              {text}
+            </a>
+          </li>
+        ))}
+      </ol>
+    </details>
+  </nav>
+);
 
-/** A message the renderer could not draw, kept as its plain text so nothing is lost. */
-const fallbackMarkup = (message: IMessage) =>
+const ExportFooter = () => (
+  <footer className="mt-10 border-t border-border pt-4 text-xs leading-5 text-muted-foreground">
+    This page is a copy and won&apos;t change. AI can make mistakes, so check what matters. Made
+    with{' '}
+    <a
+      href={POLYCHAT_APP_URL}
+      target="_blank"
+      rel="noreferrer noopener"
+      className="font-medium text-primary underline underline-offset-4">
+      PolyChat
+    </a>
+    .
+  </footer>
+);
+
+// Each message renders on its own, so a prefix keeps the ids React makes unique in the page.
+const renderStatic = (node: ReactNode, identifierPrefix: string, drawings: Drawings) =>
   renderToStaticMarkup(
-    <article className="chat my-5 rounded-2xl border border-border p-4">
+    <StaticExportContext.Provider value={{ drawings }}>{node}</StaticExportContext.Provider>,
+    { identifierPrefix }
+  );
+
+/** A message the renderer could not draw, kept as its plain text. The window says so. */
+const fallbackMarkup = (message: IMessage, anchor: string) =>
+  renderToStaticMarkup(
+    <article id={anchor} className="chat my-5 rounded-2xl border border-border p-4">
       <p className="mb-2 text-xs text-muted-foreground">
         {message.role === 'user' ? USER_NAME : message.metadata.model}
       </p>
@@ -387,44 +470,143 @@ const fallbackMarkup = (message: IMessage) =>
  * The chat's highlighter loads its grammars the first time a code block shows. Loading them first
  * lets the one render pass color every block; if they can't load, the code stays plain.
  */
-const preloadHighlighter = (messages: IMessage[]) =>
+const preloadHighlighter = (messages: readonly IMessage[]) =>
   messages.some(({ content, pythonRuns }) => pythonRuns?.length || /```|~~~/.test(content))
     ? (PrismAsync as unknown as { preload: () => Promise<void> }).preload().catch(() => undefined)
     : undefined;
 
-const readAsDataUrl = (blob: Blob) =>
-  new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(blob);
-  });
+/**
+ * Keeps pictures and files out of the markup while it is made: a chat can hold hundreds of
+ * megabytes of them, and parsing that would stall the page. The mark is random, so nothing written
+ * in the chat can name one.
+ */
+const createStash = () => {
+  const mark = `stash-${crypto.randomUUID()}-`;
+  const contents = new Map<string, string>();
+  const originals = new Map<string, string>();
+  return {
+    put: (dataUrl: string) => {
+      const known = contents.get(dataUrl);
+      if (known) return known;
+      const head = /^data:[\w.+-]+\/[\w.+-]+(?:;[\w.+-]+=[\w.+-]+)*;base64,/i.exec(dataUrl)?.[0];
+      if (!head || /[^A-Za-z0-9+/=\s]/.test(dataUrl.slice(head.length))) return dataUrl;
+      const token = `${head}${mark}${contents.size}-`;
+      contents.set(dataUrl, token);
+      originals.set(token, dataUrl);
+      return token;
+    },
+    get: (token: string) => originals.get(token),
+    /** The page in parts, with what was put away back in its place. */
+    unpack: (html: string) => {
+      const kept = [...contents.keys()];
+      const parts = html.split(new RegExp(`${mark}(\\d+)-`));
+      return parts.map((part, index) =>
+        index % 2 ? kept[Number(part)].slice(kept[Number(part)].indexOf(',') + 1) : part
+      );
+    },
+  };
+};
+
+type Stash = ReturnType<typeof createStash>;
+
+const stashMedia = (message: IMessage, { put }: Stash): IMessage => {
+  const stashAll = (list?: Attachment[]) =>
+    list?.map((file) => (file.dataUrl ? { ...file, dataUrl: put(file.dataUrl) } : file));
+  const stashed = {
+    ...message,
+    imageAttachments: stashAll(message.imageAttachments),
+    fileAttachments: stashAll(message.fileAttachments),
+  };
+  if (stashed.type === 'image_url') {
+    stashed.image_url = { ...stashed.image_url, url: put(stashed.image_url.url) };
+  } else if (stashed.type === 'video_url' && stashed.video_url.thumbnail) {
+    stashed.video_url = { ...stashed.video_url, thumbnail: put(stashed.video_url.thumbnail) };
+  }
+  return stashed;
+};
 
 /**
- * Puts every picture into the page, so the file opens offline and needs no app files: logos,
- * generated images and the pictures in replies. One that cannot be fetched keeps its address.
+ * Puts the pictures still named by an address into the page: logos, and those in replies. One that
+ * can't be read becomes a line with a link, so the file never loads anything.
  */
-const embedImages = async (root: ParentNode) => {
-  const images = Array.from(root.querySelectorAll('img[src]'));
-  const sources = new Set(
-    images.map((image) => image.getAttribute('src')!).filter((src) => !src.startsWith('data:'))
-  );
-  const embedded = new Map<string, string>();
+const embedPictures = async (page: Document, reader: PictureReader, stash: Stash) => {
   await Promise.all(
-    [...sources].map(async (src) => {
-      try {
-        // A host that never answers must not hold the export forever.
-        const response = await fetch(src, { signal: AbortSignal.timeout(10_000) });
-        if (response.ok) embedded.set(src, await readAsDataUrl(await response.blob()));
-      } catch {
-        // A remote picture that refuses to be fetched stays a link to it.
+    Array.from(page.querySelectorAll('img')).map(async (image) => {
+      image.removeAttribute('loading');
+      const src = image.getAttribute('src') ?? '';
+      if (/^data:/i.test(src)) {
+        setPictureSize(image, reader.getSize(stash.get(src) ?? src));
+        return;
       }
+      const picture = src ? await reader.read(src) : undefined;
+      const figure = image.closest(`[${SITE_PICTURE_ATTRIBUTE}]`);
+      if (picture && (picture.size || !figure)) {
+        image.setAttribute('src', stash.put(picture.dataUrl));
+        if (figure) setPictureSize(image, picture.size);
+      } else if (figure) {
+        figure.outerHTML = renderToStaticMarkup(
+          <PictureLink src={new URL(src, window.location.href).href} alt={image.alt} />
+        );
+      } else image.remove();
     })
   );
-  for (const image of images) {
-    const data = embedded.get(image.getAttribute('src')!);
-    if (data) image.setAttribute('src', data);
-    image.removeAttribute('loading');
+};
+
+/** The page keeps a picture's place before it is drawn, and while it is open full size. */
+const setPictureSize = (image: Element, size?: { width: number; height: number }) => {
+  if (!size) return;
+  const { width, height } = size;
+  image.setAttribute('width', `${width}`);
+  image.setAttribute('height', `${height}`);
+  const holder = image.closest<HTMLElement>('.full-size');
+  holder?.style.setProperty('--full-size-width', `${width}px`);
+  holder?.style.setProperty('--full-size-ratio', `${width} / ${height}`);
+};
+
+const RIGHT_TO_LEFT =
+  /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}\p{Script=Adlam}]/u;
+
+/** Which way a block reads, by its first letter outside code. Nothing for one without letters. */
+const getDirection = (block: Element) => {
+  const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const { parentElement, nodeValue } = walker.currentNode;
+    const letter = /\p{L}/u.exec(nodeValue ?? '')?.[0];
+    if (letter && !parentElement?.closest('code,pre,math')) {
+      return RIGHT_TO_LEFT.test(letter) ? 'rtl' : 'ltr';
+    }
+  }
+  return undefined;
+};
+
+/**
+ * Lists, quotes and tables of Arabic or Hebrew start at the right. Their text finds its own way in
+ * CSS. `dir="auto"` can't do it: it takes code for text.
+ */
+const setDirections = (page: Document) => {
+  for (const block of page.querySelectorAll<HTMLElement>('.message :is(ul,ol,blockquote,table)')) {
+    const direction = getDirection(block);
+    // A table's holder scrolls, so it starts at the first column.
+    const target = (block.matches('table') && block.parentElement) || block;
+    if (direction === 'rtl' || (direction && block.closest('[dir=rtl]'))) target.dir = direction;
+  }
+};
+
+/** What paper keeps on one page. A longer block would leave the page before it half empty. */
+const MAX_WHOLE_LINES = 25;
+const MAX_WHOLE_ROWS = 7;
+const MAX_WHOLE_TEXT = 1500;
+
+const keepShortBlocksWhole = (page: Document) => {
+  for (const block of page.querySelectorAll('figure')) {
+    const isShort = block.matches('.export-code')
+      ? block.querySelector('.drawn-diagram') ||
+        (block.querySelector('code')?.textContent ?? '').split('\n').length <= MAX_WHOLE_LINES
+      : block.querySelectorAll('tr').length <= MAX_WHOLE_ROWS;
+    if (isShort) block.classList.add('print-whole');
+  }
+  for (const fold of page.querySelectorAll('details')) {
+    if ((fold.textContent ?? '').length <= MAX_WHOLE_TEXT) fold.classList.add('print-whole');
   }
 };
 
@@ -440,8 +622,33 @@ const DOCUMENT_CSS = [
   'html,body{overscroll-behavior:auto}',
   'body{user-select:text;-webkit-user-select:text;overflow-x:visible}',
   'summary{cursor:pointer}',
+  '.chat{scroll-margin-top:1rem}',
+  // Each line of text reads its own way, by its first letter outside code.
+  '.message :is(h1,h2,h3,h4,h5,h6,p,li,th,td),.whitespace-pre-wrap{unicode-bidi:plaintext}',
+  'pre,code,math,.export-code{direction:ltr}',
+  '.export-code,pre{text-align:left}',
+  ':not(pre)>code{unicode-bidi:isolate}',
+  '[dir=rtl]:is(ul,ol){padding-left:0;padding-right:1.5rem}',
+  '[dir=rtl]>li{padding-left:0;padding-right:.25rem;text-align:right}',
+  '.message blockquote{padding-right:1rem}',
+  'blockquote[dir=rtl]{border-left:0;border-right:2px solid hsl(var(--primary)/.7)}',
+  '[dir=rtl]>table :is(th,td){text-align:right}',
+  // Chromium stretches brackets only with a math font it is given by name.
+  'math{font-family:"STIX Two Math","Cambria Math","Latin Modern Math",math}',
+  // A shade over the edge of a table with more to scroll to. Without a scroller it never shows.
+  '@supports (animation-timeline:scroll()){@media screen{',
+  '.message div:has(>table){display:flex}.message div>table{flex:none}',
+  '.message div:has(>table)::after{content:"";position:sticky;inset-inline-end:0;flex:none;width:2.5rem;margin-inline-start:-2.5rem;margin-block:1rem;pointer-events:none;opacity:0;background:linear-gradient(to left,hsl(var(--foreground)/.2),transparent);animation:export-more linear;animation-timeline:scroll(nearest inline)}',
+  '.message div[dir=rtl]:has(>table)::after{background:linear-gradient(to right,hsl(var(--foreground)/.2),transparent)}',
+  '@keyframes export-more{0%,85%{opacity:1}100%{opacity:0}}',
+  '}}',
   // On paper nothing scrolls or folds: long code wraps, wide tables show, thinking prints open.
   '@media print{',
+  '@page{margin:1.6cm}',
+  'main{max-width:none!important;padding:0!important}',
+  '.export-contents,a[download]{display:none}',
+  // Printers turn shadows into gray boxes.
+  '*{box-shadow:none!important;text-shadow:none!important}',
   '.export-code *,.export-code{overflow:visible!important}',
   '.export-code code{white-space:pre-wrap!important;overflow-wrap:anywhere}',
   // The code panel sizes itself to its longest line on screen; paper wraps instead.
@@ -449,53 +656,102 @@ const DOCUMENT_CSS = [
   'pre{max-height:none!important;overflow:visible!important;white-space:pre-wrap!important;overflow-wrap:anywhere}',
   'table,table *{overflow:visible!important}',
   'details::details-content{content-visibility:visible;display:block}',
-  'details,figure,pre{break-inside:avoid}',
+  // Only what always fits on a page: keeping a longer block whole leaves the page before it empty.
+  'tr,img,summary,.print-whole{break-inside:avoid}',
+  'h1,h2,h3,h4,h5,h6,summary,figcaption:first-child,.export-code>:first-child{break-after:avoid}',
+  '.export-details{break-before:avoid}',
+  'p,li,blockquote{orphans:3;widows:3}',
+  '.full-size-content>img{max-height:16cm!important;width:auto!important;max-width:100%!important}',
+  // Lower than a page, or a tall diagram would leave most of the one before it empty.
+  '.drawn-image img{max-height:15cm!important}',
   // Printers drop backgrounds, which would leave the prompt's white text on white.
-  '[data-role=user] .bg-primary{print-color-adjust:exact;-webkit-print-color-adjust:exact}',
+  '[data-role=user] .bg-primary,.export-play{print-color-adjust:exact;-webkit-print-color-adjust:exact}',
   '}',
 ].join('');
 
 const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
+interface RenderOptions extends PageChoices {
+  name: string;
+  thread: Thread;
+  messages: readonly IMessage[];
+  drawings: Drawings;
+  /** Reads the pictures an address names. One reader keeps what it read for the next render. */
+  pictures: PictureReader;
+  signal: AbortSignal;
+}
+
 /**
  * The chat as one HTML file that looks like PolyChat and runs no script: thinking and sources
  * fold open with `<details>`, code is highlighted ahead of time, formulas are MathML, and pictures
  * are embedded. Light or dark follows the reader's system. A content security policy forbids any
- * script, so nothing in a reply can run when the file is opened.
+ * script and any address, so nothing in a reply can run or load when the file is opened.
  */
-export const renderThreadHtml = async ({
+const renderThreadHtml = async ({
   name,
   thread,
   messages,
-}: {
-  name: string;
-  thread: Thread;
-  messages: readonly IMessage[];
-}) => {
-  const exported = messages.filter(isExported);
+  drawings,
+  includeFiles,
+  includeThinking,
+  signal,
+  pictures,
+}: RenderOptions) => {
   await Promise.all([
-    preloadHighlighter(exported),
-    exported.some(({ content }) => /\$|\\\(|\\\[/.test(content))
+    preloadHighlighter(messages),
+    messages.some(({ content }) => /\$|\\\(|\\\[/.test(content))
       ? loadKatex().catch(() => undefined)
       : undefined,
   ]);
 
-  const body = [
-    renderStatic(<ExportHeader name={name} messages={exported} />, 'h-'),
-    ...exported.map((message, index) => {
-      try {
-        return renderStatic(<ExportMessage message={message} thread={thread} />, `m${index}-`);
-      } catch {
-        return fallbackMarkup(message);
-      }
-    }),
-  ].join('');
+  const stash = createStash();
+  const anchorOf = (index: number) => `message-${index + 1}`;
+  const prompts = messages.flatMap((message, index) =>
+    message.role === 'user' ? [{ anchor: anchorOf(index), text: describePrompt(message) }] : []
+  );
+  const body = [renderToStaticMarkup(<ExportHeader name={name} messages={messages} />)];
+  if (prompts.length >= MIN_LISTED_PROMPTS) {
+    body.push(renderToStaticMarkup(<ContentsList prompts={prompts} />));
+  }
+  let plainMessages = 0;
+  let pausedAt = performance.now();
+  for (const [index, message] of messages.entries()) {
+    // Lets a press on Cancel through.
+    if (performance.now() - pausedAt > 50) {
+      await new Promise((resolve) => setTimeout(resolve));
+      pausedAt = performance.now();
+    }
+    signal.throwIfAborted();
+    try {
+      body.push(
+        renderStatic(
+          <ExportMessage
+            message={stashMedia(message, stash)}
+            thread={thread}
+            anchor={anchorOf(index)}
+            includeFiles={includeFiles}
+            includeThinking={includeThinking}
+          />,
+          `m${index}-`,
+          drawings
+        )
+      );
+    } catch (error) {
+      console.error('Failed to draw a message for the export:', error);
+      plainMessages += 1;
+      body.push(fallbackMarkup(message, anchorOf(index)));
+    }
+  }
+  body.push(renderToStaticMarkup(<ExportFooter />));
 
   const page = new DOMParser().parseFromString(
-    `<main class="mx-auto w-full max-w-[60rem] px-4 py-10 sm:px-6">${body}</main>`,
+    `<main tabindex="-1" class="outline-none mx-auto w-full max-w-[60rem] px-4 py-10 sm:px-6">${body.join('')}</main>`,
     'text/html'
   );
-  await embedImages(page.body);
+  await embedPictures(page, pictures, stash);
+  signal.throwIfAborted();
+  setDirections(page);
+  keepShortBlocksWhole(page);
 
   const used = usedClasses(page.body);
   ['bg-background', 'text-foreground', 'font-sans', 'antialiased'].forEach((name) =>
@@ -510,10 +766,12 @@ export const renderThreadHtml = async ({
     prismBaseCss(oneLight, CODE_SCOPE),
     prismThemeCss(oneLight, CODE_SCOPE),
     `${DARK_MEDIA}{${prismBaseCss(oneDark, CODE_SCOPE)}${prismThemeCss(oneDark, CODE_SCOPE)}}`,
+    FULL_SIZE_CSS,
+    DRAWING_CSS,
     DOCUMENT_CSS,
   ].join('\n');
 
-  return `<!doctype html>
+  const html = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -521,7 +779,8 @@ export const renderThreadHtml = async ({
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f4f6fb" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#080d16" media="(prefers-color-scheme: dark)">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: https: http:; style-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
+<meta http-equiv="x-dns-prefetch-control" content="off">
 <meta name="generator" content="PolyChat">
 <title>${escapeHtml(name)}</title>
 <style>${css}</style>
@@ -531,4 +790,114 @@ ${page.body.innerHTML}
 </body>
 </html>
 `;
+  return {
+    file: new Blob(stash.unpack(html), { type: 'text/html;charset=utf-8' }),
+    /** How many messages have only their text, as they could not be drawn. */
+    plainMessages,
+  };
 };
+
+const FILE_LIMIT_MS = 30_000;
+
+/** A picture the browser can't show is still the person's file, so it is offered as one. */
+const UNKNOWN_FILE_TYPE = 'application/octet-stream' as Attachment['mediaType'];
+
+/** What a chat has for its file, read and drawn once. Changing a choice only renders again. */
+export const prepareThreadPage = async ({
+  name,
+  thread,
+  messages,
+  signal,
+  onProgress,
+}: {
+  name: string;
+  thread: Thread;
+  messages: readonly IMessage[];
+  signal: AbortSignal;
+  onProgress?: (done: number, total: number) => void;
+}) => {
+  const pictures = createPictureReader(signal);
+  /** Pictures that may still say where they were taken, and whether each is offered as a file. */
+  const detailed = new Map<string, boolean>();
+
+  const readAttachment = async (file: Attachment): Promise<Attachment> => {
+    const isPicture = isDrawableImage(file) || /^image\/(?!svg)/i.test(file.mediaType);
+    // The example chats name files of this site, which the page can't open elsewhere.
+    if (!file.dataUrl || (!isPicture && /^data:/i.test(file.dataUrl))) return file;
+    if (!isPicture) {
+      const response = await fetch(file.dataUrl, {
+        signal: anySignal([signal, AbortSignal.timeout(FILE_LIMIT_MS)]),
+      }).catch(() => undefined);
+      return {
+        ...file,
+        dataUrl: response?.ok ? await readFileAsDataUrl(await response.blob()) : '',
+      };
+    }
+    const picture = await pictures.read(file.dataUrl);
+    if (!picture) return /^data:/i.test(file.dataUrl) ? file : { ...file, dataUrl: '' };
+    if (picture.mayHaveDetails) detailed.set(file.name, !picture.size);
+    return {
+      ...file,
+      dataUrl: picture.dataUrl,
+      size: picture.bytes,
+      ...(!picture.size && { mediaType: UNKNOWN_FILE_TYPE }),
+    };
+  };
+  /** The picture's content, or its address when the page can only link to it. */
+  const readMedia = async (url: string, label: string) => {
+    const picture = url ? await pictures.read(url) : undefined;
+    if (!picture?.size) return isWebAddress(url) ? url : '';
+    if (picture.mayHaveDetails) detailed.set(label, false);
+    return picture.dataUrl;
+  };
+  const readMessage = async (message: IMessage): Promise<IMessage> => {
+    const [imageAttachments, fileAttachments] = await Promise.all(
+      [message.imageAttachments, message.fileAttachments].map(
+        (list) => list && Promise.all(list.map(readAttachment))
+      )
+    );
+    const whole = { ...message, imageAttachments, fileAttachments };
+    if (whole.type === 'image_url') {
+      const url = await readMedia(whole.image_url.url, 'a generated picture');
+      whole.image_url = { ...whole.image_url, url };
+    } else if (whole.type === 'video_url') {
+      const thumbnail = await readMedia(whole.video_url.thumbnail ?? '', "a video's still frame");
+      whole.video_url = { ...whole.video_url, thumbnail };
+    }
+    return whole;
+  };
+
+  const whole = await Promise.all(messages.map(readMessage));
+  signal.throwIfAborted();
+  const drawings = await drawFigures(whole, { signal, onProgress });
+  signal.throwIfAborted();
+
+  const attachments = whole.flatMap(({ imageAttachments = [], fileAttachments = [] }) => [
+    ...imageAttachments,
+    ...fileAttachments,
+  ]);
+  const files = attachments.filter((file) => !isDrawableImage(file));
+  return {
+    files: files.filter((file) => file.dataUrl).map(({ name, size }) => ({ name, size })),
+    missing: files.filter(isPointer).map(({ name }) => name),
+    hasPhotos: attachments.some((file) => isDrawableImage(file) && file.dataUrl),
+    detailed: [...detailed].map(([name, isFile]) => ({ name, isFile })),
+    hasThinking: whole.some(getExportedThinking),
+    /** Some thinking stays out whatever is chosen. */
+    hidesThinking: whole.some(
+      (message) => message.reasoning?.trim() && !getExportedThinking(message)
+    ),
+    render: (choices: PageChoices, renderSignal: AbortSignal) =>
+      renderThreadHtml({
+        name,
+        thread,
+        messages: whole,
+        drawings,
+        pictures,
+        signal: renderSignal,
+        ...choices,
+      }),
+  };
+};
+
+export type PreparedPage = Awaited<ReturnType<typeof prepareThreadPage>>;

@@ -19,6 +19,13 @@ import {
   readPreviewHeight,
   type PreviewKind,
 } from '@/utils/code-preview';
+import {
+  describeDiagram,
+  getSvgDisplaySize,
+  renderDiagram,
+  toSvgImage,
+  type SvgImage,
+} from '@/utils/diagram';
 
 import DiagramViewer from './DiagramViewer';
 import { Toolbar, ToolbarButton } from './PreviewToolbar';
@@ -185,46 +192,6 @@ const HtmlPreview = ({ code }: { code: string }) => {
   );
 };
 
-interface SvgImage {
-  /** Well-formed SVG markup. */
-  markup: string;
-  src: string;
-  width?: number;
-  height?: number;
-}
-
-const readLength = (value: string | null) => {
-  const match = /^\s*(\d+(?:\.\d+)?)\s*(?:px)?\s*$/.exec(value ?? '');
-  return match ? Number(match[1]) : undefined;
-};
-
-/**
- * Turns SVG markup into an image source. Shown as an image, an SVG never runs scripts or loads
- * anything. The HTML parser accepts the loose syntax models and Mermaid write (`<br>`, a missing
- * xmlns), and serializing gives the well-formed XML an image needs. DOMParser builds an inert
- * document, so nothing in it runs or loads while parsing either.
- */
-const toSvgImage = (markup: string): SvgImage => {
-  const root = new DOMParser().parseFromString(markup, 'text/html').querySelector('svg');
-  if (!root) throw new Error('No <svg> element found');
-
-  const box = root.viewBox.baseVal;
-  const attributeWidth = readLength(root.getAttribute('width'));
-  const attributeHeight = readLength(root.getAttribute('height'));
-  const hasSize = attributeWidth !== undefined && attributeHeight !== undefined;
-  // No viewBox reads as zero; leave the size to the image then.
-  const width = hasSize ? attributeWidth : box?.width || undefined;
-  const height = hasSize ? attributeHeight : box?.height || undefined;
-  const xml = new XMLSerializer().serializeToString(root);
-
-  return {
-    markup: xml,
-    src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(xml)}`,
-    width: width ? Math.ceil(width) : undefined,
-    height: height ? Math.ceil(height) : undefined,
-  };
-};
-
 /** The markup with a background, so a diagram drawn for a dark theme reads on its own. */
 const withBackground = (markup: string, color: string) => {
   const document = new DOMParser().parseFromString(markup, 'image/svg+xml');
@@ -259,43 +226,6 @@ const toPngBlob = async ({ src, width, height }: SvgImage, background: string) =
     )
   );
 };
-
-type MermaidModule = (typeof import('mermaid'))['default'];
-
-let mermaidLoader: Promise<MermaidModule> | undefined;
-
-/** Mermaid is large, so it loads the first time a diagram is shown. */
-const loadMermaid = () =>
-  (mermaidLoader ??= import('mermaid').then(
-    (module) => module.default,
-    (error: unknown) => {
-      mermaidLoader = undefined;
-      throw error;
-    }
-  ));
-
-/**
- * Draws a diagram with Mermaid's strict security level, which escapes markup in labels and turns
- * off click handlers, then makes it an image.
- */
-const renderDiagram = async (code: string, theme: 'default' | 'dark', id: string) => {
-  const mermaid = await loadMermaid();
-  mermaid.initialize({
-    startOnLoad: false,
-    securityLevel: 'strict',
-    suppressErrorRendering: true,
-    theme,
-  });
-  const { svg } = await mermaid.render(id, code);
-  return toSvgImage(svg);
-};
-
-/** What the diagram says it shows, when its code has a title or description for screen readers. */
-const describeDiagram = (code: string) =>
-  ['accTitle', 'accDescr']
-    .map((name) => new RegExp(`^\\s*${name}\\s*:\\s*(.+)$`, 'm').exec(code)?.[1].trim())
-    .filter(Boolean)
-    .join('. ') || 'Diagram drawn from the Mermaid code';
 
 type DiagramState =
   | { status: 'loading' }
@@ -396,9 +326,6 @@ const MermaidPreview = ({ code, name }: { code: string; name: string }) => {
   );
 };
 
-/** Small icons show at least this big, so a 24px icon is not a speck. */
-const minSvgDisplaySize = 96;
-
 const SvgPreview = ({ code }: { code: string }) => {
   const result = useMemo(() => {
     try {
@@ -419,18 +346,15 @@ const SvgPreview = ({ code }: { code: string }) => {
   }
 
   const { image } = result;
-  const scale =
-    image.width && image.height
-      ? Math.max(1, minSvgDisplaySize / Math.max(image.width, image.height))
-      : 1;
+  const size = getSvgDisplaySize(image);
 
   return (
     // A white canvas, as when the file is opened in a browser tab.
     <div className="flex justify-center bg-white p-4">
       <img
         src={image.src}
-        width={image.width && Math.round(image.width * scale)}
-        height={image.height && Math.round(image.height * scale)}
+        width={size.width}
+        height={size.height}
         alt="Image drawn from the SVG code"
         draggable={false}
         onError={() => setFailedSrc(image.src)}

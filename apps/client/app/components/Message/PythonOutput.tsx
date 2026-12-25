@@ -22,9 +22,10 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { DrawnChart, Fold } from '@/components/ThreadExport/Drawn';
 import { cn } from '@/utils';
 import { getChartName, getChartTable } from '@/utils/python/chart-format';
-import { useIsStaticExport } from './static-export';
+import { useExportDrawings, useIsStaticExport } from './static-export';
 
 const PythonChart = lazy(() => import('./PythonChart'));
 
@@ -146,6 +147,9 @@ const ChartTable = ({ chart }: { chart: PythonChartData }) => {
   );
 };
 
+/** On paper a longer table would run over pages. */
+const MAX_PRINTED_ROWS = 30;
+
 const actionClassName =
   'h-7 shrink-0 px-2 text-xs text-muted-foreground hover:text-foreground pointer-coarse:h-11';
 
@@ -201,6 +205,7 @@ const SaveChart = ({
 
 export const ChartFigure = ({ chart }: { chart: PythonChartData }) => {
   const isStaticExport = useIsStaticExport();
+  const drawn = useExportDrawings()?.getChart(chart);
   const [showsData, setShowsData] = useState(false);
   const plotRef = useRef<HTMLDivElement>(null);
   const title = chart.title || getChartName(chart);
@@ -218,7 +223,13 @@ export const ChartFigure = ({ chart }: { chart: PythonChartData }) => {
   );
 
   return (
-    <figure className="flex w-full min-w-0 max-w-[48rem] flex-col gap-2 rounded-xl border border-border/70 bg-card p-3">
+    <figure
+      // In Safari a tap beside the marks closes a tip only by moving the focus somewhere.
+      tabIndex={drawn && -1}
+      className={cn(
+        'flex w-full min-w-0 max-w-[48rem] flex-col gap-2 rounded-xl border border-border/70 bg-card p-3',
+        drawn && 'outline-none'
+      )}>
       <figcaption className="flex min-h-7 items-center justify-between gap-2">
         <span className="min-w-0 text-sm font-medium text-foreground [overflow-wrap:anywhere]">
           {title}
@@ -246,7 +257,24 @@ export const ChartFigure = ({ chart }: { chart: PythonChartData }) => {
           </Suspense>
         </ErrorBoundary>
       )}
-      {(isStaticExport || showsData) && table}
+      {drawn ? (
+        <>
+          <DrawnChart chart={drawn} />
+          <Fold
+            name="data"
+            about={title}
+            className={cn('drawn-data', chart.rows.length > MAX_PRINTED_ROWS && 'drawn-long')}>
+            {table}
+          </Fold>
+          {chart.rows.length > MAX_PRINTED_ROWS && (
+            <p className="drawn-on-paper text-xs text-muted-foreground">
+              This chart&apos;s numbers are in the file, under Show data.
+            </p>
+          )}
+        </>
+      ) : (
+        (isStaticExport || showsData) && table
+      )}
     </figure>
   );
 };

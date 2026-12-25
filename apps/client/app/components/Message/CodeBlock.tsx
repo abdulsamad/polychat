@@ -19,8 +19,9 @@ import { oneDark, oneLight } from 'react-syntax-highlighter/dist/cjs/styles/pris
 import { threadAtom } from '@/store';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
+import { DrawnDiagram, Fold } from '@/components/ThreadExport/Drawn';
 import { cn, downloadBlob } from '@/utils';
-import { getPreviewKind } from '@/utils/code-preview';
+import { getPreviewKind, type PreviewKind } from '@/utils/code-preview';
 import useCodeRun, { type PythonBlock } from '@/hooks/useCodeRun';
 import { moveThread, stopFollowing } from '@/hooks/useFollowLatest';
 import useLongCode, { CAPPED_CODE_HEIGHT, CAPPED_CODE_MASK } from '@/hooks/useLongCode';
@@ -29,7 +30,7 @@ import CodePreview from './CodePreview';
 import CodeRunResult, { describeCodeRun } from './CodeRunResult';
 import CopyButton from './CopyButton';
 import { describeProgressBriefly } from './PythonOutput';
-import { useIsStaticExport } from './static-export';
+import { useExportDrawings, useIsStaticExport } from './static-export';
 
 // Demo chats exist to show what a reply can become, so their previews open first.
 const isDemoThreadAtom = atom((get) => Boolean(get(threadAtom)?.metadata.isDemo));
@@ -90,6 +91,13 @@ const safeFilename = (filename: string) => {
 
 export const isPython = (language?: string | null) => /^(?:python3?|py)$/i.test(language ?? '');
 
+/** Over code an exported file can't show as what it makes. */
+const undrawnNotes: Record<PreviewKind, string> = {
+  html: 'This code makes a web page. You can run it in PolyChat.',
+  mermaid: "This diagram couldn't be drawn. Its code is below.",
+  svg: "This picture couldn't be drawn. Its code is below.",
+};
+
 /** What a block is called on the page and when downloaded. */
 export const getCodeFilename = (filename: string | undefined, language: string, index: number) => {
   const lowerCase = language.toLowerCase();
@@ -143,8 +151,12 @@ const CodeBlock = ({
   const isStaticExport = useIsStaticExport();
   // Dark is the default until the resolved theme is known.
   const codeTheme = resolvedTheme === 'light' ? oneLight : oneDark;
-  // An exported file runs no script, so it shows the code without a preview.
-  const previewKind = isStaticExport ? undefined : getPreviewKind(normalizedLanguage);
+  const drawings = useExportDrawings();
+  const codeKind = getPreviewKind(normalizedLanguage);
+  // An exported file runs no script. It shows what was drawn for it instead of a preview.
+  const previewKind = isStaticExport ? undefined : codeKind;
+  const fileKind = isStaticExport && isComplete ? codeKind : undefined;
+  const drawn = fileKind && fileKind !== 'html' ? drawings?.getDiagram(fileKind, code) : undefined;
   const codeRunSource = useContext(CodeRunContext);
   const canRun = isRunnable && Boolean(codeRunSource) && isPython(language);
   const {
@@ -451,8 +463,22 @@ const CodeBlock = ({
           enabled={isComplete && (showsPreview || !isLong || (isCapped && !longCode.isGliding))}>
           {content}
         </SmoothHeight>
+      ) : drawn ? (
+        <>
+          <DrawnDiagram diagram={drawn} isSvg={fileKind === 'svg'} />
+          <Fold name="code" about={downloadName} className="drawn-code">
+            {content}
+          </Fold>
+        </>
       ) : (
-        content
+        <>
+          {fileKind && (
+            <p className="border-b border-code-foreground/10 px-4 py-2.5 text-xs text-code-foreground/75">
+              {undrawnNotes[fileKind]}
+            </p>
+          )}
+          {content}
+        </>
       )}
     </figure>
   );

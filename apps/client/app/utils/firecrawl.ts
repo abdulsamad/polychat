@@ -67,7 +67,7 @@ const problemForStatus = (
 };
 
 /** AbortSignal.any, which Safari before 17.4 lacks. */
-const anySignal = (signals: AbortSignal[]) => {
+export const anySignal = (signals: AbortSignal[]) => {
   if ('any' in AbortSignal) return AbortSignal.any(signals);
   const controller = new AbortController();
   for (const signal of signals) {
