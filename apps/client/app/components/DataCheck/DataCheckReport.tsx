@@ -139,7 +139,9 @@ const Findings = ({
         <div className="flex min-w-0 flex-col gap-1">
           <h3 className="font-semibold">
             Nothing odd found
-            {check.tables.length > 1 && ` in this ${check.source === 'json' ? 'list' : 'sheet'}`}
+            {check.share !== undefined
+              ? ` in the first ${countOf(check.rows, 'row')}`
+              : check.tables.length > 1 && ` in this ${check.source === 'json' ? 'list' : 'sheet'}`}
           </h3>
           <p className="text-sm text-muted-foreground">
             No blank cells, {check.sameRows === 0 && 'repeated rows, '}mixed or misread values, or

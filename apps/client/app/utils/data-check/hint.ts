@@ -39,5 +39,6 @@ export const describeHint = (result: DataCheckResult) => {
     : notes.length
       ? countOf(notes.length, 'note')
       : 'nothing odd found';
-  return `${place}${share === undefined ? '' : 'first '}${countOf(rows, 'row')}, ${found}${others}`;
+  const size = countOf(rows, 'row');
+  return `${place}${share === undefined ? `${size}, ${found}` : `${found} in the first ${size}`}${others}`;
 };
