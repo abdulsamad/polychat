@@ -567,16 +567,9 @@ const useSubmitMessage = () => {
       // The composer drops files a model can't take, so they'd vanish without a word.
       const model = thread ? findModel(thread.settings.model) : undefined;
       const canTakeFiles =
-        model?.type === 'text'
-          ? Boolean(
-              model.supportsVision ||
-              model.supportsFiles ||
-              (thread && canRunPython(accountId, thread.settings, model.supportsTools))
-            )
-          : Boolean(
-              model?.supportsImageReferences ||
-              (model?.type === 'video' && model.supportsVideoReferences)
-            );
+        model?.type === 'text' ||
+        model?.supportsImageReferences ||
+        (model?.type === 'video' && model.supportsVideoReferences);
       if (job.imageAttachments.length && !canTakeFiles) {
         toast.info("This model can't take files, so its files weren't put back.");
       } else if (job.imageAttachments.length) {

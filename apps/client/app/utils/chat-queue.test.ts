@@ -13,6 +13,7 @@ import {
   cancelQueuedChatJobAtom,
   defaultConfig,
   dequeueNextChatJobAtom,
+  earlierFilesAtom,
   enqueueChatJobAtom,
   getDefaultThread,
   getSettingsForModel,
@@ -204,6 +205,34 @@ test('a failed prompt sent again goes in place, ahead of the prompts waiting aft
   store.set(dequeueNextChatJobAtom);
   assert.equal(store.get(activeChatJobAtom)?.id, 'retry');
   assert.deepEqual(store.get(activeChatJobAtom)?.messages, []);
+});
+
+test('files are offered again only once the prompt they went with has a reply', () => {
+  const store = createStore();
+  const thread = getDefaultThread();
+  store.set(threadAtom, thread);
+  const attach = (id: string, name: string, mediaType: string) => ({
+    ...job(thread, id),
+    imageAttachments: [{ id: name, name, mediaType, size: 1, dataUrl: '' }],
+  });
+  const names = () => store.get(earlierFilesAtom).map(({ name }) => name);
+
+  const first = attach('q1', 'lease.pdf', 'application/pdf');
+  store.set(enqueueChatJobAtom, first);
+  store.set(dequeueNextChatJobAtom);
+  assert.deepEqual(names(), []);
+  reply(store, first);
+  assert.deepEqual(names(), ['lease.pdf']);
+
+  // Still waiting, so there is nothing to attach again yet.
+  store.set(enqueueChatJobAtom, attach('q2', 'notes.txt', 'text/plain'));
+  assert.deepEqual(names(), ['lease.pdf']);
+  finish(store);
+  // Pictures are left out.
+  const third = attach('q3', 'cat.png', 'image/png');
+  store.set(enqueueChatJobAtom, third);
+  reply(store, third);
+  assert.deepEqual(names(), ['notes.txt']);
 });
 
 test('a prompt leaving the queue clears the error an earlier reply left', () => {

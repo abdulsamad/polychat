@@ -21,7 +21,7 @@ import {
 } from '@/utils/api-calls';
 import { providerForModel } from '@/utils/byok-providers';
 import { getProviderKey, getProviderKeyStatus } from '@/utils/byok-vault';
-import { getContextText } from '@/utils/chat-context';
+import { describeFilesNotSent, getContextText } from '@/utils/chat-context';
 import {
   getAnonymousWorkspaceAccount,
   saveCompareRun,
@@ -38,7 +38,7 @@ import {
   type ICompareVote,
 } from '@/utils/lforage';
 import { startPythonReply } from '@/utils/python';
-import { collectPythonFiles, isDataFile } from '@/utils/python/chat-files';
+import { collectPythonFiles, isPythonFile } from '@/utils/python/chat-files';
 import { endPythonRuns, toFileAttachment, upsertPythonRun } from '@/utils/reply-parts';
 import { readReplyPart, REPLY_IDLE_MESSAGE } from '@/utils/reply-stream';
 import { canCompareRunPython } from '@/utils/request-keys';
@@ -642,6 +642,20 @@ const useCompareRun = ({
                 { fileAttachments: madeFilesRef.current.get(columnsRef.current[index].id) },
               ])
             : undefined;
+        // Files go with their own turn and the one after it. Later ones only Python can open.
+        const sentNames = [...(images.previous ?? []), ...(images.latest ?? [])].map(
+          ({ name }) => name
+        );
+        const namesNotSent = new Set(
+          (pythonFiles ? [] : (images.earlierData ?? []))
+            .map(({ name }) => name)
+            .filter((name) => !sentNames.includes(name))
+        );
+        // The translator would take the note for text to translate.
+        const sentPrompt =
+          namesNotSent.size && settings?.profile !== 'grammar-corrector'
+            ? `${prompt}\n\n${describeFilesNotSent([...namesNotSent])}`
+            : prompt;
         if (pythonFiles) {
           python = startPythonReply({ files: pythonFiles.files, signal });
           update({ hasPython: true });
@@ -666,7 +680,7 @@ const useCompareRun = ({
           history?.length
             ? {
                 ...request,
-                messages: toTurnMessages(history, prompt, model, {
+                messages: toTurnMessages(history, sentPrompt, model, {
                   latest: images.latest,
                   previous: [
                     ...((pythonFiles && images.earlierData) || []),
@@ -934,7 +948,7 @@ const useCompareRun = ({
             ({ name }) => !fileAttachments.some((file) => file.name === name)
           ),
           // Files of a run opened from history have only their names.
-          ...fileAttachments.filter((file) => isDataFile(file) && file.dataUrl),
+          ...fileAttachments.filter((file) => isPythonFile(file) && file.dataUrl),
         ];
         return {
           model: {
@@ -968,7 +982,7 @@ const useCompareRun = ({
         parentImageAttachments: parent.imageAttachments,
         earlierDataFiles: [
           ...(parent.earlierDataFiles ?? []),
-          ...(parent.imageAttachments ?? []).filter(isDataFile),
+          ...(parent.imageAttachments ?? []).filter(isPythonFile),
         ],
       });
     },

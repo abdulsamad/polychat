@@ -2,16 +2,16 @@ import type { ImageAttachment } from 'utils';
 
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import type { IMessage } from '@/store';
-import { isDataFile } from '@/utils/python/chat-files';
+import { isDataFile, isDocument } from '@/utils/python/chat-files';
 
-/** The other providers' SDKs refuse Word files, which fails the whole request. */
+/** Older chats may hold a .doc file, which the other providers' SDKs refuse. */
 const isRefusedWordFile = (mediaType: string, model: ModelOption) =>
-  /^application\/(?:msword|vnd\.openxmlformats-officedocument\.wordprocessingml)/.test(mediaType) &&
-  model.provider !== 'google';
+  mediaType === 'application/msword' && model.provider !== 'google';
 
 /**
  * Whether a model can take every one of these files with a prompt. One whose replies run Python
- * (`canRunPython`) takes any data file, since code reads it.
+ * (`canRunPython`) takes any data file, since code reads it. Word and PowerPoint files go to every
+ * text model as text.
  */
 export const canModelReadFiles = (
   model: ModelOption | undefined,
@@ -27,6 +27,7 @@ export const canModelReadFiles = (
         ? model?.type === 'video' && model.supportsVideoReferences
         : model?.type === 'text' &&
           ((model.supportsFiles && !isRefusedWordFile(mediaType, model)) ||
+            isDocument({ mediaType }) ||
             (runsPython && isDataFile({ mediaType })))
   );
 

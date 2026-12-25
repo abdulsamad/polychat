@@ -46,9 +46,10 @@ const { outputFiles } = await esbuild.build({
   stdin: {
     contents: `import { runPython, endPythonReply, setPythonChat } from './runner';
       import { describeResult } from './results';
+      import { readDocument } from './document-text';
       import { readSpreadsheet } from './spreadsheet';
       import * as reportWatch from '../saved-reports/watch';
-      Object.assign(window, { reportWatch, readSpreadsheet, runPython, endPythonReply, setPythonChat, describeResult });`,
+      Object.assign(window, { reportWatch, readDocument, readSpreadsheet, runPython, endPythonReply, setPythonChat, describeResult });`,
     resolveDir: join(root, 'apps/client/app/utils/python'),
     loader: 'ts',
   },
@@ -683,7 +684,22 @@ print(len(back.inline_shapes), {round(shape.width / Inches(1), 2) for shape in b
     output: 'Sales \u2013 \u092c\u093f\u0915\u094d\u0930\u0940 North\n9 {6.0}\n',
     module: 'docx',
     file: ['Sales report.docx', /wordprocessingml\.document$/],
+    change: `doc = Document('Sales report.docx')
+run = doc.paragraphs[0].runs[0]
+run.text = run.text.replace('Sales', 'Orders')
+run.italic = True
+doc.save('/output/Orders report.docx')`,
+    changed: ['Orders report.docx', /^# Orders \u2013 [^]*\n\n\[9 pictures\]$/],
     mistakes: [
+      [
+        `import zipfile
+with zipfile.ZipFile('bomb.docx', 'w', zipfile.ZIP_DEFLATED) as book:
+    book.writestr('[Content_Types].xml', '')
+    with book.open('word/document.xml', 'w') as part:
+        for _ in range(60): part.write(b' ' * 1024 * 1024)
+Document('bomb.docx')`,
+        /unpacks to 60 MB, too much to open here/,
+      ],
       ['import python_docx', /No module named 'python_docx'\. Only .*python-docx \(import docx\)/],
       [
         'from docx import Document\nDocument().save("/mnt/data/a.docx")',
@@ -747,6 +763,14 @@ print(len(back.slides), list(chart.plots[0].categories), list(chart.series[0].va
     output: "5 ['Q1', 'Q2'] [1.0, 2.5] b'PK'\n",
     module: 'pptx',
     file: ['deck.pptx', /presentationml\.presentation$/],
+    change: `deck = Presentation('deck.pptx')
+deck.slides[1].shapes.title.text_frame.paragraphs[0].runs[0].text = 'Plan'
+deck.slides[1].notes_slide.notes_text_frame.text = 'Say hello'
+deck.save('/output/deck 2.pptx')`,
+    changed: [
+      'deck 2.pptx',
+      /^## Slide 1: Slide 1\n\n## Slide 2: Plan\n\nSpeaker notes: Say hello\n[^]*\[Bar chart\]\n\| {2}\| Sales \|[^]*\| Q2 \| 2\.5 \|/,
+    ],
     remarks: [
       ['import pandas; print(pandas.get_option("io.excel.xlsx.writer"))', /^openpyxl/],
       [
@@ -855,7 +879,7 @@ print([int(page.mediabox.width) for page in PdfReader('/output/pages.pdf').pages
 
 const checkLibrary =
   (library) =>
-  async ({ site, end, run, tryEscapes }) => {
+  async ({ page, site, end, run, tryEscapes }) => {
     const getNew = () =>
       site.files
         .splice(0)
@@ -866,6 +890,8 @@ const checkLibrary =
       output,
       module = library,
       file,
+      change,
+      changed,
       mistakes = [],
       remarks = [],
     } = libraryChecks[library];
@@ -902,6 +928,36 @@ const checkLibrary =
     await end('reply');
     const next = await run(`import ${module}\nprint(1)`, { replyId: 'next' });
     assert.deepEqual([next.error, next.output], [undefined, '1\n']);
+    if (change) {
+      // The same file attached to a chat: changed by name, given back, and read by the app.
+      const attached = {
+        name: file[0],
+        dataUrl: `data:${first.files[0].mediaType};base64,${first.files[0].base64}`,
+      };
+      const imports = code.split('\n').filter((line) => /^from (?:docx|pptx) import/.test(line));
+      const edited = await run([...imports, change].join('\n'), {
+        replyId: 'change',
+        files: [attached],
+      });
+      assert.equal(edited.error, undefined);
+      assert.equal(edited.files[0].name, changed[0]);
+      const { text } = await page.evaluate(
+        ({ base64, kind }) =>
+          window.readDocument(
+            Uint8Array.from(atob(base64), (char) => char.charCodeAt(0)),
+            kind,
+            10_000
+          ),
+        { base64: edited.files[0].base64, kind: module === 'docx' ? 'word' : 'powerpoint' }
+      );
+      assert.match(text, changed[1]);
+      await end('change');
+      const beside = await run(`print(open('${file[0]}.md').read()[:200])`, {
+        replyId: 'beside',
+        files: [attached],
+      });
+      assert.match(beside.output, /^#+ [^]*Sales/);
+    }
     return `First run ${first.ms} ms, next ${second.ms} ms, next reply ${next.ms} ms`;
   };
 

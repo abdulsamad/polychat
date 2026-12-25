@@ -65,6 +65,10 @@ export const getContextText = ({
     .join('\n');
 };
 
+/** The same on every turn, or providers couldn't reuse their copy of the chat. */
+export const describeFilesNotSent = (names: readonly string[]) =>
+  `[Attached earlier, not sent again: ${names.join(', ')}. You can't open ${names.length === 1 ? 'it' : 'them'} now. If the user asks for something that the chat so far doesn't say, tell them to attach the file again. Never guess what it says.]`;
+
 const cutShortNote = '\n\n[Cut short to fit the request limit]';
 
 /**
@@ -81,7 +85,7 @@ const toContextContent = (
   const content = getContextText(message);
   const others = imageAttachments.filter(({ id }) => !pythonFileNames?.has(id));
   const attachmentNote = others.length
-    ? `\n\n[Attached earlier, not sent again: ${others.map(({ name }) => name).join(', ')}]`
+    ? `\n\n${describeFilesNotSent(others.map(({ name }) => name))}`
     : '';
   const room = MAX_CHAT_MESSAGE_CHARS - attachmentNote.length;
   const text =

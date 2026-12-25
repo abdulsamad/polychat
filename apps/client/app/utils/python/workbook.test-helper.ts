@@ -28,8 +28,14 @@ export const zip = (parts: Record<string, string>) => {
   return new Uint8Array(Buffer.concat([...files, ...directory, end]));
 };
 
-const relations = (list: [id: string, type: string, target: string][]) =>
+export const relations = (list: [id: string, type: string, target: string][]) =>
   `<Relationships>${list.map(([id, type, target]) => `<Relationship Id="${id}" Type="http://x/${type}" Target="${target}"/>`).join('')}</Relationships>`;
+
+/** A Word file of these paragraphs. */
+export const wordFile = (paragraphs: readonly string[], more = '') =>
+  zip({
+    'word/document.xml': `<w:document><w:body>${paragraphs.map((text) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`).join('')}${more}</w:body></w:document>`,
+  });
 
 /** A workbook as Excel lays one out, from the XML inside each sheet's `sheetData`. */
 export const workbook = (

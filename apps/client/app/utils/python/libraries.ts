@@ -46,6 +46,10 @@ export const DOCUMENT_NOTE = [
   'Before a PDF heading with a chart, write: if pdf.will_page_break(130): pdf.add_page()',
 ].join(' ');
 
+/** Only for a chat that has one, so the tool's description stays the same and short in the others. */
+export const ATTACHED_DOCUMENT_NOTE =
+  'The text of each Word and PowerPoint file from the chat is beside it, under its name with .md added, such as Report.docx.md. Read that to answer questions: it has the clause and list numbers, comments and tracked changes ({++added++}, {--deleted--}), which are hard to get from the file. To change such a file, open it by its name, change only what was asked, in the text of its runs so the formatting stays, and save it under a new name.';
+
 /** How to call show_chart in prelude.py. The same in every request, so Claude's cache stays usable. */
 export const SHOW_CHART_NOTE = [
   'call show_chart(data, kind, x=None, y=None, title=None, unit=None, target=None), which is already defined: data is a DataFrame, Series, dict or list, x is a column name, and y is a column name or a list of them, one for each series.',
