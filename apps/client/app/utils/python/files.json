@@ -94,6 +94,86 @@
       "name": "mpmath-1.4.1-py3-none-any.whl",
       "size": 430985,
       "sha256": "e5ebd537e74b9066341a5152e83b63ff2fc37a6388fa7351e766b6e4640f7eee"
+    },
+    {
+      "name": "lxml-6.1.3-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
+      "size": 2145850,
+      "sha256": "6a0b98f57a538cb6af4868c3499efec2bb52f7ed59fed94b7fbf195d6e40281f"
+    },
+    {
+      "name": "typing_extensions-4.15.0-py3-none-any.whl",
+      "size": 44613,
+      "sha256": "4fec68770a05408e668a4fa53d6bf4f0f684b9dacf820c7c5d6e97d3ad225e29"
+    },
+    {
+      "name": "python_docx-1.2.0-py3-none-any.whl",
+      "size": 252987,
+      "sha256": "3fd478f3250fbbbfd3b94fe1e985955737c145627498896a8a6bf81f4baf66c7",
+      "url": "https://files.pythonhosted.org/packages/d0/00/1e03a4989fa5795da308cd774f05b704ace555a70f9bf9d3be057b680bcf/python_docx-1.2.0-py3-none-any.whl"
+    },
+    {
+      "name": "pillow-12.2.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
+      "size": 1037806,
+      "sha256": "e29838b7a756e4ee0f27a9cfa9a387ee0dfa2e9dd44be2dd595130b9f9d93ac3"
+    },
+    {
+      "name": "xlsxwriter-3.3.7-py3-none-any.whl",
+      "size": 194569,
+      "sha256": "84de3a3305e003b4d5a8dfaa48af9b62dc0f3c8a216bda967d032e9e6ec738ae",
+      "url": "https://files.pythonhosted.org/packages/ec/ae/fff452ce6310e87e8b94ea9b941123320b0b1567367466afab7c9ef8d60c/xlsxwriter-3.3.7-py3-none-any.whl"
+    },
+    {
+      "name": "python_pptx-1.0.2-py3-none-any.whl",
+      "size": 472788,
+      "sha256": "160838e0b8565a8b1f67947675886e9fea18aa5e795db7ae531606d68e785cba",
+      "url": "https://files.pythonhosted.org/packages/d9/4f/00be2196329ebbff56ce564aa94efb0fbc828d00de250b1980de1a34ab49/python_pptx-1.0.2-py3-none-any.whl"
+    },
+    {
+      "name": "fonttools-4.62.1-py3-none-any.whl",
+      "size": 1152647,
+      "sha256": "0d1516e073fd0a8d8e6d9af46417b6a26209a42518024a18f7085e72d2599605"
+    },
+    {
+      "name": "uharfbuzz-0.57.0-cp311-abi3-pyemscripten_2026_0_wasm32.whl",
+      "size": 994974,
+      "sha256": "430b78efc0cff3365461ff79e0d0a944cda17253171d5a4f8cf4615ebde08541",
+      "url": "https://files.pythonhosted.org/packages/56/87/e6798208c005e89035950f6e878076557d1702946174085ea0637e07008c/uharfbuzz-0.57.0-cp311-abi3-pyemscripten_2026_0_wasm32.whl"
+    },
+    {
+      "name": "fpdf2-2.9.0-py3-none-any.whl",
+      "size": 360586,
+      "sha256": "e57f9eb183a61bbfc1a16ccb3eb68654f9ef3de0d9a78e37015a0df2eb29ab89",
+      "url": "https://files.pythonhosted.org/packages/2f/b0/f0e770163d0e635c81e8ba117686e31c6b172715e1185ff00ea2eb0b2f3d/fpdf2-2.9.0-py3-none-any.whl"
+    },
+    {
+      "name": "NotoSans-Regular.ttf",
+      "size": 621572,
+      "sha256": "478c558ea716033cd60c03438f628dfa75694dcf6b5f6d505a2f05fd2b4f3823",
+      "url": "https://raw.githubusercontent.com/notofonts/notofonts.github.io/1409e184a48efb0d93ce4513f9ae5b4e07716afd/fonts/NotoSans/hinted/ttf/NotoSans-Regular.ttf"
+    },
+    {
+      "name": "NotoSans-Bold.ttf",
+      "size": 631484,
+      "sha256": "1df075a380fc7cb898acf64c1f7b3b4dd780de3caa860178bf929de35817a913",
+      "url": "https://raw.githubusercontent.com/notofonts/notofonts.github.io/1409e184a48efb0d93ce4513f9ae5b4e07716afd/fonts/NotoSans/hinted/ttf/NotoSans-Bold.ttf"
+    },
+    {
+      "name": "NotoSansDevanagari-Regular.ttf",
+      "size": 243520,
+      "sha256": "4e3c66638958c3e2ab5d37f47a8deb89fffeb7be9985c665a519bbc7ba762313",
+      "url": "https://raw.githubusercontent.com/notofonts/notofonts.github.io/1409e184a48efb0d93ce4513f9ae5b4e07716afd/fonts/NotoSansDevanagari/hinted/ttf/NotoSansDevanagari-Regular.ttf"
+    },
+    {
+      "name": "NotoSansArabic-Regular.ttf",
+      "size": 234892,
+      "sha256": "bdff3e5659d67e67def05b33f749683b9376ae819d65d3dd62ac4640b3aaef48",
+      "url": "https://raw.githubusercontent.com/notofonts/notofonts.github.io/1409e184a48efb0d93ce4513f9ae5b4e07716afd/fonts/NotoSansArabic/hinted/ttf/NotoSansArabic-Regular.ttf"
+    },
+    {
+      "name": "pypdf-7.4.2-py3-none-any.whl",
+      "size": 441183,
+      "sha256": "50c057d2928b337757944aff50d9da4f72666381f9f94f3684f490f1380bd3f7",
+      "url": "https://files.pythonhosted.org/packages/22/9e/d1dfa9f3fe72390050fff365c34137aab93f9d46771046fdd33ba0281ada/pypdf-7.4.2-py3-none-any.whl"
     }
   ],
   "libraries": {
@@ -105,6 +185,29 @@
       "joblib-1.5.3-py3-none-any.whl",
       "threadpoolctl-3.6.0-py3-none-any.whl"
     ],
-    "sympy": ["sympy-1.14.0-py3-none-any.whl", "mpmath-1.4.1-py3-none-any.whl"]
+    "sympy": ["sympy-1.14.0-py3-none-any.whl", "mpmath-1.4.1-py3-none-any.whl"],
+    "python-docx": [
+      "lxml-6.1.3-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
+      "typing_extensions-4.15.0-py3-none-any.whl",
+      "python_docx-1.2.0-py3-none-any.whl"
+    ],
+    "python-pptx": [
+      "lxml-6.1.3-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
+      "typing_extensions-4.15.0-py3-none-any.whl",
+      "pillow-12.2.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
+      "xlsxwriter-3.3.7-py3-none-any.whl",
+      "python_pptx-1.0.2-py3-none-any.whl"
+    ],
+    "fpdf2": [
+      "pillow-12.2.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
+      "fonttools-4.62.1-py3-none-any.whl",
+      "uharfbuzz-0.57.0-cp311-abi3-pyemscripten_2026_0_wasm32.whl",
+      "fpdf2-2.9.0-py3-none-any.whl",
+      "NotoSans-Regular.ttf",
+      "NotoSans-Bold.ttf",
+      "NotoSansDevanagari-Regular.ttf",
+      "NotoSansArabic-Regular.ttf"
+    ],
+    "pypdf": ["pypdf-7.4.2-py3-none-any.whl"]
   }
 }
