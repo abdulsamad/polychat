@@ -86,6 +86,21 @@
       "sha256": "3521783ffb6bf212e03fb67ec1955af206d6ba7ea09ac21f200875077bbbe7c2"
     },
     {
+      "name": "statsmodels-0.14.6-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
+      "size": 8162663,
+      "sha256": "8ee50091810f8ac540a4b94eeba777028cfe8200a78bc5367ea01ad2d6a3a951"
+    },
+    {
+      "name": "patsy-1.0.2-py2.py3-none-any.whl",
+      "size": 121050,
+      "sha256": "64e931013dc7c23d2661327531b04c4370605cd439cdee4bb1a55846c5f41771"
+    },
+    {
+      "name": "packaging-26.1-py3-none-any.whl",
+      "size": 95852,
+      "sha256": "565acbbea54da30348b6d68b6a54373e6f777987db9f1db6966b4b3a5060d303"
+    },
+    {
       "name": "sympy-1.14.0-py3-none-any.whl",
       "size": 4185567,
       "sha256": "61ea8bb98049ba1c702ba3ad2607acb7ab94b9af0b6f97498741f50d3249f428"
@@ -232,6 +247,12 @@
       "scikit_learn-1.8.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
       "joblib-1.5.3-py3-none-any.whl",
       "threadpoolctl-3.6.0-py3-none-any.whl"
+    ],
+    "statsmodels": [
+      "scipy-1.18.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
+      "statsmodels-0.14.6-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
+      "patsy-1.0.2-py2.py3-none-any.whl",
+      "packaging-26.1-py3-none-any.whl"
     ],
     "sympy": ["sympy-1.14.0-py3-none-any.whl", "mpmath-1.4.1-py3-none-any.whl"],
     "python-docx": [
