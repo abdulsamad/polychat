@@ -6,6 +6,7 @@ import manifest from './files.json';
 import { safeName } from './chat-files';
 import { describeLibraries, findPythonLibraries, type PythonLibrary } from './libraries';
 import {
+  CLEARED_NOTE,
   MAX_CREATED_BYTES,
   MAX_CREATED_FILES,
   PythonLibraryError,
@@ -492,7 +493,7 @@ const run = async (place: Place, request: PythonRequest): Promise<PythonResult> 
     };
     const refuse = (error: string) => {
       giveUp();
-      resolve({ error: `${error} Variables were cleared.` });
+      resolve({ error: `${error} ${CLEARED_NOTE}` });
     };
 
     let isRunning = false;

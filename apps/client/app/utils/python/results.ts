@@ -216,6 +216,9 @@ export const sandboxMessageSchema = z.discriminatedUnion('type', [
   }),
 ]);
 
+/** Ends the error of a run whose Python was closed, so nothing it or earlier runs made is left. */
+export const CLEARED_NOTE = 'Variables were cleared.';
+
 /** Python itself works, so a model can go on without the library. */
 export class PythonLibraryError extends Error {}
 

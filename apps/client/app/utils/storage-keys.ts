@@ -9,6 +9,7 @@ export const backupSectionIds = [
   'settings',
   // Before the chats that use them.
   'assistants',
+  'saved-reports',
   'chats',
   // After the chats that show them.
   'videos',
@@ -31,6 +32,7 @@ export const storedKeys = {
   theme: { section: 'settings' },
   'polychat-compare-blind': { section: 'settings' },
   assistants: { section: 'assistants' },
+  'saved-reports': { section: 'saved-reports' },
   threads: { section: 'chats' },
   messages: { section: 'chats' },
   'chat-video': { section: 'videos' },
