@@ -8,7 +8,6 @@ import {
 } from 'react';
 import {
   CornerDownRightIcon,
-  FileTextIcon,
   PaperclipIcon,
   SendHorizonalIcon,
   SquareIcon,
@@ -21,6 +20,7 @@ import { Button } from '@/components/ui/button';
 import AttachmentViewer from '@/components/Message/AttachmentViewer';
 import DataCheck, { useCheckedFile } from '@/components/DataCheck';
 import DataFileButton from '@/components/DataCheck/DataFileButton';
+import FileTypeIcon from '@/components/FileTypeIcon';
 import { Textarea } from '@/components/ui/textarea';
 import EarlierFilesNotice from '@/components/Input/EarlierFilesNotice';
 import FileDropOverlay from '@/components/Input/FileDropOverlay';
@@ -222,7 +222,7 @@ const CompareComposer = ({
                   isDrawableImage(attachment)
                     ? 'w-14'
                     : canCheckData(attachment)
-                      ? 'flex max-w-72 pr-8'
+                      ? 'flex max-w-72'
                       : 'flex max-w-52 items-center gap-2 pr-8 pl-3'
                 )}>
                 {isDrawableImage(attachment) ? (
@@ -243,15 +243,13 @@ const CompareComposer = ({
                     attachment={attachment}
                     isUnasked
                     onOpen={() => setCheckedFile(attachment)}
-                    className="rounded-xl pr-1 text-sm focus-visible:ring-inset"
-                    iconClassName="h-full w-11 rounded-none"
+                    className="rounded-xl pr-9 text-sm transition-colors duration-150 hover:bg-accent/70 focus-visible:ring-inset"
+                    // Clear, or it covers the focus ring.
+                    iconClassName="h-full w-11 bg-transparent group-hover/file:bg-transparent"
                   />
                 ) : (
                   <>
-                    <FileTextIcon
-                      className="size-4 shrink-0 text-muted-foreground"
-                      aria-hidden="true"
-                    />
+                    <FileTypeIcon name={attachment.name} className="-ml-1 size-9" />
                     <span className="truncate text-xs text-foreground" title={attachment.name}>
                       {attachment.name}
                     </span>
