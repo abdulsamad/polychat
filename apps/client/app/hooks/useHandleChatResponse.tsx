@@ -42,6 +42,7 @@ import {
 } from '@/utils/python/chat-files';
 import { nameMissingFiles, withFiles } from '@/utils/stored-files';
 import { isDiscardedStream } from '@/utils/chat-stream-registry';
+import { readDocumentPictures } from '@/utils/document-pictures';
 import { endPythonRuns, toFileAttachment, upsertPythonRun } from '@/utils/reply-parts';
 import { readReplyPart, REPLY_IDLE_MESSAGE } from '@/utils/reply-stream';
 import { markStartedToastAsSeen } from '@/utils/lforage';
@@ -420,6 +421,9 @@ const useHandleChatResponse = () => {
                 : undefined,
           },
           python: pythonFiles && python && { ...pythonFiles, run: python.run },
+          readPictures: findModel(thread.settings.model)?.supportsVision
+            ? readDocumentPictures
+            : undefined,
           getToken,
           apiKey,
           signal,
@@ -455,6 +459,7 @@ const useHandleChatResponse = () => {
               : 'no-key'
             : undefined;
         const searchService = firecrawlKey ? ('firecrawl' as const) : undefined;
+        let arePicturesLeftOut: IMessage['arePicturesLeftOut'];
         let webActivity: IMessage['webActivity'];
         let wroteStreamingMessage = false;
         let reasoningComplete = false;
@@ -490,6 +495,7 @@ const useHandleChatResponse = () => {
               ...(unreadLinks.length ? { unreadLinks } : {}),
               ...(searchService && searchQueries.length ? { searchService } : {}),
               ...(webProblem ? { webProblem } : {}),
+              ...(arePicturesLeftOut ? { arePicturesLeftOut } : {}),
               metadata: {
                 model: thread.settings.model,
                 profile: thread.settings.profile,
@@ -545,6 +551,7 @@ const useHandleChatResponse = () => {
                 ...(unreadLinks.length ? { unreadLinks } : {}),
                 ...(searchService && searchQueries.length ? { searchService } : {}),
                 ...(webProblem ? { webProblem } : {}),
+                ...(arePicturesLeftOut ? { arePicturesLeftOut } : {}),
                 ...(webActivity ? { webActivity } : {}),
                 metadata: {
                   model: thread.settings.model,
@@ -693,6 +700,11 @@ const useHandleChatResponse = () => {
             } else if (part.type === 'web-problem') {
               webProblem ??= part.problem;
               scheduleMessageUpdate();
+            } else if (part.type === 'document-pictures') {
+              if (part.state === 'left-out') {
+                arePicturesLeftOut = true;
+                scheduleMessageUpdate();
+              }
             } else if (part.type === 'metadata') {
               responseMetadata = part;
             } else {

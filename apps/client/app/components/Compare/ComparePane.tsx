@@ -123,6 +123,8 @@ interface PaneSetupCardProps {
   pythonUnavailable?: PythonUnavailable;
   /** Another pane can run Python and this one can't, so say so before the run. */
   isWithoutPython: boolean;
+  /** Attached files with pictures that this model won't get. */
+  unseenPictureFiles: number;
   canEdit: boolean;
   canRemove: boolean;
   /** Highest sample count that still fits the run's column limits. */
@@ -154,6 +156,7 @@ export const PaneSetupCard = memo(
     isShared,
     pythonUnavailable,
     isWithoutPython,
+    unseenPictureFiles,
     canEdit,
     canRemove,
     maxSamples,
@@ -291,6 +294,11 @@ export const PaneSetupCard = memo(
               : pythonUnavailable === 'profile'
                 ? "this profile doesn't run it."
                 : "this model can't run it."}
+          </p>
+        )}
+        {unseenPictureFiles > 0 && !problem && (
+          <p className="max-w-64 text-xs text-pretty text-muted-foreground">
+            Won&apos;t see the pictures in your {unseenPictureFiles === 1 ? 'file' : 'files'}.
           </p>
         )}
         {/* Not a live region: the banner above the composer already announces the problem. */}

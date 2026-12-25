@@ -15,6 +15,8 @@ interface Entry {
   /** As the file claims it. */
   unpackedSize: number;
   offset: number;
+  /** Of what it unpacks to, or 0 when the file doesn't say. */
+  checksum: number;
 }
 
 const openZip = (bytes: Uint8Array<ArrayBuffer>) => {
@@ -35,22 +37,12 @@ const openZip = (bytes: Uint8Array<ArrayBuffer>) => {
       size: view.getUint32(at + 20, true),
       unpackedSize: view.getUint32(at + 24, true),
       offset: view.getUint32(at + 42, true),
+      checksum: view.getUint32(at + 16, true),
     });
     at += 46 + nameLength + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
   }
 
-  /**
-   * With `onPiece` the text goes there as it arrives, until that returns true, and isn't kept. An
-   * empty piece says that the part has ended.
-   */
-  const read = async (
-    name: string,
-    maxChars = MAX_PART_CHARS,
-    onPiece?: (piece: string) => boolean
-  ) => {
-    const entry = entries.get(name.toLowerCase());
-    if (!entry) return undefined;
-    const { method, size, offset } = entry;
+  const unpack = ({ method, size, offset }: Entry) => {
     if (method !== 0 && method !== 8) throw new Error('Unknown compression');
     let from = offset + 30 + view.getUint16(offset + 26, true) + view.getUint16(offset + 28, true);
     const end = Math.min(from + size, bytes.length);
@@ -64,9 +56,23 @@ const openZip = (bytes: Uint8Array<ArrayBuffer>) => {
       },
       { highWaterMark: 0 }
     );
-    const reader = (
+    return (
       method === 8 ? packed.pipeThrough(new DecompressionStream('deflate-raw')) : packed
     ).getReader();
+  };
+
+  /**
+   * With `onPiece` the text goes there as it arrives, until that returns true, and isn't kept. An
+   * empty piece says that the part has ended.
+   */
+  const read = async (
+    name: string,
+    maxChars = MAX_PART_CHARS,
+    onPiece?: (piece: string) => boolean
+  ) => {
+    const entry = entries.get(name.toLowerCase());
+    if (!entry) return undefined;
+    const reader = unpack(entry);
     const decoder = new TextDecoder();
     let text = '';
     let length = 0;
@@ -84,7 +90,39 @@ const openZip = (bytes: Uint8Array<ArrayBuffer>) => {
     void reader.cancel().catch(() => undefined);
     return { text: text.slice(0, maxChars), isWhole: false };
   };
-  return { read, getSize: (name: string) => entries.get(name.toLowerCase())?.unpackedSize ?? 0 };
+  /** The first `maxBytes` of a part, or all of a shorter one. */
+  const readBytes = async (name: string, maxBytes: number) => {
+    const entry = entries.get(name.toLowerCase());
+    if (!entry) return undefined;
+    const reader = unpack(entry);
+    const pieces: Uint8Array<ArrayBuffer>[] = [];
+    let length = 0;
+    while (length <= maxBytes) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      pieces.push(value);
+      length += value.length;
+    }
+    void reader.cancel().catch(() => undefined);
+    const whole = new Uint8Array(length);
+    let at = 0;
+    for (const piece of pieces) {
+      whole.set(piece, at);
+      at += piece.length;
+    }
+    return { bytes: whole.subarray(0, maxBytes), isWhole: length <= maxBytes };
+  };
+  return {
+    read,
+    readBytes,
+    getSize: (name: string) => entries.get(name.toLowerCase())?.unpackedSize ?? 0,
+    /** The same for two parts with the same content, or nothing for a part that isn't there. */
+    getContentKey: (name: string) => {
+      const entry = entries.get(name.toLowerCase());
+      if (!entry) return undefined;
+      return entry.checksum ? `${entry.checksum} ${entry.unpackedSize}` : name.toLowerCase();
+    },
+  };
 };
 
 const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
@@ -220,5 +258,5 @@ export const openOfficeFile = (bytes: Uint8Array<ArrayBuffer>, maxTotalChars = I
     });
     return relations;
   };
-  return { read, getSize: zip.getSize, readRelations };
+  return { ...zip, read, readRelations };
 };

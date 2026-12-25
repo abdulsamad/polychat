@@ -29,7 +29,7 @@ const join = (parts: readonly Uint8Array[]) => {
 class UnreadablePicture extends Error {}
 
 /** The orientation in an EXIF block, from 1, the usual way up, to 8. */
-const readOrientation = (exif: Uint8Array) => {
+export const readOrientation = (exif: Uint8Array) => {
   const order = ascii(exif, 0, 2);
   if (exif.length < 14 || (order !== 'II' && order !== 'MM')) return 1;
   const isLittle = order === 'II';

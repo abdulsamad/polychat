@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { VideoApiError, type ImageAttachment, type PythonProgress } from 'utils';
 import { configAtom, enqueuePersistence, type IMessage, type IVideoMessage } from '@/store';
 import { didPythonFailToStart, hasOutput } from '@/utils/compare-metrics';
+import { readDocumentPictures } from '@/utils/document-pictures';
 import { toModelConfig } from '@/utils/compare-settings';
 import {
   COMFORTABLE_COMPARE_MODELS,
@@ -664,6 +665,8 @@ const useCompareRun = ({
           model,
           provider,
           python: pythonFiles && python && { ...pythonFiles, run: python.run },
+          readPictures: option?.supportsVision ? readDocumentPictures : undefined,
+          idsWithoutPictures: new Set(images.earlierData?.map(({ id }) => id)),
           // The neutral profile keeps every model on the same system prompt unless the slot
           // picks another preset. The custom profile is never offered in compare.
           profile: settings?.profile ?? 'normal',
@@ -742,6 +745,10 @@ const useCompareRun = ({
             update({
               fileAttachments: [...fileAttachments.filter(({ name }) => name !== file.name), file],
             });
+          } else if (value.type === 'document-pictures') {
+            // Reading the file is the app's time as well.
+            setPaused(value.state === 'drawing');
+            if (value.state === 'left-out') update({ arePicturesLeftOut: true });
           } else if (value.type === 'metadata') {
             const { usage, finishReason, costUsd, modelId } = value.metadata;
             update({
@@ -916,7 +923,10 @@ const useCompareRun = ({
         latest: imageAttachments,
         previous: options.parentImageAttachments,
         earlierData: earlierDataFiles?.filter(
-          ({ id }) => !options.parentImageAttachments?.some((file) => file.id === id)
+          ({ id }) =>
+            ![...(options.parentImageAttachments ?? []), ...(imageAttachments ?? [])].some(
+              (file) => file.id === id
+            )
         ),
       };
       imagesRef.current = images;
