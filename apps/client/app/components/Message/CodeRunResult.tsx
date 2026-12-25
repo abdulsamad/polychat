@@ -7,6 +7,7 @@ import { formatList } from '@/hooks/useFileDrop';
 import { isDrawableImage } from '@/utils';
 import { describeResult } from '@/utils/python/results';
 import { toFileAttachment } from '@/utils/reply-parts';
+import { useOpenRunDataCheck } from '@/components/DataCheck';
 import SaveReportButton from '@/components/SavedReports/SaveReportButton';
 import { describeMissingFiles, type CodeRunSource } from './code-run';
 import ImageAttachment from './ImageAttachment';
@@ -91,6 +92,7 @@ const Outcome = ({ outcome, source }: { outcome: CodeRunOutcome; source: CodeRun
   const { result, fileNames, missingNames, earlierFailures } = outcome;
   const { output, note, error, charts, files } = result;
   const attachments = useMemo(() => files?.map(toFileAttachment), [files]);
+  const openDataCheck = useOpenRunDataCheck(attachments);
   const missing = missingNames.filter((name) => error?.includes(name));
 
   return (
@@ -129,6 +131,7 @@ const Outcome = ({ outcome, source }: { outcome: CodeRunOutcome; source: CodeRun
           key={attachment.id}
           attachment={attachment}
           compact={!isDrawableImage(attachment)}
+          onCheck={openDataCheck && (() => openDataCheck(attachment))}
         />
       ))}
       {!error && !output?.trim() && !charts?.length && !files?.length && <p>It printed nothing.</p>}
