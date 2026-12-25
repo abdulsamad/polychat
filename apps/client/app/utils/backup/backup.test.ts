@@ -182,6 +182,7 @@ const richChat: IMessage[] = [
     sources: [{ url: 'https://example.com', title: 'Cats' }],
     citations: [{ url: 'https://example.com', start: 0, end: 5 }],
     searchQueries: ['cat'],
+    arePicturesLeftOut: true,
     pythonRuns: [{ id: '0', code: 'print(1)', status: 'done', output: '1', note: 'No font' }],
     metadata: {
       profile: 'normal',
@@ -299,6 +300,7 @@ const run = (value: number, extra: Partial<ICompareRun> = {}): ICompareRun => ({
       status: 'done',
       content: 'Hi',
       totalMs: 10,
+      arePicturesLeftOut: true,
     },
   ],
   ...extra,

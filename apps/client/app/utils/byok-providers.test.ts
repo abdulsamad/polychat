@@ -10,7 +10,7 @@ import { afterEach, test } from 'node:test';
 import type { ChatStreamPart } from 'utils';
 import { DOCX_MEDIA_TYPE } from '@/utils';
 import { PythonLibraryError } from './python/results';
-import { wordFile } from './python/workbook.test-helper';
+import { relations, wordFile, zip } from './python/workbook.test-helper';
 import { forgetSearchRefusals, streamByokText } from './byok-providers';
 import { buildContextMessages } from './chat-context';
 import { getWebAccess } from './model-capabilities';
@@ -403,7 +403,7 @@ test('ignored sampling is left out and the reply limit stays within the model', 
 });
 
 const webChat = (
-  provider: 'anthropic' | 'google' | 'openrouter' | 'openai' | 'deepseek',
+  provider: NonNullable<Parameters<typeof streamByokText>[0]['provider']>,
   model: string,
   {
     prompt = 'What changed this week?',
@@ -414,7 +414,7 @@ const webChat = (
     prompt?: string;
     webSearch?: boolean;
     webAccess?: Parameters<typeof streamByokText>[0]['webAccess'];
-  } & Pick<Partial<Parameters<typeof streamByokText>[0]>, 'profile' | 'imageTool'>
+  } & Partial<Omit<Parameters<typeof streamByokText>[0], 'prompt' | 'webAccess'>>
 ) =>
   streamByokText({
     model,
@@ -1981,5 +1981,329 @@ test('failures that search did not cause are reported, not tried without it', as
     assert.equal(calls.length, 1, `${provider} ${status}`);
     assert.equal(parts.at(-1)?.type, 'error');
     assert.deepEqual(problemsOf(parts), []);
+  }
+});
+
+const picturesOf = (parts: ChatStreamPart[]) =>
+  parts.flatMap((part) => (part.type === 'document-pictures' ? [part.state] : []));
+type ReadPictures = NonNullable<Parameters<typeof streamByokText>[0]['readPictures']>;
+
+const slideFile = (id: string, name = `${id}.docx`) => {
+  const bytes = wordFile(['Sales by month']);
+  return {
+    id,
+    name,
+    mediaType: DOCX_MEDIA_TYPE,
+    size: bytes.length,
+    dataUrl: `data:${DOCX_MEDIA_TYPE};base64,${Buffer.from(bytes).toString('base64')}`,
+  };
+};
+const withPicture = (file: ReturnType<typeof slideFile>) => {
+  const bytes = zip({
+    '_rels/.rels': relations([['r', 'officeDocument', 'word/document.xml']]),
+    'word/document.xml':
+      '<w:document><w:p><w:r><w:t>Text</w:t></w:r><w:r><w:drawing><pic:pic><a:blip r:embed="a"/></pic:pic></w:drawing></w:r></w:p></w:document>',
+  });
+  return {
+    ...file,
+    dataUrl: `data:${DOCX_MEDIA_TYPE};base64,${Buffer.from(bytes).toString('base64')}`,
+  };
+};
+const seeAll =
+  (asked: { ids: string[]; room: number }[] = []): ReadPictures =>
+  async (files, { room }) => {
+    asked.push({ ids: files.map(({ file }) => file.id), room });
+    return files.map(() => ({
+      text: '[Picture 1: Chart]',
+      isWhole: true,
+      pictures: 1,
+      hasRepeatedPictures: false,
+      sent: Math.min(1, room),
+      chosen: Math.min(1, room),
+      images: [{ number: 1, places: ['on slide 4'], data: '/9j/AAAA' }],
+      hasChanges: false,
+      hasHiddenText: false,
+      authors: new Set<string>(),
+      isStrict: false,
+    }));
+  };
+
+test('pictures of a document go after its text, each under its name, in the shape of each provider', async () => {
+  const label = 'Picture 1, on slide 4 of q3.docx:';
+  const send = async (provider: 'anthropic' | 'openai' | 'google' | 'mistral' | 'openrouter') => {
+    const calls = stubFetch(() => refusal(401));
+    await readAll(
+      await webChat(provider, 'some-model', {
+        prompt: 'What does it show?',
+        imageAttachments: [slideFile('a', 'q3.docx')],
+        readPictures: seeAll(),
+      })
+    );
+    const { messages, contents } = calls[0].body;
+    return (messages ?? contents).at(-1);
+  };
+  const claude = (await send('anthropic')).content;
+  assert.match(claude[0].text, /^Attached file: q3\.docx[^]*\[Picture 1: Chart\][^]*it show\?$/);
+  assert.deepEqual(claude.slice(1), [
+    { type: 'text', text: label },
+    { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: '/9j/AAAA' } },
+  ]);
+  for (const provider of ['openai', 'openrouter', 'mistral'] as const) {
+    const [, text, image] = (await send(provider)).content;
+    assert.deepEqual(text, { type: 'text', text: label }, provider);
+    assert.equal(image.type, 'image_url');
+    assert.equal(image.image_url?.url ?? image.image_url, 'data:image/jpeg;base64,/9j/AAAA');
+  }
+  assert.deepEqual((await send('google')).parts.slice(1), [
+    { text: label },
+    { inlineData: { mimeType: 'image/jpeg', data: '/9j/AAAA' } },
+  ]);
+});
+
+test('a model that reads no images gets only the text, which says so', async () => {
+  const calls = stubFetch(() => textReply('Hi'));
+  const parts = await readAll(
+    await webChat('openai', 'gpt-3.5', { imageAttachments: [slideFile('a')] })
+  );
+  assert.equal(typeof calls[0].body.messages.at(-1).content, 'string');
+  assert.deepEqual(picturesOf(parts), []);
+});
+
+test('the newest message has the room for pictures first, beside pictures and PDFs of its own', async () => {
+  stubFetch(() => textReply('Hi'));
+  const asked: { ids: string[]; room: number }[] = [];
+  const image = { id: 'i', name: 'i.png', mediaType: 'image/png', size: 1, dataUrl: PNG_BASE64 };
+  await readAll(
+    await webChat('openai', 'gpt-5', {
+      prompt: undefined,
+      messages: [
+        { role: 'user', content: 'One', imageAttachments: [slideFile('old')] },
+        { role: 'assistant', content: 'Yes' },
+        { role: 'user', content: 'Two', imageAttachments: [slideFile('new'), image] },
+      ],
+      readPictures: seeAll(asked),
+    })
+  );
+  assert.deepEqual(asked, [
+    { ids: ['new'], room: 19 },
+    { ids: ['old'], room: 18 },
+  ]);
+});
+
+const hasPicture = (body: Call['body']) => JSON.stringify(body).includes('/9j/AAAA');
+
+test('a provider that refuses the pictures still answers from the text', async () => {
+  const cases = [
+    ['openrouter', 404, 'No endpoints found that support image input', 2],
+    ['openrouter', 413, 'refused', 2],
+    ['ollama', 500, 'vision model only supports a single image per message', 2],
+    ['anthropic', 400, 'input is too long', 2],
+  ] as const;
+  for (const [provider, status, message, count] of cases) {
+    const calls = stubFetch(({ body }) =>
+      hasPicture(body) || provider === 'anthropic' ? refusal(status, message) : textReply('Text.')
+    );
+    const parts = await readAll(
+      await webChat(provider, 'some-model', {
+        ...(provider === 'ollama' && { apiKey: 'http://localhost:11434' }),
+        imageAttachments: [slideFile('a')],
+        readPictures: seeAll(),
+      })
+    );
+    assert.equal(calls.length, count, provider);
+    assert.ok(!hasPicture(calls[1].body));
+    assert.match(JSON.stringify(calls[1].body), /Sales by month/);
+    // Said only of a reply that came without them.
+    assert.deepEqual(
+      picturesOf(parts),
+      provider === 'anthropic' ? ['drawing', 'drawn'] : ['drawing', 'drawn', 'left-out']
+    );
+  }
+});
+
+test('an OpenAI refusal, which the browser hides, is asked again without the pictures', async () => {
+  const calls = stubFetch(({ body }) => {
+    if (hasPicture(body)) throw new TypeError('Failed to fetch');
+    return textReply('Text.');
+  });
+  const parts = await readAll(
+    await webChat('openai', 'gpt-5', {
+      webSearch: true,
+      webAccess: { search: true, links: false },
+      imageAttachments: [slideFile('a')],
+      readPictures: seeAll(),
+    })
+  );
+  assert.equal(textOf(parts), 'Text.');
+  assert.equal(calls.length, 2);
+  assert.deepEqual(problemsOf(parts), []);
+});
+
+test('pictures stay when tools or search were what was refused', async () => {
+  const run = async (respond: (body: Call['body']) => Response) => {
+    const calls = stubFetch(({ body }) => respond(body));
+    const parts = await readAll(
+      await webChat('openrouter', `some/model-${Math.random()}`, {
+        webSearch: true,
+        webAccess: { search: true, links: false },
+        imageTool: { model: 'gpt-image-test' } as never,
+        imageAttachments: [slideFile('a')],
+        readPictures: seeAll(),
+      })
+    );
+    return { last: calls.at(-1)!.body, parts, count: calls.length };
+  };
+  const hasTool = (body: Call['body']) =>
+    JSON.stringify(body.tools ?? []).includes('generate_image');
+  const tools = await run((body) => (hasTool(body) ? refusal(400) : textReply('Ok.')));
+  assert.ok(hasPicture(tools.last));
+  assert.deepEqual(picturesOf(tools.parts).includes('left-out'), false);
+
+  // Few refusals say what they are about, so pictures are the first to go.
+  const pictures = await run((body) => (hasPicture(body) ? refusal(400) : textReply('Ok.')));
+  assert.ok(hasTool(pictures.last));
+  assert.equal(pictures.count, 2);
+  assert.deepEqual(problemsOf(pictures.parts), []);
+  assert.equal(picturesOf(pictures.parts).at(-1), 'left-out');
+});
+
+test('a wrong key, a busy provider and a broken one are not asked again without pictures', async () => {
+  for (const [provider, status, message] of [
+    ['anthropic', 401, 'bad key'],
+    ['anthropic', 429, 'slow down'],
+    ['anthropic', 500, 'image oops'],
+    ['google', 400, 'API key not valid. Please pass a valid API key.'],
+  ] as const) {
+    const calls = stubFetch(() => refusal(status, message));
+    await readAll(
+      await webChat(provider, 'some-model', {
+        imageAttachments: [slideFile('a')],
+        readPictures: seeAll(),
+      })
+    );
+    assert.equal(calls.length, 1, `${provider} ${status}`);
+  }
+});
+
+test('a request that the provider began, or that was stopped, is not sent again without pictures', async () => {
+  const send = (options: Partial<Parameters<typeof webChat>[2]> = {}) =>
+    webChat('openai', 'gpt-5', {
+      imageAttachments: [slideFile('a')],
+      readPictures: seeAll(),
+      ...options,
+    });
+  // It took the pictures, and refuses what follows a tool that failed.
+  const begun = stubFetch(({ url, body }) =>
+    !/completions$/.test(url) || body.messages.length > 2 ? refusal(413) : toolCallReply()
+  );
+  const parts = await readAll(await send({ imageTool: { model: 'gpt-image-test' } as never }));
+  assert.equal(parts.at(-1)?.type, 'error');
+  assert.equal(begun.filter(({ url }) => /completions$/.test(url)).length, 2);
+
+  const controller = new AbortController();
+  const stopped = stubFetch(() => {
+    controller.abort();
+    throw new TypeError('Failed to fetch');
+  });
+  await readAll(await send({ signal: controller.signal })).catch(() => undefined);
+  assert.equal(stopped.length, 1);
+});
+
+test('files of older turns that Python opens again go without their pictures', async () => {
+  const calls = stubFetch(() => textReply('Hi'));
+  const asked: { ids: string[]; room: number }[] = [];
+  await readAll(
+    await webChat('openai', 'gpt-5', {
+      prompt: undefined,
+      messages: [
+        {
+          role: 'user',
+          content: 'Two',
+          imageAttachments: [slideFile('older'), slideFile('before')],
+        },
+        { role: 'assistant', content: 'Yes' },
+        { role: 'user', content: 'Three' },
+      ],
+      readPictures: seeAll(asked),
+      idsWithoutPictures: new Set(['older']),
+    })
+  );
+  assert.deepEqual(asked, [{ ids: ['before'], room: 20 }]);
+  assert.equal(JSON.stringify(calls[0].body).split('/9j/AAAA').length, 2);
+  // Its text is still there.
+  assert.match(JSON.stringify(calls[0].body), /Attached file: older\.docx/);
+});
+
+test('people are told of missing pictures only when there were some to send', async () => {
+  const send = async (file: ReturnType<typeof slideFile>, readPictures: ReadPictures) => {
+    stubFetch(() => textReply('Text.'));
+    const parts = await readAll(
+      await webChat('openai', 'gpt-5', { imageAttachments: [file], readPictures })
+    );
+    return picturesOf(parts).includes('left-out');
+  };
+  const seen =
+    (chosen: number): ReadPictures =>
+    async (...args) =>
+      (await seeAll()(...args))?.map((one) => one && { ...one, sent: 0, chosen, images: [] });
+  const file = slideFile('a');
+  assert.equal(await send(file, async () => undefined), false);
+  assert.equal(await send(withPicture(file), async () => undefined), true);
+  // Only tiny ones, or none that could be drawn.
+  assert.equal(await send(file, seen(0)), false);
+  assert.equal(await send(file, seen(2)), true);
+});
+
+test('pictures that cannot be read here leave the text to go alone', async () => {
+  for (const readPictures of [
+    async () => undefined,
+    () => Promise.reject(new Error('No memory')),
+  ] as ReadPictures[]) {
+    const calls = stubFetch(() => textReply('Text.'));
+    const parts = await readAll(
+      await webChat('openai', 'gpt-5', {
+        imageAttachments: [withPicture(slideFile('a'))],
+        readPictures,
+      })
+    );
+    assert.match(JSON.stringify(calls[0].body), /Attached file: a\.docx/);
+    assert.equal(picturesOf(parts).at(-1), 'left-out');
+    assert.ok(!parts.some(({ type }) => type === 'error'));
+  }
+});
+
+test('Claude keeps its cache: earlier files are named in the same words, and never sent', async () => {
+  const history = [
+    { role: 'user' as const, content: 'What is on slide 4?', imageAttachments: [slideFile('a')] },
+    { role: 'assistant' as const, content: 'A chart.' },
+  ];
+  const later = [
+    ...history,
+    { role: 'user' as const, content: 'Why?' },
+    { role: 'assistant' as const, content: 'Growth.' },
+  ];
+  for (const python of [
+    undefined,
+    { files: [], names: new Map([['a', 'a.docx']]), run: () => assert.fail() },
+  ]) {
+    const send = async (messages: typeof later | typeof history) => {
+      const calls = stubFetch(() => refusal(401));
+      await readAll(
+        await webChat('anthropic', 'claude-opus-5-5', {
+          prompt: undefined,
+          python,
+          readPictures: () => assert.fail('nothing is attached to the new message'),
+          messages: buildContextMessages(messages, 'And?', undefined, {
+            hosted: false,
+            pythonFileNames: python?.names,
+          }),
+        })
+      );
+      return calls[0].body.messages;
+    };
+    const [first] = await send(history);
+    const [second] = await send(later);
+    assert.deepEqual(second, first);
+    assert.match(JSON.stringify(first), /not sent again[^]*attach the file again/);
   }
 });

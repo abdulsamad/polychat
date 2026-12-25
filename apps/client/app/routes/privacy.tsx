@@ -120,7 +120,9 @@ const Privacy = () => (
         </li>
         <li>
           Your browser reads Word and PowerPoint files, and models get their text, comments and
-          tracked changes: all of it, or the start of a long file. The file itself isn&apos;t sent.
+          tracked changes: all of it, or the start of a long file. With your own key, a model that
+          reads images also gets up to 20 pictures from them, without hidden details such as where a
+          photo was taken. The file itself isn&apos;t sent.
         </li>
       </LegalList>
     </LegalSection>

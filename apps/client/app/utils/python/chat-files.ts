@@ -1,6 +1,7 @@
 import { MAX_CHAT_CONTENT_CHARS, MAX_CHAT_MESSAGE_CHARS, type ImageAttachment } from 'utils';
 
 import { DOCX_MEDIA_TYPE, PPTX_MEDIA_TYPE, XLSX_MEDIA_TYPE } from '@/utils';
+import type { SeenDocument } from '@/utils/document-pictures';
 import { decodeDataUrl } from '@/utils/data-url';
 import { hasWords, readDocument } from './document-text';
 import {
@@ -129,6 +130,12 @@ const readDocumentFile = (
     maxChars
   );
 
+export const hasPicturesInside = (file: Pick<ImageAttachment, 'dataUrl' | 'mediaType'>) =>
+  readDocumentFile(file, MAX_FULL_TEXT_CHARS).then(
+    ({ pictures }) => pictures > 0,
+    () => false
+  );
+
 export const canOpenOfficeFile = (file: Pick<ImageAttachment, 'dataUrl' | 'mediaType'>) =>
   (isDocument(file) ? readDocumentFile(file, MAX_FULL_TEXT_CHARS) : readContent(file, 1)).then(
     () => true,
@@ -208,17 +215,48 @@ export const describePartlyRead = async (
   return `${who} ${what}. ${advice}`;
 };
 
+/** How much of a document a model with its own key is sent. */
+export const getDocumentChars = (runsPython: boolean) =>
+  runsPython ? DOCUMENT_CHARS : MAX_FULL_TEXT_CHARS;
+
+/** What stands before a picture of a document, in the words that its text uses. */
+export const labelPicture = (
+  { number, places }: Pick<SeenDocument['images'][number], 'number' | 'places'>,
+  fileName: string
+) => {
+  const shown = places.slice(0, 3).join(', ');
+  const others = places.length > 3 ? ` and in ${places.length - 3} more` : '';
+  return `Picture ${number}${shown && `, ${shown}${others}`} of ${fileName}:`;
+};
+
+const describePictures = (
+  { pictures, sent }: Pick<SeenDocument, 'pictures' | 'sent'>,
+  hasText: boolean
+) => {
+  const count = pictures === 1 ? 'a picture' : `${pictures} pictures`;
+  if (!sent) {
+    return hasText
+      ? `It has ${count} that you can't see, marked as [Picture] with its description if there is one.`
+      : `It has no text, only ${count} that you can't see. Tell the user so, rather than that it is empty.`;
+  }
+  const which =
+    sent === pictures
+      ? `${pictures === 1 ? 'It is' : 'They are all'} sent after this text`
+      : `${sent} of them ${sent === 1 ? 'is' : 'are'} sent after this text, and you can't see those marked "not sent", such as very small ones or some formats. If the user asks about one of those, say that you didn't get it`;
+  return `It has ${hasText ? '' : 'no text, only '}${count}. ${which}. Its number, as in [Picture 1], says where each belongs.`;
+};
+
 const describeDocument = async (
   file: Pick<ImageAttachment, 'name' | 'dataUrl' | 'size' | 'mediaType'>,
   pythonName: string | undefined,
-  limit: number
+  limit: number,
+  seen?: SeenDocument
 ) => {
-  const { text, isWhole, pictures, hasChanges, hasHiddenText, authors, isStrict } =
-    await readDocumentFile(file, limit);
+  const document = seen ?? (await readDocumentFile(file, limit));
+  const { text, isWhole, pictures, hasChanges, hasHiddenText, authors, isStrict } = document;
   const isWord = file.mediaType === DOCX_MEDIA_TYPE;
   const hasText = hasWords(text);
   const library = isWord ? 'python-docx' : 'python-pptx';
-  const pictureCount = pictures === 1 ? 'a picture' : `${pictures} pictures`;
   const names = [...authors]
     .slice(0, 3)
     .map((name) => `"${name.replace(/"/g, "'")}"`)
@@ -229,13 +267,9 @@ const describeDocument = async (
       (isStrict
         ? `Python can open it by this name with zipfile, but not with ${library}, since it was saved in the Strict Open XML format.`
         : `Python can open it by this name with ${library}.`),
-    !hasText &&
-      (pictures
-        ? `It has no text, only ${pictureCount} that you can't see. Tell the user so, rather than that it is empty.`
-        : 'It has no text.'),
-    hasText &&
-      pictures > 0 &&
-      `It has ${pictureCount} that you can't see, marked as [Picture] with its description if there is one.`,
+    pictures
+      ? describePictures({ pictures, sent: seen?.sent ?? 0 }, hasText)
+      : !hasText && 'It has no text.',
     hasChanges &&
       `It has tracked changes${names && ` by ${names}`} that nobody has accepted or rejected yet: {++added++} and {--deleted--} text.${pythonName ? ` ${library} leaves both out of the text it reads.` : ''}`,
     hasHiddenText && 'Text that is hidden in the file is left out here.',
@@ -254,13 +288,15 @@ const describeDocument = async (
 export const describeDataFile = async (
   file: Pick<ImageAttachment, 'name' | 'dataUrl' | 'size' | 'mediaType'>,
   pythonName?: string,
-  maxChars?: number
+  maxChars?: number,
+  /** A document read for a model that is sent its pictures. */
+  seen?: SeenDocument
 ) => {
   const { name, size } = file;
   const damaged = `Attached file: ${name}. It is damaged and can't be read.`;
   if (isDocument(file)) {
-    const limit = maxChars ?? (pythonName ? DOCUMENT_CHARS : MAX_FULL_TEXT_CHARS);
-    return describeDocument(file, pythonName, limit).catch(() => damaged);
+    const limit = maxChars ?? getDocumentChars(Boolean(pythonName));
+    return describeDocument(file, pythonName, limit, seen).catch(() => damaged);
   }
   const limit = maxChars ?? (pythonName ? PREVIEW_CHARS : MAX_FULL_TEXT_CHARS);
   const content = await readContent(file, limit).catch(() => undefined);

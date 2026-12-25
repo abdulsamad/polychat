@@ -32,7 +32,12 @@ import { loadKatex } from '@/utils/katex';
 import FoundImages from '@/components/Message/FoundImages';
 import { PictureLink, SITE_PICTURE_ATTRIBUTE } from '@/components/Message/MessageImage';
 import PythonRuns from '@/components/Message/PythonRuns';
-import { Sources, UnreadLinks, WebProblemNotice } from '@/components/Message/Sources';
+import {
+  PicturesLeftOutNotice,
+  Sources,
+  UnreadLinks,
+  WebProblemNotice,
+} from '@/components/Message/Sources';
 import { StaticExportContext } from '@/components/Message/static-export';
 import {
   DARK_MEDIA,
@@ -232,6 +237,7 @@ const ExportMessage = ({
     unreadLinks,
     searchService,
     webProblem,
+    arePicturesLeftOut,
   } = message;
   const { model, profile, assistantName, finishReason, emptyResponse, requestState } =
     message.metadata;
@@ -347,6 +353,7 @@ const ExportMessage = ({
                 <UnreadLinks urls={unreadLinks} sources={sources} />
               ) : null}
               {!isUser && webProblem ? <WebProblemNotice problem={webProblem} /> : null}
+              {!isUser && arePicturesLeftOut ? <PicturesLeftOutNotice /> : null}
               {!isUser && requestState === 'streaming' && (
                 <Notice>This reply was still being written when the chat was exported.</Notice>
               )}

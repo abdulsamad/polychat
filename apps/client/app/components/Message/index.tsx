@@ -68,7 +68,13 @@ import ImageGenerating from '@/components/Thread/ImageGenerating';
 import FoundImages from './FoundImages';
 import PythonRuns from './PythonRuns';
 import SaveReportButton from '@/components/SavedReports/SaveReportButton';
-import { Sources, UnreadLinks, WebActivityStatus, WebProblemNotice } from './Sources';
+import {
+  PicturesLeftOutNotice,
+  Sources,
+  UnreadLinks,
+  WebActivityStatus,
+  WebProblemNotice,
+} from './Sources';
 
 import CopyButton from './CopyButton';
 import Image from './Image';
@@ -181,6 +187,7 @@ const MessageContent = ({
   unreadLinks,
   searchService,
   webProblem,
+  arePicturesLeftOut,
   webActivity,
   role,
   metadata,
@@ -826,6 +833,7 @@ const MessageContent = ({
                     {!isUser && webProblem ? (
                       <WebProblemNotice problem={webProblem} isLatest={isLatest} />
                     ) : null}
+                    {!isUser && arePicturesLeftOut ? <PicturesLeftOutNotice /> : null}
                     {!isUser && finishReason === 'length' && (
                       <Alert className="w-full max-w-[40rem] border-border/70 bg-muted/40 px-3 py-2 text-xs text-muted-foreground [&>svg]:left-3 [&>svg]:top-2.5 [&>svg]:size-3.5 [&>svg~*]:pl-5">
                         <AlertCircleIcon aria-hidden="true" />

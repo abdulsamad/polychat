@@ -4,6 +4,7 @@ import { AlertCircleIcon } from 'lucide-react';
 import type { ChatSource, WebActivity, WebProblem } from 'utils';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { PICTURES_LEFT_OUT_TEXT } from '@/utils/document-pictures/describe';
 import { cn } from '@/utils';
 import { FIRECRAWL_BILLING_URL } from '@/utils/firecrawl';
 import { threadAtom, threadBusyElsewhereAtom, updateThreadSettingsAtom } from '@/store';
@@ -359,6 +360,13 @@ export const WebProblemNotice = ({
     </Alert>
   );
 };
+
+export const PicturesLeftOutNotice = () => (
+  <Alert className={noticeClassName}>
+    <AlertCircleIcon aria-hidden="true" />
+    <AlertDescription>{PICTURES_LEFT_OUT_TEXT}</AlertDescription>
+  </Alert>
+);
 
 /** One page's address however it is written, to match a failed read with a search result. */
 const pageKey = (url: string) => {

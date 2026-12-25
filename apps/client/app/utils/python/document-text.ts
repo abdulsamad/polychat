@@ -75,6 +75,8 @@ export interface DocumentComment {
 export interface DocumentSpan {
   text: string;
   mark: Mark;
+  /** Instead of the text, while the document is read. */
+  markdown?: string;
   /** What it stands for, when it isn't the file's own words. */
   apart?:
     | { kind: 'picture' | 'object'; name: string }
@@ -115,6 +117,14 @@ const marks: Record<Mark, [string, string]> = {
   struck: ['~~', '~~'],
 };
 
+/**
+ * A picture in the text until all of it is read, by its place in the list of those found. No text of
+ * a file has this character.
+ */
+const toPictureMark = (at: number) => `Picture\u0001${at}\u0001`;
+const PICTURE_MARKS = /Picture\u0001(\d+)\u0001/g;
+const withoutMarks = (text: string) => text.replace(PICTURE_MARKS, 'Picture');
+
 /** Neighbours with one mark share its brackets. */
 const joinSpans = (spans: readonly DocumentSpan[]) => {
   let joined = '';
@@ -122,7 +132,7 @@ const joinSpans = (spans: readonly DocumentSpan[]) => {
   while (at < spans.length) {
     const { mark } = spans[at];
     let text = '';
-    for (; spans[at]?.mark === mark; at += 1) text += spans[at].text;
+    for (; spans[at]?.mark === mark; at += 1) text += spans[at].markdown ?? spans[at].text;
     joined += text.trim() ? marks[mark][0] + text + marks[mark][1] : text;
   }
   return joined;
@@ -218,11 +228,43 @@ const isOff = (value: string | undefined) => /^(?:0|false|none|off|noStrike)$/.t
 
 /** What a file has besides plain text, which the model is told about. */
 export interface DocumentFacts {
+  /** The same one again counts once. */
   pictures: number;
+  hasRepeatedPictures: boolean;
   hasChanges: boolean;
   hasHiddenText: boolean;
   /** Who made the tracked changes. */
   authors: Set<string>;
+}
+
+/** A picture as it is shown in a document. */
+export interface DocumentPicture {
+  /** From 1, by where it first appears. The same picture again has the same number. */
+  number: number;
+  /** The part of the file that holds it, or nothing when it can't be sent. */
+  path?: string;
+  /** What is cut off each side, from 0 to 1. */
+  crop: { left: number; top: number; right: number; bottom: number };
+  /** Quarter turns to the right, after it is mirrored. */
+  turns: number;
+  isMirrored: boolean;
+  /** In EMUs, 360,000 to a centimetre. Unknown inside a group, which has a scale of its own. */
+  width?: number;
+  height?: number;
+  places: string[];
+}
+
+interface FoundPicture extends Omit<DocumentPicture, 'number' | 'path' | 'places'> {
+  /** Where its reference is, and the part that explains it. */
+  id?: string;
+  part?: string;
+  place?: string;
+  /** Hidden, or the preview of a file inside the file. */
+  isLeftOut: boolean;
+}
+
+interface Facts extends Omit<DocumentFacts, 'pictures' | 'hasRepeatedPictures'> {
+  found: FoundPicture[];
 }
 
 interface Note {
@@ -237,14 +279,17 @@ const MAX_ABOUT_CHARS = 80;
 const toComment = ({ text, author }: Note, commented = ''): DocumentComment => {
   const words = toLine(commented, MAX_ABOUT_CHARS + 1);
   const about = words.length > MAX_ABOUT_CHARS ? `${words.slice(0, MAX_ABOUT_CHARS)}...` : words;
-  return { text: text.replace(/\s+/g, ' '), author, about };
+  return { text: withoutMarks(text).replace(/\s+/g, ' '), author, about };
 };
 const describeComment = ({ text, author, about }: DocumentComment) =>
   `[Comment${author ? ` by ${author}` : ''}${about ? ` on "${about}"` : ''}: ${text}]`;
 
 interface BlockReaderOptions {
-  facts: DocumentFacts;
+  facts: Facts;
   maxChars: number;
+  /** The part being read, and what to call it when it holds a picture. */
+  part?: string;
+  place?: string;
   numbering?: Numbering;
   /** Charts and diagrams by the id a part refers to them by. */
   objects?: ReadonlyMap<string, Block>;
@@ -252,9 +297,18 @@ interface BlockReaderOptions {
   comments?: ReadonlyMap<string, Note>;
 }
 
+/** How much is cut off a side: as a percentage, in 65536ths (VML), or in the given unit. */
+const toShare = (value = '', unit: number) => {
+  const share = parseFloat(value) / (/%$/.test(value) ? 100 : /f$/.test(value) ? 65_536 : unit);
+  return share > 0 ? Math.min(share, 1) : 0;
+};
+const isOn = (value: string | undefined) => /^(?:1|true|on)$/.test(value ?? '');
+
 const createBlockReader = ({
   facts,
   maxChars,
+  part,
+  place: placeName,
   numbering,
   objects,
   footnotes,
@@ -276,6 +330,8 @@ const createBlockReader = ({
   /** Those of the equation being read. */
   const brackets: { start: string; end: string }[] = [];
   let alt = '';
+  let isAltHidden = false;
+  let picture: FoundPicture | undefined;
   let checkBox: boolean | undefined;
   let chars = 0;
   let notes = 0;
@@ -297,19 +353,19 @@ const createBlockReader = ({
     chars += block.text.length;
     (paragraphs.at(-1)?.after ?? containers.at(-1)!).push(block);
   };
-  const add = (text: string, apart?: DocumentSpan['apart']) => {
+  const add = (text: string, apart?: DocumentSpan['apart'], markdown?: string) => {
     const paragraph = paragraphs.at(-1);
     if (!text) return;
     chars += text.length;
     if (!paragraph) {
-      addBlock({ text, piece: toParagraph(text, apart) });
+      addBlock({ text: markdown ?? text, piece: toParagraph(text, apart) });
       return;
     }
     const mark = deleted ? 'deleted' : added ? 'added' : paragraph.run?.isStruck ? 'struck' : '';
     if (mark === 'deleted' || mark === 'added') facts.hasChanges = true;
     const last = paragraph.parts.at(-1);
     if (last?.mark === mark && !last.apart && !apart) last.text += text;
-    else paragraph.parts.push({ text, mark, apart });
+    else paragraph.parts.push({ text, mark, apart, ...(markdown && { markdown }) });
   };
   const endParagraph = () => {
     const paragraph = paragraphs.pop();
@@ -604,6 +660,57 @@ const createBlockReader = ({
     add(mathMarks[tag]?.[1] ?? '');
   };
 
+  const addPicture = (tag: string, get: Get) => {
+    // Some programs put the file's name there.
+    const text = /\.(?:png|jpe?g|gif|bmp|tiff?|[ew]mf|svg|webp)$/i.test(alt)
+      ? ''
+      : toLine(alt, MAX_ALT_CHARS);
+    const isVml = tag === 'imagedata';
+    const share = (side: string) => (isVml ? toShare(get(`crop${side}`), 1) : 0);
+    picture = {
+      // One that is only linked has another attribute, and is never followed.
+      id: get(isVml ? '[\\w.-]+:(?:id|embed)' : '[\\w.-]+:embed'),
+      part,
+      place: placeName,
+      crop: {
+        left: share('left'),
+        top: share('top'),
+        right: share('right'),
+        bottom: share('bottom'),
+      },
+      turns: 0,
+      isMirrored: false,
+      isLeftOut:
+        (!isVml && isAltHidden) ||
+        Boolean(paragraphs.at(-1)?.run?.isHidden) ||
+        openTags.includes('object') ||
+        openTags.includes('oleObj'),
+    };
+    const mark = toPictureMark(facts.found.push(picture) - 1);
+    const describe = (name: string) => `[${name}${text && `: ${text}`}]`;
+    add(describe('Picture'), { kind: 'picture', name: text }, describe(mark));
+    alt = '';
+  };
+
+  /** What follows a picture says how it is shown. */
+  const openInPicture = (tag: string, get: Get, shown: FoundPicture) => {
+    if (tag === 'srcRect') {
+      const [left, top, right, bottom] = ['l', 't', 'r', 'b'].map((side) =>
+        toShare(get(side), 100_000)
+      );
+      shown.crop = { left, top, right, bottom };
+    } else if (tag === 'xfrm' && openTags.includes('pic')) {
+      const isUpsideDown = isOn(get('flipV'));
+      shown.isMirrored = isOn(get('flipH')) !== isUpsideDown;
+      const turns = Math.round((Number(get('rot')) || 0) / 5_400_000) + (isUpsideDown ? 2 : 0);
+      shown.turns = ((turns % 4) + 4) % 4;
+    } else if (tag === 'ext' && openTags.at(-2) === 'xfrm' && openTags.includes('pic')) {
+      if (openTags.some((open) => open === 'grpSp' || open === 'wgp')) return;
+      shown.width = Number(get('cx')) || undefined;
+      shown.height = Number(get('cy')) || undefined;
+    }
+  };
+
   const open: NonNullable<XmlHandlers['open']> = (tag, get) => {
     openTags.push(tag);
     if (openTags.length > MAX_DEPTH) throw new Error('Nested too deep');
@@ -661,17 +768,15 @@ const createBlockReader = ({
     } else if (tag === 'oMath') {
       math += 1;
       if (paragraphs.length) paragraphs.at(-1)!.hasMath = true;
-    } else if (tag === 'docPr') alt = get('descr') ?? '';
-    else if (tag === 'cNvPr') alt = get('descr') || (openTags.includes('drawing') ? alt : '');
-    else if (tag === 'blip' || tag === 'imagedata') {
-      if (openTags.at(-2) === 'buBlip') return;
-      facts.pictures += 1;
-      // Some programs put the file's name there.
-      const text = /\.(?:png|jpe?g|gif|bmp|tiff?|[ew]mf|svg|webp)$/i.test(alt)
-        ? ''
-        : toLine(alt, MAX_ALT_CHARS);
-      add(text ? `[Picture: ${text}]` : '[Picture]', { kind: 'picture', name: text });
-      alt = '';
+    } else if (tag === 'docPr') {
+      alt = get('descr') ?? '';
+      isAltHidden = isOn(get('hidden'));
+    } else if (tag === 'cNvPr') {
+      const isInDrawing = openTags.includes('drawing');
+      alt = get('descr') || (isInDrawing ? alt : '');
+      isAltHidden = isOn(get('hidden')) || (isInDrawing && isAltHidden);
+    } else if (tag === 'blip' || tag === 'imagedata') {
+      if (openTags.at(-2) !== 'buBlip') addPicture(tag, get);
     } else if (tag === 'chart' || tag === 'relIds') {
       const id = get(tag === 'chart' ? '[\\w.-]+:id' : '[\\w.-]+:dm');
       addApart(objects?.get(id ?? '') ?? toObject(tag === 'chart' ? '[Chart]' : '[Diagram]'));
@@ -679,6 +784,7 @@ const createBlockReader = ({
     else if (embedded[tag])
       add(embedded[tag], { kind: 'object', name: embedded[tag].slice(1, -1) });
     else if (math) openMath(tag, get);
+    if (picture) openInPicture(tag, get, picture);
     const paragraph = paragraphs.at(-1);
     if (paragraph) openInParagraph(tag, get, paragraph);
   };
@@ -694,6 +800,7 @@ const createBlockReader = ({
     if (tag === 't' || tag === 'delText') isText = false;
     else if (tag === 'p') endParagraph();
     else if (tag === 'r' && paragraphs.length) paragraphs.at(-1)!.run = undefined;
+    else if (tag === 'pic' || tag === 'spPr') picture = undefined;
     else if (tag === 'tc') endCell();
     else if (tag === 'tbl') endTable();
     else if (tag === 'txbxContent') endBox();
@@ -734,7 +841,13 @@ const createBlockReader = ({
 
 const openParts = async (bytes: Uint8Array<ArrayBuffer>, fallback: string) => {
   const file = openOfficeFile(bytes, MAX_XML_CHARS);
-  const relations = await file.readRelations('');
+  const known = new Map<string, ReturnType<typeof file.readRelations>>();
+  const readRelations = (path: string) => {
+    const relations = known.get(path) ?? file.readRelations(path);
+    known.set(path, relations);
+    return relations;
+  };
+  const relations = await readRelations('');
   const main = [...relations.values()].find(({ type }) => type === 'officeDocument');
   return {
     mainPath: main?.path ?? fallback,
@@ -744,7 +857,9 @@ const openParts = async (bytes: Uint8Array<ArrayBuffer>, fallback: string) => {
     /** However long the part is, since only the text of it is kept. */
     readInto: (path: string, reader: XmlHandlers) =>
       file.read(path, MAX_XML_CHARS, createXmlReader(reader)),
-    readRelations: file.readRelations,
+    readRelations,
+    readBytes: file.readBytes,
+    getContentKey: file.getContentKey,
   };
 };
 
@@ -895,7 +1010,7 @@ const readObjects = async ({ read }: Parts, relations: Relations) => {
   return objects;
 };
 
-const readWord = async (parts: Parts, maxChars: number, facts: DocumentFacts) => {
+const readWord = async (parts: Parts, maxChars: number, facts: Facts) => {
   const { mainPath, read } = parts;
   const relations = await parts.readRelations(mainPath);
   const readPart = async (type: string) => (await read(findPath(relations, type)))?.text;
@@ -903,7 +1018,13 @@ const readWord = async (parts: Parts, maxChars: number, facts: DocumentFacts) =>
   const options = { facts, maxChars };
   const footnotes = new Map<string, Note>();
   for (const kind of ['footnote', 'endnote']) {
-    for (const [id, note] of readNotes(await readPart(`${kind}s`), kind, options)) {
+    const part = findPath(relations, `${kind}s`);
+    const place = `in ${kind === 'footnote' ? 'a footnote' : 'an endnote'}`;
+    for (const [id, note] of readNotes((await read(part))?.text, kind, {
+      ...options,
+      part,
+      place,
+    })) {
       footnotes.set(`${kind} ${id}`, note);
     }
   }
@@ -912,18 +1033,23 @@ const readWord = async (parts: Parts, maxChars: number, facts: DocumentFacts) =>
   const edges = new Map<string, Block>();
   for (const { type, path } of [...relations.values()].slice(0, MAX_SLIDES)) {
     if ((type !== 'header' && type !== 'footer') || edges.size > MAX_OBJECTS) continue;
-    const reader = createBlockReader(options);
+    const reader = createBlockReader({ ...options, part: path, place: `in the page ${type}` });
     await parts.readInto(path, reader);
     const text = toLine(joinBlocks(reader.end().blocks), MAX_HEADER_CHARS);
     // A page number alone says nothing.
     if (!/\p{L}/u.test(text.replace(/\[Text box|\b(?:page|of)\b/gi, ''))) continue;
     const edge = `Page ${type}`;
     const line = `[${edge}: ${text}]`;
-    edges.set(line, { text: line, isItem: true, piece: { kind: 'edge', edge, text } });
+    edges.set(line, {
+      text: line,
+      isItem: true,
+      piece: { kind: 'edge', edge, text: withoutMarks(text) },
+    });
   }
 
   const reader = createBlockReader({
     ...options,
+    part: mainPath,
     numbering: createNumbering(styles, numbering),
     objects: await readObjects(parts, relations),
     footnotes,
@@ -961,7 +1087,7 @@ const readSlideComments = (xml: string, authors: ReadonlyMap<string, string>) =>
   return comments.flatMap((comment) => (comment.text ? toComment(comment) : []));
 };
 
-const readSlides = async (parts: Parts, maxChars: number, facts: DocumentFacts) => {
+const readSlides = async (parts: Parts, maxChars: number, facts: Facts) => {
   const { mainPath, read } = parts;
   const deck = await read(mainPath);
   const ids: string[] = [];
@@ -1001,15 +1127,24 @@ const readSlides = async (parts: Parts, maxChars: number, facts: DocumentFacts) 
     if (!path) continue;
     const own = await parts.readRelations(path);
     const room = maxChars - chars;
-    const readBlocks = async (from: string, objects?: ReadonlyMap<string, Block>) => {
-      const reader = createBlockReader({ facts, maxChars: room, objects });
+    const slide = `slide ${at + 1}`;
+    const readBlocks = async (
+      from: string,
+      place: string,
+      objects?: ReadonlyMap<string, Block>
+    ) => {
+      const reader = createBlockReader({ facts, maxChars: room, part: from, place, objects });
       const part = await parts.readInto(from, reader);
       if (part && !part.isWhole) isWhole = false;
       return reader.end();
     };
-    const { blocks, title, isHidden } = await readBlocks(path, await readObjects(parts, own));
+    const { blocks, title, isHidden } = await readBlocks(
+      path,
+      `on ${slide}`,
+      await readObjects(parts, own)
+    );
     const notesPath = findPath(own, 'notesSlide');
-    const notes = notesPath ? (await readBlocks(notesPath)).blocks : [];
+    const notes = notesPath ? (await readBlocks(notesPath, `in the notes of ${slide}`)).blocks : [];
     const notesText = joinBlocks(notes);
     const comments = readSlideComments(
       (await read(findPath(own, 'comments')))?.text ?? '',
@@ -1025,7 +1160,10 @@ const readSlides = async (parts: Parts, maxChars: number, facts: DocumentFacts) 
       .join('\n\n');
     chars += text.length;
     slides.push(text);
-    pieces.push({ kind: 'slide', number: at + 1, title, isHidden }, ...getPieces(blocks));
+    pieces.push(
+      { kind: 'slide', number: at + 1, title: withoutMarks(title), isHidden },
+      ...getPieces(blocks)
+    );
     if (notesText) pieces.push({ kind: 'speaker-notes', pieces: getPieces(notes) });
     for (const comment of comments) pieces.push({ kind: 'comment', comment });
   }
@@ -1047,14 +1185,60 @@ export const hasWords = (text: string) =>
     text.replace(/^## Slide \d+(?: \(hidden\))?$|\[(?:\d+ pictures|Picture[^\]]*)\]/gm, '')
   );
 
-/** The start of a document as Markdown, in at most `maxChars`. Throws if it can't be opened. */
-export const readDocument = async (
+const isCropped = ({ left, top, right, bottom }: DocumentPicture['crop']) =>
+  left + top + right + bottom > 0;
+
+/** The pictures in this text, in its order, and the number of each that was found. */
+const listPictures = async (parts: Parts, found: readonly FoundPicture[], text: string) => {
+  const pictures = new Map<string, DocumentPicture>();
+  const numbers = new Map<number, number>();
+  for (const [, mark] of text.matchAll(PICTURE_MARKS)) {
+    const at = Number(mark);
+    const { id, part, place, isLeftOut, ...shown } = found[at];
+    const target =
+      id && part && !isLeftOut ? (await parts.readRelations(part)).get(id)?.path : undefined;
+    const content = target && parts.getContentKey(target);
+    const { crop, turns, isMirrored } = shown;
+    const key = content
+      ? [content, isCropped(crop) && Object.values(crop).join(' '), turns, isMirrored].join()
+      : `none ${at}`;
+    const known = pictures.get(key);
+    const picture = known ?? {
+      ...shown,
+      number: pictures.size + 1,
+      path: content ? target : undefined,
+      places: [],
+    };
+    // As large as it is shown anywhere.
+    if (
+      known &&
+      (shown.width ?? 0) * (shown.height ?? 0) > (known.width ?? 0) * (known.height ?? 0)
+    ) {
+      Object.assign(known, { width: shown.width, height: shown.height });
+    }
+    if (place && !picture.places.includes(place)) picture.places.push(place);
+    pictures.set(key, picture);
+    numbers.set(at, picture.number);
+  }
+  return { pictures: [...pictures.values()], numbers };
+};
+
+export interface OpenDocument {
+  document: DocumentText;
+  pictures: DocumentPicture[];
+  readBytes: Parts['readBytes'];
+  /** The text again, with a number for each picture, and which of them are not sent. */
+  describe: (sent: ReadonlySet<number>) => Pick<DocumentText, 'text' | 'isWhole'>;
+}
+
+/** The start of a document, in at most `maxChars`, and its pictures. Throws if it can't be opened. */
+export const openDocument = async (
   bytes: Uint8Array<ArrayBuffer>,
   kind: 'word' | 'powerpoint',
   maxChars: number
-): Promise<DocumentText> => {
-  const facts: DocumentFacts = {
-    pictures: 0,
+): Promise<OpenDocument> => {
+  const facts: Facts = {
+    found: [],
     hasChanges: false,
     hasHiddenText: false,
     authors: new Set(),
@@ -1062,17 +1246,42 @@ export const readDocument = async (
   const isWord = kind === 'word';
   const parts = await openParts(bytes, isWord ? 'word/document.xml' : 'ppt/presentation.xml');
   const read = await (isWord ? readWord : readSlides)(parts, maxChars, facts);
-  const text = read.text.replace(
+  const { found, ...others } = facts;
+  // Those that a forged mark names were never found.
+  const marked = read.text.replace(PICTURE_MARKS, (mark, at) => (found[Number(at)] ? mark : ''));
+  const { pictures, numbers } = await listPictures(parts, found, marked.slice(0, maxChars));
+  const cut = (whole: string) => ({
+    // Not in the middle of a character that takes two, such as an emoji. A mark can be cut as well.
+    text: whole.slice(0, maxChars).replace(/\u0001\d*|[\ud800-\udbff]$/g, ''),
+    isWhole: read.isWhole && whole.length <= maxChars,
+  });
+  const text = withoutMarks(marked).replace(
     /\[Picture\](?:\s*\[Picture\])+/g,
-    (pictures) => `[${pictures.split('[').length - 1} pictures]`
+    (marks) => `[${marks.split('[').length - 1} pictures]`
   );
   if (!text && !read.isWhole) throw new Error('No text within the limits');
   return {
-    ...facts,
-    ...read,
-    isStrict: parts.isStrict,
-    // Not in the middle of a character that takes two, such as an emoji.
-    text: text.slice(0, maxChars).replace(/[\ud800-\udbff]$/, ''),
-    isWhole: read.isWhole && text.length <= maxChars,
+    document: {
+      ...others,
+      ...read,
+      ...cut(text),
+      pictures: pictures.length,
+      hasRepeatedPictures: numbers.size > pictures.length,
+      isStrict: parts.isStrict,
+    },
+    pictures,
+    readBytes: parts.readBytes,
+    describe: (sent) =>
+      cut(
+        marked.replace(PICTURE_MARKS, (_mark, at) => {
+          const number = numbers.get(Number(at));
+          if (!number) return 'Picture, not sent';
+          return `Picture ${number}${sent.has(number) ? '' : ', not sent'}`;
+        })
+      ),
   };
 };
+
+/** The start of a document as Markdown, in at most `maxChars`. Throws if it can't be opened. */
+export const readDocument = async (...args: Parameters<typeof openDocument>) =>
+  (await openDocument(...args)).document;
