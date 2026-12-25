@@ -5,6 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -36,10 +37,12 @@ interface DataCheckProps {
   onClose: () => void;
   /** Puts a question in the composer. Without it, there is nothing to ask with. */
   onAsk?: (text: string) => void;
+  /** Whether Run made the file, so it is only on the page. */
+  isFromRun?: boolean;
 }
 
 /** What is in a data file and what looks odd in it: a dialog, or a sheet on phones. */
-const DataCheck = ({ attachment, onClose, onAsk }: DataCheckProps) => {
+const DataCheck = ({ attachment, onClose, onAsk, isFromRun }: DataCheckProps) => {
   const [table, setTable] = useState<number>();
   const question = useRef<string | undefined>(undefined);
   // Keeps the content in place while it animates out.
@@ -107,6 +110,7 @@ const DataCheck = ({ attachment, onClose, onAsk }: DataCheckProps) => {
               table={table}
               onTableChange={setTable}
               onAsk={onAsk && ask}
+              isFromRun={isFromRun}
             />
           )}
         </Suspense>
@@ -117,12 +121,23 @@ const DataCheck = ({ attachment, onClose, onAsk }: DataCheckProps) => {
 
 export default DataCheck;
 
-const OpenDataCheckContext = createContext<((attachment: ImageAttachment) => void) | undefined>(
-  undefined
-);
+interface ChatDataCheck {
+  open: (file: ImageAttachment) => void;
+  openFromRun: (file: ImageAttachment) => void;
+  closeAny: (files: readonly ImageAttachment[]) => void;
+}
+
+const ChatDataCheckContext = createContext<ChatDataCheck | undefined>(undefined);
 
 /** Opens the check of a file in the open chat. */
-export const useOpenDataCheck = () => useContext(OpenDataCheckContext);
+export const useOpenDataCheck = () => useContext(ChatDataCheckContext)?.open;
+
+/** Opens the check of a file that Run made. No message has it, so the check closes with its card. */
+export const useOpenRunDataCheck = (files?: readonly ImageAttachment[]) => {
+  const check = useContext(ChatDataCheckContext);
+  useEffect(() => files && (() => check?.closeAny(files)), [check, files]);
+  return check?.openFromRun;
+};
 
 interface DataCheckProviderProps extends Pick<DataCheckProps, 'onAsk'> {
   chatId?: string;
@@ -137,18 +152,33 @@ export const DataCheckProvider = ({
   onAsk,
   children,
 }: DataCheckProviderProps) => {
-  const [attachment, setAttachment] = useCheckedFile(isInChat);
+  const [isFromRun, setIsFromRun] = useState(false);
+  const [attachment, setAttachment] = useCheckedFile((file) => isFromRun || isInChat(file));
   // A fork has the same files, but its composer is another one.
   useEffect(() => setAttachment(undefined), [chatId, setAttachment]);
+  const check = useMemo<ChatDataCheck>(() => {
+    const openAs = (fromRun: boolean) => (file: ImageAttachment) => {
+      setIsFromRun(fromRun);
+      setAttachment(file);
+    };
+    return {
+      open: openAs(false),
+      openFromRun: openAs(true),
+      closeAny: (files) =>
+        setAttachment((open) => (open && files.includes(open) ? undefined : open)),
+    };
+  }, [setAttachment]);
   return (
-    <OpenDataCheckContext value={setAttachment}>
+    <ChatDataCheckContext value={check}>
       {children}
       <DataCheck
         key={chatId}
         attachment={attachment}
         onClose={() => setAttachment(undefined)}
-        onAsk={onAsk}
+        // The model has no file that Run made, so it couldn't answer.
+        onAsk={isFromRun ? undefined : onAsk}
+        isFromRun={isFromRun}
       />
-    </OpenDataCheckContext>
+    </ChatDataCheckContext>
   );
 };
