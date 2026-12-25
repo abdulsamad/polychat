@@ -1,9 +1,7 @@
-import { ChevronRightIcon } from 'lucide-react';
 import type { ImageAttachment } from 'utils';
 
-import FileTypeIcon from '@/components/FileTypeIcon';
+import FileButton from '@/components/FileButton';
 import { useDataCheckHint } from '@/hooks/useDataCheck';
-import { cn } from '@/utils';
 import { cleanText } from '@/utils/data-check/values';
 
 /** Marks the button that opened a check by its file's id, so closing it returns focus there. */
@@ -31,40 +29,17 @@ const DataFileButton = ({
 }: DataFileButtonProps) => {
   const name = cleanText(attachment.name, 200);
   const hint = useDataCheckHint(attachment, isUnasked);
-  const words = (hint ?? (size ? `${size}, see what's in it` : "See what's in it")).split(' ');
-  const last = words.pop();
 
   return (
-    <button
-      type="button"
+    <FileButton
+      name={name}
+      line={hint ?? (size ? `${size}, see what's in it` : "See what's in it")}
+      title={`See what's in ${name}`}
       onClick={onOpen}
       {...{ [DATA_FILE_ATTRIBUTE]: attachment.id }}
-      title={`See what's in ${name}`}
-      className={cn(
-        'group/file flex min-w-0 flex-1 items-center gap-2 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-        className
-      )}>
-      <span
-        className={cn(
-          'flex shrink-0 items-center justify-center rounded-lg bg-muted transition-colors duration-150 group-hover/file:bg-accent',
-          iconClassName
-        )}>
-        <FileTypeIcon name={attachment.name} className="size-9 sm:size-10" />
-      </span>
-      <span className="flex min-w-0 flex-col gap-0.5">
-        <span className="truncate text-foreground">{name}</span>
-        <span className="line-clamp-3 text-xs text-muted-foreground">
-          {words.join(' ')} {/* Together, so the arrow never stands on a line of its own. */}
-          <span className="whitespace-nowrap">
-            {last}
-            <ChevronRightIcon
-              className="ml-0.5 inline size-3.5 align-text-bottom"
-              aria-hidden="true"
-            />
-          </span>
-        </span>
-      </span>
-    </button>
+      className={className}
+      iconClassName={iconClassName}
+    />
   );
 };
 
