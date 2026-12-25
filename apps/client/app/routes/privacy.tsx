@@ -1,6 +1,6 @@
 import { POLYCHAT_APP_NAME, POLYCHAT_OPERATOR } from 'utils';
 import LegalPage, {
-  BackupButton,
+  BackupLink,
   ContactSection,
   ExternalLink,
   LegalList,
@@ -160,7 +160,7 @@ const Privacy = () => (
     <LegalSection title="Your choices">
       <LegalList>
         <li>
-          <BackupButton />. The file isn&apos;t encrypted, so keep it somewhere safe.
+          <BackupLink />. The file isn&apos;t encrypted, so keep it somewhere safe.
         </li>
         <li>
           Delete a chat from its menu, or use Delete everything in Settings to remove what this
