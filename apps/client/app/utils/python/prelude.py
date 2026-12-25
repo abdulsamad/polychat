@@ -63,7 +63,7 @@ NETWORK_MODULES = re.compile(r"/(http/client|urllib/request|socket|ssl)\.py$|/py
 WORK = "/work"
 OUTPUT = "/output"
 
-_KNOWN = {*dir(builtins), "show_chart", "__name__"}
+_KNOWN = {*dir(builtins), "show_chart", "chart_image", "__name__"}
 
 _namespace = {}
 _charts = []
@@ -87,6 +87,9 @@ class _Output(io.TextIOBase):
             self.size += len(kept)
         self.dropped += len(text) - len(kept)
         return len(text)
+
+    def note(self, text):
+        self.parts.append(f"\n{text}" if self.parts and not self.parts[-1].endswith("\n") else text)
 
     def text(self):
         note = f"\n[{self.dropped:,} more characters not shown]" if self.dropped else ""
@@ -459,7 +462,13 @@ def _heatmap_name(name):
     return re.sub(r"^(\d{4}-\d\d-\d\d) 00:00:00$", r"\1", name)[:100]
 
 
-def show_chart(
+def show_chart(data, kind="bar", x=None, y=None, title=None, **options):
+    if len(_charts) >= MAX_CHARTS:
+        raise ValueError(f"show_chart: at most {MAX_CHARTS} charts can be shown at once")
+    _charts.append(_chart(data, kind, x, y, title, **options))
+
+
+def _chart(
     data, kind="bar", x=None, y=None, title=None, *, x_title=None, y_title=None, unit=None,
     target=None, low=None, high=None, bins=None, line=None, line_unit=None, totals=None, size=None,
     group=None, to=None, **unknown,
@@ -475,8 +484,6 @@ def show_chart(
     kind = KIND_ALIASES.get(kind, kind) if isinstance(kind, str) else kind
     if kind not in KINDS:
         raise ValueError(f"show_chart: kind must be one of {', '.join(KINDS)}, not {kind!r}")
-    if len(_charts) >= MAX_CHARTS:
-        raise ValueError(f"show_chart: at most {MAX_CHARTS} charts can be shown at once")
     own = {"line": line, "line_unit": line_unit, "totals": totals, "size": size, "group": group, "to": to}
     for name, value in {"bins": bins, **own}.items():
         if value is not None and kind != OPTION_KINDS[name]:
@@ -530,7 +537,7 @@ def show_chart(
         options["unit"] = str(unit).strip()[:20]
     if targets:
         options["targets"] = targets
-    _charts.append({"kind": kind, "title": str(title)[:200] if title else "", **chart, **options})
+    return {"kind": kind, "title": str(title)[:200] if title else "", **chart, **options}
 
 
 def _listed(names):
@@ -882,6 +889,12 @@ def _describe(error):
         )
     _own_frames(summary)
     text = "".join(summary.format()).strip()
+    folder = os.path.dirname(str(getattr(error, "filename", None) or ""))
+    if isinstance(error, FileNotFoundError) and folder and not os.path.isdir(folder):
+        text += (
+            f"\nThere is no folder {folder!r}. Attached files are in the current folder, and files "
+            f"for the user go in {OUTPUT}."
+        )
     return text if len(text) <= MAX_ERROR else "...\n" + text[-MAX_ERROR:]
 
 
@@ -1036,7 +1049,7 @@ class _Needs(ast.NodeVisitor):
             self.files |= _file_names(part)
 
     def visit_Call(self, node):
-        if re.match(r"to_|save", getattr(node.func, "attr", "")) and node.args:
+        if re.match(r"to_|save|output$", getattr(node.func, "attr", "")) and node.args:
             self._made_files |= _file_names(node.args[0])
         elif getattr(node.func, "id", "") == "open" and any(
             isinstance(mode, ast.Constant) and mode.value in ("w", "wb", "wt", "x")
@@ -1071,7 +1084,7 @@ READS_ANY_NAME = {"dir", "eval", "exec", "globals", "locals", "vars"}
 STAR_BUILTINS = {"abs", "all", "any", "max", "min", "pow", "round", "sum"}
 MAKES_FOLDERS = re.compile(r"\b(?:makedirs|mkdir)\(")
 MAKES_FILES = re.compile(
-    r"\.to_\w+\(|\b(?:write|save|dump|connect|rename|replace|copy|move|extract)\w*\("
+    r"\.to_\w+\(|\.output\(|\b(?:write|save|dump|connect|rename|replace|copy|move|extract)\w*\("
     r"|\bopen\([^)]*['\"][rbt]*[wax+]|ExcelWriter|ZipFile"
 )
 
@@ -1137,11 +1150,17 @@ def import_libraries(code):
                 except Exception:
                     # The run itself will say what is wrong.
                     pass
+    for set_up in (set_up_pdf, set_up_slides):
+        try:
+            set_up()
+        except Exception:
+            # The code put something else under the library's name.
+            pass
 
 
-def _output_files():
+def _files_in(top):
     found = {}
-    for folder, _, names in os.walk(OUTPUT):
+    for folder, _, names in os.walk(top):
         for name in names:
             path = os.path.join(folder, name)
             if os.path.isfile(path):
@@ -1154,7 +1173,7 @@ def reset():
     global _runs
     _runs = 0
     _namespace.clear()
-    _namespace.update({"__name__": "__main__", "show_chart": show_chart})
+    _namespace.update({"__name__": "__main__", "show_chart": show_chart, "chart_image": chart_image})
     os.chdir("/")
     for folder in (WORK, OUTPUT):
         shutil.rmtree(folder, ignore_errors=True)
@@ -1194,13 +1213,23 @@ async def run(code, earlier="[]"):
         _, error = await _execute(block)
         if error:
             failures.append({"at": at, "error": error})
-    before = _output_files()
+    before = _files_in(OUTPUT)
+    kept = _files_in(WORK)
     output, error = await _execute(code)
     files = [
         {"path": path, "name": os.path.relpath(path, OUTPUT).replace("/", "-"), "size": stat[1]}
-        for path, stat in _output_files().items()
+        for path, stat in _files_in(OUTPUT).items()
         if before.get(path) != stat
     ]
+    lost = [
+        os.path.relpath(path, WORK)[-100:]
+        for path, stat in _files_in(WORK).items()
+        if kept.get(path) != stat and re.search(r"\.(docx|pptx|pdf)$", path, re.IGNORECASE)
+    ]
+    # Parts of a file that was handed over, such as pages to merge, need no word.
+    if lost and not files:
+        more, them = (f" and {len(lost) - 1} more were", "them") if len(lost) > 1 else (" was", "it")
+        output.note(f"[{lost[0]}{more} saved outside {OUTPUT}, so the user did not get {them}.]")
     return json.dumps(
         {
             "output": output.text(),

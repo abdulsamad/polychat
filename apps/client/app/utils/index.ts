@@ -16,6 +16,8 @@ export const MAX_IMAGE_ATTACHMENTS = 4;
 export const MAX_HOSTED_FILE_BYTES = 2 * 1024 * 1024;
 
 export const XLSX_MEDIA_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+export const DOCX_MEDIA_TYPE =
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
 /**
  * Media types a message can carry, matching `chatRequestSchema` and video `inputReferences`, except
@@ -27,7 +29,7 @@ export const ATTACHMENT_TYPES = {
   document: [
     'application/pdf',
     'application/msword',
-    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    DOCX_MEDIA_TYPE,
     'text/plain',
     'text/markdown',
     'text/csv',

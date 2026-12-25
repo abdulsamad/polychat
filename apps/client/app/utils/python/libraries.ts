@@ -7,17 +7,29 @@ export const pythonLibraries = [
   { name: 'scipy', label: 'SciPy', modules: ['scipy'] },
   { name: 'scikit-learn', label: 'scikit-learn', modules: ['sklearn', 'joblib'] },
   { name: 'sympy', label: 'SymPy', modules: ['sympy', 'mpmath'] },
+  { name: 'python-docx', label: 'Word support', modules: ['docx'] },
+  { name: 'python-pptx', label: 'PowerPoint support', modules: ['pptx'] },
+  { name: 'fpdf2', label: 'PDF support', modules: ['fpdf'] },
+  { name: 'pypdf', label: 'PDF tools', modules: ['pypdf'] },
 ] as const;
 
 export type PythonLibrary = (typeof pythonLibraries)[number]['name'];
 
 /** Said to the models and in the error for any other import. */
 export const AVAILABLE_PYTHON =
-  'the standard library, numpy, pandas, openpyxl (Excel files), scipy, scikit-learn and sympy';
+  'the standard library, numpy, pandas, openpyxl (Excel files), scipy, scikit-learn, sympy, python-docx (import docx), python-pptx (import pptx), fpdf2 (import fpdf) and pypdf';
 
 /** pandas needs it for some options, but only an import in the code makes the app fetch it. */
 export const SCIPY_NOTE =
   'Some pandas options need SciPy, such as Series.corr(method="spearman") and interpolate(method="cubic"): add "import scipy" when using one.';
+
+/** What models can't know about Word, PowerPoint and PDF files here. As constant as the note below. */
+export const DOCUMENT_NOTE = [
+  'For a chart in a Word or PDF file, chart_image takes what show_chart does, but only the kinds bar, barh, stacked, stacked100, line, area, scatter, histogram and pie, and returns a PNG for doc.add_picture(png) or pdf.image(png, w=pdf.epw).',
+  'In PowerPoint use its own charts, which stay editable.',
+  'In a PDF keep to Helvetica, without add_font: here it has European languages, Hindi and Arabic, but no emoji, arrows, check marks or signs such as \u2265. For other scripts make a Word file.',
+  'Before a PDF heading with a chart, write: if pdf.will_page_break(130): pdf.add_page()',
+].join(' ');
 
 /** How to call show_chart in prelude.py. The same in every request, so Claude's cache stays usable. */
 export const SHOW_CHART_NOTE = [
