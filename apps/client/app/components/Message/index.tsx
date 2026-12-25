@@ -740,6 +740,7 @@ const MessageContent = ({
                       <PythonRuns
                         runs={pythonRuns ?? []}
                         progress={requestState === 'streaming' ? pythonProgress : undefined}
+                        isStreaming={requestState === 'streaming'}
                       />
                     ) : null}
                     {content &&

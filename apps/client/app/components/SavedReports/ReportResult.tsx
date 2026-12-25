@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 
 import ImageAttachment from '@/components/Message/ImageAttachment';
-import { ChartFigure, Output } from '@/components/Message/PythonOutput';
+import { ChartFigure, Output, RunNote } from '@/components/Message/PythonOutput';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { downloadBlob, isDrawableImage } from '@/utils';
@@ -23,7 +23,7 @@ import { DifferenceList, FactTables } from './Differences';
 import Fold from './Fold';
 
 const Part = ({ result }: { result: StepResult }) => {
-  const { output, charts, files, stoppedAsBefore, wentFurther } = result;
+  const { output, note, charts, files, stoppedAsBefore, wentFurther } = result;
   const attachments = useMemo(() => files?.map(toFileAttachment), [files]);
   return (
     <>
@@ -41,6 +41,7 @@ const Part = ({ result }: { result: StepResult }) => {
       {charts?.map((chart, at) => (
         <ChartFigure key={at} chart={chart} />
       ))}
+      {note && <RunNote>{note}</RunNote>}
       {attachments?.map((attachment) => (
         <ImageAttachment
           key={attachment.id}

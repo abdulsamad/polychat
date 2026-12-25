@@ -177,6 +177,7 @@ test('the model reads both ends of a long output', () => {
   const text = describeResult({ output: `START${'x'.repeat(20_000)}END` });
   assert.ok(text.length < 8_200 && text.includes('START') && text.endsWith('END'));
   assert.match(describeResult({}), /printed nothing/);
+  assert.equal(describeResult({ note: 'No font' }), 'Shown to the user as a warning: No font');
   assert.equal(describeResult({ output: '\n   a  b\n0  1  2\n' }), 'Output:\n   a  b\n0  1  2');
 });
 
