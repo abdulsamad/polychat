@@ -112,6 +112,8 @@ export type DataFileKind = 'csv' | 'json' | 'xlsx';
 export type DataCheckFailure =
   /** Nothing in it. */
   | 'empty'
+  /** No longer in this browser. */
+  | 'missing'
   | 'damaged'
   /** Named .csv, but something else inside. */
   | 'not-csv'

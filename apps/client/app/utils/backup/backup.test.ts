@@ -7,6 +7,7 @@
 //     --outfile=/tmp/backup.test.mjs
 //   node --test /tmp/backup.test.mjs
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, test } from 'node:test';
@@ -21,6 +22,7 @@ import {
   getDefaultThread,
   incognitoThreadsAtom,
   enqueuePersistence,
+  fileHoldersAtom,
   hydrateThreadMessagesAtom,
   messageSaveEffect,
   restoredCountAtom,
@@ -28,6 +30,7 @@ import {
   retryUnsaved,
   threadAtom,
   threadMessagesAtom,
+  restoringFileIdsAtom,
   threadSaveEffect,
   waitForPersistence,
   workspaceReadyAtom,
@@ -39,6 +42,11 @@ import { MAX_SAVED_REPORTS } from '@/utils/saved-reports/limits';
 import type { SavedReport } from '@/utils/saved-reports/schema';
 import {
   clearLocalData,
+  getChatFile,
+  getChatFileIds,
+  removeUnusedFiles,
+  saveChatFile,
+  updateMessages,
   getCompareRuns,
   getCompareSuites,
   getCompareVotes,
@@ -81,7 +89,7 @@ import {
 import { stubStores } from '@/utils/localforage.test-stub';
 import { resumeMovieTakes } from '@/utils/movie-runner';
 import { enqueueMovieWrite } from '@/utils/movie-writes';
-import { getFailedSaves } from '@/utils/save-status';
+import { getFailedSaves, SaveBlockedError } from '@/utils/save-status';
 import {
   backupSectionIds,
   storedKeys,
@@ -150,6 +158,21 @@ const message = (value: number, content = `Message ${value}`, extra: object = {}
   }) as IMessage;
 
 const png = 'data:image/png;base64,aGk=';
+/** A file kept apart from its message. */
+const pointerTo = (content: string) => ({
+  id: content,
+  name: 'sales.csv',
+  mediaType: 'text/csv' as const,
+  size: content.length,
+  dataUrl: '',
+  fileId: createHash('sha256').update(content).digest('hex'),
+});
+const keepFile = (content: string) =>
+  updateMessages(async (stored) => {
+    await saveChatFile(pointerTo(content).fileId, new Blob([content], { type: 'text/csv' }));
+    return stored;
+  });
+const readFile = async (content: string) => (await getChatFile(pointerTo(content).fileId))?.text();
 const richChat: IMessage[] = [
   message(1, 'What is in this picture?', {
     imageAttachments: [{ id: 'a', name: 'a.png', mediaType: 'image/png', size: 2, dataUrl: png }],
@@ -169,6 +192,10 @@ const richChat: IMessage[] = [
     },
   }),
   message(3, 'Film it', {
+    imageAttachments: [
+      pointerTo('kept apart'),
+      { ...pointerTo('inside'), dataUrl: 'data:text/csv;base64,aW5zaWRl', fileId: undefined },
+    ].map(({ fileId, ...file }) => (fileId ? { ...file, fileId } : file)),
     metadata: { profile: null, timestamp: 3, model: 'veo', videoKey: 'paid-once' },
   }),
   message(4, '', {
@@ -311,6 +338,7 @@ const fillWorkspace = async () => {
     chat(1, { isDemo: true }),
   ]);
   await setMessages({ [id(10)]: richChat, [id(20)]: richChat.slice(0, 2), [id(1)]: [message(9)] });
+  await keepFile('kept apart');
   await saveVideo('job-1', new Blob(['video'], { type: 'video/mp4' }));
   await saveCompareRuns([run(1), run(2, { outputType: 'image' })]);
   await saveCompareVote(vote);
@@ -433,6 +461,7 @@ test('everything comes back in another browser', async () => {
     messages: ownMessages,
   });
   assert.equal(await (await getSavedVideo('job-1'))?.text(), 'video');
+  assert.equal(await readFile('kept apart'), 'kept apart');
   for (const { blobKey } of makeUniverse().files) {
     assert.equal(await (await getMovieBlob(blobKey))?.text(), `media ${blobKey}`);
   }
@@ -876,6 +905,178 @@ test("a restore never lands in an incognito chat's place", async () => {
   assert.notEqual(threads[0].id, id(1));
   assert.equal((await getMessages())![threads[0].id][0].content, 'Message 11');
   assert.equal(store.get(threadMessagesAtom)[id(1)][0].content, 'Private');
+});
+
+test('a file that chats share is in the backup once, before the first of them', async () => {
+  await keepFile('shared');
+  const messages = [message(3, 'Look', { imageAttachments: [pointerTo('shared')] })];
+  await setThreads([chat(1), chat(2)]);
+  await setMessages({ [id(1)]: messages, [id(2)]: messages });
+  const file = await backUp();
+  const lines = (await linesOf(file)).map((line) => JSON.parse(line));
+  const inChats = lines.flatMap(({ section, media, data }) => {
+    if (section === 'chats') return media ? 'file' : 'chat';
+    return data ? 'bytes' : [];
+  });
+  assert.deepEqual(inChats, ['file', 'bytes', 'chat', 'chat']);
+  const store = openWorkspace('new');
+  assert.equal(
+    summaries(await restoreBackup(file, { store, replacing: everything })).chats,
+    '2 added'
+  );
+  assert.equal(await readFile('shared'), 'shared');
+});
+
+test('a file missing here is said while backing up, and its chat still comes back', async () => {
+  await setThreads([chat(1)]);
+  const messages = [message(3, 'Look', { imageAttachments: [pointerTo('lost')] })];
+  await setMessages({ [id(1)]: messages });
+  const { file, warnings } = await createBackup(await getBackupParts());
+  assert.deepEqual(warnings, ['Chats: 1 file may not restore, being damaged or missing here.']);
+  const result = await restoreBackup(file, {
+    store: openWorkspace('new'),
+    replacing: everything,
+  });
+  assert.equal(result.hasLeftOut, true);
+  assert.equal(notesOf(result).chats, "1 file couldn't be read and stayed out.");
+  assert.deepEqual((await getMessages())?.[id(1)], messages);
+});
+
+test('a chat whose file does not fit stays out, and comes in once it does', async () => {
+  await keepFile('large');
+  await setThreads([chat(1), chat(2)]);
+  await setMessages({
+    [id(1)]: [message(3, 'Look', { imageAttachments: [pointerTo('large')] })],
+    [id(2)]: [message(5)],
+  });
+  const file = await backUp();
+  const store = openWorkspace('new');
+  const { setItem } = lforage;
+  const { error } = console;
+  console.error = () => {};
+  lforage.setItem = (async (key: Parameters<typeof setItem>[0], value: unknown) => {
+    if (key.startsWith('chat-file:')) throw new DOMException('Full', 'QuotaExceededError');
+    return setItem(key, value);
+  }) as typeof setItem;
+  try {
+    const result = await restoreBackup(file, { store, replacing: everything });
+    assert.equal(summaries(result).chats, '1 added, 1 not added');
+    assert.equal(notesOf(result).chats, 'This browser is out of storage space.');
+  } finally {
+    lforage.setItem = setItem;
+    console.error = error;
+  }
+  assert.deepEqual(
+    (await getThreads())!.map((thread) => thread.id),
+    [id(2)]
+  );
+  const again = await restoreBackup(file, { store, replacing: everything });
+  assert.equal(summaries(again).chats, '1 added, 1 already here');
+  assert.equal(await readFile('large'), 'large');
+});
+
+test('a file that is not what its name says stays out', async () => {
+  const { fileId } = pointerTo('real');
+  const file = handmade([
+    { section: 'chats', media: { key: fileId, type: 'text/csv', size: 4 } },
+    { data: btoa('fake') },
+    { section: 'chats', media: { key: '../config', type: 'text/csv', size: 4 } },
+    { data: btoa('fake') },
+    chatLine(chat(1), [message(3, 'Look', { imageAttachments: [pointerTo('real')] })]),
+  ]);
+  const result = await restoreBackup(file, {
+    store: openWorkspace('new'),
+    replacing: everything,
+  });
+  assert.equal(summaries(result).chats, '1 added, 1 not added');
+  assert.match(notesOf(result).chats!, /1 file couldn't be read/);
+  assert.deepEqual(await getChatFileIds(), []);
+});
+
+test('a restore that ends between a file and its chat leaves no loose file', async () => {
+  await keepFile('kept');
+  const file = handmade([
+    { section: 'chats', media: { key: pointerTo('loose').fileId, type: 'text/csv', size: 5 } },
+    { data: btoa('loose') },
+  ]);
+  await setThreads([chat(1)]);
+  await setMessages({ [id(1)]: [message(3, 'Look', { imageAttachments: [pointerTo('kept')] })] });
+  const store = openWorkspace('old');
+  await restoreBackup(file, { store, replacing: everything });
+  assert.deepEqual(await getChatFileIds(), [pointerTo('kept').fileId]);
+  assert.deepEqual(store.get(restoringFileIdsAtom), []);
+});
+
+test('a chat deleted during a restore does not take a file still waiting for its chat', async () => {
+  const store = openWorkspace('new');
+  const { fileId } = pointerTo('shared');
+  // As the cleanup at load does: what it saw then must not be all it sees later.
+  store.get(fileHoldersAtom);
+  // The deleted chat had it, or it was new here.
+  for (const isHere of [true, false]) {
+    if (isHere) await keepFile('shared');
+    const restorer = backupSections.chats.createRestorer({ store, write: (change) => change() });
+    await restorer.add([{ key: fileId, blob: new Blob(['shared']) }]);
+    await removeUnusedFiles(() => store.get(fileHoldersAtom), new Set([fileId]));
+    assert.equal(await readFile('shared'), 'shared', `${isHere}`);
+    await restorer.finish?.();
+    assert.deepEqual(await getChatFileIds(), []);
+  }
+});
+
+test('a chat stays out when saving its file threw, also from a later batch', async () => {
+  const store = openWorkspace('new');
+  let isBlocked = true;
+  const restorer = backupSections.chats.createRestorer({
+    store,
+    write: async (change) => {
+      if (isBlocked) throw new SaveBlockedError('Another tab holds the messages');
+      return change();
+    },
+  });
+  const { error } = console;
+  console.error = () => {};
+  const file = { key: pointerTo('a').fileId, blob: new Blob(['a']) };
+  await restorer.add([file]).finally(() => (console.error = error));
+  isBlocked = false;
+  const item = backupSections.chats.parse(
+    { thread: chat(1), messages: [message(3, 'Look', { imageAttachments: [pointerTo('a')] })] },
+    1
+  );
+  const { added, failed, note } = await restorer.add([item]);
+  assert.deepEqual([added, failed, note], [0, 1, 'Another PolyChat tab was holding up saving.']);
+});
+
+test('a file whose data was lost is said, and the rest of the backup can be read', async () => {
+  await keepFile('lost');
+  await setThreads([chat(1), chat(2)]);
+  await setMessages({
+    [id(1)]: [message(3, 'Look', { imageAttachments: [pointerTo('lost')] })],
+    [id(2)]: [richChat[3]],
+  });
+  await saveVideo('job-1', new Blob(['video']));
+  const { getItem } = lforage;
+  const hollow = () => {
+    const blob = new Blob(['lost']);
+    blob.arrayBuffer = async () => new ArrayBuffer(0);
+    blob.slice = () => new Blob([]);
+    return blob;
+  };
+  lforage.getItem = (async (key: Parameters<typeof getItem>[0]) =>
+    /^chat-(file|video):/.test(key) ? hollow() : getItem(key)) as typeof getItem;
+  const { error } = console;
+  console.error = () => {};
+  try {
+    const { file, warnings } = await createBackup(await getBackupParts());
+    assert.ok(warnings.includes('Chats: 1 file may not restore, being damaged or missing here.'));
+    assert.ok(warnings.some((warning) => /1 item left out/.test(warning)));
+    const { isIncomplete, contents } = await inspectBackup(file);
+    assert.equal(isIncomplete, false);
+    assert.equal(contents.find((part) => part.id === 'chats')?.content, '2 chats');
+  } finally {
+    lforage.getItem = getItem;
+    console.error = error;
+  }
 });
 
 const problemOf = async (file: Blob) => {
@@ -1593,7 +1794,7 @@ test('deleting everything removes every key of the account, and no other', async
   for (const key of keys) {
     for (const account of ['old', 'older']) {
       // Those kept per record have its id after the account.
-      const isRecord = /^(movie-(world|stories|takes|blob)|chat-video)$/.test(key);
+      const isRecord = /^(movie-(world|stories|takes|blob)|chat-video|chat-file)$/.test(key);
       await lforage.setItem(isRecord ? `${key}:${account}:1` : `${key}:${account}`, []);
     }
   }

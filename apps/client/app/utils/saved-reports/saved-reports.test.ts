@@ -24,7 +24,7 @@ import {
   SavedReportsError,
 } from './list';
 import { matchFiles, nameRoles } from './match';
-import { cutName, getReportToSave } from './prepare';
+import { canBecomeReport, cutName, getReportToSave } from './prepare';
 import { CannotSaveError, proveReport } from './prove';
 import { readFileFacts } from './read-file';
 import { getRunInput, reviewFiles, runReport, type ChosenFile } from './review';
@@ -959,6 +959,21 @@ test('what a chat offers to save', () => {
   assert.equal(getReportToSave([done('print(1)')], messages, thread), undefined);
   assert.equal(getReportToSave([failed(paid, 'KeyError: 1')], messages, thread), undefined);
   assert.equal(getReportToSave([done(paid)], [], thread), undefined);
+});
+
+test('files kept apart from their messages are offered, and missing ones named', () => {
+  const pointer = { ...october, dataUrl: '', fileId: 'a'.repeat(64) };
+  const prices = toFile('prices.csv', 'Item,Price\na,1');
+  const offered = (...files: ImageAttachment[]) =>
+    canBecomeReport([done(paid)], chat(...files), '2');
+  // Told without reading a file, so the button is there at once.
+  assert.ok(offered(pointer) && offered(october));
+  assert.ok(!offered() && !offered({ ...october, mediaType: 'image/png' }));
+  const missing = (code: string, ...files: ImageAttachment[]) =>
+    getReportToSave([done(code)], chat(...files), thread, '2')?.missingFiles;
+  assert.deepEqual(missing(paid, pointer, prices), ['oct.csv']);
+  assert.deepEqual(missing('pd.read_csv("prices.csv")', pointer, prices), [], 'one it never named');
+  assert.deepEqual(missing('for f in glob("*"): pd.read_csv(f)', pointer), ['oct.csv']);
 });
 
 test('dates and numbers written in the code', async () => {

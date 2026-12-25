@@ -116,6 +116,8 @@ export const savedVideoKey = 'chat-video';
 /** When each saved video was first found unused, by provider job. */
 export const unusedVideosKey = 'chat-videos-unused';
 export const MAX_SAVED_VIDEO_BYTES = 500 * 1024 * 1024;
+/** Files attached to chats: one Blob each, named by the SHA-256 of its bytes. */
+export const chatFileKey = 'chat-file';
 const anonymousWorkspaceKey = 'anonymous-workspace-account';
 
 export const lforage: DeclaredStore = localforage.createInstance({
@@ -174,8 +176,43 @@ const withLock = async <T>(name: string, run: () => Promise<T>): Promise<T> => {
 const scopedKey = <Name extends StoredKeyName>(key: Name): `${Name}:${string}` | null =>
   activeWorkspaceAccount ? `${key}:${activeWorkspaceAccount}` : null;
 
+/**
+ * Every tab holds this lock, shared, for as long as it has an account's chats in memory: some, such
+ * as an incognito fork, may name a file that no stored chat does. `removeUnusedFiles` looks for it.
+ */
+const chatFilesLock = (accountId: string) => `polychat-files:${accountId}`;
+let chatFilesHold: { accountId: string; isHeld: Promise<boolean>; release: () => void } | null =
+  null;
+/** Chats load without the lock after this long, and then this tab removes no files. */
+const HOLD_WAIT_MS = 2000;
+
+const holdChatFiles = (accountId: string | null) => {
+  if (chatFilesHold?.accountId === accountId) return;
+  chatFilesHold?.release();
+  chatFilesHold = null;
+  if (!accountId || typeof navigator === 'undefined' || !navigator.locks) return;
+  let release = () => {};
+  const isHeld = new Promise<boolean>((resolve) => {
+    const waiting = new AbortController();
+    const timer = setTimeout(() => waiting.abort(), HOLD_WAIT_MS);
+    navigator.locks
+      .request(chatFilesLock(accountId), { mode: 'shared', signal: waiting.signal }, () => {
+        clearTimeout(timer);
+        resolve(true);
+        return new Promise<void>((free) => (release = free));
+      })
+      .catch((error) => {
+        clearTimeout(timer);
+        console.error('Failed to hold the files of chats', error);
+        resolve(false);
+      });
+  });
+  chatFilesHold = { accountId, isHeld, release: () => void isHeld.then(() => release()) };
+};
+
 export const setActiveWorkspaceAccount = (accountId: string | null) => {
   activeWorkspaceAccount = accountId;
+  holdChatFiles(accountId);
 };
 
 export const getActiveWorkspaceAccount = () => activeWorkspaceAccount;
@@ -354,6 +391,7 @@ export const getMessages = async (): Promise<Record<string, IMessage[]> | null> 
   const key = scopedKey(messagesKey);
   if (!key) return null;
 
+  await chatFilesHold?.isHeld;
   const messages = (await lforage.getItem(key)) as Record<string, IMessage[]>;
   return messages;
 };
@@ -367,16 +405,19 @@ export const setMessages = async (messages: Record<string, IMessage[]>) => {
  * Reads, changes and writes the account's messages as one step. Every chat's messages share one
  * record, so two tabs writing it at once would each undo the other's chats: other tabs wait for
  * this one (a Web Lock), and `change` is given what is stored now, not what was read earlier. The
- * same messages handed back write nothing.
+ * same messages handed back write nothing. A file the messages name is saved within `change`, so
+ * its message is never stored without it, and `removeUnusedFiles` can't come in between.
  */
 export const updateMessages = async (
-  change: (messages: Record<string, IMessage[]>) => Record<string, IMessage[]>
+  change: (
+    messages: Record<string, IMessage[]>
+  ) => Record<string, IMessage[]> | Promise<Record<string, IMessage[]>>
 ) => {
   const key = scopedKey(messagesKey);
   if (!key) return;
   await withMessagesLock(key, async () => {
     const stored = ((await lforage.getItem(key)) as Record<string, IMessage[]> | null) || {};
-    const next = change(stored);
+    const next = await change(stored);
     if (next !== stored) await lforage.setItem(key, next);
   });
 };
@@ -485,6 +526,7 @@ const removeChatRecords = async () => {
   await withThreadsLock(listKey, () =>
     withMessagesLock(key, async () => {
       await Promise.all([lforage.removeItem(listKey), lforage.removeItem(key)]);
+      await removeChatFiles(await getChatFileIds());
     })
   );
 };
@@ -941,23 +983,37 @@ export const saveVideo = async (
   limit = MAX_SAVED_VIDEO_BYTES
 ): Promise<'saved' | 'full' | 'failed'> => {
   const key = recordKey(savedVideoKey, jobId);
-  if (!key) return 'failed';
+  if (!key || !blob.size) return 'failed';
   return withSavedVideos(async () => {
     try {
       if (await lforage.getItem(key)) return 'saved';
       if ((await getSavedVideoBytes()) + blob.size > limit) return 'full';
-      await lforage.setItem(key, blob);
-      const copy = await lforage.getItem<Blob>(key);
-      if (copy?.size === blob.size && (await copy.slice(-1).arrayBuffer()).byteLength === 1) {
-        return 'saved';
-      }
     } catch (error) {
       console.error('Failed to save a video', error);
-      if (error instanceof DOMException && error.name === 'QuotaExceededError') return 'full';
+      return 'failed';
     }
-    await lforage.removeItem(key).catch(() => undefined);
-    return 'failed';
+    return saveBlob(key, blob);
   });
+};
+
+/** Counts as saved only once it reads back whole. What was there before stays if it doesn't. */
+const saveBlob = async (
+  key: StoredKey,
+  blob: Blob,
+  isNew = true
+): Promise<'saved' | 'full' | 'failed'> => {
+  let result: 'full' | 'failed' = 'failed';
+  try {
+    await lforage.setItem(key, blob);
+    const copy = await lforage.getItem<Blob>(key);
+    const end = await copy?.slice(-1).arrayBuffer();
+    if (copy?.size === blob.size && end?.byteLength === Math.min(1, blob.size)) return 'saved';
+  } catch (error) {
+    console.error('Failed to save a file', error);
+    if (error instanceof DOMException && error.name === 'QuotaExceededError') result = 'full';
+  }
+  if (isNew) await lforage.removeItem(key).catch(() => undefined);
+  return result;
 };
 
 const removeSavedVideos = async (isRemoved: (jobId: string) => boolean) => {
@@ -1024,6 +1080,98 @@ export const sweepSavedVideos = async (inMemory: readonly IMessage[] = [], now =
     key,
     Object.fromEntries(Object.entries(unused).filter(([jobId]) => !isExpired(jobId)))
   );
+};
+
+/** Null when this browser doesn't have it. Its content may still be damaged: see `readChatFile`. */
+export const getChatFile = async (fileId: string) => {
+  const key = recordKey(chatFileKey, fileId);
+  return key ? lforage.getItem<Blob>(key) : null;
+};
+
+/** The id a file is kept under. */
+export const hashFile = async (file: Blob) =>
+  Array.from(
+    new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer())),
+    (byte) => byte.toString(16).padStart(2, '0')
+  ).join('');
+
+/**
+ * The file, or null when this browser no longer has it whole. One whose data was lost on disk still
+ * comes with its size: reading it then fails, or gives nothing, so its content is checked.
+ */
+export const readChatFile = async (fileId: string) => {
+  try {
+    const blob = await getChatFile(fileId);
+    return blob && (await hashFile(blob)) === fileId ? blob : null;
+  } catch (error) {
+    console.error('Failed to read a file', error);
+    return null;
+  }
+};
+
+export const getChatFileIds = async () => recordIdsFor(await lforage.keys(), chatFileKey);
+
+/** Call it only within `updateMessages`, before the messages that name the file are written. */
+export const saveChatFile = async (fileId: string, blob: Blob) => {
+  const key = recordKey(chatFileKey, fileId);
+  if (!key) return 'failed';
+  if (await readChatFile(fileId)) return 'saved';
+  // A damaged one is replaced, and never removed: other chats may use it, and be able to read it.
+  return saveBlob(key, blob, !(await getChatFileIds()).includes(fileId));
+};
+
+/** Whether this browser keeps Blobs at all: some refuse them, such as Safari in a private window. */
+export const canKeepBlobs = async () => {
+  const key = recordKey(chatFileKey, 'probe');
+  if (!key || (await saveBlob(key, new Blob(['a']))) !== 'saved') return false;
+  await lforage.removeItem(key);
+  return true;
+};
+
+const removeChatFiles = async (fileIds: readonly string[]) => {
+  for (const fileId of fileIds) {
+    const key = recordKey(chatFileKey, fileId);
+    if (key) await lforage.removeItem(key);
+  }
+};
+
+/** The ids of all files named anywhere in `value`, whatever holds them. */
+export const collectFileIds = (value: unknown, found = new Set<string>()) => {
+  if (typeof value !== 'object' || value === null) return found;
+  for (const [key, item] of Object.entries(value)) {
+    if (key === 'fileId' && typeof item === 'string') found.add(item);
+    else collectFileIds(item, found);
+  }
+  return found;
+};
+
+/**
+ * Removes the chat files, or those of `among`, that neither a stored message nor `getInMemory`,
+ * which returns whatever may name one in this tab, uses. What other tabs have in memory can't be
+ * seen from here, so while one is open nothing is removed, and the sweep of a later load does it.
+ */
+export const removeUnusedFiles = async (
+  getInMemory: () => unknown,
+  among?: ReadonlySet<string>
+) => {
+  const accountId = activeWorkspaceAccount;
+  if (!accountId || (among && !among.size) || !(await getChatFileIds()).length) return;
+  await updateMessages(async (stored) => {
+    if (await isOpenInOtherTab(accountId)) return stored;
+    const fileIds = await getChatFileIds();
+    const used = collectFileIds([stored, getInMemory()]);
+    await removeChatFiles(
+      fileIds.filter((fileId) => !used.has(fileId) && (!among || among.has(fileId)))
+    );
+    return stored;
+  });
+};
+
+/** True, too, when it can't be told. A tab opened later reads the messages as stored now. */
+const isOpenInOtherTab = async (accountId: string) => {
+  if (chatFilesHold?.accountId !== accountId || !(await chatFilesHold.isHeld)) return true;
+  const { held = [] } = await navigator.locks.query();
+  return held.filter(({ name }) => name === chatFilesLock(accountId)).length > 1;
 };
 
 const arrayOrEmpty = <T>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);

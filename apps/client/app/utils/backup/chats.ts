@@ -3,10 +3,12 @@ import { getDefaultModelConfig, type enabledModelsType } from 'utils';
 
 import {
   enqueuePersistence,
+  fileHoldersAtom,
   getDefaultThread,
   incognitoThreadsAtom,
   interruptPendingRequests,
   leftEmptyChatsAtom,
+  restoringFileIdsAtom,
   threadAtom,
   withUnsavedChats,
   type IThreads,
@@ -17,12 +19,18 @@ import {
   type IThreadSettings,
 } from '@/store';
 import {
+  collectFileIds,
   getMessages,
   getThreads,
+  hashFile,
+  readChatFile,
+  removeUnusedFiles,
+  saveChatFile,
   THREAD_VERSION,
   updateMessages,
   updateThreads,
 } from '@/utils/lforage';
+import { isFileId } from '@/utils/stored-files';
 import { MAX_FORK_DEPTH } from '@/utils/thread-forks';
 import {
   messageSchema,
@@ -35,13 +43,16 @@ import {
 import {
   defineSection,
   deriveId,
+  describeFailure,
   exact,
   idSchema,
+  isStoredMedia,
   oneOf,
   plural,
   timeSchema,
   withoutUndefined,
   type Loss,
+  type StoredMedia,
 } from './section';
 
 type Thread = IThread<enabledModelsType>;
@@ -53,6 +64,10 @@ interface ChatItem {
   /** What of it could not be used. */
   lost: Loss[];
 }
+
+/** A chat comes after its files, so it is only ever added with them stored. */
+type Item = StoredMedia | ChatItem;
+const isChat = (item: object): item is ChatItem => !isStoredMedia(item);
 
 /** Decided on restore, or about the example chats, which a backup leaves out. */
 type ResetMetadata = 'status' | 'isDemo' | 'demoVersion' | 'demoKeyModel' | 'incognito';
@@ -124,11 +139,16 @@ const messageParts = [
 
 const parseChat = (value: unknown): ChatItem | null => {
   const parsed = z
-    .object({ thread: threadSchema, messages: z.array(z.unknown()) })
+    .object({
+      thread: threadSchema,
+      messages: z.array(z.unknown()),
+      /** How many of its files this browser didn't have when it was backed up. */
+      missingFiles: optional(z.number().int().positive()),
+    })
     .safeParse(value);
   if (!parsed.success) return null;
-  const { thread, messages } = parsed.data;
-  const lost: Loss[] = [];
+  const { thread, messages, missingFiles } = parsed.data;
+  const lost: Loss[] = missingFiles ? [{ count: missingFiles, what: 'file' }] : [];
   const ids = new Set<string>();
   const readable = messages.flatMap((message): IMessage[] => {
     const kept = keptSchema.safeParse(message);
@@ -195,7 +215,7 @@ const mergeByDate = (stored: readonly Thread[], added: readonly Thread[]) => {
  * A chat here is never changed. One that has everything in the file's copy stays as it is;
  * otherwise the file's comes in beside it as "<name> (restored)".
  */
-export const chatsSection = defineSection<ChatItem>({
+export const chatsSection = defineSection<Item>({
   label: 'Chats',
   version: 1,
   describe: plural('chat'),
@@ -204,16 +224,58 @@ export const chatsSection = defineSection<ChatItem>({
     const [threads, messages] = await enqueuePersistence(() =>
       Promise.all([getThreads(), getMessages()])
     );
+    const written = new Set<string>();
     for (const thread of threads ?? []) {
       const { isDemo, incognito } = thread.metadata;
       const own = messages?.[thread.id];
-      if (!isDemo && !incognito && own?.length) yield { thread, messages: own };
+      if (isDemo || incognito || !own?.length) continue;
+      let missingFiles = 0;
+      for (const fileId of collectFileIds(own)) {
+        if (written.has(fileId)) continue;
+        const blob = await readChatFile(fileId);
+        if (blob) {
+          written.add(fileId);
+          yield { key: fileId, blob };
+        } else missingFiles += 1;
+      }
+      yield { thread, messages: own, ...(missingFiles && { missingFiles }) };
     }
   },
-  parse: parseChat,
-  getLost: ({ lost }) => lost,
-  createRestorer: ({ store, write }) => ({
-    add: (items) =>
+  isCounted: isChat,
+  parse: (value) => {
+    if (!isStoredMedia(value)) return parseChat(value);
+    return isFileId(value.key) ? value : null;
+  },
+  getLost: (item) => (isChat(item) ? item.lost : []),
+  createRestorer: ({ store, write }) => {
+    /** Files that are in the backup and couldn't be stored: their chats stay out. */
+    const unsaved = new Set<string>();
+    let fileNote: string | undefined;
+
+    /** False when it is damaged. */
+    const addFile = async ({ key, blob }: StoredMedia) => {
+      if ((await hashFile(blob)) !== key) return false;
+      // Also one that is here: the only chat with it may be deleted meanwhile.
+      store.set(restoringFileIdsAtom, (ids) => [...ids, key]);
+      try {
+        let result = 'failed';
+        await write(() =>
+          updateMessages(async (stored) => {
+            result = await saveChatFile(key, blob);
+            return stored;
+          })
+        );
+        if (result === 'full') throw new DOMException('No room', 'QuotaExceededError');
+        if (result !== 'saved') throw new Error("A file couldn't be saved");
+      } catch (error) {
+        console.error('Failed to restore a file', error);
+        unsaved.add(key);
+        fileNote = describeFailure(error);
+      }
+      return true;
+    };
+
+    const addChats = (items: ChatItem[]) =>
       write(async () => {
         const added = new Map<string, ChatItem>();
         const listed: string[] = [];
@@ -311,6 +373,34 @@ export const chatsSection = defineSection<ChatItem>({
           different,
           lost: [...added.values()].flatMap(({ lost }) => lost),
         };
-      }),
-  }),
+      });
+
+    return {
+      add: async (items) => {
+        const damaged: Loss[] = [];
+        for (const item of items) {
+          if (isChat(item)) continue;
+          if (!(await addFile(item))) damaged.push({ count: 1, what: 'file' });
+        }
+        const chats = items.filter(isChat);
+        const fitting = chats.filter(({ messages }) =>
+          [...collectFileIds(messages)].every((fileId) => !unsaved.has(fileId))
+        );
+        const outcome = fitting.length ? await addChats(fitting) : { added: 0, kept: 0, lost: [] };
+        const failed = chats.length - fitting.length;
+        return {
+          ...outcome,
+          failed,
+          lost: [...damaged, ...outcome.lost],
+          ...(failed && { note: fileNote }),
+        };
+      },
+      // Files whose chat didn't make it in go again.
+      finish: async () => {
+        const files = new Set(store.get(restoringFileIdsAtom));
+        store.set(restoringFileIdsAtom, []);
+        await write(() => removeUnusedFiles(() => store.get(fileHoldersAtom), files));
+      },
+    };
+  },
 });

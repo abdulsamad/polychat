@@ -45,6 +45,7 @@ import {
   chatsBusyElsewhereAtom,
   clearThreadChatErrorAtom,
   enqueuePersistence,
+  fileHoldersAtom,
   incognitoThreadsAtom,
   refreshThreadsAtom,
   removeThreadMessagesAtom,
@@ -84,9 +85,11 @@ import {
 import { useBackDismiss } from '@/hooks/useBackDismiss';
 import { useThreadForks } from '@/hooks/useThreadForks';
 import {
+  collectFileIds,
   dismissDemoThreads,
   getActiveWorkspaceAccount,
   removeChats,
+  removeUnusedFiles,
   removeVideosOf,
 } from '@/utils/lforage';
 import { Button } from '@/components/ui/button';
@@ -196,6 +199,16 @@ const Match = ({ children }: { children: ReactNode }) => (
 );
 
 const noMessagesAtom = atom<Record<string, IMessage[]>>({});
+
+/** An export has only the name of a file this browser no longer has. */
+const sayMissingFiles = (count: number) => {
+  if (!count) return;
+  toast.warning(
+    count === 1
+      ? "1 file is no longer in this browser, so it isn't in the export"
+      : `${count} files are no longer in this browser, so they aren't in the export`
+  );
+};
 
 const ThreadsList = () => {
   const [thread, setThread] = useAtom(threadAtom);
@@ -446,7 +459,7 @@ const ThreadsList = () => {
         });
         // Before any write queued behind this one, which would list an unsaved chat again.
         deletedIdSet.forEach((id) => removeThreadMessages(id));
-        // The chat is gone either way; a video left behind goes with the next sweep.
+        // The chat is gone either way; a video or file left behind goes with the next sweep.
         const inMemory = [
           ...Object.entries(store.get(threadMessagesAtom)),
           ...Object.entries(store.get(previousRepliesAtom)).map(
@@ -456,6 +469,10 @@ const ThreadsList = () => {
         await removeVideosOf(deletedMessages, inMemory).catch((error) =>
           console.error('Failed to remove saved videos', error)
         );
+        await removeUnusedFiles(
+          () => store.get(fileHoldersAtom),
+          collectFileIds(deletedMessages)
+        ).catch((error) => console.error('Failed to remove files', error));
         // Removing an example chat is a choice: an empty list must not bring them all back.
         if (isDemo) await dismissDemoThreads();
 
@@ -675,11 +692,16 @@ const ThreadsList = () => {
             <Menu.Item
               onSelect={() =>
                 // The open chat's own record: the list does not reload on settings changes.
-                exportThreadJson(
+                void exportThreadJson(
                   displayName,
                   thread?.id === id ? thread : item,
                   store.get(threadMessagesAtom)[id] || []
                 )
+                  .then(sayMissingFiles)
+                  .catch((error: unknown) => {
+                    console.error('Failed to export the chat as JSON:', error);
+                    toast.error("Couldn't export this chat");
+                  })
               }>
               JSON (full chat)
             </Menu.Item>
@@ -691,7 +713,7 @@ const ThreadsList = () => {
                     displayName,
                     thread?.id === id ? thread : item,
                     store.get(threadMessagesAtom)[id] || []
-                  ).catch((error: unknown) => {
+                  ).then(sayMissingFiles, (error: unknown) => {
                     console.error('Failed to export the chat as HTML:', error);
                     throw error;
                   }),

@@ -1,9 +1,11 @@
-// Random orders of typing, streaming, switching, deleting, renaming, another tab, failed writes and
-// retries, each checked against what should be stored. Bundle as save-status.test.ts. A failure
+// Random orders of typing, attaching files, streaming, switching, deleting, renaming, reloading,
+// another tab, failed writes and retries, each checked against what should be stored, with files kept
+// in their messages and apart from them. Bundle as save-status.test.ts. A failure
 // names its seed: run it alone with SEED=<seed>, or more of them with RUNS=<count>.
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { createStore } from 'jotai';
+import type { ImageAttachment } from 'utils';
 
 import {
   activeChatJobAtom,
@@ -14,6 +16,8 @@ import {
   configSaveEffect,
   defaultConfig,
   enqueuePersistence,
+  fileHoldersAtom,
+  forgetSyncedMessages,
   getDefaultThread,
   hydrateThreadMessagesAtom,
   incognitoThreadsAtom,
@@ -39,12 +43,17 @@ import {
   type IMessage,
 } from '@/store';
 import {
+  chatFileKey,
+  collectFileIds,
+  getChatFile,
+  getChatFileIds,
   getConfig,
   getMessages,
   getThreads,
   lforage,
   messagesKey,
   removeChats,
+  removeUnusedFiles,
   setActiveWorkspaceAccount,
   settingsKey,
   threadsKey,
@@ -53,6 +62,10 @@ import {
 } from '@/utils/lforage';
 import { stubStores } from './localforage.test-stub';
 import { getFailedSaves } from './save-status';
+import { fileStore, withFile } from './stored-files';
+import { stubFileReader } from './stored-files.test-stub';
+
+stubFileReader();
 
 const RUNS = Number(process.env.RUNS) || 150;
 const STEPS = 40;
@@ -81,15 +94,33 @@ interface Expected {
   isPinned: boolean;
   /** One of the settings: the name of the assistant it is for. */
   assistant?: string;
-  messages: { id: string; content: string }[];
+  messages: { id: string; content: string; file?: string }[];
   /** Another tab deleted it: it must stay away, even while open here, until something is sent in it. */
   isGone?: boolean;
 }
 
-const message = (id: string, content: string, role: 'user' | 'assistant' = 'user') =>
-  ({ id, role, type: 'text', content, metadata: {} }) as unknown as IMessage;
+const message = (
+  id: string,
+  content: string,
+  role: 'user' | 'assistant' = 'user',
+  imageAttachments?: ImageAttachment[]
+) =>
+  ({
+    id,
+    role,
+    type: 'text',
+    content,
+    metadata: {},
+    ...(imageAttachments && { imageAttachments }),
+  }) as unknown as IMessage;
+const toDataUrl = (text: string) => `data:text/csv;base64,${btoa(text)}`;
+/** A file is told by its name, which is its content. */
 const texts = (messages: readonly IMessage[] = []) =>
-  messages.map(({ id, content }) => ({ id: `${id}`, content: `${content}` }));
+  messages.map(({ id, content, imageAttachments: [file] = [] }) => ({
+    id: `${id}`,
+    content: `${content}`,
+    ...(file && { file: file.name }),
+  }));
 
 const { setItem, getItem } = lforage;
 
@@ -115,7 +146,10 @@ const run = async (seed: number, { mock }: TestContext) => {
   }) as typeof getItem;
   lforage.setItem = (async (key: Parameters<typeof setItem>[0], value: unknown) => {
     await pause();
-    if (failing.has(key.split(':')[0])) throw new DOMException('Full', 'QuotaExceededError');
+    const [kind] = key.split(':');
+    // One of many small files doesn't fit now and then.
+    if (failing.has(kind) && (kind !== chatFileKey || randomPause() < 0.7))
+      throw new DOMException('Full', 'QuotaExceededError');
     return setItem(key, value);
   }) as typeof setItem;
 
@@ -126,12 +160,15 @@ const run = async (seed: number, { mock }: TestContext) => {
   );
   const chats = new Map<string, Expected>();
   const deleted = new Set<string>();
+  /** Incognito copies of chats, with what they show. */
+  const forks = new Map<string, Expected['messages']>();
   /** Taken out of the list and put back here, so another tab may delete the old record first. */
   const reused = new Set<string>();
   /** Taking an emptied chat out of the list is tried once, so a full browser may leave it there. */
   const cancelled = new Set<string>();
   let hasListFailed = false;
   const secrets: string[] = [];
+  fileStore.isWriting = random() < 0.7;
   let language = '';
   const settle = async () => {
     await waitForPersistence().catch(() => undefined);
@@ -190,6 +227,57 @@ const run = async (seed: number, { mock }: TestContext) => {
         if (!expected.isCustom) expected.name = text;
       }
     },
+    // One of a few files, so chats share some.
+    attach: () => {
+      const open = store.get(threadAtom);
+      const { incognito } = open?.metadata ?? {};
+      if (!open || isBusy(open.id) || !(incognito || chats.has(open.id))) return;
+      const text = next('file');
+      const name = incognito ? next('secret') : `data ${Math.floor(random() * 4)}`;
+      if (incognito) secrets.push(name);
+      const file = {
+        id: text,
+        name,
+        mediaType: 'text/csv',
+        size: name.length,
+        dataUrl: toDataUrl(name),
+      };
+      const add = (all: IMessage[]) => [...all, message(text, text, 'user', [file])];
+      if (!incognito) return setMessagesOf(open.id, add);
+      store.set(threadMessagesAtom, (all) => ({ ...all, [open.id]: add(all[open.id] ?? []) }));
+    },
+    // Its files are named by the messages it copies, which may be all that does.
+    forkIncognito: () => {
+      const id = pick(listedHere());
+      const copied = id && store.get(threadMessagesAtom)[id];
+      if (!copied) return;
+      const thread = getDefaultThread();
+      const fork = { ...thread, metadata: { ...thread.metadata, incognito: true } };
+      store.set(incognitoThreadsAtom, (all) => [...all, fork]);
+      store.set(threadMessagesAtom, (all) => ({ ...all, [fork.id]: copied }));
+      forks.set(fork.id, texts(copied));
+    },
+    sweep: async () => {
+      await enqueuePersistence(() => removeUnusedFiles(() => store.get(fileHoldersAtom))).catch(
+        () => undefined
+      );
+    },
+    turnSwitch: () => {
+      fileStore.isWriting = !fileStore.isWriting;
+    },
+    // From here on, files kept apart are only named in memory.
+    reload: async () => {
+      await settle();
+      if (failing.size || Object.keys(getFailedSaves()).length) return;
+      store.set(workspaceReadyAtom, false);
+      store.set(threadAtom, null);
+      store.set(clearThreadMessagesAtom);
+      forks.clear();
+      await settle();
+      forgetSyncedMessages();
+      await actions.open();
+      store.set(workspaceReadyAtom, true);
+    },
     stream: () => {
       const id = pick(listedHere().filter((chatId) => !isBusy(chatId)));
       const last = id && store.get(threadMessagesAtom)[id]?.at(-1);
@@ -247,8 +335,11 @@ const run = async (seed: number, { mock }: TestContext) => {
       if (!id) return;
       try {
         await enqueuePersistence(async () => {
-          await removeChats(() => [id]);
+          const { removed } = await removeChats(() => [id]);
           store.set(removeThreadMessagesAtom, id);
+          await removeUnusedFiles(() => store.get(fileHoldersAtom), collectFileIds(removed)).catch(
+            () => undefined
+          );
         });
       } catch {
         return;
@@ -400,7 +491,14 @@ const run = async (seed: number, { mock }: TestContext) => {
       await store.set(loadRestoredAtom).catch(() => undefined);
     },
     fail: () => {
-      const record = pick([threadsKey, messagesKey, messagesKey, settingsKey]);
+      const record = pick([
+        threadsKey,
+        messagesKey,
+        messagesKey,
+        settingsKey,
+        chatFileKey,
+        chatFileKey,
+      ]);
       failing.add(record);
       hasListFailed ||= record === threadsKey;
     },
@@ -414,6 +512,9 @@ const run = async (seed: number, { mock }: TestContext) => {
   const names = Object.keys(actions);
   const weights = {
     type: 4,
+    attach: 4,
+    reload: 2,
+    sweep: 2,
     stream: 8,
     open: 3,
     flush: 4,
@@ -448,6 +549,20 @@ const run = async (seed: number, { mock }: TestContext) => {
       );
       assert.deepEqual(texts(messages[id]), expected.messages, shown);
     }
+    const inMemory = [...forks.keys()].flatMap((id) => store.get(threadMessagesAtom)[id] ?? []);
+    for (const { imageAttachments: [file] = [] } of [
+      ...Object.values(messages).flat(),
+      ...inMemory,
+    ]) {
+      if (!file) continue;
+      const { dataUrl } = await withFile(file);
+      assert.equal(dataUrl, toDataUrl(file.name), `a file is gone (${file.name}): ${shown}`);
+    }
+    for (const [id, copied] of forks) {
+      assert.deepEqual(texts(store.get(threadMessagesAtom)[id]), copied, shown);
+    }
+    const files = await Promise.all((await getChatFileIds()).map(getChatFile));
+    for (const file of files) assert.doesNotMatch((await file?.text()) ?? '', /secret/, shown);
     if (language) assert.equal((await getConfig())?.language, language, shown);
     const all = JSON.stringify([threads, messages]);
     for (const secret of secrets) assert.ok(!all.includes(`"${secret}"`), `incognito: ${shown}`);
@@ -471,7 +586,13 @@ const run = async (seed: number, { mock }: TestContext) => {
     await settle();
     assert.deepEqual(getFailedSaves(), {}, `seed ${seed}: the notice stays, after ${steps}`);
     await check('at the end');
+    await actions.sweep();
+    await check('after a sweep');
+    const used = collectFileIds([await getMessages(), store.get(fileHoldersAtom)]);
+    for (const id of await getChatFileIds())
+      assert.ok(used.has(id), `seed ${seed}: a file is left`);
   } finally {
+    fileStore.isWriting = false;
     failing.clear();
     lforage.setItem = setItem;
     lforage.getItem = getItem;

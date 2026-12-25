@@ -40,6 +40,7 @@ import {
   isSpreadsheet,
   MIN_SPREADSHEET_CHARS,
 } from '@/utils/python/chat-files';
+import { nameMissingFiles, withFiles } from '@/utils/stored-files';
 import { isDiscardedStream } from '@/utils/chat-stream-registry';
 import { endPythonRuns, toFileAttachment, upsertPythonRun } from '@/utils/reply-parts';
 import { readReplyPart, REPLY_IDLE_MESSAGE } from '@/utils/reply-stream';
@@ -345,9 +346,13 @@ const useHandleChatResponse = () => {
           : undefined;
 
         const isMultiTurn = thread.settings.conversationContextMode === 'multi-turn';
+        const [asked, ...history] = await withFiles<
+          Pick<IMessage, 'content' | 'imageAttachments' | 'fileAttachments'>
+        >([{ content: prompt, imageAttachments }, ...messages]);
+        const { content: askedText, imageAttachments: askedFiles = [] } = nameMissingFiles(asked);
         // Named from the whole chat, as Run names them, or a name used twice could open the older file.
-        const chatFiles = collectPythonFiles([...messages, { imageAttachments }]);
-        const ownNames = new Set(imageAttachments.map(({ id }) => chatFiles.names.get(id)));
+        const chatFiles = collectPythonFiles([...history, asked]);
+        const ownNames = new Set(askedFiles.map(({ id }) => chatFiles.names.get(id)));
         const pythonFiles =
           apiKey && canRunPython(accountId, thread.settings, supportsTools)
             ? isMultiTurn
@@ -361,14 +366,13 @@ const useHandleChatResponse = () => {
 
         const note =
           !pythonFiles && chatFiles.files.length && thread.settings.profile !== 'grammar-corrector'
-            ? `\n\n${getRunnablePythonNote(chatFiles, imageAttachments)}`
+            ? `\n\n${getRunnablePythonNote(chatFiles, askedFiles)}`
             : '';
-        const spreadsheetChars =
-          imageAttachments.filter(isSpreadsheet).length * MIN_SPREADSHEET_CHARS;
+        const spreadsheetChars = askedFiles.filter(isSpreadsheet).length * MIN_SPREADSHEET_CHARS;
         const sentPrompt =
-          prompt.length + note.length + spreadsheetChars <= MAX_CHAT_MESSAGE_CHARS
-            ? `${prompt}${note}`
-            : prompt;
+          askedText.length + note.length + spreadsheetChars <= MAX_CHAT_MESSAGE_CHARS
+            ? `${askedText}${note}`
+            : askedText;
 
         // Timing for speed stats, from the request to its first answer token and to its end.
         const requestStartedAt = performance.now();
@@ -379,7 +383,7 @@ const useHandleChatResponse = () => {
                 messages: buildContextMessages(
                   messages.filter(({ type }) => type === 'text'),
                   sentPrompt,
-                  imageAttachments,
+                  askedFiles,
                   {
                     maxMessages: getContextMessageLimit(thread.settings.contextMessageLimit),
                     hosted: !apiKey,
@@ -387,7 +391,7 @@ const useHandleChatResponse = () => {
                   }
                 ),
               }
-            : { prompt: sentPrompt, imageAttachments }),
+            : { prompt: sentPrompt, imageAttachments: askedFiles }),
           model: thread.settings.model,
           provider,
           profile: thread.settings.profile,
