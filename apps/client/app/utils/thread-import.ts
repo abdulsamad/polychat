@@ -31,7 +31,9 @@ import { isFileId } from '@/utils/stored-files';
  * Run `utils/thread-import.test.ts` (see its header) after changing it.
  */
 
-export const MAX_IMPORT_FILE_BYTES = 50 * 1024 * 1024;
+/** In MB. On a computer it holds a chat with one file at the size limit, a third larger as text. */
+export const MAX_IMPORT_MB = 150;
+export const MAX_TOUCH_IMPORT_MB = 50;
 
 /** The most a reply can find itself: 3 searches of 10. They load as the chat opens. */
 const MAX_FOUND_IMAGES = 30;

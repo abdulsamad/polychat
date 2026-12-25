@@ -81,6 +81,9 @@ import type { VaultError } from '@/utils/byok-vault';
 export const editorAtom = atom('');
 /** Files attached in the composer, so a cancelled prompt can give its own back. */
 export const composerAttachmentsAtom = atom<ImageAttachment[]>([]);
+export type ReadingFile = Pick<ImageAttachment, 'id' | 'name' | 'mediaType' | 'size'>;
+/** Those still being read for it. Taking one out leaves it out. */
+export const readingFilesAtom = atom<ReadingFile[]>([]);
 
 // Chats
 
@@ -390,6 +393,7 @@ export const clearThreadMessagesAtom = atom(null, (_get, set) => {
   // A save still pending compares against what was stored, so that is kept.
   startWorkspace();
   set(composerAttachmentsAtom, []);
+  set(readingFilesAtom, []);
   set(threadMessagesAtom, {});
   set(previousRepliesAtom, {});
   set(incognitoThreadsAtom, []);

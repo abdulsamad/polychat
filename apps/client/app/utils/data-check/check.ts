@@ -14,13 +14,14 @@ import type { DataCheckRequest, DataCheckResult } from './types';
 /** Checks one table of a file. Runs in worker.ts, as it can take seconds. */
 export const checkFile = async ({
   kind,
-  base64,
+  file,
   size,
   table,
   isTouch,
 }: DataCheckRequest): Promise<DataCheckResult> => {
   try {
-    const bytes = decodeDataUrl(base64);
+    const bytes =
+      typeof file === 'string' ? decodeDataUrl(file) : new Uint8Array(await file.arrayBuffer());
     if (!bytes.length) return { failure: 'empty' };
     const read =
       kind === 'xlsx'

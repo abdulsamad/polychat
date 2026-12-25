@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useSetAtom } from 'jotai';
+import { atom, useSetAtom } from 'jotai';
 import { useAuth, useClerk } from '@clerk/react-router';
 import { useSearchParams } from 'react-router';
 import {
@@ -22,7 +22,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { toast } from 'sonner';
 
 import { defaultModel, POLYCHAT_APP_NAME, type ImageAttachment } from 'utils';
-import { byokProviderRequestAtom } from '@/store';
+import { byokProviderRequestAtom, type ReadingFile } from '@/store';
 import { getProviderKeyStatus, type ByokProvider } from '@/utils/byok-vault';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
 import {
@@ -38,7 +38,7 @@ import { isDataFile, isPythonFile } from '@/utils/python/chat-files';
 import {
   describeUnsupportedFiles,
   getUploadBytes,
-  readAttachments,
+  type FileToAttach,
 } from '@/utils/read-attachments';
 import { canCompareRunPython, getComparePythonUnavailable } from '@/utils/request-keys';
 import { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
@@ -77,6 +77,7 @@ import { createDemoCompareRun, DEMO_COMPARE_PARAM } from '@/utils/demo-compare';
 import useCompareVotes from '@/hooks/useCompareVotes';
 import useCompareWorkspace from '@/hooks/useCompareWorkspace';
 import useModelPricing from '@/hooks/useModelPricing';
+import useReadFiles, { describeReading } from '@/hooks/useReadFiles';
 import useScreenWakeLock, { REPLY_AWAKE_LIMIT_MS } from '@/hooks/useScreenWakeLock';
 import {
   formatCost,
@@ -233,6 +234,8 @@ const Compare = () => {
   const [slots, setSlots] = useState<CompareSlot[]>([]);
   const [prompt, setPrompt] = useState('');
   const [files, setFiles] = useState<ImageAttachment[]>([]);
+  const [readingFilesAtom] = useState(() => atom<ReadingFile[]>([]));
+  const { readingFiles, readFiles, cancelReading } = useReadFiles(readingFilesAtom);
   const [isFollowUpMode, setIsFollowUpMode] = useState(false);
   /** The run reached by stepping through a suite, and which way the step went. */
   const [steppedRun, setSteppedRun] = useState<{ id: string; direction: -1 | 1 }>();
@@ -429,7 +432,9 @@ const Compare = () => {
             dataUrl &&
             canAttachType(mediaType) &&
             all.findLastIndex((file) => file.name === name) === at &&
-            ![...(run?.imageAttachments ?? []), ...files].some((file) => file.name === name)
+            ![...(run?.imageAttachments ?? []), ...files, ...readingFiles].some(
+              (file) => file.name === name
+            )
         )
       : [];
   const partlyReadNote = usePartlyReadNote(shownFiles, {
@@ -441,14 +446,17 @@ const Compare = () => {
     Boolean(trimmedPrompt) &&
     !isRunning &&
     !fileProblem &&
+    !readingFiles.length &&
     (isFollowingUp || hasValidSelection);
   const disabledReason = !trimmedPrompt
     ? 'Type a prompt to compare.'
     : fileProblem
       ? fileProblem
-      : isFollowingUp
-        ? undefined
-        : selectionReason;
+      : readingFiles.length
+        ? describeReading(readingFiles)
+        : isFollowingUp
+          ? undefined
+          : selectionReason;
 
   const getModelLabel = useCallback(
     (model: string) => findModel(model)?.text ?? model,
@@ -629,15 +637,16 @@ const Compare = () => {
       start(suitePrompt, suiteEntries, { blind, suite: tag })
     );
   };
-  const addFiles = async (selected: File[] | FileList) => {
-    const known = Array.from(selected).filter((file) => {
+  const addFiles = async (selected: FileToAttach[] | FileList) => {
+    const picks: FileToAttach[] = Array.from(selected);
+    const known = picks.filter((file) => {
       const mediaType = getFileMediaType(file);
       return getAttachmentKind(mediaType) === 'image' || isPythonFile({ mediaType });
     });
-    if (known.length < selected.length) {
+    if (known.length < picks.length) {
       toast.error(
         describeUnsupportedFiles(
-          Array.from(selected),
+          picks,
           'Only images, CSV, Excel, JSON, Word and PowerPoint files can be attached.'
         ),
         { duration: 8000 }
@@ -648,9 +657,10 @@ const Compare = () => {
     if (refused) {
       toast.error(getUnreadableReason(getFileMediaType(refused), refused.name));
     }
-    const room = MAX_IMAGE_ATTACHMENTS - shownFiles.length;
+    const held = [...shownFiles, ...readingFiles];
+    const room = MAX_IMAGE_ATTACHMENTS - held.length;
     if (picked.length > room) toast.error(`You can attach up to ${MAX_IMAGE_ATTACHMENTS} files.`);
-    let totalBytes = shownFiles.reduce((total, file) => total + getUploadBytes(file), 0);
+    let totalBytes = held.reduce((total, file) => total + getUploadBytes(file), 0);
     // The hosted API limit applies to the whole request, so it is enforced for every run.
     const accepted = picked.slice(0, Math.max(0, room)).filter((file) => {
       const bytes = getUploadBytes({ size: file.size, mediaType: getFileMediaType(file) });
@@ -661,15 +671,9 @@ const Compare = () => {
     if (accepted.length < Math.min(picked.length, Math.max(0, room))) {
       toast.error('A comparison takes up to 2 MB of images, CSV and JSON files.');
     }
-    try {
-      const { attachments, problem } = await readAttachments(accepted);
-      if (accountRef.current !== accountId) return;
-      if (problem) toast.error(problem, { duration: 8000 });
-      setFiles((current) => [...current, ...attachments]);
-    } catch (error) {
-      console.error('Failed to read compare files', error);
-      toast.error("Couldn't read one of the files.");
-    }
+    const attachments = await readFiles(accepted);
+    if (accountRef.current !== accountId) return;
+    setFiles((current) => [...current, ...attachments]);
   };
   const closeRun = () => {
     stopSuite();
@@ -1455,6 +1459,8 @@ const Compare = () => {
                 canSubmit={canSubmit}
                 disabledReason={disabledReason}
                 attachments={shownFiles}
+                readingFiles={readingFiles}
+                onCancelReading={cancelReading}
                 filesLeftOut={filesLeftOut}
                 canAttachType={canAttachType}
                 attachableNames={attachableNames}

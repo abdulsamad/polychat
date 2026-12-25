@@ -13,6 +13,7 @@ import { cn, isDrawableImage } from '@/utils';
 import { canCheckData } from '@/utils/data-check';
 import { downloadAttachment } from '@/utils/download-attachment';
 import { getFileOpening } from '@/utils/file-text';
+import { isBase64Url } from '@/utils/data-url';
 import { FILE_MISSING_TEXT, isPointer } from '@/utils/stored-files';
 import { useIsStaticExport } from './static-export';
 import { VIEWER_IMAGE_ATTRIBUTE } from '@/components/Message/ImageEditorDialog';
@@ -65,6 +66,9 @@ const ImageAttachment = ({
   const isStaticExport = useIsStaticExport();
   const kind = FILE_KINDS.find(({ extension }) => extension.test(attachment.name));
   const isMissing = useIsFileMissing(attachment);
+  /** As an address on the page, a large file would hold up every change of the page's styles. */
+  const savesByButton =
+    !isStaticExport && !isMissing && (isPointer(attachment) || isBase64Url(attachment.dataUrl));
   const isCheckable = Boolean(onCheck) && canCheckData(attachment) && !isMissing;
   const [imageError, setImageError] = useState(!attachment.dataUrl);
   const openFile = useOpenFile();
@@ -211,7 +215,7 @@ const ImageAttachment = ({
           </span>
         )}
         {/* An exported picture is already in the page, so only a file gets the link there. */}
-        {attachment.dataUrl && !(isStaticExport && isImage) && (
+        {attachment.dataUrl && !savesByButton && !(isStaticExport && isImage) && (
           <a
             href={attachment.dataUrl}
             download={attachment.name}
@@ -224,7 +228,7 @@ const ImageAttachment = ({
             <DownloadIcon className="size-4" aria-hidden="true" />
           </a>
         )}
-        {isPointer(attachment) && !isMissing && (
+        {savesByButton && (
           <Button
             type="button"
             variant="ghost"

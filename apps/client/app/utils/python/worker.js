@@ -100,7 +100,8 @@ const handlers = {
   reply: ({ files: inputs }) => {
     python.reset();
     for (const { name, bytes } of inputs) {
-      python.pyodide.FS.writeFile(`/work/${name}`, new Uint8Array(bytes));
+      // Handed over, not copied: a large file would be in memory twice.
+      python.pyodide.FS.writeFile(`/work/${name}`, new Uint8Array(bytes), { canOwn: true });
     }
   },
   install: async ({ packages }) => {
