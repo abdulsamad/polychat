@@ -23,6 +23,40 @@ INSTEAD = {
 }
 # How wide a picture is unless the code says so: what fits on a page.
 INCHES = 6
+MB = 1024 * 1024
+# python-docx and python-pptx take about nine times the size of a file's XML in memory. Sheets hold
+# more of it, but are read a piece at a time.
+MAX_XML = 50 * MB
+MAX_UNPACKED = 200 * MB
+
+
+def _check_unpacked(book):
+    """A small Office file can unpack to gigabytes. zipfile never reads past the sizes it names."""
+    sizes = {part.filename: part.file_size for part in book.filelist}
+    if "[Content_Types].xml" not in sizes:
+        return
+    xml = sum(size for name, size in sizes.items() if name.lower().endswith((".xml", ".rels", ".vml")))
+    size = sum(sizes.values())
+    if size > MAX_UNPACKED or (xml > MAX_XML and "xl/workbook.xml" not in sizes):
+        raise ValueError(
+            f"This file unpacks to {size // MB} MB, too much to open here. Tell the user to split it or to "
+            "save a smaller copy"
+        )
+
+
+_open_zip = zipfile.ZipFile.__init__
+
+
+def _open_checked(book, *args, **options):
+    _open_zip(book, *args, **options)
+    try:
+        _check_unpacked(book)
+    except ValueError:
+        book.close()
+        raise
+
+
+zipfile.ZipFile.__init__ = _open_checked
 
 
 def chart_image(data, kind="bar", x=None, y=None, title=None, **options):

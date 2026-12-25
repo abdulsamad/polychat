@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 
 import {
   composerAttachmentsAtom,
+  earlierFilesAtom,
   editorAtom,
   threadAssistantAtom,
   threadAtom,
@@ -15,6 +16,7 @@ import {
 import { isHostedModel, type ImageAttachment } from 'utils';
 import { useAtomValue } from 'jotai';
 import {
+  ATTACHMENT_TYPES,
   getAttachmentKind,
   getFileMediaType,
   MAX_HOSTED_FILE_BYTES,
@@ -23,12 +25,19 @@ import {
 import { getProviderKey, getProviderKeyStatus } from '@/utils/byok-vault';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
 import { canModelReadFiles } from '@/utils/message-actions';
-import { describeUnsupportedFiles, readAttachments } from '@/utils/read-attachments';
+import { DATA_FILE_ACCEPT, DOCUMENT_ACCEPT, isPythonFile } from '@/utils/python/chat-files';
+import {
+  describeUnsupportedFiles,
+  getUploadBytes,
+  OLD_OFFICE_ACCEPT,
+  readAttachments,
+} from '@/utils/read-attachments';
 import { canRunPython } from '@/utils/request-keys';
+import usePartlyReadNote from './usePartlyReadNote';
 import { useByokModelAvailability } from './useByokModelAvailability';
 import useFileDrop, {
   formatList,
-  getOtherSpreadsheetDrop,
+  getOtherFormatDrop,
   summarizeDrop,
   type FileDrag,
   type FileDropState,
@@ -92,13 +101,10 @@ const useCustomEditor = () => {
     selectedModel?.type === 'video' && selectedModel.supportsVideoReferences
   );
   const canAttachFiles = Boolean(selectedModel?.type === 'text' && selectedModel.supportsFiles);
-  const canAttachData =
-    canAttachFiles ||
-    Boolean(
-      thread &&
-      selectedModel &&
-      canRunPython(accountId, thread.settings, selectedModel.supportsTools)
-    );
+  const runsPython = Boolean(
+    thread && selectedModel && canRunPython(accountId, thread.settings, selectedModel.supportsTools)
+  );
+  const canAttachData = canAttachFiles || runsPython;
   const isByok = Boolean(
     selectedModel?.provider && getProviderKey(accountId, selectedModel.provider)
   );
@@ -108,6 +114,8 @@ const useCustomEditor = () => {
     isHostedModel(selectedModel.name, selectedModel.type) &&
     getProviderKeyStatus(accountId, selectedModel.provider) === 'missing'
   );
+  const canAttachDocuments = selectedModel?.type === 'text';
+  const canAttach = canAttachImages || canAttachVideos || canAttachDocuments;
   const canAttachType = useCallback(
     (mediaType: string) =>
       Boolean(getAttachmentKind(mediaType)) &&
@@ -117,7 +125,7 @@ const useCustomEditor = () => {
 
   const addImageFiles = useCallback(
     async (files: File[] | FileList) => {
-      if (!canAttachImages && !canAttachVideos && !canAttachData) {
+      if (!canAttach) {
         toast.error('This model does not accept attachments.');
         return;
       }
@@ -135,7 +143,9 @@ const useCustomEditor = () => {
         getAttachmentKind(getFileMediaType(file))
       );
       if (supportedFiles.length !== selectedFiles.length)
-        toast.error(describeUnsupportedFiles(selectedFiles, "That file type isn't supported."));
+        toast.error(describeUnsupportedFiles(selectedFiles, "That file type isn't supported."), {
+          duration: 8000,
+        });
       const filesToUse = supportedFiles.filter((file) => canAttachType(getFileMediaType(file)));
       if (filesToUse.length < supportedFiles.length) {
         toast.error(
@@ -149,14 +159,15 @@ const useCustomEditor = () => {
       }
 
       const currentBytes = imageAttachments.reduce(
-        (total, attachment) => total + attachment.size,
+        (total, attachment) => total + getUploadBytes(attachment),
         0
       );
       let acceptedBytes = currentBytes;
       const acceptedFiles = filesToAdd.filter((file) => {
         if (isByok) return true;
-        if (acceptedBytes + file.size > MAX_HOSTED_FILE_BYTES) return false;
-        acceptedBytes += file.size;
+        const bytes = getUploadBytes({ size: file.size, mediaType: getFileMediaType(file) });
+        if (acceptedBytes + bytes > MAX_HOSTED_FILE_BYTES) return false;
+        acceptedBytes += bytes;
         return true;
       });
 
@@ -170,13 +181,17 @@ const useCustomEditor = () => {
       if (problem) toast.error(problem, { duration: 8000 });
       setImageAttachments((current) => [...current, ...attachments]);
     },
-    [canAttachData, canAttachImages, canAttachType, canAttachVideos, imageAttachments, isByok]
+    [canAttach, canAttachType, imageAttachments, isByok]
   );
 
   const attachableKinds = [
     canAttachImages && 'images',
     canAttachVideos && 'videos',
-    ...(canAttachFiles ? ['documents'] : canAttachData ? ['CSV', 'Excel', 'JSON files'] : []),
+    ...(canAttachFiles
+      ? ['documents']
+      : canAttachDocuments
+        ? [...(canAttachData ? ['CSV', 'Excel', 'JSON'] : []), 'Word', 'PowerPoint files']
+        : []),
   ].filter((kind): kind is string => Boolean(kind));
 
   // What a file dragged over the page would do here: attach, partly attach, or nothing.
@@ -210,8 +225,8 @@ const useCustomEditor = () => {
     }
     const { usable, detail } = summarizeDrop(mediaTypes, canAttachType, room);
     if (usable.length) return { refused: false, title: 'Drop to attach', detail };
-    const otherSpreadsheet = canAttachData && getOtherSpreadsheetDrop(mediaTypes);
-    if (otherSpreadsheet) return otherSpreadsheet;
+    const otherFormat = getOtherFormatDrop(mediaTypes, canAttachType);
+    if (otherFormat) return otherFormat;
 
     const draggedKinds = new Set(
       mediaTypes.map((mediaType) =>
@@ -229,7 +244,7 @@ const useCustomEditor = () => {
             : onlyKind === 'pdf'
               ? `${modelName} can't read PDFs`
               : onlyKind === 'document'
-                ? `${modelName} can't read documents`
+                ? `${modelName} can't read ${canAttachDocuments ? 'this type of file' : 'documents'}`
                 : "This file type isn't supported";
     return { refused: true, title, detail: `${modelName} accepts ${formatList(attachableKinds)}.` };
   };
@@ -366,6 +381,16 @@ const useCustomEditor = () => {
     selectedModel && imageAttachments.some(({ mediaType }) => !canAttachType(mediaType))
   );
 
+  const partlyReadNote = usePartlyReadNote(imageAttachments, { isFree: isFreeModel, runsPython });
+  // Python opens files from earlier, where the chat sends its history. Nothing else reaches them.
+  const canOpenEarlier = runsPython && thread?.settings.conversationContextMode === 'multi-turn';
+  const filesLeftOut = useAtomValue(earlierFilesAtom).filter(
+    (file) =>
+      canAttachType(file.mediaType) &&
+      !(canOpenEarlier && isPythonFile(file)) &&
+      !imageAttachments.some(({ name }) => name === file.name)
+  );
+
   return {
     editor,
     // The composer's model picker reads these, so the page runs one fewer model discovery.
@@ -377,11 +402,18 @@ const useCustomEditor = () => {
     stopChat,
     imageAttachments,
     hasUnreadableFiles,
-    canAttachImages,
-    canAttachVideos,
-    canAttachFiles,
+    partlyReadNote,
+    filesLeftOut,
+    canAttach,
+    canAttachPictures: canAttachImages || canAttachVideos,
     attachLabel: `Attach ${formatList(attachableKinds)}`,
-    canAttachData,
+    acceptedTypes: [
+      ...(canAttachImages ? ATTACHMENT_TYPES.image : []),
+      ...(canAttachVideos ? ATTACHMENT_TYPES.video : []),
+      ...(canAttachFiles ? [...ATTACHMENT_TYPES.document, '.md'] : []),
+      ...(canAttachData ? DATA_FILE_ACCEPT : []),
+      ...(canAttachDocuments ? [...DOCUMENT_ACCEPT, ...OLD_OFFICE_ACCEPT] : []),
+    ].join(','),
     addImageFiles,
     removeImageAttachment,
     dropTargetRef,

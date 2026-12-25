@@ -27,16 +27,22 @@ import { getProviderKeyStatus, type ByokProvider } from '@/utils/byok-vault';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
 import {
   cn,
+  DOCX_MEDIA_TYPE,
   getAttachmentKind,
   getFileMediaType,
   MAX_HOSTED_FILE_BYTES,
   MAX_IMAGE_ATTACHMENTS,
 } from '@/utils';
 import { canModelReadFiles } from '@/utils/message-actions';
-import { isDataFile } from '@/utils/python/chat-files';
-import { describeUnsupportedFiles, readAttachments } from '@/utils/read-attachments';
+import { isDataFile, isPythonFile } from '@/utils/python/chat-files';
+import {
+  describeUnsupportedFiles,
+  getUploadBytes,
+  readAttachments,
+} from '@/utils/read-attachments';
 import { canCompareRunPython, getComparePythonUnavailable } from '@/utils/request-keys';
 import { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
+import usePartlyReadNote from '@/hooks/usePartlyReadNote';
 import useCompareRun, {
   isSettledStatus,
   type CompareColumnState,
@@ -390,18 +396,16 @@ const Compare = () => {
     }
     return `${name} can't read ${what}.${isFollowingUp ? '' : ' Pick another model.'}`;
   };
-  const canAttachImages = canAttachType('image/png');
-  const canAttachData = canAttachType('text/csv');
-  const attachHint =
-    canAttachImages || canAttachData
-      ? `Attach up to ${MAX_IMAGE_ATTACHMENTS} ${
-          !canAttachData
-            ? 'images'
-            : canAttachImages
-              ? 'images, CSV, Excel or JSON files'
-              : 'CSV, Excel or JSON files'
-        } (2 MB total)`
-      : getUnreadableReason('text/csv', 'CSV, Excel or JSON files');
+  const attachableNames = [
+    canAttachType('image/png') && 'images',
+    canAttachType('text/csv') && 'CSV, Excel, JSON',
+    canAttachType(DOCX_MEDIA_TYPE) && 'Word or PowerPoint files',
+  ]
+    .filter(Boolean)
+    .join(', ');
+  const attachHint = attachableNames
+    ? `Attach up to ${MAX_IMAGE_ATTACHMENTS} ${attachableNames}`
+    : getUnreadableReason(DOCX_MEDIA_TYPE, 'files');
   // The files stay after a run, to send again. A follow-up already carries the run's own.
   const shownFiles =
     isFollowingUp && run?.imageAttachments
@@ -411,12 +415,27 @@ const Compare = () => {
   // Leaving follow-up mode brings the run's own files back beside any added meanwhile.
   const isOverFileLimit =
     shownFiles.length > MAX_IMAGE_ATTACHMENTS ||
-    shownFiles.reduce((total, { size }) => total + size, 0) > MAX_HOSTED_FILE_BYTES;
+    shownFiles.reduce((total, file) => total + getUploadBytes(file), 0) > MAX_HOSTED_FILE_BYTES;
   const fileProblem = unreadableFile
     ? `${getUnreadableReason(unreadableFile.mediaType, unreadableFile.name)} You can also remove the file.`
     : isOverFileLimit
-      ? `Send up to ${MAX_IMAGE_ATTACHMENTS} files, 2 MB in total. Remove some first.`
+      ? `Send up to ${MAX_IMAGE_ATTACHMENTS} files, with 2 MB of images, CSV and JSON files. Remove some first.`
       : undefined;
+  // A follow-up sends the last run's files again. Those from before it only Python can open.
+  const filesLeftOut =
+    isFollowingUp && !followUpModels.every(canRunPython)
+      ? (run?.earlierDataFiles ?? []).filter(
+          ({ name, dataUrl, mediaType }, at, all) =>
+            dataUrl &&
+            canAttachType(mediaType) &&
+            all.findLastIndex((file) => file.name === name) === at &&
+            ![...(run?.imageAttachments ?? []), ...files].some((file) => file.name === name)
+        )
+      : [];
+  const partlyReadNote = usePartlyReadNote(shownFiles, {
+    isFree: fileTargets.some(({ model }) => isSharedModel(model)),
+    runsPython: fileTargets.every(canRunPython),
+  });
   const canSubmit =
     isReady &&
     Boolean(trimmedPrompt) &&
@@ -613,14 +632,15 @@ const Compare = () => {
   const addFiles = async (selected: File[] | FileList) => {
     const known = Array.from(selected).filter((file) => {
       const mediaType = getFileMediaType(file);
-      return getAttachmentKind(mediaType) === 'image' || isDataFile({ mediaType });
+      return getAttachmentKind(mediaType) === 'image' || isPythonFile({ mediaType });
     });
     if (known.length < selected.length) {
       toast.error(
         describeUnsupportedFiles(
           Array.from(selected),
-          'Only images, CSV, Excel and JSON files can be attached.'
-        )
+          'Only images, CSV, Excel, JSON, Word and PowerPoint files can be attached.'
+        ),
+        { duration: 8000 }
       );
     }
     const picked = known.filter((file) => canAttachType(getFileMediaType(file)));
@@ -630,15 +650,16 @@ const Compare = () => {
     }
     const room = MAX_IMAGE_ATTACHMENTS - shownFiles.length;
     if (picked.length > room) toast.error(`You can attach up to ${MAX_IMAGE_ATTACHMENTS} files.`);
-    let totalBytes = shownFiles.reduce((total, { size }) => total + size, 0);
+    let totalBytes = shownFiles.reduce((total, file) => total + getUploadBytes(file), 0);
     // The hosted API limit applies to the whole request, so it is enforced for every run.
-    const accepted = picked.slice(0, Math.max(0, room)).filter(({ size }) => {
-      if (totalBytes + size > MAX_HOSTED_FILE_BYTES) return false;
-      totalBytes += size;
+    const accepted = picked.slice(0, Math.max(0, room)).filter((file) => {
+      const bytes = getUploadBytes({ size: file.size, mediaType: getFileMediaType(file) });
+      if (totalBytes + bytes > MAX_HOSTED_FILE_BYTES) return false;
+      totalBytes += bytes;
       return true;
     });
     if (accepted.length < Math.min(picked.length, Math.max(0, room))) {
-      toast.error('Files are limited to 2 MB per comparison.');
+      toast.error('A comparison takes up to 2 MB of images, CSV and JSON files.');
     }
     try {
       const { attachments, problem } = await readAttachments(accepted);
@@ -1420,6 +1441,11 @@ const Compare = () => {
                   {fileProblem}
                 </p>
               )}
+              {partlyReadNote && (
+                <p role="status" className="mb-2 px-1 text-xs text-muted-foreground">
+                  {partlyReadNote}
+                </p>
+              )}
               <CompareComposer
                 value={prompt}
                 onChange={setPrompt}
@@ -1429,10 +1455,11 @@ const Compare = () => {
                 canSubmit={canSubmit}
                 disabledReason={disabledReason}
                 attachments={shownFiles}
-                canAttachImages={canAttachImages}
-                canAttachData={canAttachData}
+                filesLeftOut={filesLeftOut}
+                canAttachType={canAttachType}
+                attachableNames={attachableNames}
                 attachHint={attachHint}
-                onAddFiles={(selected) => void addFiles(selected)}
+                onAddFiles={addFiles}
                 onRemoveFile={(id) =>
                   setFiles((current) => current.filter((file) => file.id !== id))
                 }

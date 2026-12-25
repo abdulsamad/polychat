@@ -23,7 +23,7 @@ import {
   type ImageToolOptions,
   type PythonToolOptions,
 } from './byok-providers';
-import { isSpreadsheet, sendSpreadsheetsAsText } from './python/chat-files';
+import { isOfficeFile, sendOfficeFilesAsText } from './python/chat-files';
 
 const configuredBaseURL = import.meta.env.VITE_API_ENDPOINT?.trim();
 const baseURL = configuredBaseURL ? configuredBaseURL.replace(/\/+$/, '') : '/api';
@@ -131,17 +131,17 @@ export const getGeneratedText = async ({
     imageAttachments,
     maxRetries,
   };
-  const hasSpreadsheet = [{ imageAttachments }, ...(messages ?? [])].some((message) =>
-    message.imageAttachments?.some(isSpreadsheet)
+  const hasOfficeFile = [{ imageAttachments }, ...(messages ?? [])].some((message) =>
+    message.imageAttachments?.some(isOfficeFile)
   );
-  if (!apiKey && hasSpreadsheet) {
-    const sent = await sendSpreadsheetsAsText(
+  if (!apiKey && hasOfficeFile) {
+    const sent = await sendOfficeFilesAsText(
       messages ?? [{ role: 'user', content: prompt ?? '', imageAttachments }]
     );
     if (!sent) {
       return {
         success: false,
-        err: 'This message is too long to send with a spreadsheet on a free model. Shorten it, or use your own key.',
+        err: 'This message is too long to send with its files on a free model. Shorten it, or use your own key.',
       };
     }
     Object.assign(requestPayload, {

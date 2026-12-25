@@ -8,7 +8,9 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import type { ChatStreamPart } from 'utils';
+import { DOCX_MEDIA_TYPE } from '@/utils';
 import { PythonLibraryError } from './python/results';
+import { wordFile } from './python/workbook.test-helper';
 import { forgetSearchRefusals, streamByokText } from './byok-providers';
 import { buildContextMessages } from './chat-context';
 import { getWebAccess } from './model-capabilities';
@@ -1629,6 +1631,25 @@ test('a model that keeps asking for Python after its last run still ends the rep
   assert.equal(new Set(runsOf(parts).map(({ id }) => id)).size, 5);
 });
 
+test('models learn how to work with a Word file only in a chat that has one', async () => {
+  const calls = stubFetch(() => textReply('Hi'));
+  const chat = (name: string, mediaType: string) =>
+    pythonChat(() => assert.fail(), {
+      python: {
+        names: new Map(),
+        files: [{ name, size: 1, dataUrl: `data:${mediaType};base64,YQ==` }],
+        run: () => assert.fail(),
+      },
+    });
+  await readAll(await chat('sales.csv', 'text/csv'));
+  await readAll(await chat('lease.docx', DOCX_MEDIA_TYPE));
+  const [withoutOne, withOne] = calls.map(({ body }) => body);
+  assert.doesNotMatch(JSON.stringify(withoutOne), /Report\.docx\.md/);
+  assert.match(withOne.messages.at(-1).content, /such as Report\.docx\.md[^]*new name\.\]\n\n/);
+  // Claude's cache needs the same tools in every request.
+  assert.deepEqual(withOne.tools, withoutOne.tools);
+});
+
 test('an earlier file is only offered to Python when the request has it', async () => {
   const messages = [
     {
@@ -1770,6 +1791,42 @@ test('text and Markdown files reach Claude and OpenAI as text, whose SDKs refuse
       JSON.stringify(calls[0].body.messages),
       /notes\.txt[^]*Caf note[^]*plan\.md[^]*# The plan/
     );
+  }
+});
+
+test('Word files reach every provider as text, Gemini too, and never as a file', async () => {
+  const base64 = Buffer.from(wordFile(['Clause 4: no pets.'])).toString('base64');
+  for (const [provider, model] of [
+    ['openai', 'gpt-5.5'],
+    ['anthropic', 'claude-sonnet-5'],
+    ['google', 'gemini-3.5-flash'],
+    ['mistral', 'mistral-large-latest'],
+  ] as const) {
+    const calls = stubFetch(() => textReply('Hi'));
+    await readAll(
+      await streamByokText({
+        model: model as any,
+        provider,
+        apiKey: 'test',
+        profile: 'normal',
+        language: 'en-US',
+        prompt: 'What does clause 4 say?',
+        maxRetries: 0,
+        imageAttachments: [
+          {
+            id: 'a',
+            name: 'lease.docx',
+            mediaType: DOCX_MEDIA_TYPE,
+            size: 900,
+            dataUrl: `data:${DOCX_MEDIA_TYPE};base64,${base64}`,
+          },
+        ],
+      })
+    ).catch(() => []);
+    assert.equal(calls.length, 1, provider);
+    const sent = JSON.stringify(calls[0].body);
+    assert.match(sent, /lease\.docx[^]*Clause 4: no pets\.[^]*What does clause 4 say/, provider);
+    assert.ok(!sent.includes(base64.slice(0, 40)), provider);
   }
 });
 
