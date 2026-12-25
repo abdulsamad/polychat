@@ -22,6 +22,7 @@ import DataCheck, { useCheckedFile } from '@/components/DataCheck';
 import DataFileButton from '@/components/DataCheck/DataFileButton';
 import FileTypeIcon from '@/components/FileTypeIcon';
 import OpenFileButton from '@/components/FileViewer/OpenFileButton';
+import ReadingFile from '@/components/ReadingFile';
 import { Textarea } from '@/components/ui/textarea';
 import EarlierFilesNotice from '@/components/Input/EarlierFilesNotice';
 import FileDropOverlay from '@/components/Input/FileDropOverlay';
@@ -31,6 +32,8 @@ import useFileDrop, {
   type FileDrag,
   type FileDropState,
 } from '@/hooks/useFileDrop';
+import type { ReadingFile as ReadingFileData } from '@/store';
+import type { FileToAttach } from '@/utils/read-attachments';
 import {
   ATTACHMENT_TYPES,
   cn,
@@ -61,6 +64,8 @@ interface CompareComposerProps {
   disabledReason?: string;
   children?: ReactNode;
   attachments: readonly ImageAttachment[];
+  readingFiles: readonly ReadingFileData[];
+  onCancelReading: (id: string) => void;
   /** From earlier turns, which a follow-up doesn't send again. */
   filesLeftOut: readonly ImageAttachment[];
   /** Every file goes to every model in the run, so all of them must be able to read it. */
@@ -68,7 +73,7 @@ interface CompareComposerProps {
   /** Such as "images, CSV or Excel files", and empty when nothing can be attached. */
   attachableNames: string;
   attachHint: string;
-  onAddFiles: (files: File[] | FileList) => Promise<void> | void;
+  onAddFiles: (files: FileToAttach[] | FileList) => Promise<void> | void;
   onRemoveFile: (id: string) => void;
   /** Present when the shown run can be continued. */
   followUp?: {
@@ -93,6 +98,8 @@ const CompareComposer = ({
   disabledReason,
   children,
   attachments,
+  readingFiles,
+  onCancelReading,
   filesLeftOut,
   canAttachType,
   attachableNames,
@@ -187,7 +194,7 @@ const CompareComposer = ({
         files={filesLeftOut}
         onAttach={(files) => {
           textareaRef.current?.focus();
-          return onAddFiles(files);
+          void onAddFiles(files);
         }}
       />
       <form
@@ -223,7 +230,7 @@ const CompareComposer = ({
             </p>
           </div>
         )}
-        {attachments.length > 0 && (
+        {(attachments.length > 0 || readingFiles.length > 0) && (
           <ul aria-label="Attached files" className="flex min-w-0 gap-2 overflow-x-auto px-1 pt-1">
             {attachments.map((attachment) => (
               <li
@@ -292,10 +299,26 @@ const CompareComposer = ({
                 </Button>
               </li>
             ))}
+            {readingFiles.map(({ id, name }) => (
+              <li key={id} className="max-w-72 shrink-0">
+                <ReadingFile
+                  name={name}
+                  className="h-14 gap-2 bg-muted p-1 text-sm"
+                  iconClassName="size-11 sm:size-11"
+                  onCancel={() => {
+                    attachButtonRef.current?.focus();
+                    onCancelReading(id);
+                  }}
+                />
+              </li>
+            ))}
           </ul>
         )}
         <p role="status" className="sr-only">
-          {attachments.length > 0 && `Attached: ${attachments.map(({ name }) => name).join(', ')}`}
+          {readingFiles.length > 0
+            ? `Reading ${readingFiles.map(({ name }) => name).join(', ')}`
+            : attachments.length > 0 &&
+              `Attached: ${attachments.map(({ name }) => name).join(', ')}`}
         </p>
         <div className="flex min-w-0 items-end gap-2">
           <input

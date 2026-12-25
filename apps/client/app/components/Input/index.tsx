@@ -33,6 +33,7 @@ import Voice from '@/components/Input/Voice';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible';
 import ImageAttachment from '@/components/Message/ImageAttachment';
+import ReadingFile from '@/components/ReadingFile';
 import AttachmentViewer from '@/components/Message/AttachmentViewer';
 import DataCheck, { useCheckedFile } from '@/components/DataCheck';
 import ModelPicker from '@/components/Input/ModelPicker';
@@ -59,6 +60,8 @@ const Text = () => {
     isChatLoading,
     stopChat,
     imageAttachments,
+    readingFiles,
+    cancelReading,
     hasUnreadableFiles,
     partlyReadNote,
     filesLeftOut,
@@ -72,6 +75,7 @@ const Text = () => {
     fileDrop,
   } = useCustomTiptapEditor();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const attachButtonRef = useRef<HTMLButtonElement>(null);
   const [previewAttachment, setPreviewAttachment] = useState<ImageAttachmentData>();
   const [checkedAttachment, setCheckedAttachment] = useCheckedFile(({ id }) =>
     imageAttachments.some((file) => file.id === id)
@@ -91,7 +95,8 @@ const Text = () => {
   useEffect(() => {
     hasMountedRef.current = true;
   }, []);
-  const hasDraft = hasText || imageAttachments.length > 0;
+  const isReading = readingFiles.length > 0;
+  const hasDraft = hasText || isReading || imageAttachments.length > 0;
   const showVoice = !hasDraft && IS_SPEECH_RECOGNITION_SUPPORTED();
   const isQueuePaused = useAtomValue(threadQueuePausedAtom);
   const isBusyElsewhere = useAtomValue(threadBusyElsewhereAtom);
@@ -135,9 +140,9 @@ const Text = () => {
       <WebSearchNotice model={selectedModel} />
       <EarlierFilesNotice
         files={filesLeftOut}
-        onAttach={async (files) => {
+        onAttach={(files) => {
           editor?.commands.focus('end');
-          await addImageFiles(files);
+          void addImageFiles(files);
         }}
       />
       <form
@@ -149,7 +154,7 @@ const Text = () => {
           void handleSubmit();
         }}>
         <EditorContent editor={editor} className="min-w-0" />
-        {imageAttachments.length > 0 && (
+        {(imageAttachments.length > 0 || isReading) && (
           <ul className="flex min-w-0 flex-wrap gap-2 px-1 pb-0.5" aria-label="Attached files">
             {imageAttachments.map((attachment) => (
               <li key={attachment.id} className="composer-attachment-entry min-w-0 max-w-full">
@@ -158,7 +163,22 @@ const Text = () => {
                   compact
                   onOpen={() => setPreviewAttachment(attachment)}
                   onCheck={() => setCheckedAttachment(attachment)}
-                  onRemove={() => removeImageAttachment(attachment.id)}
+                  onRemove={() => {
+                    // Not the message, which would open the keyboard on phones.
+                    attachButtonRef.current?.focus();
+                    removeImageAttachment(attachment.id);
+                  }}
+                />
+              </li>
+            ))}
+            {readingFiles.map(({ id, name }) => (
+              <li key={id} className="w-full min-w-0 max-w-[22rem]">
+                <ReadingFile
+                  name={name}
+                  onCancel={() => {
+                    attachButtonRef.current?.focus();
+                    cancelReading(id);
+                  }}
                 />
               </li>
             ))}
@@ -176,8 +196,10 @@ const Text = () => {
           </p>
         )}
         <p role="status" className="sr-only">
-          {imageAttachments.length > 0 &&
-            `Attached: ${imageAttachments.map(({ name }) => name).join(', ')}`}
+          {isReading
+            ? `Reading ${readingFiles.map(({ name }) => name).join(', ')}`
+            : imageAttachments.length > 0 &&
+              `Attached: ${imageAttachments.map(({ name }) => name).join(', ')}`}
         </p>
         {/* A row of its own where the composer has no room for it beside the model. */}
         {videoSettings && <div className="flex min-w-0 @2xl:hidden">{videoSettings}</div>}
@@ -198,6 +220,7 @@ const Text = () => {
                 }}
               />
               <Button
+                ref={attachButtonRef}
                 type="button"
                 variant="ghost"
                 title={attachLabel}
@@ -307,7 +330,7 @@ const Text = () => {
                   className={clsx(
                     'size-10 rounded-full bg-primary p-0 text-primary-foreground shadow-sm hover:bg-primary/90 hover:text-primary-foreground hover:shadow-lg sm:size-11',
                     // Looks unavailable but still presses, so the refusal can say why.
-                    isBusyElsewhere && 'opacity-50'
+                    (isBusyElsewhere || isReading) && 'opacity-50'
                   )}
                   disabled={!hasDraft}>
                   <SendHorizonal className="size-4" />

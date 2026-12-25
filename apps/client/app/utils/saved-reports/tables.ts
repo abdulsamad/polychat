@@ -1,3 +1,4 @@
+import { getMaxBytes } from '@/utils/data-check/limits';
 import {
   DATE_MARK,
   EmptyFileError,
@@ -73,8 +74,6 @@ export interface FileFacts {
 
 /** Fewer numbers than this and a total says what the cells are. */
 const MIN_SUMMED = 5;
-/** A CSV file is read up to here. The others can only be read whole. */
-const MAX_BYTES = 24 * 1024 * 1024;
 const DAY = 86_400_000;
 
 const getWriting = (text: string, style: string): NumberWriting => {
@@ -330,16 +329,17 @@ const failures = [
 export const readTables = async (request: ReadRequest): Promise<FileFacts> => {
   const { kind, bytes, wanted, isTouch } = request;
   const base = { type: kind, sheets: [], tables: [] };
+  const maxBytes = getMaxBytes(isTouch);
   const describeOnly = (table: Table) => [
     { ...describe(table, request.strings, wanted?.[0]), ...(wanted?.length && { goesWith: 0 }) },
   ];
   try {
     if (!bytes.length) throw new EmptyFileError();
     if (kind === 'csv') {
-      const isCut = bytes.length > MAX_BYTES;
+      const isCut = bytes.length > maxBytes;
       const table = readCsv(
-        isCut ? bytes.subarray(0, MAX_BYTES) : bytes,
-        isCut ? MAX_BYTES / bytes.length : 1
+        isCut ? bytes.subarray(0, maxBytes) : bytes,
+        isCut ? maxBytes / bytes.length : 1
       );
       return {
         ...base,
@@ -347,8 +347,8 @@ export const readTables = async (request: ReadRequest): Promise<FileFacts> => {
         tables: describeOnly(table),
       };
     }
-    if (bytes.length > MAX_BYTES) return { ...base, failure: 'too-big' };
     if (kind === 'json') {
+      if (bytes.length > maxBytes) return { ...base, failure: 'too-big' };
       let table = readJson(bytes);
       const names = table.tables.map(({ name }) => name);
       const named = wanted?.length ? names.indexOf(wanted[0].name) : -1;

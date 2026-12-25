@@ -21,6 +21,17 @@ test('bytes come out as they did before, whatever the padding', () => {
   assert.throws(() => decodeDataUrl('data:text/csv;base64,a'));
 });
 
+test('a large file is decoded a piece at a time, also with line breaks in it', (t) => {
+  const pieces = t.mock.method(globalThis, 'atob').mock;
+  for (const extra of [0, 1, 2]) {
+    const bytes = Uint8Array.from({ length: 2_400_000 + extra }, (_, at) => (at * 7) % 251);
+    const url = toUrl(bytes);
+    assert.ok(Buffer.from(bytes).equals(decodeDataUrl(url)));
+    assert.ok(Buffer.from(bytes).equals(decodeDataUrl(`${url.replace(/.{76}/g, '$&\r\n')}\n`)));
+  }
+  assert.ok(pieces.calls.every(({ arguments: [piece] }) => piece.length <= 1024 * 1024));
+});
+
 test('the start of a file is the same bytes, and at least as many as asked for', () => {
   const url = toUrl(text.repeat(5));
   const whole = decodeSlowly(url);
