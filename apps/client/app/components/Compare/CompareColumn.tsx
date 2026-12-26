@@ -508,7 +508,8 @@ const CompareColumn = ({
       ];
 
   const metricList = (
-    <dl className="grid min-w-0 grid-cols-3 gap-x-2 gap-y-1.5 lg:gap-x-3 lg:gap-y-2">
+    // Three across cut the numbers off in a narrow column.
+    <dl className="grid min-w-0 grid-cols-2 gap-x-2 gap-y-1.5 @[17.5rem]:grid-cols-3 lg:gap-x-3 lg:gap-y-2">
       {metrics.map(({ label, value, title, isLive, best, bestIcon: BestIcon = ZapIcon }) => (
         <div key={label} className="flex min-w-0 flex-col" title={best ?? title}>
           <dt className="truncate text-[0.6875rem] leading-4 tracking-wide text-muted-foreground">
@@ -813,7 +814,9 @@ const CompareColumn = ({
             </Alert>
           )}
           {/* On phones the metrics follow the answer, which would have little room above them. */}
-          <div className="border-t border-border/70 px-2 pt-2.5 sm:hidden">{metricList}</div>
+          <div className="@container border-t border-border/70 px-2 pt-2.5 sm:hidden">
+            {metricList}
+          </div>
         </div>
       </ScrollArea>
 
@@ -831,7 +834,7 @@ const CompareColumn = ({
             Answered without Python, which other models here used.
           </p>
         )}
-        <div className="hidden sm:block">{metricList}</div>
+        <div className="@container hidden sm:block">{metricList}</div>
         <div className="flex min-w-0 items-center justify-end gap-1">
           {/* Settled-only details fade in when the column finishes instead of popping in. */}
           {words > 0 && !isActive && (
