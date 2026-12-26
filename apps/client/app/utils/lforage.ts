@@ -32,7 +32,6 @@ import type {
 import { migrateCustomInstructions, type Assistant } from '@/utils/assistants';
 import * as db from '@/utils/db';
 import { collectFileIds, hashFile } from '@/utils/file-ids';
-import { deleteOldChats, hasOldChats } from '@/utils/move-old-chats';
 import { isStorageFull, SaveBlockedError } from '@/utils/save-status';
 import { parseSavedList } from '@/utils/saved-reports/schema';
 import type { SavedReport } from '@/utils/saved-reports/schema';
@@ -373,7 +372,6 @@ export const removeDemoThreads = async () => {
 
 export const deleteAllChats = async () => {
   if (!activeWorkspaceAccount) return;
-  await deleteOldChats(activeWorkspaceAccount);
   await db.deleteAccountRows(activeWorkspaceAccount);
   await removeSavedVideos(() => true);
 };
@@ -732,7 +730,6 @@ export const clearLocalData = async () => {
   const accountId = activeWorkspaceAccount;
   if (!accountId) return;
   const movieRecordKeys = (await lforage.keys()).filter((key) => isMovieKeyOf(key, accountId));
-  await deleteOldChats(accountId);
   await db.deleteAccountRows(accountId);
   await Promise.all([...keys, ...movieRecordKeys].map((key) => lforage.removeItem(key)));
   await removeSavedVideos(() => true);
@@ -889,7 +886,7 @@ export const removeVideosOf = async (
   inMemory: readonly IMessage[] = []
 ) => {
   const jobIds = new Set(videoJobIds(deleted));
-  if (!jobIds.size || (await hasOldChats(activeWorkspaceAccount))) return;
+  if (!jobIds.size) return;
   const used = await usedVideoJobIds(inMemory);
   await removeSavedVideos((jobId) => jobIds.has(jobId) && !used.has(jobId));
 };
@@ -904,7 +901,7 @@ export const sweepSavedVideos = async (inMemory: readonly IMessage[] = [], now =
   const key = scopedKey(unusedVideosKey);
   // Read first: most people have no saved videos.
   const saved = recordIdsFor(await lforage.keys(), savedVideoKey);
-  if (!key || !saved.length || (await hasOldChats(activeWorkspaceAccount))) return;
+  if (!key || !saved.length) return;
   const used = await usedVideoJobIds(inMemory);
   const known = (await lforage.getItem<Record<string, number>>(key)) ?? {};
   const unused = Object.fromEntries(
