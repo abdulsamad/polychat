@@ -14,7 +14,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { OldChatsNote } from '@/components/MoveOldChats';
 import { useReturnFocus } from '@/hooks/useReturnFocus';
 import { InlineButton } from '@/components/AppSidebar/UserSettings/BackupShared';
 import type { ConfirmState } from '@/components/AppSidebar/UserSettings/shared';
@@ -82,7 +81,6 @@ const ConfirmActionDialog = ({
                   : dangerAction === 'delete-chats'
                     ? 'Every chat and message will be permanently deleted from this browser.'
                     : `Every chat, assistant, ${features.savedReports ? 'saved report, ' : ''}saved setting, theme preference, and your own keys will be permanently deleted from this browser.`}
-            {deletesChats && <OldChatsNote about="delete" />}
           </AlertDialogDescription>
           {deletesChats && isReady && (
             <p className="text-sm">

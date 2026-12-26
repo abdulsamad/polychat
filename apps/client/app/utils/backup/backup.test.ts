@@ -1892,7 +1892,6 @@ test('nothing stores data outside the keys in storage-keys.ts', () => {
     'apps/client/app/utils/storage-keys.ts': /localStorage/,
     'apps/client/app/utils/lforage.ts': /localforage/,
     'apps/client/app/utils/db.ts': /dexie/,
-    'apps/client/app/utils/move-old-chats.ts': /dexie/,
     'apps/client/app/utils/byok-vault.ts': /localforage/,
     'apps/client/app/components/ui/sidebar.tsx': /document\.cookie/,
   };
