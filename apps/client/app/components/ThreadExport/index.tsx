@@ -647,6 +647,20 @@ const DOCUMENT_CSS = [
   // The app's shade over the edge of a wide table (`app.css`), which comes without its keyframes.
   '.message div[dir=rtl]:has(>table)::after{background:linear-gradient(to right,hsl(var(--foreground)/.2),transparent)!important}',
   '@keyframes more-columns{0%,85%{opacity:1}100%{opacity:0}}',
+  // Folds move as the app's do (`.collapse-content`), and never on paper. Browsers that can't
+  // animate to a height of `auto` only fade.
+  '@media screen and (prefers-reduced-motion:no-preference){',
+  'details{interpolate-size:allow-keywords}',
+  'details::details-content{display:flow-root;height:0;opacity:0;overflow:clip}',
+  'details[open]::details-content{height:auto;opacity:1;overflow:visible}',
+  // Only for a press on the fold itself: find in page and links open one too, and scroll at once
+  // to a place that has to be there already.
+  'details:has(>summary:is(:hover,:focus))::details-content{transition:height .16s cubic-bezier(.23,1,.32,1),opacity .16s cubic-bezier(.23,1,.32,1),content-visibility .16s allow-discrete}',
+  // Cut only while moving, so an open fold never clips focus rings.
+  'details[open]:has(>summary:is(:hover,:focus))::details-content{transition-duration:.2s,.2s,.2s,0s;transition-property:height,opacity,content-visibility,overflow;transition-delay:0s,0s,0s,.2s;transition-behavior:normal,normal,allow-discrete,allow-discrete}',
+  'summary>svg{transition:rotate .15s}',
+  '.drawn-toggle::before{transition:transform .15s}',
+  '}',
   // On paper nothing scrolls or folds: long code wraps, wide tables show, thinking prints open.
   '@media print{',
   '@page{margin:1.6cm}',
