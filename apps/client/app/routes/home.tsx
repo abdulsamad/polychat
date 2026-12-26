@@ -679,42 +679,49 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
                 {selectedMessageIds.length > 0 ? (
                   <MessageSelectionBar />
                 ) : composerState === 'demo' ? (
-                  <div className="flex items-center justify-between gap-4 rounded-2xl border border-primary/20 bg-primary/[0.04] px-4 py-3">
-                    <div className="flex min-w-0 items-center gap-3">
-                      <SparklesIcon className="size-4 shrink-0 text-primary" />
-                      <p className="text-sm text-muted-foreground">
-                        {demoNote}
-                        {demoRanPython && ` ${freePythonNote}`}
-                        {demoHasPrivateFile && (
-                          <>
-                            {' '}
-                            Companies behind free models may review what you send. Private file?{' '}
-                            <button
-                              type="button"
-                              className="rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                              onClick={() => openKeySettings()}>
-                              Use your own key
-                            </button>
-                            .
-                          </>
+                  <div className="@container rounded-2xl border border-primary/20 bg-primary/[0.04] px-4 py-3">
+                    {/* By the bar's own width: an open sidebar leaves a tablet as little room as a phone. */}
+                    <div className="flex flex-col gap-3 @lg:flex-row @lg:items-center @lg:justify-between @lg:gap-4">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <SparklesIcon className="size-4 shrink-0 text-primary" />
+                        <p className="min-w-0 text-sm text-muted-foreground">
+                          {demoNote}
+                          {demoRanPython && ` ${freePythonNote}`}
+                          {demoHasPrivateFile && (
+                            <>
+                              {' '}
+                              Companies behind free models may review what you send. Private file?{' '}
+                              <button
+                                type="button"
+                                className="rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                onClick={() => openKeySettings()}>
+                                Use your own key
+                              </button>
+                              .
+                            </>
+                          )}
+                        </p>
+                      </div>
+                      {/* Free models can't search or make images, so the key is the way in here. */}
+                      <div className="flex flex-wrap gap-2 @lg:shrink-0">
+                        {demoKeyModel && (
+                          <Button
+                            type="button"
+                            className="flex-1 @lg:flex-none"
+                            onClick={() => openKeySettings()}>
+                            <KeyRoundIcon className="size-4" />
+                            Add your key
+                          </Button>
                         )}
-                      </p>
-                    </div>
-                    {/* Free models can't search or make images, so the key is the way in here. */}
-                    <div className="flex shrink-0 flex-wrap justify-end gap-2">
-                      {demoKeyModel && (
-                        <Button type="button" onClick={() => openKeySettings()}>
-                          <KeyRoundIcon className="size-4" />
-                          Add your key
+                        <Button
+                          type="button"
+                          variant={demoKeyModel ? 'outline' : 'default'}
+                          className="flex-1 @lg:flex-none"
+                          onClick={() => void startFromDemo()}>
+                          Start chatting
+                          <ArrowRightIcon className="ml-2 size-4" />
                         </Button>
-                      )}
-                      <Button
-                        type="button"
-                        variant={demoKeyModel ? 'outline' : 'default'}
-                        onClick={() => void startFromDemo()}>
-                        Start chatting
-                        <ArrowRightIcon className="ml-2 size-4" />
-                      </Button>
+                      </div>
                     </div>
                   </div>
                 ) : composerState === 'sign-in' ? (
