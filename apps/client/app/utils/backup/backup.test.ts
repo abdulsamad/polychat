@@ -175,6 +175,7 @@ const keepFile = (content: string) =>
 const readFile = async (content: string) => (await getChatFile(pointerTo(content).fileId))?.text();
 const richChat: IMessage[] = [
   message(1, 'What is in this picture?', {
+    isLeftOut: true,
     imageAttachments: [{ id: 'a', name: 'a.png', mediaType: 'image/png', size: 2, dataUrl: png }],
   }),
   message(2, 'A cat [1]', {
@@ -183,12 +184,14 @@ const richChat: IMessage[] = [
     citations: [{ url: 'https://example.com', start: 0, end: 5 }],
     searchQueries: ['cat'],
     arePicturesLeftOut: true,
+    wereRefused: true,
     pythonRuns: [{ id: '0', code: 'print(1)', status: 'done', output: '1', note: 'No font' }],
     metadata: {
       profile: 'normal',
       timestamp: 2,
       model: 'claude-x',
       usage: { inputTokens: 3, outputTokens: 4 },
+      firstInputTokens: 2,
       timing: { ttftMs: 5, totalMs: 9 },
     },
   }),

@@ -29,6 +29,10 @@ export const isFileId = (id: unknown): id is string =>
 
 export const isPointer = ({ dataUrl, fileId }: ImageAttachment) => !dataUrl && Boolean(fileId);
 
+/** Not an example chat's file, which is only an address on this site. */
+export const isKeptHere = (attachment: ImageAttachment) =>
+  isPointer(attachment) || attachment.dataUrl.startsWith('data:');
+
 /** The file of a pointer, or null when this browser no longer has it whole. */
 export const readStoredFile = async ({ fileId, mediaType }: ImageAttachment) => {
   const blob = fileId ? await readChatFile(fileId) : null;

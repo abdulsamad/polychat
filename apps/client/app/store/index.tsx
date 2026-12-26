@@ -47,9 +47,13 @@ import {
   type AssistantRef,
 } from '@/utils/assistants';
 import { getVideoShape } from '@/utils/video-settings';
-import type { ContextMessageLimit } from '@/utils/chat-context';
+import {
+  findDocumentMessage,
+  isDocumentLong,
+  type ContextMessageLimit,
+} from '@/utils/chat-context';
 import { forgetNewChat, rememberNewChat } from '@/utils/new-chat-session';
-import { canModelReadFiles } from '@/utils/message-actions';
+import { canModelReadFiles, wereItsPagesRefused } from '@/utils/message-actions';
 import { getPromptName } from '@/utils/prompt-name';
 import {
   isPreviousReplyCurrent,
@@ -142,6 +146,10 @@ export interface IMessageCommons {
   webProblem?: WebProblem;
   /** The pictures inside an attached document couldn't be sent, so the reply uses only its text. */
   arePicturesLeftOut?: true;
+  /** The provider refused them, so later prompts to this model go without them. */
+  wereRefused?: true;
+  /** On a prompt: its files don't go along with later questions, as the person asked. */
+  isLeftOut?: true;
   metadata: {
     profile: null | profilesType; // null is for self
     /** The saved assistant that replied, as it was named then. */
@@ -149,6 +157,8 @@ export interface IMessageCommons {
     timestamp: number;
     model: enabledModelsType;
     usage?: IMessageUsage;
+    /** What the model read before it used a tool. `usage` adds up every step. */
+    firstInputTokens?: number;
     /** A picture in the reply came back without usage, so `usage` leaves it out. */
     imageUsageUnreported?: boolean;
     /** Firecrawl credits the reply's searches and page reads used, as Firecrawl reports them. */
@@ -235,14 +245,15 @@ export const messagesAtom = atom((get) => {
 const noFiles: ImageAttachment[] = [];
 
 /**
- * The files of the open chat's latest answered message that has any, apart from pictures and videos.
- * Messages change on every streamed token, and these don't.
+ * The files of the open chat's latest answered or failed message that has any, apart from pictures
+ * and videos. Messages change on every streamed token, and these don't.
  */
 export const earlierFilesAtom = selectAtom(
   messagesAtom,
   (messages) => {
     const lastReply = messages.findLastIndex(({ role }) => role === 'assistant');
-    for (let at = lastReply - 1; at >= 0; at -= 1) {
+    for (let at = messages.length - 1; at >= 0; at -= 1) {
+      if (at > lastReply && messages[at].metadata.requestState !== 'failed') continue;
       const files = messages[at].imageAttachments?.filter(
         ({ mediaType }) => !/^(?:image|video)\//.test(mediaType)
       );
@@ -251,6 +262,32 @@ export const earlierFilesAtom = selectAtom(
     return noFiles;
   },
   (a, b) => a.length === b.length && a.every(({ id }, at) => id === b[at].id)
+);
+
+/** The open chat's message whose document goes along with the next prompt, waiting ones included. */
+export const documentMessageAtom = selectAtom(messagesAtom, findDocumentMessage<IMessage>);
+
+export const isDocumentLongAtom = atom((get) =>
+  isDocumentLong(get(messagesAtom), get(documentMessageAtom))
+);
+
+export const isDocumentRefusedAtom = atom((get) =>
+  wereItsPagesRefused(get(messagesAtom), get(documentMessageAtom), get(threadAtom)?.settings.model)
+);
+
+/** Leaves the files of a message out of later questions, or sends them along again. */
+export const setLeftOutAtom = atom(
+  null,
+  (get, set, { id, isLeftOut }: { id: IMessage['id']; isLeftOut: boolean }) => {
+    const thread = get(threadAtom);
+    if (!thread || get(threadBusyElsewhereAtom)) return;
+    set(threadMessagesAtom, {
+      ...get(threadMessagesAtom),
+      [thread.id]: get(messagesAtom).map((message) =>
+        message.id === id ? { ...message, isLeftOut: isLeftOut || undefined } : message
+      ),
+    });
+  }
 );
 
 export const hasMessagesAtom = atom((get) => get(messagesAtom).length > 0);
@@ -745,6 +782,8 @@ export interface ChatJob {
   isFirstPrompt?: boolean;
   /** See the prompt's `metadata.videoKey`. */
   videoKey?: string;
+  /** The prompt was sent before, and its files were left out of later questions. */
+  isLeftOut?: true;
   /** Set when the last question is asked again: the answer it replaces. In memory only. */
   replaces?: ReplacedAnswer;
   /** Set on a retry that ended the chat's pause: why it was paused. In memory only. */
@@ -785,6 +824,26 @@ export interface ChatFailure {
 export const threadChatErrorsAtom = atom<Record<ThreadId, ChatFailure>>({});
 /** The first free reply, which shows a one-time hint about adding an own key until dismissed. */
 export const byokHintAtom = atom<{ threadId: ThreadId; messageId: string } | null>(null);
+
+/** A job's prompt as the chat keeps it. */
+export const toPromptMessage = (
+  job: ChatJob,
+  metadata: Pick<IMessage['metadata'], 'requestState' | 'videoKey'>
+): IMessage => ({
+  id: job.userMessageId,
+  role: 'user',
+  content: job.prompt,
+  imageAttachments: job.imageAttachments.length ? job.imageAttachments : undefined,
+  isLeftOut: job.isLeftOut,
+  type: 'text',
+  metadata: {
+    model: job.thread.settings.model,
+    profile: null,
+    timestamp: job.createdAt,
+    requestId: job.id,
+    ...metadata,
+  },
+});
 
 /**
  * Queues a prompt. `ahead` puts it before the chat's waiting prompts, for a failed prompt sent
@@ -831,21 +890,10 @@ export const enqueueChatJobAtom = atom(
     }
     set(upsertThreadMessageAtom, {
       threadId: job.threadId,
-      message: {
-        id: job.userMessageId,
-        role: 'user',
-        content: job.prompt,
-        imageAttachments: job.imageAttachments.length ? job.imageAttachments : undefined,
-        metadata: {
-          model: job.thread.settings.model,
-          profile: null,
-          timestamp: job.createdAt,
-          requestId: job.id,
-          requestState: activeJob || queuedJobs.length ? 'queued' : 'streaming',
-          videoKey: job.videoKey,
-        },
-        type: 'text',
-      },
+      message: toPromptMessage(job, {
+        requestState: activeJob || queuedJobs.length ? 'queued' : 'streaming',
+        videoKey: job.videoKey,
+      }),
     });
     if (job.thread.settings.modelType === 'video') {
       set(upsertThreadMessageAtom, {

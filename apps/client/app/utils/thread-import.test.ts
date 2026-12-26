@@ -31,6 +31,7 @@ const reply = {
   ],
   unreadLinks: ['https://example.org', 'javascript:alert(2)'],
   arePicturesLeftOut: true,
+  wereRefused: true,
   webActivity: { activity: 'search' },
   metadata: { profile: null, timestamp: 2, model: 'claude-x', requestState: 'streaming' },
 };
@@ -92,6 +93,13 @@ test('drops links that could run script, and the citations that pointed at them'
   assert.deepEqual(answer.citations, [{ url: 'https://example.com', start: 0, end: 5 }]);
   assert.deepEqual(answer.unreadLinks, ['https://example.org']);
   assert.equal(answer.arePicturesLeftOut, true);
+  assert.equal(answer.wereRefused, true);
+});
+
+test('a document that was left out stays out', () => {
+  const result = parseThreadExport(exported({}, [{ ...prompt, isLeftOut: true }, reply]), newId);
+  assert.ok(result.ok);
+  assert.equal(result.chat.messages[0].isLeftOut, true);
 });
 
 test('a reply still streaming at export comes back interrupted, without live fields', () => {
