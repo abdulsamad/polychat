@@ -1,5 +1,19 @@
-import { memo, type ReactNode, type Ref } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import {
+  memo,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type ReactNode,
+  type Ref,
+} from 'react';
+import {
+  AnimatePresence,
+  motion,
+  PresenceContext,
+  useIsPresent,
+  useReducedMotion,
+} from 'motion/react';
 import {
   AlertCircleIcon,
   ChevronDownIcon,
@@ -34,6 +48,19 @@ import {
   usePaneOverview,
 } from '@/components/Compare/pane-motion';
 
+/**
+ * Lets the pane alone decide when it has left. A name inside it that hands its layout id to the
+ * next run's pane never reports that it is done, and the old pane would stay, invisible.
+ */
+const PaneContents = ({ children }: { children: ReactNode }) => {
+  const presence = useContext(PresenceContext);
+  const value = useMemo(
+    () => presence && { ...presence, register: () => () => {}, onExitComplete: () => {} },
+    [presence]
+  );
+  return <PresenceContext.Provider value={value}>{children}</PresenceContext.Provider>;
+};
+
 interface ComparePaneProps {
   ref?: Ref<HTMLDivElement>;
   paneKey: string;
@@ -61,13 +88,25 @@ const ComparePane = ({ ref, paneKey, animateIn, layoutDependency, children }: Co
   const shouldReduceMotion = useReducedMotion();
   const overview = usePaneOverview();
   const hidden = shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96 };
+  const isPresent = useIsPresent();
+  const contentRef = useRef<HTMLDivElement>(null);
+  // Focus moves to the pane that takes its place, rather than to the page.
+  useLayoutEffect(() => {
+    const pane = contentRef.current?.closest<HTMLElement>('[data-pane]');
+    if (isPresent || !pane?.contains(document.activeElement)) return;
+    const panes = Array.from(pane.parentElement!.querySelectorAll<HTMLElement>('[data-pane]'));
+    const others = panes.filter((other) => !other.inert);
+    others[Math.min(panes.indexOf(pane), others.length - 1)]?.focus({ preventScroll: true });
+  }, [isPresent]);
   return (
     <motion.div
       ref={ref}
       data-pane={paneKey}
+      inert={!isPresent}
+      tabIndex={-1}
       layout="position"
       layoutDependency={layoutDependency}
-      className="relative flex h-full min-h-0 w-full min-w-0 shrink-0 snap-start snap-always flex-col sm:w-[calc(50%-0.375rem)] lg:w-[calc(50%-0.5rem)] xl:w-auto xl:min-w-60 xl:flex-1"
+      className="relative flex h-full min-h-0 w-full min-w-0 shrink-0 snap-start snap-always flex-col rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-ring sm:w-[calc(50%-0.375rem)] lg:w-[calc(50%-0.5rem)] xl:w-auto xl:min-w-60 xl:flex-1"
       initial={animateIn ? hidden : false}
       animate={{ opacity: 1, scale: 1 }}
       variants={{
@@ -96,6 +135,7 @@ const ComparePane = ({ ref, paneKey, animateIn, layoutDependency, children }: Co
         />
       )}
       <motion.div
+        ref={contentRef}
         className="relative flex h-full min-h-0 min-w-0 flex-col"
         animate={{ opacity: overview.isOpen ? 0 : 1 }}
         transition={
@@ -103,7 +143,7 @@ const ComparePane = ({ ref, paneKey, animateIn, layoutDependency, children }: Co
             ? { duration: 0.12, ease: EASE_OUT }
             : { duration: 0.2, ease: EASE_OUT, delay: overview.isClosing ? 0.15 : 0 }
         }>
-        {children}
+        <PaneContents>{children}</PaneContents>
       </motion.div>
     </motion.div>
   );
