@@ -7,9 +7,8 @@ import {
   clearThreadMessagesAtom,
   configAtom,
   defaultConfig,
-  hydrateThreadMessagesAtom,
-  interruptPendingRequests,
   loadAssistantsAtom,
+  loadOtherChatsAtom,
   resetAssistantsAtom,
   resetChatQueueAtom,
   threadAtom,
@@ -22,16 +21,15 @@ import { abortAllStreams } from '@/utils/chat-stream-registry';
 import {
   getActiveWorkspaceAccount,
   getAnonymousWorkspaceAccount,
-  getMessages,
   setActiveWorkspaceAccount,
 } from '@/utils/lforage';
 import { useSettingsPanel } from '@/hooks/useUrlPanel';
 
 /**
  * The home route owns the full workspace load. When /compare is opened directly,
- * this loads only what the compare page and sidebar need: the active account,
- * saved config, and stored messages (so the message save effect never writes an
- * empty snapshot). Threads are not selected and no demo workspace is created.
+ * this loads only what the compare page and sidebar need: the active account
+ * and saved config, then the stored messages once the page shows. Threads are
+ * not selected and no demo workspace is created.
  */
 const useCompareWorkspace = () => {
   const { isLoaded } = useAuth();
@@ -43,7 +41,7 @@ const useCompareWorkspace = () => {
   const loadAssistants = useSetAtom(loadAssistantsAtom);
   const resetAssistants = useSetAtom(resetAssistantsAtom);
   const setThread = useSetAtom(threadAtom);
-  const hydrateThreadMessages = useSetAtom(hydrateThreadMessagesAtom);
+  const loadOtherChats = useSetAtom(loadOtherChatsAtom);
   const clearThreadMessages = useSetAtom(clearThreadMessagesAtom);
   const clearSelectedMessages = useSetAtom(clearSelectedMessagesAtom);
   const resetChatQueue = useSetAtom(resetChatQueueAtom);
@@ -88,15 +86,12 @@ const useCompareWorkspace = () => {
 
       setActiveWorkspaceAccount(accountId);
       try {
-        const [messages, { config }] = await Promise.all([
-          getMessages(),
-          readRecords(),
-          loadAssistants(),
-        ]);
+        const [{ config, chats }] = await Promise.all([readRecords(), loadAssistants()]);
         if (cancelled) return;
         setConfig(config);
-        hydrateThreadMessages(interruptPendingRequests(messages || {}));
         setWorkspaceReady(true);
+        // Nothing here shows a chat, so none has to come first.
+        void loadOtherChats(chats.map(({ id }) => id));
       } catch (loadError) {
         console.error('Failed to load the workspace for compare', loadError);
         if (!cancelled) setError('Your local workspace could not be loaded.');
@@ -112,9 +107,9 @@ const useCompareWorkspace = () => {
     clearSelectedMessages,
     clearThreadMessages,
     closeSettings,
-    hydrateThreadMessages,
     isLoaded,
     loadAssistants,
+    loadOtherChats,
     resetAssistants,
     resetChatQueue,
     setConfig,

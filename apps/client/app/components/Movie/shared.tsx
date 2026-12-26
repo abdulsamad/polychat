@@ -4,6 +4,7 @@ import { LoaderCircleIcon } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { cn } from '@/utils';
+import { isStorageFull } from '@/utils/save-status';
 import { MovieInUseError } from '@/hooks/useMovieUniverse';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { Button } from '@/components/ui/button';
@@ -53,7 +54,7 @@ export const reportMovieError = (error: unknown, fallback: string) => {
     return;
   }
   console.error(fallback, error);
-  if (error instanceof DOMException && error.name === 'QuotaExceededError') {
+  if (isStorageFull(error)) {
     toast.error(fallback, { description: 'This device is out of storage space.' });
     return;
   }

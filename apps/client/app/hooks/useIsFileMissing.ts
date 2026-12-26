@@ -3,10 +3,10 @@ import type { ImageAttachment } from 'utils';
 
 import { useIsStaticExport } from '@/components/Message/static-export';
 import { isDemoFile } from '@/utils/demo-files';
-import { getChatFile } from '@/utils/lforage';
+import { hasChatFile } from '@/utils/lforage';
 import { isPointer } from '@/utils/stored-files';
 
-const isHere = async (fileId: string) => isDemoFile(fileId) || Boolean(await getChatFile(fileId));
+const isHere = async (fileId: string) => isDemoFile(fileId) || (await hasChatFile(fileId));
 
 /** The ids of those that this browser no longer has. */
 export const useMissingFiles = (files: readonly ImageAttachment[]) => {

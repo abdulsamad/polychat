@@ -20,7 +20,12 @@ import {
   type IThreadSettings,
 } from '@/store';
 import { resetSavedReportsAtom } from '@/store/saved-reports';
-import { clearLocalData, deleteAllChats, getUserSettings } from '@/utils/lforage';
+import {
+  clearLocalData,
+  deleteAllChats,
+  dismissDemoThreads,
+  getUserSettings,
+} from '@/utils/lforage';
 import { stopRestore } from '@/utils/backup/running-restore';
 import { abortAllStreams } from '@/utils/chat-stream-registry';
 import { lockVault, resetVault } from '@/utils/byok-vault';
@@ -62,6 +67,8 @@ export const useDangerActions = ({
     replaceMessages([]);
     await waitForPersistence();
     await deleteAllChats();
+    // The examples too, which would come back to an empty list.
+    await dismissDemoThreads();
     refreshThreads();
     onOpenChange(false);
     toast.success('All chats deleted');

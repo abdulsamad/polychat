@@ -75,8 +75,10 @@ const SaveNotice = () => {
             size="sm"
             aria-disabled={isRetrying}
             className="ml-7 h-8 shrink-0 rounded-full sm:ml-auto pointer-coarse:h-11"
-            onClick={(event) => void tryAgain(event.detail === 0)}>
-            {isRetrying ? 'Trying...' : 'Try again'}
+            onClick={(event) =>
+              shown.needsReload ? location.reload() : void tryAgain(event.detail === 0)
+            }>
+            {shown.needsReload ? 'Reload' : isRetrying ? 'Trying...' : 'Try again'}
           </Button>
         </Alert>
       )}
