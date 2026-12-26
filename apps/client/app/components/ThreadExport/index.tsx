@@ -248,11 +248,13 @@ const ExportMessage = ({
   const authorName = isUser ? USER_NAME : assistantName || (isNamed && known.text) || 'Assistant';
   const isDemo = Boolean(thread.metadata.isDemo);
   const modelOption = findModel(model);
-  // Examples are not a run the reader made, so they name no model, as in the chat.
+  // Examples are not a run the reader made, so they say so, as in the chat.
   const displayModel = isDemo
     ? thread.metadata.demoKeyModel
       ? `Example - ${thread.metadata.demoKeyModel} with an API key`
-      : 'Example'
+      : modelOption
+        ? `Example - ${modelOption.text}`
+        : 'Example'
     : modelOption?.text || model;
   const modelLabel = displayModel && (
     <span className="inline-flex min-w-0 max-w-full items-center gap-1">

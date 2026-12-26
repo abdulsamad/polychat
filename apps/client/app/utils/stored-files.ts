@@ -12,6 +12,7 @@ import type { ImageAttachment } from 'utils';
 import type { IMessage } from '@/store';
 import { readFileAsDataUrl } from '@/utils';
 import { decodeDataUrl } from '@/utils/data-url';
+import { fetchDemoFile } from '@/utils/demo-files';
 import { canKeepBlobs, getChatFile, hashFile, readChatFile, saveChatFile } from '@/utils/lforage';
 import { isPythonFile } from '@/utils/python/chat-files';
 
@@ -29,13 +30,16 @@ export const isFileId = (id: unknown): id is string =>
 
 export const isPointer = ({ dataUrl, fileId }: ImageAttachment) => !dataUrl && Boolean(fileId);
 
-/** Not an example chat's file, which is only an address on this site. */
+/** Not an example chat's picture, which is only an address on this site. */
 export const isKeptHere = (attachment: ImageAttachment) =>
   isPointer(attachment) || attachment.dataUrl.startsWith('data:');
 
-/** The file of a pointer, or null when this browser no longer has it whole. */
+/**
+ * The file of a pointer, or null when this browser no longer has it whole. An example's is fetched,
+ * and throws a `DemoFileError` when that fails.
+ */
 export const readStoredFile = async ({ fileId, mediaType }: ImageAttachment) => {
-  const blob = fileId ? await readChatFile(fileId) : null;
+  const blob = fileId ? ((await readChatFile(fileId)) ?? (await fetchDemoFile(fileId))) : null;
   // The same bytes may have been saved first under another type.
   return blob && blob.slice(0, blob.size, mediaType);
 };

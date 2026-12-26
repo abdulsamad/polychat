@@ -1,19 +1,20 @@
 import { useEffect, useId, useState } from 'react';
 import { Link } from 'react-router';
+import { useUser } from '@clerk/react-router';
 import { useAtomValue } from 'jotai';
 import {
-  BrainCircuitIcon,
   ChevronRightIcon,
   ClapperboardIcon,
   Columns3Icon,
-  FileSpreadsheetIcon,
-  GlobeIcon,
+  FileTextIcon,
   ImageIcon,
-  ImagesIcon,
   MessageSquareIcon,
   PencilRulerIcon,
   ScanSearchIcon,
-  TrophyIcon,
+  ScrollTextIcon,
+  TrendingDownIcon,
+  TrendingUpIcon,
+  WalletIcon,
   WorkflowIcon,
   type LucideIcon,
 } from 'lucide-react';
@@ -25,16 +26,16 @@ import { cn } from '@/utils';
 import { getThreads } from '@/utils/lforage';
 
 const demoIcons: Record<string, LucideIcon> = {
-  'demo-spreadsheet': FileSpreadsheetIcon,
   'demo-sketch': PencilRulerIcon,
-  'demo-think': BrainCircuitIcon,
-  'demo-saturn': ImagesIcon,
-  'demo-cup': TrophyIcon,
-  'demo-diagram': WorkflowIcon,
-  'demo-search': GlobeIcon,
+  'demo-profit': TrendingDownIcon,
   'demo-image': ImageIcon,
-  'demo-photo': ScanSearchIcon,
+  'demo-contract': ScrollTextIcon,
   'demo-video': ClapperboardIcon,
+  'demo-spending': WalletIcon,
+  'demo-photo': ScanSearchIcon,
+  'demo-survey': FileTextIcon,
+  'demo-diagram': WorkflowIcon,
+  'demo-forecast': TrendingUpIcon,
 };
 
 interface DemoCard {
@@ -53,11 +54,11 @@ const compareCard: DemoCard = {
   id: 'demo-compare',
   name: 'Compare 3 models',
   href: `/compare?${DEMO_COMPARE_PARAM}=1`,
-  summary: 'One question, 3 answers',
+  summary: '3 answers - API key',
   Icon: Columns3Icon,
 };
 
-const compareWideSummary = 'Gemini, GPT and Claude answer the same question side by side';
+const compareWideSummary = 'Gemini, GPT and Claude answer the same question side by side - API key';
 
 /**
  * The example chats as cards on the empty home screen. Phones keep the sidebar closed, so without
@@ -69,6 +70,7 @@ const DemoCards = () => {
   const [demos, setDemos] = useState<IThreads>([]);
   const [hasLoaded, setHasLoaded] = useState(false);
   const idPrefix = useId();
+  const { isSignedIn } = useUser();
 
   useEffect(() => {
     if (!workspaceReady) return;
@@ -93,7 +95,7 @@ const DemoCards = () => {
 
   // Most first visits have demos, so hold their row on phones while storage loads; otherwise
   // the centered greeting jumps up when the cards arrive.
-  if (!hasLoaded) return <div aria-hidden="true" className="mt-6 min-h-[12rem] sm:hidden" />;
+  if (!hasLoaded) return <div aria-hidden="true" className="mt-6 min-h-[13.5rem] sm:hidden" />;
   if (!demos.length) return null;
 
   const cards: DemoCard[] = [
@@ -112,9 +114,12 @@ const DemoCards = () => {
     <section className="@container mt-6 w-full max-w-3xl" aria-labelledby="demo-cards-heading">
       <h2
         id="demo-cards-heading"
-        className="mb-2 text-left text-sm font-medium text-foreground @min-[30.5rem]:my-3 @min-[30.5rem]:text-center @min-[30.5rem]:text-base @min-[30.5rem]:font-semibold">
+        className="text-left text-sm font-medium text-foreground @min-[30.5rem]:mt-3 @min-[30.5rem]:text-center @min-[30.5rem]:text-base @min-[30.5rem]:font-semibold">
         Explore examples
       </h2>
+      <p className="mt-0.5 mb-2 text-left text-xs text-muted-foreground @min-[30.5rem]:mb-3 @min-[30.5rem]:text-center">
+        Some used an API key. The rest work free{isSignedIn ? '' : ' after you sign in'}.
+      </p>
       {/* Phones scroll two rows of cards sideways above the composer; wider screens wrap them in
           centered rows. Sized by this section, not the window: the sidebar takes part of that. role="list" keeps Safari announcing a list once Tailwind removes the markers. */}
       <ul

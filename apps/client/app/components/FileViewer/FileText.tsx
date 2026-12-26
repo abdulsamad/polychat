@@ -5,6 +5,7 @@ import type { ImageAttachment } from 'utils';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
+import { DEMO_FILE_PROBLEM, DemoFileError } from '@/utils/demo-files';
 import { downloadAttachment } from '@/utils/download-attachment';
 import { readTextOfFile } from '@/utils/file-text';
 import type { FileText as Text, FileTextProblem, FileTextResult } from '@/utils/file-text/read';
@@ -14,6 +15,7 @@ import { FilePart, markClassNames } from './pieces';
 
 const problems: Record<FileTextProblem, { title: string; detail: string }> = {
   missing: { title: FILE_MISSING_TEXT, detail: 'Attach it again to read it.' },
+  'not-loaded': DEMO_FILE_PROBLEM,
   damaged: {
     title: "This file can't be read",
     detail: 'It may be damaged or locked with a password. You can still download it.',
@@ -31,10 +33,27 @@ const problems: Record<FileTextProblem, { title: string; detail: string }> = {
 const countPictures = (count: number, hasRepeats: boolean) =>
   count === 1 ? '1 picture' : `${count.toLocaleString()} ${hasRepeats ? 'different ' : ''}pictures`;
 
-const Problem = ({ title, detail }: { title: string; detail?: string }) => (
+const Problem = ({
+  title,
+  detail,
+  onRetry,
+}: {
+  title: string;
+  detail?: string;
+  onRetry?: () => void;
+}) => (
   <div className="flex flex-1 flex-col items-center justify-center gap-1 px-4 text-center">
     <h3 className="font-semibold">{title}</h3>
     {detail && <p className="text-sm text-muted-foreground">{detail}</p>}
+    {onRetry && (
+      <Button
+        type="button"
+        variant="outline"
+        className="mt-3 pointer-coarse:h-11"
+        onClick={onRetry}>
+        Try again
+      </Button>
+    )}
   </div>
 );
 
@@ -110,6 +129,7 @@ const Parts = ({ parts }: Pick<Text, 'parts'>) => {
 
 const FileText = ({ attachment }: { attachment: ImageAttachment }) => {
   const [result, setResult] = useState<FileTextResult>();
+  const [attempt, setAttempt] = useState(0);
   const isPlain = isTextFile(attachment);
 
   useEffect(() => {
@@ -119,10 +139,10 @@ const FileText = ({ attachment }: { attachment: ImageAttachment }) => {
     };
     readTextOfFile(attachment, controller.signal).then(show, (error) => {
       console.error('Failed to open a file:', error);
-      show({ problem: 'unavailable' });
+      show({ problem: error instanceof DemoFileError ? 'not-loaded' : 'unavailable' });
     });
     return () => controller.abort();
-  }, [attachment]);
+  }, [attachment, attempt]);
 
   const problem = result && 'problem' in result ? result.problem : undefined;
   const text = result && 'parts' in result ? result : undefined;
@@ -140,7 +160,7 @@ const FileText = ({ attachment }: { attachment: ImageAttachment }) => {
           Reading the file
         </p>
       )}
-      {result && problem !== 'missing' && (
+      {result && problem !== 'missing' && problem !== 'not-loaded' && (
         <div className="mb-5 grid gap-3">
           <Button
             type="button"
@@ -155,7 +175,19 @@ const FileText = ({ attachment }: { attachment: ImageAttachment }) => {
           {text && !text.isWhole && <PartNote />}
         </div>
       )}
-      {problem && <Problem {...problems[problem]} />}
+      {problem && (
+        <Problem
+          {...problems[problem]}
+          onRetry={
+            problem === 'not-loaded'
+              ? () => {
+                  setResult(undefined);
+                  setAttempt((count) => count + 1);
+                }
+              : undefined
+          }
+        />
+      )}
       {isEmpty && (
         <Problem
           title={isPlain ? 'This file is empty' : 'There is no text in this file'}
