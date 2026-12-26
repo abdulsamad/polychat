@@ -26,6 +26,7 @@ import {
   queuedChatJobsAtom,
   interruptPendingRequests,
   moveWaitingPromptsAtom,
+  removeThreadMessageAtom,
   resetChatQueueAtom,
   resumeChatQueueAtom,
   threadAtom,
@@ -39,6 +40,12 @@ import {
 } from '@/store';
 
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
+import {
+  abortThreadStream,
+  discardThreadStream,
+  endUnsentRequest,
+  registerActiveStream,
+} from '@/utils/chat-stream-registry';
 import { getRetryRun } from '@/utils/retry-run';
 
 const job = (thread: ReturnType<typeof getDefaultThread>, id: string, messages: IMessage[] = []) =>
@@ -514,6 +521,40 @@ test('a reload offers no Retry on a video the provider accepted', () => {
     retryable([videoPrompt('a', 'failed'), videoReply('a', { jobId: 'j', terminal: true })]),
     'a'
   );
+});
+
+test('a video stopped before it was asked for leaves no card, and its prompt keeps its key', () => {
+  const store = createStore();
+  const thread = getDefaultThread();
+  thread.settings = { ...thread.settings, modelType: 'video' };
+  const start = (id: string) => {
+    const video = { ...job(thread, id), videoKey: `key-${id}` };
+    store.set(enqueueChatJobAtom, video);
+    store.set(dequeueNextChatJobAtom);
+    const controller = new AbortController();
+    registerActiveStream(thread.id, controller);
+    return { video, signal: controller.signal };
+  };
+  const has = ({ assistantMessageId }: ChatJob) =>
+    store.get(threadMessagesAtom)[thread.id].some(({ id }) => id === assistantMessageId);
+  const remove = (message: { threadId: ChatJob['threadId']; id: string }) =>
+    store.set(removeThreadMessageAtom, message);
+
+  const stopped = start('v1');
+  assert.ok(has(stopped.video));
+  abortThreadStream(thread.id);
+  assert.deepEqual(endUnsentRequest(stopped.video, stopped.signal, remove), {
+    status: 'cancelled',
+    videoKey: 'key-v1',
+  });
+  assert.equal(has(stopped.video), false);
+  finish(store);
+
+  // Taken over by another tab, the chat is that tab's to change.
+  const discarded = start('v2');
+  discardThreadStream(thread.id);
+  endUnsentRequest(discarded.video, discarded.signal, remove);
+  assert.ok(has(discarded.video));
 });
 
 test("a video's card settles its own prompt, and fails it once the provider gives up", () => {

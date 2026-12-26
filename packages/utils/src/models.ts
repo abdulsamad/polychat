@@ -536,12 +536,20 @@ export const imageSizes = (
 
 export type ImageSizeType = ImageSizeOptions<ReturnType<typeof imageSizes>>;
 
-export const imageDimensions = (size: string): [number, number] => {
-  const match = /^(\d+)x(\d+)$/.exec(size);
-  if (match) return [Number(match[1]), Number(match[2])];
+/** How far from square the page holds room for a picture: beyond that it is a mere line. */
+export const MAX_PICTURE_RATIO = 20;
 
-  const aspectRatio = /^(\d+):(\d+)$/.exec(size);
-  if (aspectRatio) return [Number(aspectRatio[1]) * 100, Number(aspectRatio[2]) * 100];
+/** The size may come from an imported chat, so its shape is kept within reason. */
+export const imageDimensions = (size: string): [number, number] => {
+  const match = /^([1-9]\d*)([x:])([1-9]\d*)$/.exec(size);
+  if (match) {
+    const unit = match[2] === 'x' ? 1 : 100;
+    const [width, height] = [Number(match[1]) * unit, Number(match[3]) * unit];
+    return [
+      Math.min(width, height * MAX_PICTURE_RATIO),
+      Math.min(height, width * MAX_PICTURE_RATIO),
+    ];
+  }
 
   const resolution = Number.parseInt(size, 10);
   return resolution > 0 ? [resolution * 1024, resolution * 1024] : [1024, 1024];

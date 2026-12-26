@@ -47,7 +47,10 @@ import { Slider } from '@/components/ui/slider';
 import { Separator } from '@/components/ui/separator';
 import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/utils';
+import { useFileUrl } from '@/hooks/useFileUrl';
 import type { ViewerImage } from '@/utils/chat-images';
+import type { FileUrl } from '@/utils/file-urls';
+import { PICTURE_MISSING_TEXT, pictureAsAttachment } from '@/utils/stored-files';
 import {
   FULL_CROP,
   cropToDisplay,
@@ -147,20 +150,24 @@ const formatBytes = (value: number) => {
 
 interface ImageMetadataProps {
   image: Pick<ViewerImage, 'url' | 'size' | 'name'>;
+  /** A picture kept apart, whose address doesn't say what it is. */
+  file?: FileUrl;
   naturalDimensions: [number, number];
 }
 
 export const ImageMetadata = ({
   image: { url, size, name },
+  file,
   naturalDimensions,
 }: ImageMetadataProps) => {
   const [width, height] = useMemo(() => (size ? imageDimensions(size) : [0, 0]), [size]);
   const sourceBytes = useMemo(() => {
+    if (file) return file.size;
     const encoded = url?.match(/^data:[^,]+;base64,(.+)$/)?.[1];
     if (!encoded) return 0;
     const padding = encoded.endsWith('==') ? 2 : encoded.endsWith('=') ? 1 : 0;
     return Math.max(0, Math.floor((encoded.length * 3) / 4) - padding);
-  }, [url]);
+  }, [file, url]);
 
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
@@ -175,7 +182,7 @@ export const ImageMetadata = ({
         {naturalDimensions[0] || width || '?'} x {naturalDimensions[1] || height || '?'}px
       </dd>
       <dt className="text-muted-foreground">Format</dt>
-      <dd>{url?.match(/^data:([^;,]+)/)?.[1] || 'image/png'}</dd>
+      <dd>{file?.type || url?.match(/^data:([^;,]+)/)?.[1] || 'image/png'}</dd>
       {size && (
         <>
           <dt className="text-muted-foreground">Requested size</dt>
@@ -256,7 +263,8 @@ const ImageEditor = ({
   onImageError,
   viewOnly: isPreview = false,
 }: ImageEditorProps) => {
-  const { url, alt, pageUrl } = image;
+  const { alt, pageUrl } = image;
+  const { url, file, isMissing } = useFileUrl(pictureAsAttachment(image));
   // Another site's picture can be shown but not read, so edits and export would fail.
   const viewOnly = isPreview || Boolean(pageUrl);
   const label = alt || (pageUrl ? 'Image from the web' : 'Generated image');
@@ -271,7 +279,8 @@ const ImageEditor = ({
   const [cropDraft, setCropDraft] = useState<CropRect>();
   const [cropShape, setCropShape] = useState<CropShape>('free');
   const [naturalDimensions, setNaturalDimensions] = useState<[number, number]>([0, 0]);
-  const [hasFailed, setHasFailed] = useState(false);
+  const [couldNotLoad, setCouldNotLoad] = useState(false);
+  const hasFailed = couldNotLoad || isMissing;
   const [isDownloading, setIsDownloading] = useState(false);
   const previousRef = useRef<HTMLButtonElement>(null);
   const nextRef = useRef<HTMLButtonElement>(null);
@@ -345,7 +354,8 @@ const ImageEditor = ({
     setCrop(undefined);
   };
 
-  const renderEditedBlob = () => renderImageBlob(image, { rotation, flipX, flipY, filter, crop });
+  const renderEditedBlob = () =>
+    renderImageBlob({ ...image, url }, { rotation, flipX, flipY, filter, crop });
 
   const downloadImage = async () => {
     if (isDownloading) return;
@@ -406,7 +416,7 @@ const ImageEditor = ({
     }
   };
 
-  const isEditLocked = isCropping || hasFailed;
+  const isEditLocked = isCropping || hasFailed || !url;
   const actions = [
     {
       label: 'Download image',
@@ -503,32 +513,38 @@ const ImageEditor = ({
         )}
         onLoad={({ width, height }) => setNaturalDimensions([width, height])}
         onError={() => {
-          setHasFailed(true);
+          setCouldNotLoad(true);
           onImageError?.();
         }}>
         {(zoom) => (
           <>
-            {hasFailed && (
-              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 px-6 text-center text-white/70">
-                <ImageOffIcon className="size-10" aria-hidden="true" />
-                <p className="text-sm font-medium text-white">Image unavailable</p>
-                <p className="text-xs">
-                  {pageUrl
-                    ? "This image can't be shown here. Open its page below."
-                    : 'This image is no longer available.'}
-                </p>
-              </div>
-            )}
-
-            {/* From another site, so it may take a while. */}
-            {pageUrl && !zoom.isReady && !hasFailed && (
-              <div
-                role="status"
-                className="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 text-sm text-white/70">
-                <Spinner aria-hidden="true" />
-                Loading image
-              </div>
-            )}
+            {/* Always mounted, so what it comes to say is announced. */}
+            <div
+              role="status"
+              className="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 px-6 text-sm text-white/70">
+              {hasFailed ? (
+                <div className="flex flex-col items-center gap-2 text-center">
+                  <ImageOffIcon className="size-10" aria-hidden="true" />
+                  <p className="font-medium text-white">Image unavailable</p>
+                  <p className="text-xs">
+                    {pageUrl
+                      ? "This image can't be shown here. Open its page below."
+                      : isMissing
+                        ? PICTURE_MISSING_TEXT
+                        : 'This image is no longer available.'}
+                  </p>
+                </div>
+              ) : (
+                // From another site, or not read yet, so it may take a while.
+                (pageUrl || !url) &&
+                !zoom.isReady && (
+                  <>
+                    <Spinner aria-hidden="true" />
+                    Loading image
+                  </>
+                )
+              )}
+            </div>
 
             {isCropping && cropDraft && zoom.contentRect && (
               <CropFrame
@@ -756,7 +772,7 @@ const ImageEditor = ({
           <AccordionItem value="metadata">
             <AccordionTrigger>Image details</AccordionTrigger>
             <AccordionContent>
-              <ImageMetadata image={image} naturalDimensions={naturalDimensions} />
+              <ImageMetadata image={image} file={file} naturalDimensions={naturalDimensions} />
             </AccordionContent>
           </AccordionItem>
         </Accordion>

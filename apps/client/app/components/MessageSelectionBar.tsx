@@ -56,13 +56,16 @@ import {
 import useSubmitMessage from '@/hooks/useSubmitMessage';
 import { useThreadForks } from '@/hooks/useThreadForks';
 import { canEditPrompt, getRegenerableId } from '@/utils/message-actions';
-import { isDrawableImage } from '@/utils';
+import type { ImageAttachment } from 'utils';
+import { getMainPicture, readPicture } from '@/utils/chat-images';
 import { shareWithFiles } from '@/utils/share-message';
+import { FILE_MISSING_TEXT } from '@/utils/stored-files';
 import { canForkMessage } from '@/utils/thread-forks';
 import { useBackDismiss } from '@/hooks/useBackDismiss';
 
 type CopyableItem =
-  { type: 'text'; label: string; value: string } | { type: 'image'; label: string; value: string };
+  | { type: 'text'; label: string; value: string }
+  | { type: 'image'; label: string; value: ImageAttachment };
 
 const stripQuoteMarkdown = (value: string) =>
   value
@@ -118,11 +121,8 @@ const getCopyableItems = (message: IMessage | undefined) => {
     });
   });
 
-  const imageSource =
-    message.type === 'image_url'
-      ? message.image_url.url
-      : message.imageAttachments?.find(isDrawableImage)?.dataUrl;
-  if (imageSource) items.push({ type: 'image', label: 'Copy image', value: imageSource });
+  const picture = getMainPicture(message);
+  if (picture) items.push({ type: 'image', label: 'Copy image', value: picture });
 
   return items;
 };
@@ -153,9 +153,7 @@ const MessageSelectionBar = () => {
   );
   const selectedText = selectedMessages
     .map((message) =>
-      message.type === 'image_url'
-        ? message.image_url.alt || message.image_url.url
-        : message.content
+      message.type === 'image_url' ? message.image_url.alt || 'Generated image' : message.content
     )
     .filter(Boolean)
     .join('\n\n');
@@ -251,10 +249,11 @@ const MessageSelectionBar = () => {
           throw new Error('Image clipboard is not supported');
         }
 
-        const response = await fetch(item.value);
-        if (!response.ok) throw new Error(`Image request failed: ${response.status}`);
-
-        const blob = await response.blob();
+        const blob = await readPicture(item.value);
+        if (!blob) {
+          toast.error(FILE_MISSING_TEXT);
+          return;
+        }
         if (!blob.type.startsWith('image/')) throw new Error('Image data is invalid');
 
         await navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })]);
@@ -416,7 +415,11 @@ const MessageSelectionBar = () => {
                     className="aria-disabled:opacity-50"
                     onSelect={() => {
                       if (!canResend) toast.info(resendWaitHint);
-                      else if (regenerateReply(regenerableId)) clearSelection();
+                      else {
+                        void regenerateReply(regenerableId).then((sent) => {
+                          if (sent) clearSelection();
+                        });
+                      }
                     }}>
                     <RefreshCwIcon />
                     {regenerateLabel}
