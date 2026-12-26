@@ -30,6 +30,7 @@ import {
   getGeneratedVideo,
 } from '@/utils/api-calls';
 import { buildContextMessages, getContextMessageLimit } from '@/utils/chat-context';
+import { sortEarlierFiles, wereItsPagesRefused } from '@/utils/message-actions';
 import { getWebAccess, isWebSearchOn } from '@/utils/model-capabilities';
 import { canRunPython, getRequestKeys } from '@/utils/request-keys';
 import { getVideoSettings, getVideoShape } from '@/utils/video-settings';
@@ -38,10 +39,11 @@ import {
   collectPythonFiles,
   getRunnablePythonNote,
   hasDataOrDocument,
+  isDocument,
   isOfficeFile,
   MIN_OFFICE_FILE_CHARS,
 } from '@/utils/python/chat-files';
-import { nameMissingFiles, withFiles } from '@/utils/stored-files';
+import { isKeptHere, nameMissingFiles, withFiles } from '@/utils/stored-files';
 import { isDiscardedStream } from '@/utils/chat-stream-registry';
 import { readDocumentPictures } from '@/utils/document-pictures';
 import { endPythonRuns, toFileAttachment, upsertPythonRun } from '@/utils/reply-parts';
@@ -349,9 +351,12 @@ const useHandleChatResponse = () => {
           : undefined;
 
         const isMultiTurn = thread.settings.conversationContextMode === 'multi-turn';
-        const [asked, ...history] = await withFiles<
-          Pick<IMessage, 'content' | 'imageAttachments' | 'fileAttachments'>
-        >([{ content: prompt, imageAttachments }, ...messages]);
+        const [[asked], history] = await Promise.all([
+          withFiles<Pick<IMessage, 'content' | 'imageAttachments' | 'fileAttachments'>>([
+            { content: prompt, imageAttachments },
+          ]),
+          withFiles(messages),
+        ]);
         const { content: askedText, imageAttachments: askedFiles = [] } = nameMissingFiles(asked);
         // Named from the whole chat, as Run names them, or a name used twice could open the older file.
         const chatFiles = collectPythonFiles([...history, asked]);
@@ -380,23 +385,34 @@ const useHandleChatResponse = () => {
             ? `${askedText}${note}`
             : askedText;
 
+        const textHistory = history.filter(({ type }) => type === 'text');
+        let wasRefused = false;
+        let arePicturesLeftOut: IMessage['arePicturesLeftOut'];
+        let wereRefused: IMessage['wereRefused'];
+        const contextMessages = isMultiTurn
+          ? buildContextMessages(textHistory, sentPrompt, askedFiles, {
+              maxMessages: getContextMessageLimit(thread.settings.contextMessageLimit),
+              hosted: !apiKey,
+              pythonFileNames: pythonFiles?.names,
+              pickFilesToSend: (files, message) => {
+                wasRefused = wereItsPagesRefused(textHistory, message, thread.settings.model);
+                const { sent } = sortEarlierFiles(option, files.filter(isKeptHere), {
+                  asked: askedFiles,
+                  runsPython: Boolean(pythonFiles),
+                  wasRefused,
+                });
+                if (wasRefused && sent.some(isDocument)) arePicturesLeftOut = true;
+                return sent;
+              },
+            }).map(({ fileAttachments: _none, ...message }) => nameMissingFiles(message))
+          : undefined;
+
         // Timing for speed stats, from the request to its first answer token and to its end.
         const requestStartedAt = performance.now();
         let ttftMs: number | undefined;
         const stream = await getGeneratedText({
-          ...(isMultiTurn
-            ? {
-                messages: buildContextMessages(
-                  messages.filter(({ type }) => type === 'text'),
-                  sentPrompt,
-                  askedFiles,
-                  {
-                    maxMessages: getContextMessageLimit(thread.settings.contextMessageLimit),
-                    hosted: !apiKey,
-                    pythonFileNames: pythonFiles?.names,
-                  }
-                ),
-              }
+          ...(contextMessages
+            ? { messages: contextMessages }
             : { prompt: sentPrompt, imageAttachments: askedFiles }),
           model: thread.settings.model,
           provider,
@@ -426,8 +442,8 @@ const useHandleChatResponse = () => {
                 : undefined,
           },
           python: pythonFiles && python && { ...pythonFiles, run: python.run },
-          readPictures: option?.supportsVision ? readDocumentPictures : undefined,
-          readsPdfs: !option || Boolean(option.supportsFiles),
+          readPictures: option?.supportsVision && !wasRefused ? readDocumentPictures : undefined,
+          readsPdfs: !wasRefused && (!option || Boolean(option.supportsFiles)),
           getToken,
           apiKey,
           signal,
@@ -463,7 +479,6 @@ const useHandleChatResponse = () => {
               : 'no-key'
             : undefined;
         const searchService = firecrawlKey ? ('firecrawl' as const) : undefined;
-        let arePicturesLeftOut: IMessage['arePicturesLeftOut'];
         let webActivity: IMessage['webActivity'];
         let wroteStreamingMessage = false;
         let reasoningComplete = false;
@@ -500,6 +515,7 @@ const useHandleChatResponse = () => {
               ...(searchService && searchQueries.length ? { searchService } : {}),
               ...(webProblem ? { webProblem } : {}),
               ...(arePicturesLeftOut ? { arePicturesLeftOut } : {}),
+              ...(wereRefused ? { wereRefused } : {}),
               metadata: {
                 model: thread.settings.model,
                 profile: thread.settings.profile,
@@ -510,6 +526,9 @@ const useHandleChatResponse = () => {
                 ...(responseMetadata
                   ? {
                       usage: responseMetadata.metadata.usage,
+                      ...(responseMetadata.metadata.firstInputTokens !== undefined && {
+                        firstInputTokens: responseMetadata.metadata.firstInputTokens,
+                      }),
                       ...(responseMetadata.metadata.imageUsageUnreported
                         ? { imageUsageUnreported: true }
                         : {}),
@@ -556,6 +575,7 @@ const useHandleChatResponse = () => {
                 ...(searchService && searchQueries.length ? { searchService } : {}),
                 ...(webProblem ? { webProblem } : {}),
                 ...(arePicturesLeftOut ? { arePicturesLeftOut } : {}),
+                ...(wereRefused ? { wereRefused } : {}),
                 ...(webActivity ? { webActivity } : {}),
                 metadata: {
                   model: thread.settings.model,
@@ -707,6 +727,7 @@ const useHandleChatResponse = () => {
             } else if (part.type === 'document-pictures') {
               if (part.state === 'left-out') {
                 arePicturesLeftOut = true;
+                if (part.wereRefused) wereRefused = true;
                 scheduleMessageUpdate();
               }
             } else if (part.type === 'metadata') {

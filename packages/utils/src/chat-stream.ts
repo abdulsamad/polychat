@@ -6,6 +6,8 @@ export interface ChatResponseMetadata {
     reasoningTokens?: number;
     cachedInputTokens?: number;
   };
+  /** The input of the reply's first step. `usage` adds up every step. */
+  firstInputTokens?: number;
   finishReason?: string;
   /** Exact request cost in USD when the provider reports it (OpenRouter usage accounting). */
   costUsd?: number;
@@ -176,8 +178,8 @@ export type ChatStreamPart =
   | { type: 'web-credits'; credits: number }
   /**
    * The pictures inside attached documents: being drawn, drawn, or left out of the request, since
-   * they couldn't be read here or the provider refused them.
+   * they couldn't be read here or the provider refused them. `wereRefused` only when it said so.
    */
-  | { type: 'document-pictures'; state: 'drawing' | 'drawn' | 'left-out' }
+  | { type: 'document-pictures'; state: 'drawing' | 'drawn' | 'left-out'; wereRefused?: boolean }
   | { type: 'metadata'; metadata: ChatResponseMetadata }
   | { type: 'error'; error: string };

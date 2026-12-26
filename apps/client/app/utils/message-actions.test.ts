@@ -3,13 +3,15 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { IMessage } from '@/store';
-import { DOCX_MEDIA_TYPE, PPTX_MEDIA_TYPE } from '@/utils';
+import { DOCX_MEDIA_TYPE, PDF_MEDIA_TYPE, PPTX_MEDIA_TYPE } from '@/utils';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import {
   canEditPrompt,
   canModelReadFiles,
   getRegenerableId,
   isPaidVideo,
+  sortEarlierFiles,
+  wereItsPagesRefused,
 } from '@/utils/message-actions';
 
 const prompt = (id: string, requestState?: IMessage['metadata']['requestState'], content = id) =>
@@ -92,4 +94,90 @@ test('a model that runs Python takes the files that code can open, and no others
       runsPython
     );
   assert.deepEqual([canOpen(true), canOpen(false)], [true, false]);
+});
+
+test('an earlier document goes again only while the model sees one, just as it did at first', () => {
+  const file = (name: string, mediaType: string, mb = 1) => ({
+    id: name,
+    name,
+    mediaType,
+    size: mb * 1_000_000,
+    dataUrl: '',
+  });
+  const pdf = file('plan.pdf', PDF_MEDIA_TYPE);
+  const big = file('big.pdf', PDF_MEDIA_TYPE, 45);
+  const huge = file('huge.pdf', PDF_MEDIA_TYPE, 60);
+  const word = file('a.docx', DOCX_MEDIA_TYPE);
+  const text = file('a.txt', 'text/plain');
+  const csv = file('a.csv', 'text/csv');
+  const photo = file('a.png', 'image/png', 10);
+  const sort = (
+    files: ReturnType<typeof file>[],
+    { reads = true, runsPython = false, asked = [] as typeof files, wasRefused = false } = {}
+  ) => {
+    const model = { type: 'text', provider: 'openai', supportsFiles: reads } as ModelOption;
+    const { sent, refused, forPython, unreadable } = sortEarlierFiles(model, files, {
+      asked,
+      runsPython,
+      wasRefused,
+    });
+    const lists = [sent, forPython, unreadable, ...(wasRefused ? [refused] : [])];
+    return lists.map((some) => some.map(({ name }) => name).join());
+  };
+
+  assert.deepEqual(sort([pdf, csv]), ['plan.pdf,a.csv', '', '']);
+  assert.deepEqual(sort([pdf, csv], { runsPython: true }), ['plan.pdf,a.csv', '', '']);
+  // Python only: it opens them on every turn, so nothing is sent.
+  assert.deepEqual(sort([pdf, csv], { reads: false, runsPython: true }), ['', 'plan.pdf', '']);
+  // Beside a document that the model sees, the PDF is named again, or the message would change.
+  assert.deepEqual(sort([word, pdf], { reads: false, runsPython: true }), [
+    'a.docx,plan.pdf',
+    'plan.pdf',
+    '',
+  ]);
+  assert.deepEqual(sort([word, pdf, text], { reads: false }), ['a.docx', '', 'plan.pdf,a.txt']);
+  assert.deepEqual(sort([pdf], { reads: false }), ['', '', 'plan.pdf']);
+  // Over the provider's limit, alone or with the new prompt's pictures.
+  assert.deepEqual(sort([huge]), ['', '', 'huge.pdf']);
+  assert.deepEqual(sort([huge], { runsPython: true }), ['', 'huge.pdf', '']);
+  assert.deepEqual(sort([big], { runsPython: true }), ['big.pdf', '', '']);
+  assert.deepEqual(sort([big], { runsPython: true, asked: [photo] }), ['', 'big.pdf', '']);
+  assert.deepEqual(sort([csv]), ['', '', '']);
+
+  // Refused before: a PDF alone stays here, and beside a Word file it is only named.
+  for (const runsPython of [true, false]) {
+    assert.deepEqual(sort([pdf, csv], { runsPython, wasRefused: true }), ['', '', '', 'plan.pdf']);
+  }
+  assert.deepEqual(sort([word, pdf], { runsPython: true, wasRefused: true }), [
+    'a.docx,plan.pdf',
+    '',
+    '',
+    'plan.pdf',
+  ]);
+  assert.deepEqual(sort([word, pdf], { wasRefused: true }), ['a.docx', '', '', 'plan.pdf']);
+  // One that is too large has a line of its own.
+  assert.deepEqual(sort([huge, pdf], { runsPython: true, wasRefused: true }), [
+    '',
+    'huge.pdf',
+    '',
+    'plan.pdf',
+  ]);
+});
+
+test('only the model whose reply came without the pages is not sent them again', () => {
+  const said = (id: string, model: string, mark?: Partial<IMessage>) =>
+    ({ ...reply(id), ...mark, metadata: { model } }) as IMessage;
+  const document = prompt('b');
+  const messages = [
+    prompt('a'),
+    said('a1', 'one', { wereRefused: true }),
+    document,
+    said('b1', 'two', { wereRefused: true }),
+    prompt('c'),
+    // Too large, or a lost connection.
+    said('c1', 'one', { arePicturesLeftOut: true }),
+  ];
+  assert.equal(wereItsPagesRefused(messages, document, 'two'), true);
+  assert.equal(wereItsPagesRefused(messages, document, 'one'), false);
+  assert.equal(wereItsPagesRefused(messages, undefined, 'two'), false);
 });

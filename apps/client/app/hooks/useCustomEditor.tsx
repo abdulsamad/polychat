@@ -27,6 +27,7 @@ import {
 } from '@/utils';
 import { getProviderKey, getProviderKeyStatus } from '@/utils/byok-vault';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
+import { isReadingFile } from '@/utils/chat-context';
 import { canModelReadFiles } from '@/utils/message-actions';
 import { describeLargePdfs, describePdfPages, getLargePdfs } from '@/utils/pdf';
 import { DATA_FILE_ACCEPT, DOCUMENT_ACCEPT, isPdf, isPythonFile } from '@/utils/python/chat-files';
@@ -39,8 +40,9 @@ import {
 } from '@/utils/read-attachments';
 import { canRunPython } from '@/utils/request-keys';
 import usePartlyReadNote from './usePartlyReadNote';
-import usePicturesNote, { useCountedPictures } from './usePicturesNote';
+import usePicturesNote from './usePicturesNote';
 import useReadFiles, { describeReading } from './useReadFiles';
+import useSentDocument from './useSentDocument';
 import { useByokModelAvailability } from './useByokModelAvailability';
 import useFileDrop, {
   formatList,
@@ -430,9 +432,6 @@ const useCustomEditor = () => {
     canAttachFiles && !runsPython
       ? describeLargePdfs(getLargePdfs(imageAttachments, provider), provider)
       : undefined;
-  const pagesNote = runsPython
-    ? describePdfPages(imageAttachments, { count: 1, seeing: canAttachFiles ? 1 : 0, provider })
-    : undefined;
   const { picturesNote } = usePicturesNote(imageAttachments, {
     count: canAttachDocuments ? 1 : 0,
     seeing: canAttachImages ? 1 : 0,
@@ -448,24 +447,40 @@ const useCustomEditor = () => {
       !getLargePdfs([file], provider).length &&
       ![...imageAttachments, ...readingFiles].some(({ name }) => name === file.name)
   );
+  const sentDocument = useSentDocument({
+    model: selectedModel,
+    isOwnKey: Boolean(selectedModel) && !isFreeModel,
+    runsPython,
+    attached: imageAttachments,
+    reading: readingFiles,
+  });
+  const areFilesReplaced =
+    [...imageAttachments, ...readingFiles].some(isReadingFile) || Boolean(sentDocument?.isPending);
+  // An earlier PDF that only Python opens is no different from one attached now.
+  const pagesNote = runsPython
+    ? describePdfPages([...(sentDocument?.kept ?? []), ...imageAttachments], {
+        count: 1,
+        seeing: canAttachFiles ? 1 : 0,
+        provider,
+      })
+    : undefined;
   const isOpenedByPython = (file: ImageAttachment) => canOpenEarlier && isPythonFile(file);
-  const unreachedFiles = earlierFiles.filter((file) => !isOpenedByPython(file));
-  // Python has no use for the pictures in them.
-  const earlierPictures = useCountedPictures(
-    canAttachImages && canAttachDocuments && !isFreeModel
-      ? earlierFiles.filter(isOpenedByPython)
-      : [],
-    runsPython
+  const unreachedFiles = earlierFiles.filter(
+    (file) =>
+      !isOpenedByPython(file) &&
+      ![
+        ...(sentDocument?.files ?? []),
+        ...(sentDocument?.missing ?? []),
+        ...(sentDocument?.refused ?? []),
+      ].some(({ id }) => id === file.id)
   );
-  const filesLeftOut = [
-    ...unreachedFiles,
-    ...earlierFiles.filter(
-      (file) =>
-        (canAttachFiles && isPdf(file) && isOpenedByPython(file)) ||
-        earlierPictures?.some((counted) => counted.id === file.id && counted.sent > 0)
-    ),
-  ];
-  const areOnlyPicturesLeftOut = !unreachedFiles.length;
+  // Python reads the text of a PDF, but only a model sees its pages, and those of the newest one.
+  const areOnlyPagesLeftOut = !unreachedFiles.length;
+  const filesLeftOut = areOnlyPagesLeftOut
+    ? earlierFiles.filter(
+        (file) => areFilesReplaced && canAttachFiles && isPdf(file) && isOpenedByPython(file)
+      )
+    : unreachedFiles;
 
   return {
     editor,
@@ -485,7 +500,10 @@ const useCustomEditor = () => {
     partlyReadNote,
     picturesNote,
     filesLeftOut,
-    areOnlyPicturesLeftOut,
+    areFilesReplaced,
+    areOnlyPagesLeftOut,
+    // While a new document waits for its answer, the line about the earlier files says enough.
+    sentDocument: sentDocument?.isPending && filesLeftOut.length ? undefined : sentDocument,
     canAttach,
     canAttachPictures: canAttachImages || canAttachVideos,
     attachLabel: `Attach ${formatList(attachableKinds)}`,

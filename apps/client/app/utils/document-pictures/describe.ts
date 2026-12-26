@@ -2,7 +2,7 @@ import type { SeenDocument } from './read';
 
 /** Kept on a reply that a provider took only without the pictures, or without the pages of a PDF. */
 export const PICTURES_LEFT_OUT_TEXT =
-  "Pictures or pages in your files couldn't be sent. This answer uses only their text.";
+  "Pictures or pages in your files couldn't be sent, so this answer doesn't use them.";
 
 /** Who gets the files: the chat's model, or each of a comparison. */
 export interface PictureReaders {

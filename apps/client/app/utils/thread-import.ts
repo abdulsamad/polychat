@@ -162,6 +162,8 @@ export const messageSchema = z
     ),
     webProblem: optional(z.enum(webProblems)),
     arePicturesLeftOut: optional(z.literal(true)),
+    wereRefused: optional(z.literal(true)),
+    isLeftOut: optional(z.literal(true)),
     image_url: imageSchema.optional(),
     video_url: videoSchema.optional(),
     metadata: z.object({
@@ -178,6 +180,7 @@ export const messageSchema = z
           cachedInputTokens: count,
         })
       ),
+      firstInputTokens: count,
       imageUsageUnreported: optional(z.boolean()),
       firecrawlCredits: count,
       finishReason: optional(z.string()),
