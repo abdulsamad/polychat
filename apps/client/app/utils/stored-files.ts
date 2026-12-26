@@ -319,8 +319,7 @@ export const storeFiles = async (
 
 /** The same for the pictures of Compare runs. */
 export const storeRunPictures = async <Run extends { columns: { image?: Picture }[] }>(
-  runs: readonly Run[],
-  save = saveChatFile
+  runs: readonly Run[]
 ) => {
   const fileIds = new Set<string>();
   if (!fileStore.isWriting) return { stored: [...runs], fileIds };
@@ -328,7 +327,8 @@ export const storeRunPictures = async <Run extends { columns: { image?: Picture 
   for (const run of runs) {
     const columns: Run['columns'] = [];
     for (const column of run.columns) {
-      const image = column.image && (await storePicture(column.image, { stored: fileIds, save }));
+      const image =
+        column.image && (await storePicture(column.image, { stored: fileIds, save: saveChatFile }));
       columns.push(image === column.image ? column : { ...column, image });
     }
     stored.push({ ...run, columns });
