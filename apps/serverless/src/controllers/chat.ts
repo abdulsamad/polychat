@@ -7,6 +7,7 @@ import {
   getAssistantConfig,
   getHostedReasoning,
   getReportedCostUsd,
+  getToday,
   isHostedModel,
   openRouterReasoning,
   supportedTextModels,
@@ -121,6 +122,8 @@ const chat = async (c: Context<AppContext>) => {
       modelConfig,
       imageAttachments = [],
       maxRetries,
+      // An app from before this field sends none. The server's own date can be a day off.
+      today = getToday(),
     } = parsed.data;
 
     if (!isHostedModel(model, 'text')) {
@@ -151,7 +154,8 @@ const chat = async (c: Context<AppContext>) => {
       profile as Parameters<typeof getAssistantConfig>[0],
       language,
       customInstructions,
-      modelConfig
+      modelConfig,
+      today
     );
 
     // Hosted thinking models think at Low at most; the others get no thinking setting.

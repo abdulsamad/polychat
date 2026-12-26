@@ -61,9 +61,9 @@ const Privacy = () => (
 
     <LegalSection title="Free models">
       <p>
-        When you use a free model, your message, its files, the earlier messages the model needs and
-        your assistant&apos;s instructions pass through our server. It sends them on and
-        doesn&apos;t store them. They go to one of these:
+        When you use a free model, your message, its files, the earlier messages the model needs,
+        your assistant&apos;s instructions and today&apos;s date pass through our server. It sends
+        them on and doesn&apos;t store them. They go to one of these:
       </p>
       <LegalList>
         <li>

@@ -104,6 +104,7 @@ const readAll = async (stream: ReadableStream<ChatStreamPart>) => {
 
 const chat = (imageTool?: Parameters<typeof streamByokText>[0]['imageTool']) =>
   streamByokText({
+    today: '2026-12-26',
     readsPdfs: true,
     model: 'gpt-test',
     provider: 'openai',
@@ -291,6 +292,7 @@ test('a thinking level reaches each provider in its own request field', async ()
     const calls = stubFetch(() => textReply('Hi'));
     await readAll(
       await streamByokText({
+        today: '2026-12-26',
         readsPdfs: true,
         model,
         provider,
@@ -324,6 +326,7 @@ test('Claude is asked to cache the chat before the new prompt, and nothing else 
     const calls = stubFetch(() => textReply('Hi'));
     await readAll(
       await streamByokText({
+        today: '2026-12-26',
         readsPdfs: true,
         model,
         provider,
@@ -367,6 +370,7 @@ test('a prompt with a link adds a tool for one turn, so nothing is cached for it
     ];
     await readAll(
       await streamByokText({
+        today: '2026-12-26',
         readsPdfs: true,
         model: 'claude-opus-5-6',
         provider: 'anthropic',
@@ -391,6 +395,7 @@ test('ignored sampling is left out and the reply limit stays within the model', 
     const calls = stubFetch(() => textReply('Hi'));
     await readAll(
       await streamByokText({
+        today: '2026-12-26',
         readsPdfs: true,
         model,
         provider: 'anthropic',
@@ -426,6 +431,7 @@ const webChat = (
   } & Partial<Omit<Parameters<typeof streamByokText>[0], 'prompt' | 'webAccess'>>
 ) =>
   streamByokText({
+    today: '2026-12-26',
     readsPdfs: true,
     model,
     provider,
@@ -441,6 +447,19 @@ const webChat = (
 
 const toolTypes = (body: Record<string, any>) =>
   (body.tools ?? []).map((tool: Record<string, any>) => tool.type ?? Object.keys(tool)[0]);
+
+test('every provider gets the date in its instructions', async () => {
+  for (const [provider, model] of [
+    ['openai', 'gpt-6.2-sol'],
+    ['anthropic', 'claude-opus-5-5'],
+    ['google', 'gemini-3.8-flash'],
+    ['openrouter', 'openai/gpt-5'],
+  ] as const) {
+    const calls = stubFetch(() => textReply('Hi'));
+    await readAll(await webChat(provider, model, {})).catch(() => []);
+    assert.match(JSON.stringify(calls[0].body), /Today is Saturday, December 26, 2026\./, provider);
+  }
+});
 
 test('linked pages are read wherever the model can, and search only when the chat turns it on', async () => {
   const send = async (...args: Parameters<typeof webChat>) => {
@@ -751,6 +770,7 @@ test('only a link in the new message is read, not one from earlier in the chat',
   const calls = stubFetch(() => textReply('Hi'));
   await readAll(
     await streamByokText({
+      today: '2026-12-26',
       readsPdfs: true,
       model: 'claude-sonnet-4-6',
       provider: 'anthropic',
@@ -839,6 +859,7 @@ test('a rate limit is still named after the retries run out', async () => {
 
   const parts = await readAll(
     await streamByokText({
+      today: '2026-12-26',
       readsPdfs: true,
       model: 'gpt-test',
       provider: 'openai',
@@ -1046,6 +1067,7 @@ const firecrawlChat = async (
   );
   const parts = await readAll(
     await streamByokText({
+      today: '2026-12-26',
       readsPdfs: true,
       model: 'mistral-large-latest',
       provider: 'openai',
@@ -1297,6 +1319,7 @@ test("Firecrawl replaces Claude's own web tools rather than joining them", async
   const calls = stubFetch(() => textReply('Hi'));
   await readAll(
     await streamByokText({
+      today: '2026-12-26',
       readsPdfs: true,
       model: 'claude-sonnet-4-6',
       provider: 'anthropic',
@@ -1479,6 +1502,7 @@ test('Firecrawl chats are not told that photos cannot be shown', async () => {
   const calls = stubFetch(() => textReply('Hi'));
   await readAll(
     await streamByokText({
+      today: '2026-12-26',
       readsPdfs: true,
       model: 'mistral-large-latest',
       provider: 'mistral',
@@ -1527,6 +1551,7 @@ const pythonChat = (
   options: Partial<Parameters<typeof streamByokText>[0]> = {}
 ) =>
   streamByokText({
+    today: '2026-12-26',
     readsPdfs: true,
     model: 'gpt-test',
     provider: 'openai',
@@ -2062,6 +2087,7 @@ test('GPT-5.6 keeps thinking when Python is its only tool', async () => {
     const calls = stubFetch(() => textReply('Hi'));
     await readAll(
       await streamByokText({
+        today: '2026-12-26',
         readsPdfs: true,
         model: model as any,
         provider: 'openai',
@@ -2088,6 +2114,7 @@ test('without Python, a data file is sent as text to providers that refuse the f
     const calls = stubFetch(() => textReply('Hi'));
     await readAll(
       await streamByokText({
+        today: '2026-12-26',
         readsPdfs: true,
         model: (provider === 'openai' ? 'gpt-5.5' : 'claude-sonnet-5') as any,
         provider,
@@ -2120,6 +2147,7 @@ test('text and Markdown files reach Claude and OpenAI as text, whose SDKs refuse
     const calls = stubFetch(() => textReply('Hi'));
     await readAll(
       await streamByokText({
+        today: '2026-12-26',
         readsPdfs: true,
         model: model as any,
         provider,
@@ -2156,6 +2184,7 @@ test('Word files reach every provider as text, Gemini too, and never as a file',
     const calls = stubFetch(() => textReply('Hi'));
     await readAll(
       await streamByokText({
+        today: '2026-12-26',
         readsPdfs: true,
         model: model as any,
         provider,

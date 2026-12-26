@@ -96,6 +96,8 @@ export const chatRequestSchema = z
     model: modelSchema,
     /** Provider retries on transient errors; omitted keeps the AI SDK default. */
     maxRetries: z.number().int().min(0).max(2).optional(),
+    /** The person's date, which the server can't know. */
+    today: z.iso.date().optional(),
   })
   .refine(({ prompt, messages }) => Boolean(prompt?.trim() || messages?.length), {
     message: 'Prompt or messages not found',
