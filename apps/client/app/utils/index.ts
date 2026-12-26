@@ -15,6 +15,7 @@ export const MAX_IMAGE_ATTACHMENTS = 4;
 // so the final JSON request is larger than the original files.
 export const MAX_HOSTED_FILE_BYTES = 2 * 1024 * 1024;
 
+export const PDF_MEDIA_TYPE = 'application/pdf';
 export const XLSX_MEDIA_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 export const DOCX_MEDIA_TYPE =
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -29,7 +30,7 @@ export const ATTACHMENT_TYPES = {
   image: ['image/jpeg', 'image/png', 'image/webp', 'image/gif'],
   video: ['video/mp4', 'video/webm'],
   document: [
-    'application/pdf',
+    PDF_MEDIA_TYPE,
     DOCX_MEDIA_TYPE,
     PPTX_MEDIA_TYPE,
     'text/plain',

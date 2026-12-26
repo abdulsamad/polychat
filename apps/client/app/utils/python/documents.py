@@ -2,6 +2,7 @@
 # need beyond their libraries. worker.js sets draw_chart, from chart-image.js, and ask_font, which has
 # the app download a font. FONT_LABELS, from libraries.ts, names those it can.
 import collections
+import logging
 import struct
 import unicodedata
 import warnings
@@ -209,6 +210,8 @@ def _run_text():
                 if isinstance(code, int) and 0 <= code < 0x110000:
                     found.add(chr(code))
     for name in os.listdir(WORK):
+        if name.lower().endswith(".pdf"):
+            continue
         # Opened here and not by zipfile: a saved report's watch knows this function by its name.
         try:
             with open(f"{WORK}/{name}", "rb") as file:
@@ -562,6 +565,12 @@ def set_up_pdf():
     )
     FPDF.output, Paragraph.write, TTFFont.shaped_text_width = output_here, write_part_here, measure_here
     TTFFont.perform_harfbuzz_shaping, SubsetMap.pick_glyph = shape_here, pick_glyph_here
+
+
+def set_up_pypdf():
+    """pypdf logs each fault it works around, which for some files would push the answer out of the output."""
+    if "pypdf" in sys.modules:
+        logging.getLogger("pypdf").setLevel(logging.ERROR)
 
 
 _slides_are_ready = False

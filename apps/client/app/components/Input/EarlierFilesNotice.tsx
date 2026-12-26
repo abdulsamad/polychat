@@ -2,6 +2,7 @@ import type { ImageAttachment } from 'utils';
 
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible';
+import { isPdf } from '@/utils/python/chat-files';
 import { attachAgain, type FileToAttach } from '@/utils/read-attachments';
 
 interface EarlierFilesNoticeProps {
@@ -29,7 +30,7 @@ const EarlierFilesNotice = ({
             <span className="shrink-0">
               {!areOnlyPicturesLeftOut
                 ? 'To ask more,'
-                : `To ask about ${others.length ? 'their' : 'its'} pictures,`}
+                : `To ask about ${others.length ? 'their' : 'its'} ${files.some(isPdf) ? 'scans or pictures' : 'pictures'},`}
             </span>
             <Button
               type="button"

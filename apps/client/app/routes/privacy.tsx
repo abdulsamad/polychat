@@ -119,6 +119,10 @@ const Privacy = () => (
           the results. Other models, including the free ones, may get the whole file.
         </li>
         <li>
+          A model that reads PDFs gets the whole file. Others get its name, size and what Python
+          reads from it.
+        </li>
+        <li>
           Your browser reads Word and PowerPoint files, and models get their text, comments and
           tracked changes: all of it, or the start of a long file. With your own key, a model that
           reads images also gets up to 20 pictures from them, without hidden details such as where a
@@ -176,7 +180,7 @@ const Privacy = () => (
           Delete a chat from its menu, or use Delete everything in Settings to remove what this
           browser keeps for the account you are using.
           {fileStore.isWriting &&
-            ' A data, Word or PowerPoint file stays longer after you delete only its message, or its chat while PolyChat is open in several tabs. It goes when you next open PolyChat in one tab only.'}
+            ' A data, Word, PowerPoint or PDF file stays longer after you delete only its message, or its chat while PolyChat is open in several tabs. It goes when you next open PolyChat in one tab only.'}
         </li>
         <li>
           Ask us to show, correct or delete your account details. Depending on where you live, the

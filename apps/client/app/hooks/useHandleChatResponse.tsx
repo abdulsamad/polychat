@@ -37,6 +37,7 @@ import { startPythonReply } from '@/utils/python';
 import {
   collectPythonFiles,
   getRunnablePythonNote,
+  hasDataOrDocument,
   isOfficeFile,
   MIN_OFFICE_FILE_CHARS,
 } from '@/utils/python/chat-files';
@@ -335,7 +336,8 @@ const useHandleChatResponse = () => {
             (model) => !referenceImages.length || model.supportsImageReferences
           ) ?? providerImageModels[0];
 
-        const supportsTools = findModel(thread.settings.model)?.supportsTools;
+        const option = findModel(thread.settings.model);
+        const supportsTools = option?.supportsTools;
         const webAccess = getWebAccess(provider, thread.settings.model, supportsTools);
         const searchesWithFirecrawl = getRequestKeys(
           accountId,
@@ -366,7 +368,10 @@ const useHandleChatResponse = () => {
           startPythonReply({ threadId: thread.id, files: pythonFiles.files, signal });
 
         const note =
-          !pythonFiles && chatFiles.files.length && thread.settings.profile !== 'grammar-corrector'
+          // A PDF alone gets none, since these models read it themselves.
+          !pythonFiles &&
+          hasDataOrDocument(chatFiles.files) &&
+          thread.settings.profile !== 'grammar-corrector'
             ? `\n\n${getRunnablePythonNote(chatFiles, askedFiles)}`
             : '';
         const officeFileChars = askedFiles.filter(isOfficeFile).length * MIN_OFFICE_FILE_CHARS;
@@ -421,9 +426,8 @@ const useHandleChatResponse = () => {
                 : undefined,
           },
           python: pythonFiles && python && { ...pythonFiles, run: python.run },
-          readPictures: findModel(thread.settings.model)?.supportsVision
-            ? readDocumentPictures
-            : undefined,
+          readPictures: option?.supportsVision ? readDocumentPictures : undefined,
+          readsPdfs: !option || Boolean(option.supportsFiles),
           getToken,
           apiKey,
           signal,

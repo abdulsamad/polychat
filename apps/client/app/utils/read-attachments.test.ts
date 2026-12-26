@@ -2,7 +2,13 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 
-import { DOCX_MEDIA_TYPE, getFileMediaType, PPTX_MEDIA_TYPE, XLSX_MEDIA_TYPE } from '@/utils';
+import {
+  DOCX_MEDIA_TYPE,
+  getFileMediaType,
+  PDF_MEDIA_TYPE,
+  PPTX_MEDIA_TYPE,
+  XLSX_MEDIA_TYPE,
+} from '@/utils';
 import { wordFile } from './python/workbook.test-helper';
 import {
   attachAgain,
@@ -43,20 +49,26 @@ const file = (name: string, megabytes: number, type = '') =>
     name,
     size: megabytes * MB,
     type,
-    slice: (_start: number, _end: number, newType: string) => ({ name, type: newType }),
+    slice: (_start: number, _end: number, newType: string) => ({
+      name,
+      type: newType,
+      arrayBuffer: async () =>
+        new TextEncoder().encode(name.startsWith('damaged') ? 'YQ==' : '%PDF-1.7').buffer,
+    }),
   }) as unknown as File;
 const attach = async (...files: File[]) => {
   const { attachments, problem } = await readAttachments(files);
   return { names: attachments.map(({ name }) => name), problem };
 };
 
-test('each data and Office file has its limit, lower on touch devices, and one over it is never read', async () => {
+test('each data, Office and PDF file has its limit, lower on touch devices, and one over it is never read', async () => {
   for (const [name, desktop, touch] of [
     ['a.csv', 100, 10],
     ['a.json', 100, 10],
     ['a.xlsx', 10, 5],
     ['a.docx', 25, 5],
     ['a.pptx', 25, 5],
+    ['a.pdf', 100, 30],
   ] as const) {
     for (const [touchDevice, limit] of [
       [false, desktop],
@@ -64,12 +76,13 @@ test('each data and Office file has its limit, lower on touch devices, and one o
     ] as const) {
       isTouch = touchDevice;
       read = [];
-      const over = await attach(file(name, limit + 1 / MB));
+      const type = name.endsWith('.pdf') ? PDF_MEDIA_TYPE : '';
+      const over = await attach(file(name, limit + 1 / MB, type));
       assert.deepEqual([over.names, read], [[], []], name);
       assert.match(over.problem!, new RegExp(`^${name} is ${limit}\\.1 MB\\..* ${limit} MB`));
       assert.equal(over.problem?.includes('phones and tablets'), touchDevice);
 
-      await attach(file(name, limit));
+      await attach(file(name, limit, type));
       assert.deepEqual(read, [name]);
     }
   }
@@ -90,10 +103,15 @@ test('a chat holds so much, and a file attached again counts once', () => {
     undefined,
   ]);
   assert.deepEqual(
-    fit([file('b.csv', 100), file('c.docx', 11), file('d.json', 90), file('e.png', 9)]),
+    fit([
+      file('b.csv', 100),
+      file('c.docx', 11),
+      file('d.pdf', 90, PDF_MEDIA_TYPE),
+      file('e.png', 9),
+    ]),
     [
       ['b.csv', 'e.png'],
-      'A chat can hold up to 200 MB of data, Word and PowerPoint files. To use c.docx and 1 more, start a new chat.',
+      'A chat can hold up to 200 MB of data, Word, PowerPoint and PDF files. To use c.docx and 1 more, start a new chat.',
     ]
   );
 });
@@ -172,7 +190,7 @@ test('the files that fit are attached, and the message covers each kind that doe
     file('bigger.csv', 12),
     file('big.json', 40),
     file('photo.png', 60, 'image/png'),
-    file('report.pdf', 60, 'application/pdf')
+    file('report.pdf', 30, 'application/pdf')
   );
   assert.deepEqual(names, ['small.csv', 'photo.png', 'report.pdf']);
   assert.equal(
@@ -182,6 +200,14 @@ test('the files that fit are attached, and the message covers each kind that doe
       'big.json is 40 MB. JSON files can be up to 10 MB on phones and tablets. Keep only the records you need, then attach it again.',
     ].join(' ')
   );
+});
+
+test('a PDF that is none is named, and not attached', async () => {
+  const pdf = (name: string) => file(name, 1, PDF_MEDIA_TYPE);
+  assert.deepEqual(await attach(pdf('a.pdf'), pdf('damaged.pdf')), {
+    names: ['a.pdf'],
+    problem: "Couldn't open damaged.pdf. Check that it opens, then attach a new copy.",
+  });
 });
 
 test('a workbook that is too large and one that is damaged are both named', async () => {

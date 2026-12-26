@@ -528,6 +528,7 @@ const run = async (place: Place, request: PythonRequest): Promise<PythonResult> 
         earlier,
         lacksEarlierLibraries,
         maxFiles: MAX_CREATED_FILES,
+        maxTotalBytes: MAX_CREATED_BYTES,
         maxFileBytes: Math.max(0, MAX_CREATED_BYTES - current.createdBytes),
       });
     };

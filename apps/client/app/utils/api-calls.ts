@@ -70,6 +70,7 @@ interface IGetGeneratedTextBase {
   imageTool?: ImageToolOptions;
   python?: PythonToolOptions;
   readPictures?: Parameters<typeof streamByokText>[0]['readPictures'];
+  readsPdfs: Parameters<typeof streamByokText>[0]['readsPdfs'];
   idsWithoutPictures?: Parameters<typeof streamByokText>[0]['idsWithoutPictures'];
   /** The model's reply limit from the provider's model list, for own-key requests. */
   maxOutputTokens?: number;
@@ -117,6 +118,7 @@ export const getGeneratedText = async ({
   imageTool,
   python,
   readPictures,
+  readsPdfs,
   idsWithoutPictures,
   maxOutputTokens,
   webAccess,
@@ -175,6 +177,7 @@ export const getGeneratedText = async ({
         imageTool,
         python,
         readPictures,
+        readsPdfs,
         idsWithoutPictures,
         apiKey,
         maxOutputTokens,
