@@ -1,6 +1,6 @@
 /*
  * What each column holds and what looks odd in it. The rules lean towards silence: a finding that
- * is wrong costs more trust than one that is missed. They are listed in AGENTS.md.
+ * is wrong costs more trust than one that is missed. They are listed in docs/agents/files.md.
  */
 import {
   DATE_MARK,

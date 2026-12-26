@@ -70,7 +70,7 @@ export interface Restorer<Item> {
 
 /**
  * One part of a backup. The writer, the reader and Settings go through `backupSections` and know
- * nothing about any of them, so a new part is a new section (see AGENTS.md).
+ * nothing about any of them, so a new part is a new section (see docs/agents/backup-export.md).
  */
 export interface BackupSection<Item = unknown> {
   label: string;
