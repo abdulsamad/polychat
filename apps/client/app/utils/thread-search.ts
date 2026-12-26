@@ -22,6 +22,8 @@ export interface ThreadSearchResult {
   id: string;
   /** The message text that shows the most of the query; absent when only the title matched. */
   snippet?: SearchSnippet;
+  /** The message to open the chat at: the snippet's, unless the title says more than it does. */
+  messageId?: string;
   /** Nothing matched as typed; this title only comes close. */
   isSimilar?: boolean;
 }
@@ -87,8 +89,8 @@ const toPlainMessage = (message: SearchableMessage): PlainMessage => {
   return plain;
 };
 
-/** `text` cut into pieces, marking the ones that are a query word. */
-export const splitByTerms = (text: string, terms: string[]) => {
+/** Where the query's words are in `text`, in order. They can overlap. */
+export const findTerms = (text: string, terms: string[]) => {
   const folded = fold(text);
   const ranges: [number, number][] = [];
   terms.forEach((term) => {
@@ -98,11 +100,14 @@ export const splitByTerms = (text: string, terms: string[]) => {
       at = folded.indexOf(term, at + term.length);
     }
   });
-  ranges.sort((a, b) => a[0] - b[0]);
+  return ranges.sort((a, b) => a[0] - b[0]);
+};
 
+/** `text` cut into pieces, marking the ones that are a query word. */
+export const splitByTerms = (text: string, terms: string[]) => {
   const parts: { text: string; isMatch: boolean }[] = [];
   let done = 0;
-  ranges.forEach(([start, end]) => {
+  findTerms(text, terms).forEach(([start, end]) => {
     if (end <= done) return;
     // Words can overlap: what is already marked is not repeated.
     const from = Math.max(start, done);
@@ -136,6 +141,51 @@ const snippetAround = ({ text, folded }: PlainMessage, term: string): SearchSnip
     match: text.slice(index, matchEnd),
     after: text.slice(matchEnd, end) + (end < text.length ? '...' : ''),
   };
+};
+
+/** Letters and digits alone, which rendering markdown leaves as they are. */
+const toLetters = (text: string) => fold(text).replace(/[^\p{L}\p{N}]+/gu, '');
+
+const countShared = (a: string, b: string) => {
+  let count = 0;
+  while (count < a.length && a[count] === b[count]) count += 1;
+  return count;
+};
+
+const reverse = (text: string) => [...text].reverse().join('');
+
+const findSnippet = (text: string, { before, match, after }: SearchSnippet) => {
+  const folded = fold(text);
+  const wantedBefore = reverse(toLetters(before));
+  const wantedAfter = toLetters(after);
+  let best: [number, number] | undefined;
+  let score = -1;
+  // The rendered text keeps the accents as they were written.
+  for (const term of new Set([fold(match), fold(match).normalize('NFD')])) {
+    if (!term) continue;
+    for (let at = folded.indexOf(term); at !== -1; at = folded.indexOf(term, at + 1)) {
+      const end = at + term.length;
+      const shared =
+        countShared(wantedBefore, reverse(toLetters(text.slice(Math.max(0, at - 80), at)))) +
+        countShared(wantedAfter, toLetters(text.slice(end, end + 200)));
+      if (shared > score) [best, score] = [[at, end], shared];
+    }
+  }
+  return best && { place: best, score };
+};
+
+/**
+ * Where a snippet's match is in its message as rendered, which has no markdown marks and can lack
+ * parts, such as a link's address. Of several, the one whose surroundings are most like the snippet's.
+ */
+export const locateSnippet = (text: string, snippet: SearchSnippet) =>
+  findSnippet(text, snippet)?.place;
+
+/** Which of a message's links has a snippet's match in its address, or -1. */
+export const locateInLinks = (links: { text: string; url: string }[], snippet: SearchSnippet) => {
+  const scores = links.map(({ text, url }) => findSnippet(`${text} ${url}`, snippet)?.score ?? -1);
+  const best = Math.max(-1, ...scores);
+  return best === -1 ? -1 : scores.indexOf(best);
 };
 
 const countTerms = (folded: string, terms: string[]) =>
@@ -215,7 +265,7 @@ export const searchThreads = (
       ? messages.findIndex((message) => message.id === copiedUpTo) + 1
       : 0;
     const texts = [...messages.slice(ownStart), ...messages.slice(0, ownStart)]
-      .map(toPlainMessage)
+      .map((message) => ({ ...toPlainMessage(message), id: message.id }))
       .filter(({ text }) => text);
     const inTitle = (term: string) => titles.some((title) => title.includes(term));
     const found = (term: string) =>
@@ -231,7 +281,13 @@ export const searchThreads = (
     const snippet = pickBest(snippets, ({ before, match, after }) =>
       countTerms(fold(before + match + after), wanted)
     );
-    (missing.length ? otherMatches : titleMatches).push({ id, snippet });
+    // The title is the match, and a message that repeats part of it isn't where to go.
+    const isPlace = missing.length || terms.every((term) => message?.folded.includes(term));
+    (missing.length ? otherMatches : titleMatches).push({
+      id,
+      snippet,
+      messageId: snippet && isPlace ? message?.id : undefined,
+    });
   });
   const matches = [...titleMatches, ...otherMatches];
   return matches.length ? matches : findSimilarTitles(threads, terms);

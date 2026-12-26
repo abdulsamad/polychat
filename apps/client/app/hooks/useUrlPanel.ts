@@ -17,7 +17,7 @@ let isGoingBack = false;
  * change, and a toast's action can outlive the page that made it. The router keeps an entry's
  * state under `usr`.
  */
-const getCurrentLocation = () => {
+export const getCurrentLocation = () => {
   const { pathname, search, hash } = window.location;
   return { pathname, search, hash, state: window.history.state?.usr ?? null };
 };

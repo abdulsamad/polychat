@@ -12,7 +12,7 @@ interface Props {
   isInstant: boolean;
 }
 
-const getViewport = (list: HTMLElement | null) =>
+export const getListViewport = (list: HTMLElement | null) =>
   list?.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]');
 
 /** Where each row in view is on screen, partway through a move included. */
@@ -35,7 +35,7 @@ class SearchResultsMotion extends Component<Props> {
   private moves: Animation[] = [];
 
   getSnapshotBeforeUpdate(previous: Props) {
-    const viewport = getViewport(this.props.listRef.current);
+    const viewport = getListViewport(this.props.listRef.current);
     return previous.query !== this.props.query && viewport ? getVisibleTops(viewport) : null;
   }
 
@@ -44,7 +44,7 @@ class SearchResultsMotion extends Component<Props> {
     _state: unknown,
     before: ReturnType<typeof getVisibleTops> | null
   ) {
-    const viewport = getViewport(this.props.listRef.current);
+    const viewport = getListViewport(this.props.listRef.current);
     if (!before || !viewport) return;
     this.moves.forEach((move) => move.cancel());
     this.moves = [];
