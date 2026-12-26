@@ -299,6 +299,12 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     removedKey,
   ]);
 
+  const pickProvider = (next: ByokProvider) => {
+    // Ollama's field shows its text, which must never be a key typed for another provider.
+    if ((next === 'ollama') !== (provider === 'ollama')) setApiKey('');
+    setProvider(next);
+  };
+
   // Arriving from a model picker's provider row: pick that provider and ready its key field.
   useEffect(() => {
     if (!open || !requestedProvider) return;
@@ -322,7 +328,10 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
         : apiKeyInputRef;
 
     // OpenRouter's Connect needs no key, so the field keeps its provider.
-    if (!isConnected && requestedProvider !== 'openrouter') setProvider(requestedProvider);
+    if (!isConnected && requestedProvider !== 'openrouter') {
+      setProvider(requestedProvider);
+      setApiKey('');
+    }
     focusLater(target);
   }, [accountId, open, requestedProvider, setRequestedProvider]);
 
@@ -684,7 +693,7 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     passphraseFormFor,
     isSavingPassphrase,
     provider,
-    setProvider,
+    pickProvider,
     apiKey,
     setApiKey,
     configuredProviderIds,
