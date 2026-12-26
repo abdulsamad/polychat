@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ChartColumnIcon,
   ChevronDownIcon,
@@ -21,7 +21,8 @@ import {
   getSuiteExecutions,
   type SuiteExecution,
 } from '@/utils/compare-suite-report';
-import type { ICompareRun, ICompareRunColumn } from '@/utils/lforage';
+import { describeSaveProblem } from '@/utils/save-status';
+import type { ICompareRun, ICompareRunColumn } from '@/utils/storage';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -72,7 +73,9 @@ interface CompareHistoryProps {
   /** Shows a suite execution's results on the compare page. */
   onOpenSuite: (suiteRunId: string) => void;
   onRerun: (run: ICompareRun) => void;
-  onDelete: (runIds: readonly string[]) => Promise<void>;
+  onDelete: (runs: readonly ICompareRun[]) => Promise<void>;
+  /** Given the same runs once their Undo is gone, used or not. */
+  onForget: (runs: readonly ICompareRun[]) => void;
   onRestore: (runs: readonly ICompareRun[]) => Promise<void>;
   onRetry: () => void;
   onClear: () => Promise<void>;
@@ -120,6 +123,7 @@ const CompareHistory = ({
   onOpenSuite,
   onRerun,
   onDelete,
+  onForget,
   onRestore,
   onRetry,
   onClear,
@@ -133,20 +137,25 @@ const CompareHistory = ({
   const [expandedSuites, setExpandedSuites] = useState<ReadonlySet<string>>(new Set());
   const items = getHistoryItems(runs);
 
+  const onForgetRef = useRef(onForget);
+  onForgetRef.current = onForget;
   useEffect(() => {
     if (!deleted) return;
     const timer = window.setTimeout(() => setDeleted(null), UNDO_WINDOW_MS);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      onForgetRef.current(deleted.runs);
+    };
   }, [deleted]);
 
   const deleteRuns = async (toDelete: ICompareRun[], label: string) => {
     try {
-      await onDelete(toDelete.map(({ id }) => id));
+      await onDelete(toDelete);
       // Deleting is one tap, so it gets an undo instead of a confirmation.
       setDeleted({ runs: toDelete, label });
     } catch (deleteError) {
       console.error('Failed to delete compare runs', deleteError);
-      toast.error("Couldn't delete the comparison.");
+      toast.error(describeSaveProblem("Couldn't delete the comparison.", deleteError));
     }
   };
 
@@ -158,7 +167,7 @@ const CompareHistory = ({
       await onRestore(toRestore);
     } catch (restoreError) {
       console.error('Failed to restore compare runs', restoreError);
-      toast.error("Couldn't restore the comparison.");
+      toast.error(describeSaveProblem("Couldn't restore the comparison.", restoreError));
     }
   };
 
@@ -429,7 +438,7 @@ const CompareHistory = ({
                   <DropdownMenuItem onSelect={() => exportRunsCsv(runs, getColumnCost)}>
                     CSV (one row per answer)
                   </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => exportRunsJson(runs)}>
+                  <DropdownMenuItem onSelect={() => void exportRunsJson(runs)}>
                     JSON (full runs)
                   </DropdownMenuItem>
                 </DropdownMenuContent>

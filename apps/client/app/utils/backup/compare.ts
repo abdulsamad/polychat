@@ -6,6 +6,7 @@ import {
   addCompareRuns,
   addCompareSuites,
   addCompareVotes,
+  collectFileIds,
   getCompareRuns,
   getCompareSuites,
   getCompareVotes,
@@ -14,6 +15,7 @@ import {
   MAX_COMPARE_SUITES,
   MAX_COMPARE_VOTES,
   MAX_SUITE_PROMPTS,
+  readChatFile,
   type AddedRecords,
   type CompareRubric,
   type CompareSlotSettings,
@@ -25,22 +27,27 @@ import {
   type ICompareSuite,
   type ICompareVote,
   type ICompareVoteResult,
-} from '@/utils/lforage';
+} from '@/utils/storage';
 import { MAX_COMPARE_MODELS } from '@/utils/compare-slots';
 import { pythonRunSchema } from '@/utils/python/results';
+import { isFileId, storeRunPictures } from '@/utils/stored-files';
 import { imageSchema, optional, videoSchema } from '@/utils/thread-import';
 
+import { createFileRestorer } from './restore-files';
 import {
   defineSection,
   exact,
   idSchema,
   isSameContent,
+  isStoredMedia,
   oneOf,
   parseWith,
   plural,
   text,
   timeSchema,
   type BackupSection,
+  type RestoreOutcome,
+  type StoredMedia,
 } from './section';
 
 type Usage = NonNullable<ICompareRunColumn['usage']>;
@@ -195,9 +202,25 @@ interface CompareRecords<Item extends { id: string }> extends Pick<
   'label' | 'describe' | 'parse'
 > {
   read: () => Promise<Item[]>;
-  add: (items: Item[]) => Promise<AddedRecords<Item> & { withoutMedia?: number }>;
+  add: (items: Item[]) => Promise<AddedRecords<Item>>;
   limit: number;
 }
+
+const toOutcome = <Item extends { id: string }>(
+  items: readonly Item[],
+  { added, kept, here, noRoom }: AddedRecords<Item>,
+  { parse, describe, limit }: Pick<CompareRecords<Item>, 'parse' | 'describe' | 'limit'>
+): RestoreOutcome => {
+  const given = new Map(items.map((item) => [item.id, item]));
+  return {
+    added,
+    kept,
+    different: here.filter((record) => !isSameContent(parse(record, 1), given.get(record.id)))
+      .length,
+    failed: noRoom,
+    ...(noRoom && { note: `Compare keeps up to ${describe(limit)}, so the oldest stayed out.` }),
+  };
+};
 
 /**
  * Compare keeps lists with a limit. A record here under the same id stays as it is, since a vote
@@ -216,40 +239,86 @@ const defineCompareSection = <Item extends { id: string }>({
       yield* await enqueuePersistence(read);
     },
     createRestorer: ({ write }) => ({
-      add: async (items) => {
-        const { added, kept, here, noRoom, withoutMedia } = await write(() => add(items));
-        const given = new Map(items.map((item) => [item.id, item]));
-        return {
-          added,
-          kept,
-          different: here.filter(
-            (record) => !isSameContent(section.parse(record, 1), given.get(record.id))
-          ).length,
-          failed: noRoom,
-          ...(withoutMedia && {
-            lost: [
-              {
-                count: withoutMedia,
-                what: 'run',
-                why: `came in without pictures or videos: Compare keeps those of ${MAX_COMPARE_MEDIA_RUNS} runs.`,
-              },
-            ],
-          }),
-          ...(noRoom && {
-            note: `Compare keeps up to ${section.describe(limit)}, so the oldest stayed out.`,
-          }),
-        };
-      },
+      add: async (items) => toOutcome(items, await write(() => add(items)), { ...section, limit }),
     }),
   });
 
-export const compareRunsSection = defineCompareSection<ICompareRun>({
+interface RunItem {
+  run: ICompareRun;
+  /** Pictures that this browser didn't have when it was backed up. */
+  missingFiles?: number;
+}
+
+const parseRun = parseWith(runSchema);
+const missingFilesSchema = z.object({ missingFiles: z.number().int().positive() });
+const runs = { parse: parseRun, describe: plural('run'), limit: MAX_COMPARE_RUNS };
+
+/** Its pictures come before a run, so it is only ever added with them stored. */
+export const compareRunsSection = defineSection<StoredMedia | RunItem>({
   label: 'Compare history',
-  describe: plural('run'),
-  parse: parseWith(runSchema),
-  read: getCompareRuns,
-  add: addCompareRuns,
-  limit: MAX_COMPARE_RUNS,
+  // 2: pictures come apart from their runs. Those of version 1 have them inside, as
+  // `storeRunPictures` takes them.
+  version: 2,
+  describe: runs.describe,
+  read: async function* () {
+    const written = new Set<string>();
+    for (const run of await enqueuePersistence(getCompareRuns)) {
+      let missingFiles = 0;
+      for (const fileId of collectFileIds(run)) {
+        if (written.has(fileId)) continue;
+        const blob = await readChatFile(fileId);
+        if (blob) {
+          written.add(fileId);
+          yield { key: fileId, blob };
+        } else missingFiles += 1;
+      }
+      yield missingFiles ? { ...run, missingFiles } : run;
+    }
+  },
+  isCounted: (item) => !isStoredMedia(item),
+  parse: (value) => {
+    if (isStoredMedia(value)) return isFileId(value.key) ? value : null;
+    const run = parseRun(value);
+    return run && { run, missingFiles: missingFilesSchema.safeParse(value).data?.missingFiles };
+  },
+  getLost: (item) =>
+    !isStoredMedia(item) && item.missingFiles
+      ? [{ count: item.missingFiles, what: 'picture' }]
+      : [],
+  createRestorer: (context) => {
+    const files = createFileRestorer(context);
+    return {
+      add: async (items) => {
+        const damaged = await files.add(items.filter(isStoredMedia));
+        const given = items.flatMap((item) => (isStoredMedia(item) ? [] : [item.run]));
+        const fitting = given.filter(files.hasAllOf);
+        const { withoutMedia, outcome } = await context.write(async () => {
+          const { stored, fileIds } = await storeRunPictures(fitting);
+          const result = await addCompareRuns(stored, fileIds);
+          return { ...result, outcome: toOutcome(stored, result, runs) };
+        });
+        const unsaved = given.length - fitting.length;
+        return {
+          ...outcome,
+          failed: (outcome.failed ?? 0) + unsaved,
+          lost: [
+            ...damaged,
+            ...(withoutMedia
+              ? [
+                  {
+                    count: withoutMedia,
+                    what: 'run',
+                    why: `came in without pictures or videos: Compare keeps those of ${MAX_COMPARE_MEDIA_RUNS} runs.`,
+                  },
+                ]
+              : []),
+          ],
+          ...(unsaved && { note: files.getNote() }),
+        };
+      },
+      finish: files.finish,
+    };
+  },
 });
 
 export const compareVotesSection = defineCompareSection<ICompareVote>({

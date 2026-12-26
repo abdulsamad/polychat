@@ -1,4 +1,5 @@
 // Bundle with esbuild, then run node's test runner (see chat-queue.test.ts for the command).
+import { failWrites, resetStorage } from './storage.test-helper';
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { createStore } from 'jotai';
@@ -30,11 +31,11 @@ import {
   getRowAssistants,
   LEGACY_ASSISTANT_ID,
   MAX_ASSISTANTS,
+  migrateCustomInstructions,
   toAssistantSettings,
   type Assistant,
 } from '@/utils/assistants';
-import { getConfig, setActiveWorkspaceAccount, setConfig, updateAssistants } from '@/utils/lforage';
-import { stubStores } from '@/utils/localforage.test-stub';
+import { setActiveWorkspaceAccount, updateAssistants } from '@/utils/storage';
 import { parseThreadExport } from '@/utils/thread-import';
 
 const writer: Assistant = {
@@ -45,8 +46,8 @@ const writer: Assistant = {
 };
 const legacyChat = { ...getDefaultThread().settings, profile: 'custom' as const };
 
-beforeEach(() => {
-  for (const store of stubStores.values()) store.clear();
+beforeEach(async () => {
+  await resetStorage();
   setActiveWorkspaceAccount('account-1');
 });
 
@@ -61,20 +62,6 @@ test('a chat finds its assistant, and answers as Normal once it is deleted', () 
   assert.equal(getActiveProfile([], { ...settings, profile: 'chef' }), 'chef');
 });
 
-test('the old custom instructions become an assistant that old Custom chats use', async () => {
-  await setConfig({ ...defaultConfig, customInstructions: '  Use metric units.  ' });
-  const assistants = await updateAssistants();
-  assert.deepEqual(
-    assistants.map(({ id, name, instructions }) => ({ id, name, instructions })),
-    [{ id: LEGACY_ASSISTANT_ID, name: 'Custom', instructions: 'Use metric units.' }]
-  );
-  assert.equal(findAssistant(assistants, legacyChat)?.name, 'Custom');
-  // Made once: later changes to the old text don't bring it back.
-  await updateAssistants(() => []);
-  assert.deepEqual(await updateAssistants(), []);
-  assert.equal((await getConfig())?.customInstructions, '  Use metric units.  ');
-});
-
 test('with no old instructions, Custom chats answer as Normal without a notice', async () => {
   const assistants = await updateAssistants();
   assert.deepEqual(assistants, []);
@@ -82,26 +69,11 @@ test('with no old instructions, Custom chats answer as Normal without a notice',
   assert.equal(getDeletedAssistantName(assistants, legacyChat), undefined);
 });
 
-test('with storage full the workspace still loads, old instructions included', async () => {
-  await setConfig({ ...defaultConfig, customInstructions: 'Use metric units.' });
-  for (const stub of stubStores.values()) {
-    stub.set = () => {
-      throw new DOMException('Full', 'QuotaExceededError');
-    };
-  }
-  try {
-    const store = createStore();
-    await store.set(loadAssistantsAtom);
-    assert.equal(store.get(assistantsAtom)[0].instructions, 'Use metric units.');
-    await assert.rejects(async () => store.set(saveAssistantAtom, { draft: writer }));
-  } finally {
-    for (const stub of stubStores.values()) stub.set = Map.prototype.set;
-  }
-});
-
-test('reading writes nothing for someone without assistants', async () => {
-  await updateAssistants();
-  assert.ok([...stubStores.values()].every(({ size }) => size === 0));
+test('with storage full a save is refused', async () => {
+  failWrites('assistants', () => new DOMException('Full', 'QuotaExceededError'));
+  const store = createStore();
+  await assert.rejects(async () => store.set(saveAssistantAtom, { draft: writer }));
+  assert.deepEqual(await updateAssistants(), []);
 });
 
 test('without a workspace a save is refused, not dropped', async () => {
@@ -224,7 +196,7 @@ test('a save checks the stored list, not the one in memory', async () => {
 test('deleting the migrated assistant deletes the text it was made from', async () => {
   const store = createStore();
   store.set(configAtom, { ...defaultConfig, customInstructions: 'Old text' });
-  await setConfig(store.get(configAtom));
+  await updateAssistants(() => migrateCustomInstructions('Old text'));
   await store.set(loadAssistantsAtom);
   await store.set(deleteAssistantAtom, LEGACY_ASSISTANT_ID);
   assert.equal(store.get(configAtom).customInstructions, '');

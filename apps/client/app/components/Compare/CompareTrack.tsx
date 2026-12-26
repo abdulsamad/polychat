@@ -12,7 +12,9 @@ import {
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { ChevronRightIcon, LayoutGridIcon, PlusIcon, TrophyIcon } from 'lucide-react';
 
+import type { IImageMessage } from '@/store';
 import { cn } from '@/utils';
+import ComparePicture from '@/components/Compare/ComparePicture';
 import { Button } from '@/components/ui/button';
 import {
   EASE_OUT,
@@ -44,7 +46,7 @@ export interface PaneSummary {
   status: string;
   /** Plain text of the answer so far, or the error. */
   excerpt?: string;
-  imageUrl?: string;
+  image?: IImageMessage['image_url'];
   isWinner?: boolean;
   hasProblem?: boolean;
 }
@@ -361,6 +363,7 @@ const CompareTrack = ({
                       <motion.button
                         type="button"
                         aria-label={`Pane ${index + 1}: ${pane.label}. ${pane.status}`}
+                        aria-describedby={`missing-${pane.key}`}
                         aria-current={index === activeIndex}
                         onClick={() => openFromOverview(index)}
                         initial={{ opacity: 0 }}
@@ -380,10 +383,11 @@ const CompareTrack = ({
                         <span className="text-[0.6875rem] text-muted-foreground">
                           {pane.status}
                         </span>
-                        {pane.imageUrl ? (
-                          <img
-                            src={pane.imageUrl}
+                        {pane.image?.url || pane.image?.fileId ? (
+                          <ComparePicture
+                            image={pane.image}
                             alt=""
+                            missingId={`missing-${pane.key}`}
                             className="min-h-0 flex-1 rounded-lg bg-muted object-cover"
                           />
                         ) : (

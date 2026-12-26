@@ -56,7 +56,6 @@
     "jotai-effect": "^2.4.2",
     "jotai-family": "^1.1.0",
     "katex": "~0.18.10",
-    "localforage": "^1.10.0",
     "lucide-react": "^1.61.0",
     "mediabunny": "1.65.2",
     "mermaid": "~12.3.0",

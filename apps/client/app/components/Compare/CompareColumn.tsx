@@ -54,7 +54,7 @@ import type {
   CompareOutputType,
   CompareRubricCriterion,
   CompareSlotSettings,
-} from '@/utils/lforage';
+} from '@/utils/storage';
 import CompareVoteButton from '@/components/Compare/CompareVoteButton';
 import RubricPopover from '@/components/Compare/RubricPopover';
 import SlotSettingsPopover from '@/components/Compare/SlotSettingsPopover';
@@ -380,8 +380,13 @@ const CompareColumn = ({
     (url: string | undefined) => onVideoPlaybackChange(id, url),
     [id, onVideoPlaybackChange]
   );
-  const media = isMediaPruned ? null : image?.url ? (
-    <Image key={image.url} image={image} model={displayLabel} onOpen={() => onExpand(id)} />
+  const media = isMediaPruned ? null : image?.url || image?.fileId ? (
+    <Image
+      key={image.fileId ?? image.url}
+      image={image}
+      model={displayLabel}
+      onOpen={() => onExpand(id)}
+    />
   ) : video ? (
     <Video
       id={id}

@@ -5,7 +5,7 @@
 import type { ImageAttachment } from 'utils';
 
 import { isDrawableImage } from '@/utils';
-import { getActiveWorkspaceAccount } from '@/utils/lforage';
+import { getActiveWorkspaceAccount } from '@/utils/storage';
 import { readStoredFile } from '@/utils/stored-files';
 
 /** So the pictures of a chat opened again soon are there at once. */

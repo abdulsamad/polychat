@@ -15,7 +15,7 @@ import {
   normalizeSettings,
   type SlotModel,
 } from '@/utils/compare-settings';
-import type { CompareSlotSettings } from '@/utils/lforage';
+import type { CompareSlotSettings } from '@/utils/storage';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import {
   getIgnoredSampling,

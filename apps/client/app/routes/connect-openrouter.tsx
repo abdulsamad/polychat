@@ -12,7 +12,7 @@ import {
   setSessionProviderKey,
   whenSessionRestored,
 } from '@/utils/byok-vault';
-import { getAnonymousWorkspaceAccount, markStartedToastAsSeen } from '@/utils/lforage';
+import { getAnonymousWorkspaceAccount, markStartedToastAsSeen } from '@/utils/storage';
 import { finishOpenRouterSignIn, startOpenRouterSignIn } from '@/utils/openrouter-auth';
 import { noindexMeta } from '@/utils/seo';
 import { BrandLogo } from '@/components/BrandLogo';

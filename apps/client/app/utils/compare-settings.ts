@@ -9,7 +9,7 @@ import {
 } from 'utils';
 import type { IBaseModelConfig } from '@/store';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
-import type { CompareSlotSettings } from './lforage';
+import type { CompareSlotSettings } from './storage';
 import { getVideoSettingOptions } from './video-settings';
 
 export const DEFAULT_PROFILE: profilesType = 'normal';

@@ -25,6 +25,7 @@ import {
 import { cn } from '@/utils';
 import type { ByokProvider } from '@/utils/byok-vault';
 import { focusOnceOpen } from '@/utils/focus-once-open';
+import { describeSaveProblem } from '@/utils/save-status';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import { getDisplayName, ModelCombobox, ModelLogo } from '@/components/ModelCombobox';
 import { Button } from '@/components/ui/button';
@@ -124,7 +125,13 @@ const AssistantForm = ({
         void loadAssistants();
       } else {
         console.error('Failed to save an assistant', error);
-        setSaveError("Couldn't save. Check that this browser allows site storage.");
+        setSaveError(
+          describeSaveProblem(
+            "Couldn't save.",
+            error,
+            'Check that this browser allows site storage.'
+          )
+        );
       }
       setIsSaving(false);
     }

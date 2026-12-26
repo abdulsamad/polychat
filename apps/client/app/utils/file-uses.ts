@@ -1,6 +1,6 @@
 import type { ImageAttachment } from 'utils';
 
-import type { IMessage } from '@/store';
+import type { IImageMessage, IMessage } from '@/store';
 import { isDemoFile } from '@/utils/demo-files';
 import { isDataFile, isDocument, isPdf, isTextFile } from '@/utils/python/chat-files';
 
@@ -9,9 +9,9 @@ export type FileKind = 'picture' | 'video' | 'pdf' | 'document' | 'data' | 'text
 /** One file in one place that shows it. */
 export interface FileUse {
   account: string;
-  /** What shows it, such as `chat:<id>`. */
+  /** What shows it: `chat:<id>` or `compare:<run id>`. */
   owner: string;
-  /** Where in it: a message's id. */
+  /** Where in it: the id of a message or of a run's column. */
   item: string;
   /** Where in that: `image:<n>` or `file:<n>` for attachments, `picture` or `video`. */
   slot: string;
@@ -29,6 +29,7 @@ export interface FileUse {
 }
 
 export const chatOwner = (chatId: string) => `chat:${chatId}`;
+export const runOwner = (runId: string) => `compare:${runId}`;
 
 const getKind = (mediaType: string): FileKind => {
   const file = { mediaType } as ImageAttachment;
@@ -97,3 +98,34 @@ export const toFileUses = (account: string, chatId: string, message: IMessage): 
   }
   return uses;
 };
+
+export interface RunWithPictures {
+  id: string;
+  timestamp: number;
+  columns: readonly { id: string; image?: IImageMessage['image_url'] }[];
+}
+
+/** The pictures a Compare run keeps apart. */
+export const toRunUses = (
+  account: string,
+  { id: runId, timestamp, columns }: RunWithPictures
+): FileUse[] =>
+  columns.flatMap(({ id, image }): FileUse[] =>
+    image?.fileId
+      ? [
+          {
+            account,
+            owner: runOwner(runId),
+            item: id,
+            slot: 'picture',
+            fileId: image.fileId,
+            kind: 'picture',
+            name: 'Generated picture',
+            mediaType: image.mediaType ?? 'image/png',
+            size: image.bytes ?? 0,
+            createdAt: timestamp,
+            origin: 'made',
+          },
+        ]
+      : []
+  );

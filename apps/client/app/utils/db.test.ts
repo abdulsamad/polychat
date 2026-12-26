@@ -1,5 +1,5 @@
 // Bundle with esbuild, then run node's test runner (see python/document-text.test.ts for the
-// command, with the alias for localforage of chat-queue.test.ts).
+// command).
 import { changeReads, failWrites, resetStorage } from './storage.test-helper';
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';

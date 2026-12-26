@@ -16,7 +16,7 @@ import {
   subscribeVault,
   type ByokProvider,
 } from '@/utils/byok-vault';
-import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
+import { getAnonymousWorkspaceAccount } from '@/utils/storage';
 import { hasOpenAIVisionModelId, hasReasoningModelId } from '@/utils/model-capabilities';
 
 export type ModelOption = Omit<SupportedModel, 'name' | 'disabled'> & {

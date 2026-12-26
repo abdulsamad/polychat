@@ -1,7 +1,7 @@
 /**
- * Every key PolyChat keeps in this browser for good, and what a backup does with it. IndexedDB and
- * localStorage only take keys listed here (the types below), so a new one can't be added without
- * deciding whether a backup carries it. `sessionStorage` is left out: it ends with its tab.
+ * Every key and table PolyChat keeps in this browser for good, and what a backup does with it. The
+ * stores only take those listed here (the types below), so a new one can't be added without deciding
+ * whether a backup carries it. `sessionStorage` is left out: it ends with its tab.
  */
 
 /** The parts of a backup, in the order they are written and restored (`utils/backup`). */
@@ -25,23 +25,13 @@ type BackupDecision =
   /** Why a backup leaves it out. */
   | { leftOut: string };
 
+/** Rows of the `settings` table, and the keys of localStorage and the key vault. */
 export const storedKeys = {
   config: { section: 'settings' },
   'user-settings': { section: 'settings' },
   /** Written by next-themes. */
   theme: { section: 'settings' },
   'polychat-compare-blind': { section: 'settings' },
-  assistants: { section: 'assistants' },
-  'saved-reports': { section: 'saved-reports' },
-  'chat-video': { section: 'videos' },
-  'compare-runs': { section: 'compare-runs' },
-  'compare-votes': { section: 'compare-votes' },
-  'compare-suites': { section: 'compare-suites' },
-  'movie-universes': { section: 'movies' },
-  'movie-world': { section: 'movies' },
-  'movie-stories': { section: 'movies' },
-  'movie-takes': { section: 'movies' },
-  'movie-blob': { section: 'movies' },
 
   'byok-vault': { leftOut: 'API and tool keys never leave the browser.' },
   'byok-meta': { leftOut: 'The passkey and passphrase records of the key vault.' },
@@ -68,9 +58,9 @@ export const storedKeys = {
 } as const satisfies Record<string, BackupDecision>;
 
 /**
- * The tables of the database for chats, messages and files (`db.ts`), which is made from this: every
- * table needs the same decision. Each key starts with the account. A primary key can't be changed
- * later; an index or a table can be added in a new version.
+ * The tables of the database (`db.ts`), which is made from this: every table needs the same decision.
+ * Each key starts with the account. A primary key can't be changed later; an index or a table can be
+ * added in a new version.
  */
 export const storedTables = {
   chats: { schema: '[account+id]', section: 'chats' },
@@ -79,8 +69,22 @@ export const storedTables = {
   fileData: { schema: '[account+id]', section: 'chats' },
   fileUses: {
     schema: '[account+owner+item+slot], [account+fileId], [account+kind+createdAt]',
-    leftOut: 'Worked out again from the messages that are restored.',
+    leftOut: 'Worked out again from the messages and Compare runs that are restored.',
   },
+  /** One row per setting. Each name is in `storedKeys`, with a decision of its own. */
+  settings: { schema: '[account+id]', section: 'settings' },
+  assistants: { schema: '[account+id]', section: 'assistants' },
+  savedReports: { schema: '[account+id]', section: 'saved-reports' },
+  compareRuns: { schema: '[account+id]', section: 'compare-runs' },
+  compareVotes: { schema: '[account+id]', section: 'compare-votes' },
+  compareSuites: { schema: '[account+id]', section: 'compare-suites' },
+  videos: { schema: '[account+id]', section: 'videos' },
+  videoData: { schema: '[account+id]', section: 'videos' },
+  movieUniverses: { schema: '[account+id]', section: 'movies' },
+  movieWorlds: { schema: '[account+id]', section: 'movies' },
+  movieStories: { schema: '[account+id]', section: 'movies' },
+  movieTakes: { schema: '[account+id]', section: 'movies' },
+  movieBlobs: { schema: '[account+id]', section: 'movies' },
 } as const satisfies Record<string, BackupDecision & { schema: string }>;
 
 export type StoredTableName = keyof typeof storedTables;
@@ -88,13 +92,6 @@ export type StoredTableName = keyof typeof storedTables;
 export type StoredKeyName = keyof typeof storedKeys;
 /** A key as stored: most end in the account, and some in a record's id after it. */
 export type StoredKey = StoredKeyName | `${StoredKeyName}:${string}`;
-
-/** A localforage store that only takes the keys above. */
-export type DeclaredStore = Omit<LocalForage, 'getItem' | 'setItem' | 'removeItem'> & {
-  getItem<T>(key: StoredKey): Promise<T | null>;
-  setItem<T>(key: StoredKey, value: T): Promise<T>;
-  removeItem(key: StoredKey): Promise<void>;
-};
 
 /** localStorage, for the keys above. Reading it throws where the browser blocks site storage. */
 export const getDeviceStorage = (): {

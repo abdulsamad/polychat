@@ -1,6 +1,6 @@
-// Bundle with esbuild, swapping localforage for an in-memory store, then run node's test runner
+// Bundle with esbuild, then run node's test runner
 // (see chat-queue.test.ts for the command).
-import { setMessages } from './storage.test-helper';
+import { changeReads, failWrites, resetStorage, setMessages } from './storage.test-helper';
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 
@@ -9,22 +9,19 @@ import {
   clearLocalData,
   deleteAllChats,
   getSavedVideo,
-  lforage,
   removeVideosOf,
   saveVideo,
   setActiveWorkspaceAccount,
   sweepSavedVideos,
-} from '@/utils/lforage';
-import type { StoredKey } from '@/utils/storage-keys';
-import { stubStores } from './localforage.test-stub';
+} from '@/utils/storage';
 
 const clip = (size: number) => new Blob(['x'.repeat(size)], { type: 'video/mp4' });
 const reply = (jobId: string) =>
   ({ id: jobId, role: 'assistant', type: 'video_url', video_url: { jobId } }) as IMessage;
 const isSaved = async (jobId: string) => Boolean(await getSavedVideo(jobId));
 
-beforeEach(() => {
-  stubStores.forEach((store) => store.clear());
+beforeEach(async () => {
+  await resetStorage();
   setActiveWorkspaceAccount('account');
 });
 
@@ -48,28 +45,42 @@ test('a full store refuses the new video and removes none', async () => {
 });
 
 test('a copy that does not read back whole is not called saved', async () => {
-  const { setItem } = lforage;
-  lforage.setItem = (async (key: StoredKey, value: { savedAt: number }) =>
-    setItem(key, { ...value, blob: clip(3) })) as typeof setItem;
-  try {
-    assert.equal(await saveVideo('job', clip(10)), 'failed');
-  } finally {
-    lforage.setItem = setItem;
-  }
+  changeReads('videoData', (row: object) => row && { ...row, blob: clip(3) });
+  assert.equal(await saveVideo('job', clip(10)), 'failed');
+  changeReads('videoData', null);
   assert.equal(await isSaved('job'), false);
   assert.equal(await saveVideo('job', clip(10)), 'saved');
 });
 
-test('a browser out of room says so', async () => {
-  const { setItem } = lforage;
-  lforage.setItem = async () => {
-    throw new DOMException('No room', 'QuotaExceededError');
+test('two saves of one video at once keep it, and count it once', async () => {
+  let writes = 0;
+  failWrites('videoData', () =>
+    (writes += 1) > 1 ? new DOMException('No room', 'QuotaExceededError') : undefined
+  );
+  const both = () => Promise.all([saveVideo('job', clip(10), 15), saveVideo('job', clip(10), 15)]);
+  assert.deepEqual(await both(), ['saved', 'saved']);
+  assert.equal((await getSavedVideo('job'))?.size, 10);
+  assert.equal(writes, 1);
+});
+
+test('a copy written elsewhere is called saved only once it can be read, and is never removed', async () => {
+  await saveVideo('job', clip(10));
+  const unreadable = () => {
+    throw new Error('Lost its data');
   };
-  try {
-    assert.equal(await saveVideo('job', clip(10)), 'full');
-  } finally {
-    lforage.setItem = setItem;
-  }
+  changeReads(
+    'videoData',
+    (row: { blob: Blob } | null) =>
+      row && { ...row, blob: Object.assign(clip(10), { slice: unreadable }) }
+  );
+  assert.equal(await saveVideo('job', clip(10)), 'failed');
+  changeReads('videoData', null);
+  assert.equal(await isSaved('job'), true);
+});
+
+test('a browser out of room says so', async () => {
+  failWrites('videoData', () => new DOMException('No room', 'QuotaExceededError'));
+  assert.equal(await saveVideo('job', clip(10)), 'full');
 });
 
 test("a deleted chat's videos go, except one a fork still shows", async () => {

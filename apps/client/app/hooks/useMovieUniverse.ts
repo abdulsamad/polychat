@@ -34,7 +34,7 @@ import {
   saveMovieTakes,
   saveMovieUniverse,
   saveMovieWorld,
-} from '@/utils/lforage';
+} from '@/utils/storage';
 import type { MovieMediaInfo } from '@/utils/movie-media';
 import { cancelMovieRenders } from '@/utils/movie-runner';
 import { enqueueMovieWrite } from '@/utils/movie-writes';

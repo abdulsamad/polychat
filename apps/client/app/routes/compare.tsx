@@ -24,7 +24,7 @@ import { toast } from 'sonner';
 import { defaultModel, POLYCHAT_APP_NAME, type ImageAttachment } from 'utils';
 import { byokProviderRequestAtom, type ReadingFile } from '@/store';
 import { getProviderKeyStatus, type ByokProvider } from '@/utils/byok-vault';
-import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
+import { getAnonymousWorkspaceAccount } from '@/utils/storage';
 import {
   cn,
   DOCX_MEDIA_TYPE,
@@ -74,6 +74,7 @@ import {
 } from '@/utils/compare-slots';
 import { buildSuiteReport, getSuiteExecutions } from '@/utils/compare-suite-report';
 import { pageMeta } from '@/utils/seo';
+import { describeSaveProblem } from '@/utils/save-status';
 import { getDeviceStorage } from '@/utils/storage-keys';
 import useCompareHistory from '@/hooks/useCompareHistory';
 import { createDemoCompareRun, DEMO_COMPARE_PARAM } from '@/utils/demo-compare';
@@ -97,7 +98,7 @@ import type {
   ICompareRunColumn,
   ICompareSuite,
   ICompareVoteResult,
-} from '@/utils/lforage';
+} from '@/utils/storage';
 import CompareColumn from '@/components/Compare/CompareColumn';
 import CompareComposer from '@/components/Compare/CompareComposer';
 import FreeModelNotice from '@/components/FreeModelNotice';
@@ -636,7 +637,7 @@ const Compare = () => {
     if (!(await unlockKeysFor(isFollowingUp ? undefined : entries))) return;
     stopSuite();
     const started = isFollowingUp
-      ? followUp(trimmedPrompt, shownFiles)
+      ? await followUp(trimmedPrompt, shownFiles)
       : start(trimmedPrompt, entries, { blind: isBlind, imageAttachments: files });
     if (!started) return;
     // A follow-up reads like chat, so the box clears; a new comparison keeps its prompt and files
@@ -704,19 +705,21 @@ const Compare = () => {
     setIsFollowUpMode(false);
     close();
   };
-  const deleteRuns = async (runIds: readonly string[]) => {
-    await history.remove(runIds);
+  const deleteRuns = async (runs: readonly ICompareRun[]) => {
+    await history.remove(runs);
     // A deleted run that stays open would be saved again by its next vote.
-    if (run && runIds.includes(run.id) && !isRunning) closeRun();
+    if (run && runs.some(({ id }) => id === run.id) && !isRunning) closeRun();
   };
   const clearHistory = async () => {
+    const cleared = history.runs;
     try {
       await history.clear();
       if (run?.isFromHistory) closeRun();
+      history.forget(cleared);
       toast.success('History cleared');
     } catch (error) {
       console.error('Failed to clear compare history', error);
-      toast.error("Couldn't clear history.");
+      toast.error(describeSaveProblem("Couldn't clear history.", error));
     }
   };
   const toggleBlind = () => {
@@ -736,7 +739,7 @@ const Compare = () => {
       toast.success('Compare results cleared');
     } catch (error) {
       console.error('Failed to clear compare votes', error);
-      toast.error("Couldn't clear compare results.");
+      toast.error(describeSaveProblem("Couldn't clear compare results.", error));
     }
   };
 
@@ -1025,7 +1028,7 @@ const Compare = () => {
         column.content.trim().slice(0, 280) ||
         column.error ||
         (hasOutput(column) && column.ranPython ? 'Answered with Python' : undefined),
-      imageUrl: run.isMediaPruned ? undefined : column.image?.url,
+      image: run.isMediaPruned ? undefined : column.image,
       isWinner: run.winnerColumnId ? run.winnerColumnId === column.id : run.winner === column.model,
       hasProblem: !isIdentityHidden && shownSlotProblems.has(slot.id),
     };
@@ -1083,6 +1086,7 @@ const Compare = () => {
               onOpenSuite={openSuite}
               onRerun={rerun}
               onDelete={deleteRuns}
+              onForget={history.forget}
               onRestore={history.restore}
               onRetry={() => void history.refresh()}
               onClear={clearHistory}

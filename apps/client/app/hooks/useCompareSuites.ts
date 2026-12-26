@@ -10,7 +10,7 @@ import {
   saveCompareSuite,
   type CompareSuiteTag,
   type ICompareSuite,
-} from '@/utils/lforage';
+} from '@/utils/storage';
 import type { CompareRunState } from './useCompareRun';
 
 /** Saved prompt suites for the active workspace, newest first. */

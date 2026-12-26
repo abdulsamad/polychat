@@ -2,7 +2,8 @@ import { useId, useState, type FormEvent } from 'react';
 import { ListChecksIcon, PencilIcon, PlayIcon, PlusIcon, Trash2Icon } from 'lucide-react';
 import { toast } from 'sonner';
 
-import { MAX_SUITE_PROMPTS, type ICompareSuite } from '@/utils/lforage';
+import { describeSaveProblem } from '@/utils/save-status';
+import { MAX_SUITE_PROMPTS, type ICompareSuite } from '@/utils/storage';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -123,7 +124,7 @@ const CompareSuites = ({
       setDraft(null);
     } catch (error) {
       console.error('Failed to save compare suite', error);
-      toast.error("Couldn't save the suite.");
+      toast.error(describeSaveProblem("Couldn't save the suite.", error));
     } finally {
       setIsSaving(false);
     }
@@ -135,7 +136,7 @@ const CompareSuites = ({
       await onDelete(suiteId);
     } catch (error) {
       console.error('Failed to delete compare suite', error);
-      toast.error("Couldn't delete the suite.");
+      toast.error(describeSaveProblem("Couldn't delete the suite.", error));
     }
   };
 

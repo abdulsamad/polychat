@@ -18,7 +18,7 @@ import {
 } from '@/store';
 import { toAssistantSettings, type Assistant } from '@/utils/assistants';
 import { useAssistantPicker } from '@/hooks/useAssistantPicker';
-import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
+import { getAnonymousWorkspaceAccount } from '@/utils/storage';
 import type { ByokProvider, VaultKeyId } from '@/utils/byok-vault';
 import {
   Dialog,

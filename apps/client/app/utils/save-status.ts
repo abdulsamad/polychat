@@ -6,11 +6,6 @@ export type SavedPart = 'messages' | 'chats' | 'settings';
 type SaveFailure = 'full' | 'outdated' | 'unknown';
 export type FailedSaves = Readonly<Partial<Record<SavedPart, SaveFailure>>>;
 
-/** Another tab kept a lock for too long, so nothing was written. */
-export class SaveBlockedError extends Error {
-  name = 'SaveBlockedError';
-}
-
 /** The error and those it wraps: Dexie hands on the browser's own inside one or two of its own. */
 const unwrap = (error: unknown): unknown[] => {
   if (typeof error !== 'object' || error === null) return [];
@@ -30,6 +25,10 @@ export const isStorageFull = (error: unknown) => isNamed(error, 'QuotaExceededEr
 
 /** Whether this tab had to let go of the database for a newer version in another one. */
 export const isStorageOutdated = (error: unknown) => isNamed(error, 'DatabaseClosedError');
+
+/** The problem, with what to do about it: that there is no room, or `otherwise`. */
+export const describeSaveProblem = (problem: string, error: unknown, otherwise = '') =>
+  `${problem} ${isStorageFull(error) ? 'Your browser is out of space. Delete chats with large files or videos, then try again.' : otherwise}`.trim();
 
 let failedSaves: FailedSaves = {};
 const listeners = new Set<() => void>();

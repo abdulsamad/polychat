@@ -1,5 +1,5 @@
 import { enqueuePersistence } from '@/store';
-import { holdMovieSweeps, sweepMovieStorage } from '@/utils/lforage';
+import { holdMovieSweeps, sweepMovieStorage } from '@/utils/storage';
 
 /**
  * Runs a Movie Maker write in turn with this tab's other saves, and keeps every tab's sweep off its
