@@ -38,6 +38,7 @@ import RegenerateWith from '@/components/Message/RegenerateWith';
 import { CodeRunContext, type CodeRunSource } from '@/components/Message/code-run';
 import { Button } from '@/components/ui/button';
 import useFollowLatest from '@/hooks/useFollowLatest';
+import useMessageJump from '@/hooks/useMessageJump';
 import useSubmitMessage from '@/hooks/useSubmitMessage';
 import { getName } from '@/utils';
 import { appendToDraft, textToEditorHtml } from '@/utils/editor-html';
@@ -243,6 +244,7 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
   const contentRef = useRef<HTMLDivElement>(null);
   const reducedMotion = useReducedMotion();
   const { isMobile, openMobile } = useSidebar();
+  const jump = useMessageJump(contentRef, thread?.id);
   const { isDetached, jumpToLatest } = useFollowLatest({
     rootRef,
     contentRef,
@@ -252,6 +254,7 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
     isCovered: isMobile && openMobile,
     isReplying: isChatResponseLoading,
     queuedCount: queuedJobs.length,
+    jump,
   });
 
   const userInfo = useCallback(

@@ -629,11 +629,13 @@ const MessageContent = ({
           <article
             ref={articleRef}
             className={clsx(
-              'chat chat-message-entry relative flex w-full min-w-0 scroll-mb-10 select-none transition-[background-color,box-shadow,filter] duration-150 data-[state=open]:z-20 data-[state=open]:bg-accent/40 data-[state=open]:blur-[1px] data-[state=open]:ring-1 data-[state=open]:ring-ring/30 data-[state=open]:ring-offset-2 data-[state=open]:ring-offset-background',
+              'chat chat-message-entry relative flex w-full min-w-0 scroll-mb-10 select-none outline-none transition-[background-color,box-shadow,filter] duration-150 data-[state=open]:z-20 data-[state=open]:bg-accent/40 data-[state=open]:blur-[1px] data-[state=open]:ring-1 data-[state=open]:ring-ring/30 data-[state=open]:ring-offset-2 data-[state=open]:ring-offset-background',
               'group/message my-5 rounded-2xl',
               isSelected && 'chat-selection-highlight',
               chatOrigin
             )}
+            data-message-id={id}
+            aria-label={isUser ? 'Your message' : 'Reply'}
             data-type={type}
             data-selected={isSelected ? 'true' : undefined}
             onPointerDown={handlePointerDown}
