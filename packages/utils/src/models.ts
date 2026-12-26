@@ -194,9 +194,11 @@ export const getAssistantConfig = (
   profile: profilesType,
   language: supportedLanguagesType = 'en-US',
   customInstructions = '',
-  overrides?: GenerationOverrides
+  overrides?: GenerationOverrides,
+  /** The person's date, as YYYY-MM-DD. */
+  today?: string
 ): SystemPromptConfig => {
-  const config = getProfileConfig(profile, language, customInstructions);
+  const config = getProfileConfig(profile, language, customInstructions, today);
   const sampling: SamplingOverrides | undefined = overrides;
   const set = <K extends keyof SamplingOverrides>(key: K) => {
     const value = sampling?.[key];
@@ -219,12 +221,25 @@ export const getProfileSampling = (profile: profilesType) => {
   return { temperature, topP };
 };
 
+/** The date where this runs, as YYYY-MM-DD. */
+export const getToday = (now = new Date()) =>
+  [now.getFullYear(), now.getMonth() + 1, now.getDate()]
+    .map((part) => String(part).padStart(2, '0'))
+    .join('-');
+
+/** Only the day, never the time: with it, the instructions would differ on every turn and no cache would match. */
+const getDateNote = (today: string) =>
+  `Today is ${new Date(`${today}T00:00:00Z`).toLocaleDateString('en-US', { dateStyle: 'full', timeZone: 'UTC' })}.`;
+
 const getProfileConfig = (
   profile: profilesType,
   language: supportedLanguagesType = 'en-US',
-  customInstructions = ''
+  customInstructions = '',
+  today?: string
 ): SystemPromptConfig => {
-  const basePromptString = `Respond in ${language} unless the user explicitly requests another language. Be accurate, concise, and transparent about uncertainty. Do not invent facts, sources, or capabilities.`;
+  // The translator would only be distracted by it.
+  const dateNote = today && profile !== 'grammar-corrector' ? ` ${getDateNote(today)}` : '';
+  const basePromptString = `Respond in ${language} unless the user explicitly requests another language. Be accurate, concise, and transparent about uncertainty. Do not invent facts, sources, or capabilities.${dateNote}`;
 
   const defaultConfig: Omit<SystemPromptConfig, 'prompt'> = {
     temperature: 0.5,
