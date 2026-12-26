@@ -1,4 +1,4 @@
-import { hashFile } from '@/utils/lforage';
+import { hashFile } from '@/utils/file-ids';
 
 /**
  * The files of the example chats, by their SHA-256. Messages point to them as to any file kept apart

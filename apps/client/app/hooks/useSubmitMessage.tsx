@@ -42,6 +42,7 @@ import { findMissingFiles, isPointer } from '@/utils/stored-files';
 import { describeLargePdfs, getLargePdfs } from '@/utils/pdf';
 import { keepReplacedReply, toReplySettings, type ReplacedAnswer } from '@/utils/previous-reply';
 import { getActiveWorkspaceAccount, getAnonymousWorkspaceAccount } from '@/utils/lforage';
+import { keepStorageOnce } from '@/utils/keep-storage';
 import { getNameFromPrompt } from '@/utils/thread-forks';
 import { appendToDraft, textToEditorHtml } from '@/utils/editor-html';
 import { MAX_IMAGE_ATTACHMENTS } from '@/utils';
@@ -225,6 +226,8 @@ const useSubmitMessage = () => {
       );
 
       if (accepted) {
+        // Nothing of an incognito chat is kept.
+        if (!thread.metadata.incognito) keepStorageOnce();
         if (switchTo) {
           setThread((current) =>
             current?.id === thread.id ? { ...current, settings: requestSettings } : current

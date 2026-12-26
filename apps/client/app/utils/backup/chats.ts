@@ -27,10 +27,9 @@ import {
   removeUnusedFiles,
   saveChatFile,
   THREAD_VERSION,
-  updateMessages,
-  updateThreads,
+  updateThreadsWithMessages,
 } from '@/utils/lforage';
-import { isFileId } from '@/utils/stored-files';
+import { isFileId, storeFiles } from '@/utils/stored-files';
 import { MAX_FORK_DEPTH } from '@/utils/thread-forks';
 import {
   messageSchema,
@@ -217,7 +216,9 @@ const mergeByDate = (stored: readonly Thread[], added: readonly Thread[]) => {
  */
 export const chatsSection = defineSection<Item>({
   label: 'Chats',
-  version: 1,
+  // 2: pictures and text files come apart from their messages. The app before can't show those, and
+  // messages of version 1 have them inside, as `storeFiles` takes them.
+  version: 2,
   describe: plural('chat'),
   marksCopies: true,
   read: async function* () {
@@ -225,9 +226,9 @@ export const chatsSection = defineSection<Item>({
       Promise.all([getThreads(), getMessages()])
     );
     const written = new Set<string>();
-    for (const thread of threads ?? []) {
+    for (const thread of threads) {
       const { isDemo, incognito } = thread.metadata;
-      const own = messages?.[thread.id];
+      const own = messages[thread.id];
       if (isDemo || incognito || !own?.length) continue;
       let missingFiles = 0;
       for (const fileId of collectFileIds(own)) {
@@ -259,12 +260,9 @@ export const chatsSection = defineSection<Item>({
       store.set(restoringFileIdsAtom, (ids) => [...ids, key]);
       try {
         let result = 'failed';
-        await write(() =>
-          updateMessages(async (stored) => {
-            result = await saveChatFile(key, blob);
-            return stored;
-          })
-        );
+        await write(async () => {
+          result = await saveChatFile(key, blob);
+        });
         if (result === 'full') throw new DOMException('No room', 'QuotaExceededError');
         if (result !== 'saved') throw new Error("A file couldn't be saved");
       } catch (error) {
@@ -278,7 +276,6 @@ export const chatsSection = defineSection<Item>({
     const addChats = (items: ChatItem[]) =>
       write(async () => {
         const added = new Map<string, ChatItem>();
-        const listed: string[] = [];
         let kept = 0;
         let copied = 0;
         let different = 0;
@@ -290,18 +287,27 @@ export const chatsSection = defineSection<Item>({
           ...withUnsavedChats([]),
           ...(open ? [open] : []),
         ];
+        // Before the transaction, which nothing else may be awaited in.
+        const copyIds = new Map<ChatItem, string>();
+        for (const item of items) {
+          const contents = item.messages.flatMap(({ id, content }) => [id, content]);
+          copyIds.set(item, await deriveId(item.thread.id, ...contents));
+        }
+        const files = await storeFiles(
+          Object.fromEntries(items.map(({ messages }, index) => [index, messages]))
+        );
+        if (files.error) throw files.error;
 
-        const choose = async (storedIds: ReadonlySet<string>) => {
-          const messages = await getMessages();
+        const choose = (storedIds: ReadonlySet<string>, stored: Record<string, IMessage[]>) => {
           const unstoredIds = new Set<string>(
             inMemory.map(({ id }) => id).filter((id) => !storedIds.has(id))
           );
-          const messagesHere = (id: string) => added.get(id)?.messages ?? messages?.[id];
+          const messagesHere = (id: string) => added.get(id)?.messages ?? stored[id];
           const isFree = (id: string) => !storedIds.has(id) && !added.has(id);
           for (const item of items) {
             const { thread } = item;
             const here = messagesHere(thread.id);
-            // Messages without a chat are what a restore that was cut short left: it goes on here.
+            // Messages may be stored without their chat, and then have to be of the same one.
             const canTakeId =
               isFree(thread.id) &&
               !unstoredIds.has(thread.id) &&
@@ -314,10 +320,7 @@ export const chatsSection = defineSection<Item>({
               kept += 1;
               continue;
             }
-            const copyId = await deriveId(
-              thread.id,
-              ...item.messages.flatMap(({ id, content }) => [id, content])
-            );
+            const copyId = copyIds.get(item)!;
             if (!isFree(copyId)) {
               kept += 1;
               if (!hasAllOf(messagesHere(copyId), item.messages)) different += 1;
@@ -340,32 +343,30 @@ export const chatsSection = defineSection<Item>({
           }
         };
 
-        // The list's lock is held throughout, so no tab can save a chat or remove one in between.
-        const change = async (stored: IThreads) => {
-          await choose(new Set<string>(stored.map(({ id }) => id)));
-          if (!added.size) return stored;
-          // Messages first: a chat listed without them would look emptied.
-          await updateMessages((current) => {
-            const next = { ...current };
-            for (const [id, chat] of added) {
-              if (next[id]?.length) continue;
-              next[id] = chat.messages;
-              listed.push(id);
-            }
-            return next;
-          });
-          return mergeByDate(
-            stored,
-            [...added.values()].map(({ thread }) => thread)
-          );
-        };
-        await updateThreads(change, async () => {
-          if (!listed.length) return;
-          const undone = new Set(listed);
-          await updateMessages((current) =>
-            Object.fromEntries(Object.entries(current).filter(([id]) => !undone.has(id)))
-          ).catch((undoError) => console.error('Failed to undo restored chats', undoError));
-        });
+        const stored = new Map(items.map(({ messages }, index) => [messages, files.stored[index]]));
+        await updateThreadsWithMessages(
+          (here) => {
+            choose(new Set<string>(here.chats.map(({ id }) => id)), here.messages);
+            const isKept = (id: string) => Boolean(here.messages[id]?.length);
+            return {
+              chats: added.size
+                ? mergeByDate(
+                    here.chats,
+                    [...added.values()].map(({ thread }) => thread)
+                  )
+                : here.chats,
+              messages: Object.fromEntries(
+                [...added]
+                  .filter(([id]) => !isKept(id))
+                  .map(([id, { messages }]) => [id, stored.get(messages)!])
+              ),
+            };
+          },
+          {
+            read: [...new Set([...items.map(({ thread }) => thread.id), ...copyIds.values()])],
+            fileIds: new Set(Object.values(files.fileIds).flatMap((ids) => [...ids])),
+          }
+        );
         return {
           added: added.size,
           copied,

@@ -33,9 +33,6 @@ export const storedKeys = {
   'polychat-compare-blind': { section: 'settings' },
   assistants: { section: 'assistants' },
   'saved-reports': { section: 'saved-reports' },
-  threads: { section: 'chats' },
-  messages: { section: 'chats' },
-  'chat-file': { section: 'chats' },
   'chat-video': { section: 'videos' },
   'compare-runs': { section: 'compare-runs' },
   'compare-votes': { section: 'compare-votes' },
@@ -55,6 +52,9 @@ export const storedKeys = {
   'polychat-web-search-notice-seen': {
     leftOut: 'Each browser says once that a search may cost money.',
   },
+  'asked-to-keep-storage': {
+    leftOut: 'Each browser is asked once not to clear the data here.',
+  },
   'demo-threads-dismissed': { leftOut: 'About the example chats, which come with the app.' },
   'empty-chats-cleared': { leftOut: 'A one-time cleanup of what this browser stored.' },
   'chat-videos-unused': { leftOut: 'When this browser found a video unused, to remove it later.' },
@@ -66,6 +66,24 @@ export const storedKeys = {
   /** A cookie that lasts a week. */
   sidebar_state: { leftOut: 'Only says whether the sidebar was open.' },
 } as const satisfies Record<string, BackupDecision>;
+
+/**
+ * The tables of the database for chats, messages and files (`db.ts`), which is made from this: every
+ * table needs the same decision. Each key starts with the account. A primary key can't be changed
+ * later; an index or a table can be added in a new version.
+ */
+export const storedTables = {
+  chats: { schema: '[account+id]', section: 'chats' },
+  messages: { schema: '[account+chatId+id]', section: 'chats' },
+  files: { schema: '[account+id]', section: 'chats' },
+  fileData: { schema: '[account+id]', section: 'chats' },
+  fileUses: {
+    schema: '[account+owner+item+slot], [account+fileId], [account+kind+createdAt]',
+    leftOut: 'Worked out again from the messages that are restored.',
+  },
+} as const satisfies Record<string, BackupDecision & { schema: string }>;
+
+export type StoredTableName = keyof typeof storedTables;
 
 export type StoredKeyName = keyof typeof storedKeys;
 /** A key as stored: most end in the account, and some in a record's id after it. */

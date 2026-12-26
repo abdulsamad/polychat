@@ -16,6 +16,7 @@ import {
   fileHoldersAtom,
   incognitoThreadsAtom,
   loadAssistantsAtom,
+  loadOtherChatsAtom,
   resetAssistantsAtom,
   leftEmptyChatsAtom,
   refreshThreadsAtom,
@@ -42,6 +43,7 @@ import {
   readRecords,
   workspaceReadyAtom,
 } from '@/store';
+import type { IMessage } from '@/store';
 import type { modelProviderType } from 'utils';
 import { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
 import { useVaultUnlock } from '@/hooks/useVaultUnlock';
@@ -51,6 +53,7 @@ import {
   getActiveWorkspaceAccount,
   getAnonymousWorkspaceAccount,
   getMessages,
+  getThreads,
   getUserSettings,
   hasClearedEmptyChats,
   hasDismissedDemoThreads,
@@ -58,10 +61,9 @@ import {
   removeDemoThreads,
   removeUnusedFiles,
   sweepSavedVideos,
-  updateMessages,
   setActiveWorkspaceAccount,
   updateThreads,
-  hasSeenStartedToast,
+  updateThreadsWithMessages,
 } from '@/utils/lforage';
 import {
   createDemoWorkspace,
@@ -71,6 +73,7 @@ import {
   hasOutdatedDemoThreads,
 } from '@/utils/demo-threads';
 import { getProviderKey, hasLockedKeys } from '@/utils/byok-vault';
+import { isStorageOutdated, noteFailedSave } from '@/utils/save-status';
 import { abortAllStreams } from '@/utils/chat-stream-registry';
 import { wasIncognitoChat } from '@/utils/incognito-session';
 import { getRememberedNewChat } from '@/utils/new-chat-session';
@@ -213,6 +216,130 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
       };
     }
 
+    const isStillOpen = () => !cancelled && getActiveWorkspaceAccount() === workspaceAccountId;
+
+    const sweepStorage = () =>
+      enqueuePersistence(async () => {
+        if (getActiveWorkspaceAccount() !== workspaceAccountId) return;
+        await sweepSavedVideos([
+          ...Object.values(store.get(threadMessagesAtom)).flat(),
+          ...Object.values(store.get(previousRepliesAtom)).flatMap(
+            (reply) => reply?.messages ?? []
+          ),
+        ]);
+        await removeUnusedFiles(() => store.get(fileHoldersAtom));
+      }).catch((error) => console.error('Failed to remove unused videos and files', error));
+
+    /**
+     * Once per account: empty chats saved before chats waited for a first message. A chat whose first
+     * messages are still waiting to be written has them in memory, so it stays, and so does any chat
+     * a fork was made from.
+     */
+    const removeOldEmptyChats = async () => {
+      if (await hasClearedEmptyChats()) return;
+      await enqueuePersistence(async () => {
+        if (getActiveWorkspaceAccount() !== workspaceAccountId) return;
+        const threads = await getThreads();
+        const forkRootIds = new Set<string>(
+          threads.flatMap(({ metadata }) => (metadata.fork ? [metadata.fork.rootId] : []))
+        );
+        const candidates = threads.filter(
+          ({ id, metadata }) =>
+            id !== store.get(threadAtom)?.id &&
+            metadata.nameSource === 'default' &&
+            !metadata.isDemo &&
+            !metadata.fork &&
+            !forkRootIds.has(id) &&
+            !store.get(threadMessagesAtom)[id]?.length
+        );
+        const stored = await getMessages(candidates.map(({ id }) => id));
+        const emptyIds = new Set<string>(
+          candidates.map(({ id }) => id).filter((id) => !stored[id]?.length)
+        );
+        if (emptyIds.size) {
+          await updateThreads((latest) => latest.filter(({ id }) => !emptyIds.has(id)));
+          store.set(refreshThreadsAtom);
+        }
+        await markEmptyChatsCleared();
+      });
+    };
+
+    /**
+     * A fork left without anything sent in it is only a copy, so it goes. It stays when the chat it
+     * was copied from is gone (it holds the only copy) or when it was forked itself.
+     */
+    const removeUntouchedForks = async () => {
+      const { chats } = await readRecords();
+      const incognitoThreads = store.get(incognitoThreadsAtom);
+      const allThreads = [...chats, ...incognitoThreads];
+      const knownIds = new Set<string>(allThreads.map(({ id }) => id));
+      const incognitoIds = new Set<string>(incognitoThreads.map(({ id }) => id));
+      const isUntouched = (thread: (typeof allThreads)[number], messages?: IMessage[]) =>
+        !messages || isUntouchedChat(thread, messages);
+      const candidates = allThreads.filter((thread) => {
+        const { fork, incognito, nameSource, pinned } = thread.metadata;
+        if (thread.id === store.get(threadAtom)?.id || !fork || !knownIds.has(fork.sourceId)) {
+          return false;
+        }
+        // Saved from an incognito chat, it is the copy that lasts; renamed or pinned, it was wanted.
+        if (
+          (incognitoIds.has(fork.sourceId) && !incognito) ||
+          nameSource === 'custom' ||
+          pinned ||
+          // Swapped back to its copied reply, it still holds the one asked for since.
+          store.get(previousRepliesAtom)[thread.id]
+        ) {
+          return false;
+        }
+        return isUntouched(thread, store.get(threadMessagesAtom)[thread.id]);
+      });
+      if (!candidates.length) return;
+      // Both copies must say so: another tab may have sent something in it since.
+      const stored = await getMessages(candidates.map(({ id }) => id));
+      if (!isStillOpen()) return;
+      const untouchedForkIds = new Set<string>(
+        candidates
+          .filter((thread) => {
+            const inMemory = store.get(threadMessagesAtom)[thread.id];
+            return (
+              thread.id !== store.get(threadAtom)?.id &&
+              isUntouched(thread, inMemory) &&
+              isUntouched(thread, stored[thread.id]) &&
+              Boolean(inMemory || stored[thread.id])
+            );
+          })
+          .map(({ id }) => id)
+      );
+      // A fork made from one of them is kept only while it stays, so a chain goes in one pass.
+      for (let changed = true; changed;) {
+        changed = false;
+        for (const id of untouchedForkIds) {
+          const hasKeptFork = allThreads.some(
+            ({ id: forkId, metadata }) =>
+              !untouchedForkIds.has(forkId) &&
+              (metadata.fork?.sourceId === id || metadata.fork?.parentId === id)
+          );
+          if (hasKeptFork) {
+            untouchedForkIds.delete(id);
+            changed = true;
+          }
+        }
+      }
+      if (!untouchedForkIds.size) return;
+      // Messages first: once an incognito record is gone, the message save no longer filters it.
+      untouchedForkIds.forEach((id) => store.set(removeThreadMessagesAtom, id));
+      store.set(incognitoThreadsAtom, (threads) =>
+        threads.filter(({ id }) => !untouchedForkIds.has(id))
+      );
+      await enqueuePersistence(async () => {
+        if (getActiveWorkspaceAccount() !== workspaceAccountId) return;
+        // One sent in meanwhile in another tab is no longer untouched.
+        const busy = await getChatsBusyElsewhere(workspaceAccountId);
+        busy.forEach((id) => untouchedForkIds.delete(id));
+        await updateThreads((latest) => latest.filter(({ id }) => !untouchedForkIds.has(id)));
+      }).finally(() => store.set(refreshThreadsAtom));
+    };
+
     const loadWorkspace = async () => {
       const previousAccountId = getActiveWorkspaceAccount();
       const isAccountChange = previousAccountId !== workspaceAccountId;
@@ -252,9 +379,8 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
       if (isAccountChange) forgetSyncedMessages();
 
       try {
-        const [records, messages, userSettings, ownsSavedQueue] = await Promise.all([
+        const [records, userSettings, ownsSavedQueue] = await Promise.all([
           readRecords(),
-          getMessages(),
           getUserSettings(),
           claimSavedQueue(),
           store.set(loadAssistantsAtom),
@@ -262,30 +388,40 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
         if (cancelled) return;
 
         let storedThreads = records.chats;
-        // Prompts this tab had waiting come back on hold; anything else pending was cut off.
         const storedThreadIds = new Set<string>(storedThreads.map(({ id }) => id));
-        const restoredQueue = restoreQueuedMessages(
-          interruptPendingRequests(messages || {}),
-          (ownsSavedQueue && !store.get(chatQueueRestoredAtom)
+        const waitingPrompts = (
+          ownsSavedQueue && !store.get(chatQueueRestoredAtom)
             ? readQueuedPrompts(workspaceAccountId)
             : []
-          ).filter(({ threadId }) => storedThreadIds.has(threadId))
+        ).filter(({ threadId }) => storedThreadIds.has(threadId));
+        // Only what the page needs to show. The other chats follow once it does.
+        const isInMemory = threadId && threadId in store.get(threadMessagesAtom);
+        const messages = await getMessages([
+          ...new Set([
+            ...(threadId && !isInMemory ? [threadId] : []),
+            ...waitingPrompts.map(({ threadId }) => threadId),
+          ]),
+        ]);
+        if (cancelled) return;
+        // Prompts this tab had waiting come back on hold; anything else pending was cut off.
+        const restoredQueue = restoreQueuedMessages(
+          interruptPendingRequests(messages),
+          waitingPrompts
         );
+        let messagesAsStored = messages;
         let storedMessages = restoredQueue.messages;
 
-        if (
-          !storedThreads.length &&
-          !(await hasSeenStartedToast()) &&
-          !(await hasDismissedDemoThreads())
-        ) {
+        if (!storedThreads.length && !(await hasDismissedDemoThreads())) {
           const demoWorkspace = createDemoWorkspace();
           storedThreads = demoWorkspace.threads;
-          storedMessages = demoWorkspace.messages;
-          await updateMessages((stored) => ({ ...stored, ...demoWorkspace.messages }));
+          storedMessages = messagesAsStored = demoWorkspace.messages;
           // Another tab may have saved chats, or restored them, since the list was read.
-          await updateThreads((stored) => {
-            const storedIds = new Set<string>(stored.map(({ id }) => id));
-            return [...demoWorkspace.threads.filter(({ id }) => !storedIds.has(id)), ...stored];
+          await updateThreadsWithMessages(({ chats }) => {
+            const storedIds = new Set<string>(chats.map(({ id }) => id));
+            return {
+              chats: [...demoWorkspace.threads.filter(({ id }) => !storedIds.has(id)), ...chats],
+              messages: demoWorkspace.messages,
+            };
           });
         } else if (hasOutdatedDemoThreads(storedThreads)) {
           // Swap an older demo set for the current one; the visitor's own chats stay as they are.
@@ -300,47 +436,15 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
             ...demoWorkspace.threads,
           ];
           storedMessages = { ...withoutOldDemos(storedMessages), ...demoWorkspace.messages };
-          await updateMessages((stored) => ({
-            ...withoutOldDemos(stored),
-            ...demoWorkspace.messages,
+          messagesAsStored = { ...messagesAsStored, ...demoWorkspace.messages };
+          await updateThreadsWithMessages(({ chats }) => ({
+            chats: [...chats.filter(({ metadata }) => !metadata.isDemo), ...demoWorkspace.threads],
+            messages: {
+              ...Object.fromEntries([...oldDemoIds].map((id) => [id, []])),
+              ...demoWorkspace.messages,
+            },
           }));
-          await updateThreads((stored) => [
-            ...stored.filter(({ metadata }) => !metadata.isDemo),
-            ...demoWorkspace.threads,
-          ]);
         }
-        // Once per account: empty chats saved before chats waited for a first message. A chat
-        // whose first messages are still waiting to be written has them in memory, so it stays,
-        // and so does any chat a fork was made from.
-        if (!(await hasClearedEmptyChats())) {
-          const forkRootIds = new Set<string>(
-            storedThreads.flatMap(({ metadata }) => (metadata.fork ? [metadata.fork.rootId] : []))
-          );
-          const emptyStoredIds = new Set<string>(
-            storedThreads
-              .filter(
-                ({ id, metadata }) =>
-                  id !== threadId &&
-                  metadata.nameSource === 'default' &&
-                  !metadata.isDemo &&
-                  !metadata.fork &&
-                  !forkRootIds.has(id) &&
-                  !storedMessages[id]?.length &&
-                  !messagesByThreadRef.current[id]?.length
-              )
-              .map(({ id }) => id)
-          );
-          storedThreads = storedThreads.filter(({ id }) => !emptyStoredIds.has(id));
-          await enqueuePersistence(async () => {
-            if (getActiveWorkspaceAccount() !== workspaceAccountId) return;
-            if (emptyStoredIds.size) {
-              await updateThreads((latest) => latest.filter(({ id }) => !emptyStoredIds.has(id)));
-            }
-            await markEmptyChatsCleared();
-          }).catch((error) => console.error('Failed to remove empty chats', error));
-          if (cancelled) return;
-        }
-
         // Incognito chats live only in memory, so a reload ends them and their link opens a new
         // chat. So does a new chat's, which is kept only from its first message.
         const incognitoThreads = store.get(incognitoThreadsAtom);
@@ -404,70 +508,6 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
         }
 
         if (cancelled) return;
-        // A fork left without anything sent in it is only a copy, so it goes. It stays when the
-        // chat it was copied from is gone (it holds the only copy) or when it was forked itself.
-        const allThreads = [...storedThreads, ...incognitoThreads];
-        const knownIds = new Set<string>(allThreads.map(({ id }) => id));
-        const incognitoIds = new Set<string>(incognitoThreads.map(({ id }) => id));
-        const untouchedForks = allThreads.filter((thread) => {
-          const { fork, incognito, nameSource, pinned } = thread.metadata;
-          if (thread.id === threadData.id || !fork || !knownIds.has(fork.sourceId)) return false;
-          // Saved from an incognito chat, it is the copy that lasts; renamed or pinned, it was wanted.
-          if (
-            (incognitoIds.has(fork.sourceId) && !incognito) ||
-            nameSource === 'custom' ||
-            pinned ||
-            // Swapped back to its copied reply, it still holds the one asked for since.
-            store.get(previousRepliesAtom)[thread.id]
-          ) {
-            return false;
-          }
-          // Both copies must say so: another tab may have sent something in it since.
-          const inMemory = messagesByThreadRef.current[thread.id];
-          const stored = storedMessages[thread.id];
-          return (
-            (!inMemory || isUntouchedChat(thread, inMemory)) &&
-            (!stored || isUntouchedChat(thread, stored)) &&
-            Boolean(inMemory || stored)
-          );
-        });
-        // A fork made from one of them is kept only while it stays, so a chain goes in one pass.
-        const untouchedForkIds = new Set<string>(untouchedForks.map(({ id }) => id));
-        for (let changed = true; changed;) {
-          changed = false;
-          for (const id of untouchedForkIds) {
-            const hasKeptFork = allThreads.some(
-              ({ id: forkId, metadata }) =>
-                !untouchedForkIds.has(forkId) &&
-                (metadata.fork?.sourceId === id || metadata.fork?.parentId === id)
-            );
-            if (hasKeptFork) {
-              untouchedForkIds.delete(id);
-              changed = true;
-            }
-          }
-        }
-        if (untouchedForkIds.size) {
-          // Messages first: once an incognito record is gone, the message save no longer filters it.
-          untouchedForkIds.forEach((id) => {
-            store.set(removeThreadMessagesAtom, id);
-            delete storedMessages[id];
-          });
-          store.set(incognitoThreadsAtom, (threads) =>
-            threads.filter(({ id }) => !untouchedForkIds.has(id))
-          );
-          storedThreads = storedThreads.filter(({ id }) => !untouchedForkIds.has(id));
-          // Not awaited: the next chat opens now, rather than the emptied fork showing meanwhile.
-          void enqueuePersistence(async () => {
-            if (getActiveWorkspaceAccount() !== workspaceAccountId) return;
-            // One sent in meanwhile in another tab is no longer untouched.
-            const busy = await getChatsBusyElsewhere(workspaceAccountId);
-            busy.forEach((id) => untouchedForkIds.delete(id));
-            await updateThreads((latest) => latest.filter(({ id }) => !untouchedForkIds.has(id)));
-          })
-            .catch((error) => console.error('Failed to remove untouched forks', error))
-            .finally(() => store.set(refreshThreadsAtom));
-        }
         // An incognito chat left without a message has nothing to keep, so it goes.
         const emptyIncognitoIds = incognitoThreads
           .filter(({ id }) => id !== threadData.id && !messagesByThreadRef.current[id]?.length)
@@ -480,7 +520,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
           );
         }
         setConfig(records.config);
-        hydrateThreadMessages(storedMessages);
+        hydrateThreadMessages(storedMessages, messagesAsStored);
         // Only prompts whose chat is still here: the load may have removed some since.
         restoreChatQueue(
           restoredQueue.jobs.filter(
@@ -496,25 +536,34 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
         }
         if (records.storedIds.has(threadData.id)) noteStoredChat(threadData.id);
         setThread(threadData);
-        if (isAccountChange) {
-          void enqueuePersistence(async () => {
-            if (getActiveWorkspaceAccount() === workspaceAccountId) {
-              await sweepSavedVideos([
-                ...Object.values(store.get(threadMessagesAtom)).flat(),
-                ...Object.values(store.get(previousRepliesAtom)).flatMap(
-                  (reply) => reply?.messages ?? []
-                ),
-              ]);
-              await removeUnusedFiles(() => store.get(fileHoldersAtom));
-            }
-          }).catch((error) => console.error('Failed to remove unused videos and files', error));
-        }
         setWorkspaceReady(true);
         setIsWorkspaceLoaded(true);
 
         if (!threadId) moveTo(`/${threadData.id}`);
-      } catch {
+
+        const loadOthers = store.set(
+          loadOtherChatsAtom,
+          storedThreads.map(({ id }) => id)
+        );
+        if (isAccountChange) {
+          void loadOthers.then((areLoaded) => (areLoaded ? sweepStorage() : undefined));
+        }
+        // What can't be told from a chat that isn't loaded yet.
+        void loadOthers
+          .then(async (areLoaded) => {
+            if (!areLoaded || cancelled) return;
+            await removeOldEmptyChats();
+            if (!cancelled) await removeUntouchedForks();
+          })
+          .catch((error) => console.error('Failed to remove chats with nothing in them', error));
+      } catch (error) {
         if (cancelled) return;
+        console.error('Failed to load the chats', error);
+        // What is open here may not be saved, so it stays, and the notice says to reload.
+        if (isStorageOutdated(error) && !isAccountChange && !isInitialWorkspaceLoad) {
+          noteFailedSave('chats', error);
+          return;
+        }
 
         const threadData = getDefaultThread();
         // Nothing came back, but the queue may be saved from here on.
