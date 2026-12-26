@@ -19,7 +19,7 @@ import {
   loadMovieBundle,
   saveMovieBlob,
   saveMovieBundle,
-} from '@/utils/lforage';
+} from '@/utils/storage';
 import { cancelMovieRenders } from '@/utils/movie-runner';
 import { prepareSample } from '@/utils/movie-samples';
 import { enqueueMovieWrite } from '@/utils/movie-writes';

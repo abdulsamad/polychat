@@ -1,7 +1,6 @@
-// Bundle with esbuild, swapping localforage for an in-memory store, then run node's test runner:
+// Bundle with esbuild, then run node's test runner:
 //   esbuild apps/client/app/utils/chat-queue.test.ts --bundle --platform=node --format=esm \
 //     --tsconfig=apps/client/tsconfig.json '--external:node:*' \
-//     --alias:localforage=./apps/client/app/utils/localforage.test-stub.ts \
 //     --outfile=/tmp/chat-queue.test.mjs
 //   node --test /tmp/chat-queue.test.mjs
 import assert from 'node:assert/strict';

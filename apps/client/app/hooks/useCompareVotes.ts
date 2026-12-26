@@ -10,7 +10,7 @@ import {
   getCompareVotes,
   type ICompareVote,
   type ICompareVoteResult,
-} from '@/utils/lforage';
+} from '@/utils/storage';
 
 const ELO_START = 1000;
 const ELO_K = 32;

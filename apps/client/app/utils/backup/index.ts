@@ -1,7 +1,7 @@
 import type { useStore } from 'jotai';
 
 import { announceRestore, enqueuePersistence, loadRestoredAtom, waitForPersistence } from '@/store';
-import { getActiveWorkspaceAccount, setLastBackupTime } from '@/utils/lforage';
+import { getActiveWorkspaceAccount, setLastBackupTime } from '@/utils/storage';
 import { backupSectionIds, type BackupSectionId } from '@/utils/storage-keys';
 
 import { createBackupWriter, openBackup, type BackupRecord } from './file';

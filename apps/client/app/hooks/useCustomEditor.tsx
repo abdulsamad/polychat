@@ -28,7 +28,7 @@ import {
 } from '@/utils';
 import { getProviderKey, getProviderKeyStatus } from '@/utils/byok-vault';
 import { putBackDraft } from '@/utils/editor-html';
-import { getActiveWorkspaceAccount, getAnonymousWorkspaceAccount } from '@/utils/lforage';
+import { getActiveWorkspaceAccount, getAnonymousWorkspaceAccount } from '@/utils/storage';
 import { isReadingFile } from '@/utils/chat-context';
 import { canModelReadFiles } from '@/utils/message-actions';
 import { describeLargePdfs, describePdfPages, getLargePdfs } from '@/utils/pdf';

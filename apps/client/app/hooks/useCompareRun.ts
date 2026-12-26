@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useAtomValue } from 'jotai';
+import { useAtomValue, useSetAtom } from 'jotai';
 import { useAuth, useUser } from '@clerk/react-router';
 import { toast } from 'sonner';
 
 import { VideoApiError, type ImageAttachment, type PythonProgress } from 'utils';
-import { configAtom, enqueuePersistence, type IMessage, type IVideoMessage } from '@/store';
+import {
+  configAtom,
+  enqueuePersistence,
+  shownCompareRunAtom,
+  type IMessage,
+  type IVideoMessage,
+} from '@/store';
 import { didPythonFailToStart, hasOutput } from '@/utils/compare-metrics';
 import { readDocumentPictures } from '@/utils/document-pictures';
 import { toModelConfig } from '@/utils/compare-settings';
@@ -23,6 +29,7 @@ import {
 import { providerForModel } from '@/utils/byok-providers';
 import { getProviderKey, getProviderKeyStatus } from '@/utils/byok-vault';
 import { describeFilesNotSent, getContextText } from '@/utils/chat-context';
+import { withRunPictures } from '@/utils/stored-files';
 import {
   getAnonymousWorkspaceAccount,
   saveCompareRun,
@@ -37,12 +44,13 @@ import {
   type ICompareRun,
   type ICompareRunColumn,
   type ICompareVote,
-} from '@/utils/lforage';
+} from '@/utils/storage';
 import { startPythonReply } from '@/utils/python';
 import { collectPythonFiles, isPythonFile } from '@/utils/python/chat-files';
 import { endPythonRuns, toFileAttachment, upsertPythonRun } from '@/utils/reply-parts';
 import { readReplyPart, REPLY_IDLE_MESSAGE } from '@/utils/reply-stream';
 import { canCompareRunPython } from '@/utils/request-keys';
+import { describeSaveProblem } from '@/utils/save-status';
 import type { ModelOption } from './useByokModelAvailability';
 import { useVaultUnlock } from './useVaultUnlock';
 
@@ -334,6 +342,9 @@ const useCompareRun = ({
   const [run, setRun] = useState<CompareRunState | null>(null);
   const runRef = useRef(run);
   runRef.current = run;
+  const setShownRun = useSetAtom(shownCompareRunAtom);
+  useEffect(() => setShownRun(run), [run, setShownRun]);
+  useEffect(() => () => setShownRun(null), [setShownRun]);
 
   const runIdRef = useRef<string | null>(null);
   const columnsRef = useRef<CompareColumnState[]>([]);
@@ -453,7 +464,9 @@ const useCompareRun = ({
         })
         .catch((error) => {
           console.error('Failed to update compare vote', error);
-          toast.error("Couldn't update your vote with the final answers.");
+          toast.error(
+            describeSaveProblem("Couldn't update your vote with the final answers.", error)
+          );
         });
     }
 
@@ -465,7 +478,7 @@ const useCompareRun = ({
       .catch((error) => {
         console.error('Failed to save compare run', error);
         persisted.delete(record.id);
-        toast.error("Couldn't save this comparison to history.");
+        toast.error(describeSaveProblem("Couldn't save this comparison to history.", error));
       });
   }, [run]);
 
@@ -946,10 +959,24 @@ const useCompareRun = ({
    * no earlier turns, so those keep only their prompts. The new turn is a separate run with its
    * own vote.
    */
+  const isReadingPicturesRef = useRef(false);
   const followUp = useCallback(
-    (rawPrompt: string, imageAttachments?: ImageAttachment[]) => {
-      const parent = runRef.current;
-      if (!parent || !parent.columns.every(({ status }) => isSettledStatus(status))) return false;
+    async (rawPrompt: string, imageAttachments?: ImageAttachment[]) => {
+      const shown = runRef.current;
+      if (!shown || !shown.columns.every(({ status }) => isSettledStatus(status))) return false;
+      // A second press meanwhile would pay for the pictures twice.
+      if (isReadingPicturesRef.current) return false;
+      isReadingPicturesRef.current = true;
+      const [parent] = await withRunPictures([shown]).finally(() => {
+        isReadingPicturesRef.current = false;
+      });
+      if (!mountedRef.current || runRef.current?.id !== shown.id) return false;
+      if (parent.columns.some(({ image }) => image?.fileId && !image.url)) {
+        toast.error(
+          'A picture is no longer in this browser, so nothing was sent. Turn off Follow up to send this as a new comparison.'
+        );
+        return false;
+      }
 
       const entries = parent.columns.filter(hasOutput).map((column): CompareEntry => {
         const referenceImage = toReferenceImage(column);
@@ -1077,7 +1104,7 @@ const useCompareRun = ({
       onVoteSavedRef.current?.();
     } catch (error) {
       console.error('Failed to save compare vote', error);
-      toast.error("Couldn't save your vote locally.");
+      toast.error(describeSaveProblem("Couldn't save your vote locally.", error));
       if (mountedRef.current) {
         const saved = savedVoteRef.current?.runId === run.id ? savedVoteRef.current : null;
         setRun((current) =>
@@ -1136,7 +1163,7 @@ const useCompareRun = ({
         })
         .catch((error) => {
           console.error('Failed to save compare rubric', error);
-          toast.error("Couldn't save your rating locally.");
+          toast.error(describeSaveProblem("Couldn't save your rating locally.", error));
         });
     },
     []
@@ -1176,7 +1203,9 @@ const useCompareRun = ({
   const close = useCallback(() => {
     detachRun();
     setRun(null);
-  }, [detachRun]);
+    // At once, so that what is cleared right after can lose its pictures.
+    setShownRun(null);
+  }, [detachRun, setShownRun]);
 
   /**
    * Applies a video card's own update (a resumed, expired or failed check) to a settled

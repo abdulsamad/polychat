@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { useStore } from 'jotai';
 
-import { isStorageFull, SaveBlockedError } from '@/utils/save-status';
+import { isStorageFull } from '@/utils/save-status';
 
 /** What a section puts in the file: a JSON value, or a media file with the key it is kept under. */
 export type BackupEntry = object | StoredMedia;
@@ -49,11 +49,7 @@ export interface RestoreOutcome {
 
 /** Why a write failed, for a `note`. */
 export const describeFailure = (error: unknown) =>
-  isStorageFull(error)
-    ? 'This browser is out of storage space.'
-    : error instanceof SaveBlockedError
-      ? 'Another PolyChat tab was holding up saving.'
-      : "This browser couldn't save it.";
+  isStorageFull(error) ? 'This browser is out of storage space.' : "This browser couldn't save it.";
 
 export interface RestoreContext {
   store: ReturnType<typeof useStore>;

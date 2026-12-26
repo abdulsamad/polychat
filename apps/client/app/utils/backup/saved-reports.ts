@@ -1,4 +1,4 @@
-import { updateSavedReports } from '@/utils/lforage';
+import { updateSavedReports } from '@/utils/storage';
 import {
   getFreeName,
   isNumberedName,

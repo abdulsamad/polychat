@@ -12,7 +12,7 @@ import {
   type CompareRubricCriterion,
   type ICompareRun,
   type ICompareRunColumn,
-} from './lforage';
+} from './storage';
 
 export interface SuiteExecution {
   suiteRunId: string;

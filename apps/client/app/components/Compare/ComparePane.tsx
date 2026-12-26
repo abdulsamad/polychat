@@ -13,7 +13,7 @@ import type { ByokProvider } from '@/utils/byok-vault';
 import { cn } from '@/utils';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import { describeSettings } from '@/utils/compare-settings';
-import type { CompareSlotSettings } from '@/utils/lforage';
+import type { CompareSlotSettings } from '@/utils/storage';
 import type { CompareSlot, SlotProblem } from '@/utils/compare-slots';
 import type { PythonUnavailable } from '@/utils/model-capabilities';
 import {

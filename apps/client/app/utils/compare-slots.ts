@@ -1,6 +1,6 @@
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import { configurationKey } from '@/utils/compare-settings';
-import type { CompareSlotSettings, ICompareRunColumn } from '@/utils/lforage';
+import type { CompareSlotSettings, ICompareRunColumn } from '@/utils/storage';
 
 export const MIN_COMPARE_MODELS = 2;
 /** Columns one run may fill. */

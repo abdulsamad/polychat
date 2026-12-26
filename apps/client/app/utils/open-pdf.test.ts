@@ -3,7 +3,7 @@ import './storage.test-helper';
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 
-import { hashFile, saveChatFile, setActiveWorkspaceAccount } from './lforage';
+import { hashFile, saveChatFile, setActiveWorkspaceAccount } from './storage';
 import { demoFiles } from './demo-files';
 import { openPdf } from './open-pdf';
 

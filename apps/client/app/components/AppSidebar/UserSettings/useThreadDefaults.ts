@@ -11,7 +11,7 @@ import {
   restoredCountAtom,
   type IThreadSettings,
 } from '@/store';
-import { getUserSettings } from '@/utils/lforage';
+import { getUserSettings } from '@/utils/storage';
 import type { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
 
 type ModelAvailability = ReturnType<typeof useByokModelAvailability>;

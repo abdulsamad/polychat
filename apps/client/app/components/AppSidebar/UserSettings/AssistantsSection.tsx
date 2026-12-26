@@ -20,6 +20,7 @@ import {
   type UnsavedAssistant,
 } from '@/utils/assistants';
 import type { ByokProvider } from '@/utils/byok-vault';
+import { describeSaveProblem } from '@/utils/save-status';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import AssistantForm from '@/components/AppSidebar/UserSettings/AssistantForm';
 import { Button } from '@/components/ui/button';
@@ -95,7 +96,9 @@ const AssistantsSection = ({
       setStatus(`Deleted ${assistant.name}. Chats using it now answer as Normal.`);
     } catch (error) {
       console.error('Failed to delete an assistant', error);
-      toast.error(`Couldn't delete ${assistant.name}. ${STORAGE_PROBLEM}`);
+      toast.error(
+        describeSaveProblem(`Couldn't delete ${assistant.name}.`, error, STORAGE_PROBLEM)
+      );
     }
   };
 
@@ -107,7 +110,9 @@ const AssistantsSection = ({
       setStatus(`${name} is back.`);
     } catch (error) {
       console.error('Failed to restore an assistant', error);
-      toast.error(`Couldn't bring back ${assistant.name}. ${STORAGE_PROBLEM}`);
+      toast.error(
+        describeSaveProblem(`Couldn't bring back ${assistant.name}.`, error, STORAGE_PROBLEM)
+      );
     }
   };
 

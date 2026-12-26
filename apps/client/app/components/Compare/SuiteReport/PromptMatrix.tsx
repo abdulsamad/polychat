@@ -1,7 +1,7 @@
 import { CircleCheckIcon, CircleXIcon, MinusIcon, TrophyIcon } from 'lucide-react';
 
 import { cn } from '@/utils';
-import type { ICompareRun } from '@/utils/lforage';
+import type { ICompareRun } from '@/utils/storage';
 import type { SuiteCell, SuiteReport } from '@/utils/compare-suite-report';
 import {
   Table,

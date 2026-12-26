@@ -10,7 +10,7 @@ import {
 } from 'utils';
 import { enqueuePersistence } from '@/store';
 import type { MovieUniverseState } from '@/hooks/useMovieUniverse';
-import { getMovieUniverses, getMovieWorld } from '@/utils/lforage';
+import { getMovieUniverses, getMovieWorld } from '@/utils/storage';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,

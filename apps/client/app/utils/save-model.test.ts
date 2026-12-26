@@ -53,14 +53,12 @@ import {
   getConfig,
   getMessages,
   getThreads,
-  lforage,
   removeChats,
   removeUnusedFiles,
   setActiveWorkspaceAccount,
-  settingsKey,
   updateThreads,
   updateThreadsWithMessages,
-} from '@/utils/lforage';
+} from '@/utils/storage';
 import { db } from './db';
 import { toFileUses, type FileUse } from './file-uses';
 import { getFailedSaves } from './save-status';
@@ -130,7 +128,6 @@ const texts = (messages: readonly IMessage[] = []) =>
   }));
 
 const full = () => new DOMException('Full', 'QuotaExceededError');
-const { setItem, getItem } = lforage;
 
 const run = async (seed: number, { mock }: TestContext) => {
   const random = createRandom(seed);
@@ -148,16 +145,7 @@ const run = async (seed: number, { mock }: TestContext) => {
   const account = `model-${seed}`;
   setActiveWorkspaceAccount(account);
   const failing = new Set<string>();
-  lforage.getItem = (async (key: Parameters<typeof getItem>[0]) => {
-    await pause();
-    return getItem(key);
-  }) as typeof getItem;
-  lforage.setItem = (async (key: Parameters<typeof setItem>[0], value: unknown) => {
-    await pause();
-    if (failing.has(settingsKey)) throw full();
-    return setItem(key, value);
-  }) as typeof setItem;
-  for (const table of ['chats', 'messages', 'fileData'] as const) {
+  for (const table of ['chats', 'messages', 'fileData', 'settings'] as const) {
     slowWrites(table, () => Math.floor(randomPause() * 4));
     // One of many small files doesn't fit now and then.
     failWrites(table, () =>
@@ -570,7 +558,7 @@ const run = async (seed: number, { mock }: TestContext) => {
       await store.set(loadRestoredAtom).catch(() => undefined);
     },
     fail: () => {
-      const record = pick(['chats', 'messages', 'messages', settingsKey, 'fileData', 'fileData']);
+      const record = pick(['chats', 'messages', 'messages', 'settings', 'fileData', 'fileData']);
       failing.add(record);
       hasListFailed ||= record === 'chats';
     },
@@ -705,8 +693,6 @@ const run = async (seed: number, { mock }: TestContext) => {
   } finally {
     fileStore.isWriting = false;
     failing.clear();
-    lforage.setItem = setItem;
-    lforage.getItem = getItem;
     store.set(activeChatJobAtom, null);
     store.set(workspaceReadyAtom, false);
     store.set(threadAtom, null);

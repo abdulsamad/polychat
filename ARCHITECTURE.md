@@ -9,7 +9,7 @@ PolyChat is a local-first React application backed by a small authenticated API:
 - Clerk for authentication
 - Vercel AI SDK 7 with Google, OpenAI, Anthropic, Mistral, DeepSeek, OpenRouter, and OpenAI-compatible (Ollama) provider integrations. The shared server hosts only Gemini (through Google) and OpenRouter models; every other provider runs from the browser with your key
 - Hono, Node.js 22, and AWS Lambda for authenticated chat, image, and video requests
-- IndexedDB, via Dexie for local chats, messages, and files, and via localForage for settings, videos, compare votes, run history, suites, and the encrypted BYOK vault
+- IndexedDB, via Dexie, for local chats, messages, files, settings, videos, compare votes, run history, suites, and, in a database of its own, the encrypted BYOK vault
 - Firecrawl's REST API, called from the browser with your own key, for web search and page reading (optional)
 
 ```mermaid
@@ -38,7 +38,7 @@ flowchart TD
     convState["Conversation state<br/>[index.tsx]"]
     jobState["Chat job state<br/>[index.tsx]"]
     vault[("Encrypted BYOK vault<br/>[byok-vault.ts]")]
-    persist[("Browser persistence<br/>[lforage.ts]")]
+    persist[("Browser persistence<br/>[storage.ts]")]
   end
 
   speech{{"Browser speech services"}}

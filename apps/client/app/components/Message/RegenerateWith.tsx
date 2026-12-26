@@ -18,7 +18,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import { useProviderKeyStatus } from '@/hooks/useProviderKeyStatus';
 import { useSettingsPanel } from '@/hooks/useUrlPanel';
-import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
+import { getAnonymousWorkspaceAccount } from '@/utils/storage';
 import { canModelReadFiles } from '@/utils/message-actions';
 import { canRunPython } from '@/utils/request-keys';
 

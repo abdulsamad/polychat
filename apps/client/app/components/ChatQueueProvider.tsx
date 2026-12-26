@@ -35,7 +35,7 @@ import {
 } from '@/utils/chat-tab-locks';
 import { useLocation, useNavigate } from 'react-router';
 import { toast } from 'sonner';
-import { getActiveWorkspaceAccount } from '@/utils/lforage';
+import { getActiveWorkspaceAccount } from '@/utils/storage';
 import {
   abortAllStreams,
   clearActiveStream,

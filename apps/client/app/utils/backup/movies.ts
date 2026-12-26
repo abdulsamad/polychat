@@ -60,7 +60,7 @@ import {
   saveMovieUniverse,
   saveMovieWorld,
   sweepMovieStorage,
-} from '@/utils/lforage';
+} from '@/utils/storage';
 import { optional } from '@/utils/thread-import';
 
 import {

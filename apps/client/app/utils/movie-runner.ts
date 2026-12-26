@@ -10,7 +10,7 @@ import {
   saveMovieBlob,
   saveMovieTakes,
   saveMovieWorld,
-} from './lforage';
+} from './storage';
 import { analyzeTakeMedia } from './movie-analysis';
 import { downscaleImage, generateMovieImage, toReferenceAttachment } from './movie-openrouter';
 import { enqueueMovieWrite } from './movie-writes';

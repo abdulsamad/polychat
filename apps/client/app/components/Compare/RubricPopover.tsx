@@ -5,7 +5,7 @@ import {
   compareRubricCriteria,
   type CompareRubric,
   type CompareRubricCriterion,
-} from '@/utils/lforage';
+} from '@/utils/storage';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 
