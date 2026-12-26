@@ -6,6 +6,14 @@
 //     --alias:localforage=./apps/client/app/utils/localforage.test-stub.ts \
 //     --outfile=/tmp/backup.test.mjs
 //   node --test /tmp/backup.test.mjs
+import {
+  changeReads,
+  failWrites,
+  resetStorage,
+  setThreads,
+  setMessages,
+  updateMessages,
+} from '@/utils/storage.test-helper';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -46,7 +54,6 @@ import {
   getChatFileIds,
   removeUnusedFiles,
   saveChatFile,
-  updateMessages,
   getCompareRuns,
   getCompareSuites,
   getCompareVotes,
@@ -76,8 +83,6 @@ import {
   saveVideo,
   setActiveWorkspaceAccount,
   setConfig,
-  setMessages,
-  setThreads,
   setUserSettings,
   sweepMovieStorage,
   updateAssistants,
@@ -89,10 +94,14 @@ import {
 import { stubStores } from '@/utils/localforage.test-stub';
 import { resumeMovieTakes } from '@/utils/movie-runner';
 import { enqueueMovieWrite } from '@/utils/movie-writes';
+import { db } from '@/utils/db';
 import { getFailedSaves, SaveBlockedError } from '@/utils/save-status';
+import { withFiles } from '@/utils/stored-files';
+import { stubFileReader } from '@/utils/stored-files.test-stub';
 import {
   backupSectionIds,
   storedKeys,
+  storedTables,
   type BackupSectionId,
   type StoredKeyName,
 } from '@/utils/storage-keys';
@@ -110,6 +119,8 @@ import {
 } from './messages';
 import { runningRestoreAtom, startRestore, stopRestore, type RestoreEnd } from './running-restore';
 import { backupSections } from './sections';
+
+stubFileReader();
 
 const deviceStorage = new Map<string, string>();
 Object.assign(globalThis, {
@@ -130,8 +141,8 @@ const openWorkspace = (accountId: string) => {
   return store;
 };
 
-beforeEach(() => {
-  stubStores.forEach((store) => store.clear());
+beforeEach(async () => {
+  await resetStorage();
   deviceStorage.clear();
   openWorkspace('old');
 });
@@ -364,7 +375,15 @@ const snapshot = async () => {
     assistants: await updateAssistants(),
     steps: await updateSavedReports(),
     threads: await getThreads(),
-    messages: await getMessages(),
+    // With the files themselves, which the ones that came back have to have too.
+    messages: Object.fromEntries(
+      await Promise.all(
+        Object.entries(await getMessages()).map(async ([chatId, own]) => [
+          chatId,
+          await withFiles(own),
+        ])
+      )
+    ),
     runs: await getCompareRuns(),
     votes: await getCompareVotes(),
     suites: await getCompareSuites(),
@@ -467,6 +486,7 @@ test('everything comes back in another browser', async () => {
   });
   assert.equal(await (await getSavedVideo('job-1'))?.text(), 'video');
   assert.equal(await readFile('kept apart'), 'kept apart');
+  assert.doesNotMatch(JSON.stringify(await getMessages()), /base64/);
   for (const { blobKey } of makeUniverse().files) {
     assert.equal(await (await getMovieBlob(blobKey))?.text(), `media ${blobKey}`);
   }
@@ -484,10 +504,11 @@ test('restoring the same file twice adds nothing', async () => {
   const store = openWorkspace('new');
   await restoreBackup(file, { store, replacing: everything });
   const once = await snapshot();
-  const keys = (await lforage.keys()).sort();
+  const getKeys = async () => [...(await lforage.keys()), ...(await getChatFileIds())].sort();
+  const keys = await getKeys();
   const result = await restoreBackup(file, { store, replacing: new Set() });
   assert.deepEqual(await snapshot(), once);
-  assert.deepEqual((await lforage.keys()).sort(), keys);
+  assert.deepEqual(await getKeys(), keys);
   assert.equal(describeRestore(result).title, 'You already have everything in this backup');
   assert.deepEqual(summaries(result), {
     settings: 'Kept yours',
@@ -990,19 +1011,15 @@ test('a chat whose file does not fit stays out, and comes in once it does', asyn
   });
   const file = await backUp();
   const store = openWorkspace('new');
-  const { setItem } = lforage;
   const { error } = console;
   console.error = () => {};
-  lforage.setItem = (async (key: Parameters<typeof setItem>[0], value: unknown) => {
-    if (key.startsWith('chat-file:')) throw new DOMException('Full', 'QuotaExceededError');
-    return setItem(key, value);
-  }) as typeof setItem;
+  failWrites('fileData', () => new DOMException('Full', 'QuotaExceededError'));
   try {
     const result = await restoreBackup(file, { store, replacing: everything });
     assert.equal(summaries(result).chats, '1 added, 1 not added');
     assert.equal(notesOf(result).chats, 'This browser is out of storage space.');
   } finally {
-    lforage.setItem = setItem;
+    failWrites('fileData', null);
     console.error = error;
   }
   assert.deepEqual(
@@ -1102,7 +1119,8 @@ test('a file whose data was lost is said, and the rest of the backup can be read
     return blob;
   };
   lforage.getItem = (async (key: Parameters<typeof getItem>[0]) =>
-    /^chat-(file|video):/.test(key) ? hollow() : getItem(key)) as typeof getItem;
+    key.startsWith('chat-video:') ? hollow() : getItem(key)) as typeof getItem;
+  changeReads('fileData', (row: object) => ({ ...row, blob: hollow() }));
   const { error } = console;
   console.error = () => {};
   try {
@@ -1261,12 +1279,8 @@ test('full storage keeps what was here and says so', async () => {
   await setThreads([chat(5)]);
   await setMessages({ [id(5)]: [message(51)] });
   const before = await snapshot();
-  const { setItem } = lforage;
-  // The messages still fit, and the list of chats does not.
-  lforage.setItem = (async (key, value) => {
-    if (key.startsWith('threads')) throw new DOMException('No room', 'QuotaExceededError');
-    return setItem(key, value);
-  }) as typeof setItem;
+  // The messages would fit, and the list of chats does not.
+  failWrites('chats', () => new DOMException('No room', 'QuotaExceededError'));
   try {
     const result = await restoreBackup(file, { store, replacing: new Set() });
     assert.equal(result.hasLeftOut, true);
@@ -1275,7 +1289,7 @@ test('full storage keeps what was here and says so', async () => {
     assert.equal(summaries(result).assistants, '1 added');
     assert.match(result.sections.find(({ id: section }) => section === 'chats')!.note!, /space/);
   } finally {
-    lforage.setItem = setItem;
+    failWrites('chats', null);
   }
   const after = await snapshot();
   assert.deepEqual([after.threads, after.messages], [before.threads, before.messages]);
@@ -1299,6 +1313,8 @@ test('switching accounts ends a restore before it writes to the other one', asyn
     (await lforage.keys()).filter((key) => key.includes('someone-else')),
     []
   );
+  assert.deepEqual(await getThreads(), []);
+  assert.deepEqual(await getMessages(), {});
 });
 
 test('stopping keeps what was added, and leaves no loose media', async () => {
@@ -1480,12 +1496,13 @@ test('two tabs saving chats during a restore lose nothing', async () => {
   const store = openWorkspace('new');
   await setThreads([chat(5), chat(7), chat(8)]);
   await setMessages({ [id(5)]: [message(51)], [id(7)]: [message(71)], [id(8)]: [message(81)] });
-  const { setItem } = lforage;
   const otherTab: Promise<unknown>[] = [];
-  lforage.setItem = (async (key, value) => {
-    const result = await setItem(key, value);
-    if (key.startsWith('messages') && !otherTab.length) {
-      // Between the messages and the list. Its save queue is its own; only the locks are shared.
+  let hasBegun = false;
+  failWrites('messages', () => {
+    if (hasBegun) return;
+    hasBegun = true;
+    // While the restore is writing. Its save queue is its own; only the database is shared.
+    setImmediate(() =>
       otherTab.push(
         updateThreads((stored) => [chat(6), ...stored]),
         updateThreads((stored) =>
@@ -1496,20 +1513,15 @@ test('two tabs saving chats during a restore lose nothing', async () => {
           )
         ),
         removeChats(() => [id(7)])
-      );
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-    return result;
-  }) as typeof setItem;
-  try {
-    assert.equal(
-      summaries(await restoreBackup(file, { store, replacing: new Set() })).chats,
-      '2 added'
+      )
     );
-    await Promise.all(otherTab);
-  } finally {
-    lforage.setItem = setItem;
-  }
+  });
+  assert.equal(
+    summaries(await restoreBackup(file, { store, replacing: new Set() })).chats,
+    '2 added'
+  );
+  assert.equal(otherTab.length, 3);
+  await Promise.all(otherTab);
   const threads = (await getThreads())!;
   assert.deepEqual(threads.map(({ metadata }) => metadata.name).sort(), [
     'Chat 1',
@@ -1532,10 +1544,9 @@ test('a save that failed before a restore does not undo it when it is tried agai
   await setMessages({ [id(4)]: [message(41)] });
   store.set(hydrateThreadMessagesAtom, (await getMessages())!);
   const stops = [threadSaveEffect, messageSaveEffect].map((effect) => store.sub(effect, () => {}));
-  const { setItem } = lforage;
-  lforage.setItem = (async () => {
-    throw new DOMException('Full', 'QuotaExceededError');
-  }) as typeof setItem;
+  const full = () => new DOMException('Full', 'QuotaExceededError');
+  failWrites('chats', full);
+  failWrites('messages', full);
   try {
     // An old chat list and old messages, both waiting to be written.
     store.set(threadAtom, failing);
@@ -1547,7 +1558,8 @@ test('a save that failed before a restore does not undo it when it is tried agai
     await waitForPersistence().catch(() => undefined);
     assert.deepEqual(getFailedSaves(), { messages: 'full', chats: 'full' });
   } finally {
-    lforage.setItem = setItem;
+    failWrites('chats', null);
+    failWrites('messages', null);
   }
   // The retry is queued with the old messages, and written while the restore loads its own.
   const retried = retryUnsaved();
@@ -1576,15 +1588,14 @@ test("a chat this tab couldn't save keeps its place", async () => {
   const file = await backUp();
   const store = openWorkspace('new');
   const stops = [threadSaveEffect, messageSaveEffect].map((effect) => store.sub(effect, () => {}));
-  const { setItem } = lforage;
-  lforage.setItem = (async () => {
-    throw new Error('Full');
-  }) as typeof setItem;
+  failWrites('chats', () => new Error('Full'));
+  failWrites('messages', () => new Error('Full'));
   store.set(threadAtom, chat(1));
   store.set(threadMessagesAtom, { [id(1)]: [message(12, 'Only here')] });
   await waitForPersistence().catch(() => undefined);
   store.set(threadAtom, null);
-  lforage.setItem = setItem;
+  failWrites('chats', null);
+  failWrites('messages', null);
   await restoreBackup(file, { store, replacing: new Set() });
   await retryUnsaved();
   await waitForPersistence();
@@ -1653,7 +1664,7 @@ test('parts of a chat that are lost are counted, and the rest of them stays', as
       }),
       message(12, 'Lost', { metadata: { profile: null, model: 'x' } }),
       message(13),
-      message(13, 'Repeated'),
+      { ...message(14), id: 'no id' as IMessage['id'] },
     ],
   });
   const { file: backup, warnings } = await createBackup(await getBackupParts());
@@ -1825,6 +1836,7 @@ test('deleting everything removes every key of the account, and no other', async
     'anonymous-workspace-account',
     'openrouter-model-pricing',
     'sidebar_state',
+    'asked-to-keep-storage',
     // `resetVault` clears the vault.
     'byok-vault',
     'byok-meta',
@@ -1837,7 +1849,23 @@ test('deleting everything removes every key of the account, and no other', async
       await lforage.setItem(isRecord ? `${key}:${account}:1` : `${key}:${account}`, []);
     }
   }
+  for (const table of db.tables) {
+    for (const account of ['old', 'older']) {
+      const fields = [table.schema.primKey.keyPath ?? []].flat();
+      await table.put(
+        Object.fromEntries(fields.map((field) => [field, field === 'account' ? account : '1']))
+      );
+    }
+  }
   await clearLocalData();
+  for (const table of db.tables) {
+    const rows = (await table.toArray()) as { account: string }[];
+    assert.deepEqual(
+      rows.map(({ account }) => account),
+      ['older'],
+      table.name
+    );
+  }
   const left = await lforage.keys();
   assert.deepEqual(
     left.filter((key) => /:old(:|$)/.test(key)),
@@ -1849,7 +1877,7 @@ test('deleting everything removes every key of the account, and no other', async
 
 test('every section owns a stored key, and every key left out says why', () => {
   const owners = new Set<string>();
-  for (const [key, decision] of Object.entries(storedKeys)) {
+  for (const [key, decision] of Object.entries({ ...storedKeys, ...storedTables })) {
     if ('section' in decision) owners.add(decision.section);
     else assert.ok(decision.leftOut.length > 10, `${key} needs a reason`);
   }
@@ -1863,16 +1891,18 @@ test('nothing stores data outside the keys in storage-keys.ts', () => {
   const allowed: Record<string, RegExp> = {
     'apps/client/app/utils/storage-keys.ts': /localStorage/,
     'apps/client/app/utils/lforage.ts': /localforage/,
+    'apps/client/app/utils/db.ts': /dexie/,
+    'apps/client/app/utils/move-old-chats.ts': /dexie/,
     'apps/client/app/utils/byok-vault.ts': /localforage/,
     'apps/client/app/components/ui/sidebar.tsx': /document\.cookie/,
   };
   const direct =
-    /\b(?:localStorage|localforage|indexedDB|cookieStore|caches\.open)\b|document\.cookie|storage\.getDirectory/g;
+    /\b(?:localStorage|localforage|dexie|indexedDB|cookieStore|caches\.open)\b|document\.cookie|storage\.getDirectory/g;
   const offenders: string[] = [];
   for (const root of ['apps/client/app', 'packages/utils/src']) {
     for (const name of readdirSync(root, { recursive: true, encoding: 'utf8' })) {
       const path = join(root, name);
-      if (!/\.tsx?$/.test(name) || /\.test(-stub)?\.tsx?$/.test(name)) continue;
+      if (!/\.tsx?$/.test(name) || /\.test(-stub|-helper)?\.tsx?$/.test(name)) continue;
       const code = readFileSync(path, 'utf8').replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gm, '');
       for (const [match] of code.matchAll(direct)) {
         if (!allowed[path]?.test(match)) offenders.push(`${path}: ${match}`);

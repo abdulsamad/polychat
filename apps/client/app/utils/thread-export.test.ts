@@ -7,17 +7,12 @@
 //     --alias:localforage=./apps/client/app/utils/localforage.test-stub.ts \
 //     '--external:@/components/*' --outfile=/tmp/thread-export.test.mjs
 //   node --test /tmp/thread-export.test.mjs
+import { updateMessages } from './storage.test-helper';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ImageAttachment } from 'utils';
 import { getDefaultThread, type IMessage } from '@/store';
-import {
-  deleteAllChats,
-  hashFile,
-  saveChatFile,
-  setActiveWorkspaceAccount,
-  updateMessages,
-} from '@/utils/lforage';
+import { deleteAllChats, hashFile, saveChatFile, setActiveWorkspaceAccount } from '@/utils/lforage';
 import { storeFiles } from './stored-files';
 import { stubFileReader } from './stored-files.test-stub';
 import {

@@ -1,5 +1,6 @@
 // Bundle with esbuild, swapping localforage for an in-memory store, then run node's test runner
 // (see chat-queue.test.ts for the command).
+import { setMessages } from './storage.test-helper';
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 
@@ -12,7 +13,6 @@ import {
   removeVideosOf,
   saveVideo,
   setActiveWorkspaceAccount,
-  setMessages,
   sweepSavedVideos,
 } from '@/utils/lforage';
 import type { StoredKey } from '@/utils/storage-keys';

@@ -18,7 +18,6 @@ import {
   collectMovieBlobKeys,
   createMovieUniverse,
   emptyMovieWorld,
-  getDefaultModelConfig,
   MOVIE_SCHEMA_VERSION,
   profiles,
 } from 'utils';
@@ -31,7 +30,10 @@ import type {
   IVideoMessage,
 } from '@/store';
 import { migrateCustomInstructions, type Assistant } from '@/utils/assistants';
-import { SaveBlockedError } from '@/utils/save-status';
+import * as db from '@/utils/db';
+import { collectFileIds, hashFile } from '@/utils/file-ids';
+import { deleteOldChats, hasOldChats } from '@/utils/move-old-chats';
+import { isStorageFull, SaveBlockedError } from '@/utils/save-status';
 import { parseSavedList } from '@/utils/saved-reports/schema';
 import type { SavedReport } from '@/utils/saved-reports/schema';
 import {
@@ -40,51 +42,16 @@ import {
   type StoredKey,
   type StoredKeyName,
 } from '@/utils/storage-keys';
+import { dropSavedDefaults, searchedInVain } from '@/utils/thread-version';
 
-/**
- * Stored thread format. Version 3 stopped saving a temperature with every chat, so a profile's
- * own temperature applies until the chat sets one. Version 4 did the same for the 3000-token reply
- * limit, so the chat's limit is Auto until it picks one. Version 5 turned web search on by default
- * for new chats; older ones keep it as it was.
- */
-export const THREAD_VERSION = 5;
-
-/**
- * Drops the values older versions saved with every text chat in place of "unset": temperature 0.5
- * before version 3 and a 3000-token reply limit before version 4. Unset hands the temperature back
- * to the profile and the reply limit to Auto.
- */
-const dropSavedDefaults = <T extends { temperature?: number; maxTokens?: number | null }>(
-  modelConfig: T,
-  version = 0
-): T => {
-  const { temperature, maxTokens, ...rest } = modelConfig;
-  return {
-    ...rest,
-    ...(temperature !== undefined && !(version < 3 && temperature === 0.5) && { temperature }),
-    ...(maxTokens !== undefined && !(version < 4 && maxTokens === 3000) && { maxTokens }),
-  } as T;
-};
-
-/**
- * Search used to be offered on DeepSeek Flash, which ignores it. Left on there, it would now mean
- * Firecrawl, which nobody picked and which bills for itself.
- */
-const searchedInVain = ({
-  model,
-  modelConfig,
-}: Partial<Pick<IThreadSettings<enabledModelsType>, 'model' | 'modelConfig'>>) =>
-  model === ('deepseek-flash' as string) &&
-  modelConfig?.webSearch === true &&
-  !modelConfig.searchWith;
+export { THREAD_VERSION } from '@/utils/thread-version';
+export { collectFileIds, hashFile };
 
 export const settingsKey = 'config';
-export const threadsKey = 'threads';
 export const userSettingsKey = 'user-settings';
 
 export const assistantsKey = 'assistants';
 export const savedReportsKey = 'saved-reports';
-export const messagesKey = 'messages';
 export const startedToastKey = 'has-seen-started-toast';
 export const demoThreadsDismissedKey = 'demo-threads-dismissed';
 /** Set once the empty chats saved before chats waited for a first message have been removed. */
@@ -116,8 +83,6 @@ export const savedVideoKey = 'chat-video';
 /** When each saved video was first found unused, by provider job. */
 export const unusedVideosKey = 'chat-videos-unused';
 export const MAX_SAVED_VIDEO_BYTES = 500 * 1024 * 1024;
-/** Files attached to chats: one Blob each, named by the SHA-256 of its bytes. */
-export const chatFileKey = 'chat-file';
 const anonymousWorkspaceKey = 'anonymous-workspace-account';
 
 export const lforage: DeclaredStore = localforage.createInstance({
@@ -180,23 +145,22 @@ const scopedKey = <Name extends StoredKeyName>(key: Name): `${Name}:${string}` |
  * Every tab holds this lock, shared, for as long as it has an account's chats in memory: some, such
  * as an incognito fork, may name a file that no stored chat does. `removeUnusedFiles` looks for it.
  */
-const chatFilesLock = (accountId: string) => `polychat-files:${accountId}`;
-let chatFilesHold: { accountId: string; isHeld: Promise<boolean>; release: () => void } | null =
-  null;
+const tabLock = (accountId: string) => `polychat-tab:${accountId}`;
+let tabHold: { accountId: string; isHeld: Promise<boolean>; release: () => void } | null = null;
 /** Chats load without the lock after this long, and then this tab removes no files. */
 const HOLD_WAIT_MS = 2000;
 
-const holdChatFiles = (accountId: string | null) => {
-  if (chatFilesHold?.accountId === accountId) return;
-  chatFilesHold?.release();
-  chatFilesHold = null;
+const holdTab = (accountId: string | null) => {
+  if (tabHold?.accountId === accountId) return;
+  tabHold?.release();
+  tabHold = null;
   if (!accountId || typeof navigator === 'undefined' || !navigator.locks) return;
   let release = () => {};
   const isHeld = new Promise<boolean>((resolve) => {
     const waiting = new AbortController();
     const timer = setTimeout(() => waiting.abort(), HOLD_WAIT_MS);
     navigator.locks
-      .request(chatFilesLock(accountId), { mode: 'shared', signal: waiting.signal }, () => {
+      .request(tabLock(accountId), { mode: 'shared', signal: waiting.signal }, () => {
         clearTimeout(timer);
         resolve(true);
         return new Promise<void>((free) => (release = free));
@@ -207,12 +171,12 @@ const holdChatFiles = (accountId: string | null) => {
         resolve(false);
       });
   });
-  chatFilesHold = { accountId, isHeld, release: () => void isHeld.then(() => release()) };
+  tabHold = { accountId, isHeld, release: () => void isHeld.then(() => release()) };
 };
 
 export const setActiveWorkspaceAccount = (accountId: string | null) => {
   activeWorkspaceAccount = accountId;
-  holdChatFiles(accountId);
+  holdTab(accountId);
 };
 
 export const getActiveWorkspaceAccount = () => activeWorkspaceAccount;
@@ -282,78 +246,13 @@ export const updateSavedReports = async (
   return withLock(`polychat-saved-reports:${key}`, run);
 };
 
-const readThreads = async (key: StoredKey): Promise<IThreads | null> => {
-  const stored = (await lforage.getItem(key)) as IThreads | null;
-  if (!stored) return null;
-
-  return stored.map((thread) => {
-    const isLegacy = (thread.metadata?.version ?? 0) < THREAD_VERSION;
-    const storedConfig = thread.settings.modelConfig ?? {};
-    const searchedOnRequest = (thread.metadata?.version ?? 0) < 5;
-    return {
-      ...thread,
-      settings: {
-        ...thread.settings,
-        modelConfig: {
-          ...getDefaultModelConfig(thread.settings.model),
-          ...(isLegacy ? dropSavedDefaults(storedConfig, thread.metadata?.version) : storedConfig),
-          ...(searchedOnRequest && {
-            webSearch: storedConfig.webSearch === true && !searchedInVain(thread.settings),
-          }),
-        },
-        profile: profiles.some(({ code }) => code === thread.settings.profile)
-          ? thread.settings.profile
-          : 'normal',
-      },
-      // Saved back with the next write, so a temperature chosen later is kept.
-      metadata: { ...thread.metadata, version: THREAD_VERSION },
-    };
-  });
+export const getThreads = async (): Promise<IThreads> => {
+  return activeWorkspaceAccount ? db.readChats(activeWorkspaceAccount) : [];
 };
 
-export const getThreads = async (): Promise<IThreads | null> => {
-  const key = scopedKey(threadsKey);
-  return key ? readThreads(key) : null;
-};
-
-/** Replaces the whole list, another tab's chats included, so only tests use it. */
-export const setThreads = async (threads: IThreads) => {
-  const key = scopedKey(threadsKey);
-  if (key) await lforage.setItem(key, threads);
-};
-
-const withThreadsLock = <T>(key: StoredKey, run: () => Promise<T>) =>
-  withLock(`polychat-threads:${key}`, run);
-const withMessagesLock = <T>(key: StoredKey, run: () => Promise<T>) =>
-  withLock(`polychat-messages:${key}`, run);
-
-/**
- * Reads, changes and writes the chat list as one step, so two tabs never undo each other: other
- * tabs wait for this one, and `change` is given what is stored now. Change only the chats meant,
- * and never hand back a list read earlier. The same list handed back writes nothing.
- *
- * Lock order: the save queue, then this lock, then the one in `updateMessages`. So `change` may
- * call `updateMessages`, but never wait for `enqueuePersistence`. `undo` puts back what `change`
- * did besides, before another tab gets in, when it or the write fails.
- */
-export const updateThreads = async (
-  change: (threads: IThreads) => IThreads | Promise<IThreads>,
-  undo?: () => Promise<void>
-): Promise<IThreads> => {
-  const key = scopedKey(threadsKey);
-  if (!key) return [];
-  return withThreadsLock(key, async () => {
-    const stored = (await readThreads(key)) ?? [];
-    try {
-      const next = await change(stored);
-      if (next !== stored) await lforage.setItem(key, next);
-      return next;
-    } catch (error) {
-      await undo?.();
-      throw error;
-    }
-  });
-};
+/** See `updateChats` in `db.ts`. */
+export const updateThreads = async (change: (threads: IThreads) => IThreads): Promise<IThreads> =>
+  activeWorkspaceAccount ? db.updateChats(activeWorkspaceAccount, change) : [];
 
 export const getUserSettings = async (): Promise<Partial<
   IThreadSettings<enabledModelsType>
@@ -387,77 +286,36 @@ export const setUserSettings = async (settings: IThreadSettings<enabledModelsTyp
   if (key) await lforage.setItem(key, settings);
 };
 
-export const getMessages = async (): Promise<Record<string, IMessage[]> | null> => {
-  const key = scopedKey(messagesKey);
-  if (!key) return null;
-
-  await chatFilesHold?.isHeld;
-  const messages = (await lforage.getItem(key)) as Record<string, IMessage[]>;
-  return messages;
+/** The stored messages of these chats, or of all of them. A chat without any is left out. */
+export const getMessages = async (
+  threadIds?: readonly string[]
+): Promise<Record<string, IMessage[]>> => {
+  const accountId = activeWorkspaceAccount;
+  if (!accountId) return {};
+  await tabHold?.isHeld;
+  return db.readMessages(accountId, threadIds);
 };
 
-export const setMessages = async (messages: Record<string, IMessage[]>) => {
-  const key = scopedKey(messagesKey);
-  if (key) await lforage.setItem(key, messages);
-};
+export const saveMessages = async (
+  getChanges: () => db.MessageChanges,
+  fileIds: Iterable<string>
+): Promise<string[]> =>
+  activeWorkspaceAccount ? db.saveMessages(activeWorkspaceAccount, getChanges, { fileIds }) : [];
 
-/**
- * Reads, changes and writes the account's messages as one step. Every chat's messages share one
- * record, so two tabs writing it at once would each undo the other's chats: other tabs wait for
- * this one (a Web Lock), and `change` is given what is stored now, not what was read earlier. The
- * same messages handed back write nothing. A file the messages name is saved within `change`, so
- * its message is never stored without it, and `removeUnusedFiles` can't come in between.
- */
-export const updateMessages = async (
-  change: (
-    messages: Record<string, IMessage[]>
-  ) => Record<string, IMessage[]> | Promise<Record<string, IMessage[]>>
+/** See `updateChatsWithMessages` in `db.ts`. */
+export const updateThreadsWithMessages = async (
+  change: (stored: db.StoredChats) => db.StoredChats,
+  options?: { read?: readonly string[]; fileIds?: Iterable<string> }
 ) => {
-  const key = scopedKey(messagesKey);
-  if (!key) return;
-  await withMessagesLock(key, async () => {
-    const stored = ((await lforage.getItem(key)) as Record<string, IMessage[]> | null) || {};
-    const next = await change(stored);
-    if (next !== stored) await lforage.setItem(key, next);
-  });
+  if (!activeWorkspaceAccount) throw new Error('No workspace is active.');
+  await db.updateChatsWithMessages(activeWorkspaceAccount, change, options);
 };
 
-/**
- * Removes the chats `choose` names, with their messages. The list goes first, since a chat listed
- * without its messages would look emptied, and its lock is held throughout, so a restore in another
- * tab can't list one again in between. If the messages can't go, the chats are listed again.
- */
+/** Removes the chats `choose` names, with their messages. Gives what is left, and what went. */
 export const removeChats = async (choose: (threads: IThreads) => readonly string[]) => {
-  const removed: IMessage[] = [];
-  let messages: Record<string, IMessage[]> = {};
-  let threads: IThreads = [];
-  const key = scopedKey(threadsKey);
-  if (key) {
-    await withThreadsLock(key, async () => {
-      const stored = (await readThreads(key)) ?? [];
-      const ids = new Set(choose(stored));
-      threads = stored.filter(({ id }) => !ids.has(id));
-      if (threads.length < stored.length) await lforage.setItem(key, threads);
-      if (!ids.size) return;
-      await updateMessages((current) => {
-        messages = { ...current };
-        ids.forEach((id) => {
-          removed.push(...(messages[id] ?? []));
-          delete messages[id];
-        });
-        return messages;
-      }).catch(async (error) => {
-        if (threads.length < stored.length) {
-          await lforage
-            .setItem(key, stored)
-            .catch((undoError) => console.error('Failed to list chats again', undoError));
-        }
-        throw error;
-      });
-    });
-  }
-  /** What is left, and the messages that went. */
-  return { threads, messages, removed };
+  if (!activeWorkspaceAccount) return { threads: [], removed: [] };
+  const { chats, removed } = await db.removeChats(activeWorkspaceAccount, choose);
+  return { threads: chats, removed };
 };
 
 export const markStartedToastAsSeen = async (accountId: string | null = activeWorkspaceAccount) => {
@@ -469,11 +327,6 @@ export const markStartedToastAsSeen = async (accountId: string | null = activeWo
 
   await lforage.setItem(key, true);
   return true;
-};
-
-export const hasSeenStartedToast = async () => {
-  const key = scopedKey(startedToastKey);
-  return key ? Boolean(await lforage.getItem<boolean>(key)) : false;
 };
 
 export const getLastBackupTime = async () => {
@@ -518,21 +371,10 @@ export const removeDemoThreads = async () => {
   return hasDemos;
 };
 
-/** Waits for a write another tab is in the middle of, which would bring the chats back. */
-const removeChatRecords = async () => {
-  const listKey = scopedKey(threadsKey);
-  const key = scopedKey(messagesKey);
-  if (!listKey || !key) return;
-  await withThreadsLock(listKey, () =>
-    withMessagesLock(key, async () => {
-      await Promise.all([lforage.removeItem(listKey), lforage.removeItem(key)]);
-      await removeChatFiles(await getChatFileIds());
-    })
-  );
-};
-
 export const deleteAllChats = async () => {
-  await removeChatRecords();
+  if (!activeWorkspaceAccount) return;
+  await deleteOldChats(activeWorkspaceAccount);
+  await db.deleteAccountRows(activeWorkspaceAccount);
   await removeSavedVideos(() => true);
 };
 
@@ -888,10 +730,10 @@ export const clearLocalData = async () => {
     .map((key) => scopedKey(key))
     .filter((key) => key !== null);
   const accountId = activeWorkspaceAccount;
-  const movieRecordKeys = accountId
-    ? (await lforage.keys()).filter((key) => isMovieKeyOf(key, accountId))
-    : [];
-  await removeChatRecords();
+  if (!accountId) return;
+  const movieRecordKeys = (await lforage.keys()).filter((key) => isMovieKeyOf(key, accountId));
+  await deleteOldChats(accountId);
+  await db.deleteAccountRows(accountId);
   await Promise.all([...keys, ...movieRecordKeys].map((key) => lforage.removeItem(key)));
   await removeSavedVideos(() => true);
 };
@@ -998,23 +840,17 @@ export const saveVideo = async (
   });
 };
 
-/** Counts as saved only once it reads back whole. What was there before stays if it doesn't. */
-const saveBlob = async (
-  key: StoredKey,
-  blob: Blob,
-  isNew = true
-): Promise<'saved' | 'full' | 'failed'> => {
+/** Counts as saved only once it reads back whole. */
+const saveBlob = async (key: StoredKey, blob: Blob): Promise<'saved' | 'full' | 'failed'> => {
   let result: 'full' | 'failed' = 'failed';
   try {
     await lforage.setItem(key, blob);
-    const copy = await lforage.getItem<Blob>(key);
-    const end = await copy?.slice(-1).arrayBuffer();
-    if (copy?.size === blob.size && end?.byteLength === Math.min(1, blob.size)) return 'saved';
+    if (await db.readsBackWhole(blob, () => lforage.getItem<Blob>(key))) return 'saved';
   } catch (error) {
-    console.error('Failed to save a file', error);
-    if (error instanceof DOMException && error.name === 'QuotaExceededError') result = 'full';
+    console.error('Failed to save a video', error);
+    if (isStorageFull(error)) result = 'full';
   }
-  if (isNew) await lforage.removeItem(key).catch(() => undefined);
+  await lforage.removeItem(key).catch(() => undefined);
   return result;
 };
 
@@ -1034,11 +870,10 @@ const videoJobIds = (messages: readonly IMessage[]) =>
   );
 
 /** The videos some message shows: stored ones, and `inMemory`, such as an incognito chat's. */
-const usedVideoJobIds = async (inMemory: readonly IMessage[]) =>
-  new Set([
-    ...videoJobIds(Object.values((await getMessages()) ?? {}).flat()),
-    ...videoJobIds(inMemory),
-  ]);
+const usedVideoJobIds = async (inMemory: readonly IMessage[]) => {
+  const stored = activeWorkspaceAccount ? await db.readVideoJobIds(activeWorkspaceAccount) : [];
+  return new Set([...stored, ...videoJobIds(inMemory)]);
+};
 
 /** The saved videos that a stored message shows, by provider job. */
 export const getShownSavedVideos = async () => {
@@ -1054,7 +889,7 @@ export const removeVideosOf = async (
   inMemory: readonly IMessage[] = []
 ) => {
   const jobIds = new Set(videoJobIds(deleted));
-  if (!jobIds.size) return;
+  if (!jobIds.size || (await hasOldChats(activeWorkspaceAccount))) return;
   const used = await usedVideoJobIds(inMemory);
   await removeSavedVideos((jobId) => jobIds.has(jobId) && !used.has(jobId));
 };
@@ -1067,9 +902,9 @@ const UNUSED_VIDEO_KEPT_MS = 24 * 60 * 60 * 1000;
  */
 export const sweepSavedVideos = async (inMemory: readonly IMessage[] = [], now = Date.now()) => {
   const key = scopedKey(unusedVideosKey);
-  // Read first: most people have no saved videos, and every message is a lot to read.
+  // Read first: most people have no saved videos.
   const saved = recordIdsFor(await lforage.keys(), savedVideoKey);
-  if (!key || !saved.length) return;
+  if (!key || !saved.length || (await hasOldChats(activeWorkspaceAccount))) return;
   const used = await usedVideoJobIds(inMemory);
   const known = (await lforage.getItem<Record<string, number>>(key)) ?? {};
   const unused = Object.fromEntries(
@@ -1085,17 +920,13 @@ export const sweepSavedVideos = async (inMemory: readonly IMessage[] = [], now =
 };
 
 /** Null when this browser doesn't have it. Its content may still be damaged: see `readChatFile`. */
-export const getChatFile = async (fileId: string) => {
-  const key = recordKey(chatFileKey, fileId);
-  return key ? lforage.getItem<Blob>(key) : null;
+export const getChatFile = async (fileId: string): Promise<Blob | null> => {
+  return activeWorkspaceAccount ? db.readFile(activeWorkspaceAccount, fileId) : null;
 };
 
-/** The id a file is kept under. */
-export const hashFile = async (file: Blob) =>
-  Array.from(
-    new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer())),
-    (byte) => byte.toString(16).padStart(2, '0')
-  ).join('');
+/** Whether this browser has it, without reading it. */
+export const hasChatFile = async (fileId: string) =>
+  activeWorkspaceAccount ? db.hasFile(activeWorkspaceAccount, fileId) : false;
 
 /**
  * The file, or null when this browser no longer has it whole. One whose data was lost on disk still
@@ -1111,40 +942,30 @@ export const readChatFile = async (fileId: string) => {
   }
 };
 
-export const getChatFileIds = async () => recordIdsFor(await lforage.keys(), chatFileKey);
+export const getChatFileIds = async () =>
+  activeWorkspaceAccount ? db.readFileIds(activeWorkspaceAccount) : [];
 
-/** Call it only within `updateMessages`, before the messages that name the file are written. */
-export const saveChatFile = async (fileId: string, blob: Blob) => {
-  const key = recordKey(chatFileKey, fileId);
-  if (!key) return 'failed';
+/** Call it before the messages that name the file are written, never the other way round. */
+export const saveChatFile = async (
+  fileId: string,
+  blob: Blob
+): Promise<'saved' | 'full' | 'failed'> => {
+  const accountId = activeWorkspaceAccount;
+  if (!accountId) return 'failed';
   if (await readChatFile(fileId)) return 'saved';
-  // A damaged one is replaced, and never removed: other chats may use it, and be able to read it.
-  return saveBlob(key, blob, !(await getChatFileIds()).includes(fileId));
+  try {
+    return (await db.writeFile(accountId, fileId, blob)) ? 'saved' : 'failed';
+  } catch (error) {
+    console.error('Failed to save a file', error);
+    return isStorageFull(error) ? 'full' : 'failed';
+  }
 };
 
 /** Whether this browser keeps Blobs at all: some refuse them, such as Safari in a private window. */
 export const canKeepBlobs = async () => {
-  const key = recordKey(chatFileKey, 'probe');
-  if (!key || (await saveBlob(key, new Blob(['a']))) !== 'saved') return false;
-  await lforage.removeItem(key);
+  if ((await saveChatFile('probe', new Blob(['a']))) !== 'saved') return false;
+  if (activeWorkspaceAccount) await db.deleteFiles(activeWorkspaceAccount, ['probe']);
   return true;
-};
-
-const removeChatFiles = async (fileIds: readonly string[]) => {
-  for (const fileId of fileIds) {
-    const key = recordKey(chatFileKey, fileId);
-    if (key) await lforage.removeItem(key);
-  }
-};
-
-/** The ids of all files named anywhere in `value`, whatever holds them. */
-export const collectFileIds = (value: unknown, found = new Set<string>()) => {
-  if (typeof value !== 'object' || value === null) return found;
-  for (const [key, item] of Object.entries(value)) {
-    if (key === 'fileId' && typeof item === 'string') found.add(item);
-    else collectFileIds(item, found);
-  }
-  return found;
 };
 
 /**
@@ -1157,23 +978,15 @@ export const removeUnusedFiles = async (
   among?: ReadonlySet<string>
 ) => {
   const accountId = activeWorkspaceAccount;
-  if (!accountId || (among && !among.size) || !(await getChatFileIds()).length) return;
-  await updateMessages(async (stored) => {
-    if (await isOpenInOtherTab(accountId)) return stored;
-    const fileIds = await getChatFileIds();
-    const used = collectFileIds([stored, getInMemory()]);
-    await removeChatFiles(
-      fileIds.filter((fileId) => !used.has(fileId) && (!among || among.has(fileId)))
-    );
-    return stored;
-  });
+  if (!accountId || (among && !among.size) || (await isOpenInOtherTab(accountId))) return;
+  await db.removeUnusedFiles(accountId, () => collectFileIds(getInMemory()), among);
 };
 
 /** True, too, when it can't be told. A tab opened later reads the messages as stored now. */
 const isOpenInOtherTab = async (accountId: string) => {
-  if (chatFilesHold?.accountId !== accountId || !(await chatFilesHold.isHeld)) return true;
+  if (tabHold?.accountId !== accountId || !(await tabHold.isHeld)) return true;
   const { held = [] } = await navigator.locks.query();
-  return held.filter(({ name }) => name === chatFilesLock(accountId)).length > 1;
+  return held.filter(({ name }) => name === tabLock(accountId)).length > 1;
 };
 
 const arrayOrEmpty = <T>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);

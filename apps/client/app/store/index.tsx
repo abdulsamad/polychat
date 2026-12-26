@@ -28,7 +28,7 @@ import {
   getActiveWorkspaceAccount,
   getThreads,
   getMessages,
-  updateMessages,
+  saveMessages,
   updateThreads,
   getConfig,
   setConfig,
@@ -79,6 +79,8 @@ import {
 import { discardThreadStream } from '@/utils/chat-stream-registry';
 import { fileStore, storeFiles } from '@/utils/stored-files';
 import { getRetryRun } from '@/utils/retry-run';
+import type { ChatChange } from '@/utils/db';
+import { onStorageOutdated } from '@/utils/db';
 import type { VaultError } from '@/utils/byok-vault';
 
 // Editor
@@ -406,15 +408,20 @@ export const replaceMessagesAtom = atom(null, (get, set, messages: IMessage[]) =
   set(threadMessagesAtom, { ...get(threadMessagesAtom), [thread.id]: messages });
 });
 
-/** Hydrate storage without replacing newer in-memory stream updates. */
 /**
- * Each chat's messages as this tab last loaded or saved them. A save writes only the chats whose
- * messages differ from this (changed here) and removes only those it had and no longer has, so
- * chats another tab changed, or made after this one loaded, are left as stored.
+ * A chat as this tab last loaded or saved it. A save writes only the messages that differ from
+ * `stored` (changed here) and removes only those it had and the chat no longer has, so what another
+ * tab changed, or added after this one loaded, is left as stored.
  */
-const syncedByAccount = new Map<string, Map<ThreadId, IMessage[]>>();
+interface SyncedChat {
+  /** As it is in memory: the same list means that nothing changed. */
+  list: IMessage[];
+  /** Its messages that are stored just so. The rest changed as they were loaded. */
+  stored: readonly IMessage[];
+}
+const syncedByAccount = new Map<string, Map<ThreadId, SyncedChat>>();
 const syncedMessagesFor = (accountId: string | null) => {
-  if (!accountId) return new Map<ThreadId, IMessage[]>();
+  if (!accountId) return new Map<ThreadId, SyncedChat>();
   let synced = syncedByAccount.get(accountId);
   if (!synced) syncedByAccount.set(accountId, (synced = new Map()));
   return synced;
@@ -425,25 +432,127 @@ export const forgetSyncedMessages = () => {
   syncedByAccount.delete(getActiveWorkspaceAccount() ?? '');
 };
 
+/**
+ * Hydrate storage without replacing newer in-memory stream updates. `asStored` has the messages as
+ * they were read, where some were changed since.
+ */
 export const hydrateThreadMessagesAtom = atom(
   null,
-  (get, set, storedMessages: Record<ThreadId, IMessage[]>) => {
+  (
+    get,
+    set,
+    loadedMessages: Record<ThreadId, IMessage[]>,
+    asStored: Record<ThreadId, IMessage[]> = loadedMessages
+  ) => {
     const current = get(threadMessagesAtom);
-    const next = { ...storedMessages, ...current };
+    const next = { ...loadedMessages, ...current };
     const synced = syncedMessagesFor(getActiveWorkspaceAccount());
-    Object.entries(storedMessages).forEach(([threadId, messages]) => {
+    Object.entries(loadedMessages).forEach(([threadId, list]) => {
+      chatLoad.waiting.delete(threadId);
       if (threadId in current) return;
-      synced.set(threadId, messages);
+      synced.set(threadId, { list, stored: asStored[threadId] ?? [] });
       noteLoaded(threadId);
     });
     set(threadMessagesAtom, next);
   }
 );
 
+// The open chat is loaded first and the others after it, so a chat without messages in memory may
+// only not be loaded yet.
+
+const newChatLoad = () => ({
+  waiting: new Set<ThreadId>(),
+  /** False when some couldn't be read. */
+  done: Promise.resolve(true),
+});
+let chatLoad = newChatLoad();
+const CHATS_PER_LOAD = 25;
+
+/** Lets the page draw and take input first. A timer would wait a second each time in a hidden tab. */
+const nextTask = () =>
+  new Promise<void>((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      resolve();
+    };
+    port2.postMessage(null);
+  });
+
+/** Whether older chats are still being loaded. */
+export const areChatsLoadingAtom = atom(false);
+
+/** Resolves once every chat is in memory, with false when some couldn't be read. */
+export const whenAllLoaded = () => chatLoad.done;
+
+const loadChatsAtom = atom(null, async (_get, set, threadIds: readonly ThreadId[]) => {
+  const load = chatLoad;
+  const wanted = threadIds.filter((id) => load.waiting.has(id));
+  if (!wanted.length) return;
+  const read = await getMessages(wanted);
+  if (load !== chatLoad) return;
+  // One removed or loaded meanwhile is not to come back as it was read.
+  const stored = Object.fromEntries(Object.entries(read).filter(([id]) => load.waiting.has(id)));
+  wanted.forEach((id) => load.waiting.delete(id));
+  if (Object.keys(stored).length) {
+    set(hydrateThreadMessagesAtom, interruptPendingRequests(stored), stored);
+  }
+});
+
+/**
+ * The messages of a chat, read first when memory lacks them: it may be on its way, or another tab may
+ * have made it. Rejects when it can't be read.
+ */
+export const loadChatAtom = atom(null, async (get, set, threadId: ThreadId) => {
+  const isIncognito = [
+    get(threadAtom),
+    ...get(incognitoThreadsAtom),
+    ...get(leftEmptyChatsAtom),
+  ].some((chat) => chat?.id === threadId && chat.metadata.incognito);
+  if (!isIncognito && !(threadId in get(threadMessagesAtom))) chatLoad.waiting.add(threadId);
+  await set(loadChatsAtom, [threadId]);
+  return get(threadMessagesAtom)[threadId] ?? [];
+});
+
+/** Loads the chats that memory lacks, some at a time, so the page never waits for them. */
+export const loadOtherChatsAtom = atom(null, (get, set, threadIds: readonly ThreadId[]) => {
+  const load = chatLoad;
+  const current = get(threadMessagesAtom);
+  const isLoading = get(areChatsLoadingAtom);
+  // Those that couldn't be read the last time are tried again.
+  const missing = threadIds.filter(
+    (id) => !(id in current) && !(isLoading && load.waiting.has(id))
+  );
+  if (!missing.length) return load.done;
+  missing.forEach((id) => load.waiting.add(id));
+  set(areChatsLoadingAtom, true);
+  const before = isLoading ? load.done : Promise.resolve(true);
+  const run = async () => {
+    let areAllRead = await before;
+    for (let at = 0; at < missing.length && load === chatLoad; at += CHATS_PER_LOAD) {
+      await nextTask();
+      try {
+        await set(loadChatsAtom, missing.slice(at, at + CHATS_PER_LOAD));
+      } catch (error) {
+        console.error('Failed to load older chats', error);
+        areAllRead = false;
+      }
+    }
+    if (load === chatLoad && load.done === done) set(areChatsLoadingAtom, false);
+    // Another account's chats came in their place.
+    return areAllRead && load === chatLoad;
+  };
+  const done = run();
+  load.done = done;
+  return done;
+});
+
 /** Clears every loaded chat. Incognito chats exist only in memory, so they end here too. */
 export const clearThreadMessagesAtom = atom(null, (_get, set) => {
   // A save still pending compares against what was stored, so that is kept.
   startWorkspace();
+  chatLoad = newChatLoad();
+  set(areChatsLoadingAtom, false);
   set(composerAttachmentsAtom, []);
   set(waitingFilesAtom, []);
   set(readingFilesAtom, []);
@@ -456,6 +565,7 @@ export const clearThreadMessagesAtom = atom(null, (_get, set) => {
 export const removeThreadMessagesAtom = atom(null, (get, set, threadId: ThreadId) => {
   set(forgetPreviousReplyAtom, threadId);
   forgetUnsavedChat(threadId);
+  chatLoad.waiting.delete(threadId);
   const current = get(threadMessagesAtom);
   if (!(threadId in current)) return;
 
@@ -1602,9 +1712,9 @@ export const readRecords = async (): Promise<StoredRecords> => {
   // What was saved meanwhile may be missing here, and no longer counts as unsaved.
   if (current.saves !== saves) return readRecords();
   return {
-    chats: withUnsavedChats(threads ?? []),
+    chats: withUnsavedChats(threads),
     config: withUnsavedConfig(config),
-    storedIds: new Set<ThreadId>(threads?.map(({ id }) => id)),
+    storedIds: new Set<ThreadId>(threads.map(({ id }) => id)),
   };
 };
 
@@ -1635,32 +1745,35 @@ let messageSaveTimer: ReturnType<typeof setTimeout> | undefined;
 /** Queued or running message writes. No new timer starts until these finish. */
 let messageWritesInFlight = 0;
 
-const toPersistedMessages = (messagesByThread: Record<ThreadId, IMessage[]>) =>
-  Object.fromEntries(
-    Object.entries(messagesByThread).map(([threadId, messages]) => [
-      threadId,
-      messages
-        .filter(
-          (message) =>
-            !(
-              message.type === 'video_url' &&
-              message.video_url.status === 'generating' &&
-              !message.video_url.jobId
-            )
-        )
-        .map((message) => {
-          if (message.type !== 'video_url') return message;
-          const { sourceUrl, ...video } = message.video_url;
-          return {
-            ...message,
-            video_url: {
-              ...video,
-              ...(sourceUrl ? { url: sourceUrl } : {}),
-            },
-          };
-        }),
-    ])
+/** Not a video that no provider has taken yet: there would be nothing to look for after a reload. */
+const isPersisted = (message: IMessage) =>
+  !(
+    message.type === 'video_url' &&
+    message.video_url.status === 'generating' &&
+    !message.video_url.jobId
   );
+
+const toPersistedMessage = (message: IMessage): IMessage => {
+  if (message.type !== 'video_url') return message;
+  const { sourceUrl, ...video } = message.video_url;
+  return { ...message, video_url: { ...video, ...(sourceUrl ? { url: sourceUrl } : {}) } };
+};
+
+/** What a save has to write of a chat whose messages were `stored`. */
+const getChatChange = (messages: readonly IMessage[], stored: readonly IMessage[]): ChatChange => {
+  const persisted = messages.filter(isPersisted);
+  const ids = persisted.map(({ id }) => id);
+  const isShown = new Set(ids);
+  const isStored = new Set(stored);
+  const storedIds = stored.map(({ id }) => id);
+  const left = storedIds.filter((id) => isShown.has(id));
+  return {
+    changed: persisted.filter((message) => !isStored.has(message)),
+    removedIds: storedIds.filter((id) => !isShown.has(id)),
+    ids,
+    isInPlace: left.length === ids.length && left.every((id, index) => id === ids[index]),
+  };
+};
 
 let loadCount = 0;
 /** Which load each chat's messages last came from storage in. */
@@ -1680,7 +1793,7 @@ const hasUnsavedMessages = (threadId: ThreadId) => {
   if (!newestMessages) return false;
   const { messagesByThread, accountId } = newestMessages;
   const messages = messagesByThread[threadId];
-  return Boolean(messages) && messages !== syncedMessagesFor(accountId).get(threadId);
+  return Boolean(messages) && messages !== syncedMessagesFor(accountId).get(threadId)?.list;
 };
 
 /** What a snapshot has to change in storage, looked at when its turn to write has come. */
@@ -1693,16 +1806,96 @@ const getMessageChanges = (pending: IPendingMessageSave) => {
   const isBusy = (threadId: ThreadId) =>
     isBusyElsewhere(threadId) || (pending !== newestMessages && busy[threadId]);
   const changed = Object.entries(messagesByThread).filter(
-    ([threadId, messages]) => isKnown(threadId) && synced.get(threadId) !== messages
+    ([threadId, messages]) => isKnown(threadId) && synced.get(threadId)?.list !== messages
   );
   return {
-    changed: Object.fromEntries(changed.filter(([threadId]) => !isBusy(threadId))),
+    /** Never one that isn't loaded, as this tab has nothing of it. */
+    changed: Object.fromEntries(
+      changed
+        .filter(([threadId]) => !isBusy(threadId))
+        .map(([threadId, messages]) => [
+          threadId,
+          { messages, change: getChatChange(messages, synced.get(threadId)?.stored ?? []) },
+        ])
+    ),
     removed: [...synced.keys()].filter(
       (threadId) => isKnown(threadId) && !isBusy(threadId) && !(threadId in messagesByThread)
     ),
     /** Some wait for the other tab, so not everything is saved. */
     isHeldBack: changed.some(([threadId]) => isBusy(threadId)),
   };
+};
+
+/** The changed messages as they are stored, with their files saved first. */
+const prepareMessages = async (changed: ReturnType<typeof getMessageChanges>['changed']) => {
+  const persisted = Object.fromEntries(
+    Object.entries(changed).map(([threadId, { change }]) => [
+      threadId,
+      change.changed.map(toPersistedMessage),
+    ])
+  );
+  const { stored, fileIds, error } = fileStore.isWriting
+    ? await storeFiles(persisted)
+    : { stored: persisted, fileIds: {}, error: undefined };
+  const byMessage = new Map(
+    Object.entries(stored).flatMap(([threadId, messages]) =>
+      messages.map((message, index) => [changed[threadId].change.changed[index], message] as const)
+    )
+  );
+  return { byMessage, stored, fileIds: fileIds as Record<string, ReadonlySet<string>>, error };
+};
+
+/**
+ * Writes what a snapshot changed. `error` is of a file that couldn't be saved: its chat waits, and the
+ * others are written.
+ */
+const writeMessageChanges = async (pending: IPendingMessageSave) => {
+  let changes = getMessageChanges(pending);
+  if (!Object.keys(changes.changed).length && !changes.removed.length) return changes;
+  const files = await prepareMessages(changes.changed);
+  let written: string[] = [];
+  const gone = await saveMessages(
+    () => {
+      // Again, now that the files are in: a chat may have been taken over or loaded meanwhile.
+      changes = getMessageChanges(pending);
+      const { changed, removed } = changes;
+      written = Object.keys(changed).filter((threadId) => threadId in files.stored);
+      changes.isHeldBack ||= written.length < Object.keys(changed).length;
+      return {
+        chats: Object.fromEntries(
+          written.map((threadId) => {
+            const { change } = changed[threadId];
+            return [
+              threadId,
+              {
+                ...change,
+                changed: change.changed.map((message) => files.byMessage.get(message)!),
+              },
+            ];
+          })
+        ),
+        removed,
+      };
+    },
+    new Set(Object.values(files.fileIds).flatMap((ids) => [...ids]))
+  );
+  const synced = syncedMessagesFor(pending.accountId);
+  written.forEach((threadId) => {
+    const list = changes.changed[threadId].messages;
+    synced.set(threadId, { list, stored: list });
+  });
+  changes.removed.forEach((threadId) => synced.delete(threadId));
+  // Deleted in another tab, so all of what this one has goes in, with its files.
+  if (gone.length) {
+    gone.forEach((threadId) => synced.delete(threadId));
+    return writeMessageChanges(pending);
+  }
+  written.forEach((threadId) => {
+    if (unsharedChats.has(threadId)) void shareChat(threadId);
+  });
+  // The other chats are saved; this one is tried again like any save that failed.
+  if (files.error) throw files.error;
+  return changes;
 };
 
 /** Queue the newest pending message snapshot now. A no-op when nothing changed. */
@@ -1723,36 +1916,7 @@ const flushPendingMessageSave = () => {
   messageWritesInFlight += 1;
   void queueWrite(async () => {
     try {
-      let changes = getMessageChanges(pending);
-      let written: string[] = [];
-      let fileError: unknown;
-      if (Object.keys(changes.changed).length || changes.removed.length) {
-        await updateMessages(async (stored) => {
-          let persisted = toPersistedMessages(getMessageChanges(pending).changed);
-          if (fileStore.isWriting) {
-            ({ stored: persisted, error: fileError } = await storeFiles(persisted));
-          }
-          // Again, now that the lock is here and the files are in: a chat may have been taken over
-          // or loaded meanwhile.
-          changes = getMessageChanges(pending);
-          const { changed, removed } = changes;
-          written = Object.keys(changed).filter((threadId) => threadId in persisted);
-          changes.isHeldBack ||= written.length < Object.keys(changed).length;
-          if (!written.length && !removed.length) return stored;
-          const next = { ...stored };
-          written.forEach((threadId) => (next[threadId] = persisted[threadId]));
-          removed.forEach((threadId) => delete next[threadId]);
-          return next;
-        });
-        const synced = syncedMessagesFor(pending.accountId);
-        written.forEach((threadId) => synced.set(threadId, changes.changed[threadId]));
-        changes.removed.forEach((threadId) => synced.delete(threadId));
-        written.forEach((threadId) => {
-          if (unsharedChats.has(threadId)) void shareChat(threadId);
-        });
-      }
-      // The other chats are saved; this one is tried again like any save that failed.
-      if (fileError) throw fileError;
+      const changes = await writeMessageChanges(pending);
       if (pending.workspace === workspace) {
         if (!changes.isHeldBack) noteSaved('messages');
         releaseSavedChats();
@@ -1881,8 +2045,8 @@ export const saveChatMetadata = async (
 /**
  * Resolves once the writes already queued are done, without flushing the pending message save: for
  * opening a chat, which needs the latest records but not the messages being streamed. It waits no
- * longer than a lock is waited for, since several writes may each be waiting for a stuck tab:
- * `withUnsavedChats` has what they hold.
+ * longer than a lock is waited for, since a tab that hangs in the middle of a write holds up the ones
+ * here: `withUnsavedChats` has what they hold.
  */
 export const waitForQueuedWrites = () => {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1908,6 +2072,7 @@ if (typeof window !== 'undefined') {
   });
   window.addEventListener('pagehide', () => flushPendingMessageSave());
 }
+onStorageOutdated(waitForPersistence);
 
 // Threads are written immediately. The sidebar re-reads storage on every thread change,
 // so a delayed write would show stale names.
@@ -2104,14 +2269,14 @@ export const reloadChatFromStorageAtom = atom(null, async (get, set, threadId: T
   const wasBusy = Boolean(get(chatsBusyElsewhereAtom)[threadId]);
   try {
     const [stored, { chats, storedIds: storedChatIds }] = await Promise.all([
-      getMessages(),
+      getMessages([threadId]),
       readRecords(),
     ]);
     // Another account may be loading: its chats are not this one's to change.
     if (getActiveWorkspaceAccount() !== accountId || !get(workspaceReadyAtom)) {
       return { wasOpen: false };
     }
-    const messages = stored?.[threadId];
+    const messages = stored[threadId];
     // The other tab saved its own copy, which lacks prompts this one never sent (stopped for it,
     // or left Not sent before): they stay, last, so their text isn't lost.
     const storedIds = new Set<string>((messages || []).map(({ id }) => id));
@@ -2120,10 +2285,10 @@ export const reloadChatFromStorageAtom = atom(null, async (get, set, threadId: T
     const loadAs = (list: IMessage[]) => interruptPendingRequests({ [threadId]: list })[threadId];
     // Messages this tab couldn't save stay too, unless the other tab has changed or removed the
     // copy this one saved before: then that is the newer one.
-    const lastSaved = synced.get(threadId) ?? [];
+    const lastSaved = synced.get(threadId)?.list ?? [];
     const savedCopies = new Map<string, string>(
       hasUnsavedMessages(threadId)
-        ? loadAs(toPersistedMessages({ [threadId]: lastSaved })[threadId]).map((message) => [
+        ? loadAs(lastSaved.filter(isPersisted).map(toPersistedMessage)).map((message) => [
             message.id,
             describeMessage(message),
           ])
@@ -2146,7 +2311,8 @@ export const reloadChatFromStorageAtom = atom(null, async (get, set, threadId: T
       const loaded = loadAs(messages || []);
       // As stored: the next save leaves it be unless it changes here (the prompts put back do).
       if (messages) {
-        synced.set(threadId, loaded);
+        synced.set(threadId, { list: loaded, stored: messages });
+        chatLoad.waiting.delete(threadId);
         noteLoaded(threadId);
       }
       // It was the other version of messages this replaces, which may hold it already.
@@ -2227,10 +2393,12 @@ export const messageSaveEffect = atomEffect((get) => {
   const incognitoIds = new Set<string>(get(incognitoThreadsAtom).map(({ id }) => id));
   const openIncognitoId = get(openIncognitoIdAtom);
   if (openIncognitoId) incognitoIds.add(openIncognitoId);
-  // An empty list is left out too: an unsaved new chat has nothing to keep.
+  // An empty list is left out too, unless its messages were deleted here: an unsaved new chat has
+  // nothing to keep.
+  const synced = syncedMessagesFor(getActiveWorkspaceAccount());
   const savedMessages = Object.fromEntries(
     Object.entries(messagesByThread).filter(
-      ([id, messages]) => messages.length > 0 && !incognitoIds.has(id)
+      ([id, messages]) => (messages.length > 0 || synced.has(id)) && !incognitoIds.has(id)
     )
   );
 
@@ -2407,12 +2575,17 @@ export const restoredCountAtom = atom(0);
  */
 export const loadRestoredAtom = atom(null, async (get, set) => {
   const accountId = getActiveWorkspaceAccount();
-  const [messages, config] = await enqueuePersistence(() =>
-    Promise.all([getMessages(), getConfig()])
+  const [threads, config] = await enqueuePersistence(() =>
+    Promise.all([getThreads(), getConfig()])
   );
   if (getActiveWorkspaceAccount() !== accountId || !get(workspaceReadyAtom)) return;
-  set(hydrateThreadMessagesAtom, interruptPendingRequests(messages || {}));
+  // At once, or settings saved meanwhile would be undone.
   if (config) set(configAtom, withUnsavedConfig(config));
+  await set(
+    loadOtherChatsAtom,
+    threads.map(({ id }) => id)
+  );
+  if (getActiveWorkspaceAccount() !== accountId || !get(workspaceReadyAtom)) return;
   await set(loadAssistantsAtom);
   set(refreshThreadsAtom);
   set(restoredCountAtom, (count) => count + 1);

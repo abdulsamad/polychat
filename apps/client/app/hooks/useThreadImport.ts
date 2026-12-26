@@ -170,7 +170,7 @@ export const useThreadImport = ({ onDone }: { onDone?: () => void } = {}) => {
           // Messages on disk too, so the chat opens from storage like any other. The message save
           // reports no failure of its own (a full disk, say), so what is stored is checked.
           await waitForPersistence();
-          const stored = (await getMessages()) || {};
+          const stored = await getMessages([...ids]);
           if (![...ids].every((id) => stored[id]?.length)) throw new Error('Messages not saved');
         } catch (error) {
           console.error('Failed to import chats', error);

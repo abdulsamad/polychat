@@ -9,7 +9,6 @@ import LegalPage, {
 } from '@/components/LegalPage';
 import { features } from '@/utils/features';
 import { pageMeta } from '@/utils/seo';
-import { fileStore } from '@/utils/stored-files';
 
 export const meta = () =>
   pageMeta({
@@ -46,7 +45,9 @@ const Privacy = () => (
         Your chats, attached files, generated images, saved videos, assistants,
         {features.savedReports && ' saved reports,'} settings, Compare history and Movie Maker
         projects are stored in this browser. They don&apos;t sync to other devices. They aren&apos;t
-        encrypted, so anyone who can use this browser can read them.
+        encrypted, so anyone who can use this browser can read them. Each chat, message and file is
+        kept with the time it was made and last changed. PolyChat asks your browser not to clear
+        this data when space runs low.
       </p>
       <p>
         API keys you save are encrypted and locked with your passkey or passphrase. A key you use
@@ -183,9 +184,9 @@ const Privacy = () => (
         </li>
         <li>
           Delete a chat from its menu, or use Delete everything in Settings to remove what this
-          browser keeps for the account you are using.
-          {fileStore.isWriting &&
-            ' A data, Word, PowerPoint or PDF file stays longer after you delete only its message, or its chat while PolyChat is open in several tabs. It goes when you next open PolyChat in one tab only.'}
+          browser keeps for the account you are using. A picture or file stays longer after you
+          delete only its message, or its chat while PolyChat is open in several tabs. It goes when
+          you next open PolyChat in one tab only.
         </li>
         <li>
           Ask us to show, correct or delete your account details. Depending on where you live, the

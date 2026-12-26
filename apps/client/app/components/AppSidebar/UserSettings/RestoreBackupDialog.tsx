@@ -12,6 +12,7 @@ import {
   loadBackup,
 } from '@/utils/backup/messages';
 import { runningRestoreAtom, startRestore } from '@/utils/backup/running-restore';
+import { keepStorage } from '@/utils/keep-storage';
 import type { BackupSectionId } from '@/utils/storage-keys';
 
 import {
@@ -22,7 +23,6 @@ import {
   describeProgress,
   DialogButton,
   formatBytes,
-  keepStorage,
   SignedOutNote,
   TaskProgress,
   useTaskFocus,

@@ -43,11 +43,14 @@ import type { Route } from '@/react-router/types/root';
 import {
   IThreads,
   type IMessage,
+  areChatsLoadingAtom,
   chatsBusyElsewhereAtom,
   clearThreadChatErrorAtom,
   enqueuePersistence,
   fileHoldersAtom,
   incognitoThreadsAtom,
+  loadChatAtom,
+  loadOtherChatsAtom,
   refreshThreadsAtom,
   removeThreadMessagesAtom,
   replaceMessagesAtom,
@@ -200,6 +203,9 @@ const Match = ({ children }: { children: ReactNode }) => (
   <mark className="rounded-sm bg-primary/25 text-foreground dark:bg-primary/45">{children}</mark>
 );
 
+/** A search can't find what is in them yet. */
+const STILL_LOADING = 'Still loading older chats';
+
 const noMessagesAtom = atom<Record<string, IMessage[]>>({});
 
 /** An export has only the name of a file this browser no longer has. */
@@ -292,6 +298,17 @@ const ThreadsList = () => {
   // Every chat's messages are already in memory, but they change on each streamed token, so
   // the list follows them only while a search needs them.
   const messagesByThread = useAtomValue(isSearching ? threadMessagesAtom : noMessagesAtom);
+  // Until then only their titles are searched.
+  const areChatsLoading = useAtomValue(areChatsLoadingAtom);
+  useEffect(() => {
+    // The list may have chats another tab made since, which memory lacks.
+    if (isSearching) {
+      void store.set(
+        loadOtherChatsAtom,
+        storedThreads.map(({ id }) => id)
+      );
+    }
+  }, [isSearching, store, storedThreads]);
 
   const fetchThreads = useCallback(() => {
     const accountId = getActiveWorkspaceAccount();
@@ -461,22 +478,20 @@ const ThreadsList = () => {
         return;
       }
 
-      const { remainingMessages, nextThreads } = await enqueuePersistence(async () => {
+      const { nextThreads } = await enqueuePersistence(async () => {
         let isDemo = false;
         let deletedIdSet = new Set<string>();
-        const {
-          threads: nextThreads,
-          messages: remainingMessages,
-          removed: deletedMessages,
-        } = await removeChats((storedThreads) => {
-          isDemo = Boolean(storedThreads.find(({ id }) => id === threadId)?.metadata.isDemo);
-          const deletedIds =
-            isDemo && deleteAllDemo
-              ? storedThreads.filter((thread) => thread.metadata.isDemo).map(({ id }) => id)
-              : [threadId];
-          deletedIdSet = new Set(deletedIds);
-          return deletedIds;
-        });
+        const { threads: nextThreads, removed: deletedMessages } = await removeChats(
+          (storedThreads) => {
+            isDemo = Boolean(storedThreads.find(({ id }) => id === threadId)?.metadata.isDemo);
+            const deletedIds =
+              isDemo && deleteAllDemo
+                ? storedThreads.filter((thread) => thread.metadata.isDemo).map(({ id }) => id)
+                : [threadId];
+            deletedIdSet = new Set(deletedIds);
+            return deletedIds;
+          }
+        );
         // Before any write queued behind this one, which would list an unsaved chat again.
         deletedIdSet.forEach((id) => removeThreadMessages(id));
         // The chat is gone either way; a video or file left behind goes with the next sweep.
@@ -496,7 +511,7 @@ const ThreadsList = () => {
         // Removing an example chat is a choice: an empty list must not bring them all back.
         if (isDemo) await dismissDemoThreads();
 
-        return { remainingMessages, nextThreads };
+        return { nextThreads };
       });
 
       clearThreadChatError(threadId);
@@ -505,11 +520,11 @@ const ThreadsList = () => {
         const nextThread = withUnsavedChats(nextThreads)[0];
 
         if (nextThread) {
-          setThread(nextThread);
-          // This tab's copy may be newer than the stored one.
-          replaceMessages(
-            store.get(threadMessagesAtom)[nextThread.id] ?? remainingMessages[nextThread.id] ?? []
-          );
+          // If this fails its page loads it again, and says so. Until then it isn't open, or it would
+          // pass for an empty chat.
+          const messages = await store.set(loadChatAtom, nextThread.id).catch(() => undefined);
+          setThread(messages ? nextThread : null);
+          if (messages) replaceMessages(messages);
           navigate(`/${nextThread.id}`, { replace: true });
         } else {
           setThread(null);
@@ -614,32 +629,45 @@ const ThreadsList = () => {
     [updateThreadMetadata]
   );
 
-  // Chats live in this browser, so sharing sends the conversation as text rather than a link.
-  const shareThread = useCallback(
-    async (threadId: string, name: string) => {
-      const text = formatThreadForSharing(name, store.get(threadMessagesAtom)[threadId] || []);
-
-      if (typeof navigator.share === 'function') {
-        try {
-          await navigator.share({ title: name, text });
-          return;
-        } catch (error) {
-          if (error instanceof DOMException && error.name === 'AbortError') return;
-          // Too long for the share sheet, or refused: copying still gets the chat out.
-          console.error('Failed to share chat, copying it instead:', error);
-        }
-      }
-
+  /** Runs `use` with the chat's messages, which may still be on their way. */
+  const withMessages = useCallback(
+    async <T,>(threadId: string, use: (messages: IMessage[]) => T) => {
+      let messages: IMessage[];
       try {
-        await navigator.clipboard.writeText(text);
-        toast.success('Chat copied as text');
+        messages = await store.set(loadChatAtom, threadId);
       } catch (error) {
-        console.error('Failed to copy chat:', error);
-        toast.error("Couldn't copy the chat");
+        console.error('Failed to load a chat:', error);
+        toast.error("Couldn't load the chat");
+        return undefined;
       }
+      return use(messages);
     },
     [store]
   );
+
+  // Chats live in this browser, so sharing sends the conversation as text rather than a link.
+  const shareThread = useCallback(async (name: string, messages: IMessage[]) => {
+    const text = formatThreadForSharing(name, messages);
+
+    if (typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: name, text });
+        return;
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') return;
+        // Too long for the share sheet, or refused: copying still gets the chat out.
+        console.error('Failed to share chat, copying it instead:', error);
+      }
+    }
+
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success('Chat copied as text');
+    } catch (error) {
+      console.error('Failed to copy chat:', error);
+      toast.error("Couldn't copy the chat");
+    }
+  }, []);
 
   const renderThread = (
     item: IThreads[number],
@@ -693,7 +721,9 @@ const ThreadsList = () => {
           </Menu.Item>
         )}
         <Menu.Separator />
-        <Menu.Item className="gap-2" onSelect={() => void shareThread(id, displayName)}>
+        <Menu.Item
+          className="gap-2"
+          onSelect={() => void withMessages(id, (messages) => shareThread(displayName, messages))}>
           <ShareIcon className="size-3.5" />
           Share
         </Menu.Item>
@@ -705,42 +735,42 @@ const ThreadsList = () => {
           <Menu.SubContent>
             <Menu.Item
               onSelect={() =>
-                exportThreadMarkdown(displayName, store.get(threadMessagesAtom)[id] || [])
+                void withMessages(id, (messages) => exportThreadMarkdown(displayName, messages))
               }>
               Markdown
             </Menu.Item>
             <Menu.Item
               onSelect={() =>
                 // The open chat's own record: the list does not reload on settings changes.
-                void exportThreadJson(
-                  displayName,
-                  thread?.id === id ? thread : item,
-                  store.get(threadMessagesAtom)[id] || []
+                void withMessages(id, (messages) =>
+                  exportThreadJson(displayName, thread?.id === id ? thread : item, messages)
+                    .then(describeJsonExport)
+                    .catch((error: unknown) => {
+                      console.error('Failed to export the chat as JSON:', error);
+                      toast.error("Couldn't export this chat", {
+                        // Text can only be so long, and every file is in it.
+                        description:
+                          error instanceof RangeError
+                            ? 'Its files are too large for one JSON file. Settings > Backup can save them.'
+                            : error instanceof DemoFileError
+                              ? error.message
+                              : undefined,
+                      });
+                    })
                 )
-                  .then(describeJsonExport)
-                  .catch((error: unknown) => {
-                    console.error('Failed to export the chat as JSON:', error);
-                    toast.error("Couldn't export this chat", {
-                      // Text can only be so long, and every file is in it.
-                      description:
-                        error instanceof RangeError
-                          ? 'Its files are too large for one JSON file. Settings > Backup can save them.'
-                          : error instanceof DemoFileError
-                            ? error.message
-                            : undefined,
-                    });
-                  })
               }>
               JSON (full chat)
             </Menu.Item>
             <Menu.Item
               onSelect={() => {
                 returnFocusIdRef.current = id;
-                setPageExport({
-                  name: displayName,
-                  thread: thread?.id === id ? thread : item,
-                  messages: store.get(threadMessagesAtom)[id] || [],
-                });
+                void withMessages(id, (messages) =>
+                  setPageExport({
+                    name: displayName,
+                    thread: thread?.id === id ? thread : item,
+                    messages,
+                  })
+                );
               }}>
               HTML (readable page)
             </Menu.Item>
@@ -1064,6 +1094,7 @@ const ThreadsList = () => {
             : searchResults.length === 1
               ? '1 chat found'
               : `${searchResults.length} chats found`)}
+        {searchResults && areChatsLoading && `. ${STILL_LOADING}`}
       </p>
     </div>
   );
@@ -1126,7 +1157,12 @@ const ThreadsList = () => {
                   ))
                 : chatGroups.map(renderGroup)}
             </SidebarMenu>
-            {searchResults && !searchResults.length && (
+            {searchResults && areChatsLoading && (
+              <p aria-hidden="true" className="px-2 py-3 text-center text-xs text-muted-foreground">
+                {STILL_LOADING}...
+              </p>
+            )}
+            {searchResults && !searchResults.length && !areChatsLoading && (
               <div className="flex flex-col items-center gap-2 px-4 py-8 text-center motion-safe:animate-in motion-safe:fade-in motion-safe:duration-150">
                 <SearchIcon aria-hidden="true" className="size-6 text-muted-foreground/60" />
                 <p className="line-clamp-3 max-w-full text-sm wrap-anywhere text-muted-foreground">
