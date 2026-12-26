@@ -1,5 +1,6 @@
 // Bundle with esbuild, swapping localforage for an in-memory store, then run node's test runner
 // (see chat-queue.test.ts for the command).
+import { changeReads, setThreads, setMessages } from './storage.test-helper';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createStore } from 'jotai';
@@ -10,7 +11,9 @@ import {
   getDefaultThread,
   giveUpChatAtom,
   hydrateThreadMessagesAtom,
+  incognitoThreadsAtom,
   interruptPendingRequests,
+  loadChatAtom,
   messageSaveEffect,
   queuedChatJobsAtom,
   reloadChatFromStorageAtom,
@@ -22,7 +25,7 @@ import {
   type IMessage,
   type ThreadId,
 } from '@/store';
-import { getMessages, setActiveWorkspaceAccount, setMessages, setThreads } from '@/utils/lforage';
+import { getMessages, setActiveWorkspaceAccount } from '@/utils/lforage';
 
 const thread = getDefaultThread();
 const message = (
@@ -95,6 +98,50 @@ test('a chat another tab finished loads again, and can be changed here after', a
   );
   assert.deepEqual(store.get(chatsBusyElsewhereAtom), {});
   assert.ok(store.set(removeThreadMessageAtom, { threadId: thread.id, id: 'b' }));
+});
+
+test('a chat another tab made is read when it is asked for, an incognito one never', async () => {
+  setActiveWorkspaceAccount('made');
+  const store = createStore();
+  store.set(workspaceReadyAtom, true);
+  await setMessages({ [thread.id]: [message('a', 'user')] });
+  const shown = await store.set(loadChatAtom, thread.id);
+  assert.deepEqual(
+    shown.map(({ id }) => `${id}`),
+    ['a']
+  );
+  assert.equal(store.get(threadMessagesAtom)[thread.id], shown);
+
+  const incognito = getDefaultThread();
+  incognito.metadata.incognito = true;
+  store.set(incognitoThreadsAtom, [incognito]);
+  let reads = 0;
+  changeReads('messages', (row) => ((reads += 1), row));
+  await setMessages({
+    [thread.id]: [message('a', 'user')],
+    [incognito.id]: [message('b', 'user')],
+  });
+  reads = 0;
+  assert.deepEqual(await store.set(loadChatAtom, incognito.id), []);
+  assert.equal(reads, 0);
+  changeReads('messages', null);
+});
+
+test('deleting the last message shown leaves one that another tab added', async () => {
+  setActiveWorkspaceAccount('last');
+  await setMessages({ [thread.id]: [message('a', 'user')] });
+  const store = createStore();
+  store.set(hydrateThreadMessagesAtom, await getMessages());
+  store.set(workspaceReadyAtom, true);
+  const stopSaving = store.sub(messageSaveEffect, () => {});
+  await setMessages({ [thread.id]: [message('a', 'user'), message('b', 'user')] });
+  store.set(removeThreadMessageAtom, { threadId: thread.id, id: 'a' });
+  await waitForPersistence();
+  stopSaving();
+  assert.deepEqual(
+    (await getMessages())[thread.id].map(({ id }) => `${id}`),
+    ['b']
+  );
 });
 
 test("a save writes only the chats changed here, keeping other tabs' chats", async () => {

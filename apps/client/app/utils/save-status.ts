@@ -1,15 +1,35 @@
 export type SavedPart = 'messages' | 'chats' | 'settings';
 /**
- * Whether the browser said it was out of space (a full disk often fails without saying so), or
- * another tab kept the lock.
+ * Whether the browser said it was out of space (a full disk often fails without saying so), or a
+ * newer version in another tab took over the database.
  */
-type SaveFailure = 'full' | 'blocked' | 'unknown';
+type SaveFailure = 'full' | 'outdated' | 'unknown';
 export type FailedSaves = Readonly<Partial<Record<SavedPart, SaveFailure>>>;
 
 /** Another tab kept a lock for too long, so nothing was written. */
 export class SaveBlockedError extends Error {
   name = 'SaveBlockedError';
 }
+
+/** The error and those it wraps: Dexie hands on the browser's own inside one or two of its own. */
+const unwrap = (error: unknown): unknown[] => {
+  if (typeof error !== 'object' || error === null) return [];
+  const { inner, failures } = error as { inner?: unknown; failures?: unknown };
+  return [
+    error,
+    ...(inner === error ? [] : unwrap(inner)),
+    ...(Array.isArray(failures) ? failures.flatMap(unwrap) : []),
+  ];
+};
+
+const isNamed = (error: unknown, name: string) =>
+  unwrap(error).some((each) => (each as { name?: unknown }).name === name);
+
+/** Whether the browser said it had no room. Use it for every write, whatever made it. */
+export const isStorageFull = (error: unknown) => isNamed(error, 'QuotaExceededError');
+
+/** Whether this tab had to let go of the database for a newer version in another one. */
+export const isStorageOutdated = (error: unknown) => isNamed(error, 'DatabaseClosedError');
 
 let failedSaves: FailedSaves = {};
 const listeners = new Set<() => void>();
@@ -28,14 +48,11 @@ export const onFailedSavesChange = (listener: () => void) => {
 };
 
 export const noteFailedSave = (part: SavedPart, error: unknown) => {
-  const failure =
-    error instanceof DOMException && error.name === 'QuotaExceededError'
-      ? 'full'
-      : error instanceof SaveBlockedError
-        ? 'blocked'
-        : 'unknown';
+  const failure = isStorageOutdated(error) ? 'outdated' : isStorageFull(error) ? 'full' : 'unknown';
   // Once known to be full, it stays said until a save works.
-  if (failedSaves[part] === failure || failedSaves[part] === 'full') return;
+  if (failedSaves[part] === failure || (failedSaves[part] === 'full' && failure === 'unknown')) {
+    return;
+  }
   update({ ...failedSaves, [part]: failure });
 };
 
@@ -60,15 +77,20 @@ export const describeFailedSaves = (
     .filter(Boolean)
     .join(' and ');
   const failures = [messages, chats, settings];
+  if (failures.includes('outdated')) {
+    return {
+      title: 'This tab can no longer save',
+      text: 'PolyChat was updated in another tab. Copy anything you still need, then reload this one.',
+      needsReload: true,
+    };
+  }
   return {
     title: `Your latest ${what} ${hasRetried ? 'still ' : ''}aren't saved`,
     text: [
       "They're still in this tab, so keep it open.",
       failures.includes('full')
         ? 'There is no space left for PolyChat. Free some up on this device, or delete chats with large files or videos.'
-        : failures.includes('blocked')
-          ? 'Another PolyChat tab is holding up saving. Wait for it to finish or close it, then try again.'
-          : 'If this device is low on space, free some up, or delete chats with large files or videos.',
+        : 'If this device is low on space, free some up, or delete chats with large files or videos.',
       hasChats && 'To keep a copy now, export the chat from its menu.',
     ]
       .filter(Boolean)

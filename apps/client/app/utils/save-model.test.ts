@@ -1,7 +1,8 @@
 // Random orders of typing, attaching files, streaming, switching, deleting, renaming, reloading,
 // another tab, failed writes and retries, each checked against what should be stored, with files kept
-// in their messages and apart from them. Bundle as save-status.test.ts. A failure
+// in their messages and apart from them, and with chats still loading.  Bundle as save-status.test.ts. A failure
 // names its seed: run it alone with SEED=<seed>, or more of them with RUNS=<count>.
+import { failWrites, resetStorage, slowWrites, updateMessages } from './storage.test-helper';
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { createStore } from 'jotai';
@@ -20,8 +21,10 @@ import {
   forgetSyncedMessages,
   getDefaultThread,
   hydrateThreadMessagesAtom,
+  loadChatAtom,
   incognitoThreadsAtom,
   isKeptChat,
+  loadOtherChatsAtom,
   loadRestoredAtom,
   MESSAGE_PERSIST_DELAY_MS,
   messageSaveEffect,
@@ -36,6 +39,7 @@ import {
   threadSaveEffect,
   updateThreadSettingsAtom,
   waitForPersistence,
+  whenAllLoaded,
   waitForQueuedWrites,
   readRecords,
   workspaceReadyAtom,
@@ -43,7 +47,6 @@ import {
   type IMessage,
 } from '@/store';
 import {
-  chatFileKey,
   collectFileIds,
   getChatFile,
   getChatFileIds,
@@ -51,16 +54,15 @@ import {
   getMessages,
   getThreads,
   lforage,
-  messagesKey,
   removeChats,
   removeUnusedFiles,
   setActiveWorkspaceAccount,
   settingsKey,
-  threadsKey,
-  updateMessages,
   updateThreads,
+  updateThreadsWithMessages,
 } from '@/utils/lforage';
-import { stubStores } from './localforage.test-stub';
+import { db } from './db';
+import { toFileUses, type FileUse } from './file-uses';
 import { getFailedSaves } from './save-status';
 import { fileStore, withFile } from './stored-files';
 import { stubFileReader } from './stored-files.test-stub';
@@ -95,10 +97,15 @@ interface Expected {
   /** One of the settings: the name of the assistant it is for. */
   assistant?: string;
   messages: { id: string; content: string; file?: string }[];
+  /** Messages another tab added while the chat was in use here too, which this one doesn't show. */
+  theirs: Set<string>;
+  /** Messages another tab deleted meanwhile, which this one still shows. */
+  taken: Set<string>;
   /** Another tab deleted it: it must stay away, even while open here, until something is sent in it. */
   isGone?: boolean;
 }
 
+let clock = 0;
 const message = (
   id: string,
   content: string,
@@ -110,7 +117,7 @@ const message = (
     role,
     type: 'text',
     content,
-    metadata: {},
+    metadata: { timestamp: (clock += 1) },
     ...(imageAttachments && { imageAttachments }),
   }) as unknown as IMessage;
 const toDataUrl = (text: string) => `data:text/csv;base64,${btoa(text)}`;
@@ -122,6 +129,7 @@ const texts = (messages: readonly IMessage[] = []) =>
     ...(file && { file: file.name }),
   }));
 
+const full = () => new DOMException('Full', 'QuotaExceededError');
 const { setItem, getItem } = lforage;
 
 const run = async (seed: number, { mock }: TestContext) => {
@@ -136,7 +144,7 @@ const run = async (seed: number, { mock }: TestContext) => {
   const next = (kind: string) => `${kind}${(count += 1)}`;
   const steps: string[] = [];
 
-  stubStores.forEach((stored) => stored.clear());
+  await resetStorage();
   const account = `model-${seed}`;
   setActiveWorkspaceAccount(account);
   const failing = new Set<string>();
@@ -146,12 +154,16 @@ const run = async (seed: number, { mock }: TestContext) => {
   }) as typeof getItem;
   lforage.setItem = (async (key: Parameters<typeof setItem>[0], value: unknown) => {
     await pause();
-    const [kind] = key.split(':');
-    // One of many small files doesn't fit now and then.
-    if (failing.has(kind) && (kind !== chatFileKey || randomPause() < 0.7))
-      throw new DOMException('Full', 'QuotaExceededError');
+    if (failing.has(settingsKey)) throw full();
     return setItem(key, value);
   }) as typeof setItem;
+  for (const table of ['chats', 'messages', 'fileData'] as const) {
+    slowWrites(table, () => Math.floor(randomPause() * 4));
+    // One of many small files doesn't fit now and then.
+    failWrites(table, () =>
+      failing.has(table) && (table !== 'fileData' || randomPause() < 0.7) ? full() : undefined
+    );
+  }
 
   const store = createStore();
   store.set(workspaceReadyAtom, true);
@@ -210,6 +222,8 @@ const run = async (seed: number, { mock }: TestContext) => {
           isPinned: false,
           assistant: open.settings.assistant?.name,
           messages: [],
+          theirs: new Set(),
+          taken: new Set(),
         });
       }
       const isFirst = !store.get(threadMessagesAtom)[open.id]?.length;
@@ -275,6 +289,13 @@ const run = async (seed: number, { mock }: TestContext) => {
       forks.clear();
       await settle();
       forgetSyncedMessages();
+      const stored = await getMessages();
+      for (const [id, expected] of chats) {
+        if (!expected.theirs.size && !expected.taken.size) continue;
+        expected.messages = texts(stored[id]);
+        expected.theirs.clear();
+        expected.taken.clear();
+      }
       await actions.open();
       store.set(workspaceReadyAtom, true);
     },
@@ -285,16 +306,35 @@ const run = async (seed: number, { mock }: TestContext) => {
       const more = { ...last, content: `${last.content} ${next('word')}` } as IMessage;
       setMessagesOf(id, (all) => [...all.slice(0, -1), more]);
     },
+    deleteMessage: () => {
+      const id = pick(listedHere().filter((chatId) => !isBusy(chatId)));
+      const shown = (id && store.get(threadMessagesAtom)[id]) || [];
+      if (!shown.length) return;
+      const gone = pick(shown);
+      const { taken } = chats.get(id)!;
+      // With nothing of it stored, the chat counts as deleted there, and all of it goes in again.
+      if (taken.size && shown.every((item) => item === gone || taken.has(item.id))) return;
+      setMessagesOf(id, (all) => all.filter((item) => item !== gone));
+      // Emptied, it is a new chat again with its next message.
+      if (shown.length === 1) reused.add(id);
+    },
     // What the home route does.
     open: async () => {
       const id = pick(listedHere());
       if (!id) return;
       await waitForQueuedWrites();
-      const [messages, records] = await Promise.all([getMessages(), readRecords()]);
+      const records = await readRecords();
       const thread = records.chats.find((chat) => chat.id === id);
       if (!thread) return;
       store.set(configAtom, records.config);
-      store.set(hydrateThreadMessagesAtom, messages ?? {});
+      if (!(id in store.get(threadMessagesAtom))) {
+        store.set(hydrateThreadMessagesAtom, await getMessages([id]));
+      }
+      // The rest comes in while other things go on.
+      void store.set(
+        loadOtherChatsAtom,
+        records.chats.map((chat) => chat.id)
+      );
       if (records.storedIds.has(thread.id)) noteStoredChat(id);
       store.set(threadAtom, thread);
     },
@@ -383,6 +423,9 @@ const run = async (seed: number, { mock }: TestContext) => {
     turnIncognitoOff: async () => {
       const open = store.get(threadAtom);
       if (!open || !chats.has(open.id) || isBusy(open.id) || chats.get(open.id)!.isGone) return;
+      const { messages, theirs, taken } = chats.get(open.id)!;
+      // One without messages is kept only from its next.
+      if (!messages.length || theirs.size || taken.size) return;
       store.set(threadAtom, { ...open, metadata: { ...open.metadata, incognito: true } });
       reused.add(open.id);
       let isRemoved = false;
@@ -438,6 +481,38 @@ const run = async (seed: number, { mock }: TestContext) => {
       });
       if (!(await work.then(() => true).catch(() => false)) || !isFound) return;
       chats.get(id)!.isGone = true;
+      chats.get(id)!.taken.clear();
+    },
+    // Both send in the chat at once, as two tabs opened offline from the same copy may.
+    otherTabAdds: async () => {
+      const id = pick(listedHere());
+      if (!id || isBusy(id) || reused.has(id) || !(await getMessages([id]))[id]) return;
+      // In memory already, or what it adds is simply loaded.
+      if (!(id in store.get(threadMessagesAtom))) return;
+      const word = next('added');
+      const isAdded = await updateMessages((all) =>
+        all[id] ? { ...all, [id]: [...all[id], message(word, word)] } : all
+      )
+        .then(() => true)
+        .catch(() => false);
+      if (isAdded && (await getMessages([id]))[id]?.some((item) => `${item.id}` === word)) {
+        chats.get(id)!.theirs.add(word);
+      }
+    },
+    otherTabDeletesMessage: async () => {
+      await settle();
+      if (failing.size || Object.keys(getFailedSaves()).length) return;
+      const id = pick(listedHere());
+      if (!id || isBusy(id) || reused.has(id) || !(id in store.get(threadMessagesAtom))) return;
+      const stored = (await getMessages([id]))[id] ?? [];
+      const { theirs, taken } = chats.get(id)!;
+      const gone = pick(stored.filter((item) => item.role === 'user' && !theirs.has(item.id)));
+      if (!gone || stored.length < 2) return;
+      await updateMessages((all) => ({
+        ...all,
+        [id]: all[id].filter((item) => item.id !== gone.id),
+      }));
+      taken.add(gone.id);
     },
     // It takes the chat over, goes on from what is stored, and lets it go.
     otherTabUses: async () => {
@@ -466,18 +541,20 @@ const run = async (seed: number, { mock }: TestContext) => {
       expected.messages = texts([
         ...theirs.map((item) => mine.find((own) => own.id === item.id) ?? item),
         ...(isWritten ? [message(word, word)] : []),
-        ...mine.filter((item) => !before.has(`${item.id}`)),
+        ...mine.filter((item) => !before.has(`${item.id}`) && !expected.taken.has(item.id)),
       ]);
+      expected.theirs.clear();
+      expected.taken.clear();
     },
     otherTabRestores: async () => {
       const thread = getDefaultThread();
       const name = next('restored');
       const content = [message(next('text'), 'restored')];
       const added = { ...thread, metadata: { ...thread.metadata, ...rename(name) } };
-      const isAdded = await updateThreads(async (stored) => {
-        await updateMessages((all) => ({ ...all, [added.id]: content }));
-        return [added, ...stored];
-      })
+      const isAdded = await updateThreadsWithMessages((stored) => ({
+        chats: [added, ...stored.chats],
+        messages: { [added.id]: content },
+      }))
         .then(() => true)
         .catch(() => false);
       if (isAdded) {
@@ -486,21 +563,16 @@ const run = async (seed: number, { mock }: TestContext) => {
           isCustom: true,
           isPinned: false,
           messages: texts(content),
+          theirs: new Set(),
+          taken: new Set(),
         });
       }
       await store.set(loadRestoredAtom).catch(() => undefined);
     },
     fail: () => {
-      const record = pick([
-        threadsKey,
-        messagesKey,
-        messagesKey,
-        settingsKey,
-        chatFileKey,
-        chatFileKey,
-      ]);
+      const record = pick(['chats', 'messages', 'messages', settingsKey, 'fileData', 'fileData']);
       failing.add(record);
-      hasListFailed ||= record === threadsKey;
+      hasListFailed ||= record === 'chats';
     },
     work: () => failing.clear(),
     retry: () => retryUnsaved(),
@@ -520,6 +592,8 @@ const run = async (seed: number, { mock }: TestContext) => {
     flush: 4,
     timePasses: 3,
     changeSettings: 2,
+    deleteMessage: 3,
+    otherTabDeletesMessage: 3,
     fail: 2,
     retry: 2,
   };
@@ -540,6 +614,8 @@ const run = async (seed: number, { mock }: TestContext) => {
     for (const [id, expected] of chats) {
       if (expected.isGone) continue;
       const thread = threads.find((chat) => chat.id === id);
+      // Emptied before it was stored, which leaves nothing to keep.
+      if (!thread && !expected.messages.length && reused.has(id)) continue;
       assert.ok(thread, `a chat is missing (${id.slice(0, 4)} ${expected.name}): ${shown}`);
       const { name, pinned } = thread.metadata;
       assert.deepEqual(
@@ -547,7 +623,11 @@ const run = async (seed: number, { mock }: TestContext) => {
         { name: expected.name, isPinned: expected.isPinned, assistant: expected.assistant },
         shown
       );
-      assert.deepEqual(texts(messages[id]), expected.messages, shown);
+      const stored = texts(messages[id]);
+      const own = stored.filter((item) => !expected.theirs.has(item.id));
+      const left = expected.messages.filter((item) => !expected.taken.has(item.id));
+      assert.deepEqual(own, left, shown);
+      assert.equal(stored.length - own.length, expected.theirs.size, `theirs is gone: ${shown}`);
     }
     const inMemory = [...forks.keys()].flatMap((id) => store.get(threadMessagesAtom)[id] ?? []);
     for (const { imageAttachments: [file] = [] } of [
@@ -568,6 +648,30 @@ const run = async (seed: number, { mock }: TestContext) => {
     for (const secret of secrets) assert.ok(!all.includes(`"${secret}"`), `incognito: ${shown}`);
   };
 
+  /** What the database says beside the messages has to agree with them. */
+  const checkRows = async (when: string) => {
+    const shown = `seed ${seed}, ${when}, after ${steps.join(' ')}`;
+    const rows = await db.messages.toArray();
+    for (const [id, { theirs }] of chats) {
+      const orders = rows
+        .filter(({ chatId, id: messageId }) => chatId === id && !theirs.has(messageId))
+        .map(({ order }) => order);
+      assert.equal(new Set(orders).size, orders.length, `two in one place: ${shown}`);
+    }
+    for (const { createdAt, updatedAt, message: stored } of rows) {
+      assert.equal(createdAt, stored.metadata.timestamp, shown);
+      assert.ok(updatedAt >= createdAt, shown);
+    }
+    const byKey = (uses: FileUse[]) =>
+      uses.map((use) => JSON.stringify(Object.entries(use).sort())).sort();
+    const uses = rows.flatMap((row) => toFileUses(row.account, row.chatId, row.message));
+    assert.deepEqual(byKey(await db.fileUses.toArray()), byKey(uses), `uses: ${shown}`);
+    const list = await db.chats.toArray();
+    assert.equal(new Set(list.map(({ listedAt }) => listedAt)).size, list.length, shown);
+    const kept = (await db.fileData.toCollection().primaryKeys()).sort();
+    assert.deepEqual((await db.files.toCollection().primaryKeys()).sort(), kept, shown);
+  };
+
   try {
     // Another tab made a few chats before.
     for (let chat = 0; chat < 3; chat += 1) await actions.otherTabRestores();
@@ -586,6 +690,13 @@ const run = async (seed: number, { mock }: TestContext) => {
     await settle();
     assert.deepEqual(getFailedSaves(), {}, `seed ${seed}: the notice stays, after ${steps}`);
     await check('at the end');
+    await checkRows('at the end');
+    await whenAllLoaded();
+    for (const [id, { isGone, messages }] of chats) {
+      if (isGone) continue;
+      const shown = texts(await store.set(loadChatAtom, id as never));
+      assert.deepEqual(shown, messages, `seed ${seed}: memory differs, after ${steps}`);
+    }
     await actions.sweep();
     await check('after a sweep');
     const used = collectFileIds([await getMessages(), store.get(fileHoldersAtom)]);

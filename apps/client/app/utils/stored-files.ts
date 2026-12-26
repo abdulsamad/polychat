@@ -1,20 +1,18 @@
 /*
- * Data, Word, PowerPoint and PDF files of chats, kept apart from their messages: each once, as a Blob
- * named by its SHA-256 (`chatFileKey`), with a pointer in the messages: a `fileId` and no `dataUrl`. In
- * memory an attachment may be either, and one just attached keeps its `dataUrl` until a reload, so
- * whatever needs the content gets it through `withFile` or `withFiles`.
- *
- * Pictures and text files are still written into their messages, but may be pointers too: so may a
- * generated picture (`image_url`). PDFs of older chats stay until their chat is saved again.
+ * Files and pictures of chats, kept apart from their messages: each once, as a Blob named by its
+ * SHA-256, with a pointer in the messages: a `fileId` and no `dataUrl`, or no `url` for a generated
+ * picture (`image_url`). In memory either may be there, and one just attached or made keeps its data
+ * until a reload, so whatever needs the content gets it through `withFile` or `withFiles`.
  */
 import type { ImageAttachment } from 'utils';
 
 import type { IImageMessage, IMessage } from '@/store';
 import { readFileAsDataUrl } from '@/utils';
-import { decodeDataUrl } from '@/utils/data-url';
+import { decodeDataUrl, isBase64Url } from '@/utils/data-url';
 import { fetchDemoFile } from '@/utils/demo-files';
-import { canKeepBlobs, getChatFile, hashFile, readChatFile, saveChatFile } from '@/utils/lforage';
-import { isPythonFile } from '@/utils/python/chat-files';
+import { readImageHeader } from '@/utils/document-pictures/image-size';
+import { canKeepBlobs, hasChatFile, hashFile, readChatFile, saveChatFile } from '@/utils/lforage';
+import { isStorageFull } from '@/utils/save-status';
 
 /**
  * On: these files are kept once each, apart from their messages. Turning it off
@@ -202,60 +200,111 @@ export const nameMissingFiles = <T extends WithAttachments & { content: string }
   };
 };
 
-/** The ids of files saved from this tab, so later saves of their chat don't read them again. */
-const fileIds = new WeakMap<ImageAttachment, string>();
+/** Of files and pictures saved from this tab, so later saves of their chat don't read them again. */
+const pointers = new WeakMap<object, Partial<ImageAttachment>>();
 
-const isStorable = (attachment: ImageAttachment) =>
-  isPythonFile(attachment) && attachment.dataUrl.startsWith('data:');
+const isStorable = (attachment: ImageAttachment) => isBase64Url(attachment.dataUrl);
+
+/** As it is shown, so its place can be kept until it is read. */
+const getPictureSize = (bytes: Uint8Array) => {
+  const header = readImageHeader(bytes);
+  if (!header) return {};
+  const { width, height, orientation } = header;
+  return orientation >= 5 ? { width: height, height: width } : { width, height };
+};
+
+interface StoreContext {
+  /** The ids of the files saved are added here. */
+  stored: Set<string>;
+  save: typeof saveChatFile;
+}
 
 /**
- * Saves the file and gives the pointer to it. A browser that can't keep Blobs keeps the file in its
- * message.
+ * Saves the file and gives what points to it. Nothing for one that stays in its message, as in a
+ * browser that can't keep Blobs. `source` is what holds it in memory.
  */
-const toPointer = async (attachment: ImageAttachment): Promise<ImageAttachment> => {
-  if (!isStorable(attachment)) return attachment;
-  let result: Awaited<ReturnType<typeof saveChatFile>> | undefined;
-  let fileId = fileIds.get(attachment);
+const storeFile = async (
+  source: object,
+  attachment: ImageAttachment,
+  { stored, save }: StoreContext
+): Promise<Partial<ImageAttachment> | undefined> => {
+  let result: Awaited<ReturnType<typeof saveChatFile>> = 'failed';
+  let pointer = pointers.get(source);
   try {
     // Looked for each time: another tab may have deleted all chats since.
-    if (fileId && (await getChatFile(fileId).catch(() => null))) result = 'saved';
+    if (pointer?.fileId && (await hasChatFile(pointer.fileId).catch(() => false))) result = 'saved';
     else {
-      const blob = new Blob([decodeDataUrl(attachment.dataUrl)], { type: attachment.mediaType });
-      fileId = await hashFile(blob);
-      result = await saveChatFile(fileId, blob);
-      if (result === 'saved') fileIds.set(attachment, fileId);
+      let bytes: Uint8Array<ArrayBuffer>;
+      try {
+        bytes = decodeDataUrl(attachment.dataUrl);
+      } catch {
+        // An imported chat may hold one that is no file at all.
+        return undefined;
+      }
+      const blob = new Blob([bytes], { type: attachment.mediaType });
+      const fileId = await hashFile(blob);
+      const size = attachment.mediaType.startsWith('image/') ? getPictureSize(bytes) : {};
+      pointer = { fileId, size: blob.size, ...size };
+      result = await save(fileId, blob);
+      if (result === 'saved') pointers.set(source, pointer);
     }
   } catch (error) {
     console.error('Failed to keep a file apart', error);
+    if (isStorageFull(error)) result = 'full';
   }
-  // Once pictures are kept apart too, their pointers must carry `width` and `height`.
-  if (result === 'saved' && fileId) return { ...attachment, dataUrl: '', fileId };
+  if (result === 'saved' && pointer?.fileId) {
+    stored.add(pointer.fileId);
+    return pointer;
+  }
   if (result === 'full') throw new DOMException('No room for a file', 'QuotaExceededError');
-  // A full disk often fails under another name. In its message the file would fail the save of
-  // every chat.
-  if (result === 'failed' && (await canKeepBlobs())) throw new Error("A file couldn't be saved");
-  return attachment;
+  // A full disk often fails under another name, and in its message the file would fail that too.
+  if (await canKeepBlobs()) throw new Error("A file couldn't be saved");
+  return undefined;
+};
+
+const storeMessage = async (message: IMessage, context: StoreContext): Promise<IMessage> => {
+  let next = message;
+  if (hasAttachment(message, isStorable)) {
+    next = await mapAttachments(message, async (attachment) => {
+      const pointer = isStorable(attachment) && (await storeFile(attachment, attachment, context));
+      return pointer
+        ? { ...attachment, dataUrl: '', ...pointer, size: attachment.size }
+        : attachment;
+    });
+  }
+  if (next.type !== 'image_url') return next;
+  const { url, ...picture } = next.image_url;
+  const mediaType = isBase64Url(url) && /^data:([^;,]+)/i.exec(url)?.[1];
+  if (!mediaType) return next;
+  const pointer = await storeFile(next.image_url, pictureAsAttachment({ url, mediaType }), context);
+  if (!pointer) return next;
+  const { size: bytes, ...rest } = pointer;
+  return { ...next, image_url: { ...picture, url: '', mediaType, bytes, ...rest } };
 };
 
 /**
- * Saves the files of the chats' messages and leaves pointers in them: only within `updateMessages`.
- * A chat whose files don't fit is left out, and `error` says so: the other chats can still be saved.
+ * Saves the files of the chats' messages and gives the messages with pointers in their place, and the
+ * ids of the files. Save the messages right after, or the files are swept again. A chat whose files
+ * don't fit is left out, and `error` says so: the others can still be saved.
  */
-export const storeFiles = async (messagesByThread: Record<string, IMessage[]>) => {
+export const storeFiles = async (
+  messagesByThread: Record<string, IMessage[]>,
+  save = saveChatFile
+) => {
   const stored: Record<string, IMessage[]> = {};
+  const fileIds: Record<string, ReadonlySet<string>> = {};
   let error: unknown;
   for (const [threadId, messages] of Object.entries(messagesByThread)) {
     try {
+      const own = new Set<string>();
+      const context = { stored: own, save };
       const next: IMessage[] = [];
-      for (const message of messages) {
-        next.push(
-          hasAttachment(message, isStorable) ? await mapAttachments(message, toPointer) : message
-        );
-      }
+      for (const message of messages) next.push(await storeMessage(message, context));
       stored[threadId] = next;
+      fileIds[threadId] = own;
     } catch (failure) {
       error = failure;
     }
   }
-  return { stored, error };
+  return { stored, fileIds, error };
 };

@@ -1,11 +1,12 @@
 // Bundle with esbuild, swapping localforage for an in-memory store, then run node's test runner
 // (see chat-queue.test.ts for the command).
+import { changeReads } from './storage.test-helper';
 import assert from 'node:assert/strict';
 import { beforeEach, mock, test } from 'node:test';
 import type { ImageAttachment } from 'utils';
 
 import { getFileUrlKey, holdFileUrl, peekFileUrl } from './file-urls';
-import { hashFile, lforage, saveChatFile, setActiveWorkspaceAccount } from './lforage';
+import { hashFile, saveChatFile, setActiveWorkspaceAccount } from './lforage';
 
 const live = new Set<string>();
 let made = 0;
@@ -30,10 +31,9 @@ Object.assign(globalThis, {
 
 mock.timers.enable({ apis: ['setTimeout'] });
 
-const { getItem } = lforage;
 let account = 0;
 beforeEach(() => {
-  lforage.getItem = getItem;
+  changeReads('fileData', null);
   live.clear();
   made = 0;
   setActiveWorkspaceAccount(`urls-${(account += 1)}`);
@@ -48,6 +48,19 @@ const keep = async (content: string, mediaType = 'image/png'): Promise<ImageAtta
 const hold = (file: ImageAttachment, onRead = () => {}) =>
   holdFileUrl(getFileUrlKey(file), file, onRead);
 const peek = (file: ImageAttachment) => peekFileUrl(getFileUrlKey(file));
+/** Notes the files read. The first is held up until the function it gives is called. */
+const recordReads = (reads: string[]) => {
+  let finish = () => {};
+  const held = new Promise<void>((resolve) => (finish = resolve));
+  changeReads('fileData', (row: { id: string; blob: Blob }) => {
+    reads.push(row.id);
+    if (reads.length > 1) return row;
+    const blob = row.blob.slice();
+    const read = blob.arrayBuffer.bind(blob);
+    return { ...row, blob: Object.assign(blob, { arrayBuffer: () => held.then(read) }) };
+  });
+  return finish;
+};
 const settle = async () => {
   for (let at = 0; at < 60; at += 1) await new Promise(setImmediate);
 };
@@ -90,13 +103,7 @@ test('all that show a picture share one address, revoked 30 seconds after the la
 test('a picture that is no longer shown is not read, and leaves no address', async () => {
   const [first, second, third] = [await keep('a'), await keep('b'), await keep('c')];
   const reads: string[] = [];
-  let finish = () => {};
-  const held = new Promise<void>((resolve) => (finish = resolve));
-  lforage.getItem = (async (key: string) => {
-    reads.push(key.split(':').at(-1)!);
-    await held;
-    return getItem(key as never);
-  }) as typeof getItem;
+  const finish = recordReads(reads);
   const releases = [hold(first), hold(second), hold(third)];
   await settle();
   // One at a time, the last first: a chat opens at its end.
@@ -116,14 +123,12 @@ test('a picture that is no longer shown is not read, and leaves no address', asy
 test('a picture asked for again while it waits is read before the others', async () => {
   const files = [await keep('a'), await keep('b'), await keep('c'), await keep('d')];
   const reads: string[] = [];
-  lforage.getItem = (async (key: string) => {
-    reads.push(key.split(':').at(-1)!);
-    return getItem(key as never);
-  }) as typeof getItem;
+  const finish = recordReads(reads);
   const releases = files.map((file) => hold(file));
-  await new Promise(setImmediate);
+  await settle();
   // The last one is being read. The first is now shown in a second place.
   releases.push(hold(files[0]), hold(files[3]));
+  finish();
   await settle();
   assert.deepEqual(
     reads,

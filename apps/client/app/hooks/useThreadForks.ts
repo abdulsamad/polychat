@@ -58,8 +58,7 @@ export const useAllThreads = (reloadKey?: unknown) => {
       .catch(() => undefined)
       .then(getThreads)
       .then((threads) => {
-        if (!cancelled && getActiveWorkspaceAccount() === accountId)
-          setStoredThreads(threads || []);
+        if (!cancelled && getActiveWorkspaceAccount() === accountId) setStoredThreads(threads);
       });
     return () => {
       cancelled = true;
@@ -125,7 +124,7 @@ export const useThreadForks = () => {
         // Number the fork within its family, counting this tab's incognito forks too.
         const rootId = source.metadata.fork?.rootId ?? source.id;
         await waitForPersistence().catch(() => undefined);
-        const threads = [...store.get(incognitoThreadsAtom), ...((await getThreads()) || [])];
+        const threads = [...store.get(incognitoThreadsAtom), ...(await getThreads())];
         if (isStale()) return false;
         const family = threads.filter(({ metadata }) => metadata.fork?.rootId === rootId);
         const root =

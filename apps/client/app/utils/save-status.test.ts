@@ -1,5 +1,14 @@
 // Bundle with esbuild, swapping localforage for an in-memory store, then run node's test runner
 // (see chat-queue.test.ts for the command).
+import {
+  setThreads,
+  setMessages,
+  updateMessages,
+  failWrites,
+  openOtherTab,
+  resetStorage,
+  slowWrites,
+} from './storage.test-helper';
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
 import { createStore } from 'jotai';
@@ -39,23 +48,21 @@ import {
 } from '@/store';
 import type { enabledModelsType } from 'utils';
 import {
+  assistantsKey,
   LOCK_WAIT_MS,
   getConfig,
   getMessages,
   getThreads,
   lforage,
-  messagesKey,
   removeChats,
   setActiveWorkspaceAccount,
   setConfig,
-  setMessages,
-  setThreads,
   settingsKey,
-  threadsKey,
-  updateMessages,
+  updateAssistants,
   updateThreads,
 } from '@/utils/lforage';
-import { stubStores } from './localforage.test-stub';
+import type { Assistant } from './assistants';
+import { db } from './db';
 import {
   describeFailedSaves,
   getFailedSaves,
@@ -81,17 +88,23 @@ globalThis.BroadcastChannel = class extends Channel {
   }
 };
 
-const { setItem, getItem } = lforage;
-/** Fails every write, or those of one record, until `work`. */
-const fail = (error: () => Error, record = '') => {
+const { setItem } = lforage;
+/** Fails every write, or those of one kind, until `work`. */
+const fail = (error: () => Error, kind?: 'chats' | 'messages' | 'settings') => {
+  work();
+  if (!kind || kind === 'chats') failWrites('chats', error);
+  if (!kind || kind === 'messages') failWrites('messages', error);
+  if (kind && kind !== 'settings') return;
   lforage.setItem = async (key, value) => {
-    if (key.startsWith(record)) throw error();
+    if (key.startsWith(settingsKey)) throw error();
     return setItem(key, value);
   };
 };
 const work = () => {
+  failWrites('chats', null);
+  failWrites('messages', null);
+  slowWrites('messages', null);
   lforage.setItem = setItem;
-  lforage.getItem = getItem;
 };
 
 let stop: (() => void) | undefined;
@@ -114,23 +127,17 @@ const contents = async (threadId: string) =>
 /** Fails the writes of messages `isFailing` picks by their number, each after a while. */
 const failSlowly = (isFailing: (count: number) => boolean) => {
   let count = 0;
-  lforage.setItem = async (key, value) => {
-    if (key.startsWith(messagesKey)) {
-      const isFailed = isFailing((count += 1));
-      await wait(20);
-      if (isFailed) throw quota();
-    }
-    return setItem(key, value);
-  };
+  slowWrites('messages', () => 100);
+  failWrites('messages', () => (isFailing((count += 1)) ? quota() : undefined));
 };
 
 // What was stored outlives a page in the store's memory, so each test is an account of its own.
 let account = '';
 let accountCount = 0;
 
-beforeEach(() => {
+beforeEach(async () => {
   console.error = () => {};
-  stubStores.forEach((stored) => stored.clear());
+  await resetStorage();
   account = `account-${(accountCount += 1)}`;
   setActiveWorkspaceAccount(account);
 });
@@ -198,7 +205,7 @@ test('a late save of a chat keeps the name it was given since', async () => {
   store.set(threadMessagesAtom, { [chat.id]: [message('a')] });
   store.set(threadAtom, chat);
   await settle();
-  fail(quota, threadsKey);
+  fail(quota, 'chats');
   store.set(threadAtom, { ...chat, settings: { ...chat.settings, profile: 'custom' } });
   await settle();
   assert.deepEqual(getFailedSaves(), { chats: 'full' });
@@ -217,7 +224,7 @@ test('loading a chat again keeps the messages this tab could not save', async ()
   await setThreads([chat]);
   store.set(threadMessagesAtom, { [chat.id]: [message('a')] });
   await settle();
-  fail(quota, messagesKey);
+  fail(quota, 'messages');
   store.set(threadMessagesAtom, { [chat.id]: [message('a'), message('b')] });
   await settle();
   work();
@@ -247,7 +254,7 @@ test('other tabs wait for a chat until its messages are saved', async () => {
     thread: chat,
   } as unknown as ChatJob);
   assert.ok(await isHeld());
-  fail(quota, messagesKey);
+  fail(quota, 'messages');
   store.set(threadMessagesAtom, { [chat.id]: [message('a')] });
   store.set(activeChatJobAtom, null);
   await settle();
@@ -269,7 +276,7 @@ test('a chat is let go only after its last save when the account changes', async
     thread: chat,
   } as unknown as ChatJob);
   await wait(20);
-  fail(quota, messagesKey);
+  fail(quota, 'messages');
   store.set(threadMessagesAtom, { [chat.id]: [message('a')] });
   store.set(activeChatJobAtom, null);
   await settle();
@@ -290,7 +297,7 @@ test('a chat is let go only after its last save when the account changes', async
 test('one part that saves says nothing about another that did not', async () => {
   const store = open();
   const chat = named('Trip');
-  fail(quota, messagesKey);
+  fail(quota, 'messages');
   store.set(threadAtom, chat);
   store.set(threadMessagesAtom, { [chat.id]: [message('a')] });
   store.set(configAtom, { ...defaultConfig, quality: 'hd' });
@@ -298,7 +305,7 @@ test('one part that saves says nothing about another that did not', async () => 
   assert.deepEqual(getFailedSaves(), { messages: 'full' });
   assert.equal((await getConfig())?.quality, 'hd');
 
-  fail(quota, settingsKey);
+  fail(quota, 'settings');
   store.set(configAtom, { ...defaultConfig, style: 'natural' });
   await settle();
   await settle();
@@ -422,7 +429,7 @@ test('a name that could not be saved is saved later', async () => {
   store.set(threadAtom, fork);
   store.set(threadMessagesAtom, { [fork.id]: [message('q')] });
   await settle();
-  fail(quota, threadsKey);
+  fail(quota, 'chats');
   const metadata = { ...fork.metadata, name: 'What about trains', nameSource: 'prompt' as const };
   store.set(threadAtom, { ...fork, metadata });
   await settle();
@@ -475,7 +482,7 @@ test('settings that could not be saved stay when they are loaded again', async (
   const language = (code: string) => ({ ...defaultConfig, language: code as never });
   store.set(configAtom, language('fr-FR'));
   await settle();
-  fail(quota, settingsKey);
+  fail(quota, 'settings');
   store.set(configAtom, language('de-DE'));
   await settle();
   // As when another chat opens.
@@ -529,7 +536,7 @@ test('an unsaved reply cut off by a takeover joins the chat, and other tabs hear
   store.set(threadAtom, chat);
   store.set(threadMessagesAtom, { [chat.id]: [message('a')] });
   await settle();
-  fail(quota, messagesKey);
+  fail(quota, 'messages');
   const pending = (id: string, role: IMessage['role'], content: string) =>
     ({ id, role, type: 'text', content, metadata: { requestState: 'streaming' } }) as IMessage;
   store.set(threadMessagesAtom, {
@@ -576,7 +583,7 @@ test('messages the other tab changed or removed are not brought back', async () 
   store.set(threadAtom, chat);
   store.set(threadMessagesAtom, { [chat.id]: ['a', 'b', 'c'].map(message) });
   await settle();
-  fail(quota, messagesKey);
+  fail(quota, 'messages');
   const longer = (id: string) => ({ ...message(id), content: `${id}, longer` }) as IMessage;
   store.set(threadMessagesAtom, { [chat.id]: [message('a'), longer('b'), longer('c')] });
   await settle();
@@ -598,7 +605,7 @@ test('messages the other tab changed or removed are not brought back', async () 
 test('a first prompt cancelled while its chat could not be saved leaves no chat', async () => {
   const store = open();
   const chat = named('Hello');
-  fail(quota, threadsKey);
+  fail(quota, 'chats');
   store.set(threadAtom, chat);
   store.set(threadMessagesAtom, { [chat.id]: [message('a')] });
   // Before the write has had its turn, and after it failed.
@@ -624,7 +631,7 @@ test('a chat deleted in another tab is not added again by a retry', async () => 
   store.set(threadAtom, chat);
   store.set(threadMessagesAtom, { [chat.id]: [message('a')] });
   await settle();
-  fail(quota, threadsKey);
+  fail(quota, 'chats');
   store.set(updateThreadSettingsAtom, { profile: 'custom' });
   await settle();
   work();
@@ -678,7 +685,7 @@ test('a chat loaded again and not changed here is not written over the other tab
   const theirs = (...ids: string[]) =>
     updateMessages((stored) => ({ ...stored, [chat.id]: ids.map(message) }));
   await theirs('a', 'b');
-  fail(quota, messagesKey);
+  fail(quota, 'messages');
   await store.set(reloadChatFromStorageAtom, chat.id);
   await wait(MESSAGE_PERSIST_DELAY_MS + 50);
   await settle();
@@ -739,7 +746,7 @@ test('a chat that was empty for a while is stored again with its next message', 
 test('the notice goes once a rename stored what could not be saved', async () => {
   const store = open();
   const chat = named('Trip');
-  fail(quota, threadsKey);
+  fail(quota, 'chats');
   store.set(threadAtom, chat);
   store.set(threadMessagesAtom, { [chat.id]: [message('a')] });
   await settle();
@@ -757,7 +764,7 @@ test('a chat renamed while an older name of it is unsaved keeps the new one', as
   store.set(threadMessagesAtom, { [chat.id]: [message('a')] });
   await settle();
   // Kept again after a moment as incognito, all of it counts as changed.
-  fail(quota, threadsKey);
+  fail(quota, 'chats');
   store.set(threadAtom, { ...chat, metadata: { ...chat.metadata, incognito: true } });
   store.set(threadAtom, chat);
   await settle();
@@ -774,7 +781,7 @@ test('a chat whose messages could not be deleted is listed again', async () => {
   const chats = [named('One'), named('Two')];
   await setThreads(chats);
   await setMessages(Object.fromEntries(chats.map(({ id }) => [id, [message('a')]])));
-  fail(quota, messagesKey);
+  failWrites('messages', quota, { withDeletes: true });
   await assert.rejects(removeChats(() => [chats[0].id]));
   assert.deepEqual(await names(), ['One', 'Two']);
   assert.deepEqual(await contents(chats[0].id), ['a']);
@@ -785,61 +792,60 @@ test('a chat whose messages could not be deleted is listed again', async () => {
 });
 
 test('a lock another tab keeps is given up on, and nothing is written without it', async (t) => {
-  const store = open();
-  const chat = named('Trip');
-  store.set(threadAtom, chat);
-  store.set(threadMessagesAtom, { [chat.id]: [message('a')] });
-  await settle();
-
+  await updateAssistants();
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const tick = async (ms: number) => {
-    // Lets the queue reach its next wait first.
+    // Lets the lock's wait begin first.
     for (let turn = 0; turn < 50; turn += 1) await new Promise(setImmediate);
     t.mock.timers.tick(ms);
     for (let turn = 0; turn < 50; turn += 1) await new Promise(setImmediate);
   };
   let letGo = () => {};
   const held = navigator.locks.request(
-    `polychat-threads:${threadsKey}:${account}`,
+    `polychat-assistants:${assistantsKey}:${account}`,
     () => new Promise<void>((resolve) => (letGo = resolve))
   );
-  store.set(updateThreadSettingsAtom, { profile: 'custom' });
-  let hasOpened = false;
-  void waitForQueuedWrites().then(() => (hasOpened = true));
+  let changes = 0;
+  const change = (assistants: Assistant[]) => {
+    changes += 1;
+    return [...assistants];
+  };
+  let hasFailed = false;
+  const first = assert
+    .rejects(updateAssistants(change), SaveBlockedError)
+    .then(() => (hasFailed = true));
   await tick(LOCK_WAIT_MS - 1);
-  assert.deepEqual(getFailedSaves(), {});
-  assert.equal(hasOpened, false);
+  assert.equal(hasFailed, false);
   await tick(1);
-  assert.deepEqual(getFailedSaves(), { chats: 'blocked' });
-  assert.equal(hasOpened, true);
-  assert.notEqual((await getThreads())![0].settings.profile, 'custom');
-  const { text } = describeFailedSaves(getFailedSaves())!;
-  assert.match(text, /Another PolyChat tab/);
-  assert.doesNotMatch(text, /space/);
+  await first;
 
   // The next ones don't each wait as long, until the lock is free.
-  const again = assert.rejects(
-    updateThreads((threads) => [...threads]),
-    SaveBlockedError
-  );
+  const again = assert.rejects(updateAssistants(change), SaveBlockedError);
   await tick(1000);
   await again;
+  assert.equal(changes, 0);
   letGo();
   await held;
-  const retried = retryUnsaved();
-  await tick(0);
-  await retried;
-  assert.deepEqual(getFailedSaves(), {});
-  assert.equal((await getThreads())![0].settings.profile, 'custom');
+  await updateAssistants(change);
+  assert.equal(changes, 1);
+});
 
-  // Only the wait is limited, not the write.
-  let finish = () => {};
-  const slow = updateThreads(async (threads) => {
-    await new Promise<void>((resolve) => (finish = resolve));
-    return threads.map((thread) => ({ ...thread, metadata: { ...thread.metadata, name: 'Slow' } }));
-  });
-  await tick(LOCK_WAIT_MS * 3);
-  finish();
-  await slow;
-  assert.deepEqual(await names(), ['Slow']);
+// The last one: this tab's database stays closed.
+test('a tab that lets go of the database for a newer version saves first, then says so', async () => {
+  const store = open();
+  const chat = named('Trip');
+  store.set(threadAtom, chat);
+  store.set(threadMessagesAtom, { [chat.id]: [message('a')] });
+  // Version 2 of the database in another tab, which waits until this one has closed it.
+  const other = await openOtherTab(db.verno + 1);
+  assert.equal(await other.table('messages').count(), 1);
+
+  store.set(threadMessagesAtom, { [chat.id]: [message('a'), message('b')] });
+  await settle();
+  assert.deepEqual(getFailedSaves(), { messages: 'outdated' });
+  const notice = describeFailedSaves(getFailedSaves())!;
+  assert.ok(notice.needsReload);
+  assert.doesNotMatch(notice.text, /space/);
+  assert.equal(await other.table('messages').count(), 1);
+  other.close();
 });

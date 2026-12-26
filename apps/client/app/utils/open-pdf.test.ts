@@ -1,4 +1,5 @@
 // Bundle with esbuild, then run node's test runner (see python/document-text.test.ts for the command).
+import './storage.test-helper';
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 

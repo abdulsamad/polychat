@@ -1,0 +1,99 @@
+import type { ImageAttachment } from 'utils';
+
+import type { IMessage } from '@/store';
+import { isDemoFile } from '@/utils/demo-files';
+import { isDataFile, isDocument, isPdf, isTextFile } from '@/utils/python/chat-files';
+
+export type FileKind = 'picture' | 'video' | 'pdf' | 'document' | 'data' | 'text' | 'other';
+
+/** One file in one place that shows it. */
+export interface FileUse {
+  account: string;
+  /** What shows it, such as `chat:<id>`. */
+  owner: string;
+  /** Where in it: a message's id. */
+  item: string;
+  /** Where in that: `image:<n>` or `file:<n>` for attachments, `picture` or `video`. */
+  slot: string;
+  /** Unset for a file kept in its message. */
+  fileId?: string;
+  /** The provider's job that made a video. */
+  jobId?: string;
+  kind: FileKind;
+  name: string;
+  mediaType: string;
+  size: number;
+  /** When its message was made. */
+  createdAt: number;
+  origin: 'attached' | 'made';
+}
+
+export const chatOwner = (chatId: string) => `chat:${chatId}`;
+
+const getKind = (mediaType: string): FileKind => {
+  const file = { mediaType } as ImageAttachment;
+  if (mediaType.startsWith('image/')) return 'picture';
+  if (mediaType.startsWith('video/')) return 'video';
+  if (isPdf(file)) return 'pdf';
+  if (isDocument(file)) return 'document';
+  if (isDataFile(file)) return 'data';
+  return isTextFile(file) ? 'text' : 'other';
+};
+
+/** An example's files are on this site, never stored here. */
+const isExample = (address: string, fileId?: string) =>
+  address ? address.startsWith('/') : isDemoFile(fileId);
+
+/**
+ * Every file that a message shows. Left out: files of the examples, and pictures found on the web,
+ * which are links to other sites.
+ */
+export const toFileUses = (account: string, chatId: string, message: IMessage): FileUse[] => {
+  const { id, role, metadata, imageAttachments = [], fileAttachments = [] } = message;
+  const base = {
+    account,
+    owner: chatOwner(chatId),
+    item: id,
+    createdAt: metadata?.timestamp ?? 0,
+    origin: role === 'user' ? ('attached' as const) : ('made' as const),
+  };
+  const attachments = [
+    ...imageAttachments.map((file, index) => ({ file, slot: `image:${index}` })),
+    ...fileAttachments.map((file, index) => ({ file, slot: `file:${index}` })),
+  ];
+  const uses = attachments.flatMap(({ file, slot }): FileUse[] => {
+    const { dataUrl, fileId, name, mediaType, size } = file;
+    if (isExample(dataUrl, fileId)) return [];
+    const kind = getKind(mediaType);
+    return [{ ...base, slot, ...(fileId && { fileId }), kind, name, mediaType, size }];
+  });
+  if (message.type === 'image_url') {
+    const { url, fileId, mediaType = 'image/png', bytes = 0 } = message.image_url;
+    if (!isExample(url, fileId) && (url || fileId)) {
+      uses.push({
+        ...base,
+        slot: 'picture',
+        ...(fileId && { fileId }),
+        kind: 'picture',
+        name: 'Generated picture',
+        mediaType,
+        size: bytes,
+      });
+    }
+  }
+  if (message.type === 'video_url') {
+    const { url, jobId, mediaType, size } = message.video_url;
+    if (jobId || (url && !isExample(url))) {
+      uses.push({
+        ...base,
+        slot: 'video',
+        ...(jobId && { jobId }),
+        kind: 'video',
+        name: 'Generated video',
+        mediaType,
+        size,
+      });
+    }
+  }
+  return uses;
+};

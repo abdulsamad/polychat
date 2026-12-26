@@ -18,14 +18,6 @@ export const formatBytes = (bytes: number) => {
 };
 
 /**
- * Asks the browser not to clear PolyChat's data when space runs low. Only ever after a press, since
- * Firefox asks the person.
- */
-export const keepStorage = () => {
-  void navigator.storage?.persist?.().catch(() => undefined);
-};
-
-/**
  * Moves focus to the button that matters whenever a task starts or ends, since the one pressed goes
  * away. Put the ref on that button.
  */

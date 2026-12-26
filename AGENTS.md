@@ -4,7 +4,7 @@
 
 PolyChat is a pnpm/Turborepo monorepo for a local-first AI chat app.
 
-- `apps/client` is a React 19 + React Router 8 SPA. It uses Jotai for state, TipTap for input, shadcn/Radix UI components, Clerk for auth, and localForage/IndexedDB for thread persistence.
+- `apps/client` is a React 19 + React Router 8 SPA. It uses Jotai for state, TipTap for input, shadcn/Radix UI components, Clerk for auth, and IndexedDB for what it keeps: Dexie for chats, messages and files, localForage for the rest.
 - `apps/serverless` is a Hono API bundled for AWS Lambda with esbuild. It authenticates Clerk JWTs and exposes `/chat`, `/image`, and `/video` endpoints.
 - `packages/utils` is the shared package for model metadata, AI SDK-derived model types, languages, variations, and assistant configuration.
 - `packages/utils` is marked `"sideEffects": false` so bundlers drop the modules a page does not use (chat would otherwise load all of Movie Maker's code). Keep its modules free of work that must run on import.
@@ -80,8 +80,8 @@ These hold everywhere. The full detail is in the files above.
 
 - A person's own provider and tool keys never reach the server and are never in a backup or export.
 - Nothing may replace a paid video, and nothing is billed twice.
-- Write the chat list only through `updateThreads` and messages only through `updateMessages`, taking the save queue, then the list, then the messages. Never write either from memory.
-- Every key kept in the browser is declared in `apps/client/app/utils/storage-keys.ts`.
+- Chats, messages and files are read and written only through `apps/client/app/utils/db.ts` (its wrappers in `lforage.ts`), and only what changed is written, never a list or a whole chat from memory. A chat that isn't loaded yet is not an empty one.
+- Every key and table kept in the browser is declared in `apps/client/app/utils/storage-keys.ts`.
 - The Python sandbox never gets `allow-same-origin`, a network source or anything secret.
 - Files, imports, backups and sandbox output are outside input: validate them.
 
