@@ -11,6 +11,7 @@ import {
 } from '@/store';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import { isReadingFile } from '@/utils/chat-context';
+import { isDrawableImage } from '@/utils';
 import { sortEarlierFiles } from '@/utils/message-actions';
 import { isKeptHere } from '@/utils/stored-files';
 import { useMissingFiles } from './useIsFileMissing';
@@ -85,7 +86,11 @@ const useSentDocument = ({
     refused: refused.filter((file) => !isMissing(file)),
     unreadable,
     missing: kept.filter(
-      (file) => isReadingFile(file) && isMissing(file) && !unreadable.includes(file)
+      (file) =>
+        isMissing(file) &&
+        (isReadingFile(file)
+          ? !unreadable.includes(file)
+          : isDrawableImage(file) && sent.includes(file))
     ),
     files: [...files.filter(isReadingFile), ...files.filter((file) => !isReadingFile(file))],
     isLeftOut: Boolean(message.isLeftOut),

@@ -622,7 +622,7 @@ const ZoomableImage = ({
                 : undefined
             }>
             <img
-              src={src}
+              src={src || undefined}
               alt={alt}
               referrerPolicy="no-referrer"
               width={content?.width}

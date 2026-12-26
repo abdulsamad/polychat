@@ -4,12 +4,12 @@
  * memory an attachment may be either, and one just attached keeps its `dataUrl` until a reload, so
  * whatever needs the content gets it through `withFile` or `withFiles`.
  *
- * Pictures and text files stay in their messages: they are drawn, edited and shared straight from their
- * data URLs, and are small enough. So do the PDFs of older chats, until their chat is saved again.
+ * Pictures and text files are still written into their messages, but may be pointers too: so may a
+ * generated picture (`image_url`). PDFs of older chats stay until their chat is saved again.
  */
 import type { ImageAttachment } from 'utils';
 
-import type { IMessage } from '@/store';
+import type { IImageMessage, IMessage } from '@/store';
 import { readFileAsDataUrl } from '@/utils';
 import { decodeDataUrl } from '@/utils/data-url';
 import { fetchDemoFile } from '@/utils/demo-files';
@@ -24,6 +24,7 @@ import { isPythonFile } from '@/utils/python/chat-files';
 export const fileStore = { isWriting: true };
 
 export const FILE_MISSING_TEXT = 'This file is no longer in this browser';
+export const PICTURE_MISSING_TEXT = 'This picture is no longer in this browser.';
 
 export const isFileId = (id: unknown): id is string =>
   typeof id === 'string' && /^[0-9a-f]{64}$/.test(id);
@@ -49,9 +50,24 @@ export const withFile = async (attachment: ImageAttachment): Promise<ImageAttach
   if (!isPointer(attachment)) return attachment;
   const blob = await readStoredFile(attachment);
   if (!blob) return attachment;
-  const { fileId: _fileId, ...file } = attachment;
+  const { fileId: _fileId, width: _width, height: _height, ...file } = attachment;
   return { ...file, dataUrl: await readFileAsDataUrl(blob) };
 };
+
+/** A generated picture in the shape of an attachment, which whatever reads files takes. */
+export const pictureAsAttachment = ({
+  url,
+  fileId,
+  mediaType = 'image/png',
+  bytes = 0,
+}: Partial<IImageMessage['image_url']>): ImageAttachment => ({
+  id: fileId ?? '',
+  name: 'Generated picture',
+  mediaType: mediaType as ImageAttachment['mediaType'],
+  size: bytes,
+  dataUrl: url ?? '',
+  fileId,
+});
 
 /** The attachment as a file of its own, or null when this browser no longer has it. */
 export const toFile = async (attachment: ImageAttachment) => {
@@ -62,7 +78,8 @@ export const toFile = async (attachment: ImageAttachment) => {
   return content ? new File([content], name, { type: mediaType }) : null;
 };
 
-type WithAttachments = Pick<IMessage, 'imageAttachments' | 'fileAttachments'>;
+type WithAttachments = Pick<IMessage, 'imageAttachments' | 'fileAttachments'> &
+  Partial<Pick<IImageMessage, 'image_url'>>;
 
 const mapAttachments = async <T extends WithAttachments>(
   message: T,
@@ -81,20 +98,89 @@ const hasAttachment = (
   test: (attachment: ImageAttachment) => boolean
 ) => imageAttachments.some(test) || fileAttachments.some(test);
 
-/** The messages with their files in them. Those without a pointer are handed back as they are. */
-export const withFiles = <T extends WithAttachments>(messages: readonly T[]): Promise<T[]> =>
-  Promise.all(
-    messages.map((message) =>
-      hasAttachment(message, isPointer) ? mapAttachments(message, withFile) : message
-    )
+const withPicture = async <T extends WithAttachments>(
+  message: T,
+  picture: ImageAttachment
+): Promise<T> => {
+  const { dataUrl } = await withFile(picture);
+  const { alt = '', size = '' } = message.image_url ?? {};
+  return dataUrl ? { ...message, image_url: { url: dataUrl, alt, size } } : message;
+};
+
+/**
+ * The messages with their files in them, or only those `isWanted`: a request must not read every
+ * picture of its chat. Messages without such a pointer are handed back as they are.
+ */
+export const withFiles = <T extends WithAttachments>(
+  messages: readonly T[],
+  isWanted: (file: ImageAttachment) => boolean = () => true
+): Promise<T[]> => {
+  const isRead = (file: ImageAttachment) => isPointer(file) && isWanted(file);
+  return Promise.all(
+    messages.map(async (message) => {
+      const picture = message.image_url && pictureAsAttachment(message.image_url);
+      const next = picture && isRead(picture) ? await withPicture(message, picture) : message;
+      return hasAttachment(next, isRead)
+        ? mapAttachments(next, async (file) => (isRead(file) ? withFile(file) : file))
+        : next;
+    })
+  );
+};
+
+/** Each once, however often the chat has it. */
+const uniqueFiles = (files: readonly ImageAttachment[]) => [
+  ...new Map(files.map((file) => [file.fileId, file])).values(),
+];
+
+/** Those still pointers once `withFiles` has read what is here. */
+export const getMissingFiles = (messages: readonly WithAttachments[]) =>
+  uniqueFiles(
+    messages
+      .flatMap(({ imageAttachments = [], fileAttachments = [], image_url: picture }) => [
+        ...(picture ? [pictureAsAttachment(picture)] : []),
+        ...imageAttachments,
+        ...fileAttachments,
+      ])
+      .filter(isPointer)
   );
 
-export const countMissingFiles = (messages: readonly WithAttachments[]) =>
-  messages.reduce(
-    (count, { imageAttachments = [], fileAttachments = [] }) =>
-      count + [...imageAttachments, ...fileAttachments].filter(isPointer).length,
-    0
-  );
+const describeGone = (files: readonly ImageAttachment[]) => {
+  const names = files.map(({ name }) => name).join(', ');
+  return files.length === 1
+    ? { is: `${names} is no longer in this browser`, attach: 'Attach it again in a new message.' }
+    : {
+        is: `${names} are no longer in this browser`,
+        attach: 'Attach them again in a new message.',
+      };
+};
+
+/** Why a prompt can't be sent again to a model that works from its files, if it can't. */
+export const findMissingFiles = async (files: readonly ImageAttachment[]) => {
+  const gone: ImageAttachment[] = [];
+  // One at a time: they are only checked, not kept.
+  for (const file of uniqueFiles(files.filter(isPointer))) {
+    if (!(await readStoredFile(file))) gone.push(file);
+  }
+  if (!gone.length) return undefined;
+  const { is, attach } = describeGone(gone);
+  return `${is}. ${attach}`;
+};
+
+export class MissingFileError extends Error {}
+
+/**
+ * For models that take pictures and videos to work from. They can't be told that one is gone, and
+ * would charge for a result made without it, so nothing is sent then.
+ */
+export const readReferences = async (files: readonly ImageAttachment[]) => {
+  const read = await Promise.all(files.map(withFile));
+  const missing = uniqueFiles(read.filter(isPointer));
+  if (missing.length) {
+    const { is, attach } = describeGone(missing);
+    throw new MissingFileError(`${is}, so nothing was sent. ${attach}`);
+  }
+  return read;
+};
 
 /** For a model: a file still missing after `withFiles` is named as such in place of its content. */
 export const nameMissingFiles = <T extends WithAttachments & { content: string }>(
@@ -142,6 +228,7 @@ const toPointer = async (attachment: ImageAttachment): Promise<ImageAttachment> 
   } catch (error) {
     console.error('Failed to keep a file apart', error);
   }
+  // Once pictures are kept apart too, their pointers must carry `width` and `height`.
   if (result === 'saved' && fileId) return { ...attachment, dataUrl: '', fileId };
   if (result === 'full') throw new DOMException('No room for a file', 'QuotaExceededError');
   // A full disk often fails under another name. In its message the file would fail the save of

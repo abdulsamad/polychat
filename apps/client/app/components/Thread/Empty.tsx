@@ -177,7 +177,7 @@ const Empty = ({ name, showHints }: IEmpty) => {
                 key={hint}
                 style={{ animationDelay: `${index * 40}ms` }}
                 variant="outline"
-                onClick={() => submitMessage(hint)}
+                onClick={() => void submitMessage(hint)}
                 disabled={isChatLoading || isQueued}
                 className="empty-hint-entry h-auto w-[15rem] min-w-0 shrink-0 snap-start items-start justify-start rounded-xl bg-card/70 px-3 py-3 text-left shadow-sm hover:border-primary/50 hover:bg-accent/70 sm:h-full sm:w-auto">
                 <p className="line-clamp-3 max-w-full whitespace-break-spaces [overflow-wrap:anywhere] sm:line-clamp-none">

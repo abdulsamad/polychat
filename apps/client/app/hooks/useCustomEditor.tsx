@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { Placeholder } from '@tiptap/extensions';
-import { useAtom, useStore } from 'jotai';
+import { useAtom, useSetAtom, useStore } from 'jotai';
 import { useUser } from '@clerk/react-router';
 import { toast } from 'sonner';
 
@@ -14,6 +14,7 @@ import {
   readingFilesAtom,
   threadAssistantAtom,
   threadAtom,
+  waitingFilesAtom,
 } from '@/store/index';
 import { isHostedModel, type ImageAttachment } from 'utils';
 import { useAtomValue } from 'jotai';
@@ -26,7 +27,8 @@ import {
   PDF_MEDIA_TYPE,
 } from '@/utils';
 import { getProviderKey, getProviderKeyStatus } from '@/utils/byok-vault';
-import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
+import { putBackDraft } from '@/utils/editor-html';
+import { getActiveWorkspaceAccount, getAnonymousWorkspaceAccount } from '@/utils/lforage';
 import { isReadingFile } from '@/utils/chat-context';
 import { canModelReadFiles } from '@/utils/message-actions';
 import { describeLargePdfs, describePdfPages, getLargePdfs } from '@/utils/pdf';
@@ -94,6 +96,8 @@ const useCustomEditor = () => {
   const accountId = user?.id ?? getAnonymousWorkspaceAccount();
   const { models, findModel } = useByokModelAvailability();
   const [imageAttachments, setImageAttachments] = useAtom(composerAttachmentsAtom);
+  const setWaitingFiles = useSetAtom(waitingFilesAtom);
+  const isUnlocking = useRef(false);
   const store = useStore();
   const { readingFiles, readFiles, cancelReading } = useReadFiles(readingFilesAtom);
   const { isChatLoading, submitMessage, unlockThreadKey, stopChat } = useSubmitMessage();
@@ -333,43 +337,85 @@ const useCustomEditor = () => {
     },
   });
 
-  const handleSubmit = useCallback(async () => {
-    if (!editor) return false;
+  /** What the composer holds now, or nothing if it can't go, which it says. */
+  const readMessage = useCallback(() => {
+    if (!editor || editor.isDestroyed) return undefined;
     // The message would go without the file.
-    if (readingFiles.length) {
-      toast.info(describeReading(readingFiles));
-      return false;
+    const reading = store.get(readingFilesAtom);
+    if (reading.length) {
+      toast.info(describeReading(reading));
+      return undefined;
     }
 
     const prompt = editor.getText({ blockSeparator: '\n' }).trim();
-    if (!prompt && imageAttachments.length === 0) return false;
+    const files = store.get(composerAttachmentsAtom);
+    if (!prompt && !files.length) return undefined;
     // They may have been attached in another chat, which had more room.
     const { problem } = fitInChat(
-      imageAttachments.map(({ name, size, mediaType }) => ({ name, size, type: mediaType })),
+      files.map(({ name, size, mediaType }) => ({ name, size, type: mediaType })),
       getChatFiles()
     );
     if (problem) {
       toast.error(problem, { duration: 8000 });
-      return false;
+      return undefined;
     }
-    // A locked key: Send opens the unlock prompt, then the message goes as written.
-    if (!(await unlockThreadKey())) return false;
+    return { prompt, html: editor.isEmpty ? '' : editor.getHTML(), files };
+  }, [editor, getChatFiles, store]);
 
-    const didSubmit = submitMessage(prompt, imageAttachments);
-    if (!didSubmit) return false;
+  const handleSubmit = useCallback(async () => {
+    // Enter pressed again during the unlock would send the message twice once it is done.
+    if (!editor || isUnlocking.current || !readMessage()) return false;
+    const chatId = store.get(threadAtom)?.id;
+    // A locked key: Send opens the unlock prompt, then the message goes as it is by then.
+    isUnlocking.current = true;
+    const isUnlocked = await unlockThreadKey().finally(() => (isUnlocking.current = false));
+    if (!isUnlocked || store.get(threadAtom)?.id !== chatId) return false;
+    const message = readMessage();
+    if (!message) return false;
 
-    editor.commands.clearContent(true);
-    setImageAttachments([]);
-    setEditorState('');
-    editor.commands.focus('end');
-
-    return true;
+    const { prompt, html, files } = message;
+    let isTaken = false;
+    const takeOut = () => {
+      isTaken = true;
+      editor.commands.clearContent(true);
+      setImageAttachments([]);
+      setEditorState('');
+      editor.commands.focus('end');
+    };
+    // If it has to wait, it leaves the composer first: what is there after that was added since.
+    const account = getActiveWorkspaceAccount();
+    let didSubmit = false;
+    try {
+      didSubmit = await submitMessage(prompt, files, () => {
+        takeOut();
+        setWaitingFiles((current) => [...current, ...files]);
+      });
+    } finally {
+      if (isTaken) {
+        setWaitingFiles((current) => current.filter((file) => !files.includes(file)));
+        if (!didSubmit && getActiveWorkspaceAccount() === account) {
+          const draft = putBackDraft(html, store.get(editorAtom));
+          setEditorState(draft);
+          setImageAttachments((current) => [...files, ...current]);
+          // Here too: refused at once, the atom may never have been drawn empty.
+          if (!editor.isDestroyed) {
+            editor.commands.setContent(draft, {
+              emitUpdate: false,
+              parseOptions: { preserveWhitespace: 'full' },
+            });
+            if (editor.isFocused) editor.commands.focus('end');
+          }
+        }
+      } else if (didSubmit) takeOut();
+    }
+    return didSubmit;
   }, [
     editor,
-    getChatFiles,
-    imageAttachments,
-    readingFiles,
+    readMessage,
     setEditorState,
+    setImageAttachments,
+    setWaitingFiles,
+    store,
     submitMessage,
     unlockThreadKey,
   ]);

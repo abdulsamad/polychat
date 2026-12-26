@@ -42,8 +42,9 @@ import useSubmitMessage from '@/hooks/useSubmitMessage';
 import { getName } from '@/utils';
 import { appendToDraft, textToEditorHtml } from '@/utils/editor-html';
 import { features } from '@/utils/features';
-import { collectPythonFiles } from '@/utils/python/chat-files';
+import { collectPythonFiles, isPythonFile } from '@/utils/python/chat-files';
 import { withFiles } from '@/utils/stored-files';
+import { useMissingFiles } from '@/hooks/useIsFileMissing';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
 import { getProviderKey } from '@/utils/byok-vault';
 import { providerForModel } from '@/utils/byok-providers';
@@ -79,6 +80,8 @@ export type UserInfo = {
   user: Participant & { avatarImageSrc: string };
   assistant: Participant & { assistantProfile: profilesType };
 };
+
+const NO_FILES: ImageAttachment[] = [];
 
 interface ThreadProps {
   className?: HTMLAttributes<HTMLDivElement>['className'];
@@ -120,7 +123,6 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
     retryMessage,
     retryMessageWith,
     canResend,
-    resendFrom,
     regenerateReply,
     regenerateReplyWith,
     cancelQueuedMessage,
@@ -132,7 +134,8 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
   const codeRunSource = useMemo<CodeRunSource>(
     () => ({
       threadId,
-      getFiles: async () => collectPythonFiles(await withFiles(store.get(messagesAtom))),
+      getFiles: async () =>
+        collectPythonFiles(await withFiles(store.get(messagesAtom), isPythonFile)),
       canSaveReport: features.savedReports,
       // An example has no composer to add it to.
       addToMessage: isDemo
@@ -166,14 +169,16 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
   const retryRun = useCallback(() => {
     const isUnsent =
       messages.find(({ id }) => id === retryableMessageId)?.metadata.requestState === 'unsent';
-    if (!retryMessage()) return;
-    setReplyNotice(isUnsent ? 'Sending' : 'Trying again');
-    // Its button goes with the error.
-    requestAnimationFrame(focusComposerWithMouse);
+    void retryMessage().then((sent) => {
+      if (!sent) return;
+      setReplyNotice(isUnsent ? 'Sending' : 'Trying again');
+      // Its button goes with the error.
+      requestAnimationFrame(focusComposerWithMouse);
+    });
   }, [messages, retryMessage, retryableMessageId]);
   const regenerate = useCallback(
-    (id: string) => {
-      const sent = resendActions.current.regenerateReply(id);
+    async (id: string) => {
+      const sent = await resendActions.current.regenerateReply(id);
       if (sent) {
         setReplyNotice(
           store.get(threadAtom)?.settings.modelType === 'video'
@@ -299,6 +304,15 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
       ? messages[messages.findIndex(({ id }) => id === retryableMessageId) + 1]
       : undefined;
   const failedVideoId = failedReply?.type === 'video_url' ? failedReply.id : undefined;
+  // A model that works from files only fails again once one is gone. Looked for from the start of the
+  // request, so a failure never shows a Retry that then goes.
+  const triedPrompt =
+    isImageModel || isVideoModel
+      ? messages.find(({ id }) => id === (retryableMessageId ?? activeJob?.userMessageId))
+      : undefined;
+  const lacksFiles = useMissingFiles(triedPrompt?.imageAttachments ?? NO_FILES).length > 0;
+  const canOnlyFail = lacksFiles && triedPrompt?.metadata.requestState !== 'unsent';
+  const offersRetry = Boolean(retryableMessageId) && !canOnlyFail;
   const describeEdit = (index: number, replaced: number) => {
     const keepsVideo = messages.slice(index + 1).some(isPaidVideo);
     if (!isVideoModel)
@@ -336,7 +350,7 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
   // sending them, so Retry is offered first.
   const onHoldText =
     pauseReason === 'reloaded'
-      ? retryableMessageId
+      ? offersRetry
         ? `A reload cut the last reply short. Retry it first, or send the waiting ${waitingPrompts} now.`
         : `Your waiting ${waitingPrompts} ${waitingCount === 1 ? 'is' : 'are'} on hold after the reload. ${
             waitingCount === 1 ? 'Send it now or cancel it.' : 'Send them now or cancel any.'
@@ -385,9 +399,18 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
     ? ''
     : retryState === 'unsent'
       ? `${notSentCount === 1 ? "A prompt wasn't" : `${notSentCount} prompts weren't`} sent. A new prompt sends ${notSentCount === 1 ? 'it' : 'them'} first.`
-      : `A reply ${retryState === 'failed' ? 'failed' : 'was cut off'}, and the ${notSentPrompts} after it ${notSentCount === 1 ? "wasn't" : "weren't"} sent. Retry it - ${notSentCount === 1 ? 'the prompt follows' : 'they follow'} in order.`;
-  const notSentAction =
-    retryState === 'unsent' ? (notSentCount === 1 ? 'Send it' : 'Send them') : 'Retry';
+      : `A reply ${retryState === 'failed' ? 'failed' : 'was cut off'}, and the ${notSentPrompts} after it ${notSentCount === 1 ? "wasn't" : "weren't"} sent. ${
+          canOnlyFail
+            ? `A new prompt sends ${notSentCount === 1 ? 'it' : 'them'} first.`
+            : `Retry it - ${notSentCount === 1 ? 'the prompt follows' : 'they follow'} in order.`
+        }`;
+  const notSentAction = canOnlyFail
+    ? undefined
+    : retryState === 'unsent'
+      ? notSentCount === 1
+        ? 'Send it'
+        : 'Send them'
+      : 'Retry';
   // The typing dots and any error belong to the request they report on, not below the prompts
   // still waiting after it: after the running request's last message, otherwise after the last
   // message that has gone out.
@@ -421,7 +444,7 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
         (isImageModel ? (
           <ImageGenerating
             error={isChatResponseLoading ? undefined : chatError?.message}
-            onRetry={retryableMessageId ? retryRun : undefined}
+            onRetry={offersRetry ? retryRun : undefined}
             canRetry={canRetry}
             retryAlternative={tryAnotherModel}
             size={
@@ -447,12 +470,14 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
             <p>{chatError.message}</p>
             {isQueuePaused && waitingCount > 0 && (
               <p className="mt-1">
-                {waitingCount} {promptsWord} {waitingCount === 1 ? 'is' : 'are'} waiting. Retry this
-                one first, or send the next one now.
+                {waitingCount} {promptsWord} {waitingCount === 1 ? 'is' : 'are'} waiting.{' '}
+                {offersRetry
+                  ? 'Retry this one first, or send the next one now.'
+                  : 'Send the next one now.'}
               </p>
             )}
             <div className="mt-2 flex flex-wrap gap-2">
-              {retryableMessageId && (
+              {offersRetry && (
                 <Button
                   type="button"
                   variant="outline"
@@ -505,7 +530,8 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
                     // The error banner offers Retry while the failure is live; after a reload or
                     // thread switch only the failed message itself can. Other messages get no retry
                     // props, so their memo is not invalidated.
-                    const isRetryTarget = !chatError && chat.id === retryableMessageId;
+                    const isRetryTarget =
+                      offersRetry && !chatError && chat.id === retryableMessageId;
                     // A prompt still waiting to go out can be taken back, and a paused chat's next one
                     // sent; editing waits until it has gone.
                     const queued =
@@ -616,20 +642,22 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
                   {notSentText && (
                     <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 px-2 py-3 text-center text-sm text-muted-foreground">
                       <span>{notSentText}</span>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="h-8 rounded-full pointer-coarse:h-11"
-                        disabled={!canRetry}
-                        onClick={(event) => {
-                          retryRun();
-                          if (event.detail === 0) {
-                            document.querySelector<HTMLElement>('.composer-editor')?.focus();
-                          }
-                        }}>
-                        {notSentAction}
-                      </Button>
+                      {notSentAction && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-8 rounded-full pointer-coarse:h-11"
+                          disabled={!canRetry}
+                          onClick={(event) => {
+                            retryRun();
+                            if (event.detail === 0) {
+                              document.querySelector<HTMLElement>('.composer-editor')?.focus();
+                            }
+                          }}>
+                          {notSentAction}
+                        </Button>
+                      )}
                     </div>
                   )}
                   {/* A text model's failure says so in its alert. This covers a stopped reply, a
@@ -649,7 +677,7 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
                       ? BUSY_ELSEWHERE_TEXT
                       : waitingCount === 0
                         ? notSentText
-                          ? `${notSentText} ${notSentAction}.`
+                          ? `${notSentText}${notSentAction ? ` ${notSentAction}.` : ''}`
                           : ''
                         : isQueuePaused
                           ? `${waitingCount} ${promptsWord} on hold.`

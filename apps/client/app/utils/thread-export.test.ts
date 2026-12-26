@@ -11,7 +11,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ImageAttachment } from 'utils';
 import { getDefaultThread, type IMessage } from '@/store';
-import { deleteAllChats, setActiveWorkspaceAccount, updateMessages } from '@/utils/lforage';
+import {
+  deleteAllChats,
+  hashFile,
+  saveChatFile,
+  setActiveWorkspaceAccount,
+  updateMessages,
+} from '@/utils/lforage';
 import { storeFiles } from './stored-files';
 import { stubFileReader } from './stored-files.test-stub';
 import {
@@ -191,4 +197,47 @@ test('only what was part of the exchange is in a page', () => {
     states.filter((requestState) => isExported(reply({ requestState }))),
     [undefined, 'streaming', 'interrupted']
   );
+});
+
+test('an export counts a missing picture, also a generated one, as it does other files', async () => {
+  stubFileReader();
+  setActiveWorkspaceAccount('exported-pictures');
+  const photo = { ...attach('photo'), mediaType: 'image/png' } as ImageAttachment;
+  const blob = new Blob(['photo'], { type: 'image/png' });
+  const fileId = await hashFile(blob);
+  await saveChatFile(fileId, blob);
+  const messages = [
+    { ...reply({}), role: 'user', imageAttachments: [{ ...photo, dataUrl: '', fileId }] },
+    reply({}, { type: 'image_url', image_url: { url: '', fileId, alt: '', size: '1x1' } }),
+    reply(
+      {},
+      { type: 'image_url', image_url: { url: '', fileId: gone.fileId, alt: '', size: '1x1' } }
+    ),
+  ] as IMessage[];
+  let exported: Blob | undefined;
+  Object.assign(globalThis, {
+    document: {
+      createElement: () => ({ click: () => {}, remove: () => {} }),
+      body: { appendChild: () => {} },
+    },
+    window: { setTimeout: () => 0 },
+  });
+  const { createObjectURL } = URL;
+  URL.createObjectURL = (file) => {
+    exported = file as Blob;
+    return 'blob:export';
+  };
+  try {
+    const { missingFiles } = await exportThreadJson('Chat', getDefaultThread(), messages);
+    assert.equal(missingFiles, 1);
+  } finally {
+    URL.createObjectURL = createObjectURL;
+    delete (globalThis as { document?: unknown }).document;
+    delete (globalThis as { window?: unknown }).window;
+  }
+  const json = JSON.parse(await exported!.text());
+  const dataUrl = `data:image/png;base64,${btoa('photo')}`;
+  assert.equal(json.messages[0].imageAttachments[0].dataUrl, dataUrl);
+  assert.deepEqual(json.messages[1].image_url, { url: dataUrl, alt: '', size: '1x1' });
+  assert.equal(json.messages[2].image_url.fileId, gone.fileId);
 });

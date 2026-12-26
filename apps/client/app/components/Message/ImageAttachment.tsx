@@ -8,13 +8,14 @@ import FileTypeIcon from '@/components/FileTypeIcon';
 import { useOpenFile } from '@/components/FileViewer';
 import OpenFileButton from '@/components/FileViewer/OpenFileButton';
 import { FullSize } from '@/components/ThreadExport/FullSize';
+import { useFileUrl } from '@/hooks/useFileUrl';
 import { useIsFileMissing } from '@/hooks/useIsFileMissing';
 import { cn, isDrawableImage } from '@/utils';
 import { canCheckData } from '@/utils/data-check';
 import { downloadAttachment } from '@/utils/download-attachment';
 import { getFileOpening } from '@/utils/file-text';
 import { isBase64Url } from '@/utils/data-url';
-import { FILE_MISSING_TEXT, isPointer } from '@/utils/stored-files';
+import { FILE_MISSING_TEXT, isPointer, pictureAsAttachment } from '@/utils/stored-files';
 import { useIsStaticExport } from './static-export';
 import { VIEWER_IMAGE_ATTRIBUTE } from '@/components/Message/ImageEditorDialog';
 
@@ -50,6 +51,8 @@ const FILE_KINDS = [
 /** Spreads the button that opens a file over its whole card. */
 const COVERS_CARD =
   'after:absolute after:inset-0 after:rounded-xl focus-visible:ring-0 focus-visible:outline-none focus-visible:after:z-[2] focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset';
+const NO_FILE = pictureAsAttachment({});
+
 /** Keeps the card's other buttons above the one that covers it. */
 const ABOVE_CARD = 'relative z-10';
 
@@ -65,12 +68,25 @@ const ImageAttachment = ({
   const isImage = isDrawableImage(attachment);
   const isStaticExport = useIsStaticExport();
   const kind = FILE_KINDS.find(({ extension }) => extension.test(attachment.name));
-  const isMissing = useIsFileMissing(attachment);
+  const {
+    url,
+    file,
+    isDamaged,
+    isMissing: isPictureMissing,
+  } = useFileUrl(isImage ? attachment : NO_FILE);
+  const isOtherMissing = useIsFileMissing(isImage ? NO_FILE : attachment);
+  const isMissing = isPictureMissing || isOtherMissing;
   /** As an address on the page, a large file would hold up every change of the page's styles. */
   const savesByButton =
     !isStaticExport && !isMissing && (isPointer(attachment) || isBase64Url(attachment.dataUrl));
   const isCheckable = Boolean(onCheck) && canCheckData(attachment) && !isMissing;
-  const [imageError, setImageError] = useState(!attachment.dataUrl);
+  const [couldNotLoad, setCouldNotLoad] = useState(false);
+  const imageError =
+    couldNotLoad || isDamaged || isMissing || !(attachment.dataUrl || isPointer(attachment));
+  // An export is read in other browsers.
+  const missingText = isStaticExport
+    ? 'This file was missing when the chat was exported'
+    : FILE_MISSING_TEXT;
   const openFile = useOpenFile();
   // An export has nothing that opens.
   const opening = isStaticExport || isMissing ? undefined : getFileOpening(attachment);
@@ -80,13 +96,26 @@ const ImageAttachment = ({
   const isNamed = isCheckable || opensHere;
 
   useEffect(() => {
-    setImageError(!attachment.dataUrl);
-  }, [attachment.dataUrl]);
+    setCouldNotLoad(false);
+  }, [attachment.dataUrl, attachment.fileId]);
 
-  const picture = (
+  const { width, height } = attachment;
+  const hasSize = Boolean(width && height) && !compact;
+  const picture = !url ? (
+    // Without its size, as tall as most pictures.
+    <span
+      className={cn(
+        'block bg-muted',
+        compact ? 'size-14 shrink-0 rounded-lg' : hasSize ? 'max-h-80 w-full' : 'h-80 w-full'
+      )}
+      style={hasSize ? { aspectRatio: `${width} / ${height}` } : undefined}
+    />
+  ) : (
     <img
-      src={attachment.dataUrl}
+      src={url}
       alt={attachment.name}
+      width={file?.width}
+      height={file?.height}
       className={
         compact
           ? 'size-14 shrink-0 rounded-lg object-cover transition-[scale] duration-150 ease-[var(--ease-out)] group-active/open:scale-[0.96] motion-reduce:group-active/open:scale-100'
@@ -98,7 +127,7 @@ const ImageAttachment = ({
       }
       loading="lazy"
       draggable={!compact}
-      onError={() => setImageError(true)}
+      onError={() => setCouldNotLoad(true)}
     />
   );
 
@@ -143,7 +172,9 @@ const ImageAttachment = ({
               : 'flex min-h-48 w-full items-center justify-center bg-muted/60 text-muted-foreground'
           }
           role="img"
-          aria-label={`Image unavailable: ${attachment.name}`}>
+          aria-label={`Image unavailable: ${attachment.name}`}
+          // The viewer can be moved on to it, and gives the focus back here.
+          {...(viewerId && { tabIndex: -1, [VIEWER_IMAGE_ATTRIBUTE]: viewerId })}>
           <ImageOffIcon className={compact ? 'size-5' : 'size-8'} aria-hidden="true" />
         </div>
       ) : canOpen ? (
@@ -182,12 +213,7 @@ const ImageAttachment = ({
             </span>
             <span className="text-xs text-muted-foreground">
               {isMissing ? (
-                // An export is read in other browsers.
-                isStaticExport ? (
-                  'This file was missing when the chat was exported'
-                ) : (
-                  FILE_MISSING_TEXT
-                )
+                missingText
               ) : (
                 <>
                   {kind && `${kind.label}, `}
@@ -210,7 +236,11 @@ const ImageAttachment = ({
               {attachment.name}
             </span>
             <span className="shrink-0 text-xs text-muted-foreground">
-              {imageError ? 'Image unavailable' : formatBytes(attachment.size)}
+              {isMissing
+                ? missingText
+                : imageError
+                  ? 'Image unavailable'
+                  : formatBytes(attachment.size)}
             </span>
           </span>
         )}

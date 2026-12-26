@@ -13,9 +13,9 @@ const TIME_LIMIT_MS = 30_000;
 
 /** How a file opens. Pictures and data files have views of their own, and the rest have none. */
 export const getFileOpening = (attachment: ImageAttachment) => {
-  const isHere = attachment.dataUrl.startsWith('data:');
-  if (isDrawableImage(attachment)) return attachment.dataUrl ? 'picture' : undefined;
-  if (!isHere && !isPointer(attachment)) return undefined;
+  const isStored = isPointer(attachment);
+  if (isDrawableImage(attachment)) return attachment.dataUrl || isStored ? 'picture' : undefined;
+  if (!attachment.dataUrl.startsWith('data:') && !isStored) return undefined;
   if (isPdf(attachment)) return 'pdf';
   return isDocument(attachment) || isTextFile(attachment) ? 'text' : undefined;
 };

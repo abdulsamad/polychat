@@ -11,6 +11,8 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from '@/components/ui/accordion';
+import { useFileUrl } from '@/hooks/useFileUrl';
+import { PICTURE_MISSING_TEXT, pictureAsAttachment } from '@/utils/stored-files';
 import {
   VIEWER_IMAGE_ATTRIBUTE,
   ImageMetadata,
@@ -28,17 +30,18 @@ interface ImageProps {
 }
 
 const Image = ({ image, model, onOpen, viewerId }: ImageProps) => {
-  const { url, alt, size } = image;
+  const { alt, size } = image;
+  const { url, file, isMissing, isDamaged } = useFileUrl(pictureAsAttachment(image));
   const [naturalDimensions, setNaturalDimensions] = useState<[number, number]>([0, 0]);
   const [isDownloading, setIsDownloading] = useState(false);
-  const [imageError, setImageError] = useState(!url);
+  const [imageError, setImageError] = useState(false);
 
   useEffect(() => {
-    setImageError(!url);
+    setImageError(false);
   }, [url]);
 
   const [width, height] = useMemo(() => imageDimensions(size), [size]);
-  const imageUnavailable = !url || imageError;
+  const imageUnavailable = isMissing || isDamaged || imageError || !(url || image.fileId);
 
   const markImageUnavailable = () => setImageError(true);
 
@@ -52,7 +55,7 @@ const Image = ({ image, model, onOpen, viewerId }: ImageProps) => {
 
     setIsDownloading(true);
     try {
-      saveImageBlob(await renderImageBlob(image));
+      saveImageBlob(await renderImageBlob({ url, size }));
     } catch (error) {
       console.error('Failed to download image:', error);
       toast.error("Couldn't download the image");
@@ -61,17 +64,23 @@ const Image = ({ image, model, onOpen, viewerId }: ImageProps) => {
     }
   };
 
+  const aspectRatio = `${image.width ?? width} / ${image.height ?? height}`;
+
   if (imageUnavailable) {
+    const reason = isMissing ? PICTURE_MISSING_TEXT : 'The generated image is no longer available.';
     return (
       <div
-        className="flex w-full max-w-[400px] items-center justify-center rounded-2xl border border-border/70 bg-muted/60 text-muted-foreground"
-        style={{ aspectRatio: `${width} / ${height}` }}
+        className="flex w-full max-w-[400px] items-center justify-center rounded-2xl border border-border/70 bg-muted/60 text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        style={{ aspectRatio }}
         role="img"
-        aria-label="Generated image unavailable">
+        aria-label={`Image unavailable. ${reason}`}
+        // The viewer can be moved on to it, and gives the focus back here.
+        tabIndex={-1}
+        {...(viewerId ? { [VIEWER_IMAGE_ATTRIBUTE]: viewerId } : {})}>
         <div className="flex flex-col items-center gap-2 px-4 text-center">
           <ImageOffIcon className="size-10" aria-hidden="true" />
           <p className="text-sm font-medium text-foreground">Image unavailable</p>
-          <p className="text-xs">The generated image is no longer available.</p>
+          <p className="text-xs">{reason}</p>
         </div>
       </div>
     );
@@ -86,22 +95,26 @@ const Image = ({ image, model, onOpen, viewerId }: ImageProps) => {
           {...(viewerId ? { [VIEWER_IMAGE_ATTRIBUTE]: viewerId } : {})}
           className="block w-full overflow-hidden rounded-2xl transition-[scale,box-shadow] duration-200 ease-[var(--ease-out)] hover:shadow-lg active:scale-[0.985] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           aria-label="View image fullscreen">
-          <img
-            src={url}
-            alt={alt || 'Generated image'}
-            width={width}
-            height={height}
-            className="block h-auto w-full rounded-2xl object-contain shadow-xl"
-            onLoad={handleImageLoad}
-            onError={markImageUnavailable}
-            loading="lazy"
-          />
+          {url ? (
+            <img
+              src={url}
+              alt={alt || 'Generated image'}
+              width={file?.width ?? width}
+              height={file?.height ?? height}
+              className="block h-auto w-full rounded-2xl object-contain shadow-xl"
+              onLoad={handleImageLoad}
+              onError={markImageUnavailable}
+              loading="lazy"
+            />
+          ) : (
+            <span className="block w-full bg-muted/60" style={{ aspectRatio }} />
+          )}
         </button>
         <Button
           variant="outline"
           size="icon"
           className="absolute right-2 top-2 bg-background/85 shadow-sm backdrop-blur-sm"
-          disabled={isDownloading}
+          disabled={isDownloading || !url}
           onClick={() => void downloadImage()}
           title="Download image"
           aria-label="Download image">
@@ -122,7 +135,7 @@ const Image = ({ image, model, onOpen, viewerId }: ImageProps) => {
           <AccordionItem value="metadata">
             <AccordionTrigger>Image details</AccordionTrigger>
             <AccordionContent>
-              <ImageMetadata image={image} naturalDimensions={naturalDimensions} />
+              <ImageMetadata image={image} file={file} naturalDimensions={naturalDimensions} />
             </AccordionContent>
           </AccordionItem>
         </Accordion>

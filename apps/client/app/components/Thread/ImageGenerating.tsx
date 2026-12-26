@@ -56,18 +56,20 @@ const ImageGenerating = ({
           {error}
         </p>
       )}
-      {error && onRetry && (
+      {error && (onRetry || retryAlternative) && (
         <div className="mt-2 flex flex-wrap gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-9 pointer-coarse:h-11"
-            disabled={!canRetry}
-            onClick={onRetry}>
-            <RotateCcwIcon />
-            Retry
-          </Button>
+          {onRetry && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-9 pointer-coarse:h-11"
+              disabled={!canRetry}
+              onClick={onRetry}>
+              <RotateCcwIcon />
+              Retry
+            </Button>
+          )}
           {retryAlternative}
         </div>
       )}
