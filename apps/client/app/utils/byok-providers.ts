@@ -44,11 +44,12 @@ import {
 import { finishVideoJob, submitVideoJob } from './video-jobs';
 import type { ByokProvider } from './byok-vault';
 import type { IBaseModelConfig } from '@/store';
-import { describeFilesNotSent, type ContextMessage } from './chat-context';
+import { describeFilesNotSent, isReadingFile, type ContextMessage } from './chat-context';
 import {
   getIgnoredSampling,
   getMaxOutputTokens,
   getThinkingUnavailable,
+  hasCacheBreakpoints,
   usesLatestClaudeWebTools,
   type WebAccess,
 } from './model-capabilities';
@@ -350,17 +351,21 @@ const describeProviderError = (
   provider: ByokProvider,
   credential: string,
   thrown: unknown,
-  pdfs: readonly ImageAttachment[] = []
+  pdfs: readonly ImageAttachment[] = [],
+  /** Documents of an earlier message that went along. They can be left out in the composer. */
+  [document, ...others]: readonly ImageAttachment[] = []
 ) => {
   const label = modelProviderLabels[provider];
   const error = RetryError.isInstance(thrown) ? thrown.lastError : thrown;
   const status = statusOf(thrown);
+  const sentAgain =
+    document && `${document.name}${others.length ? ` and ${others.length} more` : ''}`;
 
   if (status === undefined) {
     // Some providers (OpenAI) leave CORS headers off error responses, so the browser reports
     // a rejected key as a network failure.
     if (provider !== 'ollama') {
-      return `Couldn't reach ${label}. Check your API key and connection.`;
+      return `Couldn't reach ${label}. Check your API key and connection${sentAgain ? `, or leave out ${sentAgain}` : ''}.`;
     }
     const origin = typeof window === 'undefined' ? 'this site' : window.location.origin;
     return `Couldn't reach Ollama at ${credential}. Check that it is running and that OLLAMA_ORIGINS allows ${origin}.`;
@@ -374,17 +379,21 @@ const describeProviderError = (
   if (status === 413) {
     return (
       describeLargePdfs(pdfs, provider) ??
-      `This message is too large for ${label}. Shorten it, or attach less.`
+      `This message is too large for ${label}. Shorten it, or ${sentAgain ? `leave out ${sentAgain}` : 'attach less'}.`
     );
   }
   if (status === 429) return `${label} is limiting requests. Wait a moment, then retry.`;
   if (status === 404) return `${label} couldn't find this model, or your key can't use it.`;
   // Bad requests carry the provider's own explanation, such as a model that cannot read images.
   const detail = status === 400 && error instanceof Error ? error.message.slice(0, 200) : '';
-  if (detail) return `${label}: ${detail}`;
+  const hint =
+    sentAgain && [400, 422].includes(status) && !isBillingRefusal(error)
+      ? ` Leaving out ${sentAgain} may help.`
+      : '';
+  if (detail) return `${label}: ${hint ? detail.replace(/[.\s]*$/, '.') : detail}${hint}`;
   return status >= 500
     ? `${label} is having trouble (${status}). Try again in a minute.`
-    : `${label} couldn't complete the request (${status}).`;
+    : `${label} couldn't complete the request (${status}).${hint}`;
 };
 
 /** An image model from the chat model's own provider, offered to it as a generate_image tool. */
@@ -641,6 +650,11 @@ export const streamByokText = async ({
   const newFiles = sentMessages.flatMap(({ imageAttachments: files = [] }) => files).filter(isNew);
   const readPdfs = readsPdfs ? newFiles.filter(isPdf) : [];
   const largePdfs = getLargePdfs(newFiles, providerName);
+  /** Of the chat's document, sent again. Without it, there is still a question to answer. */
+  const sentAgain = sentMessages
+    .slice(0, -1)
+    .flatMap(({ isCacheable, imageAttachments: files = [] }) => (isCacheable ? files : []))
+    .filter(isReadingFile);
   const documents = readPictures
     ? sentMessages.map(({ imageAttachments: files = [] }) =>
         files.filter((file) => isDocument(file) && isNew(file))
@@ -687,6 +701,7 @@ export const streamByokText = async ({
         sentMessages.map((message, index) =>
           toModelMessage(message, python, Boolean(withOwnTools && pythonTools), providerName, {
             canCache,
+            cacheMark: getFileCacheMark(providerName, model),
             // The translator would take the names for text to translate.
             namesFiles: index === sentMessages.length - 1 && profile !== 'grammar-corrector',
             seen,
@@ -765,6 +780,7 @@ export const streamByokText = async ({
       let responseTimestamp: string | undefined;
       let finishReason: string | undefined;
       let costUsd: number | undefined;
+      let firstInputTokens: number | undefined;
       let hasOutput = false;
       // The provider took the request, so what fails after this is not a refusal.
       let hasBegun = false;
@@ -855,6 +871,7 @@ export const streamByokText = async ({
       let hasPictures = documents.some(({ length }) => length > 0);
       let withPictures = hasPictures;
       let werePicturesSuspected = false;
+      let wasStatusGiven = false;
       let areMissedTold = false;
       const drawn = new Map<boolean, ReturnType<typeof seeDocuments>>();
       const getSeen = async (withOwnTools: boolean) => {
@@ -887,7 +904,13 @@ export const streamByokText = async ({
               : readPdfs.length > 0;
             if ((arePagesMissed || (hasPictures && !withPictures)) && !areMissedTold) {
               areMissedTold = true;
-              controller.enqueue({ type: 'document-pictures', state: 'left-out' });
+              const areDropped =
+                (werePagesSuspected && !withPages) || (werePicturesSuspected && !withPictures);
+              controller.enqueue({
+                type: 'document-pictures',
+                state: 'left-out',
+                ...(areDropped && wasStatusGiven && { wereRefused: true }),
+              });
             }
             stepStart = replyText.length;
             stepCitations = [];
@@ -1016,6 +1039,7 @@ export const streamByokText = async ({
             responseModelId = part.response.modelId;
             responseTimestamp = part.response.timestamp.toISOString();
             finishReason = part.finishReason;
+            firstInputTokens ??= part.usage.inputTokens;
             for (const query of groundingSearchQueries(part.providerMetadata)) {
               sendSearchQuery(query);
             }
@@ -1054,6 +1078,7 @@ export const streamByokText = async ({
                 reasoningTokens: part.totalUsage.outputTokenDetails.reasoningTokens,
                 cachedInputTokens: part.totalUsage.inputTokenDetails.cacheReadTokens,
               },
+              firstInputTokens,
               ...(imageUsageUnreported ? { imageUsageUnreported } : {}),
               finishReason: finishReason || part.finishReason,
               costUsd,
@@ -1092,12 +1117,11 @@ export const streamByokText = async ({
           const refusedPdfs = withPages ? readPdfs : [];
           if (canAskAgain && !hasBegun && isPictureRefusal(providerName, error)) {
             const canDropMore = withSearch || withOwnTools;
-            // Only once, and only where Python can open the PDFs instead.
+            // Only once, and for the new prompt only where Python can open the PDFs instead.
             const dropsPages =
               !werePagesSuspected &&
               readPdfs.length > largePdfs.length &&
-              withOwnTools &&
-              Boolean(pythonTools);
+              (sentAgain.some(isPdf) || (withOwnTools && Boolean(pythonTools)));
             const dropsPictures = withPictures && (!werePicturesSuspected || !canDropMore);
             // These first and together, as few refusals say what they are about.
             if (dropsPages || dropsPictures) {
@@ -1107,6 +1131,8 @@ export const streamByokText = async ({
               }
               withPictures = false;
               werePicturesSuspected = true;
+              // Without one, it may have been a lost connection or a limit, and is not remembered.
+              wasStatusGiven = (statusOf(error) ?? 500) < 500;
               continue;
             }
             // Refused without them too, so they go again while something else is left out.
@@ -1137,7 +1163,7 @@ export const streamByokText = async ({
           sendUnreadPages();
           controller.enqueue({
             type: 'error',
-            error: describeProviderError(providerName, apiKey, error, refusedPdfs),
+            error: describeProviderError(providerName, apiKey, error, refusedPdfs, sentAgain),
           });
           break;
         }
@@ -1210,7 +1236,12 @@ export const generateByokJson = async ({
     const result = await generateText({
       model: languageModel(providerName, model as availableModelsType, apiKey),
       instructions: system,
-      messages: [{ role: 'user', content: toModelContent(prompt, imageAttachments) }],
+      messages: [
+        {
+          role: 'user',
+          content: imageAttachments?.length ? toFileParts(prompt, imageAttachments, []) : prompt,
+        },
+      ],
       output: Output.object({ schema: jsonSchema(schema) }),
       maxOutputTokens,
       temperature,
@@ -1241,26 +1272,37 @@ export const generateByokJson = async ({
   }
 };
 
-const toModelContent = (
+const toFileParts = (
   text: string,
-  imageAttachments: ImageAttachment[] = [],
-  pictures: readonly { label: string; data: string }[] = []
-) => {
-  if (!imageAttachments.length && !pictures.length) return text;
+  attachments: readonly ImageAttachment[],
+  pictures: readonly { label: string; data: string }[]
+) => [
+  ...(text ? [{ type: 'text' as const, text }] : []),
+  ...attachments.map((attachment) => ({
+    type: 'file' as const,
+    data: dataUrlToBase64(attachment.dataUrl),
+    mediaType: attachment.mediaType,
+    filename: attachment.name,
+  })),
+  ...pictures.flatMap(({ label, data }) => [
+    { type: 'text' as const, text: label },
+    { type: 'file' as const, data, mediaType: 'image/jpeg' },
+  ]),
+];
 
-  return [
-    ...(text ? [{ type: 'text' as const, text }] : []),
-    ...imageAttachments.map((attachment) => ({
-      type: 'file' as const,
-      data: dataUrlToBase64(attachment.dataUrl),
-      mediaType: attachment.mediaType,
-      filename: attachment.name,
-    })),
-    ...pictures.flatMap(({ label, data }) => [
-      { type: 'text' as const, text: label },
-      { type: 'file' as const, data, mediaType: 'image/jpeg' },
-    ]),
-  ];
+/**
+ * How a service is told to cache a request up to a part of it. Claude caches only when asked, and
+ * GPT-5.6 and later look for a copy only where one was asked for or at the end of a message.
+ */
+const getFileCacheMark = (provider: modelProviderType, model: string) => {
+  const cacheControl = { type: 'ephemeral' as const };
+  if (provider === 'anthropic') return { anthropic: { cacheControl } };
+  if (provider === 'openrouter' && /^~?(?:anthropic|openai)\//.test(model)) {
+    return { openrouter: { cacheControl } };
+  }
+  return provider === 'openai' && hasCacheBreakpoints(model)
+    ? { openai: { promptCacheBreakpoint: { mode: 'explicit' as const } } }
+    : undefined;
 };
 
 const toModelMessage = async (
@@ -1282,6 +1324,7 @@ const toModelMessage = async (
   provider: modelProviderType,
   {
     canCache,
+    cacheMark,
     namesFiles,
     seen,
     readsPictures,
@@ -1289,6 +1332,7 @@ const toModelMessage = async (
     sentPdfs,
   }: {
     canCache: boolean;
+    cacheMark: ReturnType<typeof getFileCacheMark>;
     namesFiles: boolean;
     readsPictures: boolean;
     readsPdfs: boolean;
@@ -1326,7 +1370,7 @@ const toModelMessage = async (
     readsPictures && hasEarlier(/\.(?:docx|pptx)$/i) && 'Pictures inside Word and PowerPoint files',
     readsPdfs && hasEarlier(/\.pdf$/i, canSeePages) && 'Pages of PDFs',
   ].filter(Boolean);
-  const text = [
+  const fileTexts = [
     ...(await Promise.all(
       dataFiles.map((file) =>
         describeDataFile(file, getPythonName(file), undefined, seen?.get(file.id))
@@ -1335,6 +1379,12 @@ const toModelMessage = async (
     ...pdfs
       .filter((file) => getPythonName(file) || !isSent(file))
       .map((file) => describePdf(file, getPythonName(file), isSent(file))),
+  ];
+  // Follow-ups send a document again, and providers reuse their copy only up to where the request
+  // changes. So it goes before the notes and the question, whose words differ on the next turn.
+  const areFilesFirst = isCacheable && imageAttachments.some(isReadingFile);
+  const text = [
+    ...(areFilesFirst ? [] : fileTexts),
     otherFiles.length > 0 &&
       `[From earlier in the chat, there for Python to open: ${otherFiles.map(({ name }) => JSON.stringify(name)).join(', ')}]`,
     canRunCode && namesFiles && notes.length > 0 && `[Note from the app: ${notes.join(' ')}]`,
@@ -1347,18 +1397,34 @@ const toModelMessage = async (
   ]
     .filter(Boolean)
     .join('\n\n');
+  const attachments = imageAttachments.filter(isSent);
+  const pictures = dataFiles.flatMap((file) =>
+    (seen?.get(file.id)?.images ?? []).map((picture) => ({
+      label: labelPicture(picture, getPythonName(file) ?? file.name),
+      data: picture.data,
+    }))
+  );
+  if (areFilesFirst) {
+    // DeepSeek's SDK joins the parts as they are, so each ends with its own line breaks.
+    const files = fileTexts.map((fileText) => `${fileText}\n\n`).join('');
+    return {
+      role,
+      content: [
+        ...toFileParts(files, attachments, pictures),
+        // The mark sits on text, since that is the one kind every service documents it for.
+        {
+          type: 'text' as const,
+          text: '[End of the attached files]\n\n',
+          ...(canCache && cacheMark && { providerOptions: cacheMark }),
+        },
+        ...(text ? [{ type: 'text' as const, text }] : []),
+      ],
+    };
+  }
   return {
     role,
-    content: toModelContent(
-      text,
-      imageAttachments.filter(isSent),
-      dataFiles.flatMap((file) =>
-        (seen?.get(file.id)?.images ?? []).map((picture) => ({
-          label: labelPicture(picture, getPythonName(file) ?? file.name),
-          data: picture.data,
-        }))
-      )
-    ),
+    content:
+      attachments.length || pictures.length ? toFileParts(text, attachments, pictures) : text,
     // Claude caches only what a request marks; OpenAI and Gemini do it by themselves.
     ...(isCacheable &&
       canCache &&

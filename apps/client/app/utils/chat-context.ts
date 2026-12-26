@@ -5,6 +5,8 @@ import {
   type PythonRun,
 } from 'utils';
 
+import { isDocument, isPdf, isTextFile } from '@/utils/python/chat-files';
+
 /**
  * How many earlier messages a reply can see with context on, chosen per chat. 'all' sends the
  * whole chat (stored as a string, since Infinity does not survive JSON storage).
@@ -41,6 +43,8 @@ export interface ContextMessage {
   pythonRuns?: PythonRun[];
   fileAttachments?: Pick<ImageAttachment, 'name'>[];
   earlierDataFiles?: { name: string; pythonName: string }[];
+  isLeftOut?: true;
+  metadata?: { requestState?: string; firstInputTokens?: number };
   /** The chat up to here is sent the same way next time, so a provider can cache it. */
   isCacheable?: boolean;
 }
@@ -69,21 +73,67 @@ export const getContextText = ({
 export const describeFilesNotSent = (names: readonly string[]) =>
   `[Attached earlier, not sent again: ${names.join(', ')}. You can't open ${names.length === 1 ? 'it' : 'them'} now. If the user asks for something that the chat so far doesn't say, tell them to attach the file again. Never guess what it says.]`;
 
+/** Files that people ask about for a while. Python opens data files, and pictures go once. */
+export const isReadingFile = (file: Pick<ImageAttachment, 'mediaType'>) =>
+  isDocument(file) || isTextFile(file) || isPdf(file);
+
+/**
+ * The latest message with a document, which own-key chats send again with its files. Not one that
+ * failed without an answer: a file the provider refuses would fail every later prompt too.
+ */
+export const findDocumentMessage = <
+  T extends Pick<ContextMessage, 'role' | 'content' | 'imageAttachments' | 'metadata'>,
+>(
+  messages: readonly T[]
+): T | undefined =>
+  messages.findLast(({ role, imageAttachments, metadata }, at) => {
+    if (role !== 'user' || !imageAttachments?.some(isReadingFile)) return false;
+    const next = messages[at + 1];
+    return (
+      metadata?.requestState !== 'failed' ||
+      (next?.role === 'assistant' && Boolean(getContextText(next).trim()))
+    );
+  });
+
+/** From here on, the composer says that a document makes each message cost more. */
+const LONG_DOCUMENT_TOKENS = 50_000;
+
+/**
+ * Whether a document's message is long, by the tokens the provider counted when it first read it.
+ * That count holds the chat before it too, taken off here at about 4 characters a token, and what
+ * the provider's own search read, so a reply that searched says nothing about the document.
+ */
+export const isDocumentLong = (
+  messages: readonly (Pick<ContextMessage, 'role' | 'content' | 'metadata'> & {
+    searchQueries?: string[];
+    sources?: unknown[];
+    searchService?: string;
+  })[],
+  document: { id: string } | undefined
+) => {
+  const at = messages.findIndex((message) => 'id' in message && message.id === document?.id);
+  const reply = messages[at + 1];
+  if (at === -1 || reply?.role !== 'assistant') return false;
+  if (!reply.searchService && (reply.searchQueries?.length || reply.sources?.length)) return false;
+  const charsBefore = messages.slice(0, at).reduce((sum, { content }) => sum + content.length, 0);
+  return (reply.metadata?.firstInputTokens ?? 0) - charsBefore / 4 >= LONG_DOCUMENT_TOKENS;
+};
+
 const cutShortNote = '\n\n[Cut short to fit the request limit]';
 
 /**
- * An earlier message as context carries it, naming what it had attached, since only the new
- * message sends its files. On hosted models it also stays within the server's per-message limit:
- * a long reply from a model with a higher output limit is cut short.
+ * An earlier message as context carries it, naming the files it had that aren't sent. On hosted
+ * models it also stays within the server's per-message limit: a long reply from a model with a
+ * higher output limit is cut short.
  */
 const toContextContent = (
   message: ContextMessage,
   hosted: boolean,
+  filesNotSent: readonly ImageAttachment[],
   pythonFileNames?: ReadonlyMap<string, string>
 ) => {
-  const { imageAttachments = [] } = message;
   const content = getContextText(message);
-  const others = imageAttachments.filter(({ id }) => !pythonFileNames?.has(id));
+  const others = filesNotSent.filter(({ id }) => !pythonFileNames?.has(id));
   const attachmentNote = others.length
     ? `\n\n${describeFilesNotSent(others.map(({ name }) => name))}`
     : '';
@@ -105,6 +155,8 @@ interface ContextOptions {
    */
   hosted?: boolean;
   pythonFileNames?: ReadonlyMap<string, string>;
+  /** Which files of the document's message go again. Without it, none do. */
+  pickFilesToSend?: (files: ImageAttachment[], message: ContextMessage) => ImageAttachment[];
 }
 
 /**
@@ -114,14 +166,21 @@ interface ContextOptions {
  *   server's limits). Over the count, own-key chats drop the oldest in batches ({@link
  *   getDropBatch}), so they send a few less than it at times;
  * - starting from a user message, since some providers reject a history that opens with a reply;
- * - files only on the new message: earlier ones become a note naming them, so a few photos never
- *   push every later request past the hosted upload limit or get paid for again each turn.
+ * - files only on the new message, and on own keys the latest document's ({@link
+ *   findDocumentMessage}), until the new message brings another. Its message is the same each
+ *   time, so providers can cache it, and it stays when older messages are dropped. Other files
+ *   become a note naming them.
  */
 export const buildContextMessages = (
   history: ContextMessage[],
   prompt: string,
   imageAttachments?: ImageAttachment[],
-  { maxMessages = DEFAULT_CONTEXT_MESSAGES, hosted = true, pythonFileNames }: ContextOptions = {}
+  {
+    maxMessages = DEFAULT_CONTEXT_MESSAGES,
+    hosted = true,
+    pythonFileNames,
+    pickFilesToSend,
+  }: ContextOptions = {}
 ): ContextMessage[] => {
   const chosen = maxMessages === 'all' ? Infinity : maxMessages;
   const messageLimit = hosted ? Math.min(chosen, HOSTED_CONTEXT_MESSAGES) : chosen;
@@ -134,27 +193,57 @@ export const buildContextMessages = (
   const batch = hosted ? 1 : getDropBatch(messageLimit);
   const dropped = Math.max(0, Math.ceil((usable.length - messageLimit) / batch) * batch);
 
-  for (let index = usable.length - 1; index >= dropped; index -= 1) {
-    const message = usable[index];
-    const content = toContextContent(message, hosted, pythonFileNames);
-    if (content.length > budget) break;
-    budget -= content.length;
-    const earlierDataFiles = (message.imageAttachments ?? []).flatMap(({ id, name }) => {
+  const hasNewDocument = Boolean(imageAttachments?.some(isReadingFile));
+  const found = hosted || hasNewDocument ? undefined : findDocumentMessage(usable);
+  const withDocument = found?.isLeftOut ? undefined : found;
+
+  const toContextMessage = (message: ContextMessage): ContextMessage => {
+    const files = message.imageAttachments ?? [];
+    const sent = (message === withDocument && pickFilesToSend?.(files, message)) || [];
+    const notSent = files.filter((file) => !sent.includes(file));
+    const earlierDataFiles = notSent.flatMap(({ id, name }) => {
       const pythonName = pythonFileNames?.get(id);
       return pythonName ? [{ name, pythonName }] : [];
     });
-    recent.unshift({
+    return {
       role: message.role,
-      content,
+      content: toContextContent(message, hosted, notSent, pythonFileNames),
       ...(earlierDataFiles.length && { earlierDataFiles }),
-    });
+      ...(sent.length && { imageAttachments: sent, isCacheable: true }),
+    };
+  };
+
+  let index = usable.length - 1;
+  for (; index >= dropped; index -= 1) {
+    const message = toContextMessage(usable[index]);
+    if (message.content.length > budget) break;
+    budget -= message.content.length;
+    recent.unshift(message);
   }
 
   while (recent[0] && recent[0].role !== 'user') recent.shift();
 
-  // Not the new prompt: its files and notes go out only once, so a cached copy would go unread.
+  const documentAt = withDocument ? usable.indexOf(withDocument) : -1;
+  if (documentAt !== -1 && documentAt <= index) {
+    const kept = toContextMessage(usable[documentAt]);
+    const answer = usable[documentAt + 1];
+    if (kept.imageAttachments) {
+      recent.unshift(kept, ...(answer?.role === 'assistant' ? [toContextMessage(answer)] : []));
+    }
+  }
+
   const latest = recent.at(-1);
   if (latest && !hosted) latest.isCacheable = true;
 
-  return [...recent, { role: 'user', content: prompt, imageAttachments }];
+  return [
+    ...recent,
+    {
+      role: 'user',
+      content: prompt,
+      imageAttachments,
+      // Only with a document, which follow-ups send again. Other prompts' files go out once, so a
+      // cached copy would go unread.
+      ...(!hosted && hasNewDocument && { isCacheable: true }),
+    },
+  ];
 };

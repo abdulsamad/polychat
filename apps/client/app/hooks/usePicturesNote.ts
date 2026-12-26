@@ -22,7 +22,7 @@ const countPictures = async (documents: readonly ImageAttachment[], runsPython: 
 };
 
 /** The pictures in documents that a request could send, or nothing until they are counted. */
-export const useCountedPictures = (
+const useCountedPictures = (
   files: readonly ImageAttachment[],
   runsPython: boolean
 ): readonly CountedFile[] | undefined => {

@@ -96,6 +96,7 @@ const useSubmitMessage = () => {
         switchTo,
         replaces,
         videoKey,
+        isLeftOut,
       }: {
         retry?: { of: IMessage['id']; after?: IMessage['id'] };
         switchTo?: ModelSwitch;
@@ -103,6 +104,8 @@ const useSubmitMessage = () => {
         replaces?: ReplacedAnswer;
         /** Of the prompt this sends again, if the provider never answered it. */
         videoKey?: string;
+        /** Of the prompt this sends again: its document stays out of later questions. */
+        isLeftOut?: true;
       } = {}
     ): IMessage['id'] | null => {
       const prompt = rawPrompt.trim();
@@ -199,6 +202,7 @@ const useSubmitMessage = () => {
           createdAt,
           replaces,
           videoKey: videoKey ?? (model?.type === 'video' ? id : undefined),
+          isLeftOut,
           rename: promptName ? { from: thread.metadata.name, to: promptName } : undefined,
           // An edited first message also has no history, but its chat had content before. One
           // sent again in place (`retry`) with nothing before it is still the first thing asked,
@@ -291,7 +295,7 @@ const useSubmitMessage = () => {
             userMessage.imageAttachments ?? [],
             messages,
             true,
-            { switchTo }
+            { switchTo, isLeftOut: userMessage.isLeftOut }
           )
         );
       }
@@ -306,6 +310,7 @@ const useSubmitMessage = () => {
         {
           switchTo,
           videoKey: userMessage.metadata.videoKey,
+          isLeftOut: userMessage.isLeftOut,
           replaces: keepsAnswer
             ? {
                 messages: staleMessages,
@@ -392,6 +397,7 @@ const useSubmitMessage = () => {
             retry: { of: message.id, after: previous },
             switchTo,
             videoKey: message.metadata.videoKey,
+            isLeftOut: message.isLeftOut,
           }
         );
         if (!accepted) {

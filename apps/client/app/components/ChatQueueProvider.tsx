@@ -21,6 +21,7 @@ import {
   restoreSyncEffect,
   threadAtom,
   threadChatErrorsAtom,
+  toPromptMessage,
   upsertThreadMessageAtom,
   workspaceReadyAtom,
   type ChatJob,
@@ -150,21 +151,10 @@ const ChatQueueProvider = () => {
 
     upsertThreadMessage({
       threadId: job.threadId,
-      message: {
-        id: job.userMessageId,
-        role: 'user',
-        content: job.prompt,
-        imageAttachments: job.imageAttachments.length ? job.imageAttachments : undefined,
-        type: 'text',
-        metadata: {
-          model: job.thread.settings.model,
-          profile: null,
-          timestamp: job.createdAt,
-          requestId: job.id,
-          requestState: 'streaming',
-          videoKey: job.videoKey,
-        },
-      },
+      message: toPromptMessage(job, {
+        requestState: 'streaming',
+        videoKey: job.videoKey,
+      }),
     });
 
     void handleChatResponseRef
@@ -205,41 +195,19 @@ const ChatQueueProvider = () => {
           setErrors((current) => ({ ...current, [job.threadId]: result.error }));
           upsertThreadMessage({
             threadId: job.threadId,
-            message: {
-              id: job.userMessageId,
-              role: 'user',
-              content: job.prompt,
-              imageAttachments: job.imageAttachments.length ? job.imageAttachments : undefined,
-              type: 'text',
-              metadata: {
-                model: job.thread.settings.model,
-                profile: null,
-                timestamp: job.createdAt,
-                requestId: job.id,
-                requestState: 'failed',
-                videoKey: result.videoKey,
-              },
-            },
+            message: toPromptMessage(job, {
+              requestState: 'failed',
+              videoKey: result.videoKey,
+            }),
           });
           return;
         }
 
         upsertThreadMessage({
           threadId: job.threadId,
-          message: {
-            id: job.userMessageId,
-            role: 'user',
-            content: job.prompt,
-            imageAttachments: job.imageAttachments.length ? job.imageAttachments : undefined,
-            type: 'text',
-            metadata: {
-              model: job.thread.settings.model,
-              profile: null,
-              timestamp: job.createdAt,
-              requestId: job.id,
-              videoKey: 'videoKey' in result ? result.videoKey : undefined,
-            },
-          },
+          message: toPromptMessage(job, {
+            videoKey: 'videoKey' in result ? result.videoKey : undefined,
+          }),
         });
       })
       .finally(() => {

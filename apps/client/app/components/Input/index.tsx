@@ -41,6 +41,7 @@ import VideoSettingsChip from '@/components/Input/VideoSettingsChip';
 import WebSearchNotice from '@/components/Input/WebSearchNotice';
 import WebSearchToggle from '@/components/Input/WebSearchToggle';
 import EarlierFilesNotice from '@/components/Input/EarlierFilesNotice';
+import SentDocumentNotice from '@/components/Input/SentDocumentNotice';
 import FileDropOverlay from '@/components/Input/FileDropOverlay';
 import VaultLockedChip from '@/components/Vault/VaultLockedChip';
 
@@ -68,7 +69,9 @@ const Text = () => {
     pagesNote,
     picturesNote,
     filesLeftOut,
-    areOnlyPicturesLeftOut,
+    areFilesReplaced,
+    areOnlyPagesLeftOut,
+    sentDocument,
     canAttach,
     canAttachPictures,
     attachLabel,
@@ -142,9 +145,11 @@ const Text = () => {
         </CollapsibleContent>
       </Collapsible>
       <WebSearchNotice model={selectedModel} />
+      <SentDocumentNotice sent={sentDocument} />
       <EarlierFilesNotice
         files={filesLeftOut}
-        areOnlyPicturesLeftOut={areOnlyPicturesLeftOut}
+        areReplaced={areFilesReplaced}
+        areOnlyPages={areOnlyPagesLeftOut}
         onAttach={(files) => {
           editor?.commands.focus('end');
           void addImageFiles(files);

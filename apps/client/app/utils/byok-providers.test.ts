@@ -8,12 +8,15 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import type { ChatStreamPart } from 'utils';
+import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import { DOCX_MEDIA_TYPE, PDF_MEDIA_TYPE } from '@/utils';
 import { PythonLibraryError } from './python/results';
 import { relations, wordFile, zip } from './python/workbook.test-helper';
 import { forgetSearchRefusals, streamByokText } from './byok-providers';
 import { buildContextMessages } from './chat-context';
+import { collectPythonFiles, getRunnablePythonNote } from './python/chat-files';
 import { getWebAccess } from './model-capabilities';
+import { sortEarlierFiles } from './message-actions';
 
 // A 1x1 PNG, so the SDK detects image/png from the bytes.
 const PNG_BASE64 =
@@ -131,6 +134,7 @@ test('a text model draws through generate_image, then writes its reply', async (
   // Both chat steps plus the image model's tokens.
   const usage = metadataOf(parts)?.usage;
   assert.equal(usage?.inputTokens, 10 + 20 + 50);
+  assert.equal(metadataOf(parts)?.firstInputTokens, 10);
   assert.equal(usage?.outputTokens, 5 + 8 + 1000);
   assert.equal(usage?.totalTokens, 15 + 28 + 1050);
   assert.equal(metadataOf(parts)?.imageUsageUnreported, undefined);
@@ -1831,6 +1835,111 @@ test('a PDF the provider refuses for any reason goes once more without its pages
   assert.deepEqual(unpaid.sent, [1, 1]);
 });
 
+test('an earlier PDF that is refused leaves the question to be answered, without Python too', async () => {
+  const pdf = bigPdf('locked', 1);
+  const messages = buildContextMessages(
+    [
+      { role: 'user', content: 'Read it', imageAttachments: [pdf] },
+      { role: 'assistant', content: 'Done' },
+    ],
+    'And May?',
+    undefined,
+    { hosted: false, pickFilesToSend: (files) => files }
+  );
+  const ask = (python?: ReturnType<typeof withPdfs>) =>
+    askAbout(pdf, { prompt: undefined, imageAttachments: undefined, messages, python }, (call) =>
+      sentPdfs(call.body) ? refusal(400, 'The PDF is too long.') : textReply('Hi')
+    );
+  const alone = await ask();
+  assert.deepEqual([alone.sent, alone.isLeftOut, alone.error], [[1, 0], true, undefined]);
+  assert.match(alone.text, /locked\.pdf[^]*You can't open it in this reply[^]*And May\?/);
+  const withPython = await ask(withPdfs(pdf));
+  assert.deepEqual([withPython.sent, withPython.isLeftOut], [[1, 0], true]);
+  assert.match(withPython.text, /You can't see its pages now, but Python can open it/);
+});
+
+test('only a refusal with a status is remembered', async () => {
+  const marks = async (
+    files: { imageAttachments: ReturnType<typeof bigPdf>[] },
+    respond: () => Response | undefined
+  ) => {
+    let index = 0;
+    stubFetch(() => (index++ ? undefined : respond()) ?? textReply('Hi'));
+    const parts = await readAll(
+      await pythonChat(() => assert.fail(), {
+        ...files,
+        python: withPdfs(...files.imageAttachments.filter(({ name }) => name.endsWith('.pdf'))),
+        maxRetries: 0,
+      })
+    );
+    return parts.flatMap((part) =>
+      part.type === 'document-pictures' && part.state === 'left-out' ? [part.wereRefused] : []
+    );
+  };
+  const one = { imageAttachments: [bigPdf('scan', 1)] };
+  assert.deepEqual(await marks(one, () => refusal(400, 'The PDF is locked.')), [true]);
+  // OpenAI's lost connections, limits and refusals all look like this in a browser.
+  const lost = () => {
+    throw new TypeError('Failed to fetch');
+  };
+  assert.deepEqual(await marks(one, lost), [undefined]);
+  // Nothing was refused: a picture took the room of the PDF.
+  const picture = { ...pdfFile('photo', 'photo.png'), mediaType: 'image/png', size: 10_000_000 };
+  const full = { imageAttachments: [bigPdf('plan', 45), picture] };
+  assert.deepEqual(await marks(full, () => undefined), [undefined]);
+});
+
+test('a refusal says that the earlier document can be left out', async () => {
+  const word = slideFile('a');
+  const messages = (files: (typeof word)[]) =>
+    buildContextMessages(
+      [
+        { role: 'user', content: 'Read it', imageAttachments: files },
+        { role: 'assistant', content: 'Done' },
+      ],
+      'And May?',
+      undefined,
+      { hosted: false, pickFilesToSend: (all) => all }
+    );
+  const errorOf = async (
+    provider: Parameters<typeof webChat>[0],
+    respond: () => Response,
+    files = [word]
+  ) => {
+    stubFetch(respond);
+    const parts = await readAll(
+      await webChat(provider, `m-${Math.random()}`, {
+        prompt: undefined,
+        messages: messages(files),
+      })
+    );
+    return parts.find((part) => part.type === 'error')?.error;
+  };
+  const lost = () => {
+    throw new TypeError('Failed to fetch');
+  };
+  assert.equal(
+    await errorOf('openai', lost),
+    "Couldn't reach OpenAI. Check your API key and connection, or leave out a.docx."
+  );
+  assert.equal(
+    await errorOf('openai', lost, []),
+    "Couldn't reach OpenAI. Check your API key and connection."
+  );
+  const tooLong = () =>
+    Response.json(
+      { type: 'error', error: { type: 'invalid_request_error', message: 'prompt is too long.' } },
+      { status: 400 }
+    );
+  assert.equal(
+    await errorOf('anthropic', tooLong, [word, slideFile('b')]),
+    'Anthropic: prompt is too long. Leaving out a.docx and 1 more may help.'
+  );
+  assert.equal(await errorOf('anthropic', tooLong, []), 'Anthropic: prompt is too long.');
+  assert.match((await errorOf('anthropic', () => refusal(413)))!, /or leave out a\.docx\.$/);
+  assert.doesNotMatch((await errorOf('anthropic', () => refusal(401)))!, /a\.docx/);
+});
+
 test('pages come back when they were not what was refused, and are left out only once', async () => {
   const search = { modelConfig: { webSearch: true }, webAccess: { search: true, links: false } };
   const pdf = bigPdf('scan', 1);
@@ -2549,4 +2658,163 @@ test('Claude keeps its cache: earlier files are named in the same words, and nev
     assert.deepEqual(second, first);
     assert.match(JSON.stringify(first), /not sent again[^]*attach the file again/);
   }
+});
+
+test('the request is the same up to the end of a document on every turn, and marked there', async () => {
+  const pdf = {
+    ...slideFile('p'),
+    name: 'plan.pdf',
+    mediaType: 'application/pdf',
+    dataUrl: 'data:application/pdf;base64,JVBERg==',
+  };
+  const word = slideFile('a');
+  const csvIn = { ...csvFile, id: 'f1' };
+  type Turn = Parameters<typeof buildContextMessages>[0][number];
+  const files: Record<string, { before: Turn[]; asked: Turn['imageAttachments'] }> = {
+    'a data file before it': {
+      before: [
+        { role: 'user', content: 'Sum it', imageAttachments: [csvIn] },
+        { role: 'assistant', content: '12' },
+      ],
+      asked: [word, pdf],
+    },
+    'a file that Python made before it': {
+      before: [
+        { role: 'user', content: 'Make a table' },
+        { role: 'assistant', content: 'Done', fileAttachments: [csvIn] },
+      ],
+      asked: [word],
+    },
+    'an older Word file before a PDF': {
+      before: [
+        { role: 'user', content: 'Read it', imageAttachments: [word] },
+        { role: 'assistant', content: 'Done' },
+      ],
+      asked: [pdf],
+    },
+    'a PDF alone': { before: [], asked: [pdf] },
+    'a Word file and a PDF that the model does not see': { before: [], asked: [word, pdf] },
+  };
+  const services = [
+    ['anthropic', 'claude-opus-5-6', false],
+    ['openrouter', 'anthropic/claude-opus-5.6', false],
+    ['openrouter', 'openai/gpt-6.3-astra', false],
+    ['openai', 'gpt-5.6', false],
+    ['openai', 'gpt-5.6', true],
+    ['google', 'gemini-3.1-pro', false],
+  ] as const;
+  const isMarked = (part: Record<string, unknown>) =>
+    Boolean(part.cache_control || part.prompt_cache_breakpoint);
+
+  for (const [provider, model, webSearch] of services) {
+    for (const [name, { before, asked = [] }] of Object.entries(files)) {
+      const readsPdfs = !name.endsWith('does not see');
+      const option = { type: 'text', provider, supportsFiles: readsPdfs } as ModelOption;
+      for (const hasPython of readsPdfs ? [false, true] : [true]) {
+        const history = [...before];
+        const starts: string[] = [];
+        for (let turn = 0; turn <= 5; turn += 1) {
+          const attached = turn === 0 ? asked : undefined;
+          const chatFiles = collectPythonFiles([
+            ...history,
+            { content: '', imageAttachments: attached },
+          ] as Parameters<typeof collectPythonFiles>[0]);
+          // As the chat adds it for a model that can't run Python.
+          const note = hasPython ? '' : `\n\n${getRunnablePythonNote(chatFiles, attached)}`;
+          const calls = stubFetch(() => refusal(401));
+          await readAll(
+            await webChat(provider, model, {
+              prompt: undefined,
+              webSearch,
+              webAccess: getWebAccess(provider, model, true),
+              python: hasPython ? { ...chatFiles, run: () => assert.fail() } : undefined,
+              readPictures: seeAll(),
+              readsPdfs,
+              messages: buildContextMessages(history, `Question ${turn}${note}`, attached, {
+                hosted: false,
+                pythonFileNames: hasPython ? chatFiles.names : undefined,
+                pickFilesToSend: (files) =>
+                  sortEarlierFiles(option, files, { asked: attached ?? [], runsPython: hasPython })
+                    .sent,
+              }),
+            })
+          );
+          const { messages, input, contents, tools, ...body } = calls[0].body;
+          const system = [body.system, body.instructions, body.systemInstruction];
+          if (webSearch) assert.ok(input, 'goes to the Responses API');
+          const parts = (messages ?? input ?? contents).flatMap(
+            (message: { role: string; content: string | object[]; parts?: object[] }) => {
+              const content = message.parts ?? message.content;
+              return (typeof content === 'string' ? [{ text: content }] : content).map((part) => ({
+                role: message.role,
+                ...part,
+              }));
+            }
+          );
+          const at = parts.findIndex(
+            (part: Record<string, unknown>) =>
+              (isMarked(part) || contents) && /End of the attached files/.test(String(part.text))
+          );
+          const label = `${provider} ${model} ${webSearch} ${hasPython}, ${name}, turn ${turn}`;
+          assert.notEqual(at, -1, label);
+          // At most four marks are allowed. Here they are the document's and the last answer's.
+          assert.ok(parts.filter(isMarked).length <= 2, label);
+          const start = JSON.stringify([
+            tools,
+            system,
+            parts.slice(0, at + 1).map(({ cache_control: _mark, ...part }: any) => part),
+          ]);
+          for (const file of asked) {
+            const holds = file === pdf ? 'JVBERg==' : 'Attached file: a.docx';
+            const isSent = file !== pdf || readsPdfs;
+            assert.equal(start.split(holds).length, isSent ? 2 : 1, label);
+            if (!isSent) assert.match(start, /plan\.pdf[^.]*\. You can't see its pages now/, label);
+          }
+          if (asked.includes(word)) assert.ok(start.includes('/9j/AAAA'), label);
+          assert.ok(!start.includes('Question'), label);
+          starts.push(start);
+          history.push(
+            { role: 'user', content: `Question ${turn}`, imageAttachments: attached },
+            { role: 'assistant', content: `Answer ${turn}` }
+          );
+        }
+        assert.equal(new Set(starts).size, 1, `${provider} ${model} ${hasPython}, ${name}`);
+      }
+    }
+  }
+});
+
+test('a document is marked only for the services that take it, and nothing else through OpenRouter', async () => {
+  const send = async (
+    provider: Parameters<typeof webChat>[0],
+    model: string,
+    file?: ReturnType<typeof slideFile>
+  ) => {
+    const calls = stubFetch(() => refusal(401));
+    await readAll(
+      await webChat(provider, model, {
+        prompt: undefined,
+        messages: buildContextMessages(
+          [
+            { role: 'user', content: 'Hi' },
+            { role: 'assistant', content: 'Hello' },
+          ],
+          'Read it',
+          file && [file],
+          { hosted: false }
+        ),
+      })
+    );
+    return (
+      JSON.stringify(calls[0].body).match(/cache_control|prompt_cache_breakpoint/g)?.length ?? 0
+    );
+  };
+  const word = slideFile('a');
+  assert.equal(await send('openrouter', 'anthropic/claude-opus-5.6', word), 1);
+  assert.equal(await send('openrouter', 'anthropic/claude-opus-5.6'), 0);
+  assert.equal(await send('openrouter', 'google/gemini-3.1-pro', word), 0);
+  assert.equal(await send('openai', 'gpt-6-luna', word), 1);
+  // Refused by models before 5.6, or unknown to them.
+  assert.equal(await send('openai', 'gpt-5.5', word), 0);
+  assert.equal(await send('openai', 'gpt-6-luna'), 0);
 });

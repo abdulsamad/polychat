@@ -6,8 +6,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MAX_CHAT_CONTENT_CHARS, MAX_CHAT_MESSAGE_CHARS, type ImageAttachment } from 'utils';
+import { DOCX_MEDIA_TYPE } from '@/utils';
 import {
   buildContextMessages,
+  isDocumentLong,
   describeFilesNotSent,
   getContextMessageLimit,
   HOSTED_CONTEXT_MESSAGES,
@@ -302,4 +304,123 @@ test('an empty reply does not move where the history starts', () => {
 
 test('free models mark nothing, since the server checks the message shape', () => {
   assert.deepEqual(cacheable(buildContextMessages(exchanges(2), 'next')), []);
+});
+
+const attached = (name: string, mediaType = 'application/pdf') => ({
+  ...photo(name),
+  mediaType,
+});
+const own = { hosted: false, pickFilesToSend: (files: ImageAttachment[]) => files };
+const sentFiles = (messages: ContextMessage[]) =>
+  messages.map(({ imageAttachments }) => imageAttachments?.map(({ name }) => name).join() ?? '');
+
+test('the latest document stays in its own message, the same on every turn', () => {
+  const lease = [attached('lease.pdf'), photo('door.png')];
+  const [first] = buildContextMessages([], 'When does it end?', lease, own);
+  assert.equal(first.isCacheable, true);
+  const history = [user('When does it end?', lease), reply('In May')];
+  for (let turn = 1; turn <= 5; turn += 1) {
+    const sent = buildContextMessages(history, `q${turn}`, undefined, own);
+    assert.deepEqual(sent[0], first);
+    assert.deepEqual(sentFiles(sent.slice(1)).join(''), '');
+    history.push(user(`q${turn}`), reply(`a${turn}`));
+  }
+});
+
+test('a newer document takes its place, and leaving it out sends none', () => {
+  const history = [
+    user('Read it', [attached('old.pdf')]),
+    reply('Done'),
+    user('And this', [attached('new.docx', DOCX_MEDIA_TYPE)]),
+    reply('Done'),
+    user('A table', [attached('sales.csv', 'text/csv')]),
+    reply('Done'),
+  ];
+  const sent = buildContextMessages(history, 'next', undefined, own);
+  assert.deepEqual(sentFiles(sent), ['', '', 'new.docx', '', '', '', '']);
+  assert.match(sent[0].content, /not sent again: old\.pdf/);
+  assert.doesNotMatch(sent[2].content, /not sent/);
+
+  const newer = buildContextMessages(history, 'next', [attached('third.txt', 'text/plain')], own);
+  assert.deepEqual(sentFiles(newer), ['', '', '', '', '', '', 'third.txt']);
+
+  // Left out, it isn't replaced by an older one.
+  history[2] = { ...history[2], isLeftOut: true };
+  const without = buildContextMessages(history, 'next', undefined, own);
+  assert.equal(sentFiles(without).join(''), '');
+  assert.match(without[2].content, /not sent again: new\.docx/);
+});
+
+test('free models and models that cannot read a document are told that it is not sent', () => {
+  const history = [user('Read it', [attached('lease.pdf'), photo('door.png')]), reply('Done')];
+  for (const options of [
+    {},
+    { hosted: true, pickFilesToSend: (files: ImageAttachment[]) => files },
+    { hosted: false },
+  ]) {
+    const [first] = buildContextMessages(history, 'next', undefined, options);
+    assert.equal(first.imageAttachments, undefined);
+    assert.match(first.content, /not sent again: lease\.pdf, door\.png/);
+  }
+  const [first] = buildContextMessages(history, 'next', undefined, {
+    hosted: false,
+    pickFilesToSend: (files) => files.filter(({ mediaType }) => mediaType !== 'image/png'),
+  });
+  assert.deepEqual(sentFiles([first]), ['lease.pdf']);
+  assert.match(first.content, /not sent again: door\.png/);
+});
+
+test('a document stays with its answer when older messages are dropped', () => {
+  const history = [
+    ...exchanges(2),
+    user('Read it', [attached('lease.pdf')]),
+    reply('It ends in May'),
+    ...exchanges(12),
+  ];
+  const sent = buildContextMessages(history, 'next', undefined, { ...own, maxMessages: 10 });
+  assert.deepEqual(sentFiles(sent.slice(0, 1)), ['lease.pdf']);
+  assert.equal(sent[1].content, 'It ends in May');
+  assert.equal(sent[2].role, 'user');
+  assert.ok(sent.length <= 13);
+  // Never twice, while it is within the limit.
+  const all = buildContextMessages(history, 'next', undefined, { ...own, maxMessages: 'all' });
+  assert.equal(sentFiles(all).filter(Boolean).length, 1);
+  assert.equal(all.length, history.length + 1);
+});
+
+test('a document that was refused does not fail the prompts after it', () => {
+  const failed = {
+    ...user('Read it', [attached('huge.pdf')]),
+    metadata: { requestState: 'failed' },
+  };
+  const before = [user('First', [attached('lease.pdf')]), reply('Done')];
+  const send = (history: ContextMessage[]) =>
+    sentFiles(buildContextMessages(history, 'next', undefined, own));
+  assert.deepEqual(send([...before, failed]), ['lease.pdf', '', '', '']);
+  // It was read, and only the end of the answer is missing.
+  assert.deepEqual(send([...before, failed, reply('It says')]), ['', '', 'huge.pdf', '', '']);
+});
+
+test('a document is long by what the provider counted, less the chat before it', () => {
+  const document = { ...user('Read it', [attached('lease.pdf')]), id: 'd' };
+  const answer = (firstInputTokens: number | undefined, rest = {}) => ({
+    ...reply('Done'),
+    metadata: { firstInputTokens },
+    ...rest,
+  });
+  const isLong = (...messages: Parameters<typeof isDocumentLong>[0][number][]) =>
+    isDocumentLong(messages, document);
+
+  assert.equal(isLong(document, answer(50_000)), true);
+  assert.equal(isLong(document, answer(49_999)), false);
+  assert.equal(isLong(document, answer(undefined)), false);
+  assert.equal(isLong(document), false);
+  // A small file in a long chat, and what the provider's own search read, are not the document.
+  assert.equal(isLong(user('x'.repeat(200_000)), document, answer(60_000)), false);
+  assert.equal(isLong(document, answer(90_000, { searchQueries: ['rent'] })), false);
+  // Firecrawl's results only reach later steps.
+  assert.equal(
+    isLong(document, answer(90_000, { searchQueries: ['rent'], searchService: 'firecrawl' })),
+    true
+  );
 });

@@ -13,7 +13,11 @@ import {
   cancelQueuedChatJobAtom,
   defaultConfig,
   dequeueNextChatJobAtom,
+  chatsBusyElsewhereAtom,
+  documentMessageAtom,
   earlierFilesAtom,
+  setLeftOutAtom,
+  toPromptMessage,
   enqueueChatJobAtom,
   getDefaultThread,
   getSettingsForModel,
@@ -233,6 +237,61 @@ test('files are offered again only once the prompt they went with has a reply', 
   store.set(enqueueChatJobAtom, third);
   reply(store, third);
   assert.deepEqual(names(), ['notes.txt']);
+
+  // One that failed doesn't go along, so it is offered at once, and no more once it is sent again.
+  const failed = attach('q4', 'plan.txt', 'text/plain');
+  store.set(enqueueChatJobAtom, failed);
+  const setState = (requestState: 'failed' | 'queued') => {
+    const message = store.get(threadMessagesAtom)[thread.id].at(-1)!;
+    store.set(upsertThreadMessageAtom, {
+      threadId: thread.id,
+      message: { ...message, metadata: { ...message.metadata, requestState } },
+    });
+  };
+  setState('failed');
+  assert.deepEqual(names(), ['plan.txt']);
+  setState('queued');
+  assert.deepEqual(names(), ['notes.txt']);
+});
+
+test('the next prompt carries the latest document sent, unless it is left out', () => {
+  const store = createStore();
+  const thread = getDefaultThread();
+  store.set(threadAtom, thread);
+  const attach = (id: string, name: string, mediaType: string) => ({
+    ...job(thread, id),
+    imageAttachments: [{ id: name, name, mediaType, size: 1, dataUrl: 'data:,' }],
+  });
+  const document = () => store.get(documentMessageAtom);
+  const name = () => document()?.imageAttachments?.[0].name;
+
+  const first = attach('q1', 'lease.pdf', 'application/pdf');
+  store.set(enqueueChatJobAtom, first);
+  store.set(dequeueNextChatJobAtom);
+  reply(store, first);
+  assert.equal(name(), 'lease.pdf');
+  // One waiting goes out before the next prompt, and pictures and data files change nothing.
+  store.set(enqueueChatJobAtom, attach('q2', 'notes.txt', 'text/plain'));
+  store.set(enqueueChatJobAtom, attach('q3', 'sales.csv', 'text/csv'));
+  assert.equal(name(), 'notes.txt');
+
+  const id = document()!.id;
+  store.set(setLeftOutAtom, { id, isLeftOut: true });
+  assert.equal(document()?.isLeftOut, true);
+  store.set(setLeftOutAtom, { id, isLeftOut: false });
+  assert.equal(document()?.isLeftOut, undefined);
+
+  // Sent again, its document stays out of later questions, whatever its state becomes.
+  const again = { ...attach('q4', 'plan.txt', 'text/plain'), isLeftOut: true as const };
+  store.set(enqueueChatJobAtom, again);
+  assert.equal(document()?.isLeftOut, true);
+  assert.equal(toPromptMessage(again, { requestState: 'streaming' }).isLeftOut, true);
+  store.set(setLeftOutAtom, { id: again.userMessageId, isLeftOut: false });
+
+  // Another tab's chat isn't this one's to change.
+  store.set(chatsBusyElsewhereAtom, { [thread.id]: true });
+  store.set(setLeftOutAtom, { id, isLeftOut: true });
+  assert.equal(document()?.isLeftOut, undefined);
 });
 
 test('a prompt leaving the queue clears the error an earlier reply left', () => {

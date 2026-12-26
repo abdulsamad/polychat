@@ -43,6 +43,12 @@ const isGptWithoutToolReasoning = (modelId: string) => {
   return version?.major === 5 && version.minor >= 6;
 };
 
+/** Models that can be told to cache a request up to a point in it. Earlier ones only do it alone. */
+export const hasCacheBreakpoints = (modelId: string) => {
+  const version = gptVersion(modelId);
+  return Boolean(version && (version.major > 5 || (version.major === 5 && version.minor >= 6)));
+};
+
 // Claude models that take temperature and top P only with thinking off, and those of them that
 // cannot switch thinking off at all.
 const claudeSamplingWithoutThinking = /claude-(?:sonnet-5|opus-5|haiku-5|fable-5|opus-4-[78])/i;

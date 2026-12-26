@@ -128,6 +128,11 @@ const Privacy = () => (
           reads images also gets up to 20 pictures from them, without hidden details such as where a
           photo was taken. The file itself isn&apos;t sent.
         </li>
+        <li>
+          With your own key, your latest document in a chat goes to the model again with each later
+          message, along with other files from the same message, until you attach another document
+          or leave it out. A document is a Word, PowerPoint, PDF, TXT or Markdown file.
+        </li>
       </LegalList>
     </LegalSection>
 
