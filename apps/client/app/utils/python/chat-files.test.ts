@@ -2,7 +2,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MAX_CHAT_CONTENT_CHARS, MAX_CHAT_MESSAGE_CHARS } from 'utils';
-import { DOCX_MEDIA_TYPE, isDrawableImage, PPTX_MEDIA_TYPE, XLSX_MEDIA_TYPE } from '@/utils';
+import {
+  DOCX_MEDIA_TYPE,
+  isDrawableImage,
+  PDF_MEDIA_TYPE,
+  PPTX_MEDIA_TYPE,
+  XLSX_MEDIA_TYPE,
+} from '@/utils';
 import {
   canOpenOfficeFile,
   collectPythonFiles,
@@ -10,6 +16,9 @@ import {
   describePartlyRead,
   getRunnablePythonNote,
   getTextBeside,
+  hasDataOrDocument,
+  hasDocument,
+  hasPdf,
   safeName,
   sendOfficeFilesAsText,
 } from './chat-files';
@@ -200,6 +209,20 @@ test('the note for models that cannot run Python names the files as Run does', (
   assert.match(getRunnablePythonNote(chat), /such as Report\.docx\.md/);
 });
 
+test('code can open a PDF, which alone brings no note for a model without Python', () => {
+  const pdf = collectPythonFiles([
+    { imageAttachments: [file('1', 'report.pdf', 'a', PDF_MEDIA_TYPE)] },
+    { fileAttachments: [file('2', 'report.pdf', 'b', PDF_MEDIA_TYPE)] },
+  ]).files;
+  assert.deepEqual(
+    pdf.map(({ name }) => name),
+    ['report.pdf', 'report-2.pdf']
+  );
+  assert.deepEqual([hasPdf(pdf), hasDocument(pdf), hasDataOrDocument(pdf)], [true, false, false]);
+  const both = collectPythonFiles([{ imageAttachments: [file('3', 'sales.csv', 'c')] }]).files;
+  assert.deepEqual([hasPdf(both), hasDataOrDocument([...pdf, ...both])], [false, true]);
+});
+
 const sheet = (id: string, name = 'book.xlsx') => {
   const bytes = workbook([{ name: 'Sales', data: '<row><c><v>42</v></c></row>'.repeat(3_000) }]);
   return {
@@ -256,7 +279,7 @@ const office = (
 });
 const picture = '<w:p><w:r><w:drawing><a:blip/></w:drawing></w:r></w:p>';
 
-test('Word and PowerPoint files are there for Python too, and other documents are not', () => {
+test('Word, PowerPoint and PDF files are there for Python too, and other documents are not', () => {
   const { files } = collectPythonFiles([
     {
       imageAttachments: [
@@ -269,7 +292,7 @@ test('Word and PowerPoint files are there for Python too, and other documents ar
   ]);
   assert.deepEqual(
     files.map(({ name }) => name),
-    ['a.docx', 'b.pptx']
+    ['a.docx', 'b.pptx', 'c.pdf']
   );
 });
 

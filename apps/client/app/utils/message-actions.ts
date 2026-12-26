@@ -2,7 +2,8 @@ import type { ImageAttachment } from 'utils';
 
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import type { IMessage } from '@/store';
-import { isDataFile, isDocument } from '@/utils/python/chat-files';
+import { getLargePdfs } from '@/utils/pdf';
+import { isDocument, isPythonFile } from '@/utils/python/chat-files';
 
 /** Older chats may hold a .doc file, which the other providers' SDKs refuse. */
 const isRefusedWordFile = (mediaType: string, model: ModelOption) =>
@@ -10,14 +11,19 @@ const isRefusedWordFile = (mediaType: string, model: ModelOption) =>
 
 /**
  * Whether a model can take every one of these files with a prompt. One whose replies run Python
- * (`canRunPython`) takes any data file, since code reads it. Word and PowerPoint files go to every
+ * (`canRunPython`) takes any data file or PDF, of any size, since code reads it. Word and PowerPoint files go to every
  * text model as text.
  */
 export const canModelReadFiles = (
   model: ModelOption | undefined,
-  files: readonly Pick<ImageAttachment, 'mediaType'>[],
+  files: readonly (Pick<ImageAttachment, 'mediaType'> & { size?: number })[],
   runsPython = false
 ) =>
+  (runsPython ||
+    !getLargePdfs(
+      files.map(({ mediaType, size = 0 }) => ({ mediaType, size })),
+      model?.provider
+    ).length) &&
   files.every(({ mediaType }) =>
     mediaType.startsWith('image/')
       ? model?.type === 'text'
@@ -28,7 +34,7 @@ export const canModelReadFiles = (
         : model?.type === 'text' &&
           ((model.supportsFiles && !isRefusedWordFile(mediaType, model)) ||
             isDocument({ mediaType }) ||
-            (runsPython && isDataFile({ mediaType })))
+            (runsPython && isPythonFile({ mediaType })))
   );
 
 /** A video that was paid for and can still be watched or fetched. No resend may replace it. */

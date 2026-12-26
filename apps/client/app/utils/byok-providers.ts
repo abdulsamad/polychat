@@ -53,6 +53,8 @@ import {
   type WebAccess,
 } from './model-capabilities';
 import { createFirecrawlTools, type FirecrawlOutput } from './firecrawl';
+import { PDF_MEDIA_TYPE } from '.';
+import { describeLargePdfs, getLargePdfs } from './pdf';
 import { hasWebLink, splitWebLinks } from './web-links';
 import {
   countSentFiles,
@@ -62,18 +64,22 @@ import {
 } from './document-pictures';
 import {
   describeDataFile,
+  describePdf,
   getDocumentChars,
   hasDocument,
+  hasPdf,
   hasPicturesInside,
+  isDataOrDocument,
   isDocument,
   isOfficeFile,
-  isPythonFile,
+  isPdf,
   isTextFile,
   labelPicture,
   type PythonFiles,
 } from './python/chat-files';
 import {
   ATTACHED_DOCUMENT_NOTE,
+  ATTACHED_PDF_NOTE,
   AVAILABLE_PYTHON,
   DOCUMENT_NOTE,
   SCIPY_NOTE,
@@ -340,7 +346,12 @@ const statusOf = (thrown: unknown) => {
 };
 
 /** Turns a provider failure into a message that says what to fix. */
-const describeProviderError = (provider: ByokProvider, credential: string, thrown: unknown) => {
+const describeProviderError = (
+  provider: ByokProvider,
+  credential: string,
+  thrown: unknown,
+  pdfs: readonly ImageAttachment[] = []
+) => {
   const label = modelProviderLabels[provider];
   const error = RetryError.isInstance(thrown) ? thrown.lastError : thrown;
   const status = statusOf(thrown);
@@ -359,6 +370,12 @@ const describeProviderError = (provider: ByokProvider, credential: string, throw
   }
   if (status === 402) {
     return `${label} says this account has no credit left. Add credit with the provider, then retry.`;
+  }
+  if (status === 413) {
+    return (
+      describeLargePdfs(pdfs, provider) ??
+      `This message is too large for ${label}. Shorten it, or attach less.`
+    );
   }
   if (status === 429) return `${label} is limiting requests. Wait a moment, then retry.`;
   if (status === 404) return `${label} couldn't find this model, or your key can't use it.`;
@@ -417,12 +434,20 @@ const isSearchRefusal = (provider: ByokProvider, error: unknown) => {
   return [400, 403, 404, 422].includes(status);
 };
 
-/** Other statuses say nothing about what was sent. Some servers answer 500 to a second picture. */
+/** Claude answers an empty balance with a 400. */
+const isBillingRefusal = (error: unknown) =>
+  /credit balance|billing/i.test(String((error as Error).message));
+
+/**
+ * Whether it may have failed for the pictures in documents, or for a PDF that is locked, too long or
+ * too large. Other statuses say nothing about what was sent. Some servers answer 500 to a second
+ * picture.
+ */
 const isPictureRefusal = (provider: ByokProvider, error: unknown) => {
   const status = statusOf(error);
   // As in isSearchRefusal.
   if (status === undefined) return provider === 'openai';
-  if (isKeyRefusal(status, error)) return false;
+  if (isKeyRefusal(status, error) || isBillingRefusal(error)) return false;
   return [400, 404, 413, 415, 422].includes(status) || (status >= 500 && provider === 'ollama');
 };
 
@@ -438,6 +463,7 @@ export const streamByokText = async ({
   imageTool,
   python,
   readPictures,
+  readsPdfs,
   idsWithoutPictures,
   customInstructions,
   modelConfig,
@@ -464,7 +490,9 @@ export const streamByokText = async ({
   python?: PythonToolOptions;
   /** Set for a model that reads images: it also gets the pictures inside Word and PowerPoint files. */
   readPictures?: typeof readDocumentPictures;
-  /** Documents of older turns that are here for Python. Their pictures went with those turns. */
+  /** Off for a model that can't read PDFs, whose Python opens them instead. */
+  readsPdfs: boolean;
+  /** Documents and PDFs of older turns, here for Python. Their pictures and pages went with those. */
   idsWithoutPictures?: ReadonlySet<string>;
   customInstructions?: string;
   modelConfig?: IBaseModelConfig;
@@ -609,17 +637,19 @@ export const streamByokText = async ({
   const sentMessages: Parameters<typeof toModelMessage>[0][] = messages ?? [
     { role: 'user', content: prompt || '', imageAttachments },
   ];
+  const isNew = ({ id }: ImageAttachment) => !idsWithoutPictures?.has(id);
+  const newFiles = sentMessages.flatMap(({ imageAttachments: files = [] }) => files).filter(isNew);
+  const readPdfs = readsPdfs ? newFiles.filter(isPdf) : [];
+  const largePdfs = getLargePdfs(newFiles, providerName);
   const documents = readPictures
     ? sentMessages.map(({ imageAttachments: files = [] }) =>
-        files.filter((file) => isDocument(file) && !idsWithoutPictures?.has(file.id))
+        files.filter((file) => isDocument(file) && isNew(file))
       )
     : [];
   /** By the document's id. The new prompt's come first, and the files that it had share the room. */
   const seeDocuments = async (canRunCode: boolean) => {
     const seen = new Map<string, SeenDocument>();
-    let room =
-      MAX_SENT_PICTURES -
-      countSentFiles(sentMessages.flatMap(({ imageAttachments: files = [] }) => files));
+    let room = MAX_SENT_PICTURES - countSentFiles(newFiles);
     for (const files of [...documents].reverse()) {
       if (!files.length || room <= 0) continue;
       const read = await readPictures?.(
@@ -642,6 +672,7 @@ export const streamByokText = async ({
   const startStream = async (
     withOwnTools: boolean,
     withSearch: boolean,
+    withPages: boolean,
     seen?: ReadonlyMap<string, SeenDocument>
   ) => {
     const webTools = toWebTools(withSearch);
@@ -660,6 +691,8 @@ export const streamByokText = async ({
             namesFiles: index === sentMessages.length - 1 && profile !== 'grammar-corrector',
             seen,
             readsPictures: Boolean(readPictures),
+            readsPdfs,
+            sentPdfs: withPages ? readPdfs.filter((file) => !largePdfs.includes(file)) : [],
           })
         )
       ),
@@ -817,6 +850,8 @@ export const streamByokText = async ({
       const withImageTokens = (chatTokens: number | undefined, imageTokens: number) =>
         chatTokens === undefined ? undefined : chatTokens + imageTokens;
 
+      let withPages = true;
+      let werePagesSuspected = false;
       let hasPictures = documents.some(({ length }) => length > 0);
       let withPictures = hasPictures;
       let werePicturesSuspected = false;
@@ -840,13 +875,17 @@ export const streamByokText = async ({
 
       const pump = async (withOwnTools: boolean, withSearch: boolean) => {
         const seen = await getSeen(withOwnTools);
-        for await (const part of (await startStream(withOwnTools, withSearch, seen)).fullStream) {
+        for await (const part of (await startStream(withOwnTools, withSearch, withPages, seen))
+          .fullStream) {
           if (part.type === 'text-delta') {
             replyText += part.text;
             send({ type: 'text', text: part.text });
           } else if (part.type === 'start-step') {
             hasBegun = true;
-            if (hasPictures && !withPictures && !areMissedTold) {
+            const arePagesMissed = withPages
+              ? readPdfs.some((file) => largePdfs.includes(file))
+              : readPdfs.length > 0;
+            if ((arePagesMissed || (hasPictures && !withPictures)) && !areMissedTold) {
               areMissedTold = true;
               controller.enqueue({ type: 'document-pictures', state: 'left-out' });
             }
@@ -1050,16 +1089,31 @@ export const streamByokText = async ({
           break;
         } catch (error) {
           const canAskAgain = !hasOutput && !signal?.aborted;
-          if (hasPictures && canAskAgain && !hasBegun && isPictureRefusal(providerName, error)) {
+          const refusedPdfs = withPages ? readPdfs : [];
+          if (canAskAgain && !hasBegun && isPictureRefusal(providerName, error)) {
             const canDropMore = withSearch || withOwnTools;
-            // Pictures first, as few refusals say what they are about.
-            if (withPictures && (!werePicturesSuspected || !canDropMore)) {
+            // Only once, and only where Python can open the PDFs instead.
+            const dropsPages =
+              !werePagesSuspected &&
+              readPdfs.length > largePdfs.length &&
+              withOwnTools &&
+              Boolean(pythonTools);
+            const dropsPictures = withPictures && (!werePicturesSuspected || !canDropMore);
+            // These first and together, as few refusals say what they are about.
+            if (dropsPages || dropsPictures) {
+              if (dropsPages) {
+                withPages = false;
+                werePagesSuspected = true;
+              }
               withPictures = false;
               werePicturesSuspected = true;
               continue;
             }
             // Refused without them too, so they go again while something else is left out.
-            if (!withPictures && canDropMore) withPictures = true;
+            if (canDropMore) {
+              withPages = true;
+              withPictures = hasPictures;
+            }
           }
           // Search is on by default, so a key or model it doesn't work for must still answer.
           if (withSearch && canAskAgain && !hasBegun && isSearchRefusal(providerName, error)) {
@@ -1072,6 +1126,8 @@ export const streamByokText = async ({
           if (withOwnTools && canAskAgain && isToolRejection(error)) {
             if (pendingImages) setPendingImages(0);
             withOwnTools = false;
+            // Python can't open the PDFs any more.
+            withPages = true;
             // They were what it refused, so search may work after all.
             withSearch ||= wasRefused;
             wasRefused = false;
@@ -1081,7 +1137,7 @@ export const streamByokText = async ({
           sendUnreadPages();
           controller.enqueue({
             type: 'error',
-            error: describeProviderError(providerName, apiKey, error),
+            error: describeProviderError(providerName, apiKey, error, refusedPdfs),
           });
           break;
         }
@@ -1229,43 +1285,64 @@ const toModelMessage = async (
     namesFiles,
     seen,
     readsPictures,
+    readsPdfs,
+    sentPdfs,
   }: {
     canCache: boolean;
     namesFiles: boolean;
     readsPictures: boolean;
+    readsPdfs: boolean;
+    sentPdfs: readonly ImageAttachment[];
     seen?: ReadonlyMap<string, SeenDocument>;
   }
 ) => {
   // Only Gemini takes text and CSV as files; the other SDKs refuse them. None take an Office file.
   const dataFiles = imageAttachments.filter(
     (file) =>
-      (python || provider !== 'google' ? isPythonFile(file) : isOfficeFile(file)) ||
+      (python || provider !== 'google' ? isDataOrDocument(file) : isOfficeFile(file)) ||
       (provider !== 'google' && isTextFile(file))
   );
-  const described = new Set(dataFiles.map(({ id }) => python?.names.get(id)));
+  const pdfs = imageAttachments.filter(isPdf);
+  const isSent = (file: ImageAttachment) =>
+    !dataFiles.includes(file) && (!isPdf(file) || sentPdfs.includes(file));
+  const described = new Set([...dataFiles, ...pdfs].map(({ id }) => python?.names.get(id)));
   const otherFiles =
     canRunCode && namesFiles
       ? (python?.files ?? []).filter(({ name }) => !described.has(name))
       : [];
   const getPythonName = ({ id }: ImageAttachment) =>
     canRunCode ? python?.names.get(id) : undefined;
+  const notes = [
+    hasDocument(python?.files ?? []) && ATTACHED_DOCUMENT_NOTE,
+    hasPdf(python?.files ?? []) && ATTACHED_PDF_NOTE,
+  ].filter(Boolean);
+  const hasEarlier = (extension: RegExp, test = (_name: string) => true) =>
+    earlierDataFiles.some(({ pythonName }) => extension.test(pythonName) && test(pythonName));
+  const canSeePages = (pythonName: string) => {
+    const size = python?.files.find(({ name }) => name === pythonName)?.size ?? 0;
+    return !getLargePdfs([{ mediaType: PDF_MEDIA_TYPE, size }], provider).length;
+  };
+  const notSentAgain = [
+    readsPictures && hasEarlier(/\.(?:docx|pptx)$/i) && 'Pictures inside Word and PowerPoint files',
+    readsPdfs && hasEarlier(/\.pdf$/i, canSeePages) && 'Pages of PDFs',
+  ].filter(Boolean);
   const text = [
     ...(await Promise.all(
       dataFiles.map((file) =>
         describeDataFile(file, getPythonName(file), undefined, seen?.get(file.id))
       )
     )),
+    ...pdfs
+      .filter((file) => getPythonName(file) || !isSent(file))
+      .map((file) => describePdf(file, getPythonName(file), isSent(file))),
     otherFiles.length > 0 &&
       `[From earlier in the chat, there for Python to open: ${otherFiles.map(({ name }) => JSON.stringify(name)).join(', ')}]`,
-    canRunCode &&
-      namesFiles &&
-      hasDocument(python?.files ?? []) &&
-      `[Note from the app: ${ATTACHED_DOCUMENT_NOTE}]`,
+    canRunCode && namesFiles && notes.length > 0 && `[Note from the app: ${notes.join(' ')}]`,
     content,
     // Only here is it known whether the request has Python after all.
     earlierDataFiles.length > 0 &&
       (canRunCode
-        ? `[Attached earlier, still there for Python to open: ${earlierDataFiles.map(({ pythonName }) => pythonName).join(', ')}${readsPictures && earlierDataFiles.some(({ pythonName }) => /\.(?:docx|pptx)$/i.test(pythonName)) ? ". Pictures inside Word and PowerPoint files are not sent again. If the user asks what one shows and the chat so far doesn't say, tell them to attach the file again" : ''}]`
+        ? `[Attached earlier, still there for Python to open: ${earlierDataFiles.map(({ pythonName }) => pythonName).join(', ')}${notSentAgain.length ? `. ${notSentAgain.join(' and ')} are not sent again. If the user asks what one shows and the chat so far doesn't say, tell them to attach the file again` : ''}]`
         : describeFilesNotSent(earlierDataFiles.map(({ name }) => name))),
   ]
     .filter(Boolean)
@@ -1274,7 +1351,7 @@ const toModelMessage = async (
     role,
     content: toModelContent(
       text,
-      imageAttachments.filter((attachment) => !dataFiles.includes(attachment)),
+      imageAttachments.filter(isSent),
       dataFiles.flatMap((file) =>
         (seen?.get(file.id)?.images ?? []).map((picture) => ({
           label: labelPicture(picture, getPythonName(file) ?? file.name),

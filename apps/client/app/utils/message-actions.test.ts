@@ -75,3 +75,21 @@ test('Word and PowerPoint files go to every text model, and an old .doc only to 
     assert.equal(canRead('ollama', mediaType, { supportsFiles: false }), false);
   }
 });
+
+test('a model that runs Python takes the files that code can open, and no others', () => {
+  const canRead = (mediaType: string) =>
+    canModelReadFiles({ type: 'text', provider: 'ollama' } as ModelOption, [{ mediaType }], true);
+  assert.equal(canRead('application/pdf'), true);
+  assert.equal(canRead('text/csv'), true);
+  assert.equal(canRead('text/plain'), false);
+  assert.equal(canRead('image/png'), false);
+
+  // Python opens a PDF that is too large for the provider.
+  const canOpen = (runsPython: boolean) =>
+    canModelReadFiles(
+      { type: 'text', provider: 'openai', supportsFiles: true } as ModelOption,
+      [{ mediaType: 'application/pdf', size: 60_000_000 }],
+      runsPython
+    );
+  assert.deepEqual([canOpen(true), canOpen(false)], [true, false]);
+});

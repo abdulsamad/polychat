@@ -708,7 +708,7 @@ const ThreadSettingsFields = ({
                 'Run Python',
                 pythonUnavailable
                   ? pythonUnavailableText[pythonUnavailable]
-                  : 'Works out numbers, reads CSV, Excel, JSON, Word and PowerPoint files, and makes charts and documents. The code runs in your browser, with no internet access. The first use downloads about 21 MB.',
+                  : 'Works out numbers, reads CSV, Excel, JSON, Word, PowerPoint and PDF files, and makes charts and documents. The code runs in your browser, with no internet access. The first use downloads about 21 MB.',
                 !pythonUnavailable && modelConfig.pythonTool !== false,
                 (checked) => updateModelConfig({ pythonTool: checked ? undefined : false }),
                 Boolean(pythonUnavailable)

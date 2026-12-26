@@ -32,9 +32,11 @@ import {
   getFileMediaType,
   MAX_HOSTED_FILE_BYTES,
   MAX_IMAGE_ATTACHMENTS,
+  PDF_MEDIA_TYPE,
 } from '@/utils';
 import { canModelReadFiles } from '@/utils/message-actions';
-import { isDataFile, isPythonFile } from '@/utils/python/chat-files';
+import { describePdfPages } from '@/utils/pdf';
+import { isDataFile, isPdf, isPythonFile } from '@/utils/python/chat-files';
 import {
   describeUnsupportedFiles,
   getUploadBytes,
@@ -391,7 +393,7 @@ const Compare = () => {
     const others = blockers.length - 1;
     const name = `${findModel(first.model)?.text ?? first.model}${others ? ` and ${others} more` : ''}`;
     const isPythonOff =
-      isDataFile({ mediaType }) &&
+      (isDataFile({ mediaType }) || isPdf({ mediaType })) &&
       blockers.every(
         (target) => target.settings?.pythonTool === false && !getPythonUnavailable(target)
       );
@@ -402,7 +404,7 @@ const Compare = () => {
   };
   const attachableNames = [
     canAttachType('image/png') && 'images',
-    canAttachType('text/csv') && 'CSV, Excel, JSON',
+    canAttachType('text/csv') && 'PDF, CSV, Excel, JSON',
     canAttachType(DOCX_MEDIA_TYPE) && 'Word or PowerPoint files',
   ]
     .filter(Boolean)
@@ -423,7 +425,7 @@ const Compare = () => {
   const fileProblem = unreadableFile
     ? `${getUnreadableReason(unreadableFile.mediaType, unreadableFile.name)} You can also remove the file.`
     : isOverFileLimit
-      ? `Send up to ${MAX_IMAGE_ATTACHMENTS} files, with 2 MB of images, CSV and JSON files. Remove some first.`
+      ? `Send up to ${MAX_IMAGE_ATTACHMENTS} files, with 2 MB of images, PDF, CSV and JSON files. Remove some first.`
       : undefined;
   // A follow-up sends the last run's files again. Those from before it only Python can open.
   const filesLeftOut =
@@ -453,6 +455,12 @@ const Compare = () => {
     sentAlong: isFollowingUp ? run?.imageAttachments : undefined,
     runsPython: fileTargets.every(canRunPython),
   });
+  const pagesNote = canAttachType(PDF_MEDIA_TYPE)
+    ? describePdfPages(shownFiles, {
+        count: fileTargets.length,
+        seeing: fileTargets.filter(({ model }) => findModel(model)?.supportsFiles).length,
+      })
+    : undefined;
   const canSubmit =
     isReady &&
     Boolean(trimmedPrompt) &&
@@ -659,7 +667,7 @@ const Compare = () => {
       toast.error(
         describeUnsupportedFiles(
           picks,
-          'Only images, CSV, Excel, JSON, Word and PowerPoint files can be attached.'
+          'Only images, PDF, CSV, Excel, JSON, Word and PowerPoint files can be attached.'
         ),
         { duration: 8000 }
       );
@@ -681,7 +689,7 @@ const Compare = () => {
       return true;
     });
     if (accepted.length < Math.min(picked.length, Math.max(0, room))) {
-      toast.error('A comparison takes up to 2 MB of images, CSV and JSON files.');
+      toast.error('A comparison takes up to 2 MB of images, PDF, CSV and JSON files.');
     }
     const attachments = await readFiles(accepted);
     if (accountRef.current !== accountId) return;
@@ -1460,6 +1468,11 @@ const Compare = () => {
               {fileProblem && (
                 <p role="status" className="mb-2 px-1 text-xs text-destructive">
                   {fileProblem}
+                </p>
+              )}
+              {pagesNote && (
+                <p role="status" className="mb-2 px-1 text-xs text-muted-foreground">
+                  {pagesNote}
                 </p>
               )}
               {partlyReadNote && (

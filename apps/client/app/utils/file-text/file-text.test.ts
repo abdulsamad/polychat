@@ -87,6 +87,8 @@ test('only files with something to show open, from the file itself or a pointer 
     getFileOpening({ id: 'a', name: 'a', size: 1, mediaType, dataUrl, fileId } as ImageAttachment);
   assert.equal(file('image/png'), 'picture');
   assert.equal(file('application/pdf'), 'pdf');
+  assert.equal(file('application/pdf', '', 'f'.repeat(64)), 'pdf');
+  assert.equal(file('application/pdf', ''), undefined);
   assert.equal(file('application/pdf', 'https://a.example/a.pdf'), undefined);
   assert.equal(file(DOCX_MEDIA_TYPE), 'text');
   assert.equal(file(DOCX_MEDIA_TYPE, '', 'f'.repeat(64)), 'text');

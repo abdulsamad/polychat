@@ -156,7 +156,7 @@ interface RunFiles {
   latest?: ImageAttachment[];
   /** Sent with the turn before. */
   previous?: ImageAttachment[];
-  /** Data files from turns before that, for the columns that run Python. */
+  /** Data files, documents and PDFs from turns before that, for the columns that run Python. */
   earlierData?: ImageAttachment[];
 }
 
@@ -666,6 +666,7 @@ const useCompareRun = ({
           provider,
           python: pythonFiles && python && { ...pythonFiles, run: python.run },
           readPictures: option?.supportsVision ? readDocumentPictures : undefined,
+          readsPdfs: !option || Boolean(option.supportsFiles),
           idsWithoutPictures: new Set(images.earlierData?.map(({ id }) => id)),
           // The neutral profile keeps every model on the same system prompt unless the slot
           // picks another preset. The custom profile is never offered in compare.

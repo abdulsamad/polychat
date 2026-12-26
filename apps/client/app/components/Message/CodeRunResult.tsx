@@ -116,7 +116,7 @@ const Outcome = ({ outcome, source }: { outcome: CodeRunOutcome; source: CodeRun
               ? `Files this code can open: ${fileNames.join(', ')}.`
               : source.areFilesGone
                 ? "History doesn't keep attached files, so this code can't open them. Compare again with the file to run it."
-                : 'Python can open CSV, Excel, JSON, Word and PowerPoint files attached to this conversation. There are none yet.'}
+                : 'Python can open CSV, Excel, JSON, Word, PowerPoint and PDF files attached to this conversation. There are none yet.'}
         </p>
       )}
       {error?.startsWith('ModuleNotFoundError') && source.addToMessage && (
