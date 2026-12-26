@@ -281,6 +281,15 @@ const DataCheckReport = ({
         <div className="flex flex-1 flex-col items-center justify-center gap-1 px-4 text-center">
           <h3 className="font-semibold">{failure.title}</h3>
           <p className="text-sm text-muted-foreground">{failure.detail}</p>
+          {result && 'failure' in result && result.failure === 'not-loaded' && (
+            <Button
+              type="button"
+              variant="outline"
+              className="mt-3 pointer-coarse:h-11"
+              onClick={() => requestDataCheck({ attachment, table }, true)}>
+              Try again
+            </Button>
+          )}
         </div>
       )}
       {check && (

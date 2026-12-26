@@ -37,6 +37,7 @@ import {
 import { format } from 'date-fns';
 import { toast } from 'sonner';
 import { BUSY_ELSEWHERE_REFUSAL } from '@/utils/chat-tab-locks';
+import { DemoFileError } from '@/utils/demo-files';
 
 import type { Route } from '@/react-router/types/root';
 import {
@@ -724,7 +725,9 @@ const ThreadsList = () => {
                       description:
                         error instanceof RangeError
                           ? 'Its files are too large for one JSON file. Settings > Backup can save them.'
-                          : undefined,
+                          : error instanceof DemoFileError
+                            ? error.message
+                            : undefined,
                     });
                   })
               }>

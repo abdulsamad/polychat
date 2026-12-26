@@ -25,6 +25,7 @@ import { getPreviewKind, type PreviewKind } from '@/utils/code-preview';
 import useCodeRun, { type PythonBlock } from '@/hooks/useCodeRun';
 import { moveThread, stopFollowing } from '@/hooks/useFollowLatest';
 import useLongCode, { CAPPED_CODE_HEIGHT, CAPPED_CODE_MASK } from '@/hooks/useLongCode';
+import useShowResult from '@/hooks/useShowResult';
 import { CodeRunContext } from './code-run';
 import CodePreview from './CodePreview';
 import CodeRunResult, { describeCodeRun } from './CodeRunResult';
@@ -184,19 +185,22 @@ const CodeBlock = ({
     observer.observe(result);
     return () => observer.disconnect();
   }, [isRunning, hasResult]);
+  const blockRef = useRef<HTMLElement>(null);
+  const showResultWhenDone = useShowResult(blockRef, resultRef, hasResult);
   const pressRun = () => {
     if (!isComplete) return;
     if (!isRunning) {
+      showResultWhenDone();
       ranAtRef.current = performance.now();
       void run();
       // A double tap on Run would otherwise stop what it started.
     } else if (performance.now() - ranAtRef.current > 500) stop();
+    else showResultWhenDone();
   };
   const isDemoThread = useAtomValue(isDemoThreadAtom);
   const [view, setView] = useState<View>(isDemoThread ? 'preview' : 'code');
   // Panels fade in only after a switch, not when the reply first appears.
   const [hasSwitched, setHasSwitched] = useState(false);
-  const blockRef = useRef<HTMLElement>(null);
   const switchTo = (next: View) => {
     flushSync(() => {
       setView(next);
