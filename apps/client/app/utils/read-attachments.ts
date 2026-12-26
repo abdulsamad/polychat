@@ -5,11 +5,13 @@ import {
   getAttachmentKind,
   getFileMediaType,
   isTouchDevice,
+  PDF_MEDIA_TYPE,
   PPTX_MEDIA_TYPE,
   readFileAsDataUrl,
   XLSX_MEDIA_TYPE,
 } from '@/utils';
-import { canOpenOfficeFile, isOfficeFile, isPythonFile } from '@/utils/python/chat-files';
+import { hasPdfMark, PDF_MARK_WITHIN } from '@/utils/pdf';
+import { canOpenOfficeFile, isOfficeFile, isPdf, isPythonFile } from '@/utils/python/chat-files';
 import { FILE_MISSING_TEXT, toFile } from '@/utils/stored-files';
 
 type FileInfo = Pick<File, 'name' | 'type' | 'size'>;
@@ -55,6 +57,14 @@ const sizeLimits = [
     limit: 25,
     touchLimit: 5,
     advice: 'Compress its pictures or keep only the slides you need',
+  },
+  {
+    mediaType: PDF_MEDIA_TYPE,
+    kind: 'PDF',
+    limit: 100,
+    // An export, a third larger, must stay under what importing takes on a phone.
+    touchLimit: 30,
+    advice: 'Keep only the pages you need',
   },
 ];
 
@@ -165,7 +175,7 @@ export const fitInChat = <T extends FileInfo>(
     fitting,
     problem:
       first &&
-      `A chat can hold up to ${MAX_CHAT_MB} MB of data, Word and PowerPoint files. To use ${first}${others.length ? ` and ${others.length} more` : ''}, start a new chat.`,
+      `A chat can hold up to ${MAX_CHAT_MB} MB of data, Word, PowerPoint and PDF files. To use ${first}${others.length ? ` and ${others.length} more` : ''}, start a new chat.`,
   };
 };
 
@@ -185,6 +195,15 @@ const describeLargeFiles = (files: readonly FileInfo[]) => {
     ];
   });
 };
+
+const describeClosedPdfs = ([first, ...others]: readonly ImageAttachment[]) =>
+  first
+    ? [
+        others.length
+          ? `Couldn't open ${first.name} and ${others.length} more. Check that they open, then attach new copies.`
+          : `Couldn't open ${first.name}. Check that it opens, then attach a new copy.`,
+      ]
+    : [];
 
 const describeClosedFiles = ([first, ...others]: readonly ImageAttachment[]) => {
   if (!first) return [];
@@ -234,7 +253,9 @@ export const readAttachments = async (
         // The type goes in first: changing it in the data URL would copy a large file.
         dataUrl: await readFileAsDataUrl(content.slice(0, content.size, mediaType)),
       };
-      const canOpen = !isOfficeFile(attachment) || (await canOpenOfficeFile(attachment));
+      const canOpen = isPdf(attachment)
+        ? hasPdfMark(new Uint8Array(await content.slice(0, PDF_MARK_WITHIN).arrayBuffer()))
+        : !isOfficeFile(attachment) || (await canOpenOfficeFile(attachment));
       read.push({ file, attachment, canOpen });
     } catch (error) {
       console.error('Failed to read a file', error);
@@ -249,7 +270,8 @@ export const readAttachments = async (
     problem:
       [
         ...describeLargeFiles(files.filter(isTooLarge)),
-        ...describeClosedFiles(closed),
+        ...describeClosedPdfs(closed.filter(isPdf)),
+        ...describeClosedFiles(closed.filter((file) => !isPdf(file))),
         ...describeUnread(unread.filter(isWanted)),
         ...(isMissing ? [`${FILE_MISSING_TEXT}.`] : []),
       ].join(' ') || undefined,

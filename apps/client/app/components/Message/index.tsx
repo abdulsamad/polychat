@@ -368,7 +368,7 @@ const MessageContent = ({
         ]
           .filter(Boolean)
           .join('\n');
-  const imageSource = isImage ? image?.url : imageAttachments?.[0]?.dataUrl;
+  const imageSource = isImage ? image?.url : imageAttachments?.find(isDrawableImage)?.dataUrl;
 
   const copyMessage = async () => {
     try {

@@ -36,6 +36,7 @@ import { canRunPython, getRequestKeys, hasLockedRequestKey } from '@/utils/reque
 import { findAssistant, getActiveProfile } from '@/utils/assistants';
 import { getRetryRun } from '@/utils/retry-run';
 import { canModelReadFiles, isPaidVideo } from '@/utils/message-actions';
+import { describeLargePdfs, getLargePdfs } from '@/utils/pdf';
 import { keepReplacedReply, toReplySettings, type ReplacedAnswer } from '@/utils/previous-reply';
 import { getActiveWorkspaceAccount, getAnonymousWorkspaceAccount } from '@/utils/lforage';
 import { getNameFromPrompt } from '@/utils/thread-forks';
@@ -157,7 +158,8 @@ const useSubmitMessage = () => {
       const runsPython = canRunPython(accountId, requestSettings, model?.supportsTools);
       if (!canModelReadFiles(model, imageAttachments, runsPython)) {
         toast.error(
-          "This model can't read some of these files. Remove them or pick a model that can."
+          describeLargePdfs(getLargePdfs(imageAttachments, model?.provider), model?.provider) ??
+            "This model can't read some of these files. Remove them or pick a model that can."
         );
         return null;
       }

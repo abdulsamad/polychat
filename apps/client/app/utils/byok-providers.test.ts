@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import type { ChatStreamPart } from 'utils';
-import { DOCX_MEDIA_TYPE } from '@/utils';
+import { DOCX_MEDIA_TYPE, PDF_MEDIA_TYPE } from '@/utils';
 import { PythonLibraryError } from './python/results';
 import { relations, wordFile, zip } from './python/workbook.test-helper';
 import { forgetSearchRefusals, streamByokText } from './byok-providers';
@@ -101,6 +101,7 @@ const readAll = async (stream: ReadableStream<ChatStreamPart>) => {
 
 const chat = (imageTool?: Parameters<typeof streamByokText>[0]['imageTool']) =>
   streamByokText({
+    readsPdfs: true,
     model: 'gpt-test',
     provider: 'openai',
     apiKey: 'sk-test-not-a-real-key',
@@ -286,6 +287,7 @@ test('a thinking level reaches each provider in its own request field', async ()
     const calls = stubFetch(() => textReply('Hi'));
     await readAll(
       await streamByokText({
+        readsPdfs: true,
         model,
         provider,
         apiKey: 'test-not-a-real-key',
@@ -318,6 +320,7 @@ test('Claude is asked to cache the chat before the new prompt, and nothing else 
     const calls = stubFetch(() => textReply('Hi'));
     await readAll(
       await streamByokText({
+        readsPdfs: true,
         model,
         provider,
         apiKey: 'test-not-a-real-key',
@@ -360,6 +363,7 @@ test('a prompt with a link adds a tool for one turn, so nothing is cached for it
     ];
     await readAll(
       await streamByokText({
+        readsPdfs: true,
         model: 'claude-opus-5-6',
         provider: 'anthropic',
         apiKey: 'test-not-a-real-key',
@@ -383,6 +387,7 @@ test('ignored sampling is left out and the reply limit stays within the model', 
     const calls = stubFetch(() => textReply('Hi'));
     await readAll(
       await streamByokText({
+        readsPdfs: true,
         model,
         provider: 'anthropic',
         apiKey: 'test-not-a-real-key',
@@ -417,6 +422,7 @@ const webChat = (
   } & Partial<Omit<Parameters<typeof streamByokText>[0], 'prompt' | 'webAccess'>>
 ) =>
   streamByokText({
+    readsPdfs: true,
     model,
     provider,
     apiKey: 'test-not-a-real-key',
@@ -741,6 +747,7 @@ test('only a link in the new message is read, not one from earlier in the chat',
   const calls = stubFetch(() => textReply('Hi'));
   await readAll(
     await streamByokText({
+      readsPdfs: true,
       model: 'claude-sonnet-4-6',
       provider: 'anthropic',
       apiKey: 'test-not-a-real-key',
@@ -828,6 +835,7 @@ test('a rate limit is still named after the retries run out', async () => {
 
   const parts = await readAll(
     await streamByokText({
+      readsPdfs: true,
       model: 'gpt-test',
       provider: 'openai',
       apiKey: 'sk-test-not-a-real-key',
@@ -1034,6 +1042,7 @@ const firecrawlChat = async (
   );
   const parts = await readAll(
     await streamByokText({
+      readsPdfs: true,
       model: 'mistral-large-latest',
       provider: 'openai',
       apiKey: 'test-not-a-real-key',
@@ -1284,6 +1293,7 @@ test("Firecrawl replaces Claude's own web tools rather than joining them", async
   const calls = stubFetch(() => textReply('Hi'));
   await readAll(
     await streamByokText({
+      readsPdfs: true,
       model: 'claude-sonnet-4-6',
       provider: 'anthropic',
       apiKey: 'test-not-a-real-key',
@@ -1465,6 +1475,7 @@ test('Firecrawl chats are not told that photos cannot be shown', async () => {
   const calls = stubFetch(() => textReply('Hi'));
   await readAll(
     await streamByokText({
+      readsPdfs: true,
       model: 'mistral-large-latest',
       provider: 'mistral',
       apiKey: 'test-not-a-real-key',
@@ -1512,6 +1523,7 @@ const pythonChat = (
   options: Partial<Parameters<typeof streamByokText>[0]> = {}
 ) =>
   streamByokText({
+    readsPdfs: true,
     model: 'gpt-test',
     provider: 'openai',
     apiKey: 'sk-test-not-a-real-key',
@@ -1670,6 +1682,233 @@ test('an earlier file is only offered to Python when the request has it', async 
   assert.match(second, /not sent again: sales\.csv/);
 });
 
+const pdfFile = (id: string, name = `${id}.pdf`) => ({
+  id,
+  name,
+  mediaType: PDF_MEDIA_TYPE,
+  size: 4,
+  dataUrl: `data:${PDF_MEDIA_TYPE};base64,JVBERg==`,
+});
+const withPdfs = (...files: ReturnType<typeof pdfFile>[]) => ({
+  files: files.map(({ name, size, dataUrl }) => ({ name, size, dataUrl })),
+  names: new Map(files.map(({ id, name }) => [id, name])),
+  run: () => assert.fail(),
+});
+const sentPdfs = (body: Call['body']) =>
+  JSON.stringify(body.messages ?? []).split('JVBERg==').length - 1;
+
+test('a PDF goes to a model that reads it and to Python, or to Python alone', async () => {
+  const report = pdfFile('report');
+  const send = async (
+    readsPdfs: boolean,
+    respond: Parameters<typeof stubFetch>[0] = () => textReply('Hi')
+  ) => {
+    const calls = stubFetch(respond);
+    await readAll(
+      await pythonChat(() => assert.fail(), {
+        imageAttachments: [report],
+        python: withPdfs(report),
+        readsPdfs,
+      })
+    );
+    return calls.map(({ body }) => ({ body, text: JSON.stringify(body.messages.at(-1)) }));
+  };
+  const [reads] = await send(true);
+  assert.equal(sentPdfs(reads.body), 1);
+  assert.match(reads.text, /report\.pdf \(4 bytes\), a PDF\. It is attached here, and Python can/);
+  const [opens] = await send(false);
+  assert.equal(sentPdfs(opens.body), 0);
+  assert.match(opens.text, /You can't see its pages now, but Python can open it by this name/);
+  for (const { text } of [reads, opens]) {
+    assert.match(
+      text,
+      /\[Note from the app: pypdf reads[^]*never guess what it says[^]*Total sales/
+    );
+    assert.doesNotMatch(text, /From earlier in the chat|Report\.docx/);
+  }
+
+  // Without tools after all, only the first can answer.
+  const refuse = ({ body }: Call) => (body.tools ? refusal(400, 'no tools') : textReply('No.'));
+  const [, , stillReads] = await send(true, refuse);
+  assert.equal(sentPdfs(stillReads.body), 1);
+  assert.doesNotMatch(stillReads.text, /Python|pypdf/);
+  const [, cannot] = await send(false, refuse);
+  assert.equal(sentPdfs(cannot.body), 0);
+  assert.match(cannot.text, /report\.pdf[^]*You can't open it in this reply\. Tell the user so/);
+  assert.doesNotMatch(cannot.text, /pypdf/);
+});
+
+test('a chat without a PDF pays nothing for them, and the tool stays the same', async () => {
+  const calls = stubFetch(() => textReply('Hi'));
+  await readAll(await pythonChat(() => assert.fail()));
+  const report = pdfFile('report');
+  await readAll(
+    await pythonChat(() => assert.fail(), {
+      imageAttachments: [report],
+      python: withPdfs(report),
+    })
+  );
+  const [without, withOne] = calls.map(({ body }) => body);
+  assert.doesNotMatch(JSON.stringify(without.messages), /pypdf/);
+  assert.deepEqual(withOne.tools, without.tools);
+});
+
+const bigPdf = (id: string, mb: number) => ({ ...pdfFile(id), size: mb * 1_000_000 });
+const askAbout = async (
+  pdf: ReturnType<typeof bigPdf>,
+  options: Partial<Parameters<typeof streamByokText>[0]>,
+  respond: Parameters<typeof stubFetch>[0]
+) => {
+  const calls = stubFetch(respond);
+  const parts = await readAll(
+    await pythonChat(() => assert.fail(), {
+      imageAttachments: [pdf],
+      python: withPdfs(pdf),
+      ...options,
+    })
+  );
+  return {
+    sent: calls.map(({ body }) => sentPdfs(body)),
+    text: calls.map(({ body }) => JSON.stringify(body.messages)).at(-1)!,
+    isLeftOut: parts.some((part) => part.type === 'document-pictures' && part.state === 'left-out'),
+    error: parts.find((part) => part.type === 'error')?.error,
+  };
+};
+
+test('a PDF larger than its provider takes goes to Python alone, and the reply says so', async () => {
+  const large = await askAbout(bigPdf('scan', 51), {}, () => textReply('Hi'));
+  assert.deepEqual([large.sent, large.isLeftOut, large.error], [[0], true, undefined]);
+  assert.match(large.text, /You can't see its pages now, but Python can open it/);
+  const fits = await askAbout(bigPdf('scan', 49), {}, () => textReply('Hi'));
+  assert.deepEqual([fits.sent, fits.isLeftOut], [[1], false]);
+  // One that the model never reads is no surprise.
+  const unread = await askAbout(bigPdf('scan', 51), { readsPdfs: false }, () => textReply('Hi'));
+  assert.deepEqual([unread.sent, unread.isLeftOut], [[0], false]);
+});
+
+test('a request refused as too large goes once more without the PDF, if Python can open it', async () => {
+  const tooLarge = () =>
+    Response.json({ error: { message: 'Request too large' } }, { status: 413 });
+  const pdf = bigPdf('scan', 20);
+  const again = await askAbout(pdf, {}, (_call, index) => (index ? textReply('Hi') : tooLarge()));
+  assert.deepEqual([again.sent, again.isLeftOut, again.error], [[1, 0], true, undefined]);
+  const never = await askAbout(pdf, {}, tooLarge);
+  assert.deepEqual(never.sent, [1, 0]);
+  assert.match(never.error!, /^This message is too large for OpenAI/);
+  const alone = await askAbout(pdf, { python: undefined }, tooLarge);
+  assert.deepEqual(
+    [alone.sent, alone.error],
+    [[1], 'scan.pdf is too large for OpenAI. Attach fewer pages.']
+  );
+});
+
+test('a PDF the provider refuses for any reason goes once more without its pages', async () => {
+  const pdf = bigPdf('locked', 1);
+  const refuse = (respond: () => Response) =>
+    askAbout(pdf, {}, (call, index) =>
+      index && !sentPdfs(call.body) ? textReply('Hi') : respond()
+    );
+  for (const respond of [
+    () => refusal(400, 'The PDF specified is password protected.'),
+    // OpenAI's refusals have no status in a browser.
+    () => {
+      throw new TypeError('Failed to fetch');
+    },
+  ]) {
+    const { sent, isLeftOut, error } = await refuse(respond);
+    assert.deepEqual([sent, isLeftOut, error], [[1, 0], true, undefined]);
+  }
+  for (const [status, message] of [
+    [401, 'bad key'],
+    [429, 'slow down'],
+    [402, 'pay first'],
+  ] as const) {
+    const { sent } = await askAbout(pdf, { maxRetries: 0 }, () => refusal(status, message));
+    assert.deepEqual(sent, [1], message);
+  }
+  // The tools still go after this one, as with any 400.
+  const unpaid = await askAbout(pdf, {}, () => refusal(400, 'Your credit balance is too low'));
+  assert.deepEqual(unpaid.sent, [1, 1]);
+});
+
+test('pages come back when they were not what was refused, and are left out only once', async () => {
+  const search = { modelConfig: { webSearch: true }, webAccess: { search: true, links: false } };
+  const pdf = bigPdf('scan', 1);
+  const hasSearch = (body: Call['body']) => /web_?search|:online/.test(JSON.stringify(body));
+  const model = () => `some/model-${Math.random()}`;
+  const other = { ...search, provider: 'openrouter' as const };
+  const back = await askAbout(pdf, { ...other, model: model() }, ({ body }) =>
+    hasSearch(body) ? refusal(400) : textReply('Hi')
+  );
+  assert.deepEqual([back.sent, back.isLeftOut], [[1, 0, 1], false]);
+  // The most requests: all of it, no pages, no search, no tools, neither.
+  const never = await askAbout(pdf, { ...other, model: model() }, () => refusal(400));
+  assert.deepEqual(never.sent, [1, 0, 1, 1, 1]);
+});
+
+test('a PDF is not sent again without its pages once the provider began', async () => {
+  const { sent, error } = await askAbout(
+    bigPdf('scan', 1),
+    { imageTool: { model: 'gpt-image-test' } as never },
+    ({ url, body }) =>
+      !/completions$/.test(url) ||
+      body.messages.some(({ role }: { role: string }) => role === 'tool')
+        ? refusal(413)
+        : toolCallReply()
+  );
+  assert.ok(error);
+  assert.deepEqual(sent.filter(Boolean), [1, 1]);
+  assert.equal(sent.length, 3);
+});
+
+test('a PDF of an earlier message is there for Python, and its pages are not sent again', async () => {
+  const [old, older] = [pdfFile('old'), pdfFile('older')];
+  const send = async (options: Partial<Parameters<typeof streamByokText>[0]>) => {
+    const calls = stubFetch(() => textReply('Hi'));
+    await readAll(
+      await pythonChat(() => assert.fail(), {
+        prompt: undefined,
+        python: withPdfs(old),
+        ...options,
+      })
+    );
+    return calls[0].body;
+  };
+  const chat = [
+    {
+      role: 'user' as const,
+      content: 'Look',
+      earlierDataFiles: [{ name: 'old.pdf', pythonName: 'old.pdf' }],
+    },
+    { role: 'assistant' as const, content: 'Yes' },
+    { role: 'user' as const, content: 'And now?' },
+  ];
+  const reads = await send({ messages: chat });
+  assert.equal(sentPdfs(reads), 0);
+  assert.match(
+    JSON.stringify(reads.messages),
+    /open: old\.pdf\. Pages of PDFs are not sent again\. If the user asks[^]*attach the file again\]/
+  );
+  // Attaching one again that is too large would not help.
+  const large = await send({ messages: chat, python: withPdfs(bigPdf('old', 51)) });
+  assert.match(JSON.stringify(large.messages), /still there for Python to open: old\.pdf\]/);
+  const opens = await send({ messages: chat, readsPdfs: false });
+  assert.match(JSON.stringify(opens.messages), /still there for Python to open: old\.pdf\]/);
+
+  // Compare sends those of the turn before again, and names older ones.
+  const compare = await send({
+    messages: [
+      { role: 'user', content: 'Two', imageAttachments: [older, old] },
+      { role: 'assistant', content: 'Yes' },
+      { role: 'user', content: 'Three' },
+    ],
+    python: withPdfs(old, older),
+    idsWithoutPictures: new Set(['older']),
+  });
+  assert.equal(sentPdfs(compare), 1);
+  assert.match(JSON.stringify(compare.messages), /older\.pdf[^.]*\. You can't see its pages now/);
+});
+
 test('the new prompt names the other files for Python, and the tool never changes', async () => {
   const file = (name: string) => ({ name, size: csvFile.size, dataUrl: csvFile.dataUrl });
   const send = async (
@@ -1714,6 +1953,7 @@ test('GPT-5.6 keeps thinking when Python is its only tool', async () => {
     const calls = stubFetch(() => textReply('Hi'));
     await readAll(
       await streamByokText({
+        readsPdfs: true,
         model: model as any,
         provider: 'openai',
         apiKey: 'test',
@@ -1739,6 +1979,7 @@ test('without Python, a data file is sent as text to providers that refuse the f
     const calls = stubFetch(() => textReply('Hi'));
     await readAll(
       await streamByokText({
+        readsPdfs: true,
         model: (provider === 'openai' ? 'gpt-5.5' : 'claude-sonnet-5') as any,
         provider,
         apiKey: 'test',
@@ -1770,6 +2011,7 @@ test('text and Markdown files reach Claude and OpenAI as text, whose SDKs refuse
     const calls = stubFetch(() => textReply('Hi'));
     await readAll(
       await streamByokText({
+        readsPdfs: true,
         model: model as any,
         provider,
         apiKey: 'test',
@@ -1805,6 +2047,7 @@ test('Word files reach every provider as text, Gemini too, and never as a file',
     const calls = stubFetch(() => textReply('Hi'));
     await readAll(
       await streamByokText({
+        readsPdfs: true,
         model: model as any,
         provider,
         apiKey: 'test',

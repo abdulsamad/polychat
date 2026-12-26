@@ -54,6 +54,10 @@ export const DOCUMENT_NOTE = [
 export const ATTACHED_DOCUMENT_NOTE =
   'The text of each Word and PowerPoint file from the chat is beside it, under its name with .md added, such as Report.docx.md. Read that to answer questions: it has the clause and list numbers, comments and tracked changes ({++added++}, {--deleted--}), which are hard to get from the file. To change such a file, open it by its name, change only what was asked, in the text of its runs so the formatting stays, and save it under a new name.';
 
+/** Only for a chat that has one, too. How long pages take was measured in Firefox, the slowest. */
+export const ATTACHED_PDF_NOTE =
+  'pypdf reads the text of a PDF, and can merge, split, reorder and rotate its pages. It can\'t change the text on a page, and gets nothing from a scan or from what a picture or chart shows. For a table use page.extract_text(extraction_mode="layout"), which keeps the columns apart. It reads about 20 pages a second, so go through a long PDF a few hundred pages a run, keep the text in a variable and print only what you need. A page that gives no text is a scan or a picture: unless you see it yourself, tell the user that it has no text to read here, and never guess what it says. A PDF with a password or other protection usually can\'t be opened here, so ask for a copy without it. Save a changed PDF in /output under a new name. Files made in one reply can total 10 MB, so for a larger one say so and offer fewer pages.';
+
 /** How to call show_chart in prelude.py. The same in every request, so Claude's cache stays usable. */
 export const SHOW_CHART_NOTE = [
   'call show_chart(data, kind, x=None, y=None, title=None, unit=None, target=None), which is already defined: data is a DataFrame, Series, dict or list, x is a column name, and y is a column name or a list of them, one for each series.',

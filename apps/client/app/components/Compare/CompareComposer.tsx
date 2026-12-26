@@ -41,12 +41,14 @@ import {
   getAttachmentKind,
   isDrawableImage,
   MAX_IMAGE_ATTACHMENTS,
+  PDF_MEDIA_TYPE,
 } from '@/utils';
 import { canCheckData } from '@/utils/data-check';
 import {
   DATA_FILE_ACCEPT,
   DOCUMENT_ACCEPT,
   isDocument,
+  isPdf,
   isPythonFile,
 } from '@/utils/python/chat-files';
 import { OLD_OFFICE_ACCEPT } from '@/utils/read-attachments';
@@ -239,7 +241,7 @@ const CompareComposer = ({
                   'composer-attachment-entry relative h-14 shrink-0 overflow-hidden rounded-xl border border-border/70 bg-muted',
                   isDrawableImage(attachment)
                     ? 'w-14'
-                    : canCheckData(attachment) || isDocument(attachment)
+                    : canCheckData(attachment) || isDocument(attachment) || isPdf(attachment)
                       ? 'flex max-w-72'
                       : 'flex max-w-52 items-center gap-2 pr-8 pl-3'
                 )}>
@@ -264,10 +266,10 @@ const CompareComposer = ({
                     className={CHIP_BUTTON}
                     iconClassName={CHIP_ICON}
                   />
-                ) : isDocument(attachment) ? (
+                ) : isDocument(attachment) || isPdf(attachment) ? (
                   <OpenFileButton
                     attachment={attachment}
-                    opening="text"
+                    opening={isPdf(attachment) ? 'pdf' : 'text'}
                     className={CHIP_BUTTON}
                     iconClassName={CHIP_ICON}
                   />
@@ -326,7 +328,7 @@ const CompareComposer = ({
             type="file"
             accept={[
               ...(canAttachType('image/png') ? ATTACHMENT_TYPES.image : []),
-              ...(canAttachType('text/csv') ? DATA_FILE_ACCEPT : []),
+              ...(canAttachType('text/csv') ? [PDF_MEDIA_TYPE, ...DATA_FILE_ACCEPT] : []),
               ...(canAttachType(DOCX_MEDIA_TYPE) ? [...DOCUMENT_ACCEPT, ...OLD_OFFICE_ACCEPT] : []),
             ].join(',')}
             multiple

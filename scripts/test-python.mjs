@@ -327,7 +327,10 @@ d.to_csv('/output/copy.csv')`;
   }, excel.files[0].base64);
   assert.match(preview.text, /^Sheet "Q1".*:\nday,sold\n2026-01-05,3$/);
   const big = await run(`open('/output/big.bin', 'wb').write(b'0' * 11_000_000); None`);
-  assert.match(big.output, /big\.bin is too big/);
+  assert.match(
+    big.output,
+    /\[big\.bin is [\d.]+ MB\. Files made in one reply can total 10 MB, so it wasn't handed over\./
+  );
   const many = await run(`print('kept')
 for at in range(25): open(f'/output/{at}.txt', 'w').write('x')`);
   assert.match(many.output, /^kept[^]*did not get the other 5/);
@@ -639,6 +642,23 @@ await run_js("self.caches?.open('left-behind').then(() => 1, () => 0)")`);
   );
   return `First run ${first.ms} ms, next ${second.ms} ms, restart ${other.ms} ms`;
 };
+
+const aesPdf =
+  'JVBERi0xLjcKJb/3ov4KMSAwIG9iago8PCAvRXh0ZW5zaW9ucyA8PCAvQURCRSA8PCAvQmFzZVZlcnNpb24gLzEuNyAvRXh0ZW5zaW9uTGV2ZWwgOCA+PiA+PiAvUGFnZXMgMyAwIFIgL1R5cGUgL0NhdGFsb2cgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL09ialN0bSAvTGVuZ3RoIDE5MiAvRmlsdGVyIC9GbGF0ZURlY29kZSAvTiAzIC9GaXJzdCAxNSA+PgpzdHJlYW0KSHs2XPlD7iHjiSv07G3pdAjthnGj6OCErxbbNGyBn8ScaA1+mBb9yzpP38Nk6XoghqKGm8KQABvPJJS/jJl0EFfIjG6nZTqo+V3tDQfc3ORGRSlRIwfa+XgeGxvvW5SCC8BDSri+xy3WtWsdk0WuwObOUmKs3FITZN5Zek/eMQWYNelg4oz6UtYAtbGtjbYsT8a51wmrgq4zV7vZEt8Dn8u2/0DeGA0i6S59AymGWD3III7a8Lj2qVIbm5xfPl1sZW5kc3RyZWFtCmVuZG9iago2IDAgb2JqCjw8IC9MZW5ndGggODAgL0ZpbHRlciAvRmxhdGVEZWNvZGUgPj4Kc3RyZWFtCsxVtgF7t0ZWqFLMYlVEhwk05QW7Qm+Kp/ZT2EjjJIe6uwdyd//xNGsuMR1yPXKxHMPcPBi/bi1Thjkm96OnhZxXZGhQBzqhBae3yDI/1bETZW5kc3RyZWFtCmVuZG9iago3IDAgb2JqCjw8IC9DRiA8PCAvU3RkQ0YgPDwgL0F1dGhFdmVudCAvRG9jT3BlbiAvQ0ZNIC9BRVNWMyAvTGVuZ3RoIDMyID4+ID4+IC9GaWx0ZXIgL1N0YW5kYXJkIC9MZW5ndGggMjU2IC9PIDw5NTg2YTM1YWJjNTk3YmFmMTI5ZjEyY2VkYjFiNzJjYWI1NGNjYjkzNjQ0NDBhMGRlMzY2M2U2NjUzM2JjYmJkM2Y5NGU0MTMxOTA0ZWJlNjUyODNmNmMwYWRkM2FmZjE+IC9PRSA8ZDNkYTVkMWY5OTRiMDI5YjFjYzI4ZDM4ODQ4NDg4NGM3ZmFhMDkxNTczZTU1ODJjYTdiOWZiODZmZTA2YTM0Mj4gL1AgLTQgL1Blcm1zIDxkMThmNGY2YjM0YTA0YmZkOGIyODQ2ZWVkYWZjMGMyYT4gL1IgNiAvU3RtRiAvU3RkQ0YgL1N0ckYgL1N0ZENGIC9VIDxiNGY1ZTYwNmE4MGI0MjIzMDNmZTA5Y2JiOGMyYmM5YjhhZDNjYmZmNmRlODdlMmNlY2I3YmIwY2NmNmJkNjBmODI2MTdhODlhMDdjODUyNGFlY2Y5OGZjYTcxODMxMzM+IC9VRSA8YTI4MmUwNGMzMGNhYjAxYjU3NWI3YWJiYWNhOGY5YzVmY2Q0NjQxZDZkN2M3MGI2YWFjOGUyMDQ0MTdkY2IxNT4gL1YgNSA+PgplbmRvYmoKOCAwIG9iago8PCAvVHlwZSAvWFJlZiAvTGVuZ3RoIDQyIC9GaWx0ZXIgL0ZsYXRlRGVjb2RlIC9EZWNvZGVQYXJtcyA8PCAvQ29sdW1ucyA0IC9QcmVkaWN0b3IgMTIgPj4gL1cgWyAxIDIgMSBdIC9Sb290IDEgMCBSIC9TaXplIDkgL0lEIFs8OTZkYzgwNjlhZTgwMTQ2MjkyYjk1ZDEyMzVkMWMxODM+PDk2ZGM4MDY5YWU4MDE0NjI5MmI5NWQxMjM1ZDFjMTgzPl0gL0VuY3J5cHQgNyAwIFIgPj4Kc3RyZWFtCnicY2IAAiZGBn4GJgaGYhCrAcRiYIQQ/xmX/GNiYJwGFGNSZgAARWoEdwplbmRzdHJlYW0KZW5kb2JqCnN0YXJ0eHJlZgoxMTE5CiUlRU9GCg==';
+// The PDFs that the pypdf checks open.
+const makePdfs = `import io
+from pypdf import PdfReader, PdfWriter
+def write(change=lambda book: None):
+    book = PdfWriter()
+    book.add_blank_page(100, 300)
+    change(book)
+    out = io.BytesIO()
+    book.write(out)
+    return out.getvalue()
+plain = write()
+locked = write(lambda book: book.encrypt('open', algorithm='RC4-128'))
+as_file = io.BytesIO
+`;
 
 const libraryChecks = {
   scipy: {
@@ -967,6 +987,38 @@ book.write('/output/pages.pdf')
 print([int(page.mediabox.width) for page in PdfReader('/output/pages.pdf').pages])`,
     output: '[100, 200]\n',
     file: ['pages.pdf', /^application\/pdf$/],
+    remarks: [
+      [
+        `print(repr(PdfReader(as_file(plain)).pages[0].extract_text()), len(PdfReader(as_file(locked), password='open').pages))`,
+        /^'' 1\n$/,
+      ],
+      // Faults it works around are not told, as they could fill the output.
+      ["print(len(PdfReader(as_file(b'junk' + plain)).pages))", /^1\n$/],
+    ],
+    mistakes: [
+      [
+        `${makePdfs}len(PdfReader(as_file(locked)).pages)`,
+        /^This PDF has a password or other protection/,
+      ],
+      ["PdfReader(as_file(locked), password='no')", /^This PDF has a password or other protection/],
+      [
+        // Protected with AES, but without a password, so other apps open it.
+        `import base64\nPdfReader(as_file(base64.b64decode('${aesPdf}')))`,
+        /^This PDF has a password or other protection/,
+      ],
+      ['PdfReader(as_file(plain[:200]))', /^This PDF looks damaged\./],
+      // The code's faults, not the file's.
+      ["PdfReader(as_file(plain)).decrypt('')", /Not encrypted file$/],
+      ["from pypdf import PageRange\nPageRange('1-3')", /ParseError/],
+      [
+        "book = PdfWriter(clone_from=as_file(plain))\nbook.encrypt('a', algorithm='AES-256')",
+        /^AES protection isn't available here\./,
+      ],
+      [
+        'from pypdf.errors import LimitReachedError\nraise LimitReachedError("x")',
+        /^This PDF, or a page of it, is too complex/,
+      ],
+    ],
   },
 };
 
