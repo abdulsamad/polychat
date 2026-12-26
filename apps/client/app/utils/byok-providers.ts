@@ -480,6 +480,7 @@ export const streamByokText = async ({
   webAccess,
   firecrawlKey,
   maxRetries,
+  today,
   signal,
 }: {
   model: availableModelsType;
@@ -519,9 +520,11 @@ export const streamByokText = async ({
   firecrawlKey?: string;
   /** Provider retries on transient errors; omitted keeps the AI SDK default. */
   maxRetries?: number;
+  /** The person's date, as YYYY-MM-DD. */
+  today: string;
   signal?: AbortSignal;
 }): Promise<ReadableStream<ChatStreamPart>> => {
-  const config = getAssistantConfig(profile, language, customInstructions, modelConfig);
+  const config = getAssistantConfig(profile, language, customInstructions, modelConfig, today);
   const providerName = providerForModel(model, provider);
   // Leave out what the model ignores (some providers reject it) and stay within its reply limit.
   const ignoredSampling = getIgnoredSampling(providerName, model, config.reasoning);

@@ -3,6 +3,7 @@ import { useAuth } from '@clerk/react-router';
 
 import {
   chatRequestSchema,
+  getToday,
   enabledModelsType,
   imageRequestSchema,
   videoRequestSchema,
@@ -136,6 +137,7 @@ export const getGeneratedText = async ({
     modelConfig,
     imageAttachments,
     maxRetries,
+    today: getToday(),
   };
   const hasOfficeFile = [{ imageAttachments }, ...(messages ?? [])].some((message) =>
     message.imageAttachments?.some(isOfficeFile)
@@ -184,6 +186,7 @@ export const getGeneratedText = async ({
         webAccess,
         firecrawlKey,
         maxRetries,
+        today: requestPayload.today,
         signal,
       });
     } catch {
