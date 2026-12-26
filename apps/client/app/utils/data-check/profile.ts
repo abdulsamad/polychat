@@ -6,7 +6,9 @@ import {
   DATE_MARK,
   ERROR_MARK,
   isMissing,
+  BYTES_CELL,
   LIST_MARK,
+  NUMBER_MARK,
   type Cell,
   type Column,
   type Table,
@@ -63,7 +65,11 @@ interface Value {
 }
 
 const getText = (cell: Cell) =>
-  typeof cell === 'string' && cell.charCodeAt(0) < 3 ? cell.slice(1) : String(cell ?? '');
+  typeof cell === 'string' && cell.charCodeAt(0) < 4
+    ? cell.slice(1)
+    : typeof cell === 'number'
+      ? String(cell).replace('Infinity', 'inf')
+      : String(cell ?? '');
 
 const toExample = ({ cell, count, row }: Value, table: Table): Example => ({
   text: cleanText(getText(cell)) || (typeof cell === 'string' && cell ? '(spaces)' : ''),
@@ -129,6 +135,10 @@ const countColumn = (column: Column, table: Table) => {
   const readings = values.map(({ cell }): Reading => {
     if (typeof cell === 'number') {
       return { kind: 'number', style: 'plain', point: cell, comma: cell };
+    }
+    if (typeof cell === 'string' && cell.startsWith(NUMBER_MARK)) {
+      const number = Number(cell.slice(1));
+      return { kind: 'number', style: 'plain', point: number, comma: number };
     }
     if (typeof cell === 'boolean') return { kind: 'yes-no' };
     if (cell.startsWith(DATE_MARK)) {
@@ -276,13 +286,15 @@ const summarize = (
   const quantile = (share: number) => {
     const at = last * share;
     const low = sorted[Math.floor(at)];
-    return low + (sorted[Math.ceil(at)] - low) * (at % 1);
+    if (!(at % 1)) return low;
+    const high = sorted[Math.ceil(at)];
+    return Number.isFinite(low) ? low + (high - low) * (at % 1) : low + high;
   };
-  const kept = sorted.filter((value) => !isFarOff(value));
+  const kept = sorted.filter((value) => Number.isFinite(value) && !isFarOff(value));
   const from = kept[0];
   const to = kept[kept.length - 1];
   const steps = to - from;
-  const count = steps === 0 ? 1 : isWhole && steps < BINS ? steps + 1 : BINS;
+  const count = !kept.length ? 0 : steps === 0 ? 1 : isWhole && steps < BINS ? steps + 1 : BINS;
   const width = isWhole && steps < BINS ? 1 : steps / count || 1;
   const bins: Bin[] = Array.from({ length: count }, (_, at) => ({
     from: from + at * width,
@@ -421,19 +433,22 @@ const profileColumn = (
   const entries = values
     .map((value, at) => ({ value, reading: readings[at], id: at }))
     .filter(({ value }) => !isErrorText(value));
-  const isList = entries.some(
+  const list = entries.find(
     ({ value: { cell } }) => typeof cell === 'string' && cell.startsWith(LIST_MARK)
   );
   if (!entries.length)
     return { summary: { ...base, type: errorTexts.length ? 'text' : 'empty' }, isPlain: true };
-  if (isList) return { summary: { ...base, type: 'list' }, isPlain: true };
+  if (list) {
+    const type = list.value.cell === BYTES_CELL ? 'binary' : 'list';
+    return { summary: { ...base, type }, isPlain: true };
+  }
 
   const present = sum(entries.map(({ value }) => value));
   const getShare = (kind: Reading['kind']) =>
     sum(entries.filter(({ reading }) => reading.kind === kind).map(({ value }) => value)) / present;
   const texts = entries.filter(({ value: { cell } }) => typeof cell === 'string');
   const isStoredAsText = ({ cell }: Value) =>
-    typeof cell === 'string' && !cell.startsWith(DATE_MARK);
+    typeof cell === 'string' && !cell.startsWith(DATE_MARK) && !cell.startsWith(NUMBER_MARK);
 
   const isEmails =
     present >= 10 &&
@@ -595,7 +610,7 @@ const profileColumn = (
         ...base,
         type: kind,
         values: top.slice(0, repeats ? 4 : 2).map(({ cell, count }) => ({
-          text: cleanText(getText(cell)) || '(spaces)',
+          text: cleanText(getText(cell)) || (cell ? '(spaces)' : '(empty text)'),
           count,
         })),
       },
@@ -663,8 +678,12 @@ const profileColumn = (
       });
     }
     const asText = dates.filter(({ value }) => isStoredAsText(value));
-    if (table.source === 'sheet' && asText.length) {
-      add('date-text', { ...makeColumnItem(asText.map(({ value }) => value)), total: present });
+    if ((table.source === 'sheet' || table.source === 'parquet') && asText.length) {
+      add('date-text', {
+        ...makeColumnItem(asText.map(({ value }) => value)),
+        total: present,
+        areSortable: asText.every(({ value }) => /^\d{4}-\d\d-\d\d/.test(String(value.cell))),
+      });
     }
     const summary: ColumnSummary = {
       ...base,
@@ -731,7 +750,10 @@ const profileColumn = (
     !usesComma &&
     numbers.every(
       ({ value, reading }) =>
-        reading.style === 'plain' && !(table.source === 'json' && isStoredAsText(value))
+        reading.style === 'plain' &&
+        // Too long to tell apart as numbers.
+        !(typeof value.cell === 'string' && value.cell.startsWith(NUMBER_MARK)) &&
+        !((table.source === 'json' || table.source === 'parquet') && isStoredAsText(value))
     );
   const summaryBase = {
     ...base,
@@ -829,7 +851,7 @@ const profileColumn = (
     numbers.map(({ value }) => value),
     results
   );
-  const isWhole = sorted.every(Number.isInteger);
+  const isWhole = sorted.every((value) => Number.isInteger(value) || !Number.isFinite(value));
   const isFarOff = isPlaceName(name) || mix ? undefined : findFarOff(sorted);
   const summary = summarize(sorted, isWhole, isFarOff ?? (() => false));
   const decimals = getShownDecimals(
@@ -1084,7 +1106,7 @@ export const checkTable = (whole: Table): DataCheck => {
   if (
     rows &&
     columns.length === table.columnCount &&
-    !columns.some(({ type }) => type === 'list')
+    !columns.some(({ type }) => type === 'list' || type === 'binary')
   ) {
     const repeated = findSameRows(
       counted.map(({ ids, values }, at) => {
@@ -1142,6 +1164,8 @@ export const checkTable = (whole: Table): DataCheck => {
       return [{ kind, items: list, isNote: isNote || undefined }];
     }),
     share: table.share,
+    allRows: table.allRows,
     separator: table.separator,
+    rowLabels: table.rowLabels?.length ? table.rowLabels : undefined,
   };
 };

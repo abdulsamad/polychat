@@ -136,7 +136,7 @@ const RunReport = ({ report, canAsk, onAsk, onBack, onHold }: RunReportProps) =>
       setProblems(
         [
           usable.length < files.length &&
-            describeUnsupportedFiles(files, 'Choose a CSV, Excel (.xlsx) or JSON file.'),
+            describeUnsupportedFiles(files, 'Choose a CSV, Excel (.xlsx), JSON or Parquet file.'),
           problem,
           attachments.length > room &&
             `This report uses ${room === 1 ? 'one file here' : `${room} files`}, so the rest were left out.`,

@@ -51,7 +51,7 @@ export const findEndRows = (columns: readonly TotalsColumn[], rows: number): End
       .filter(({ getNumber }) => getNumber(at) === undefined)
       .map(({ cells }) => cells[at])
       .find((cell): cell is string => typeof cell === 'string' && cell.trim() !== '');
-    const label = text?.replace(/^[\u0000-\u0002]/, '').trim() ?? '';
+    const label = text?.replace(/^[\u0000-\u0003]/, '').trim() ?? '';
 
     let equal = 0;
     let isLargest = amounts.length > 0;

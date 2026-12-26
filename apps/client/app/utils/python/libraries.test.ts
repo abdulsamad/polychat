@@ -19,6 +19,8 @@ test('libraries are found by their imports', () => {
     ['import importlib\nimportlib.import_module("scipy.signal")', ['scipy']],
     ['import joblib\r\nimport scipy\r\n', ['scipy', 'scikit-learn']],
     ['df.to_excel("a.xlsx")', ['openpyxl']],
+    ['df = pd.read_parquet(name)', ['pyarrow']],
+    ['import pyarrow as pa', ['pyarrow']],
     ['import numpy as np, \\\n    scipy', ['scipy']],
     ['from scipy \\\r\n  import stats', ['scipy']],
     ['"""Fit it."""\nimport sklearn  # "model', ['scikit-learn']],

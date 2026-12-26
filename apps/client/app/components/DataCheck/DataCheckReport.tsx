@@ -28,7 +28,7 @@ import {
 } from '@/utils/data-check/describe';
 import type { DataCheck, TableName } from '@/utils/data-check/types';
 import { cleanText } from '@/utils/data-check/values';
-import { isSpreadsheet } from '@/utils/python/chat-files';
+import { isParquet, isSpreadsheet } from '@/utils/python/chat-files';
 import ColumnTable from './ColumnTable';
 
 const FIRST_LINES = 4;
@@ -105,12 +105,10 @@ const FindingRow = ({ finding, onAsk }: { finding: FindingText; onAsk?: () => vo
 
 const Findings = ({
   check,
-  isJson,
   fileName,
   onAsk,
 }: {
   check: DataCheck;
-  isJson: boolean;
   fileName: string;
   onAsk?: (text: string) => void;
 }) => {
@@ -125,12 +123,12 @@ const Findings = ({
             title,
             findings: found.map((finding) => ({
               kind: finding.kind,
-              ...describeFinding(finding, isJson),
+              ...describeFinding(finding, check.source),
             })),
           }
         : []
     );
-  }, [check, isJson]);
+  }, [check]);
   if (!check.rows && !groups.length) return null;
   if (!groups.length) {
     return (
@@ -235,7 +233,9 @@ const DataCheckReport = ({
   const result = state?.status === 'done' ? state.result : undefined;
   const check = result && 'check' in result ? result.check : undefined;
   const failure =
-    result && 'failure' in result ? describeFailure(result.failure, isFromRun) : undefined;
+    result && 'failure' in result
+      ? describeFailure(result.failure, isFromRun, isParquet(attachment) ? 'parquet' : undefined)
+      : undefined;
   const part = check && describePart(check, isFromRun);
   const findsSameRows = check?.findings.some(({ kind }) => /^(?:same|empty)-rows$/.test(kind));
   const isStopped = state?.status === 'stopped';
@@ -314,15 +314,10 @@ const DataCheckReport = ({
             <p className="text-sm text-muted-foreground">
               {check.columnCount
                 ? 'There are headings but no rows below them.'
-                : 'There is nothing on this sheet.'}
+                : `There is nothing ${check.source === 'sheet' ? 'on this sheet' : 'in this file'}.`}
             </p>
           )}
-          <Findings
-            check={check}
-            isJson={check.source === 'json'}
-            fileName={attachment.name}
-            onAsk={onAsk}
-          />
+          <Findings check={check} fileName={attachment.name} onAsk={onAsk} />
           {check.columns.length > 0 && (
             <section className="flex min-w-0 flex-col gap-2">
               <h3 className="font-semibold">Columns</h3>

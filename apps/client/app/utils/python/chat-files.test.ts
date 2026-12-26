@@ -5,6 +5,7 @@ import { MAX_CHAT_CONTENT_CHARS, MAX_CHAT_MESSAGE_CHARS } from 'utils';
 import {
   DOCX_MEDIA_TYPE,
   isDrawableImage,
+  PARQUET_MEDIA_TYPE,
   PDF_MEDIA_TYPE,
   PPTX_MEDIA_TYPE,
   XLSX_MEDIA_TYPE,
@@ -13,6 +14,7 @@ import {
   canOpenOfficeFile,
   collectPythonFiles,
   describeDataFile,
+  describeFirstRows,
   describePartlyRead,
   getRunnablePythonNote,
   getTextBeside,
@@ -23,6 +25,8 @@ import {
   sendOfficeFilesAsText,
 } from './chat-files';
 import { describeResult, pythonChartSchema, sandboxMessageSchema } from './results';
+import { parquetSamples } from '../parquet/samples.test-helper';
+import { parquetWorker, useParquetWorker } from '../parquet/worker.test-helper';
 import { relations, wordFile, workbook, zip } from './workbook.test-helper';
 
 const file = (id: string, name: string, text: string, mediaType = 'text/csv') => ({
@@ -494,4 +498,43 @@ test('code finds the text of a document beside it, with the numbers that the fil
   assert.equal((await getTextBeside({ ...lease, name: 'lease' }))?.name, 'lease.md');
   assert.equal(await getTextBeside(file('1', 'a.csv', 'a')), undefined);
   assert.equal(await getTextBeside(office('1', 'a.docx', new Uint8Array(3_000))), undefined);
+});
+
+test('a Parquet file reaches models as text with its types and size, and free models too', async () => {
+  Object.assign(globalThis, { window: { matchMedia: () => ({ matches: false }) } });
+  useParquetWorker();
+  const parquet = {
+    ...file('p', 'sales.parquet', '', PARQUET_MEDIA_TYPE),
+    dataUrl: `data:${PARQUET_MEDIA_TYPE};base64,${parquetSamples.none}`,
+  };
+  const text = await describeDataFile(parquet, 'sales-2.parquet');
+  assert.match(
+    text,
+    /^Attached file: sales-2\.parquet \([\d,]+ bytes\), a Parquet file with 300 rows and 4 columns\. Python can open it by this name with pd\.read_parquet\.\n<file>\nColumns and their types:\nn: int64\n[^]*The first \d+ rows of 300, as CSV:\nn,f,name,even\n0,0,name 000,True\n/
+  );
+  assert.ok(text.length < 4_400);
+  const [sent] = (await sendOfficeFilesAsText([
+    { role: 'user' as const, content: 'Total?', imageAttachments: [parquet] },
+  ]))!;
+  assert.match(sent.content, /a Parquet file with 300 rows[^]*\n\nTotal\?$/);
+  assert.equal(sent.imageAttachments, undefined);
+
+  const tell = (isFree: boolean, count = 1) =>
+    describeFirstRows([parquet, { ...parquet, name: 'b.parquet' }], { isFree, count });
+  assert.equal(
+    await tell(true),
+    'Without Python, this model reads only the first rows of sales.parquet and 1 more.'
+  );
+  // All of it fits for a model with an own key.
+  assert.equal(await tell(false), undefined);
+  assert.match((await tell(true, 2))!, /^Without Python, models read only/);
+
+  const damaged = { ...parquet, dataUrl: `data:${PARQUET_MEDIA_TYPE};base64,YWJj` };
+  assert.match(await describeDataFile(damaged), /It is damaged and can't be read\.$/);
+  parquetWorker.isBroken = true;
+  assert.match(
+    await describeDataFile(parquet, 'sales.parquet'),
+    /What it holds can't be shown here\. Python can open it by this name with pd\.read_parquet\.$/
+  );
+  parquetWorker.isBroken = false;
 });

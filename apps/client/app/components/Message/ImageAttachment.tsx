@@ -46,6 +46,7 @@ const FILE_KINDS = [
   { extension: /\.pdf$/i, label: 'PDF' },
   { extension: /\.xlsx$/i, label: 'Excel' },
   { extension: /\.csv$/i, label: 'CSV' },
+  { extension: /\.parquet$/i, label: 'Parquet' },
 ];
 
 /** Spreads the button that opens a file over its whole card. */

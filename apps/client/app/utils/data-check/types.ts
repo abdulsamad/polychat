@@ -9,7 +9,16 @@ export interface TableName {
 }
 
 export type ColumnType =
-  'number' | 'date' | 'time' | 'yes-no' | 'category' | 'text' | 'code' | 'list' | 'empty';
+  | 'number'
+  | 'date'
+  | 'time'
+  | 'yes-no'
+  | 'category'
+  | 'text'
+  | 'code'
+  | 'list'
+  | 'binary'
+  | 'empty';
 
 export interface Bin {
   from: number;
@@ -80,6 +89,8 @@ export interface FindingItem {
   standIns?: Example[];
   /** What its other values are, where the type doesn't say it. */
   expected?: 'email';
+  /** Dates kept as text that sort right even so, as 2024-03-01 does. */
+  areSortable?: boolean;
 }
 
 export interface Finding {
@@ -93,7 +104,7 @@ export interface DataCheck {
   tables: TableName[];
   /** The one this is about. */
   table: number;
-  source?: 'csv' | 'json' | 'sheet';
+  source?: 'csv' | 'json' | 'sheet' | 'parquet';
   rows: number;
   /** Rows that aren't in `columns`: a total at the end, or a note under it. */
   leftOutRows?: number;
@@ -104,10 +115,14 @@ export interface DataCheck {
   findings: Finding[];
   /** How much was read, when not all of it. 0 when that isn't known. */
   share?: number;
+  /** Of the whole file, where it says so itself. */
+  allRows?: number;
   separator?: string;
+  /** Columns that pandas keeps as row labels, which aren't in `columns`. */
+  rowLabels?: string[];
 }
 
-export type DataFileKind = 'csv' | 'json' | 'xlsx';
+export type DataFileKind = 'csv' | 'json' | 'xlsx' | 'parquet';
 
 export type DataCheckFailure =
   /** Nothing in it. */
@@ -120,6 +135,8 @@ export type DataCheckFailure =
   /** Named .csv, but something else inside. */
   | 'not-csv'
   | 'not-json'
+  | 'not-parquet'
+  | 'encrypted'
   /** JSON that holds no list of things. */
   | 'no-table'
   | 'too-big'

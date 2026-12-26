@@ -11,14 +11,18 @@ const COLORS: Record<string, string> = {
   pdf: '#c8242b',
   csv: '#0f766e',
   json: '#7c3aed',
+  parquet: '#a21caf',
 };
+/** For extensions too long for the band. */
+const SHORT_LABELS: Record<string, string> = { markdown: 'MD', parquet: 'PARQ' };
 const OTHER_COLOR = '#475569';
 
 /** The file's own extension when it is short enough to read. Digits alone are a date or a version. */
 const getType = (name: string) => {
-  const extension = name.match(/\.(markdown|(?=\d*[a-z])[a-z0-9]{1,4})$/i)?.[1].toLowerCase() ?? '';
+  const extension =
+    name.match(/\.(markdown|parquet|(?=\d*[a-z])[a-z0-9]{1,4})$/i)?.[1].toLowerCase() ?? '';
   return {
-    label: extension === 'markdown' ? 'MD' : extension.toUpperCase(),
+    label: SHORT_LABELS[extension] ?? extension.toUpperCase(),
     color: COLORS[extension] ?? OTHER_COLOR,
   };
 };

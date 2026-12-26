@@ -1,8 +1,15 @@
 import { MAX_CHAT_CONTENT_CHARS, MAX_CHAT_MESSAGE_CHARS, type ImageAttachment } from 'utils';
 
-import { DOCX_MEDIA_TYPE, PDF_MEDIA_TYPE, PPTX_MEDIA_TYPE, XLSX_MEDIA_TYPE } from '@/utils';
+import {
+  DOCX_MEDIA_TYPE,
+  PARQUET_MEDIA_TYPE,
+  PDF_MEDIA_TYPE,
+  PPTX_MEDIA_TYPE,
+  XLSX_MEDIA_TYPE,
+} from '@/utils';
 import type { SeenDocument } from '@/utils/document-pictures';
 import { decodeDataUrl } from '@/utils/data-url';
+import { ParquetFileError, readParquetStart } from '@/utils/parquet';
 import { hasWords, readDocument } from './document-text';
 import {
   ATTACHED_DOCUMENT_NOTE,
@@ -15,9 +22,14 @@ import {
 import { readSpreadsheet } from './spreadsheet';
 
 /** Tables of data: Python gets them whole, and the model reads a preview. */
-export const DATA_FILE_TYPES = ['text/csv', 'application/json', XLSX_MEDIA_TYPE] as const;
+export const DATA_FILE_TYPES = [
+  'text/csv',
+  'application/json',
+  XLSX_MEDIA_TYPE,
+  PARQUET_MEDIA_TYPE,
+] as const;
 /** By extension too: Windows with Excel lists CSV files under another type. */
-export const DATA_FILE_ACCEPT = [...DATA_FILE_TYPES, '.csv', '.json', '.xlsx'];
+export const DATA_FILE_ACCEPT = [...DATA_FILE_TYPES, '.csv', '.json', '.xlsx', '.parquet'];
 
 /** Word and PowerPoint files, whose text every text model can read. */
 export const DOCUMENT_TYPES = [DOCX_MEDIA_TYPE, PPTX_MEDIA_TYPE] as const;
@@ -25,6 +37,13 @@ export const DOCUMENT_ACCEPT = [...DOCUMENT_TYPES, '.docx', '.pptx'];
 
 export const isSpreadsheet = ({ mediaType }: Pick<ImageAttachment, 'mediaType'>) =>
   mediaType === XLSX_MEDIA_TYPE;
+
+export const isParquet = ({ mediaType }: Pick<ImageAttachment, 'mediaType'>) =>
+  mediaType === PARQUET_MEDIA_TYPE;
+
+/** Tables that aren't text themselves. */
+const isPackedTable = (file: Pick<ImageAttachment, 'mediaType'>) =>
+  isSpreadsheet(file) || isParquet(file);
 
 export const isDataFile = ({ mediaType }: Pick<ImageAttachment, 'mediaType'>) =>
   (DATA_FILE_TYPES as readonly string[]).includes(mediaType);
@@ -35,9 +54,9 @@ export const isDocument = ({ mediaType }: Pick<ImageAttachment, 'mediaType'>) =>
 export const isPdf = ({ mediaType }: Pick<ImageAttachment, 'mediaType'>) =>
   mediaType === PDF_MEDIA_TYPE;
 
-/** Files no model is ever sent, only text from them. */
+/** Files no model is ever sent, only text from them: Office files, and Parquet like them. */
 export const isOfficeFile = (file: Pick<ImageAttachment, 'mediaType'>) =>
-  isSpreadsheet(file) || isDocument(file);
+  isPackedTable(file) || isDocument(file);
 
 /** Files that reach a model as text. A PDF goes as it is, to the models that read those. */
 export const isDataOrDocument = (file: Pick<ImageAttachment, 'mediaType'>) =>
@@ -188,7 +207,7 @@ export const describePartlyRead = async (
   { isFree }: { isFree: boolean }
 ) => {
   const sheets = await Promise.all(
-    (isFree ? files.filter(isSpreadsheet) : []).map((file) =>
+    (isFree ? files.filter(isPackedTable) : []).map((file) =>
       describeDataFile(file, undefined, PREVIEW_CHARS)
     )
   );
@@ -226,6 +245,23 @@ export const describePartlyRead = async (
     ? `To have ${cut.length > 1 ? 'all of them' : 'all of it'} read, use your own key.`
     : 'To ask about the rest, attach that part as a file of its own.';
   return `${who} ${what}. ${advice}`;
+};
+
+/** Says when only the first rows of these reach a model, as it can't open the rest. */
+export const describeFirstRows = async (
+  files: readonly ImageAttachment[],
+  { isFree, count }: { isFree: boolean; count: number }
+) => {
+  const limit = isFree ? PREVIEW_CHARS : MAX_FULL_TEXT_CHARS;
+  const cut: ImageAttachment[] = [];
+  for (const file of files.filter(isPackedTable)) {
+    const read = isParquet(file) ? readParquetStart(file.dataUrl, limit) : readContent(file, limit);
+    // One that can't be read is told of elsewhere.
+    if ((await read.catch(() => undefined))?.isWhole === false) cut.push(file);
+  }
+  if (!cut.length) return undefined;
+  const [{ name }, ...others] = cut;
+  return `Without Python, ${count > 1 ? 'models read' : 'this model reads'} only the first rows of ${name}${others.length ? ` and ${others.length} more` : ''}.`;
 };
 
 /** How much of a document a model with its own key is sent. */
@@ -298,6 +334,28 @@ const describeDocument = async (
   return `${notes.filter(Boolean).join(' ')}${text && toFileBlock(text)}`;
 };
 
+const describeParquet = async (
+  { name, size, dataUrl }: Pick<ImageAttachment, 'name' | 'dataUrl' | 'size'>,
+  pythonName: string | undefined,
+  limit: number
+) => {
+  const start = `Attached file: ${pythonName ?? name} (${size.toLocaleString('en')} bytes), a Parquet file`;
+  const opens = pythonName ? ' Python can open it by this name with pd.read_parquet.' : '';
+  try {
+    const { text, rows, columnCount } = await readParquetStart(dataUrl, limit);
+    const shape = [
+      `${rows.toLocaleString('en')} ${rows === 1 ? 'row' : 'rows'}`,
+      `${columnCount.toLocaleString('en')} ${columnCount === 1 ? 'column' : 'columns'}`,
+    ].join(' and ');
+    return `${start} with ${shape}.${opens}${toFileBlock(text)}`;
+  } catch (error) {
+    if (error instanceof ParquetFileError && !error.isFileAtFault) {
+      return `${start}. What it holds can't be shown here.${opens || ' Tell the user so, and never guess what it says.'}`;
+    }
+    throw error;
+  }
+};
+
 export const describeDataFile = async (
   file: Pick<ImageAttachment, 'name' | 'dataUrl' | 'size' | 'mediaType'>,
   pythonName?: string,
@@ -312,6 +370,7 @@ export const describeDataFile = async (
     return describeDocument(file, pythonName, limit, seen).catch(() => damaged);
   }
   const limit = maxChars ?? (pythonName ? PREVIEW_CHARS : MAX_FULL_TEXT_CHARS);
+  if (isParquet(file)) return describeParquet(file, pythonName, limit).catch(() => damaged);
   const content = await readContent(file, limit).catch(() => undefined);
   if (!content) return damaged;
   const { text, isWhole } = content;
@@ -356,7 +415,7 @@ export const MIN_OFFICE_FILE_CHARS = HEADING_CHARS + MIN_PREVIEW_CHARS;
 export const HOSTED_DOCUMENT_CHARS = MAX_CHAT_MESSAGE_CHARS - 5_000;
 
 /**
- * Free models can't open Office files, so text from each goes in the message and the file itself
+ * Free models can't open these files, so text from each goes in the message and the file itself
  * never leaves the browser. Undefined when a message is too long to leave room for that.
  */
 export const sendOfficeFilesAsText = async <T extends HostedMessage>(
@@ -388,7 +447,7 @@ export const sendOfficeFilesAsText = async <T extends HostedMessage>(
     const read = (maxChars: number) => (file: ImageAttachment) =>
       describeDataFile(file, undefined, maxChars);
     const sheets = await Promise.all(
-      files.filter(isSpreadsheet).map(read(Math.min(PREVIEW_CHARS, room)))
+      files.filter(isPackedTable).map(read(Math.min(PREVIEW_CHARS, room)))
     );
     // Documents get what the sheets leave, as their text matters more than later rows, and long
     // ones what the short ones leave.
