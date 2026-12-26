@@ -7,7 +7,6 @@ import useScreenWakeLock from '@/hooks/useScreenWakeLock';
 import { downloadBlob } from '@/utils';
 import type { BackupPart, BackupProgress, BackupResult } from '@/utils/backup';
 import { describeCreateError, describeMissingChats, loadBackup } from '@/utils/backup/messages';
-import { OldChatsNote } from '@/components/MoveOldChats';
 import { keepStorage } from '@/utils/keep-storage';
 import type { BackupSectionId } from '@/utils/storage-keys';
 
@@ -183,15 +182,13 @@ const CreateBackupDialog = ({ onClose, onRestoreInstead }: CreateBackupDialogPro
             <SignedOutNote id={signedOutId}>
               You're signed out, so this covers only what you made signed out.
             </SignedOutNote>
-            <OldChatsNote about="backup">
-              {missingChats && (
-                <p className="text-sm">
-                  {missingChats} Lost your chats?{' '}
-                  <InlineButton onClick={onRestoreInstead}>Restore from a backup</InlineButton>{' '}
-                  instead.
-                </p>
-              )}
-            </OldChatsNote>
+            {missingChats && (
+              <p className="text-sm">
+                {missingChats} Lost your chats?{' '}
+                <InlineButton onClick={onRestoreInstead}>Restore from a backup</InlineButton>{' '}
+                instead.
+              </p>
+            )}
             <ContentList>
               {parts.map(({ id, label, content, bytes }) =>
                 bytes === undefined ? (
