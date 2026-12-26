@@ -217,7 +217,11 @@ const useCustomEditor = () => {
     ...(canAttachFiles
       ? ['documents']
       : canAttachDocuments
-        ? [...(canAttachData ? ['PDF', 'CSV', 'Excel', 'JSON'] : []), 'Word', 'PowerPoint files']
+        ? [
+            ...(canAttachData ? ['PDF', 'CSV', 'Excel', 'JSON', 'Parquet'] : []),
+            'Word',
+            'PowerPoint files',
+          ]
         : []),
   ].filter((kind): kind is string => Boolean(kind));
 
@@ -472,7 +476,13 @@ const useCustomEditor = () => {
     selectedModel && imageAttachments.some(({ mediaType }) => !canAttachType(mediaType))
   );
 
-  const partlyReadNote = usePartlyReadNote(imageAttachments, { isFree: isFreeModel, runsPython });
+  const { partlyReadNote, isAdviceGiven } = usePartlyReadNote(
+    imageAttachments.filter(({ mediaType }) => canAttachType(mediaType)),
+    {
+      isFree: isFreeModel,
+      runsPython,
+    }
+  );
   const provider = selectedModel?.provider;
   const pdfProblem =
     canAttachFiles && !runsPython
@@ -482,7 +492,7 @@ const useCustomEditor = () => {
     count: canAttachDocuments ? 1 : 0,
     seeing: canAttachImages ? 1 : 0,
     areFree: isFreeModel,
-    isAdviceGiven: Boolean(partlyReadNote),
+    isAdviceGiven,
     runsPython,
   });
   // Python opens files from earlier, where the chat sends its history. Nothing else reaches them.

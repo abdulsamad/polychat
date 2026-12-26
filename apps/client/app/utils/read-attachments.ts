@@ -5,13 +5,21 @@ import {
   getAttachmentKind,
   getFileMediaType,
   isTouchDevice,
+  PARQUET_MEDIA_TYPE,
   PDF_MEDIA_TYPE,
   PPTX_MEDIA_TYPE,
   readFileAsDataUrl,
   XLSX_MEDIA_TYPE,
 } from '@/utils';
 import { hasPdfMark, PDF_MARK_WITHIN } from '@/utils/pdf';
-import { canOpenOfficeFile, isOfficeFile, isPdf, isPythonFile } from '@/utils/python/chat-files';
+import { ParquetFileError, readParquetStart } from '@/utils/parquet';
+import {
+  canOpenOfficeFile,
+  isOfficeFile,
+  isParquet,
+  isPdf,
+  isPythonFile,
+} from '@/utils/python/chat-files';
 import { FILE_MISSING_TEXT, toFile } from '@/utils/stored-files';
 
 type FileInfo = Pick<File, 'name' | 'type' | 'size'>;
@@ -44,6 +52,14 @@ const sizeLimits = [
     advice: 'Keep only the records you need',
   },
   { mediaType: XLSX_MEDIA_TYPE, kind: 'Excel', limit: 10, touchLimit: 5, advice: TABLE_ADVICE },
+  // One can unpack to many times its size, which Python checks for itself.
+  {
+    mediaType: PARQUET_MEDIA_TYPE,
+    kind: 'Parquet',
+    limit: 100,
+    touchLimit: 10,
+    advice: TABLE_ADVICE,
+  },
   {
     mediaType: DOCX_MEDIA_TYPE,
     kind: 'Word',
@@ -205,6 +221,50 @@ const describeClosedPdfs = ([first, ...others]: readonly ImageAttachment[]) =>
       ]
     : [];
 
+type ParquetProblem = Exclude<ParquetFileError['problem'], 'unavailable'>;
+
+const parquetProblems: Record<ParquetProblem, (names: string, isOne: boolean) => string> = {
+  empty: (names, isOne) =>
+    isOne
+      ? `${names} is empty. Save it again, then attach the new copy.`
+      : `${names} are empty. Save them again, then attach the new copies.`,
+  encrypted: (names, isOne) =>
+    isOne
+      ? `${names} is encrypted. Save a copy without encryption, then attach that.`
+      : `${names} are encrypted. Save copies without encryption, then attach those.`,
+  'not-parquet': (names, isOne) =>
+    isOne
+      ? `${names} isn't a Parquet file, only named like one. Attach it under its real name.`
+      : `${names} aren't Parquet files, only named like them. Attach them under their real names.`,
+  damaged: (names, isOne) =>
+    `Couldn't open ${names}. ${isOne ? 'It' : 'They'} may be damaged or only partly downloaded. Get ${isOne ? 'a new copy, then attach that' : 'new copies, then attach those'}.`,
+  'too-big': (names, isOne) =>
+    `${names} ${isOne ? 'is' : 'are'} too large to open once unpacked. ${TABLE_ADVICE}, then attach ${isOne ? 'it' : 'them'} again.`,
+  'too-slow': (names, isOne) =>
+    `${names} ${isOne ? 'takes' : 'take'} too long to open. ${TABLE_ADVICE}, then attach ${isOne ? 'it' : 'them'} again.`,
+};
+
+/** One message for each problem, which names the first file that has it. */
+const describeClosedParquet = (closed: readonly { name: string; problem: ParquetProblem }[]) =>
+  [...new Set(closed.map(({ problem }) => problem))].map((problem) => {
+    const [{ name }, ...others] = closed.filter((file) => file.problem === problem);
+    return parquetProblems[problem](
+      others.length ? `${name} and ${others.length} more` : name,
+      !others.length
+    );
+  });
+
+/** What is wrong with a Parquet file, or nothing when that can't be told here. */
+const findParquetProblem = async (file: Blob): Promise<ParquetProblem | undefined> => {
+  try {
+    await readParquetStart(file, 1);
+    return undefined;
+  } catch (error) {
+    const problem = error instanceof ParquetFileError ? error.problem : 'damaged';
+    return problem === 'unavailable' ? undefined : problem;
+  }
+};
+
 const describeClosedFiles = ([first, ...others]: readonly ImageAttachment[]) => {
   if (!first) return [];
   const app = otherFormats.find(({ mediaType }) => mediaType === first.mediaType)?.app;
@@ -235,6 +295,7 @@ export const readAttachments = async (
 ) => {
   const read: { file: FileToAttach; attachment: ImageAttachment; canOpen: boolean }[] = [];
   const unread: FileToAttach[] = [];
+  const parquet: { file: FileToAttach; problem: ParquetProblem }[] = [];
   let isMissing = false;
   for (const file of files) {
     if (isTooLarge(file) || !isWanted(file)) continue;
@@ -243,6 +304,11 @@ export const readAttachments = async (
       const content = 'attached' in file ? await toFile(file.attached) : file;
       if (!content) {
         isMissing = true;
+        continue;
+      }
+      const parquetProblem = isParquet({ mediaType }) && (await findParquetProblem(content));
+      if (parquetProblem) {
+        parquet.push({ file, problem: parquetProblem });
         continue;
       }
       const attachment: ImageAttachment = {
@@ -255,7 +321,9 @@ export const readAttachments = async (
       };
       const canOpen = isPdf(attachment)
         ? hasPdfMark(new Uint8Array(await content.slice(0, PDF_MARK_WITHIN).arrayBuffer()))
-        : !isOfficeFile(attachment) || (await canOpenOfficeFile(attachment));
+        : !isOfficeFile(attachment) ||
+          isParquet(attachment) ||
+          (await canOpenOfficeFile(attachment));
       read.push({ file, attachment, canOpen });
     } catch (error) {
       console.error('Failed to read a file', error);
@@ -272,6 +340,11 @@ export const readAttachments = async (
         ...describeLargeFiles(files.filter(isTooLarge)),
         ...describeClosedPdfs(closed.filter(isPdf)),
         ...describeClosedFiles(closed.filter((file) => !isPdf(file))),
+        ...describeClosedParquet(
+          parquet.flatMap(({ file, problem }) =>
+            isWanted(file) ? [{ name: file.name, problem }] : []
+          )
+        ),
         ...describeUnread(unread.filter(isWanted)),
         ...(isMissing ? [`${FILE_MISSING_TEXT}.`] : []),
       ].join(' ') || undefined,

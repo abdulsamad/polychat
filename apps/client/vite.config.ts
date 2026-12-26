@@ -69,8 +69,9 @@ export default defineConfig({
       manifest: false,
       includeAssets: ['favicon.ico', '*x*.png'],
       workbox: {
-        // Python is 21 MB that only some chats need, so it is fetched on the first run.
-        globIgnores: ['**/node_modules/**/*', 'python/**'],
+        // Python is 21 MB that only some chats need, so it is fetched on the first run, and what
+        // reads Parquet with the first such file.
+        globIgnores: ['**/node_modules/**/*', 'python/**', 'assets/parquet-worker-*'],
         manifestTransforms: [
           async (entries) => ({
             manifest: entries.filter(({ url }) => !onDemandChunks.has(url)),

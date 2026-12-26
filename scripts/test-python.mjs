@@ -3,8 +3,8 @@
 // this repo's dependencies, so point it at a copy whose browsers are installed:
 //   PLAYWRIGHT=/path/to/node_modules/playwright-core node scripts/test-python.mjs [browser...] [part...]
 // The parts are core, loading, fonts, saved-reports and the libraries (scipy, scikit-learn,
-// statsmodels, sympy, python-docx, python-pptx, fpdf2 and pypdf). Without any, all run, one after
-// another.
+// statsmodels, sympy, python-docx, python-pptx, fpdf2, pypdf and pyarrow). Without any, all run, one
+// after another.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -34,6 +34,7 @@ const parts = chosen([
   'python-pptx',
   'fpdf2',
   'pypdf',
+  'pyarrow',
 ]);
 
 const manifest = JSON.parse(
@@ -58,6 +59,8 @@ const { outputFiles } = await esbuild.build({
   bundle: true,
   write: false,
   format: 'iife',
+  // Only the workers that these checks don't start are found by it.
+  logOverride: { 'empty-import-meta': 'silent' },
   tsconfig: join(root, 'apps/client/tsconfig.json'),
   plugins: [
     {
@@ -256,7 +259,7 @@ totals`,
 
   assert.match(
     (await run('import matplotlib')).error,
-    /Only the standard library, numpy, pandas, .*pypdf are available/
+    /Only the standard library, numpy, pandas, .*pypdf and pyarrow .*are available/
   );
   for (const code of [
     'import urllib.request\nurllib.request.urlopen("https://example.com")',
@@ -660,6 +663,12 @@ locked = write(lambda book: book.encrypt('open', algorithm='RC4-128'))
 as_file = io.BytesIO
 `;
 
+// About 2 GB once read, in a file of under 100 KB.
+const makeLargeParquet = `import numpy as np, pyarrow as pa, pyarrow.parquet as pq
+lines = pa.DictionaryArray.from_arrays(np.zeros(9_000_000, 'int8'), ['a long line of a log ' * 10])
+pq.write_table(pa.table({'line': lines, 'n': np.zeros(9_000_000)}), '/tmp/large.parquet', store_schema=False)
+`;
+
 const libraryChecks = {
   scipy: {
     code: `from scipy import integrate, optimize, stats
@@ -1020,6 +1029,123 @@ print([int(page.mediabox.width) for page in PdfReader('/output/pages.pdf').pages
       ],
     ],
   },
+  pyarrow: {
+    // Without an import of pyarrow, as models write it.
+    code: `import pandas as pd
+sales = pd.DataFrame({
+    'id': [2**53 + 1, 2, 3], 'shop': ['Oslo', None, ''], 'open': [True, False, True],
+    'at': pd.to_datetime(['2024-01-01 09:30', None, '2024-03-01 10:00']), 'size': pd.Categorical(['S', 'M', 'S']),
+    'tags': [['a'], [], None],
+})
+for packing in ('snappy', 'zstd', 'gzip', 'brotli', 'lz4', None):
+    sales.to_parquet('/tmp/sales.parquet', compression=packing)
+    assert pd.read_parquet('/tmp/sales.parquet').drop(columns='tags').equals(sales.drop(columns='tags'))
+sales.to_parquet('/output/sales.parquet')
+back = pd.read_parquet('/output/sales.parquet')
+print(back['id'][0], back.dtypes.astype(str).tolist(), back.isna().sum().tolist())`,
+    output:
+      "9007199254740993 ['int64', 'str', 'bool', 'datetime64[us]', 'category', 'object'] [0, 1, 0, 1, 0, 1]\n",
+    file: ['sales.parquet', /^application\/vnd\.apache\.parquet$/],
+    remarks: [
+      // Text stays as it is without pyarrow, so nothing else in a run changes.
+      [`print(back['shop'].dtype.storage, pd.Series(['a']).dtype.storage)`, /^python python\n$/],
+      [
+        `import pyarrow as pa, pyarrow.parquet as pq\nprint(pq.read_table('/output/sales.parquet').num_rows)`,
+        /^3\n$/,
+      ],
+      [
+        `print(pd.read_parquet('/output/sales.parquet', columns=['id'], filters=[('id', '>', 2)]).shape)`,
+        /^\(2, 1\)\n$/,
+      ],
+      [
+        `sales.drop(columns='tags').to_parquet('/tmp/parts', partition_cols=['size'])\nprint(pd.read_parquet('/tmp/parts').shape)`,
+        /^\(3, 5\)\n$/,
+      ],
+      // As Polars writes its categories.
+      [
+        `size = pa.DictionaryArray.from_arrays(pa.array([1, 0, None], pa.uint32()), ['S', 'M'])
+pq.write_table(pa.table({'size': size}), '/tmp/polars.parquet')
+print(pd.read_parquet('/tmp/polars.parquet')['size'].tolist())`,
+        /^\['M', 'S', nan\]\n$/,
+      ],
+      [
+        `${makeLargeParquet}print(pd.read_parquet('/tmp/large.parquet', columns=['n']).shape)`,
+        /^\(9000000, 1\)\n$/,
+      ],
+      // Each way to read a whole table looks at its size, and a filter that leaves little is fine.
+      [
+        `${makeLargeParquet}import pyarrow.dataset as ds
+name = '/tmp/large.parquet'
+for read in (
+    lambda: pd.read_parquet([name, '/output/sales.parquet']),
+    lambda: pd.read_parquet(name, filters=[('n', '==', 0)]),
+    lambda: pq.ParquetFile(name).read(),
+    lambda: pq.ParquetDataset(name).read(),
+    lambda: ds.dataset(name).to_table(),
+    lambda: pd.read_parquet(name, filters=[('n', '>', 0)]),
+    lambda: sum(batch.num_rows for batch in pq.ParquetFile(name).iter_batches(columns=['n'])),
+):
+    try:
+        found = read()
+        print(getattr(found, 'shape', found))
+    except ValueError as error:
+        print(str(error).split(' is too large')[0])`,
+        /^The data in these files\n(?:large\.parquet\n){4}\(0, 2\)\n9000000\n$/,
+      ],
+      // By the width of its type: 100 columns of yes and no take 100 MB.
+      [
+        `yes = pa.array(np.zeros(1_000_000, '?'))
+pq.write_table(pa.table({f'c{at}': yes for at in range(100)}), '/tmp/wide.parquet')
+print(pd.read_parquet('/tmp/wide.parquet').shape)`,
+        /^\(1000000, 100\)\n$/,
+      ],
+      [
+        `pd.DataFrame({'a': [1, 2]}).to_parquet('/tmp/one.parquet')
+pd.DataFrame({'a': [3]}).to_parquet('/tmp/two.parquet')
+print(pd.read_parquet(['/tmp/one.parquet', '/tmp/two.parquet'])['a'].tolist())`,
+        /^\[1, 2, 3\]\n$/,
+      ],
+      // Set up once, however many runs there were, or each would look at the size once more.
+      [
+        `print(hasattr(pq.read_table, '__wrapped__'), hasattr(pq.read_table.__wrapped__, '__wrapped__'))`,
+        /^True False\n$/,
+      ],
+      [
+        `import datetime, pyarrow.compute as pc
+at = pa.array([datetime.datetime(2024, 7, 1)], pa.timestamp('us', tz='Europe/Berlin'))
+print(pc.hour(at).to_pylist())`,
+        /^\[2\]\n$/,
+      ],
+    ],
+    mistakes: [
+      [
+        `pd.DataFrame({'a': [1]}).to_csv('/tmp/no.parquet')\npd.read_parquet('/tmp/no.parquet')`,
+        /^This isn't a Parquet file/,
+      ],
+      [
+        `${makeLargeParquet}pd.read_parquet('/tmp/large.parquet')`,
+        /^large\.parquet is too large to read whole here\. Ask for only[^]*columns=\[/,
+      ],
+      // A list of 50 million numbers in 2 KB.
+      [
+        `import numpy as np, pyarrow as pa, pyarrow.parquet as pq
+parts = pa.array(np.arange(0, 1001, dtype='int32') * 50_000)
+pq.write_table(pa.table({'v': pa.ListArray.from_arrays(parts, np.zeros(50_000_000))}), '/tmp/nested.parquet')
+pd.read_parquet('/tmp/nested.parquet')`,
+        /^nested\.parquet is too large/,
+      ],
+      [
+        `pq.write_table(pa.Table.from_arrays([pa.array([1]), pa.array(['b'])], names=['a', 'a']), '/tmp/same.parquet')
+pd.read_parquet('/tmp/same.parquet')`,
+        /^Two columns in this Parquet file have the same name/,
+      ],
+      [
+        `pd.read_parquet('/output/sales.parquet', dtype_backend='pyarrow')`,
+        /^dtype_backend="pyarrow" and/,
+      ],
+      ["pd.read_parquet('/tmp/nothing.parquet')", /FileNotFoundError/],
+    ],
+  },
 };
 
 const checkLibrary =
@@ -1120,7 +1246,7 @@ const checkLoading = async ({ page, site, setStep, run, end }) => {
   const unknown = await run('import torch');
   assert.match(
     unknown.error,
-    /No module named 'torch'\. Only .*scipy, scikit-learn, statsmodels, sympy, .* and pypdf are available\.$/
+    /No module named 'torch'\. Only .*scipy, scikit-learn, statsmodels, sympy, .*pypdf and pyarrow .*are available\.$/
   );
   const hidden = `import pandas as pd\nprint(pd.Series([1, 2, 3]).corr(pd.Series([1, 3, 2]), method='spearman'))`;
   assert.match((await run(hidden)).error, /'scipy'.*add "import scipy" at the top/);

@@ -237,6 +237,16 @@
       "size": 441183,
       "sha256": "50c057d2928b337757944aff50d9da4f72666381f9f94f3684f490f1380bd3f7",
       "url": "https://files.pythonhosted.org/packages/22/9e/d1dfa9f3fe72390050fff365c34137aab93f9d46771046fdd33ba0281ada/pypdf-7.4.2-py3-none-any.whl"
+    },
+    {
+      "name": "pyarrow-22.0.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
+      "size": 10018597,
+      "sha256": "e681ddbfaf096dd8c42dd5045342c1f218b853c42c08678c91011baf1f9f2d2d"
+    },
+    {
+      "name": "pyodide_unix_timezones-1.0.0-py3-none-any.whl",
+      "size": 2168,
+      "sha256": "0f5eed55b123bdcbbe704d8d0808efb1a086d9924c0e534b8d2d1fb92bf5acf7"
     }
   ],
   "libraries": {
@@ -277,6 +287,10 @@
       "NotoSansDevanagari-Regular.ttf",
       "NotoSansArabic-Regular.ttf"
     ],
-    "pypdf": ["pypdf-7.4.2-py3-none-any.whl"]
+    "pypdf": ["pypdf-7.4.2-py3-none-any.whl"],
+    "pyarrow": [
+      "pyarrow-22.0.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
+      "pyodide_unix_timezones-1.0.0-py3-none-any.whl"
+    ]
   }
 }

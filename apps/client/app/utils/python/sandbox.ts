@@ -1,3 +1,4 @@
+import { isTouchDevice } from '@/utils';
 import chartImage from './chart-image.js?raw';
 import documents from './documents.py?raw';
 import prelude from './prelude.py?raw';
@@ -126,6 +127,7 @@ export const openPythonSandbox = (
         prelude: `${prelude}\n${documents}`,
         available: AVAILABLE_PYTHON,
         fontLabels: pythonFonts,
+        maxTableMb: isTouchDevice() ? 400 : 1200,
         libraryModules: ['numpy', 'pandas', ...pythonLibraries.flatMap(({ modules }) => modules)],
       },
       Object.values(files),

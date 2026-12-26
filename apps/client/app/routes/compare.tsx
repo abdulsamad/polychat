@@ -404,7 +404,7 @@ const Compare = () => {
   };
   const attachableNames = [
     canAttachType('image/png') && 'images',
-    canAttachType('text/csv') && 'PDF, CSV, Excel, JSON',
+    canAttachType('text/csv') && 'PDF, CSV, Excel, JSON, Parquet',
     canAttachType(DOCX_MEDIA_TYPE) && 'Word or PowerPoint files',
   ]
     .filter(Boolean)
@@ -440,10 +440,14 @@ const Compare = () => {
             )
         )
       : [];
-  const partlyReadNote = usePartlyReadNote(shownFiles, {
-    isFree: fileTargets.some(({ model }) => isSharedModel(model)),
-    runsPython: fileTargets.every(canRunPython),
-  });
+  const { partlyReadNote, isAdviceGiven } = usePartlyReadNote(
+    shownFiles.filter(({ mediaType }) => canAttachType(mediaType)),
+    {
+      count: fileTargets.length,
+      isFree: fileTargets.some(({ model }) => isSharedModel(model)),
+      runsPython: fileTargets.every(canRunPython),
+    }
+  );
   const canSeePictures = (model: string) =>
     !isSharedModel(model) && Boolean(findModel(model)?.supportsVision);
   const ownKeyTargets = fileTargets.filter(({ model }) => !isSharedModel(model));
@@ -451,7 +455,7 @@ const Compare = () => {
     count: canAttachType(DOCX_MEDIA_TYPE) ? fileTargets.length : 0,
     seeing: fileTargets.filter(({ model }) => canSeePictures(model)).length,
     areFree: !ownKeyTargets.length,
-    isAdviceGiven: Boolean(partlyReadNote),
+    isAdviceGiven,
     sentAlong: isFollowingUp ? run?.imageAttachments : undefined,
     runsPython: fileTargets.every(canRunPython),
   });
@@ -667,7 +671,7 @@ const Compare = () => {
       toast.error(
         describeUnsupportedFiles(
           picks,
-          'Only images, PDF, CSV, Excel, JSON, Word and PowerPoint files can be attached.'
+          'Only images, PDF, CSV, Excel, JSON, Parquet, Word and PowerPoint files can be attached.'
         ),
         { duration: 8000 }
       );

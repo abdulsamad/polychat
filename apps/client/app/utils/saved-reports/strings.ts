@@ -9,7 +9,7 @@ export const dropComments = (code: string) =>
 
 /** Calls whose text is only shown, or names what is written. */
 const LABEL_CALLS =
-  /(?:^|\.)(?:print|show_chart|title|suptitle|set_title|[xy]label|set_[xy]label|text|annotate|legend|to_csv|to_excel|to_json|savefig|write|ExcelWriter)$/;
+  /(?:^|\.)(?:print|show_chart|title|suptitle|set_title|[xy]label|set_[xy]label|text|annotate|legend|to_csv|to_excel|to_json|to_parquet|savefig|write|ExcelWriter)$/;
 const LABEL_NAMES = /(?:title|label|caption|heading|header|subtitle|message|text|note)s?$/i;
 
 /** Its strings, and whether each is only a text to show, such as a chart's title. */
@@ -57,7 +57,7 @@ export const findStrings = (code: string) => {
 const LOOKS =
   /\.(?:shape|dtypes|columns|head|tail|info|describe|value_counts|isna|isnull|nunique|unique)\b/;
 const CALCULATES =
-  /\b(?:groupby|pivot\w*|merge|agg|sum|mean|median|sort_values|nlargest|nsmallest|show_chart|savefig|to_(?:csv|excel|json))\(/;
+  /\b(?:groupby|pivot\w*|merge|agg|sum|mean|median|sort_values|nlargest|nsmallest|show_chart|savefig|to_(?:csv|excel|json|parquet))\(/;
 
 /** Whether a step opens a file and only prints what is in it, such as its first rows. */
 export const isFirstLook = (code: string) => {
