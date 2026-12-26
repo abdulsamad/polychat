@@ -4,8 +4,11 @@ import ast
 import bisect
 import builtins
 import datetime
+import functools
 import importlib.util
+import inspect
 import io
+import itertools
 import json
 import math
 import os
@@ -862,6 +865,24 @@ def _missing_module(error):
     return None
 
 
+def _describe_parquet(error, summary):
+    if not any(re.search(r"/pyarrow/(parquet/|dataset)", frame.filename) for frame in summary.stack):
+        return None
+    said = str(error)
+    if "encrypted" in said.lower() or "decrypt" in said.lower():
+        return "This Parquet file is encrypted, so it can't be opened here. Attach a copy without encryption."
+    if "magic bytes not found" in said or "Parquet file size is" in said:
+        return "This isn't a Parquet file, or only part of one. Check the name of the file, or attach a new copy."
+    if "Multiple matches for FieldRef" in said:
+        return (
+            "Two columns in this Parquet file have the same name, which pd.read_parquet can't open. "
+            "Use pyarrow.parquet.ParquetFile(name).read().to_pandas() instead."
+        )
+    if re.search(r"thrift|deserializ|corrupt|Unexpected end of stream|decompress", said, re.IGNORECASE):
+        return f"This Parquet file looks damaged. Attach a new copy of it. (pyarrow: {said[:200]})"
+    return None
+
+
 def _describe(error):
     missing = _missing_module(error)
     if missing:
@@ -889,7 +910,7 @@ def _describe(error):
         NETWORK_MODULES.search(frame.filename) for frame in summary.stack
     ):
         return (
-            "This code can't use the internet. Attach the data as a CSV, Excel or JSON file, "
+            "This code can't use the internet. Attach the data as a CSV, Excel, JSON or Parquet file, "
             "or put it in the code instead."
         )
     if type(error).__name__ == "X13NotFoundError":
@@ -917,6 +938,16 @@ def _describe(error):
         )
     if "LimitReachedError" in kinds:
         return "This PDF, or a page of it, is too complex to read here. Try other pages or another copy."
+    if isinstance(error, TooLargeTable):
+        return str(error)
+    if "required for ArrowDtype" in str(error):
+        return (
+            'dtype_backend="pyarrow" and pd.ArrowDtype can\'t be used here. Leave them out: pandas '
+            "reads and writes Parquet without them."
+        )
+    parquet_error = _describe_parquet(error, summary)
+    if parquet_error:
+        return parquet_error
     _own_frames(summary)
     text = "".join(summary.format()).strip()
     folder = os.path.dirname(str(getattr(error, "filename", None) or ""))
@@ -1212,9 +1243,251 @@ def set_up_statsmodels():
         warnings.filterwarnings("ignore", said)
 
 
+class TooLargeTable(ValueError):
+    pass
+
+
+def _get_name(source):
+    if isinstance(source, (list, tuple)):
+        return _get_name(source[0]) if len(source) == 1 else "The data in these files"
+    path = source if isinstance(source, (str, os.PathLike)) else getattr(source, "name", "")
+    return os.path.basename(str(path).rstrip("/")) or "This file"
+
+
+def _count_leaves(kind):
+    return sum(_count_leaves(kind.field(at).type) for at in range(kind.num_fields)) or 1
+
+
+def _text_bytes(column):
+    """What the text in a column holds once written out, from its dictionaries."""
+    import pyarrow.compute as compute
+    import pyarrow.types as types
+
+    if types.is_dictionary(column.type):
+        lengths = compute.binary_length(column.dictionary)
+        return compute.sum(compute.cast(lengths.take(column.indices), "int64")).as_py() or 0
+    if types.is_struct(column.type):
+        return sum(_text_bytes(column.field(at)) for at in range(column.type.num_fields))
+    if types.is_map(column.type):
+        return _text_bytes(column.keys) + _text_bytes(column.items)
+    return _text_bytes(column.flatten()) if types.is_nested(column.type) else 0
+
+
+def _value_bytes(kind, leaf, has_blanks):
+    """What pandas needs for a value and pyarrow for its copy, by measurements, without its text."""
+    import pyarrow.types as types
+
+    if types.is_dictionary(kind):
+        return 8
+    if types.is_decimal(kind):
+        return 100
+    if leaf.physical_type == "BYTE_ARRAY":
+        return 32
+    if leaf.physical_type == "FIXED_LEN_BYTE_ARRAY" and not types.is_float16(kind):
+        return 40 + 2 * leaf.length
+    if types.is_date(kind) or types.is_time(kind):
+        return 32
+    width = max(1, kind.bit_width // 8) if types.is_primitive(kind) else 8
+    # Whole numbers with blanks among them become 8-byte ones, and True and False objects.
+    return width + (8 if has_blanks else width)
+
+
+def _check_table_size(name, files, columns=None, share=1):
+    """
+    Refuses to read Parquet files that hold more than this browser tab has room for, before any of
+    it is read: one of a few KB can repeat a value millions of times. `files` has functions that
+    open one, with the row groups to read of it.
+    """
+    import pyarrow.types as types
+
+    most = MAX_TABLE_MB * 1_000_000
+    needed = 0
+    for open_file, groups in files:
+        file = open_file()
+        groups = [file.metadata.row_group(at) for at in groups]
+        rows = sum(group.num_rows for group in groups)
+        texts = []
+        at = 0
+        for field in file.schema_arrow:
+            first, at = at, at + _count_leaves(field.type)
+            is_read = False
+            # A list of plain numbers stays one array. Any other part becomes an object.
+            is_list = types.is_nested(field.type) and at - first == 1 and not types.is_struct(field.type)
+            inner = field.type.value_type if is_list else field.type
+            is_deep = types.is_nested(inner)
+            for index in range(first, at):
+                leaf = file.schema.column(index)
+                steps = itertools.accumulate(leaf.path.split("."), "{}.{}".format)
+                if columns is not None and set(columns).isdisjoint(steps):
+                    continue
+                is_read = True
+                parts = [group.column(index) for group in groups]
+                values = max(sum(part.num_values for part in parts), rows)
+                has_blanks = leaf.max_definition_level > 0 and not all(
+                    part.statistics and part.statistics.has_null_count and not part.statistics.null_count
+                    for part in parts
+                )
+                needed += values * (_value_bytes(inner, leaf, has_blanks) + (100 if is_deep else 16 if is_list else 0))
+                is_text = leaf.physical_type == "BYTE_ARRAY" and leaf.logical_type.type != "DECIMAL"
+                if is_text and not types.is_dictionary(inner):
+                    texts.append(leaf.path)
+            if is_read and types.is_nested(field.type):
+                needed += rows * 100
+        if texts and share and needed * share <= most:
+            # As a dictionary, a repeated text is there once.
+            for batch in open_file(read_dictionary=texts).iter_batches(columns=texts):
+                needed += 2 * sum(map(_text_bytes, batch.columns))
+                if needed * share > most:
+                    break
+        if needed * share > most:
+            raise TooLargeTable(
+                f"{name} is too large to read whole here. Ask for only the columns "
+                "you need, or attach a smaller file.\n"
+                f"(It would need more than {MAX_TABLE_MB:,} MB of memory. In code, name the columns: "
+                "pd.read_parquet(name, columns=[...]), or go through it in parts: "
+                "pyarrow.parquet.ParquetFile(name).iter_batches(batch_size=100_000, columns=[...]).)"
+            )
+
+
+class _CheckedDataset:
+    """pyarrow's own class takes no changes, so this stands in front of it."""
+
+    def __init__(self, whole, source, unfiltered=None):
+        self._whole = whole
+        self._source = source
+        self._unfiltered = unfiltered or whole
+
+    __class__ = property(lambda self: type(self._whole))
+
+    def __getattr__(self, name):
+        return getattr(self._whole, name)
+
+    def filter(self, expression):
+        return _CheckedDataset(self._whole.filter(expression), self._source, self._unfiltered)
+
+    def join(self, right_dataset, *args, **options):
+        return self._whole.join(getattr(right_dataset, "_whole", right_dataset), *args, **options)
+
+    def to_table(self, columns=None, filter=None, **options):
+        import pyarrow.dataset
+        import pyarrow.parquet
+
+        parts = list(self._unfiltered.get_fragments(filter))
+        is_parquet = all(isinstance(part, pyarrow.dataset.ParquetFileFragment) for part in parts)
+        # What new columns worked out from others take can't be told.
+        if is_parquet and not isinstance(columns, dict):
+            rows = sum(part.metadata.num_rows for part in parts)
+            _check_table_size(
+                _get_name(self._source),
+                [
+                    (
+                        lambda part=part, **how: pyarrow.parquet.ParquetFile(part.open(), **how),
+                        [group.id for group in part.row_groups],
+                    )
+                    for part in parts
+                ],
+                columns,
+                self._whole.count_rows(filter=filter) / rows if rows else 0,
+            )
+        return self._whole.to_table(columns=columns, filter=filter, **options)
+
+
+def _check_parquet_reads():
+    """Has pyarrow look at the size first, in each of the ways to read a whole table."""
+    import pyarrow
+    import pyarrow.dataset
+    import pyarrow.parquet as parquet
+
+    open_dataset = pyarrow.dataset.dataset
+    start_dataset = parquet.ParquetDataset.__init__
+    start_file = parquet.ParquetFile.__init__
+    read_table = parquet.read_table
+
+    @functools.wraps(open_dataset)
+    def dataset(source, *args, **options):
+        if isinstance(source, (list, tuple)):
+            source = [getattr(part, "_whole", part) for part in source]
+        return _CheckedDataset(open_dataset(source, *args, **options), source)
+
+    @functools.wraps(start_dataset)
+    def init_dataset(self, path_or_paths, *args, **options):
+        start_dataset(self, path_or_paths, *args, **options)
+        if type(self._dataset) is not _CheckedDataset:
+            self._dataset = _CheckedDataset(self._dataset, path_or_paths)
+
+    @functools.wraps(start_file)
+    def init_file(self, source, **options):
+        start_file(self, source, **options)
+        self._source = source
+
+    def check_groups(name, get_groups):
+        read = getattr(parquet.ParquetFile, name)
+        signature = inspect.signature(read)
+
+        @functools.wraps(read)
+        def checked(self, *args, **options):
+            asked = signature.bind(self, *args, **options).arguments
+            files = [(functools.partial(parquet.ParquetFile, self._source), get_groups(asked))]
+            _check_table_size(_get_name(self._source), files, asked.get("columns"))
+            return read(self, *args, **options)
+
+        setattr(parquet.ParquetFile, name, checked)
+
+    @functools.wraps(read_table)
+    def read(source, **options):
+        table = read_table(source, **options)
+        for at, field in enumerate(table.schema):
+            kind = field.type
+            # As Polars writes categories, and pandas can't take them.
+            if pyarrow.types.is_dictionary(kind) and pyarrow.types.is_unsigned_integer(kind.index_type):
+                signed = pyarrow.dictionary(pyarrow.int32(), kind.value_type, kind.ordered)
+                table = table.set_column(at, field.name, table.column(at).cast(signed))
+        return table
+
+    pyarrow.dataset.dataset = dataset
+    parquet.ParquetDataset.__init__ = init_dataset
+    parquet.ParquetFile.__init__ = init_file
+    check_groups("read", lambda asked: range(asked["self"].metadata.num_row_groups))
+    check_groups("read_row_groups", lambda asked: asked["row_groups"])
+    check_groups("read_row_group", lambda asked: [asked["i"]])
+    parquet.read_table = read
+    parquet.is_checked = True
+
+
+def set_up_parquet():
+    """
+    worker.js imports pandas before pyarrow is there, so nothing else about a run changes. pandas
+    then takes pyarrow for a very old one, which only its Parquet code asks about.
+    """
+    if not importlib.util.find_spec("pyarrow"):
+        return
+    import pandas
+
+    for module in (pandas.compat, pandas.compat.pyarrow, pandas.io._util):
+        for name in vars(module):
+            if name.startswith("pa_version_under"):
+                setattr(module, name, False)
+    zones = f"{site.getsitepackages()[0]}/pytz/zoneinfo"
+    if os.path.isdir(zones) and not os.path.exists("/usr/share/zoneinfo"):
+        # Where pyarrow looks for time zones.
+        os.makedirs("/usr/share", exist_ok=True)
+        os.symlink(zones, "/usr/share/zoneinfo")
+    import pyarrow.parquet
+
+    # Once for all runs, or each would look at the size once more.
+    if not hasattr(pyarrow.parquet, "is_checked"):
+        _check_parquet_reads()
+
+
 def import_libraries(code):
     """Does a block's imports of the big libraries ahead of its run, so its time limit doesn't count them."""
     correct_statsmodels()
+    if re.search("parquet|pyarrow", code, re.IGNORECASE):
+        try:
+            set_up_parquet()
+        except Exception:
+            # The run itself will say what is wrong.
+            pass
     tree = _parse(code)
     for node in ast.walk(tree) if tree else []:
         if isinstance(node, ast.Import):

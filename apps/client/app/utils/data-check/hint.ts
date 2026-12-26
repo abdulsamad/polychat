@@ -21,9 +21,13 @@ export const describeHint = (result: DataCheckResult) => {
         ? 'Not valid JSON'
         : failure === 'not-csv'
           ? 'Not a CSV file'
-          : failure === 'no-table'
-            ? 'No table in it'
-            : undefined;
+          : failure === 'not-parquet'
+            ? 'Not a Parquet file'
+            : failure === 'encrypted'
+              ? 'Encrypted file'
+              : failure === 'no-table'
+                ? 'No table in it'
+                : undefined;
   }
   const { rows, share, findings, tables, table, source } = result.check;
   const place = tables.length > 1 ? `${cleanText(tables[table].name, 24)}: ` : '';

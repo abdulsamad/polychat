@@ -29,7 +29,7 @@ const saveFont = (name, bytes) => {
 const importText = (bytes) =>
   import(URL.createObjectURL(new Blob([bytes], { type: 'text/javascript' })));
 
-const start = async ({ prelude, available, fontLabels, libraryModules }) => {
+const start = async ({ prelude, available, fontLabels, libraryModules, maxTableMb }) => {
   // Pyodide fetches its parts by address. There is no network here, so they come from memory.
   self.fetch = async (request) => {
     const name = String(request.url ?? request)
@@ -54,6 +54,7 @@ const start = async ({ prelude, available, fontLabels, libraryModules }) => {
   });
   const app = pyodide.globals.get('dict')();
   app.set('AVAILABLE', available);
+  app.set('MAX_TABLE_MB', maxTableMb);
   app.set('LIBRARY_MODULES', pyodide.toPy(libraryModules));
   app.set('draw_chart', drawChart);
   app.set('ask_font', askFont);
@@ -113,6 +114,10 @@ const handlers = {
         { key, name },
       ])
     );
+    // With pyarrow there at its import, pandas would keep text in another way than in other runs.
+    if (Object.keys(packages).some((file) => file.startsWith('pyarrow-'))) {
+      await loadPackages('import pandas');
+    }
     const known = Object.keys(packages).flatMap((file) => listed.get(file) ?? []);
     const quiet = () => {};
     if (known.length) {

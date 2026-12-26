@@ -81,6 +81,7 @@ const column = z.object({
     'yes-no': true,
     category: true,
     text: true,
+    binary: true,
     code: true,
     list: true,
     empty: true,
@@ -128,7 +129,7 @@ const file = z.object({
     .min(1)
     .max(110)
     .refine((name) => safeName(name) === name.slice(-100)),
-  type: oneOf<DataFileKind>({ csv: true, json: true, xlsx: true }),
+  type: oneOf<DataFileKind>({ csv: true, json: true, xlsx: true, parquet: true }),
   /** Of the first file, to notice when that one is chosen again. */
   hash: z
     .string()

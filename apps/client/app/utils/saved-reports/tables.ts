@@ -8,6 +8,7 @@ import {
   NotCsvError,
   NoTableError,
   NotJsonError,
+  NUMBER_MARK,
   readCsv,
   readJson,
   readWorkbook,
@@ -18,6 +19,8 @@ import { checkTable } from '@/utils/data-check/profile';
 import type { DataCheckFailure, DataFileKind } from '@/utils/data-check/types';
 import { cleanText, readValue, type DateReading } from '@/utils/data-check/values';
 import { findTotalRows, type TotalRow } from './totals';
+import { toProblem } from '@/utils/parquet/errors';
+import type { readParquetTable } from '@/utils/parquet/table';
 import { MAX_EXPECTED_TABLES } from './limits';
 import type { DateFacts, ExpectedColumn, ExpectedTable, NumberWriting } from './schema';
 
@@ -141,13 +144,14 @@ const measureColumn = (
     }
     if (words.has(text)) found.set(text, (found.get(text) ?? 0) + 1);
     if (type === 'number') {
-      const reading = typeof cell === 'string' ? readValue(cell) : undefined;
+      const isLong = text.startsWith(NUMBER_MARK);
+      const reading = typeof cell === 'string' && !isLong ? readValue(cell) : undefined;
       const value =
         reading?.kind === 'number'
           ? (reading.point ?? reading.comma)
           : reading
             ? NaN
-            : Number(cell);
+            : Number(isLong ? text.slice(1) : cell);
       const writing =
         reading?.kind !== 'number'
           ? 'plain'
@@ -326,7 +330,10 @@ const failures = [
 ] as const;
 
 /** Reads the tables the code opens. Runs in worker.ts, as it can take seconds. */
-export const readTables = async (request: ReadRequest): Promise<FileFacts> => {
+export const readTables = async (
+  request: ReadRequest,
+  readParquet?: typeof readParquetTable
+): Promise<FileFacts> => {
   const { kind, bytes, wanted, isTouch } = request;
   const base = { type: kind, sheets: [], tables: [] };
   const maxBytes = getMaxBytes(isTouch);
@@ -356,6 +363,11 @@ export const readTables = async (request: ReadRequest): Promise<FileFacts> => {
       return { ...base, sheets: names, tables: describeOnly(table) };
     }
 
+    if (kind === 'parquet') {
+      if (!readParquet) throw new Error('Needs the worker that reads Parquet');
+      return { ...base, tables: describeOnly(await readParquet(new Blob([bytes]), isTouch)) };
+    }
+
     const first = await readWorkbook(bytes, 0, isTouch);
     const sheets = first.tables.map(({ name }) => name);
     const read = async (at: number, before?: ExpectedTable) =>
@@ -378,6 +390,7 @@ export const readTables = async (request: ReadRequest): Promise<FileFacts> => {
     }
     return { ...base, sheets, tables, ...(otherSheets.length && { otherSheets }) };
   } catch (error) {
+    if (kind === 'parquet') return { ...base, failure: toProblem(error) };
     const known = failures.find(([kindOfError]) => error instanceof kindOfError);
     return { ...base, failure: known?.[1] ?? 'damaged' };
   }

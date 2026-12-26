@@ -3,7 +3,7 @@ import type { ImageAttachment } from 'utils';
 import { isTouchDevice } from '@/utils';
 import type { DataFileKind } from '@/utils/data-check/types';
 import { decodeDataUrl } from '@/utils/data-url';
-import { isSpreadsheet } from '@/utils/python/chat-files';
+import { isParquet, isSpreadsheet } from '@/utils/python/chat-files';
 import { findStrings } from './strings';
 import type { FileFacts, ReadRequest, TableFacts } from './tables';
 import { MAX_KEPT_WORDS, MAX_SHEET_NAMES } from './limits';
@@ -13,7 +13,13 @@ import type { Watched } from './watch';
 const TIME_LIMIT_MS = 30_000;
 
 const getKind = (file: ImageAttachment): DataFileKind =>
-  isSpreadsheet(file) ? 'xlsx' : file.mediaType === 'text/csv' ? 'csv' : 'json';
+  isSpreadsheet(file)
+    ? 'xlsx'
+    : isParquet(file)
+      ? 'parquet'
+      : file.mediaType === 'text/csv'
+        ? 'csv'
+        : 'json';
 
 /** One at a time, as each holds a whole file in memory. */
 let last: Promise<unknown> = Promise.resolve();
@@ -22,7 +28,10 @@ const readInWorker = (request: ReadRequest, signal?: AbortSignal) =>
   new Promise<FileFacts>((resolve, reject) => {
     signal?.throwIfAborted();
     const base = { type: request.kind, sheets: [], tables: [] };
-    const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+    const worker =
+      request.kind === 'parquet'
+        ? new Worker(new URL('./parquet-worker.ts', import.meta.url), { type: 'module' })
+        : new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
     const end = () => {
       clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);

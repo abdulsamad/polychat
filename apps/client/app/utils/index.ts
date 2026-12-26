@@ -17,6 +17,7 @@ export const MAX_HOSTED_FILE_BYTES = 2 * 1024 * 1024;
 
 export const PDF_MEDIA_TYPE = 'application/pdf';
 export const XLSX_MEDIA_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+export const PARQUET_MEDIA_TYPE = 'application/vnd.apache.parquet';
 export const DOCX_MEDIA_TYPE =
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 export const PPTX_MEDIA_TYPE =
@@ -38,6 +39,7 @@ export const ATTACHMENT_TYPES = {
     'text/csv',
     'application/json',
     XLSX_MEDIA_TYPE,
+    PARQUET_MEDIA_TYPE,
   ],
 } as const;
 
@@ -64,6 +66,7 @@ const typesByExtension: Record<string, string> = {
   csv: 'text/csv',
   docx: DOCX_MEDIA_TYPE,
   md: 'text/markdown',
+  parquet: PARQUET_MEDIA_TYPE,
   pptx: PPTX_MEDIA_TYPE,
   xlsx: XLSX_MEDIA_TYPE,
 };

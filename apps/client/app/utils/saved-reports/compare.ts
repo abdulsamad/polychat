@@ -21,7 +21,12 @@ import {
  * without one and give a wrong number. Anything that may well be right is a fact (facts.ts).
  */
 
-const typeNames = { csv: 'a CSV file', json: 'a JSON file', xlsx: 'an Excel file' };
+const typeNames = {
+  csv: 'a CSV file',
+  json: 'a JSON file',
+  xlsx: 'an Excel file',
+  parquet: 'a Parquet file',
+};
 const AGAIN = 'then choose the file again';
 
 /** Averages move from month to month, though rarely this much. */
@@ -350,7 +355,7 @@ export const compareFile = (
     return [
       stop(
         `This report needs ${typeNames[expected.type]}`,
-        `This is ${typeNames[facts.type]}. Save it as ${expected.type === 'xlsx' ? '.xlsx' : expected.type.toUpperCase()}, ${AGAIN}.`
+        `This is ${typeNames[facts.type]}. Save it as ${expected.type === 'xlsx' || expected.type === 'parquet' ? `.${expected.type}` : expected.type.toUpperCase()}, ${AGAIN}.`
       ),
     ];
   }

@@ -5,10 +5,13 @@ import { beforeEach, test } from 'node:test';
 import {
   DOCX_MEDIA_TYPE,
   getFileMediaType,
+  PARQUET_MEDIA_TYPE,
   PDF_MEDIA_TYPE,
   PPTX_MEDIA_TYPE,
   XLSX_MEDIA_TYPE,
 } from '@/utils';
+import { parquetSamples } from './parquet/samples.test-helper';
+import { parquetWorker, useParquetWorker } from './parquet/worker.test-helper';
 import { wordFile } from './python/workbook.test-helper';
 import {
   attachAgain,
@@ -69,6 +72,7 @@ test('each data, Office and PDF file has its limit, lower on touch devices, and 
     ['a.docx', 25, 5],
     ['a.pptx', 25, 5],
     ['a.pdf', 100, 30],
+    ['a.parquet', 100, 10],
   ] as const) {
     for (const [touchDevice, limit] of [
       [false, desktop],
@@ -286,4 +290,36 @@ test('files are known by their extension, and only those that are uploaded count
   assert.equal(getFileMediaType({ name: 'a.txt', type: 'text/plain' }), 'text/plain');
   assert.equal(getUploadBytes({ mediaType: DOCX_MEDIA_TYPE, size: 5 * MB }), 0);
   assert.equal(getUploadBytes({ mediaType: 'application/pdf', size: MB }), MB);
+});
+
+test('a Parquet file is opened once before it is attached, and one that can not be says why', async () => {
+  useParquetWorker();
+  const parquet = (name: string, sample: string) =>
+    new File([Buffer.from(sample, 'base64')], name, { type: '' });
+  const { attachments, problem } = await readAttachments([
+    parquet('good.parquet', parquetSamples.pandas),
+    parquet('empty.parquet', parquetSamples.empty),
+    parquet('locked.parquet', parquetSamples.locked),
+    parquet('nothing.parquet', ''),
+    parquet('list.parquet', btoa('id,name')),
+    parquet('locked-2.parquet', parquetSamples.lockedColumn),
+    parquet('list-2.parquet', btoa('id')),
+    parquet('list-3.parquet', btoa('name')),
+  ]);
+  // One without rows is a table all the same.
+  assert.deepEqual(
+    attachments.map(({ name, mediaType }) => [name, mediaType]),
+    [
+      ['good.parquet', PARQUET_MEDIA_TYPE],
+      ['empty.parquet', PARQUET_MEDIA_TYPE],
+    ]
+  );
+  assert.equal(
+    problem,
+    "locked.parquet and 1 more are encrypted. Save copies without encryption, then attach those. nothing.parquet is empty. Save it again, then attach the new copy. list.parquet and 2 more aren't Parquet files, only named like them. Attach them under their real names."
+  );
+  // What reads it couldn't load, which says nothing about the file.
+  parquetWorker.isBroken = true;
+  assert.equal((await attach(parquet('good.parquet', parquetSamples.pandas))).problem, undefined);
+  parquetWorker.isBroken = false;
 });

@@ -4,7 +4,7 @@
  * is only unusual.
  */
 import { countOf } from './hint';
-import type { Example, Finding, FindingItem } from './types';
+import type { DataCheck, Example, Finding, FindingItem } from './types';
 
 const list = new Intl.ListFormat('en', { type: 'conjunction' });
 const orList = new Intl.ListFormat('en', { type: 'disjunction' });
@@ -24,7 +24,8 @@ export const formatShare = (share: number) => {
       : `${Math.round(percent)}%`;
 };
 
-const quote = (text: string) => (text === '(spaces)' ? 'only spaces' : `"${text}"`);
+export const quote = (text: string) =>
+  text === '(spaces)' ? 'only spaces' : text === '(empty text)' ? 'empty text' : `"${text}"`;
 
 const place = ({ text, row }: Example) =>
   `${quote(text)}${row ? ` (row ${row.toLocaleString()})` : ''}`;
@@ -94,7 +95,7 @@ interface Facts {
   columns: string;
   isOne: boolean;
   isNote?: boolean;
-  isJson: boolean;
+  source?: DataCheck['source'];
 }
 
 interface KindOfFinding {
@@ -201,15 +202,16 @@ const kinds = {
   },
   'number-text': {
     title: 'Some numbers are stored as text',
-    why: ({ isJson }) =>
-      isJson
-        ? 'They are in quotes, so a program has to turn them into numbers first.'
+    why: ({ source }) =>
+      source === 'json' || source === 'parquet'
+        ? `They are ${source === 'json' ? 'in quotes' : 'kept as text in the file'}, so a program has to turn them into numbers first.`
         : 'Excel leaves these out when it adds up the column.',
     line: describeText,
   },
   'date-text': {
     title: (facts) => `${have(facts)} dates stored as text`,
-    why: 'They look like dates, but the workbook keeps them as text, so sorting them may go wrong.',
+    why: ({ items, source }) =>
+      `They look like dates, but the ${source === 'parquet' ? 'file' : 'workbook'} keeps them as text, so ${items.every(({ areSortable }) => areSortable) ? 'a program has to turn them into dates first' : 'sorting them may go wrong'}.`,
     line: describeText,
   },
   'number-styles': {
@@ -287,8 +289,8 @@ const kinds = {
   },
   missing: {
     title: (facts) => `${have(facts)} blank cells`,
-    why: ({ items, isJson }) =>
-      isJson
+    why: ({ items, source }) =>
+      source === 'json'
         ? 'The value is empty, null or not there at all.'
         : items.some(({ words }) => words)
           ? 'If one of these words is a real answer, Python has to be told to keep it.'
@@ -298,7 +300,8 @@ const kinds = {
   },
   placeholders: {
     title: 'Some cells may stand for blank',
-    why: 'They hold a dash, spaces or a word for "no value".',
+    why: ({ source }) =>
+      `They hold ${source === 'parquet' ? 'empty text, ' : ''}a dash, spaces or a word for "no value".`,
     line: describeCells,
     isNote: true,
   },
@@ -328,7 +331,10 @@ export interface FindingText {
   lines: { column?: string; text: string }[];
 }
 
-export const describeFinding = ({ kind, items, isNote }: Finding, isJson = false): FindingText => {
+export const describeFinding = (
+  { kind, items, isNote }: Finding,
+  source?: DataCheck['source']
+): FindingText => {
   const { title, why, line } = findingKinds[kind];
   const facts: Facts = {
     items,
@@ -337,7 +343,7 @@ export const describeFinding = ({ kind, items, isNote }: Finding, isJson = false
     columns: countOf(items.length, 'column'),
     isOne: items.length === 1,
     isNote,
-    isJson,
+    source,
   };
   return {
     title: typeof title === 'string' ? title : title(facts),
