@@ -31,7 +31,6 @@ import {
   getRowAssistants,
   LEGACY_ASSISTANT_ID,
   MAX_ASSISTANTS,
-  migrateCustomInstructions,
   toAssistantSettings,
   type Assistant,
 } from '@/utils/assistants';
@@ -196,7 +195,7 @@ test('a save checks the stored list, not the one in memory', async () => {
 test('deleting the migrated assistant deletes the text it was made from', async () => {
   const store = createStore();
   store.set(configAtom, { ...defaultConfig, customInstructions: 'Old text' });
-  await updateAssistants(() => migrateCustomInstructions('Old text'));
+  await updateAssistants(() => [{ ...writer, id: LEGACY_ASSISTANT_ID }]);
   await store.set(loadAssistantsAtom);
   await store.set(deleteAssistantAtom, LEGACY_ASSISTANT_ID);
   assert.equal(store.get(configAtom).customInstructions, '');

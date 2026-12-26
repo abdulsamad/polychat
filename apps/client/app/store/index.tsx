@@ -34,7 +34,6 @@ import {
   setConfig,
   THREAD_VERSION,
   updateAssistants,
-  LOCK_WAIT_MS,
   collectFileIds,
   removeUnusedFiles,
   sweepSavedVideos,
@@ -2072,16 +2071,18 @@ export const saveChatMetadata = async (
   void retryUnsaved();
 };
 
+const MAX_QUEUE_WAIT_MS = 10_000;
+
 /**
  * Resolves once the writes already queued are done, without flushing the pending message save: for
  * opening a chat, which needs the latest records but not the messages being streamed. It waits no
- * longer than a lock is waited for, since a tab that hangs in the middle of a write holds up the ones
+ * longer than `MAX_QUEUE_WAIT_MS`, since a tab that hangs in the middle of a write holds up the ones
  * here: `withUnsavedChats` has what they hold.
  */
 export const waitForQueuedWrites = () => {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const limit = new Promise<void>((resolve) => {
-    timer = setTimeout(resolve, LOCK_WAIT_MS);
+    timer = setTimeout(resolve, MAX_QUEUE_WAIT_MS);
   });
   return Promise.race([persistenceQueue.catch(() => undefined), limit]).finally(() =>
     clearTimeout(timer)
@@ -2479,7 +2480,7 @@ export interface IConfig {
   imageSize: ImageSizeType;
   quality: 'standard' | 'hd';
   style: 'vivid' | 'natural';
-  /** From before assistants could be saved: only read to make the first one, as old data is moved. */
+  /** From before assistants could be saved. Only prompts queued back then still use it. */
   customInstructions: string;
 }
 

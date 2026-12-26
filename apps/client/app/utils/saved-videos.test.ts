@@ -9,6 +9,7 @@ import {
   clearLocalData,
   deleteAllChats,
   getSavedVideo,
+  getShownSavedVideos,
   removeVideosOf,
   saveVideo,
   setActiveWorkspaceAccount,
@@ -93,6 +94,12 @@ test("a deleted chat's videos go, except one a fork still shows", async () => {
     [await isSaved('own'), await isSaved('shared'), await isSaved('other')],
     [false, true, true]
   );
+});
+
+test('only the saved videos that a stored message shows are listed', async () => {
+  for (const jobId of ['shown', 'unused']) await saveVideo(jobId, clip(10));
+  await setMessages({ chat: [reply('shown'), reply('not saved')] });
+  assert.deepEqual(await getShownSavedVideos(), [{ jobId: 'shown', bytes: 10 }]);
 });
 
 test('a video an open incognito chat still shows is kept', async () => {
