@@ -23,11 +23,13 @@ import {
   getFileMediaType,
   MAX_HOSTED_FILE_BYTES,
   MAX_IMAGE_ATTACHMENTS,
+  PDF_MEDIA_TYPE,
 } from '@/utils';
 import { getProviderKey, getProviderKeyStatus } from '@/utils/byok-vault';
 import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
 import { canModelReadFiles } from '@/utils/message-actions';
-import { DATA_FILE_ACCEPT, DOCUMENT_ACCEPT, isPythonFile } from '@/utils/python/chat-files';
+import { describeLargePdfs, describePdfPages, getLargePdfs } from '@/utils/pdf';
+import { DATA_FILE_ACCEPT, DOCUMENT_ACCEPT, isPdf, isPythonFile } from '@/utils/python/chat-files';
 import {
   describeUnsupportedFiles,
   fitInChat,
@@ -209,7 +211,7 @@ const useCustomEditor = () => {
     ...(canAttachFiles
       ? ['documents']
       : canAttachDocuments
-        ? [...(canAttachData ? ['CSV', 'Excel', 'JSON'] : []), 'Word', 'PowerPoint files']
+        ? [...(canAttachData ? ['PDF', 'CSV', 'Excel', 'JSON'] : []), 'Word', 'PowerPoint files']
         : []),
   ].filter((kind): kind is string => Boolean(kind));
 
@@ -423,6 +425,14 @@ const useCustomEditor = () => {
   );
 
   const partlyReadNote = usePartlyReadNote(imageAttachments, { isFree: isFreeModel, runsPython });
+  const provider = selectedModel?.provider;
+  const pdfProblem =
+    canAttachFiles && !runsPython
+      ? describeLargePdfs(getLargePdfs(imageAttachments, provider), provider)
+      : undefined;
+  const pagesNote = runsPython
+    ? describePdfPages(imageAttachments, { count: 1, seeing: canAttachFiles ? 1 : 0, provider })
+    : undefined;
   const { picturesNote } = usePicturesNote(imageAttachments, {
     count: canAttachDocuments ? 1 : 0,
     seeing: canAttachImages ? 1 : 0,
@@ -435,6 +445,7 @@ const useCustomEditor = () => {
   const earlierFiles = useAtomValue(earlierFilesAtom).filter(
     (file) =>
       canAttachType(file.mediaType) &&
+      !getLargePdfs([file], provider).length &&
       ![...imageAttachments, ...readingFiles].some(({ name }) => name === file.name)
   );
   const isOpenedByPython = (file: ImageAttachment) => canOpenEarlier && isPythonFile(file);
@@ -448,8 +459,10 @@ const useCustomEditor = () => {
   );
   const filesLeftOut = [
     ...unreachedFiles,
-    ...earlierFiles.filter(({ id }) =>
-      earlierPictures?.some((counted) => counted.id === id && counted.sent > 0)
+    ...earlierFiles.filter(
+      (file) =>
+        (canAttachFiles && isPdf(file) && isOpenedByPython(file)) ||
+        earlierPictures?.some((counted) => counted.id === file.id && counted.sent > 0)
     ),
   ];
   const areOnlyPicturesLeftOut = !unreachedFiles.length;
@@ -467,6 +480,8 @@ const useCustomEditor = () => {
     readingFiles,
     cancelReading,
     hasUnreadableFiles,
+    pdfProblem,
+    pagesNote,
     partlyReadNote,
     picturesNote,
     filesLeftOut,
@@ -478,7 +493,7 @@ const useCustomEditor = () => {
       ...(canAttachImages ? ATTACHMENT_TYPES.image : []),
       ...(canAttachVideos ? ATTACHMENT_TYPES.video : []),
       ...(canAttachFiles ? [...ATTACHMENT_TYPES.document, '.md'] : []),
-      ...(canAttachData ? DATA_FILE_ACCEPT : []),
+      ...(canAttachData ? [PDF_MEDIA_TYPE, ...DATA_FILE_ACCEPT] : []),
       ...(canAttachDocuments ? [...DOCUMENT_ACCEPT, ...OLD_OFFICE_ACCEPT] : []),
     ].join(','),
     addImageFiles,

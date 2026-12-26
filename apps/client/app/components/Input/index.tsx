@@ -64,6 +64,8 @@ const Text = () => {
     cancelReading,
     hasUnreadableFiles,
     partlyReadNote,
+    pdfProblem,
+    pagesNote,
     picturesNote,
     filesLeftOut,
     areOnlyPicturesLeftOut,
@@ -191,6 +193,20 @@ const Text = () => {
           <p role="status" className="px-2 pb-0.5 text-xs text-destructive">
             This chat can&apos;t read some of these files. Remove them, or change the model or
             settings.
+          </p>
+        )}
+        {pdfProblem && (
+          <p
+            role="status"
+            className="px-2 pb-0.5 text-xs text-destructive [overflow-wrap:anywhere]">
+            {pdfProblem}
+          </p>
+        )}
+        {pagesNote && (
+          <p
+            role="status"
+            className="px-2 pb-0.5 text-xs text-pretty text-muted-foreground [overflow-wrap:anywhere]">
+            {pagesNote}
           </p>
         )}
         {partlyReadNote && (

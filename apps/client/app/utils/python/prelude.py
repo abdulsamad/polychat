@@ -897,6 +897,26 @@ def _describe(error):
             "X-13 is a separate program that can't run here. Use STL or seasonal_decompose from "
             "statsmodels.tsa.seasonal instead."
         )
+    kinds = {kind.__name__ for kind in type(error).__mro__ if kind.__module__ == "pypdf.errors"}
+    lacks_aes = "DependencyError" in kinds and "AES" in str(error)
+    if lacks_aes and any(frame.name == "encrypt" for frame in summary.stack):
+        return (
+            "AES protection isn't available here. Call encrypt() without algorithm=, which uses RC4, "
+            "and tell the user that it is weak and won't keep anyone determined out."
+        )
+    if lacks_aes or "FileNotDecryptedError" in kinds:
+        return (
+            "This PDF has a password or other protection, so it can't be opened here. Attach a copy "
+            "without protection instead."
+        )
+    # Calling decrypt() without need is not the file's fault.
+    if "PdfReadError" in kinds and "encrypted file" not in str(error):
+        return (
+            "This PDF looks damaged. Check that it opens, then attach a new copy of it. "
+            f"(pypdf: {str(error)[:200]})"
+        )
+    if "LimitReachedError" in kinds:
+        return "This PDF, or a page of it, is too complex to read here. Try other pages or another copy."
     _own_frames(summary)
     text = "".join(summary.format()).strip()
     folder = os.path.dirname(str(getattr(error, "filename", None) or ""))
@@ -1210,7 +1230,7 @@ def import_libraries(code):
                 except Exception:
                     # The run itself will say what is wrong.
                     pass
-    for set_up in (set_up_pdf, set_up_slides, set_up_statsmodels):
+    for set_up in (set_up_pdf, set_up_pypdf, set_up_slides, set_up_statsmodels):
         try:
             set_up()
         except Exception:

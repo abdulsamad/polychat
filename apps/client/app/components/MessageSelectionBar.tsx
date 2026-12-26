@@ -56,6 +56,7 @@ import {
 import useSubmitMessage from '@/hooks/useSubmitMessage';
 import { useThreadForks } from '@/hooks/useThreadForks';
 import { canEditPrompt, getRegenerableId } from '@/utils/message-actions';
+import { isDrawableImage } from '@/utils';
 import { shareWithFiles } from '@/utils/share-message';
 import { canForkMessage } from '@/utils/thread-forks';
 import { useBackDismiss } from '@/hooks/useBackDismiss';
@@ -118,7 +119,9 @@ const getCopyableItems = (message: IMessage | undefined) => {
   });
 
   const imageSource =
-    message.type === 'image_url' ? message.image_url.url : message.imageAttachments?.[0]?.dataUrl;
+    message.type === 'image_url'
+      ? message.image_url.url
+      : message.imageAttachments?.find(isDrawableImage)?.dataUrl;
   if (imageSource) items.push({ type: 'image', label: 'Copy image', value: imageSource });
 
   return items;

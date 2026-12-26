@@ -140,7 +140,15 @@ const handlers = {
     });
   },
   warm: ({ name }) => loadPackages(`import ${name}`),
-  run: async ({ id, code, earlier, lacksEarlierLibraries, maxFileBytes, maxFiles }) => {
+  run: async ({
+    id,
+    code,
+    earlier,
+    lacksEarlierLibraries,
+    maxFileBytes,
+    maxTotalBytes,
+    maxFiles,
+  }) => {
     runId = id;
     const isLinked = python.needsEarlier(code, JSON.stringify(earlier));
     if (isLinked && lacksEarlierLibraries) {
@@ -168,7 +176,10 @@ const handlers = {
     }
     const sent = created.flatMap(({ path, name, size }) => {
       if (size > room) {
-        notes.push(`[${name} is too big to hand over, so the user did not get it.]`);
+        const [is, all] = [size, maxTotalBytes].map((bytes) => Math.ceil(bytes / 104_857.6) / 10);
+        notes.push(
+          `[${name} is ${is} MB. Files made in one reply can total ${all} MB, so it wasn't handed over. Try a smaller one.]`
+        );
         return [];
       }
       room -= size;

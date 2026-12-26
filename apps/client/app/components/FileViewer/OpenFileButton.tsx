@@ -5,7 +5,8 @@ import type { ImageAttachment } from 'utils';
 
 import FileButton from '@/components/FileButton';
 import { cleanText } from '@/utils/data-check/values';
-import { openPdf } from '@/utils/open-pdf';
+import { openPdf, opensPdfInTab } from '@/utils/open-pdf';
+import { FILE_MISSING_TEXT } from '@/utils/stored-files';
 import { useOpenFile } from '.';
 
 interface OpenFileButtonProps {
@@ -16,9 +17,6 @@ interface OpenFileButtonProps {
   className?: string;
   iconClassName?: string;
 }
-
-/** Phones often have no viewer in the browser, which then saves the PDF or hands it to an app. */
-const opensPdfInTab = () => navigator.pdfViewerEnabled !== false;
 
 /** The name of a document or PDF. Pressing it opens the text of one, or the other in a new tab. */
 const OpenFileButton = ({ attachment, opening, detail, ...classNames }: OpenFileButtonProps) => {
@@ -32,13 +30,15 @@ const OpenFileButton = ({ attachment, opening, detail, ...classNames }: OpenFile
       : 'opens outside PolyChat';
   const line = detail ? `${detail}, ${action}` : `${action[0].toUpperCase()}${action.slice(1)}`;
 
-  const press = (event: MouseEvent<HTMLButtonElement>) => {
+  const press = async (event: MouseEvent<HTMLButtonElement>) => {
     if (!isPdf) return open(attachment, 'text', event.currentTarget);
-    const result = openPdf(attachment.dataUrl);
+    const result = await openPdf(attachment);
     if (result === 'blocked') {
       toast.error('Your browser blocked the new tab', {
         description: 'Allow pop-ups for PolyChat, or download the file.',
       });
+    } else if (result === 'missing') {
+      toast.error(FILE_MISSING_TEXT);
     } else if (result === 'not-pdf') {
       toast.error("This file can't be opened as a PDF", {
         description: 'It may be damaged or another kind of file. You can still download it.',
@@ -52,7 +52,7 @@ const OpenFileButton = ({ attachment, opening, detail, ...classNames }: OpenFile
       line={line}
       icon={isPdf ? ExternalLinkIcon : undefined}
       title={isPdf ? `Open ${name}` : `Read the text of ${name}`}
-      onClick={press}
+      onClick={(event) => void press(event)}
       {...classNames}
     />
   );

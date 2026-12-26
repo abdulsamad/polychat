@@ -1,11 +1,11 @@
 /*
- * Data, Word and PowerPoint files of chats, kept apart from their messages: each once, as a Blob named
- * by its SHA-256 (`chatFileKey`), with a pointer in the messages: a `fileId` and no `dataUrl`. In
+ * Data, Word, PowerPoint and PDF files of chats, kept apart from their messages: each once, as a Blob
+ * named by its SHA-256 (`chatFileKey`), with a pointer in the messages: a `fileId` and no `dataUrl`. In
  * memory an attachment may be either, and one just attached keeps its `dataUrl` until a reload, so
  * whatever needs the content gets it through `withFile` or `withFiles`.
  *
- * Pictures, PDFs and text files stay in their messages: they are drawn, edited and shared straight from
- * their data URLs, and are small enough.
+ * Pictures and text files stay in their messages: they are drawn, edited and shared straight from their
+ * data URLs, and are small enough. So do the PDFs of older chats, until their chat is saved again.
  */
 import type { ImageAttachment } from 'utils';
 
@@ -16,7 +16,7 @@ import { canKeepBlobs, getChatFile, hashFile, readChatFile, saveChatFile } from 
 import { isPythonFile } from '@/utils/python/chat-files';
 
 /**
- * On: data, Word and PowerPoint files are kept once each, apart from their messages. Turning it off
+ * On: these files are kept once each, apart from their messages. Turning it off
  * writes new ones into their messages again, and the stored ones stay readable. A version from before
  * pointers can't open them, so never go back to one.
  */

@@ -5,7 +5,7 @@
 import type { ImageAttachment } from 'utils';
 
 import { DOCX_MEDIA_TYPE, isDrawableImage } from '@/utils';
-import { isDocument, isTextFile, MAX_FULL_TEXT_CHARS } from '@/utils/python/chat-files';
+import { isDocument, isPdf, isTextFile, MAX_FULL_TEXT_CHARS } from '@/utils/python/chat-files';
 import { isPointer, readStoredFile } from '@/utils/stored-files';
 import type { FileTextRequest, FileTextResult } from './read';
 
@@ -15,9 +15,9 @@ const TIME_LIMIT_MS = 30_000;
 export const getFileOpening = (attachment: ImageAttachment) => {
   const isHere = attachment.dataUrl.startsWith('data:');
   if (isDrawableImage(attachment)) return attachment.dataUrl ? 'picture' : undefined;
-  if (attachment.mediaType === 'application/pdf') return isHere ? 'pdf' : undefined;
-  if (!isDocument(attachment) && !isTextFile(attachment)) return undefined;
-  return isHere || isPointer(attachment) ? 'text' : undefined;
+  if (!isHere && !isPointer(attachment)) return undefined;
+  if (isPdf(attachment)) return 'pdf';
+  return isDocument(attachment) || isTextFile(attachment) ? 'text' : undefined;
 };
 
 /** Reads a file's text. Ends with the signal, and then never answers. */

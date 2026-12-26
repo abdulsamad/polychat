@@ -1,6 +1,6 @@
 import { MAX_CHAT_CONTENT_CHARS, MAX_CHAT_MESSAGE_CHARS, type ImageAttachment } from 'utils';
 
-import { DOCX_MEDIA_TYPE, PPTX_MEDIA_TYPE, XLSX_MEDIA_TYPE } from '@/utils';
+import { DOCX_MEDIA_TYPE, PDF_MEDIA_TYPE, PPTX_MEDIA_TYPE, XLSX_MEDIA_TYPE } from '@/utils';
 import type { SeenDocument } from '@/utils/document-pictures';
 import { decodeDataUrl } from '@/utils/data-url';
 import { hasWords, readDocument } from './document-text';
@@ -32,13 +32,20 @@ export const isDataFile = ({ mediaType }: Pick<ImageAttachment, 'mediaType'>) =>
 export const isDocument = ({ mediaType }: Pick<ImageAttachment, 'mediaType'>) =>
   (DOCUMENT_TYPES as readonly string[]).includes(mediaType);
 
+export const isPdf = ({ mediaType }: Pick<ImageAttachment, 'mediaType'>) =>
+  mediaType === PDF_MEDIA_TYPE;
+
 /** Files no model is ever sent, only text from them. */
 export const isOfficeFile = (file: Pick<ImageAttachment, 'mediaType'>) =>
   isSpreadsheet(file) || isDocument(file);
 
+/** Files that reach a model as text. A PDF goes as it is, to the models that read those. */
+export const isDataOrDocument = (file: Pick<ImageAttachment, 'mediaType'>) =>
+  isDataFile(file) || isDocument(file);
+
 /** Files that code can open, for a model that runs Python or a person who presses Run. */
 export const isPythonFile = (file: Pick<ImageAttachment, 'mediaType'>) =>
-  isDataFile(file) || isDocument(file);
+  isDataOrDocument(file) || isPdf(file);
 
 export const isTextFile = ({ mediaType }: Pick<ImageAttachment, 'mediaType'>) =>
   mediaType === 'text/plain' || mediaType === 'text/markdown';
@@ -145,8 +152,14 @@ export const canOpenOfficeFile = (file: Pick<ImageAttachment, 'dataUrl' | 'media
 /** From the file itself, since not every name says it. */
 const getMediaType = (dataUrl: string) => /^data:([^;,]*)/.exec(dataUrl)?.[1] ?? '';
 
-export const hasDocument = (files: readonly Pick<ImageAttachment, 'dataUrl'>[]) =>
-  files.some(({ dataUrl }) => isDocument({ mediaType: getMediaType(dataUrl) }));
+const hasFile =
+  (test: (file: Pick<ImageAttachment, 'mediaType'>) => boolean) =>
+  (files: readonly Pick<ImageAttachment, 'dataUrl'>[]) =>
+    files.some(({ dataUrl }) => test({ mediaType: getMediaType(dataUrl) }));
+
+export const hasDocument = hasFile(isDocument);
+export const hasPdf = hasFile(isPdf);
+export const hasDataOrDocument = hasFile(isDataOrDocument);
 
 /** A document's text for code to read, with what the libraries don't give, such as clause numbers. */
 export const getTextBeside = async ({
@@ -314,6 +327,18 @@ export const describeDataFile = async (
     .filter(Boolean)
     .join(' ');
   return `${heading}${toFileBlock(text)}`;
+};
+
+/** Unlike the other files, a PDF has no text here for a model that can't read it. */
+export const describePdf = (
+  { name, size }: Pick<ImageAttachment, 'name' | 'size'>,
+  pythonName: string | undefined,
+  isSent: boolean
+) => {
+  const heading = `Attached file: ${pythonName ?? name} (${size.toLocaleString('en')} bytes), a PDF.`;
+  return pythonName
+    ? `${heading} ${isSent ? 'It is attached here, and' : "You can't see its pages now, but"} Python can open it by this name with pypdf.`
+    : `${heading} You can't open it in this reply. Tell the user so, and never guess what it says.`;
 };
 
 interface HostedMessage {
