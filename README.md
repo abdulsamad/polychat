@@ -23,6 +23,7 @@ Start free or bring your own API keys. Your chats stay in your browser.
 - **Bring your own keys** - Keys stay in your browser and requests go straight to the provider. [How keys are protected](docs/keys-and-privacy.md)
 - **Run local models** - Chat with the models you have pulled in Ollama, fully offline.
 - **Analyze data** - Models run Python in a sandbox in your browser, draw charts and make Excel, Word, PowerPoint and PDF files.
+  Python comes with its standard library, NumPy, pandas, SciPy, scikit-learn, statsmodels, SymPy, openpyxl, python-docx, python-pptx, fpdf2 and pypdf.
 - **Attach files** - Images, PDF, Word, PowerPoint, Excel, CSV, JSON and text.
 - **Create images and video** - Video needs an OpenRouter key, and its price shows first where the model lists one.
 - **Search the web** - With your model's own search or your [Firecrawl](https://www.firecrawl.dev) key. [Web search and tools](docs/web-search.md)
