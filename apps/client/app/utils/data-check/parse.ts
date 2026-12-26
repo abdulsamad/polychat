@@ -8,7 +8,7 @@ import { cleanText, isMissingWord, isPlaceholder, readValue } from './values';
 
 export const MAX_CELLS = 3_000_000;
 export const MAX_COLUMNS = 500;
-const MAX_ROWS = 1_000_000;
+export const MAX_ROWS = 1_000_000;
 const SAMPLE_CHARS = 100_000;
 const SAMPLE_ROWS = 50;
 const MAX_LINES_ABOVE = 20;
@@ -19,6 +19,10 @@ const MAX_BLANK_ROWS = 1_000;
 export const DATE_MARK = '\u0000';
 export const LIST_MARK = '\u0001';
 export const ERROR_MARK = '\u0002';
+/** A number with more digits than one can hold here. */
+export const NUMBER_MARK = '\u0003';
+/** A cell of raw bytes, which are only counted. */
+export const BYTES_CELL = `${LIST_MARK}bytes`;
 
 /** Undefined is an empty cell. A number or a boolean is one the file itself stores as such. */
 export type Cell = string | number | boolean | undefined;
@@ -34,13 +38,15 @@ export interface Column {
 export interface Table {
   tables: TableName[];
   table: number;
-  source: 'csv' | 'json' | 'sheet';
+  source: 'csv' | 'json' | 'sheet' | 'parquet';
   columns: Column[];
   /** Of the file, when more than fit. */
   columnCount: number;
   rows: number;
   getRowNumber: (at: number) => number;
   share?: number;
+  /** Of the whole file, where it says so itself. */
+  allRows?: number;
   separator?: string;
   /** What is wrong with how the table is laid out, by finding. */
   layout: {
@@ -57,6 +63,8 @@ export interface Table {
     /** Rows of formulas without a saved result, by column. */
     noResults?: ReadonlyMap<number, number[]>;
   };
+  /** Columns that pandas keeps as row labels, so they aren't among the others. */
+  rowLabels?: string[];
 }
 
 interface Grid {
@@ -71,7 +79,7 @@ export class NotJsonError extends Error {}
 export class NotCsvError extends Error {}
 
 const fromText = (text: string): Cell =>
-  !text ? undefined : text.charCodeAt(0) < 3 ? text.replace(/^[\u0000-\u0002]+/, '') : text;
+  !text ? undefined : text.charCodeAt(0) < 4 ? text.replace(/^[\u0000-\u0003]+/, '') : text;
 
 export const decodeText = (bytes: Uint8Array, isCut = false) => {
   const [first, second, third] = bytes;
@@ -255,7 +263,7 @@ const isWholeNumber = (cell: Cell) => /^\d+$/.test(String(cell ?? '').trim());
 
 const isValue = (cell: Cell) =>
   typeof cell !== 'string' ||
-  cell.charCodeAt(0) < 3 ||
+  cell.charCodeAt(0) < 4 ||
   /^(?:number|date|time)$/.test(readValue(cell).kind) ||
   /^(?:https?:\/\/|[^\s@]+@[^\s@]+\.[a-z]+$)/i.test(cell);
 
@@ -352,7 +360,7 @@ const nameColumns = (headings: readonly Cell[] | undefined, width: number) =>
     const heading = headings?.[at];
     const written =
       typeof heading === 'string'
-        ? heading.replace(/^[\u0000-\u0002]/, '')
+        ? heading.replace(/^[\u0000-\u0003]/, '')
         : heading === undefined
           ? ''
           : String(heading);
@@ -675,4 +683,5 @@ export const readJson = (bytes: Uint8Array, wanted?: number): Table => {
 export const isMissing = (cell: Cell, source: Table['source']) =>
   cell === undefined ||
   (typeof cell === 'string' &&
-    (cell.charCodeAt(0) === 2 || (source !== 'json' && isMissingWord(cell))));
+    (cell.charCodeAt(0) === 2 ||
+      ((source === 'csv' || source === 'sheet') && isMissingWord(cell))));

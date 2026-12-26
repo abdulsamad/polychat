@@ -1,6 +1,12 @@
 import type { ImageAttachment, PythonProgress } from 'utils';
 
-import { DOCX_MEDIA_TYPE, isTouchDevice, PPTX_MEDIA_TYPE, XLSX_MEDIA_TYPE } from '@/utils';
+import {
+  DOCX_MEDIA_TYPE,
+  isTouchDevice,
+  PARQUET_MEDIA_TYPE,
+  PPTX_MEDIA_TYPE,
+  XLSX_MEDIA_TYPE,
+} from '@/utils';
 import { decodeDataUrl } from '@/utils/data-url';
 import manifest from './files.json';
 import { getTextBeside, safeName } from './chat-files';
@@ -135,6 +141,7 @@ const mediaTypes: Record<string, string> = {
   jpg: 'image/jpeg',
   json: 'application/json',
   md: 'text/markdown',
+  parquet: PARQUET_MEDIA_TYPE,
   pdf: 'application/pdf',
   png: 'image/png',
   pptx: PPTX_MEDIA_TYPE,

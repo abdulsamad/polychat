@@ -1,9 +1,9 @@
 /* The words for a check as a whole. Those for each finding are in findings.ts. */
 import { DEMO_FILE_PROBLEM } from '@/utils/demo-files';
 import { FILE_MISSING_TEXT } from '@/utils/stored-files';
-import { formatShare, type FindingText } from './findings';
+import { formatShare, quote, type FindingText } from './findings';
 import { countOf } from './hint';
-import type { ColumnSummary, ColumnType, DataCheck, DataCheckFailure } from './types';
+import type { ColumnSummary, ColumnType, DataCheck, DataCheckFailure, DataFileKind } from './types';
 import { cleanText, formatDecimals } from './values';
 
 export { describeFinding, type FindingText } from './findings';
@@ -26,35 +26,48 @@ export const columnTypeNames: Record<ColumnType, string> = {
   text: 'Text',
   code: 'ID or code',
   list: 'List',
+  binary: 'Binary',
   empty: 'Empty',
 };
 
-export const describeSize = ({ rows, columnCount, share }: DataCheck) =>
-  `${share === undefined ? '' : 'First '}${countOf(rows, 'row')}, ${countOf(columnCount, 'column')}`;
+export const describeSize = ({ rows, allRows, columnCount, share }: DataCheck) =>
+  `${share === undefined || allRows ? '' : 'First '}${countOf(allRows ?? rows, 'row')}, ${countOf(columnCount, 'column')}`;
 
 /** Said wherever only a part was read, since every count is then of that part alone. */
 export const describePart = (
-  { share, rows, columns, columnCount, source }: DataCheck,
+  { share, rows, allRows, columns, columnCount, source, rowLabels = [] }: DataCheck,
   isFromRun = false
 ) => {
   const isCut = share !== undefined;
   const leavesOutColumns = columns.length < columnCount;
-  if (!isCut && !leavesOutColumns) return '';
+  const isPart = isCut || leavesOutColumns;
   return [
     isCut &&
-      `To stay fast, this check read only the first ${countOf(rows, 'row')}${share ? `, about ${formatShare(share)} of the ${source === 'sheet' ? 'sheet' : 'file'}` : ''}. Everything here is about that part.`,
+      `To stay fast, this check read only the first ${countOf(rows, 'row')}${!share ? '' : allRows ? ` (${formatShare(share)})` : `, about ${formatShare(share)} of the ${source === 'sheet' ? 'sheet' : 'file'}`}. Everything here is about that part.`,
     leavesOutColumns &&
       `${isCut ? 'It' : 'To stay fast, this check'} covers only the first ${columns.length.toLocaleString()} of ${countOf(columnCount, 'column')}, and it didn't look for repeated rows.`,
-    isFromRun
-      ? 'Download the file to see all of it.'
-      : 'Your whole file is still attached, and Python can read all of it.',
+    isPart &&
+      (isFromRun
+        ? 'Download the file to see all of it.'
+        : source === 'parquet'
+          ? // It can unpack to more than Python has room for.
+            "Your whole file is still attached. Python isn't limited to this part."
+          : 'Your whole file is still attached, and Python can read all of it.'),
+    rowLabels.length === 1 &&
+      `"${rowLabels[0]}" labels the rows, as pandas saved it, so it isn't counted or checked as a column.`,
+    rowLabels.length > 1 &&
+      `${list.format(rowLabels.map((label) => `"${label}"`))} label the rows, as pandas saved them, so they aren't counted or checked as columns.`,
   ]
     .filter(Boolean)
     .join(' ');
 };
 
 /** A file that Run made isn't attached, and no model can be asked about it. */
-export const describeFailure = (failure: DataCheckFailure, isFromRun = false) => {
+export const describeFailure = (
+  failure: DataCheckFailure,
+  isFromRun = false,
+  kind?: DataFileKind
+) => {
   switch (failure) {
     case 'empty':
       return { title: 'This file is empty', detail: 'There is nothing in it to check.' };
@@ -81,6 +94,18 @@ export const describeFailure = (failure: DataCheckFailure, isFromRun = false) =>
         title: "This isn't valid JSON",
         detail: 'A comma, quote or bracket may be missing, or the file may have been cut off.',
       };
+    case 'not-parquet':
+      return {
+        title: "This isn't a Parquet file",
+        detail: isFromRun
+          ? 'The code may have saved another kind of file under this name.'
+          : 'Save it as Parquet again, or attach it under its real name.',
+      };
+    case 'encrypted':
+      return {
+        title: 'This file is encrypted',
+        detail: 'Save a copy without encryption to check it.',
+      };
     case 'no-table':
       return {
         title: 'There is no table in this file',
@@ -89,7 +114,12 @@ export const describeFailure = (failure: DataCheckFailure, isFromRun = false) =>
     case 'too-big':
       return {
         title: 'This file is too big to check here',
-        detail: 'You can still ask about it. Python can read all of it.',
+        detail:
+          kind !== 'parquet'
+            ? 'You can still ask about it. Python can read all of it.'
+            : isFromRun
+              ? 'Download it to open it in another app.'
+              : 'You can still ask about it. Python may still be able to read it.',
       };
     case 'too-slow':
       return {
@@ -144,18 +174,19 @@ export const describeColumn = (column: ColumnSummary, rows: number): string[] =>
       `${format(min)} to ${format(max)}`,
       column.isYear || rows < 4
         ? ''
-        : `Average ${formatMean(mean)}, middle value ${format(median)}, half between ${format(q1)} and ${format(q3)}`,
+        : `${Number.isFinite(mean) ? `Average ${formatMean(mean)}, middle` : 'Middle'} value ${format(median)}, half between ${format(q1)} and ${format(q3)}`,
       written,
     ].filter(Boolean);
   }
   if (type === 'empty') return ['No values'];
   if (type === 'date') return ["Day and month can't be told apart"];
+  if (type === 'binary') return ['Raw bytes, not checked'];
   if (type === 'list') return ['Lists or nested parts, not checked'];
-  if (distinct === 1 && values.length) return [`Always "${values[0].text}"`];
+  if (distinct === 1 && values.length) return [`Always ${quote(values[0].text)}`];
   if (distinct === rows - missing) {
-    return [`All different, such as ${list.format(values.map(({ text }) => `"${text}"`))}`];
+    return [`All different, such as ${list.format(values.map(({ text }) => quote(text)))}`];
   }
-  const some = `, such as ${list.format(values.slice(0, 2).map(({ text }) => `"${text}"`))}`;
+  const some = `, such as ${list.format(values.slice(0, 2).map(({ text }) => quote(text)))}`;
   return [`${countOf(distinct, 'different value')}${distinct > 50 && values.length ? some : ''}`];
 };
 

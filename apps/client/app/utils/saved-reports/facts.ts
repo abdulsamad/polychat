@@ -178,7 +178,7 @@ export const describeFacts = ({ tables, sheets }: FileFacts) =>
     ...(tables.length > MAX_SHEETS ? [countOf(tables.length - MAX_SHEETS, 'more sheet')] : []),
   ].join('; ');
 
-const typeNames = { csv: 'CSV', json: 'JSON', xlsx: 'Excel' };
+const typeNames = { csv: 'CSV', json: 'JSON', xlsx: 'Excel', parquet: 'Parquet' };
 
 /** "CSV file with "Date", "Region" and "Total"" */
 export const describeExpected = ({ type, tables }: ExpectedFile) => {
