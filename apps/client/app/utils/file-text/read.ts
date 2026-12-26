@@ -28,7 +28,7 @@ export interface FileText {
   authors: string[];
 }
 
-export type FileTextProblem = 'missing' | 'damaged' | 'too-slow' | 'unavailable';
+export type FileTextProblem = 'missing' | 'not-loaded' | 'damaged' | 'too-slow' | 'unavailable';
 export type FileTextResult = FileText | { problem: FileTextProblem };
 
 const PART_CHARS = 3_000;

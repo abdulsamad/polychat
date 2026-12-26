@@ -5,10 +5,11 @@
 import type { ImageAttachment } from 'utils';
 
 import { isTouchDevice } from '@/utils';
+import { DemoFileError } from '@/utils/demo-files';
 import { isDataFile, isSpreadsheet } from '@/utils/python/chat-files';
 import { isPointer, readStoredFile } from '@/utils/stored-files';
 import { getMaxBytes } from './limits';
-import type { DataCheckRequest, DataCheckResult } from './types';
+import type { DataCheckFailure, DataCheckRequest, DataCheckResult } from './types';
 
 /** Bigger files wait to be asked for, so attaching one costs a phone nothing. */
 const MAX_UNASKED_BYTES = 5 * 1024 * 1024;
@@ -119,16 +120,18 @@ const runNext = () => {
   };
   if (!isPointer(job.attachment)) return check(job.attachment.dataUrl);
   setState(job, { status: 'checking' });
-  readStoredFile(job.attachment).then(check, () => finish({ failure: 'unavailable' }));
+  readStoredFile(job.attachment).then(check, (error: unknown) =>
+    finish({ failure: error instanceof DemoFileError ? 'not-loaded' : 'unavailable' })
+  );
 };
+
+const canTryAgain = (failure: DataCheckFailure) =>
+  failure === 'unavailable' || failure === 'not-loaded';
 
 /** Checks a file unless that is done already. One that someone is looking at goes first. */
 export const requestDataCheck = (job: Job, isWaitedFor = false) => {
   const state = checks.get(job.attachment)?.get(job.table);
-  if (
-    state?.status === 'done' &&
-    !('failure' in state.result && state.result.failure === 'unavailable')
-  )
+  if (state?.status === 'done' && !('failure' in state.result && canTryAgain(state.result.failure)))
     return;
   if (state?.status === 'checking' || !canCheckData(job.attachment)) return;
   if (state?.status === 'stopped' && !isWaitedFor) return;

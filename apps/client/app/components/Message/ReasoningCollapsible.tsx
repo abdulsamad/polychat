@@ -9,8 +9,6 @@ interface ReasoningCollapsibleProps {
   reasoning: string;
   isStreaming: boolean;
   reasoningComplete?: boolean;
-  /** Open from the start, for an example that is there to show the thinking. */
-  defaultOpen?: boolean;
 }
 
 const ReasoningCollapsible = ({
@@ -18,9 +16,8 @@ const ReasoningCollapsible = ({
   reasoning,
   isStreaming,
   reasoningComplete = false,
-  defaultOpen = false,
 }: ReasoningCollapsibleProps) => {
-  const [open, setOpen] = useState(defaultOpen);
+  const [open, setOpen] = useState(false);
   const autoOpenedRef = useRef(false);
   const previousMessageIdRef = useRef(messageId);
 
@@ -28,9 +25,9 @@ const ReasoningCollapsible = ({
     if (previousMessageIdRef.current !== messageId) {
       previousMessageIdRef.current = messageId;
       autoOpenedRef.current = false;
-      setOpen(defaultOpen);
+      setOpen(false);
     }
-  }, [messageId, defaultOpen]);
+  }, [messageId]);
 
   useEffect(() => {
     if (!reasoning || !isStreaming) return;

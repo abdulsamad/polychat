@@ -2,8 +2,11 @@ import { useEffect, useState } from 'react';
 import type { ImageAttachment } from 'utils';
 
 import { useIsStaticExport } from '@/components/Message/static-export';
+import { isDemoFile } from '@/utils/demo-files';
 import { getChatFile } from '@/utils/lforage';
 import { isPointer } from '@/utils/stored-files';
+
+const isHere = async (fileId: string) => isDemoFile(fileId) || Boolean(await getChatFile(fileId));
 
 /** The ids of those that this browser no longer has. */
 export const useMissingFiles = (files: readonly ImageAttachment[]) => {
@@ -15,7 +18,7 @@ export const useMissingFiles = (files: readonly ImageAttachment[]) => {
     const find = async () => {
       const gone: string[] = [];
       for (const file of files) {
-        if (isPointer(file) && file.fileId && !(await getChatFile(file.fileId))) gone.push(file.id);
+        if (isPointer(file) && file.fileId && !(await isHere(file.fileId))) gone.push(file.id);
       }
       if (isCurrent && gone.length) setMissing(gone);
     };
@@ -37,8 +40,8 @@ export const useIsFileMissing = (attachment: ImageAttachment) => {
     if (!isPointer(attachment) || !attachment.fileId) return;
     let isCurrent = true;
     // Only whether it is there: reading each file of a chat to check it would slow the chat down.
-    void getChatFile(attachment.fileId).then(
-      (file) => isCurrent && setMissing(file ? undefined : attachment),
+    void isHere(attachment.fileId).then(
+      (isFound) => isCurrent && setMissing(isFound ? undefined : attachment),
       // Not known to be gone: using it says what went wrong.
       (error) => console.error('Failed to look for a file', error)
     );

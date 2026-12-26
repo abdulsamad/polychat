@@ -114,6 +114,8 @@ export type DataCheckFailure =
   | 'empty'
   /** No longer in this browser. */
   | 'missing'
+  /** An example's file, which couldn't be fetched just now. */
+  | 'not-loaded'
   | 'damaged'
   /** Named .csv, but something else inside. */
   | 'not-csv'
