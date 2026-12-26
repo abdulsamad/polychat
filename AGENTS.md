@@ -95,6 +95,7 @@ These hold everywhere. The full detail is in the files above.
 ## Style and implementation expectations
 
 - Use strict TypeScript. Prefer type-only imports where appropriate and preserve existing alias conventions.
+- Comment only the non-obvious why, never what the code already says.
 - Keep changes focused. Avoid broad dependency upgrades or formatting unrelated files.
 - Prefer existing UI primitives and utilities over introducing duplicate components.
 - Handle loading, empty, error, mobile, and invalid-route states when changing navigation or data loading.
