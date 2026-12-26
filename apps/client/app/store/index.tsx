@@ -99,6 +99,9 @@ export const readingFilesAtom = atom<ReadingFile[]>([]);
 
 export const speechPlaybackAtom = atom(false);
 export const threadSettingsOpenAtom = atom(false);
+export const NO_CHAT_SEARCH = { isOpen: false, query: '', scrollTop: 0 };
+/** Kept here, as the phone's sidebar leaves the page each time it closes. */
+export const chatSearchAtom = atom(NO_CHAT_SEARCH);
 export const userSettingsScrollTargets = [
   'assistants',
   'byok',
@@ -553,6 +556,7 @@ export const clearThreadMessagesAtom = atom(null, (_get, set) => {
   // A save still pending compares against what was stored, so that is kept.
   startWorkspace();
   chatLoad = newChatLoad();
+  set(chatSearchAtom, NO_CHAT_SEARCH);
   set(areChatsLoadingAtom, false);
   set(composerAttachmentsAtom, []);
   set(waitingFilesAtom, []);

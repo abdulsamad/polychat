@@ -646,6 +646,42 @@
   }
 }
 
+/* The words a search result opened its chat at (`utils/landing-mark.ts`), as marked in the result.
+   Darker on the user's bubble, which is the primary color itself. */
+.message {
+  --found: hsl(var(--primary) / 0.3);
+  /* Whatever color links and code have, which on the mark can be too faint to read. */
+  --found-text: hsl(var(--foreground));
+}
+
+.dark .message {
+  --found: hsl(var(--primary) / 0.55);
+}
+
+.message.bg-primary,
+.dark .message.bg-primary {
+  --found: rgb(0 0 0 / 0.5);
+  --found-text: hsl(var(--primary-foreground));
+}
+
+::highlight(found),
+::highlight(found-pale),
+::highlight(found-paler) {
+  color: var(--found-text);
+}
+
+::highlight(found) {
+  background-color: var(--found);
+}
+
+::highlight(found-pale) {
+  background-color: color-mix(in srgb, var(--found) 65%, transparent);
+}
+
+::highlight(found-paler) {
+  background-color: color-mix(in srgb, var(--found) 30%, transparent);
+}
+
 /* The thread follows new content itself, so browser scroll anchoring would only fight it. */
 .thread-scroll [data-slot='scroll-area-viewport'] {
   overflow-anchor: none;

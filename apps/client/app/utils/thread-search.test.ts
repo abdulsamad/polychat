@@ -5,7 +5,13 @@
 //   node --test /tmp/thread-search.test.mjs
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { searchThreads, splitByTerms, toSearchTerms } from './thread-search';
+import {
+  locateInLinks,
+  locateSnippet,
+  searchThreads,
+  splitByTerms,
+  toSearchTerms,
+} from './thread-search';
 
 const threads = [
   { id: 'a', name: 'Trip to Lisbon' },
@@ -281,4 +287,105 @@ test('title marks stay in place after a Turkish dotted I', () => {
     marked('\u0130\u0130 Ankara \u0130zmir', 'ankara \u0130zmir'),
     '\u0130\u0130 [Ankara] [\u0130zmir]'
   );
+});
+
+test('a result names the message its snippet is from', () => {
+  const [result] = searchThreads(
+    [{ id: 'x', name: 'Chat' }],
+    {
+      x: [
+        { id: 'one', content: 'Nothing here' },
+        { id: 'two', content: 'A needle' },
+        { id: 'three', content: 'Another needle' },
+      ],
+    },
+    'needle'
+  );
+  assert.equal(result.messageId, 'two');
+});
+
+test('without a snippet there is no message to name', () => {
+  const chats = [{ id: 'x', name: 'Trip to Lisbon' }];
+  const inTitle = searchThreads(chats, { x: [{ id: 'one', content: 'Hi' }] }, 'lisbon')[0];
+  assert.equal(inTitle.messageId, undefined);
+  assert.equal(searchThreads(chats, {}, 'lisbno')[0].messageId, undefined);
+});
+
+test("a fork's result names one of its own messages before a copied one", () => {
+  const [result] = searchThreads(
+    [{ id: 'x', name: 'Fork', copiedUpTo: 'copied' }],
+    {
+      x: [
+        { id: 'copied', content: 'A needle' },
+        { id: 'own', content: 'My needle' },
+      ],
+    },
+    'needle'
+  );
+  assert.equal(result.messageId, 'own');
+});
+
+/** The text around where a message's snippet is found in what the page shows of it. */
+const locate = (content: string, rendered: string, query: string) => {
+  const snippet = snippetOf(content, query);
+  assert.ok(snippet);
+  const place = locateSnippet(rendered, snippet);
+  return place && rendered.slice(place[0], place[1] + 6);
+};
+
+test('a snippet is found in its message as rendered', () => {
+  assert.equal(
+    locate('## Setup\n\n- Use `React.memo` **well**', 'Setup\nUse React.memo well', 'memo'),
+    'memo well'
+  );
+  // A link's address isn't shown, so the first match of the text is not the first on the page.
+  assert.equal(
+    locate(
+      'See [the docs](https://needle.dev/a). Here a needle is thin. Then a needle is lost.',
+      'See the docs. Here a needle is thin. Then a needle is lost.',
+      'needle is lost'
+    ),
+    'needle is th'
+  );
+  assert.equal(locate('One | needle | two', 'One\nneedle\ntwo', 'needle'), 'needle\ntwo');
+  assert.equal(locate('Only [here](https://needle.dev)', 'Only here', 'needle'), undefined);
+});
+
+test('of several matches, the one with the snippet around it is found', () => {
+  const snippet = { before: '...then a ', match: 'needle', after: ' is lost' };
+  const rendered = 'First a needle is thin, then a needle is lost.';
+  assert.deepEqual(locateSnippet(rendered, snippet), [31, 37]);
+});
+
+test('a snippet is found in text whose accents are written apart', () => {
+  assert.equal(
+    locate('a cafe\u0301 nearby', 'a cafe\u0301 nearby', 'caf\u00e9'),
+    'cafe\u0301 nearb'
+  );
+});
+
+test('a title with every word opens the chat at a message only when that has every word too', () => {
+  const chats = [{ id: 'x', name: 'Croatia in autumn' }];
+  const search = (content: string, query = 'croatia autumn') =>
+    searchThreads(chats, { x: [{ id: 'one', content }] }, query)[0];
+  const partial = search('Ferries in Croatia run less often');
+  assert.equal(partial.snippet?.match, 'Croatia');
+  assert.equal(partial.messageId, undefined);
+  assert.equal(search('Is Croatia warm in autumn?').messageId, 'one');
+  // Here the message has what the title lacks.
+  assert.equal(search('Ferries run less often', 'croatia ferries').messageId, 'one');
+});
+
+test('a match in a link address is found in the right link', () => {
+  const links = [
+    { text: 'Ferries', url: 'https://boats.example/times' },
+    { text: 'Islands', url: 'https://needle.example/islands' },
+    { text: 'Beaches', url: 'https://needle.example/beaches' },
+  ];
+  const content = links.map(({ text, url }) => `See [${text}](${url}).`).join(' ');
+  const at = (query: string) => locateInLinks(links, snippetOf(content, query)!);
+  assert.equal(at('needle'), 1);
+  assert.equal(at('needle.example/beaches'), 2);
+  assert.equal(locateInLinks(links, { before: '', match: 'absent', after: '' }), -1);
+  assert.equal(locateInLinks([], { before: '', match: 'needle', after: '' }), -1);
 });

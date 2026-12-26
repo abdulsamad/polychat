@@ -4,6 +4,7 @@ import StarterKit from '@tiptap/starter-kit';
 import { Placeholder } from '@tiptap/extensions';
 import { useAtom, useSetAtom, useStore } from 'jotai';
 import { useUser } from '@clerk/react-router';
+import { useLocation } from 'react-router';
 import { toast } from 'sonner';
 
 import {
@@ -31,6 +32,7 @@ import { putBackDraft } from '@/utils/editor-html';
 import { getActiveWorkspaceAccount, getAnonymousWorkspaceAccount } from '@/utils/storage';
 import { isReadingFile } from '@/utils/chat-context';
 import { canModelReadFiles } from '@/utils/message-actions';
+import { readLinkedMessage } from '@/utils/message-link';
 import { describeLargePdfs, describePdfPages, getLargePdfs } from '@/utils/pdf';
 import { DATA_FILE_ACCEPT, DOCUMENT_ACCEPT, isPdf, isPythonFile } from '@/utils/python/chat-files';
 import {
@@ -434,18 +436,20 @@ const useCustomEditor = () => {
   // On a desktop, the composer is ready to type in when the page loads and when a chat opens. Not
   // on touch screens, where focusing it would open the keyboard over the chat.
   const threadId = thread?.id;
+  // The message a link opens the chat at gets the focus, unless it turns out not to be there.
+  const isJumping = readLinkedMessage(useLocation().search) !== null;
   useEffect(() => {
-    if (!editor || editor.isDestroyed) return;
+    if (!editor || editor.isDestroyed || isJumping) return;
     if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
 
     const frame = requestAnimationFrame(() => {
       if (editor.isDestroyed || editor.isFocused) return;
       const active = document.activeElement;
-      // Not away from a dialog, another field, or text being selected.
+      // Not away from a dialog, another field, the message a link opened, or text being selected.
       if (active?.closest('[role="dialog"], [role="alertdialog"]')) return;
       if (
         active instanceof HTMLElement &&
-        (active.isContentEditable || active.matches('input, textarea, select'))
+        (active.isContentEditable || active.matches('input, textarea, select, [data-message-id]'))
       ) {
         return;
       }
@@ -453,7 +457,25 @@ const useCustomEditor = () => {
       editor.commands.focus('end', { scrollIntoView: false });
     });
     return () => cancelAnimationFrame(frame);
-  }, [editor, threadId]);
+  }, [editor, isJumping, threadId]);
+
+  // Typing right after a link opened a message goes to the composer, as it does in any other chat.
+  useEffect(() => {
+    if (!editor) return;
+    const typeInComposer = (event: KeyboardEvent) => {
+      const { key, ctrlKey, metaKey, altKey, isComposing, keyCode, defaultPrevented } = event;
+      if (ctrlKey || metaKey || altKey || defaultPrevented) return;
+      // Space scrolls. 229 is a key an input method takes.
+      if ([...key].length !== 1 || key === ' ' || isComposing || keyCode === 229) return;
+      if (!document.activeElement?.matches('[data-message-id]')) return;
+      if (editor.isDestroyed || !editor.isEditable) return;
+      editor.commands.focus('end', { scrollIntoView: false });
+      // The command waits for a frame, by when the key has been typed.
+      editor.view.focus();
+    };
+    document.addEventListener('keydown', typeInComposer);
+    return () => document.removeEventListener('keydown', typeInComposer);
+  }, [editor]);
 
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;

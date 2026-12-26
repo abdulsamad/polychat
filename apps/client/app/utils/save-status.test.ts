@@ -15,6 +15,7 @@ import { createStore } from 'jotai';
 
 import {
   activeChatJobAtom,
+  chatSearchAtom,
   chatsBusyElsewhereAtom,
   chatTabLocksEffect,
   clearThreadMessagesAtom,
@@ -276,6 +277,13 @@ test('a chat is let go only after its last save when the account changes', async
   await settle();
   assert.deepEqual(await loaded, ['a']);
   stopLocks();
+});
+
+test('a search ends with the account it was made in', () => {
+  const store = createStore();
+  store.set(chatSearchAtom, { isOpen: true, query: 'lisbon', scrollTop: 40 });
+  store.set(clearThreadMessagesAtom);
+  assert.deepEqual(store.get(chatSearchAtom), { isOpen: false, query: '', scrollTop: 0 });
 });
 
 test('one part that saves says nothing about another that did not', async () => {
