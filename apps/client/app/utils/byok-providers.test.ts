@@ -12,7 +12,14 @@ import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import { DOCX_MEDIA_TYPE, PDF_MEDIA_TYPE } from '@/utils';
 import { PythonLibraryError } from './python/results';
 import { relations, wordFile, zip } from './python/workbook.test-helper';
-import { forgetSearchRefusals, streamByokText } from './byok-providers';
+import {
+  forgetSearchRefusals,
+  generateByokImage,
+  generateByokJson,
+  generateByokVideo,
+  streamByokText,
+} from './byok-providers';
+import { getGeneratedImage, getGeneratedText, getGeneratedVideo } from './api-calls';
 import { buildContextMessages } from './chat-context';
 import { collectPythonFiles, getRunnablePythonNote } from './python/chat-files';
 import { getWebAccess } from './model-capabilities';
@@ -2846,4 +2853,64 @@ test('a document is marked only for the services that take it, and nothing else 
   // Refused by models before 5.6, or unknown to them.
   assert.equal(await send('openai', 'gpt-5.5', word), 0);
   assert.equal(await send('openai', 'gpt-6-luna'), 0);
+});
+
+test('an empty picture never leaves for a model, on any path', async () => {
+  const calls = stubFetch(() => textReply('Hi'));
+  const empty = {
+    id: 'a',
+    name: 'photo.png',
+    mediaType: 'image/png' as const,
+    size: 3,
+    dataUrl: '',
+    fileId: 'f'.repeat(64),
+  };
+  const asked = [{ role: 'user' as const, content: 'What is it?', imageAttachments: [empty] }];
+  const getToken = async () => 'not-a-real-token';
+  const image = { prompt: 'A fox', quality: 'standard', style: 'vivid', size: '1:1' } as const;
+  const own = { model: 'gpt-image-1' as never, provider: 'openai', apiKey: 'sk-no-key' } as const;
+  const nothing = /photo\.png has no content to send/;
+  const noKey = { model: 'gemini-3.8-flash' as never, getToken };
+
+  await assert.rejects(webChat('openai', 'gpt-5.5', { imageAttachments: [empty] }), nothing);
+  await assert.rejects(webChat('anthropic', 'claude-opus-5-6', { messages: asked }), nothing);
+  await assert.rejects(generateByokImage({ ...own, ...image, referenceImages: [empty] }), nothing);
+  await assert.rejects(
+    generateByokJson({
+      ...own,
+      system: '',
+      prompt: '',
+      imageAttachments: [empty],
+      schema: {},
+      maxOutputTokens: 9,
+      temperature: 0,
+    }),
+    nothing
+  );
+  const video = { model: 'google/veo-3', apiKey: 'sk-no-key', prompt: 'A fox' };
+  await assert.rejects(generateByokVideo({ ...video, inputReferences: [empty] }), nothing);
+  await assert.rejects(
+    generateByokVideo({ ...video, frameImages: [{ frameType: 'first_frame', dataUrl: '' }] }),
+    /has no content to send/
+  );
+
+  // The requests these check first, for our own server and for own keys.
+  for (const keys of [noKey, { ...own, getToken }]) {
+    const answer = await getGeneratedImage({ ...image, ...keys, referenceImages: [empty] });
+    assert.ok('err' in answer, 'an image model');
+  }
+  const film = await getGeneratedVideo({
+    ...video,
+    model: video.model as never,
+    inputReferences: [empty],
+  });
+  assert.ok('err' in film, 'a video model');
+  const hosted = await getGeneratedText({
+    ...noKey,
+    messages: asked,
+    profile: 'normal',
+    language: 'en-US',
+  } as never);
+  assert.ok('err' in hosted, 'a free model');
+  assert.equal(calls.length, 0);
 });

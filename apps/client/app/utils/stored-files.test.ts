@@ -27,6 +27,8 @@ import {
   type ChatJob,
   type IMessage,
 } from '@/store';
+import { getMainPicture, readPicture } from '@/utils/chat-images';
+import { buildContextMessages } from '@/utils/chat-context';
 import { DOCX_MEDIA_TYPE, PDF_MEDIA_TYPE, PPTX_MEDIA_TYPE } from '@/utils';
 import { requestDataCheck, getDataChecks } from '@/utils/data-check';
 import { decodeDataUrl } from '@/utils/data-url';
@@ -36,24 +38,28 @@ import {
   getChatFile,
   getChatFileIds,
   getMessages,
+  hashFile,
   lforage,
   messagesKey,
   readChatFile,
   removeUnusedFiles,
+  saveChatFile,
   setActiveWorkspaceAccount,
   setMessages,
   updateMessages,
 } from '@/utils/lforage';
-import { collectPythonFiles } from '@/utils/python/chat-files';
+import { collectPythonFiles, isPythonFile } from '@/utils/python/chat-files';
 import { getFailedSaves } from '@/utils/save-status';
 import { shareWithFiles } from '@/utils/share-message';
 import { parseThreadExport } from '@/utils/thread-import';
 import { stubStores } from './localforage.test-stub';
 import {
-  countMissingFiles,
+  findMissingFiles,
+  getMissingFiles,
   fileStore,
   isPointer,
   nameMissingFiles,
+  readReferences,
   storeFiles,
   withFile,
   withFiles,
@@ -297,7 +303,7 @@ test('a file deleted by another tab is written again with its chat', async () =>
   assert.deepEqual(await getChatFileIds(), []);
   store.set(threadMessagesAtom, (all) => ({ chat: [...all.chat, message('b')] }));
   await save();
-  assert.equal(countMissingFiles(await withFiles((await getMessages())!.chat)), 0);
+  assert.deepEqual(getMissingFiles(await withFiles((await getMessages())!.chat)), []);
 });
 
 test('a change that could not be saved survives a reload of its chat, pointer or not', async () => {
@@ -339,6 +345,8 @@ test('cleanup keeps a file for as long as anything names it', async () => {
   const holders: Record<string, (store: ReturnType<typeof createStore>) => unknown> = {
     'a stored chat': () => setMessages({ chat: using }),
     'a fork, once its root is gone': () => setMessages({ fork: using }),
+    'a generated picture': () =>
+      setMessages({ chat: [drawn({ url: '', fileId: pointer.fileId, alt: '', size: '1x1' })] }),
     'a file Python made': () =>
       setMessages({ chat: [{ ...using[0], fileAttachments: [pointer] }] }),
     'an open incognito chat': (store) => store.set(threadMessagesAtom, { incognito: using }),
@@ -616,4 +624,155 @@ test('messages read from storage are used as they are when they hold their files
   store.set(hydrateThreadMessagesAtom, (await getMessages())!);
   const loaded = store.get(threadMessagesAtom).chat;
   assert.equal((await withFiles(loaded))[0], loaded[0]);
+});
+
+/** A picture or text file as later versions will keep it. This one writes those into the message. */
+const keepAsPointer = async (file: ImageAttachment): Promise<ImageAttachment> => {
+  const blob = new Blob([decodeDataUrl(file.dataUrl)], { type: file.mediaType });
+  const fileId = await hashFile(blob);
+  assert.equal(await saveChatFile(fileId, blob), 'saved');
+  return { ...file, dataUrl: '', fileId };
+};
+const photo = attach('photo', 'picture', 'image/png');
+const note = attach('note', 'Hello', 'text/plain');
+const drawn = (image_url: object) =>
+  ({ ...message('drawn'), role: 'assistant', type: 'image_url', image_url }) as IMessage;
+const countReads = () => {
+  const reads: string[] = [];
+  lforage.getItem = (async (key: Parameters<typeof getItem>[0]) => {
+    if (key.startsWith('chat-file:')) reads.push(key.split(':').at(-1)!);
+    return getItem(key);
+  }) as typeof getItem;
+  return reads;
+};
+
+test('pictures and text files are still written into their messages', async () => {
+  const messages = [message('m', photo, note), drawn({ url: photo.dataUrl, alt: '', size: '1x1' })];
+  assert.deepEqual((await storeFiles({ chat: messages })).stored, { chat: messages });
+  assert.deepEqual(await getChatFileIds(), []);
+});
+
+test('pictures, text files and generated pictures come back from pointers as they were', async () => {
+  const { fileId } = await keepAsPointer(photo);
+  const picture = { alt: 'A cat', size: '1024x1024' };
+  const pointers = [
+    message('m', await keepAsPointer(photo), await keepAsPointer(note)),
+    drawn({
+      ...picture,
+      url: '',
+      fileId,
+      mediaType: 'image/png',
+      bytes: 7,
+      width: 40,
+      height: 30,
+    }),
+  ];
+  Object.assign(pointers[0].imageAttachments![0], { width: 40, height: 30 });
+  const whole = [message('m', photo, note), drawn({ ...picture, url: photo.dataUrl })];
+  assert.deepEqual(await withFiles(pointers), whole);
+  assert.equal((await withFiles(whole))[1], whole[1]);
+  // As it is for an export: what is still a pointer then is missing.
+  assert.deepEqual(getMissingFiles(await withFiles(pointers)), []);
+  await deleteAllChats();
+  // The picture is there twice, and is one file.
+  assert.deepEqual(
+    getMissingFiles(await withFiles(pointers)).map((file) => file.fileId),
+    [fileId, pointers[0].imageAttachments![1].fileId]
+  );
+});
+
+test('a request reads no picture that it does not send', async () => {
+  const pictures = await Promise.all(
+    Array.from({ length: 30 }, (_, at) => keepAsPointer(attach(`p${at}`, `${at}`, 'image/png')))
+  );
+  const csv = await keep(attach('a'));
+  const document = await keepAsPointer(note);
+  const messages = [
+    ...pictures.map((picture) => message(picture.id, picture)),
+    message('table', csv),
+    message('document', document, pictures[0]),
+  ];
+  const reads = countReads();
+  const history = await withFiles(messages, isPythonFile);
+  assert.deepEqual(reads, [csv.fileId]);
+  const context = buildContextMessages(history, 'And?', undefined, {
+    hosted: false,
+    pickFilesToSend: (files) => files,
+  });
+  const sent = (await withFiles(context.map(({ fileAttachments: _none, ...item }) => item))).map(
+    nameMissingFiles
+  );
+  assert.deepEqual(reads.slice(1).sort(), [document.fileId, pictures[0].fileId].sort());
+  const files = sent.flatMap(({ imageAttachments = [] }) => imageAttachments);
+  assert.ok(files.length && files.every(({ dataUrl }) => dataUrl.startsWith('data:')));
+});
+
+test('a missing picture is named to a chat model, and stops one that would work from it', async () => {
+  const lost = { ...photo, name: 'photo.png', dataUrl: '', fileId: 'f'.repeat(64) };
+  const [asked] = (await withFiles([message('What is this?', lost)])).map(nameMissingFiles);
+  assert.match(asked.content, /photo\.png\. It is no longer in the user's browser/);
+  assert.deepEqual(asked.imageAttachments, []);
+
+  const kept = await keepAsPointer(photo);
+  assert.deepEqual(await readReferences([kept, note]), [photo, note]);
+  await assert.rejects(readReferences([kept, lost]), {
+    message:
+      'photo.png is no longer in this browser, so nothing was sent. Attach it again in a new message.',
+  });
+});
+
+test('a prompt sent again to a model that works from its files says first which are gone', async () => {
+  const [kept, lost, damaged] = [
+    await keepAsPointer(photo),
+    { ...photo, name: 'wide.png', dataUrl: '', fileId: 'f'.repeat(64) },
+    await keepAsPointer(attach('tall', 'tall', 'image/png')),
+  ];
+  assert.equal(await findMissingFiles([photo, kept]), undefined);
+  assert.equal(
+    await findMissingFiles([kept, lost, { ...lost, id: 'again' }]),
+    'wide.png is no longer in this browser. Attach it again in a new message.'
+  );
+  // Still there, but not what was attached.
+  lforage.getItem = (async (key: Parameters<typeof getItem>[0]) =>
+    key.endsWith(damaged.fileId!) ? damages.unreadable() : getItem(key)) as typeof getItem;
+  assert.equal(
+    await quietly(() => findMissingFiles([damaged, lost])),
+    `${damaged.name}, wide.png are no longer in this browser. Attach them again in a new message.`
+  );
+});
+
+test('copying gives the same picture from both shapes, and says when it is gone', async () => {
+  const kept = await keepAsPointer(photo);
+  const shapes = [
+    message('m', note, photo),
+    message('m', await keepAsPointer(note), kept),
+    drawn({ url: photo.dataUrl, alt: '', size: '1x1' }),
+    drawn({ url: '', fileId: kept.fileId, mediaType: 'image/png', bytes: 7, alt: '', size: '1x1' }),
+  ];
+  for (const shape of shapes) {
+    const blob = await readPicture(getMainPicture(shape)!);
+    assert.equal(blob?.type, 'image/png');
+    assert.equal(await blob?.text(), 'picture');
+  }
+  assert.equal(await readPicture({ ...kept, fileId: 'f'.repeat(64) }), null);
+  assert.equal(getMainPicture(message('m', note)), undefined);
+});
+
+test('a picture kept apart counts as the same message as one that holds it', async () => {
+  // Another tab's copy may be in either shape: neither is a change made there.
+  const store = openTab();
+  const kept = await keepAsPointer(photo);
+  const inside = drawn({ url: photo.dataUrl, alt: 'A cat', size: '1x1' });
+  const apart = drawn({
+    url: '',
+    fileId: kept.fileId,
+    alt: 'A cat',
+    size: '1x1',
+    width: 40,
+    height: 30,
+  });
+  await setMessages({ chat: [apart] });
+  store.set(hydrateThreadMessagesAtom, { chat: [inside] });
+  await store.set(reloadChatFromStorageAtom, 'chat');
+  assert.deepEqual(store.get(threadMessagesAtom).chat, [apart]);
 });

@@ -20,5 +20,11 @@ export const textToEditorHtml = (text: string) =>
     .map((line) => `<p>${escapeHtml(line)}</p>`)
     .join('');
 
+const isEmptyDraft = (draft: string) => !draft.trim() || draft === '<p></p>';
+
 export const appendToDraft = (draft: string, html: string) =>
-  draft.trim() && draft !== '<p></p>' ? `${draft}<p></p>${html}` : html;
+  isEmptyDraft(draft) ? html : `${draft}<p></p>${html}`;
+
+/** A message that couldn't be sent, before what was typed since. */
+export const putBackDraft = (sent: string, draft: string) =>
+  isEmptyDraft(draft) ? sent : appendToDraft(sent, draft);

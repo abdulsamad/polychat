@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { IMessage } from '@/store/index';
-import { getChatImages } from './chat-images';
+import { getChatImages, isViewableAttachment } from './chat-images';
 
 const attachment = (id: string, mediaType = 'image/png') => ({
   id,
@@ -67,4 +67,29 @@ test('pictures found on the web come last in their message, with their page', ()
     alt: 'A',
     pageUrl: 'https://a.example/',
   });
+});
+
+test('pictures kept apart from their messages are listed the same, by their file', () => {
+  const fileId = 'f'.repeat(64);
+  const kept = { ...attachment('a1'), dataUrl: '', fileId };
+  const messages = [
+    message('m1', { imageAttachments: [kept, { ...kept, id: 'svg', mediaType: 'image/svg+xml' }] }),
+    message('m2', {
+      type: 'image_url',
+      image_url: { url: '', fileId, mediaType: 'image/webp', bytes: 3, alt: 'A cat', size: '1x1' },
+    } as Partial<IMessage>),
+  ];
+  assert.deepEqual(getChatImages(messages), [
+    { id: 'm1:a1', url: '', alt: 'a1.png', name: 'a1.png', fileId, mediaType: 'image/png' },
+    {
+      id: 'm2:image',
+      url: '',
+      fileId,
+      mediaType: 'image/webp',
+      bytes: 3,
+      alt: 'A cat',
+      size: '1x1',
+    },
+  ]);
+  assert.equal(isViewableAttachment({ ...kept, fileId: undefined }), false);
 });

@@ -5,7 +5,7 @@
 //   node --test /tmp/thread-import.test.mjs
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { defaultModel } from 'utils';
+import { defaultModel, imageDimensions } from 'utils';
 import { createDemoWorkspace } from './demo-threads';
 import { isBackupFile, isJsonFile, parseThreadExport } from './thread-import';
 
@@ -276,4 +276,64 @@ test('a backup is known by its name, however the browser saved it', () => {
   }
   assert.ok(!isBackupFile({ name: 'chat.json' }));
   assert.ok(!isBackupFile({ name: 'archive.gz' }));
+});
+
+test('a picture that was missing when its chat was exported comes in as one, never as an SVG', () => {
+  const read = (image_url: object) => {
+    const result = parseThreadExport(
+      exported({}, [prompt, { ...reply, type: 'image_url', image_url }]),
+      newId
+    );
+    const answer = result.ok && result.chat.messages[1];
+    return answer && answer.type === 'image_url' ? answer.image_url : undefined;
+  };
+  const fileId = 'f'.repeat(64);
+  const picture = { alt: 'A cat', size: '1x1' };
+  const kept = { ...picture, url: '', fileId, mediaType: 'image/png', bytes: 3 };
+  assert.deepEqual(read(kept), kept);
+  assert.deepEqual(read({ ...kept, mediaType: 'image/svg+xml' }), {
+    ...picture,
+    url: '',
+    fileId,
+    bytes: 3,
+  });
+  // Its size holds its place on the page, so one that no picture has is left out.
+  const sized = { ...kept, width: 1600, height: 900 };
+  assert.deepEqual(read(sized), sized);
+  for (const size of [
+    { width: 1e9 },
+    { width: 1600.5 },
+    { width: '1600' },
+    { width: 9 },
+    { height: 0 },
+    { height: -900 },
+    { height: undefined },
+  ]) {
+    assert.deepEqual(read({ ...sized, ...size }), kept);
+  }
+  const attached = { id: 'f', name: 'a.png', mediaType: 'image/png', size: 3, dataUrl: '', fileId };
+  const readAttachment = (file: object) => {
+    const result = parseThreadExport(
+      exported({}, [{ ...prompt, imageAttachments: [file] }, reply]),
+      newId
+    );
+    return result.ok ? result.chat.messages[0].imageAttachments?.[0] : undefined;
+  };
+  assert.deepEqual(readAttachment({ ...attached, width: 40, height: 30 }), {
+    ...attached,
+    width: 40,
+    height: 30,
+  });
+  assert.deepEqual(readAttachment({ ...attached, width: 40, height: 1e6 }), attached);
+  // Nor may the size it was asked for make its place endless.
+  const asked = (size: string) => imageDimensions(read({ ...kept, size })!.size);
+  assert.deepEqual(asked('1x99999'), [1, 20]);
+  assert.deepEqual(asked('99999:1'), [2000, 100]);
+  assert.deepEqual(asked('0x5'), [1024, 1024]);
+  assert.deepEqual(asked('1536x1024'), [1536, 1024]);
+  assert.deepEqual(asked('16:9'), [1600, 900]);
+  // A file that is there decides for itself.
+  const url = 'data:image/png;base64,AAAA';
+  assert.deepEqual(read({ ...kept, url }), { ...picture, url });
+  assert.deepEqual(read({ ...picture, url: '', fileId: '../settings' }), { ...picture, url: '' });
 });

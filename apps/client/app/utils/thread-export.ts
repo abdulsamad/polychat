@@ -4,7 +4,7 @@ import { supportedModels, type PythonRun } from 'utils';
 import type { IMessage, IThreads } from '@/store';
 import { downloadBlob } from '@/utils';
 import { getChartName, getChartTable } from '@/utils/python/chart-format';
-import { countMissingFiles, withFiles } from '@/utils/stored-files';
+import { getMissingFiles, withFiles } from '@/utils/stored-files';
 import { MAX_IMPORT_MB } from '@/utils/thread-import';
 
 // Hosted models have a display name in the catalog. Models from the person's own keys keep their
@@ -115,7 +115,7 @@ export const exportThreadJson = async (
   });
   downloadBlob(file, getExportFileName(name, 'json'));
   return {
-    missingFiles: countMissingFiles(whole),
+    missingFiles: getMissingFiles(whole).length,
     canImport: file.size <= MAX_IMPORT_MB * 1024 * 1024,
   };
 };
