@@ -154,6 +154,9 @@ export type ImageAttachment = NonNullable<
 >[number] & {
   /** Set, with an empty `dataUrl`, once the browser keeps the file apart (`utils/stored-files.ts`). */
   fileId?: string;
+  /** Of a picture kept apart, in pixels, so the page can hold its place until it is read. */
+  width?: number;
+  height?: number;
 };
 export type ImageReference = z.infer<typeof referenceImageSchema>;
 export type VideoReference = z.infer<typeof referenceMediaSchema>;

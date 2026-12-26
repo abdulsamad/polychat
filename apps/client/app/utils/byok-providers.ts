@@ -649,6 +649,7 @@ export const streamByokText = async ({
   const sentMessages: Parameters<typeof toModelMessage>[0][] = messages ?? [
     { role: 'user', content: prompt || '', imageAttachments },
   ];
+  requireContent(sentMessages.flatMap(({ imageAttachments: files = [] }) => files));
   const isNew = ({ id }: ImageAttachment) => !idsWithoutPictures?.has(id);
   const newFiles = sentMessages.flatMap(({ imageAttachments: files = [] }) => files).filter(isNew);
   const readPdfs = readsPdfs ? newFiles.filter(isPdf) : [];
@@ -1177,6 +1178,12 @@ export const streamByokText = async ({
   });
 };
 
+/** Files gone from this browser are named or refused before (`nameMissingFiles`, `readReferences`). */
+const requireContent = (files: readonly { dataUrl: string; name?: string }[]) => {
+  const empty = files.find(({ dataUrl }) => !dataUrl);
+  if (empty) throw new Error(`${empty.name ?? 'A picture'} has no content to send.`);
+};
+
 const dataUrlToBase64 = (dataUrl: string) => dataUrl.slice(dataUrl.indexOf(',') + 1);
 
 /** Thrown when a model answered without usable JSON. The answer was still billed. */
@@ -1234,6 +1241,7 @@ export const generateByokJson = async ({
   costUsd?: number;
   usage: { inputTokens?: number; outputTokens?: number };
 }> => {
+  requireContent(imageAttachments ?? []);
   const providerName = providerForModel(model as availableModelsType, provider);
   try {
     const result = await generateText({
@@ -1458,6 +1466,7 @@ export const generateByokImage = async ({
   referenceImages?: ImageAttachment[];
   signal?: AbortSignal;
 }) => {
+  requireContent(referenceImages);
   const providerName = providerForModel(model, provider);
   const providerClient = createProvider(providerName, apiKey) as any;
   const isAspectRatio = Boolean(size?.includes(':'));
@@ -1516,6 +1525,7 @@ export const generateByokVideo = async ({
   requestKey?: string;
   onJob?: (job: VideoJob, downloading: boolean) => void;
 }) => {
+  requireContent([...inputReferences, ...frameImages]);
   const job = await submitVideoJob(
     {
       model,

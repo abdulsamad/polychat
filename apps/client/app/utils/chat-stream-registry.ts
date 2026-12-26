@@ -1,4 +1,4 @@
-import type { ThreadId } from '@/store';
+import type { ChatJob, ThreadId } from '@/store';
 
 let active: { threadId: ThreadId; controller: AbortController } | null = null;
 const discardedSignals = new WeakSet<AbortSignal>();
@@ -32,3 +32,16 @@ export const abortAllStreams = () => {
 
 export const isDiscardedStream = (signal?: AbortSignal) =>
   Boolean(signal && discardedSignals.has(signal));
+
+/**
+ * How a request stopped before it was sent ends: nothing was charged and no answer will come, so a
+ * video's placeholder goes. The prompt keeps its key, by which an earlier try may have a video.
+ */
+export const endUnsentRequest = (
+  { threadId, assistantMessageId, videoKey }: ChatJob,
+  signal: AbortSignal | undefined,
+  removeMessage: (message: { threadId: ThreadId; id: string }) => void
+) => {
+  if (!isDiscardedStream(signal)) removeMessage({ threadId, id: assistantMessageId });
+  return { status: 'cancelled' as const, videoKey };
+};

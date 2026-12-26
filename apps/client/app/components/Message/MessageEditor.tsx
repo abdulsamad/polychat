@@ -28,7 +28,7 @@ interface MessageEditorProps {
   waitHint?: string;
   onCancel: () => void;
   /** Returns whether the edit was accepted, so the editor stays open if it was not. */
-  onSend: (content: string) => boolean;
+  onSend: (content: string) => Promise<boolean>;
 }
 
 export const describeReplaced = (count: number, subject = 'Sending') =>
@@ -63,7 +63,7 @@ const MessageEditor = ({
 
   const send = () => {
     if (!draft.trim()) return;
-    if (canSend) onSend(draft);
+    if (canSend) void onSend(draft);
     else toast.info(waitHint);
   };
 

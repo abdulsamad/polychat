@@ -83,7 +83,13 @@ import ImageAttachment from './ImageAttachment';
 import { useOpenDataCheck } from '@/components/DataCheck';
 import { useOpenChatImage } from '@/components/Thread/ChatImageViewer';
 import { isDrawableImage } from '@/utils';
-import { chatImageId, isViewableAttachment } from '@/utils/chat-images';
+import {
+  chatImageId,
+  getMainPicture,
+  isViewableAttachment,
+  readPicture,
+} from '@/utils/chat-images';
+import { FILE_MISSING_TEXT } from '@/utils/stored-files';
 import MessageEditor from './MessageEditor';
 import ReasoningCollapsible from './ReasoningCollapsible';
 import ForkVersions from './ForkVersions';
@@ -121,11 +127,11 @@ interface ExtraProps extends IMessageCommons {
   /** The newest assistant reply keeps its actions visible; older ones show them on hover. */
   isLatest?: boolean;
   /** Set on the user's messages: sends this message again with new text. */
-  onEdit?: (id: string, content: string) => boolean;
+  onEdit?: (id: string, content: string) => Promise<boolean>;
   /** How many messages follow this one, which an edit replaces. */
   messagesAfter?: number;
   /** Set on the newest reply: asks for it again. */
-  onRegenerate?: (id: string) => boolean;
+  onRegenerate?: (id: string) => Promise<boolean>;
   /** Set with `onRegenerate`: asks another of `regenerateModels` for it. */
   onRegenerateWith?: (id: string, model: ModelOption) => void;
   /** What asking again does, when it isn't replacing the reply: a new video, at a price. */
@@ -360,7 +366,7 @@ const MessageContent = ({
   }, [isVideo, video?.url]);
   const chatOrigin = isUser ? 'origin-right' : 'origin-left';
   const shareText = isImage
-    ? image?.alt || image?.url || ''
+    ? image?.alt || 'Generated image'
     : isVideo
       ? 'Generated video'
       : [
@@ -370,7 +376,7 @@ const MessageContent = ({
         ]
           .filter(Boolean)
           .join('\n');
-  const imageSource = isImage ? image?.url : imageAttachments?.find(isDrawableImage)?.dataUrl;
+  const picture = getMainPicture({ type, image_url: image, imageAttachments });
 
   const copyMessage = async () => {
     try {
@@ -404,17 +410,18 @@ const MessageContent = ({
   };
 
   const copyImage = async () => {
-    if (!imageSource) return;
+    if (!picture) return;
 
     try {
       if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') {
         throw new Error('Image clipboard is not supported');
       }
 
-      const response = await fetch(imageSource);
-      if (!response.ok) throw new Error(`Image request failed: ${response.status}`);
-
-      const blob = await response.blob();
+      const blob = await readPicture(picture);
+      if (!blob) {
+        toast.error(FILE_MISSING_TEXT);
+        return;
+      }
       if (!blob.type.startsWith('image/')) throw new Error('Image data is invalid');
 
       await navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })]);
@@ -584,7 +591,7 @@ const MessageContent = ({
             'size-7 text-muted-foreground hover:text-foreground active:scale-[0.95] aria-disabled:opacity-50 pointer-coarse:size-9',
             modelPicker && 'rounded-r-none'
           )}
-          onClick={() => (canResend ? onRegenerate(id) : toast.info(waitHint))}>
+          onClick={() => (canResend ? void onRegenerate(id) : toast.info(waitHint))}>
           <RefreshCwIcon className="size-3.5" />
           <span className="sr-only">Regenerate reply</span>
         </Button>
@@ -701,7 +708,7 @@ const MessageContent = ({
                 {/* Image or Message */}
                 {isImage && image && image.size ? (
                   <Image
-                    key={image.url}
+                    key={image.url || image.fileId}
                     image={image}
                     model={displayModel}
                     onOpen={() => openChatImage?.(chatImageId(id))}
@@ -763,8 +770,8 @@ const MessageContent = ({
                             returnFocusToEdit.current = true;
                             setIsEditing(false);
                           }}
-                          onSend={(edited) => {
-                            const accepted = onEdit(id, edited);
+                          onSend={async (edited) => {
+                            const accepted = await onEdit(id, edited);
                             if (accepted) setIsEditing(false);
                             return accepted;
                           }}
@@ -1118,7 +1125,7 @@ const MessageContent = ({
             <ContextMenuItem
               className="gap-2 [&>svg]:size-3.5 [&>svg]:shrink-0"
               disabled={!canResend}
-              onSelect={() => onRegenerate(id)}>
+              onSelect={() => void onRegenerate(id)}>
               <RefreshCwIcon />
               {regenerateLabel}
             </ContextMenuItem>
@@ -1150,7 +1157,7 @@ const MessageContent = ({
               Fork incognito
             </ContextMenuItem>
           )}
-          {imageSource && (
+          {picture && (
             <ContextMenuItem
               className="gap-2 [&>svg]:size-3.5 [&>svg]:shrink-0"
               onSelect={() => void copyImage()}>

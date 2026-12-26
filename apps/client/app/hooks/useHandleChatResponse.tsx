@@ -41,10 +41,18 @@ import {
   hasDataOrDocument,
   isDocument,
   isOfficeFile,
+  isPythonFile,
   MIN_OFFICE_FILE_CHARS,
 } from '@/utils/python/chat-files';
-import { isKeptHere, nameMissingFiles, withFiles } from '@/utils/stored-files';
-import { isDiscardedStream } from '@/utils/chat-stream-registry';
+import {
+  isKeptHere,
+  MissingFileError,
+  nameMissingFiles,
+  readReferences,
+  withFiles,
+} from '@/utils/stored-files';
+import { DemoFileError } from '@/utils/demo-files';
+import { endUnsentRequest, isDiscardedStream } from '@/utils/chat-stream-registry';
 import { readDocumentPictures } from '@/utils/document-pictures';
 import { endPythonRuns, toFileAttachment, upsertPythonRun } from '@/utils/reply-parts';
 import { readReplyPart, REPLY_IDLE_MESSAGE } from '@/utils/reply-stream';
@@ -91,6 +99,10 @@ const failed = (
 
 /** A failure the stream already explained in words for the user, shown as it is. */
 class ReplyError extends Error {}
+
+/** A file the request needs couldn't be had, so nothing was sent. It says why. */
+const isFileProblem = (error: unknown) =>
+  error instanceof MissingFileError || error instanceof DemoFileError;
 
 /** How long a stopped video request may still wait for the provider's answer. */
 const STOPPED_REQUEST_LIMIT_MS = 20_000;
@@ -163,9 +175,11 @@ const useHandleChatResponse = () => {
         isSharedApiRequest = false;
         throw new Error(`Unlock your saved ${modelProviderLabels[provider]} key to keep chatting.`);
       }
-      if (signal?.aborted) return { status: 'cancelled' as const };
+      if (signal?.aborted) return endUnsentRequest(job, signal, removeThreadMessage);
 
       if (isVideoModel) {
+        const inputReferences = await readReferences(imageAttachments);
+        if (signal?.aborted) return endUnsentRequest(job, signal, removeThreadMessage);
         // Stopped before the provider answers, the request still finishes: it may be billed either
         // way, and only its answer lets the video be fetched later.
         const submit = new AbortController();
@@ -194,7 +208,7 @@ const useHandleChatResponse = () => {
             ...modelConfig,
             ...videoSettings,
           },
-          inputReferences: imageAttachments,
+          inputReferences,
           onJob: (providerJob, downloading) => {
             if (isDiscardedStream(signal)) return;
             videoJob = providerJob;
@@ -266,6 +280,10 @@ const useHandleChatResponse = () => {
         });
         return { status: 'completed' as const };
       } else if (isImageModel) {
+        const referenceImages = await readReferences(
+          imageAttachments.filter((attachment) => attachment.mediaType.startsWith('image/'))
+        );
+        if (signal?.aborted) return endUnsentRequest(job, signal, removeThreadMessage);
         const imageResponse = await getGeneratedImage({
           prompt,
           model: thread.settings.model,
@@ -273,9 +291,7 @@ const useHandleChatResponse = () => {
           size: imageSize,
           quality,
           style,
-          referenceImages: imageAttachments.filter((attachment) =>
-            attachment.mediaType.startsWith('image/')
-          ),
+          referenceImages,
           getToken,
           apiKey,
           signal,
@@ -324,9 +340,17 @@ const useHandleChatResponse = () => {
 
         return { status: 'completed' as const };
       } else {
+        const [[asked], history] = await Promise.all([
+          withFiles<Pick<IMessage, 'content' | 'imageAttachments' | 'fileAttachments'>>([
+            { content: prompt, imageAttachments },
+          ]),
+          // Of earlier files, only what Python opens. The few others that go again are read below.
+          withFiles(messages, isPythonFile),
+        ]);
+        const { content: askedText, imageAttachments: askedFiles = [] } = nameMissingFiles(asked);
         // With the user's own key, a text model can make pictures through the first image model
         // its provider lists, preferring one that accepts the user's attached images.
-        const referenceImages = imageAttachments.filter((attachment) =>
+        const referenceImages = askedFiles.filter((attachment) =>
           attachment.mediaType.startsWith('image/')
         );
         const providerImageModels =
@@ -351,13 +375,6 @@ const useHandleChatResponse = () => {
           : undefined;
 
         const isMultiTurn = thread.settings.conversationContextMode === 'multi-turn';
-        const [[asked], history] = await Promise.all([
-          withFiles<Pick<IMessage, 'content' | 'imageAttachments' | 'fileAttachments'>>([
-            { content: prompt, imageAttachments },
-          ]),
-          withFiles(messages),
-        ]);
-        const { content: askedText, imageAttachments: askedFiles = [] } = nameMissingFiles(asked);
         // Named from the whole chat, as Run names them, or a name used twice could open the older file.
         const chatFiles = collectPythonFiles([...history, asked]);
         const ownNames = new Set(askedFiles.map(({ id }) => chatFiles.names.get(id)));
@@ -389,7 +406,7 @@ const useHandleChatResponse = () => {
         let wasRefused = false;
         let arePicturesLeftOut: IMessage['arePicturesLeftOut'];
         let wereRefused: IMessage['wereRefused'];
-        const contextMessages = isMultiTurn
+        const contextWithoutFiles = isMultiTurn
           ? buildContextMessages(textHistory, sentPrompt, askedFiles, {
               maxMessages: getContextMessageLimit(thread.settings.contextMessageLimit),
               hosted: !apiKey,
@@ -404,8 +421,11 @@ const useHandleChatResponse = () => {
                 if (wasRefused && sent.some(isDocument)) arePicturesLeftOut = true;
                 return sent;
               },
-            }).map(({ fileAttachments: _none, ...message }) => nameMissingFiles(message))
+            }).map(({ fileAttachments: _none, ...message }) => message)
           : undefined;
+        const contextMessages =
+          contextWithoutFiles && (await withFiles(contextWithoutFiles)).map(nameMissingFiles);
+        if (signal?.aborted) return endUnsentRequest(job, signal, removeThreadMessage);
 
         // Timing for speed stats, from the request to its first answer token and to its end.
         const requestStartedAt = performance.now();
@@ -761,6 +781,9 @@ const useHandleChatResponse = () => {
       }
     } catch (err) {
       const isStopped = Boolean(signal?.aborted);
+      if (isStopped && isFileProblem(err)) {
+        return endUnsentRequest(job, signal, removeThreadMessage);
+      }
       if (!isStopped) console.error(err);
       // Unless the provider refused it, it may have the video: sent again, the prompt asks for that.
       const videoKey =
@@ -857,6 +880,7 @@ const useHandleChatResponse = () => {
       }
 
       if (err instanceof ReplyError) return failed(err.message, isSharedApiRequest);
+      if (isFileProblem(err)) return failed(err.message, false, undefined, videoKey);
       if (err instanceof VideoApiError) {
         return failed(err.message, isSharedApiRequest, err.status, videoKey);
       }

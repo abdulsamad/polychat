@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { getTime } from 'date-fns';
 import { useAtomValue, useSetAtom, useStore } from 'jotai';
 import { useUser } from '@clerk/react-router';
 import { toast } from 'sonner';
 import { getVideoSettings } from '@/utils/video-settings';
 import { BUSY_ELSEWHERE_REFUSAL } from '@/utils/chat-tab-locks';
+import { DemoFileError } from '@/utils/demo-files';
+import { isTurnTaken, takeTurn } from '@/utils/take-turn';
 
 import {
   assistantsAtom,
@@ -22,6 +24,7 @@ import {
   messagesAtom,
   removeThreadMessageAtom,
   resumeChatQueueAtom,
+  retryRunAtom,
   threadAtom,
   threadLoadingAtom,
   threadQueuedJobAtom,
@@ -34,8 +37,8 @@ import { abortThreadStream } from '@/utils/chat-stream-registry';
 import { getProviderKey } from '@/utils/byok-vault';
 import { canRunPython, getRequestKeys, hasLockedRequestKey } from '@/utils/request-keys';
 import { findAssistant, getActiveProfile } from '@/utils/assistants';
-import { getRetryRun } from '@/utils/retry-run';
 import { canModelReadFiles, isPaidVideo } from '@/utils/message-actions';
+import { findMissingFiles, isPointer } from '@/utils/stored-files';
 import { describeLargePdfs, getLargePdfs } from '@/utils/pdf';
 import { keepReplacedReply, toReplySettings, type ReplacedAnswer } from '@/utils/previous-reply';
 import { getActiveWorkspaceAccount, getAnonymousWorkspaceAccount } from '@/utils/lforage';
@@ -45,6 +48,9 @@ import { MAX_IMAGE_ATTACHMENTS } from '@/utils';
 import { useByokModelAvailability, type ModelOption } from './useByokModelAvailability';
 import { useVaultUnlock } from './useVaultUnlock';
 
+const EARLIER_PROMPT_WAITS =
+  "Earlier prompts that weren't sent go first, and one can't go yet. Send or delete it, then send this again.";
+
 /** Another model to answer with, and the chat's settings on it. */
 interface ModelSwitch {
   option: ModelOption;
@@ -53,7 +59,6 @@ interface ModelSwitch {
 
 const useSubmitMessage = () => {
   const thread = useAtomValue(threadAtom);
-  const messages = useAtomValue(messagesAtom);
   const config = useAtomValue(configAtom);
   const isChatLoading = useAtomValue(threadLoadingAtom);
   const queuedJob = useAtomValue(threadQueuedJobAtom);
@@ -75,6 +80,11 @@ const useSubmitMessage = () => {
   const accountId = user?.id ?? getAnonymousWorkspaceAccount();
   const { findModel } = useByokModelAvailability();
   const { unlockProviders } = useVaultUnlock();
+  // Nothing is offered again while another tab is sending: what it left is its own to send.
+  const { retryableMessage, unsentAfter } = useAtomValue(retryRunAtom);
+
+  // What sends reads the chat from the store: a press before it may have changed the chat since
+  // this was last drawn.
 
   /**
    * Validates and queues a prompt; `history` is the conversation the request continues.
@@ -109,6 +119,7 @@ const useSubmitMessage = () => {
       } = {}
     ): IMessage['id'] | null => {
       const prompt = rawPrompt.trim();
+      const thread = store.get(threadAtom);
 
       if (!thread) {
         toast.error('This chat is still loading. Try again in a moment.');
@@ -118,7 +129,7 @@ const useSubmitMessage = () => {
       if (!prompt && imageAttachments.length === 0) return null;
 
       // Two tabs sending in one chat would each save over the other's replies.
-      if (isBusyElsewhere) {
+      if (store.get(threadBusyElsewhereAtom)) {
         toast.info(BUSY_ELSEWHERE_REFUSAL);
         return null;
       }
@@ -207,7 +218,8 @@ const useSubmitMessage = () => {
           // An edited first message also has no history, but its chat had content before. One
           // sent again in place (`retry`) with nothing before it is still the first thing asked,
           // so cancelling it empties the chat like any first prompt.
-          isFirstPrompt: !history.length && (retry ? true : isNewPrompt && !messages.length),
+          isFirstPrompt:
+            !history.length && (retry ? true : isNewPrompt && !store.get(messagesAtom).length),
         },
         { ahead: Boolean(retry), afterPrompt: retry?.after }
       );
@@ -238,11 +250,8 @@ const useSubmitMessage = () => {
       config,
       enqueueChatJob,
       findModel,
-      isBusyElsewhere,
-      messages,
       setThread,
       store,
-      thread,
       unlockProviders,
     ]
   );
@@ -262,16 +271,6 @@ const useSubmitMessage = () => {
     [accountId, findModel, thread, unlockProviders]
   );
 
-  /** Where Retry (or Send, for prompts never sent) starts, and the prompts that follow it. */
-  // Nothing is offered again while another tab is sending: what it left is its own to send.
-  const { retryableMessage, unsentAfter } = useMemo(
-    () =>
-      isBusyElsewhere
-        ? { retryableMessage: undefined, unsentAfter: [] }
-        : getRetryRun(messages, new Set<string>(queuedJobs.map(({ id }) => id))),
-    [isBusyElsewhere, messages, queuedJobs]
-  );
-
   /**
    * Sends a user message again, as written or with `content` in its place, with the thread's
    * current settings. It and everything after it are replaced only once the new request is
@@ -281,8 +280,10 @@ const useSubmitMessage = () => {
   const resendFrom = useCallback(
     (userMessageId: string, content?: string, switchTo?: ModelSwitch) => {
       // Replacing the conversation under a running or waiting request would cut it from its reply.
-      if (!thread || isChatLoading || queuedJob) return false;
+      const thread = store.get(threadAtom);
+      if (!thread || store.get(threadLoadingAtom) || store.get(threadQueuedJobAtom)) return false;
 
+      const messages = store.get(messagesAtom);
       const index = messages.findIndex(({ id }) => id === userMessageId);
       const userMessage = messages[index];
       if (!userMessage || userMessage.role !== 'user') return false;
@@ -338,25 +339,16 @@ const useSubmitMessage = () => {
       }
       return true;
     },
-    [
-      enqueuePrompt,
-      forgetPreviousReply,
-      isChatLoading,
-      messages,
-      queuedJob,
-      removeThreadMessage,
-      setPreviousReplies,
-      store,
-      thread,
-    ]
+    [enqueuePrompt, forgetPreviousReply, removeThreadMessage, setPreviousReplies, store]
   );
 
   /**
    * Asks again for a reply, by resending the user message it answered. Only for the chat's last
    * reply: a message sent after it would be replaced too. `switchTo` asks another model.
    */
-  const regenerateReply = useCallback(
+  const regenerate = useCallback(
     (assistantMessageId: string, switchTo?: ModelSwitch) => {
+      const messages = store.get(messagesAtom);
       const index = messages.findIndex(({ id }) => id === assistantMessageId);
       if (index === -1 || messages.slice(index + 1).some(({ role }) => role === 'user')) {
         return false;
@@ -366,7 +358,7 @@ const useSubmitMessage = () => {
       if (question?.metadata.requestState === 'unsent') return false;
       return question ? resendFrom(question.id, undefined, switchTo) : false;
     },
-    [messages, resendFrom]
+    [resendFrom, store]
   );
 
   /**
@@ -381,7 +373,9 @@ const useSubmitMessage = () => {
    */
   const sendInPlace = useCallback(
     (run: readonly IMessage[], content?: string, switchTo?: ModelSwitch) => {
+      const thread = store.get(threadAtom);
       if (!thread) return 0;
+      const messages = store.get(messagesAtom);
       let previous: IMessage['id'] | undefined;
       for (const [position, message] of run.entries()) {
         const index = messages.findIndex(({ id }) => id === message.id);
@@ -413,36 +407,59 @@ const useSubmitMessage = () => {
       }
       return run.length;
     },
-    [enqueuePrompt, messages, removeThreadMessage, thread]
+    [enqueuePrompt, removeThreadMessage, store]
   );
 
-  const retryMessage = useCallback(
+  const retry = useCallback(
     /** `content` sends the first one edited; `switchTo` asks another model. */
     (content?: string, switchTo?: ModelSwitch) => {
-      if (!retryableMessage || !thread || isChatLoading) return false;
+      const { retryableMessage, unsentAfter } = store.get(retryRunAtom);
+      const queuedJobs = store.get(threadQueuedJobsAtom);
+      if (!retryableMessage || store.get(threadLoadingAtom)) return false;
       const inPlace =
         queuedJobs.length > 0 ||
         unsentAfter.length > 0 ||
         retryableMessage.metadata.requestState === 'unsent';
       if (!inPlace) return resendFrom(retryableMessage.id, undefined, switchTo);
-      if (queuedJobs.length && !isQueuePaused) return false;
+      if (queuedJobs.length && !store.get(threadQueuePausedAtom)) return false;
       return sendInPlace([retryableMessage, ...unsentAfter], content, switchTo) > 0;
     },
-    [
-      isChatLoading,
-      isQueuePaused,
-      queuedJobs.length,
-      resendFrom,
-      retryableMessage,
-      sendInPlace,
-      thread,
-      unsentAfter,
-    ]
+    [resendFrom, sendInPlace, store]
   );
 
-  // Unlocking can take a while: what is sent after it is the chat as it is by then.
-  const latest = useRef({ regenerateReply, retryMessage, retryableMessage });
-  latest.current = { regenerateReply, retryMessage, retryableMessage };
+  const submit = useCallback(
+    (rawPrompt: string, imageAttachments: ImageAttachment[] = []) => {
+      // As with prompts on hold, a new prompt sends the ones not sent first, so they are
+      // answered in order rather than reaching the model as questions without answers. If they
+      // can't all go, neither does this one: the composer keeps it.
+      const messages = store.get(messagesAtom);
+      const { unsentRun } = store.get(retryRunAtom);
+      if (unsentRun.length && sendInPlace(unsentRun) < unsentRun.length) {
+        toast.info(EARLIER_PROMPT_WAITS);
+        return false;
+      }
+      if (!enqueuePrompt(rawPrompt, imageAttachments, messages, true)) return false;
+      const thread = store.get(threadAtom);
+      if (thread) forgetPreviousReply(thread.id);
+      return true;
+    },
+    [enqueuePrompt, forgetPreviousReply, sendInPlace, store]
+  );
+
+  /**
+   * Edits a sent prompt. The first of a run never sent goes in place with the rest following;
+   * any other prompt is sent again with what came after it replaced.
+   */
+  const edit = useCallback(
+    (userMessageId: string, content: string) => {
+      const { retryableMessage, unsentRun } = store.get(retryRunAtom);
+      return unsentRun.length && userMessageId === retryableMessage?.id
+        ? retry(content)
+        : resendFrom(userMessageId, content);
+    },
+    [resendFrom, retry, store]
+  );
+
   const isMounted = useRef(false);
   useEffect(() => {
     isMounted.current = true;
@@ -452,11 +469,130 @@ const useSubmitMessage = () => {
   }, []);
 
   /**
+   * Sends once these prompts are known to have their files, after any earlier press in this chat.
+   * An image or video model can't be told that a file is gone, so it would fail once the replies
+   * are removed: it is said now, and the chat stays as it is.
+   */
+  const sendWithFiles = useCallback(
+    async (
+      getPrompts: () => readonly (IMessage | undefined)[],
+      send: () => boolean,
+      {
+        switchTo,
+        onWait,
+        onMissing,
+      }: { switchTo?: ModelSwitch; onWait?: () => void; onMissing?: () => void } = {}
+    ) => {
+      const chatId = store.get(threadAtom)?.id;
+      if (!chatId) return send();
+      let hasWaited = isTurnTaken(chatId);
+      if (hasWaited) onWait?.();
+      const isOpen = () =>
+        !hasWaited ||
+        (isMounted.current &&
+          store.get(threadAtom)?.id === chatId &&
+          getActiveWorkspaceAccount() === accountId);
+
+      return takeTurn(chatId, async () => {
+        if (!isOpen()) return false;
+        const settings = store.get(threadAtom)?.settings;
+        const type =
+          switchTo?.option.type ??
+          (settings && findModel(settings.model)?.type) ??
+          settings?.modelType;
+        const files =
+          type === 'image' || type === 'video'
+            ? getPrompts().flatMap((prompt) => prompt?.imageAttachments ?? [])
+            : [];
+        if (files.some(isPointer)) {
+          if (!hasWaited) onWait?.();
+          hasWaited = true;
+          try {
+            const problem = await findMissingFiles(files);
+            if (problem) {
+              toast.error(problem);
+              onMissing?.();
+              return false;
+            }
+          } catch (error) {
+            console.error('Failed to look for the files of a prompt', error);
+            toast.error(
+              error instanceof DemoFileError
+                ? error.message
+                : "The files of this message couldn't be read. Try again."
+            );
+            return false;
+          }
+        }
+        return isOpen() && send();
+      });
+    },
+    [accountId, findModel, store]
+  );
+
+  const findMessage = useCallback(
+    (messageId: string) => store.get(messagesAtom).find(({ id }) => id === messageId),
+    [store]
+  );
+
+  const submitMessage = useCallback(
+    /** `onWait` is called if it can't go at once, when the person may go on typing. */
+    (rawPrompt: string, imageAttachments?: ImageAttachment[], onWait?: () => void) =>
+      sendWithFiles(
+        () => store.get(retryRunAtom).unsentRun,
+        () => submit(rawPrompt, imageAttachments),
+        { onWait, onMissing: () => toast.info(EARLIER_PROMPT_WAITS) }
+      ),
+    [sendWithFiles, store, submit]
+  );
+
+  const editMessage = useCallback(
+    (userMessageId: string, content: string) =>
+      sendWithFiles(
+        () => {
+          const { retryableMessage, unsentRun } = store.get(retryRunAtom);
+          return unsentRun.length && userMessageId === retryableMessage?.id
+            ? unsentRun
+            : [findMessage(userMessageId)];
+        },
+        () => edit(userMessageId, content)
+      ),
+    [edit, findMessage, sendWithFiles, store]
+  );
+
+  const retryMessage = useCallback(
+    (switchTo?: ModelSwitch) =>
+      sendWithFiles(
+        () => {
+          const { retryableMessage, unsentAfter } = store.get(retryRunAtom);
+          return [retryableMessage, ...unsentAfter];
+        },
+        () => retry(undefined, switchTo),
+        { switchTo }
+      ),
+    [retry, sendWithFiles, store]
+  );
+
+  const regenerateReply = useCallback(
+    (assistantMessageId: string, switchTo?: ModelSwitch) =>
+      sendWithFiles(
+        () => {
+          const messages = store.get(messagesAtom);
+          const index = messages.findIndex(({ id }) => id === assistantMessageId);
+          return [messages.slice(0, index).findLast(({ role }) => role === 'user')];
+        },
+        () => regenerate(assistantMessageId, switchTo),
+        { switchTo }
+      ),
+    [regenerate, sendWithFiles, store]
+  );
+
+  /**
    * Moves the chat to another model as `send` asks it. A locked key is unlocked first and the
    * request then goes out; refused or cancelled, nothing changes. Resolves true once queued.
    */
   const sendWithModel = useCallback(
-    async (option: ModelOption, send: (switchTo: ModelSwitch) => boolean) => {
+    async (option: ModelOption, send: (switchTo: ModelSwitch) => Promise<boolean>) => {
       if (!thread) return false;
       if (isBusyElsewhere) {
         toast.info(BUSY_ELSEWHERE_REFUSAL);
@@ -481,19 +617,17 @@ const useSubmitMessage = () => {
   /** Asks another model for a reply. */
   const regenerateReplyWith = useCallback(
     (assistantMessageId: string, option: ModelOption) =>
-      sendWithModel(option, (switchTo) =>
-        latest.current.regenerateReply(assistantMessageId, switchTo)
-      ),
-    [sendWithModel]
+      sendWithModel(option, (switchTo) => regenerateReply(assistantMessageId, switchTo)),
+    [regenerateReply, sendWithModel]
   );
 
   /** Sends the failed prompt to another model, and those waiting for the failed model with it. */
   const retryMessageWith = useCallback(
     (promptId: string, option: ModelOption) =>
-      sendWithModel(option, (switchTo) => {
-        const { retryMessage: retry, retryableMessage: failed } = latest.current;
+      sendWithModel(option, async (switchTo) => {
+        const { retryableMessage: failed } = store.get(retryRunAtom);
         // Another prompt may have failed while a key was being unlocked.
-        if (!thread || failed?.id !== promptId || !retry(undefined, switchTo)) return false;
+        if (!thread || failed?.id !== promptId || !(await retryMessage(switchTo))) return false;
         // The model that failed, which the composer may have moved on from since.
         const from = failed.metadata.model;
         // Picked again, it leaves the waiting prompts with the settings they were sent with.
@@ -507,50 +641,7 @@ const useSubmitMessage = () => {
         }
         return true;
       }),
-    [accountId, sendWithModel, store, thread]
-  );
-
-  /**
-   * Prompts a closed page never sent, oldest first. Unlike Retry, a failed or cut-off prompt
-   * before them isn't sent again by a new prompt, as with a live queue after a failure.
-   */
-  const unsentRun = useMemo(
-    () =>
-      retryableMessage?.metadata.requestState === 'unsent'
-        ? [retryableMessage, ...unsentAfter]
-        : unsentAfter,
-    [retryableMessage, unsentAfter]
-  );
-  const hasUnsentRun = unsentRun.length > 0;
-
-  const submitMessage = useCallback(
-    (rawPrompt: string, imageAttachments: ImageAttachment[] = []) => {
-      // As with prompts on hold, a new prompt sends the ones not sent first, so they are
-      // answered in order rather than reaching the model as questions without answers. If they
-      // can't all go, neither does this one: the composer keeps it.
-      if (unsentRun.length && sendInPlace(unsentRun) < unsentRun.length) {
-        toast.info(
-          "Earlier prompts that weren't sent go first, and one can't go yet. Send or delete it, then send this again."
-        );
-        return false;
-      }
-      if (!enqueuePrompt(rawPrompt, imageAttachments, messages, true)) return false;
-      if (thread) forgetPreviousReply(thread.id);
-      return true;
-    },
-    [enqueuePrompt, forgetPreviousReply, messages, sendInPlace, thread, unsentRun]
-  );
-
-  /**
-   * Edits a sent prompt. The first of a run never sent goes in place with the rest following;
-   * any other prompt is sent again with what came after it replaced.
-   */
-  const editMessage = useCallback(
-    (userMessageId: string, content: string) =>
-      hasUnsentRun && userMessageId === retryableMessage?.id
-        ? retryMessage(content)
-        : resendFrom(userMessageId, content),
-    [hasUnsentRun, resendFrom, retryMessage, retryableMessage?.id]
+    [accountId, retryMessage, sendWithModel, store, thread]
   );
 
   const stopChat = useCallback(() => {
@@ -644,7 +735,6 @@ const useSubmitMessage = () => {
     /** Whether an edit or regeneration can be sent now: nothing is running or queued. */
     canResend: !isChatLoading && !queuedJob && !isBusyElsewhere,
     isBusyElsewhere,
-    resendFrom,
     regenerateReply,
     regenerateReplyWith,
     stopChat,

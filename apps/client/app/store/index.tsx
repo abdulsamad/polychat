@@ -78,6 +78,7 @@ import {
 } from '@/utils/chat-tab-locks';
 import { discardThreadStream } from '@/utils/chat-stream-registry';
 import { fileStore, storeFiles } from '@/utils/stored-files';
+import { getRetryRun } from '@/utils/retry-run';
 import type { VaultError } from '@/utils/byok-vault';
 
 // Editor
@@ -85,6 +86,8 @@ import type { VaultError } from '@/utils/byok-vault';
 export const editorAtom = atom('');
 /** Files attached in the composer, so a cancelled prompt can give its own back. */
 export const composerAttachmentsAtom = atom<ImageAttachment[]>([]);
+/** Those of a message that left the composer and waits to be sent: it may come back. */
+export const waitingFilesAtom = atom<ImageAttachment[]>([]);
 export type ReadingFile = Pick<ImageAttachment, 'id' | 'name' | 'mediaType' | 'size'>;
 /** Those still being read for it. Taking one out leaves it out. */
 export const readingFilesAtom = atom<ReadingFile[]>([]);
@@ -204,7 +207,17 @@ export interface ITextMessage {
 
 export interface IImageMessage {
   type: 'image_url';
-  image_url: { url: string; alt: string; size: string };
+  image_url: {
+    url: string;
+    alt: string;
+    size: string;
+    /** Set, with an empty `url`, for a picture kept apart, as in an `ImageAttachment`. */
+    fileId?: string;
+    mediaType?: string;
+    bytes?: number;
+    width?: number;
+    height?: number;
+  };
 }
 
 export interface IVideoMessage {
@@ -432,6 +445,7 @@ export const clearThreadMessagesAtom = atom(null, (_get, set) => {
   // A save still pending compares against what was stored, so that is kept.
   startWorkspace();
   set(composerAttachmentsAtom, []);
+  set(waitingFilesAtom, []);
   set(readingFilesAtom, []);
   set(threadMessagesAtom, {});
   set(previousRepliesAtom, {});
@@ -508,6 +522,7 @@ export const fileHoldersAtom = atom((get) => [
   get(activeChatJobAtom),
   get(queuedChatJobsAtom),
   get(composerAttachmentsAtom),
+  get(waitingFilesAtom),
   [...get(deletedFileIdsAtom), ...get(restoringFileIdsAtom)].map((fileId) => ({ fileId })),
 ]);
 
@@ -1327,6 +1342,28 @@ export const threadQueuePausedAtom = atom((get) => {
   return Boolean(thread && get(pausedChatQueuesAtom)[thread.id]);
 });
 
+/**
+ * Where Retry (or Send, for prompts never sent) starts in the open chat, and the prompts that
+ * follow it. `unsentRun` has those a closed page never sent, which a new prompt sends first: unlike
+ * with Retry, a failed or cut-off prompt before them isn't sent again.
+ */
+export const retryRunAtom = atom((get) => {
+  const { retryableMessage, unsentAfter } = get(threadBusyElsewhereAtom)
+    ? { retryableMessage: undefined, unsentAfter: [] }
+    : getRetryRun(
+        get(messagesAtom),
+        new Set<string>(get(threadQueuedJobsAtom).map(({ id }) => id))
+      );
+  return {
+    retryableMessage,
+    unsentAfter,
+    unsentRun:
+      retryableMessage?.metadata.requestState === 'unsent'
+        ? [retryableMessage, ...unsentAfter]
+        : unsentAfter,
+  };
+});
+
 /** Why an edit or a regeneration in the open chat has to wait, for when it does. */
 export const resendWaitHintAtom = atom((get) =>
   get(threadBusyElsewhereAtom)
@@ -2046,10 +2083,17 @@ export const giveUpChatAtom = atom(null, (get, set, threadId: ThreadId) => {
 });
 
 /** To compare copies: a file never changes, but one copy may hold it and the other its id. */
-const describeMessage = (message: IMessage) =>
-  JSON.stringify(message, (key, value: unknown) =>
-    key === 'dataUrl' || key === 'fileId' ? undefined : value
+const describeMessage = (message: IMessage) => {
+  const { image_url: picture, ...rest } = message as IMessage & Partial<IImageMessage>;
+  return JSON.stringify(
+    {
+      ...rest,
+      picture: picture && [picture.alt, picture.size, Boolean(picture.url || picture.fileId)],
+    },
+    (key, value: unknown) =>
+      ['dataUrl', 'fileId', 'width', 'height'].includes(key) ? undefined : value
   );
+};
 
 /**
  * Loads a chat again from storage once another tab is done with it, and lets this tab use it.

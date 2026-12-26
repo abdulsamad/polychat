@@ -9,6 +9,7 @@ import { CodeRunContext, describeMissingFiles } from '@/components/Message/code-
 import { Button } from '@/components/ui/button';
 import type { FinishedRun } from '@/utils/saved-reports/choose';
 import { canBecomeReport, getReportToSave } from '@/utils/saved-reports/prepare';
+import { isPythonFile } from '@/utils/python/chat-files';
 import { withFiles } from '@/utils/stored-files';
 
 interface SaveReportButtonProps {
@@ -35,7 +36,7 @@ const SaveReportButton = ({ runs, messageId }: SaveReportButtonProps) => {
     isOpening.current = true;
     try {
       const thread = store.get(threadAtom);
-      const messages = await withFiles(store.get(messagesAtom));
+      const messages = await withFiles(store.get(messagesAtom), isPythonFile);
       // Another chat was opened meanwhile.
       if (store.get(threadAtom)?.id !== thread?.id) return;
       const from = getReportToSave(runs, messages, thread, messageId);

@@ -86,6 +86,9 @@ test('only files with something to show open, from the file itself or a pointer 
   const file = (mediaType: string, dataUrl = `data:${mediaType};base64,AA==`, fileId?: string) =>
     getFileOpening({ id: 'a', name: 'a', size: 1, mediaType, dataUrl, fileId } as ImageAttachment);
   assert.equal(file('image/png'), 'picture');
+  assert.equal(file('image/png', '', 'f'.repeat(64)), 'picture');
+  assert.equal(file('image/png', ''), undefined);
+  assert.equal(file('image/svg+xml', '', 'f'.repeat(64)), undefined);
   assert.equal(file('application/pdf'), 'pdf');
   assert.equal(file('application/pdf', '', 'f'.repeat(64)), 'pdf');
   assert.equal(file('application/pdf', ''), undefined);

@@ -48,7 +48,7 @@ import {
 } from '@/utils/export-css';
 import { anySignal } from '@/utils/firecrawl';
 import { getExportedThinking } from '@/utils/thread-export';
-import { isPointer } from '@/utils/stored-files';
+import { getMissingFiles, isPointer } from '@/utils/stored-files';
 import { DRAWING_CSS, drawFigures, type Drawings } from './draw';
 import { FULL_SIZE_CSS, FullSize } from './FullSize';
 import { createPictureReader, type PictureReader } from './pictures';
@@ -107,8 +107,8 @@ const GeneratedImage = ({ url, alt }: { url: string; alt: string }) => {
           />
         </FullSize>
       ) : (
-        <div className="flex aspect-square w-full items-center justify-center rounded-2xl border border-border/70 bg-muted/60 text-sm text-muted-foreground">
-          Image unavailable
+        <div className="flex aspect-square w-full items-center justify-center rounded-2xl border border-border/70 bg-muted/60 px-4 text-center text-sm text-muted-foreground">
+          This picture was missing when the chat was exported.
         </div>
       )}
       {/* The model is named below, with the reply's other details. */}
@@ -888,7 +888,7 @@ export const prepareThreadPage = async ({
   const files = attachments.filter((file) => !isDrawableImage(file));
   return {
     files: files.filter((file) => file.dataUrl).map(({ name, size }) => ({ name, size })),
-    missing: files.filter(isPointer).map(({ name }) => name),
+    missing: getMissingFiles(whole).map(({ name }) => name),
     hasPhotos: attachments.some((file) => isDrawableImage(file) && file.dataUrl),
     detailed: [...detailed].map(([name, isFile]) => ({ name, isFile })),
     hasThinking: whole.some(getExportedThinking),

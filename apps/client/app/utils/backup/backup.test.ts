@@ -932,6 +932,40 @@ test('a file that chats share is in the backup once, before the first of them', 
   assert.equal(await readFile('shared'), 'shared');
 });
 
+test('pictures kept apart, generated ones too, are in the backup and come back', async () => {
+  const photo = {
+    ...pointerTo('photo'),
+    name: 'photo.png',
+    mediaType: 'image/png',
+    width: 40,
+    height: 30,
+  };
+  const { fileId } = pointerTo('drawn');
+  await keepFile('photo');
+  await keepFile('drawn');
+  const size = { width: 1600, height: 900 };
+  const image_url = {
+    url: '',
+    fileId,
+    mediaType: 'image/png',
+    bytes: 5,
+    alt: '',
+    size: '1x1',
+    ...size,
+  };
+  const messages = [
+    message(3, 'Look', { imageAttachments: [photo] }),
+    message(4, 'A cat', { type: 'image_url', image_url }),
+  ];
+  await setThreads([chat(1)]);
+  await setMessages({ [id(1)]: messages });
+  const file = await backUp();
+  await restoreBackup(file, { store: openWorkspace('new'), replacing: everything });
+  assert.deepEqual((await getMessages())?.[id(1)], messages);
+  assert.equal(await readFile('photo'), 'photo');
+  assert.equal(await readFile('drawn'), 'drawn');
+});
+
 test('a file missing here is said while backing up, and its chat still comes back', async () => {
   await setThreads([chat(1)]);
   const messages = [message(3, 'Look', { imageAttachments: [pointerTo('lost')] })];

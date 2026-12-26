@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   defaultModel,
+  MAX_PICTURE_RATIO,
   modelProviders,
   supportedModels,
   webProblems,
@@ -76,6 +77,17 @@ const each = <T>(item: z.ZodType<T>, max = Infinity) =>
     })
   );
 
+/** Drops the fields left undefined, so the stored message has only what the file gave. */
+const compact = <T extends object>(value: T): T =>
+  Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined)) as T;
+
+/** Up to what browsers can draw. */
+const side = optional(z.number().int().min(1).max(32_767));
+const getSize = (width?: number, height?: number) =>
+  width && height && Math.max(width / height, height / width) <= MAX_PICTURE_RATIO
+    ? { width, height }
+    : {};
+
 type Metadata = IMessageCommons['metadata'];
 type Video = IVideoMessage['video_url'];
 
@@ -96,10 +108,14 @@ const attachment = exact<ImageAttachment>({
         /^data:[\w.+-]+\/[\w.+-]+(?:;[\w.+-]+=[\w.+-]+)*;base64,/i.test(url)
     ),
   fileId: optional(z.string().refine(isFileId)),
+  width: side,
+  height: side,
 })
   // A backup has the file beside the chat. An export has it in the chat, unless it was gone.
   .refine((file) => file.dataUrl || file.fileId)
-  .transform(({ fileId, ...file }) => (file.dataUrl ? file : { ...file, fileId }));
+  .transform(({ fileId, width, height, ...file }) =>
+    file.dataUrl ? file : { ...file, fileId, ...getSize(width, height) }
+  );
 
 const count = optional(z.number().finite().nonnegative());
 
@@ -107,7 +123,18 @@ export const imageSchema = exact<IImageMessage['image_url']>({
   url: mediaUrl,
   alt: z.string().catch(''),
   size: z.string().catch(''),
-});
+  fileId: optional(z.string().refine(isFileId)),
+  // It is drawn as this type, so never as an SVG.
+  mediaType: optional(z.enum(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])),
+  bytes: count,
+  width: side,
+  height: side,
+}).transform(
+  ({ fileId, mediaType, bytes, width, height, ...picture }): IImageMessage['image_url'] =>
+    !picture.url && fileId
+      ? compact({ ...picture, fileId, mediaType, bytes, ...getSize(width, height) })
+      : picture
+);
 
 export const videoSchema = exact<Video>({
   url: mediaUrl,
@@ -212,10 +239,6 @@ export const messageSchema = z
   .refine(({ type, image_url, video_url }) =>
     type === 'image_url' ? Boolean(image_url) : type === 'video_url' ? Boolean(video_url) : true
   );
-
-/** Drops the fields left undefined, so the stored message has only what the file gave. */
-const compact = <T extends object>(value: T): T =>
-  Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined)) as T;
 
 export const settingsSchema = z.looseObject({
   model: z.string().catch(''),
