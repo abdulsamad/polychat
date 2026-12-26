@@ -56,6 +56,13 @@ for origin in "${allowed_origins[@]}"; do
   fi
 done
 
+# template.yaml is not in Git, so an older copy may still upload the whole folder, .env included.
+if ! grep -Eq '^[[:space:]]+CodeUri: dist/?$' template.yaml; then
+  echo "Set CodeUri: dist and Handler: index.handler in apps/serverless/template.yaml, as in template.example.yaml" >&2
+  exit 1
+fi
+
+rm -rf dist
 pnpm run build
 
 sam deploy \

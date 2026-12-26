@@ -6,8 +6,8 @@ Resources:
   ApiFunction:
     Type: AWS::Serverless::Function
     Properties:
-      CodeUri: .
-      Handler: dist/index.apiHandler
+      CodeUri: dist
+      Handler: index.apiHandler
       Runtime: nodejs22.x
       Timeout: 60
       MemorySize: 128

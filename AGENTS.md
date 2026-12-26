@@ -194,6 +194,7 @@ There is no reliable test suite configured in the individual packages currently.
 - AI SDK v7 uses current APIs such as `LanguageModel`, `generateImage`, `imageModel`, and `maxOutputTokens`. Keep provider-specific settings under `providerOptions`.
 - Serverless aliases (`@controllers/*`, `@middlewares/*`, `@models/*`, `@/index`, and `@types`) are intentionally retained. Their TypeScript 7-compatible `paths` entries point into `./src/*`; do not replace them with broad relative-import rewrites.
 - Serverless uses `moduleResolution: "Bundler"` for TypeScript 7 compatibility. Local `ts-node` development uses `TS_NODE_BASEURL=.` with `tsconfig-paths/register` to resolve the same aliases.
+- The deploy uploads `apps/serverless/dist` only (`CodeUri`). Never point it at the whole folder again: that put `.env` into every package on S3.
 - Environment variables are declared in `apps/serverless/env.d.ts` and wired through the SAM template. Add new secrets to the template example and declarations without committing real values.
 
 ## Style and implementation expectations
