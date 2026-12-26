@@ -6,7 +6,7 @@
 // WebAuthn is a fake authenticator below: PRF is an HMAC of the salt under a per-passkey secret.
 import 'fake-indexeddb/auto';
 import assert from 'node:assert/strict';
-import { beforeEach, test } from 'node:test';
+import { after, before, beforeEach, test } from 'node:test';
 import Dexie from 'dexie';
 
 import {
@@ -180,6 +180,20 @@ const openVault = async () => {
 const storedEnvelope = async (accountId: string) =>
   (await (await openVault()).get(`byok-vault:${accountId}`)) as
     { version: number; passkeys?: { kdf: string }[]; recovery?: unknown } | undefined;
+
+// Every vault from before Dexie is one that localForage made. All of these tests use it.
+before(async () => {
+  await new Promise((resolve, reject) => {
+    const request = indexedDB.open('polychat-secrets', 2);
+    request.onupgradeneeded = () => request.result.createObjectStore('byok_vault');
+    request.onsuccess = () => resolve(request.result.close());
+    request.onerror = reject;
+  });
+});
+after(async () => {
+  const [{ version }] = await indexedDB.databases();
+  assert.equal(version, 2, 'the vault was upgraded, not opened as it is');
+});
 
 beforeEach(() => {
   authenticator.mode = 'prf-at-create';
