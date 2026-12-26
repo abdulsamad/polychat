@@ -664,6 +664,45 @@
   --found-text: hsl(var(--primary-foreground));
 }
 
+/* A shade over the edge of a table with more columns to scroll to. Without a scroller it never shows. */
+@supports (animation-timeline: scroll()) {
+  @media screen {
+    .message div:has(> table) {
+      display: flex;
+    }
+
+    .message div > table {
+      flex: none;
+    }
+
+    .message div:has(> table)::after {
+      content: '';
+      position: sticky;
+      inset-inline-end: 0;
+      flex: none;
+      width: 2.5rem;
+      margin-block: 1rem;
+      margin-inline-start: -2.5rem;
+      background: linear-gradient(to left, hsl(var(--foreground) / 0.2), transparent);
+      opacity: 0;
+      pointer-events: none;
+      animation: more-columns linear;
+      animation-timeline: scroll(nearest inline);
+    }
+  }
+}
+
+@keyframes more-columns {
+  0%,
+  85% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
 ::highlight(found),
 ::highlight(found-pale),
 ::highlight(found-paler) {

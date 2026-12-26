@@ -644,13 +644,9 @@ const DOCUMENT_CSS = [
   '[dir=rtl]>table :is(th,td){text-align:right}',
   // Chromium stretches brackets only with a math font it is given by name.
   'math{font-family:"STIX Two Math","Cambria Math","Latin Modern Math",math}',
-  // A shade over the edge of a table with more to scroll to. Without a scroller it never shows.
-  '@supports (animation-timeline:scroll()){@media screen{',
-  '.message div:has(>table){display:flex}.message div>table{flex:none}',
-  '.message div:has(>table)::after{content:"";position:sticky;inset-inline-end:0;flex:none;width:2.5rem;margin-inline-start:-2.5rem;margin-block:1rem;pointer-events:none;opacity:0;background:linear-gradient(to left,hsl(var(--foreground)/.2),transparent);animation:export-more linear;animation-timeline:scroll(nearest inline)}',
-  '.message div[dir=rtl]:has(>table)::after{background:linear-gradient(to right,hsl(var(--foreground)/.2),transparent)}',
-  '@keyframes export-more{0%,85%{opacity:1}100%{opacity:0}}',
-  '}}',
+  // The app's shade over the edge of a wide table (`app.css`), which comes without its keyframes.
+  '.message div[dir=rtl]:has(>table)::after{background:linear-gradient(to right,hsl(var(--foreground)/.2),transparent)!important}',
+  '@keyframes more-columns{0%,85%{opacity:1}100%{opacity:0}}',
   // On paper nothing scrolls or folds: long code wraps, wide tables show, thinking prints open.
   '@media print{',
   '@page{margin:1.6cm}',

@@ -143,6 +143,25 @@ const getTextContent = (content: ReactNode): string => {
   return '';
 };
 
+/** Dates and the like, which would split at their hyphens. */
+const SHORT_CELL_CHARACTERS = 12;
+/** A longer text gets a column wide enough to read. */
+const LONG_CELL_CHARACTERS = 40;
+
+/**
+ * A message breaks its words anywhere, which would squeeze the columns of a wide table to a letter
+ * each instead of letting it scroll. Paper can't scroll. Most of a formula can't wrap, so its column
+ * has to fit it.
+ */
+const getCellClass = (children: ReactNode) => {
+  const { length } = getTextContent(children);
+  return clsx(
+    'not-print:max-w-80 not-print:has-[math]:max-w-none not-print:[overflow-wrap:break-word] not-print:[&_:is(a,code)]:[overflow-wrap:break-word]',
+    length <= SHORT_CELL_CHARACTERS && 'not-print:whitespace-nowrap',
+    length > LONG_CELL_CHARACTERS && 'not-print:min-w-36'
+  );
+};
+
 const markdownComponents: Components = {
   span: FadeWord,
   code(props) {
@@ -272,11 +291,19 @@ const markdownComponents: Components = {
     <TableRow className="transition-colors hover:bg-accent/50">{children}</TableRow>
   ),
   th: ({ children }) => (
-    <TableHead className="px-4 py-3 text-left font-semibold text-foreground text-balance">
+    <TableHead
+      className={clsx(
+        'px-4 py-3 text-left font-semibold text-foreground text-balance',
+        getCellClass(children)
+      )}>
       {children}
     </TableHead>
   ),
-  td: ({ children }) => <TableCell className="px-4 py-2.5 text-foreground">{children}</TableCell>,
+  td: ({ children }) => (
+    <TableCell className={clsx('px-4 py-2.5 text-foreground', getCellClass(children))}>
+      {children}
+    </TableCell>
+  ),
 };
 
 // Single dollars stay text; normalizeMath turns math written with them into `$$`.
