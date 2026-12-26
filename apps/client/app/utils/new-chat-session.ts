@@ -1,7 +1,7 @@
 import type { enabledModelsType } from 'utils';
 
 import type { IThread } from '@/store';
-import { THREAD_VERSION } from './lforage';
+import { THREAD_VERSION } from './storage';
 
 /**
  * The open new chat's record, kept for this tab until its first message, so a reload doesn't

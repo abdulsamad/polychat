@@ -1,4 +1,4 @@
-import { isStorageFull } from '@/utils/save-status';
+import { describeSaveProblem } from '@/utils/save-status';
 import { SavedReportsError } from '@/utils/saved-reports/list';
 
 /**
@@ -14,5 +14,5 @@ export const SAVED_TOAST_ID = 'saved-report';
 export const describeSaveError = (problem: string, error: unknown) => {
   if (error instanceof SavedReportsError) return error.message;
   console.error(problem, error);
-  return `${problem} ${isStorageFull(error) ? 'Your browser is out of space. Delete chats with large files or videos, then try again.' : 'Try again.'}`;
+  return describeSaveProblem(problem, error, 'Try again.');
 };

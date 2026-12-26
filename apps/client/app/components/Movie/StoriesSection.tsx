@@ -5,7 +5,7 @@ import { BookOpenIcon, CheckCircle2Icon, FilmIcon, PlusIcon, Trash2Icon } from '
 import { createMovieStory, type MovieStory, type MovieStoryKind } from 'utils';
 import type { MovieUniverseData, MovieUniverseState } from '@/hooks/useMovieUniverse';
 import { enqueuePersistence } from '@/store';
-import { getMovieTakes } from '@/utils/lforage';
+import { getMovieTakes } from '@/utils/storage';
 import {
   AlertDialog,
   AlertDialogAction,

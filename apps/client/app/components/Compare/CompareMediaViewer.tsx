@@ -24,6 +24,7 @@ import { cn } from '@/utils';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { isSettledStatus, type CompareColumnState } from '@/hooks/useCompareRun';
 import { hasOutput } from '@/utils/compare-metrics';
+import ComparePicture from '@/components/Compare/ComparePicture';
 import CompareRunVerdicts from '@/components/Compare/CompareRunVerdicts';
 import CompareVoteButton from '@/components/Compare/CompareVoteButton';
 import { ModelLogo, ModelRouteLogo } from '@/components/ModelCombobox';
@@ -346,10 +347,10 @@ const CompareMediaViewer = ({
                         'relative flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden rounded-xl bg-muted/50',
                         isGrid && isColumnWinner(column) && 'ring-2 ring-primary/70'
                       )}>
-                      {image?.url && !failedImages[id] ? (
+                      {(image?.url || image?.fileId) && !failedImages[id] ? (
                         <>
-                          <img
-                            src={image.url}
+                          <ComparePicture
+                            image={image}
                             alt={`Generated image from ${label}`}
                             className="block size-full object-contain"
                             onError={() =>
@@ -456,7 +457,7 @@ const CompareMediaViewer = ({
             </div>
           </footer>
 
-          {editingColumn?.image?.url && (
+          {editingColumn?.image && (
             <ImageEditorDialog
               // The revised prompt could identify a blind model, so it waits for the vote.
               images={[

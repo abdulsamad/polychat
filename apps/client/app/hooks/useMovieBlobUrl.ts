@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-import { getMovieBlob } from '@/utils/lforage';
+import { getMovieBlob } from '@/utils/storage';
 
 /** A temporary object URL for stored Movie Maker media, revoked when the key changes or unmounts. */
 const useMovieBlobUrl = (blobKey: string | undefined) => {

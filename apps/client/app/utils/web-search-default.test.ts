@@ -1,4 +1,4 @@
-// Bundle with esbuild, swapping localforage for an in-memory store, then run node's test runner
+// Bundle with esbuild, then run node's test runner
 // (see saved-videos.test.ts for the command).
 import { setThreads } from './storage.test-helper';
 import assert from 'node:assert/strict';
@@ -11,7 +11,7 @@ import {
   getUserSettings,
   setActiveWorkspaceAccount,
   setUserSettings,
-} from '@/utils/lforage';
+} from '@/utils/storage';
 import { getWebAccess, isWebSearchOn } from '@/utils/model-capabilities';
 import { canRunPython, getRequestKeys } from '@/utils/request-keys';
 

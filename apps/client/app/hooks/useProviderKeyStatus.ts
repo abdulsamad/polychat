@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useUser } from '@clerk/react-router';
 
 import { getProviderKeyStatus, subscribeVault, type VaultKeyId } from '@/utils/byok-vault';
-import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
+import { getAnonymousWorkspaceAccount } from '@/utils/storage';
 
 /** Reads each provider's key status for the signed-in account, updating as keys change. */
 export const useProviderKeyStatus = () => {

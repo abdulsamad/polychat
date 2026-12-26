@@ -14,7 +14,7 @@ import { toAssistantSettings, type Assistant } from '@/utils/assistants';
 import { useAssistantPicker } from '@/hooks/useAssistantPicker';
 import type { ByokProvider } from '@/utils/byok-vault';
 import { cn } from '@/utils';
-import { setUserSettings } from '@/utils/lforage';
+import { setUserSettings } from '@/utils/storage';
 import ThreadSettingsFields from '@/components/ThreadSettingsFields';
 import type { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
 

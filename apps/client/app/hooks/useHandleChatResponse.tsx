@@ -56,8 +56,8 @@ import { endUnsentRequest, isDiscardedStream } from '@/utils/chat-stream-registr
 import { readDocumentPictures } from '@/utils/document-pictures';
 import { endPythonRuns, toFileAttachment, upsertPythonRun } from '@/utils/reply-parts';
 import { readReplyPart, REPLY_IDLE_MESSAGE } from '@/utils/reply-stream';
-import { markStartedToastAsSeen } from '@/utils/lforage';
-import { getAnonymousWorkspaceAccount, saveVideo } from '@/utils/lforage';
+import { markStartedToastAsSeen } from '@/utils/storage';
+import { getAnonymousWorkspaceAccount, saveVideo } from '@/utils/storage';
 import { useByokModelAvailability } from './useByokModelAvailability';
 import useSpeechSynthesis from './useSpeechSynthesis';
 

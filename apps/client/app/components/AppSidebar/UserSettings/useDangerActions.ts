@@ -25,7 +25,7 @@ import {
   deleteAllChats,
   dismissDemoThreads,
   getUserSettings,
-} from '@/utils/lforage';
+} from '@/utils/storage';
 import { stopRestore } from '@/utils/backup/running-restore';
 import { abortAllStreams } from '@/utils/chat-stream-registry';
 import { lockVault, resetVault } from '@/utils/byok-vault';

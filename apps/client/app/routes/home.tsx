@@ -13,7 +13,6 @@ import {
   clearSelectedMessagesAtom,
   forgetSyncedMessages,
   hydrateThreadMessagesAtom,
-  fileHoldersAtom,
   incognitoThreadsAtom,
   loadAssistantsAtom,
   loadOtherChatsAtom,
@@ -34,6 +33,7 @@ import {
   selectedMessageIdsAtom,
   selectThreadModelAtom,
   threadAtom,
+  sweepStorageAtom,
   threadMessagesAtom,
   threadSettingsOpenAtom,
   threadSaveEffect,
@@ -59,12 +59,10 @@ import {
   hasDismissedDemoThreads,
   markEmptyChatsCleared,
   removeDemoThreads,
-  removeUnusedFiles,
-  sweepSavedVideos,
   setActiveWorkspaceAccount,
   updateThreads,
   updateThreadsWithMessages,
-} from '@/utils/lforage';
+} from '@/utils/storage';
 import {
   createDemoWorkspace,
   createUpdatedDemoWorkspace,
@@ -217,18 +215,6 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
     }
 
     const isStillOpen = () => !cancelled && getActiveWorkspaceAccount() === workspaceAccountId;
-
-    const sweepStorage = () =>
-      enqueuePersistence(async () => {
-        if (getActiveWorkspaceAccount() !== workspaceAccountId) return;
-        await sweepSavedVideos([
-          ...Object.values(store.get(threadMessagesAtom)).flat(),
-          ...Object.values(store.get(previousRepliesAtom)).flatMap(
-            (reply) => reply?.messages ?? []
-          ),
-        ]);
-        await removeUnusedFiles(() => store.get(fileHoldersAtom));
-      }).catch((error) => console.error('Failed to remove unused videos and files', error));
 
     /**
      * Once per account: empty chats saved before chats waited for a first message. A chat whose first
@@ -538,6 +524,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
         setThread(threadData);
         setWorkspaceReady(true);
         setIsWorkspaceLoaded(true);
+        toast.dismiss('load-failed');
 
         if (!threadId) moveTo(`/${threadData.id}`);
 
@@ -546,7 +533,9 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
           storedThreads.map(({ id }) => id)
         );
         if (isAccountChange) {
-          void loadOthers.then((areLoaded) => (areLoaded ? sweepStorage() : undefined));
+          void loadOthers.then((areLoaded) =>
+            areLoaded ? store.set(sweepStorageAtom) : undefined
+          );
         }
         // What can't be told from a chat that isn't loaded yet.
         void loadOthers
@@ -562,6 +551,16 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
         // What is open here may not be saved, so it stays, and the notice says to reload.
         if (isStorageOutdated(error) && !isAccountChange && !isInitialWorkspaceLoad) {
           noteFailedSave('chats', error);
+          return;
+        }
+
+        // The try before failed too. Another new chat would load again, and so on without end.
+        if (!isAccountChange && threadId && store.get(threadAtom)?.id === threadId) {
+          toast.error("Your chats and settings can't be read right now. Reload to try again.", {
+            id: 'load-failed',
+            duration: Infinity,
+            action: { label: 'Reload', onClick: () => window.location.reload() },
+          });
           return;
         }
 

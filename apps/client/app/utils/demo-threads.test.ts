@@ -1,7 +1,6 @@
 // Bundle with esbuild, then run node's test runner from the repository root (it reads public/demo):
 //   esbuild apps/client/app/utils/demo-threads.test.ts --bundle --platform=node --format=esm \
 //     --tsconfig=apps/client/tsconfig.json '--external:node:*' '--define:import.meta.env={}' \
-//     --alias:localforage=./apps/client/app/utils/localforage.test-stub.ts \
 //     --outfile=/tmp/demo-threads.test.mjs
 //   node --test /tmp/demo-threads.test.mjs
 import assert from 'node:assert/strict';

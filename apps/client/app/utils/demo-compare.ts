@@ -1,4 +1,4 @@
-import type { ICompareRun } from '@/utils/lforage';
+import type { ICompareRun } from '@/utils/storage';
 
 /** The example run opened by /compare?example=1. Never saved to history and never voted on. */
 export const DEMO_COMPARE_PARAM = 'example';

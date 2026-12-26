@@ -1,4 +1,4 @@
-// Bundle with esbuild, swapping localforage for an in-memory store, then run node's test runner
+// Bundle with esbuild, then run node's test runner
 // (see chat-queue.test.ts for the command). `save-model.test.ts` tries random orders of all this.
 import {
   changeReads,
@@ -16,7 +16,9 @@ import {
   activeChatJobAtom,
   clearThreadMessagesAtom,
   composerAttachmentsAtom,
+  deletedCompareRunsAtom,
   fileHoldersAtom,
+  forgetCompareRunsAtom,
   getDefaultThread,
   hydrateThreadMessagesAtom,
   incognitoThreadsAtom,
@@ -28,6 +30,8 @@ import {
   reloadChatFromStorageAtom,
   retryUnsaved,
   restoreThreadMessageAtom,
+  shownCompareRunAtom,
+  sweepStorageAtom,
   threadMessagesAtom,
   waitForPersistence,
   workspaceReadyAtom,
@@ -42,6 +46,7 @@ import { decodeDataUrl } from '@/utils/data-url';
 import {
   clearLocalData,
   deleteAllChats,
+  deleteCompareRuns,
   getChatFile,
   getChatFileIds,
   getMessages,
@@ -49,8 +54,10 @@ import {
   readChatFile,
   removeUnusedFiles,
   saveChatFile,
+  saveCompareRuns,
   setActiveWorkspaceAccount,
-} from '@/utils/lforage';
+  type ICompareRun,
+} from '@/utils/storage';
 import { collectPythonFiles, isPythonFile } from '@/utils/python/chat-files';
 import { getFailedSaves } from '@/utils/save-status';
 import { shareWithFiles } from '@/utils/share-message';
@@ -332,6 +339,25 @@ test('the files of an incognito chat are never stored', async () => {
   assert.equal((await getMessages())?.[thread.id], undefined);
 });
 
+const runWith = (id: string, { fileId }: ImageAttachment): ICompareRun => ({
+  id,
+  timestamp: 1,
+  prompt: id,
+  winner: null,
+  outputType: 'image',
+  columns: [
+    {
+      id: 'c',
+      model: 'openrouter/free',
+      modelLabel: 'Free',
+      provider: 'openrouter',
+      status: 'done',
+      content: '',
+      image: { url: '', fileId, alt: '', size: '1x1' },
+    },
+  ],
+});
+
 test('cleanup keeps a file for as long as anything names it', async () => {
   const pointer = await keep(attach('a'));
   const using = [message('m', pointer)];
@@ -353,6 +379,9 @@ test('cleanup keeps a file for as long as anything names it', async () => {
     'the previous reply': (store) =>
       store.set(previousRepliesAtom, { chat: { messages: using } } as never),
     'the composer': (store) => store.set(composerAttachmentsAtom, [pointer]),
+    'the comparison on screen': (store) => store.set(shownCompareRunAtom, runWith('r', pointer)),
+    'a deleted comparison Undo can bring back': (store) =>
+      store.set(deletedCompareRunsAtom, [runWith('r', pointer)]),
     'a deleted message Undo can bring back': (store) => {
       store.set(threadMessagesAtom, { chat: using });
       const removed = store.set(removeThreadMessageAtom, { threadId: 'chat', id: 'm' });
@@ -368,6 +397,32 @@ test('cleanup keeps a file for as long as anything names it', async () => {
   }
   await setMessages({});
   assert.equal(await sweep(), 0);
+});
+
+test('the pictures of comparisons go once their Undo is over, but for those still used', async () => {
+  const [own, shared, inChat, shown, loose] = await Promise.all(
+    ['own', 'shared', 'chat', 'shown', 'loose'].map((id) => keepAsPointer(attach(id)))
+  );
+  const gone = [own, shared, inChat, shown].map((file, index) => runWith(`r${index}`, file));
+  await saveCompareRuns([...gone, runWith('stays', shared)]);
+  await setMessages({ chat: [message('m', inChat)] });
+  const store = createStore();
+  const left = async () => (await getChatFileIds()).sort();
+  const idsOf = (...files: ImageAttachment[]) => files.map(({ fileId }) => fileId!).sort();
+
+  store.set(deletedCompareRunsAtom, gone);
+  store.set(shownCompareRunAtom, gone[3]);
+  await deleteCompareRuns(gone.map(({ id }) => id));
+  await store.set(sweepStorageAtom);
+  assert.deepEqual(await left(), idsOf(own, shared, inChat, shown));
+
+  await keepAsPointer(attach('loose'));
+  await store.set(forgetCompareRunsAtom, gone);
+  assert.deepEqual(await left(), idsOf(shared, inChat, shown, loose));
+
+  store.set(shownCompareRunAtom, null);
+  await store.set(sweepStorageAtom);
+  assert.deepEqual(await left(), idsOf(shared, inChat));
 });
 
 test('deleting a chat removes its own files at once, and no others', async () => {

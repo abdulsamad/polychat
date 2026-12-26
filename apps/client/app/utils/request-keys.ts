@@ -3,7 +3,7 @@ import type { enabledModelsType, modelProviderType } from 'utils';
 import type { IThreadSettings } from '@/store';
 import { providerForModel } from './byok-providers';
 import { getProviderKeyStatus, type VaultKeyId } from './byok-vault';
-import type { CompareSlotSettings } from './lforage';
+import type { CompareSlotSettings } from './storage';
 import {
   getPythonUnavailable,
   getWebAccess,

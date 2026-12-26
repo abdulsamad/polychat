@@ -45,7 +45,7 @@ import { features } from '@/utils/features';
 import { collectPythonFiles, isPythonFile } from '@/utils/python/chat-files';
 import { withFiles } from '@/utils/stored-files';
 import { useMissingFiles } from '@/hooks/useIsFileMissing';
-import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
+import { getAnonymousWorkspaceAccount } from '@/utils/storage';
 import { getProviderKey } from '@/utils/byok-vault';
 import { providerForModel } from '@/utils/byok-providers';
 import { type ImageAttachment, profiles, type profilesType } from 'utils';
@@ -65,7 +65,7 @@ import { canEditPrompt, getRegenerableId, isPaidVideo } from '@/utils/message-ac
 import { getVideoPrice, withPrice } from '@/utils/video-settings';
 import { getRetryRun } from '@/utils/retry-run';
 import { BUSY_ELSEWHERE_TEXT, takeOverChat } from '@/utils/chat-tab-locks';
-import { getActiveWorkspaceAccount } from '@/utils/lforage';
+import { getActiveWorkspaceAccount } from '@/utils/storage';
 import ForkDivider from './ForkDivider';
 import { ChatViewers } from './ChatViewers';
 import { getDisplayName } from '@/components/ModelCombobox';

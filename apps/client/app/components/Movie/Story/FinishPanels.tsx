@@ -30,7 +30,7 @@ import useMovieAssist from '@/hooks/useMovieAssist';
 import useScreenWakeLock from '@/hooks/useScreenWakeLock';
 import type { MovieUniverseData, MovieUniverseState } from '@/hooks/useMovieUniverse';
 import { exportStory, type MovieExportResult } from '@/utils/movie-export';
-import { getMovieBlob } from '@/utils/lforage';
+import { getMovieBlob } from '@/utils/storage';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';

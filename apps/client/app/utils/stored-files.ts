@@ -11,7 +11,7 @@ import { readFileAsDataUrl } from '@/utils';
 import { decodeDataUrl, isBase64Url } from '@/utils/data-url';
 import { fetchDemoFile } from '@/utils/demo-files';
 import { readImageHeader } from '@/utils/document-pictures/image-size';
-import { canKeepBlobs, hasChatFile, hashFile, readChatFile, saveChatFile } from '@/utils/lforage';
+import { canKeepBlobs, hasChatFile, hashFile, readChatFile, saveChatFile } from '@/utils/storage';
 import { isStorageFull } from '@/utils/save-status';
 
 /**
@@ -262,6 +262,19 @@ const storeFile = async (
   return undefined;
 };
 
+type Picture = IImageMessage['image_url'];
+
+/** The generated picture as a pointer, or as it is when it has no data or stays where it is. */
+const storePicture = async (picture: Picture, context: StoreContext): Promise<Picture> => {
+  const { url, ...rest } = picture;
+  const mediaType = isBase64Url(url) && /^data:([^;,]+)/i.exec(url)?.[1];
+  if (!mediaType) return picture;
+  const pointer = await storeFile(picture, pictureAsAttachment({ url, mediaType }), context);
+  if (!pointer) return picture;
+  const { size: bytes, ...file } = pointer;
+  return { ...rest, url: '', mediaType, bytes, ...file };
+};
+
 const storeMessage = async (message: IMessage, context: StoreContext): Promise<IMessage> => {
   let next = message;
   if (hasAttachment(message, isStorable)) {
@@ -273,13 +286,8 @@ const storeMessage = async (message: IMessage, context: StoreContext): Promise<I
     });
   }
   if (next.type !== 'image_url') return next;
-  const { url, ...picture } = next.image_url;
-  const mediaType = isBase64Url(url) && /^data:([^;,]+)/i.exec(url)?.[1];
-  if (!mediaType) return next;
-  const pointer = await storeFile(next.image_url, pictureAsAttachment({ url, mediaType }), context);
-  if (!pointer) return next;
-  const { size: bytes, ...rest } = pointer;
-  return { ...next, image_url: { ...picture, url: '', mediaType, bytes, ...rest } };
+  const picture = await storePicture(next.image_url, context);
+  return picture === next.image_url ? next : { ...next, image_url: picture };
 };
 
 /**
@@ -308,3 +316,38 @@ export const storeFiles = async (
   }
   return { stored, fileIds, error };
 };
+
+/** The same for the pictures of Compare runs. */
+export const storeRunPictures = async <Run extends { columns: { image?: Picture }[] }>(
+  runs: readonly Run[],
+  save = saveChatFile
+) => {
+  const fileIds = new Set<string>();
+  if (!fileStore.isWriting) return { stored: [...runs], fileIds };
+  const stored: Run[] = [];
+  for (const run of runs) {
+    const columns: Run['columns'] = [];
+    for (const column of run.columns) {
+      const image = column.image && (await storePicture(column.image, { stored: fileIds, save }));
+      columns.push(image === column.image ? column : { ...column, image });
+    }
+    stored.push({ ...run, columns });
+  }
+  return { stored, fileIds };
+};
+
+/** Compare runs with their pictures in them. */
+export const withRunPictures = <Run extends { columns: { image?: Picture }[] }>(
+  runs: readonly Run[]
+): Promise<Run[]> =>
+  Promise.all(
+    runs.map(async (run) => ({
+      ...run,
+      columns: await Promise.all(
+        run.columns.map(async (column) => {
+          const [{ image_url: image }] = await withFiles([{ image_url: column.image }]);
+          return image === column.image ? column : { ...column, image };
+        })
+      ),
+    }))
+  );

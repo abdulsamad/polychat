@@ -1,6 +1,6 @@
 /*
- * The database for chats, messages and files. The only file that opens it, and the one place that
- * sets `createdAt` and `updatedAt`. Every function takes the account and nothing here needs the page,
+ * The database for all of the app's data but API keys. The only file that opens it, and the one place
+ * that sets `createdAt` and `updatedAt`. Every function takes the account and nothing here needs the page,
  * so a worker can use it too.
  *
  * Nothing but Dexie calls may be awaited inside a transaction: anything else ends it, in Chromium
@@ -9,7 +9,14 @@
 import Dexie, { type Table } from 'dexie';
 
 import type { IMessage, IThreads } from '@/store';
-import { chatOwner, toFileUses, type FileUse } from '@/utils/file-uses';
+import {
+  chatOwner,
+  runOwner,
+  toFileUses,
+  toRunUses,
+  type FileUse,
+  type RunWithPictures,
+} from '@/utils/file-uses';
 import { assignListedAt, assignOrders, moveListed, withOthers } from '@/utils/message-order';
 import { storedTables, type StoredTableName } from '@/utils/storage-keys';
 import { upgradeThread } from '@/utils/thread-version';
@@ -47,19 +54,47 @@ export interface FileRow extends Dated {
   mediaType: string;
 }
 
-interface FileDataRow {
+interface BlobRow {
   account: string;
   id: string;
   blob: Blob;
 }
 
-interface Rows {
+/** A saved video, by the provider's job. Its data is apart, so sizes add up without reading it. */
+interface VideoRow {
+  account: string;
+  id: string;
+  size: number;
+}
+
+/** A setting, a document or an item of a list. */
+export interface ValueRow<T = unknown> {
+  account: string;
+  id: string;
+  /** Where in its list, which goes from the smallest up. */
+  position?: number;
+  value: T;
+}
+
+export type ListTable =
+  | 'assistants'
+  | 'savedReports'
+  | 'compareRuns'
+  | 'compareVotes'
+  | 'compareSuites'
+  | 'movieUniverses';
+export type ValueTable = ListTable | 'settings' | 'movieWorlds' | 'movieStories' | 'movieTakes';
+export type BlobTable = 'videoData' | 'movieBlobs';
+
+type Rows = {
   chats: ChatRow;
   messages: MessageRow;
   files: FileRow;
-  fileData: FileDataRow;
+  fileData: BlobRow;
   fileUses: FileUse;
-}
+  videos: VideoRow;
+} & Record<ValueTable, ValueRow> &
+  Record<BlobTable, BlobRow>;
 
 export type AppDatabase = Dexie & { [Name in StoredTableName]: Table<Rows[Name], string[]> };
 
@@ -74,7 +109,7 @@ export const onStorageOutdated = (save: () => Promise<unknown>) => {
 };
 
 export const db = new Dexie(DATABASE_NAME, { cache: 'disabled' }) as AppDatabase;
-db.version(1).stores(
+db.version(2).stores(
   Object.fromEntries(Object.entries(storedTables).map(([name, { schema }]) => [name, schema]))
 );
 db.on('versionchange', () => {
@@ -469,7 +504,135 @@ export const readVideoJobIds = async (account: string) =>
     ).flatMap(({ jobId }) => jobId ?? [])
   );
 
+// Settings, documents and lists
+
+export const readIds = async (account: string, table: ValueTable | BlobTable) =>
+  (await startingWith(table, account).primaryKeys()).map(([, id]) => id);
+
+export const readValue = async <T>(account: string, table: ValueTable, id: string) =>
+  ((await db[table].get([account, id])) as ValueRow<T> | undefined)?.value ?? null;
+
+export const writeValue = async (account: string, table: ValueTable, id: string, value: unknown) =>
+  void (await db[table].put({ account, id, value }));
+
+export const inListOrder = <T>(rows: ValueRow<T>[]) =>
+  rows.sort((a, b) => a.position! - b.position!);
+
+export const readList = async <T>(account: string, table: ListTable) =>
+  inListOrder((await startingWith(table, account).toArray()) as ValueRow<T>[]);
+
+/** Compare's lists go by time, newest first, and the others stay in the order they are given. */
+const getPosition = (table: ListTable, item: object, index: number) => {
+  if (!table.startsWith('compare')) return index;
+  const { timestamp, createdAt } = item as { timestamp?: number; createdAt?: number };
+  return -(timestamp ?? createdAt ?? 0);
+};
+
+/**
+ * Reads, changes and writes a list as one step, so two tabs never undo each other. `change` is given
+ * what is stored now. `fileIds` are the files stored just before for these items.
+ */
+export const updateList = <T extends { id: string }>(
+  account: string,
+  table: ListTable,
+  change: (items: T[]) => T[],
+  fileIds?: Iterable<string>
+): Promise<T[]> =>
+  db.transaction('rw', [db[table], db.fileUses, db.fileData], async () => {
+    const rows = await readList<T>(account, table);
+    const next = change(rows.map(({ value }) => value));
+    await checkFiles(account, fileIds);
+    const known = new Map(rows.map((row) => [row.id, row]));
+    const ids = new Set(next.map(({ id }) => id));
+    const removed = rows.filter(({ id }) => !ids.has(id));
+    const written = next
+      .map((value, index) => ({
+        account,
+        id: value.id,
+        position: getPosition(table, value, index),
+        value,
+      }))
+      .filter(({ id, position, value }) => {
+        const before = known.get(id);
+        const isKept = before && (before.value === value || isSame(before.value, value));
+        return !isKept || before.position !== position;
+      });
+    await db[table].bulkDelete(removed.map(({ id }) => [account, id]));
+    await db[table].bulkPut(written);
+    if (table !== 'compareRuns') return next;
+    for (const { id } of [...removed, ...written]) {
+      await startingWith('fileUses', account, runOwner(id)).delete();
+    }
+    await db.fileUses.bulkPut(
+      written.flatMap(({ value }) => toRunUses(account, value as unknown as RunWithPictures))
+    );
+    return next;
+  });
+
+export const deleteValues = (account: string, table: ValueTable | BlobTable, ids: string[]) =>
+  db[table].bulkDelete(ids.map((id) => [account, id]));
+
+// Saved videos and Movie Maker's media
+
+export const readBlob = async (account: string, table: BlobTable, id: string) =>
+  (await db[table].get([account, id]))?.blob ?? null;
+
+export const writeMovieBlob = async (account: string, id: string, blob: Blob) =>
+  void (await db.movieBlobs.put({ account, id, blob }));
+
+export const readVideoSizes = async (account: string) =>
+  new Map((await startingWith('videos', account).toArray()).map(({ id, size }) => [id, size]));
+
+/** Writes the video, unless it is here already or `isRefused` for the sizes of those here. */
+export const writeVideo = (
+  account: string,
+  id: string,
+  blob: Blob,
+  isRefused: (sizes: ReadonlyMap<string, number>) => boolean = () => false
+): Promise<'written' | 'here' | 'refused'> =>
+  db.transaction('rw', [db.videos, db.videoData], async () => {
+    const sizes = await readVideoSizes(account);
+    if (sizes.has(id)) return 'here';
+    if (isRefused(sizes)) return 'refused';
+    await db.videos.put({ account, id, size: blob.size });
+    await db.videoData.put({ account, id, blob });
+    return 'written';
+  });
+
+export const deleteVideo = (account: string, id: string) =>
+  db.transaction('rw', [db.videos, db.videoData], async () => {
+    await db.videos.delete([account, id]);
+    await db.videoData.delete([account, id]);
+  });
+
+/** Removes the videos `isRemoved` names that no stored message shows, as one step. */
+export const removeUnusedVideos = (account: string, isRemoved: (id: string) => boolean) =>
+  db.transaction('rw', [db.videos, db.videoData, db.fileUses], async () => {
+    const shown = await readVideoJobIds(account);
+    for (const id of (await readVideoSizes(account)).keys()) {
+      if (isRemoved(id) && !shown.has(id)) await deleteVideo(account, id);
+    }
+  });
+
 // The whole account
+
+/** Deletes all chats with their messages, videos and files, but for the pictures of Compare. */
+export const deleteChatRows = (account: string) =>
+  db.transaction(
+    'rw',
+    [db.chats, db.messages, db.fileUses, db.files, db.fileData, db.videos, db.videoData],
+    async () => {
+      for (const name of ['chats', 'messages', 'videos', 'videoData'] as const) {
+        await startingWith(name, account).delete();
+      }
+      const ofChats = [account, chatOwner('')];
+      await db.fileUses
+        .where(':id')
+        .between(ofChats, [account, `${chatOwner('')}\uffff`])
+        .delete();
+      await removeUnusedFiles(account, () => new Set());
+    }
+  );
 
 /** Deletes all of the account's rows, as one step. */
 export const deleteAccountRows = (account: string) => {

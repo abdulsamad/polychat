@@ -5,7 +5,7 @@ import { ArchiveIcon, ArchiveRestoreIcon, DownloadIcon } from 'lucide-react';
 import { workspaceReadyAtom } from '@/store';
 import { Button } from '@/components/ui/button';
 import { restoreReportAtom, runningRestoreAtom } from '@/utils/backup/running-restore';
-import { getLastBackupTime } from '@/utils/lforage';
+import { getLastBackupTime } from '@/utils/storage';
 
 import CreateBackupDialog from './CreateBackupDialog';
 import { describeProgress, TaskProgress } from './BackupShared';

@@ -5,7 +5,7 @@ import {
   getShownSavedVideos,
   MAX_SAVED_VIDEO_BYTES,
   saveVideo,
-} from '@/utils/lforage';
+} from '@/utils/storage';
 
 import { defineSection, isStoredMedia, plural, withMediaType, type StoredMedia } from './section';
 
@@ -18,17 +18,15 @@ export const videosSection = defineSection<StoredMedia>({
   version: 1,
   describe: plural('video'),
   read: async function* () {
-    for (const key of await getShownSavedVideos()) {
+    for (const { jobId: key } of await getShownSavedVideos()) {
       const blob = await getSavedVideo(key);
       if (blob) yield { key, blob };
     }
   },
   media: {
     measure: async () => {
-      const jobIds = await getShownSavedVideos();
-      let bytes = 0;
-      for (const jobId of jobIds) bytes += (await getSavedVideo(jobId))?.size ?? 0;
-      return { count: jobIds.length, bytes };
+      const videos = await getShownSavedVideos();
+      return { count: videos.length, bytes: videos.reduce((sum, { bytes }) => sum + bytes, 0) };
     },
   },
   parse: (value) =>

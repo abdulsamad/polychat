@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useBackDismiss } from '@/hooks/useBackDismiss';
 import { OWN_ESCAPE_ATTRIBUTE } from '@/utils/back-dismiss';
-import { getThreads } from '@/utils/lforage';
+import { getThreads } from '@/utils/storage';
 import {
   deleteReport,
   getNameProblem,

@@ -1,8 +1,8 @@
-import localforage from 'localforage';
+import Dexie, { type Table } from 'dexie';
 
 import type { modelProviderType } from 'utils';
 
-import type { DeclaredStore } from '@/utils/storage-keys';
+import type { StoredKey } from '@/utils/storage-keys';
 
 import {
   createPasskey,
@@ -103,11 +103,15 @@ export type ReadyPasskeyDraft = PasskeyDraft & { prfOutput: Uint8Array };
 
 const ITERATIONS = 600_000;
 const PASSKEY_WRAP_INFO = new TextEncoder().encode('polychat:byok:v5:passkey-wrap');
-const vaultStore: DeclaredStore = localforage.createInstance({
-  name: 'polychat-secrets',
-  storeName: 'byok_vault',
-  description: 'Encrypted PolyChat provider credentials',
+// localForage made this database, at version 1 or 2. Declared below those, Dexie opens it as it is:
+// from version 1 up it would upgrade it, which a tab with the version before could hold up or miss.
+const vaultDatabase = new Dexie('polychat-secrets', {
+  cache: 'disabled',
+  chromeTransactionDurability: 'strict',
 });
+vaultDatabase.version(0.1).stores({ byok_vault: '' });
+const vaultStore: Table<unknown, StoredKey> = vaultDatabase.table('byok_vault');
+const readStored = async <T>(key: StoredKey) => (await vaultStore.get(key)) as T | undefined;
 const metadataKey = (accountId: string) => `byok-meta:${accountId}` as const;
 const storageKey = (accountId: string) => `byok-vault:${accountId}` as const;
 const sessionVaultKey = (accountId: string) => `byok-session:${accountId}`;
@@ -253,7 +257,7 @@ const upgradeEnvelope = (stored: StoredEnvelope): VaultEnvelope => {
   }
 };
 const readEnvelope = async (accountId: string) => {
-  const stored = await vaultStore.getItem<StoredEnvelope>(storageKey(accountId));
+  const stored = await readStored<StoredEnvelope>(storageKey(accountId));
   return stored ? upgradeEnvelope(stored) : null;
 };
 const requireEnvelope = async (accountId: string) => {
@@ -262,7 +266,7 @@ const requireEnvelope = async (accountId: string) => {
   return envelope;
 };
 const writeEnvelope = (accountId: string, envelope: VaultEnvelope) =>
-  vaultStore.setItem(storageKey(accountId), envelope);
+  vaultStore.put(envelope, storageKey(accountId));
 // Changes read the envelope, await crypto, then write it back. Running them one at a time keeps
 // one change from writing over another's.
 let lastChange: Promise<unknown> = Promise.resolve();
@@ -344,7 +348,7 @@ const saveKeys = async (accountId: string, envelope: VaultEnvelope, keys: Provid
   );
   await writeEnvelope(accountId, { ...envelope, cipher: { name: 'AES-GCM', ...cipher } });
   configuredProviders.set(accountId, new Set(Object.keys(keys) as VaultKeyId[]));
-  await vaultStore.setItem(metadataKey(accountId), Object.keys(keys));
+  await vaultStore.put(Object.keys(keys), metadataKey(accountId));
   // Locked while saving: the keys are saved, but stay out of memory.
   if (activeKey === key) activeKeys = keys;
   notify();
@@ -378,7 +382,7 @@ export const setActiveAccount = (accountId: string | null) => {
   lockVault();
   activeAccount = accountId;
   if (accountId) {
-    void vaultStore.getItem<VaultKeyId[]>(metadataKey(accountId)).then((providers) => {
+    void readStored<VaultKeyId[]>(metadataKey(accountId)).then((providers) => {
       configuredProviders.set(accountId, new Set(providers || []));
       notify();
     });
@@ -403,9 +407,9 @@ export const lockVault = () => {
   lockSavedKeys();
 };
 export const hasVault = async (accountId: string) => {
-  const exists = Boolean(await vaultStore.getItem<StoredEnvelope>(storageKey(accountId)));
+  const exists = Boolean(await readStored<StoredEnvelope>(storageKey(accountId)));
   if (exists && !configuredProviders.has(accountId)) {
-    const providers = await vaultStore.getItem<VaultKeyId[]>(metadataKey(accountId));
+    const providers = await readStored<VaultKeyId[]>(metadataKey(accountId));
     configuredProviders.set(accountId, new Set(providers || []));
   }
   return exists;
@@ -513,7 +517,7 @@ export const createVault = async (
           };
     await writeEnvelope(accountId, envelope);
     configuredProviders.set(accountId, new Set(Object.keys(keys) as VaultKeyId[]));
-    await vaultStore.setItem(metadataKey(accountId), Object.keys(keys));
+    await vaultStore.put(Object.keys(keys), metadataKey(accountId));
     // Keys used without saving stay when they belong to this account, as on unlock.
     if (activeAccount !== accountId) sessionKeys = {};
     delete sessionKeys[provider];
@@ -669,7 +673,7 @@ export const getProviderKey = (accountId: string, provider: VaultKeyId) =>
   activeAccount === accountId ? sessionKeys[provider] || activeKeys[provider] : undefined;
 export const isProviderConfigured = async (accountId: string, provider: VaultKeyId) => {
   if (!configuredProviders.has(accountId)) {
-    const providers = await vaultStore.getItem<VaultKeyId[]>(metadataKey(accountId));
+    const providers = await readStored<VaultKeyId[]>(metadataKey(accountId));
     configuredProviders.set(accountId, new Set(providers || []));
   }
   return configuredProviders.get(accountId)?.has(provider) ?? false;
@@ -698,8 +702,8 @@ export const getVaultSnapshot = (accountId: string) => ({
 export const resetVault = (accountId: string) =>
   inOrder(async () => {
     const envelope = await readEnvelope(accountId).catch(() => null);
-    await vaultStore.removeItem(storageKey(accountId));
-    await vaultStore.removeItem(metadataKey(accountId));
+    await vaultStore.delete(storageKey(accountId));
+    await vaultStore.delete(metadataKey(accountId));
     configuredProviders.delete(accountId);
     envelope?.passkeys.forEach((entry) => forgetPasskey(decode(entry.credentialId)));
     if (activeAccount === accountId) lockSavedKeys();

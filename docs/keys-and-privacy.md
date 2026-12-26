@@ -1,7 +1,7 @@
 # Keys and privacy
 
 BYOK provider keys, and the Firecrawl key, are managed in the browser. PolyChat does not store the vault or its
-passphrase on the server. The vault is persisted in IndexedDB through localForage and is
+passphrase on the server. The vault is persisted in IndexedDB through Dexie and is
 scoped to the signed-in Clerk account, or to an anonymous browser workspace when you use
 PolyChat without signing in.
 

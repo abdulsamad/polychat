@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useAtomValue } from 'jotai';
+import { useAtomValue, useSetAtom } from 'jotai';
 
-import { enqueuePersistence, restoredCountAtom } from '@/store';
+import {
+  deletedCompareRunsAtom,
+  enqueuePersistence,
+  forgetCompareRunsAtom,
+  restoredCountAtom,
+} from '@/store';
 import {
   clearCompareRuns,
   deleteCompareRuns,
@@ -9,7 +14,7 @@ import {
   getCompareRuns,
   saveCompareRuns,
   type ICompareRun,
-} from '@/utils/lforage';
+} from '@/utils/storage';
 
 /** Loads saved compare runs (answers included) for the active workspace, newest first. */
 const useCompareHistory = (isWorkspaceReady: boolean) => {
@@ -59,12 +64,16 @@ const useCompareHistory = (isWorkspaceReady: boolean) => {
     void refresh();
   }, [isWorkspaceReady, refresh, restoredCount]);
 
+  const setDeletedRuns = useSetAtom(deletedCompareRunsAtom);
+  const forget = useSetAtom(forgetCompareRunsAtom);
+  /** Their pictures stay until `forget` is called with the same runs. */
   const remove = useCallback(
-    async (runIds: readonly string[]) => {
-      await enqueuePersistence(() => deleteCompareRuns(runIds));
+    async (deleted: readonly ICompareRun[]) => {
+      setDeletedRuns((held) => [...held, ...deleted]);
+      await enqueuePersistence(() => deleteCompareRuns(deleted.map(({ id }) => id)));
       await refresh();
     },
-    [refresh]
+    [refresh, setDeletedRuns]
   );
 
   /** Puts deleted runs back (undo). */
@@ -83,7 +92,16 @@ const useCompareHistory = (isWorkspaceReady: boolean) => {
     if (mountedRef.current && generationRef.current === generation) setRuns([]);
   }, []);
 
-  return { runs: runs ?? [], isLoading: runs === null, error, refresh, remove, restore, clear };
+  return {
+    runs: runs ?? [],
+    isLoading: runs === null,
+    error,
+    refresh,
+    remove,
+    forget,
+    restore,
+    clear,
+  };
 };
 
 export default useCompareHistory;

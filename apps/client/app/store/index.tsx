@@ -36,7 +36,9 @@ import {
   updateAssistants,
   LOCK_WAIT_MS,
   collectFileIds,
-} from '@/utils/lforage';
+  removeUnusedFiles,
+  sweepSavedVideos,
+} from '@/utils/storage';
 import {
   findAssistant,
   saveAssistantDraft,
@@ -625,7 +627,12 @@ export const deletedFileIdsAtom = atom<readonly string[]>([]);
 /** Of a backup being restored, whose chats come after them. */
 export const restoringFileIdsAtom = atom<readonly string[]>([]);
 
-/** Everything in this tab that may name a file of a chat, for `removeUnusedFiles`. */
+/** The Compare run on screen, which a vote or a retry saves again. */
+export const shownCompareRunAtom = atom<object | null>(null);
+/** Compare runs that Undo may bring back. */
+export const deletedCompareRunsAtom = atom<readonly object[]>([]);
+
+/** Everything in this tab that may name a file, for `removeUnusedFiles`. */
 export const fileHoldersAtom = atom((get) => [
   get(threadMessagesAtom),
   get(previousRepliesAtom),
@@ -633,8 +640,31 @@ export const fileHoldersAtom = atom((get) => [
   get(queuedChatJobsAtom),
   get(composerAttachmentsAtom),
   get(waitingFilesAtom),
+  get(shownCompareRunAtom),
+  get(deletedCompareRunsAtom),
   [...get(deletedFileIdsAtom), ...get(restoringFileIdsAtom)].map((fileId) => ({ fileId })),
 ]);
+
+/** Removes the videos and files that nothing uses. Never before all chats are loaded. */
+export const sweepStorageAtom = atom(null, (get) => {
+  const accountId = getActiveWorkspaceAccount();
+  return enqueuePersistence(async () => {
+    if (getActiveWorkspaceAccount() !== accountId) return;
+    await sweepSavedVideos([
+      ...Object.values(get(threadMessagesAtom)).flat(),
+      ...Object.values(get(previousRepliesAtom)).flatMap((reply) => reply?.messages ?? []),
+    ]);
+    await removeUnusedFiles(() => get(fileHoldersAtom));
+  }).catch((error) => console.error('Failed to remove unused videos and files', error));
+});
+
+/** Once Undo is over, used or not: removes the pictures that only these runs had. */
+export const forgetCompareRunsAtom = atom(null, (get, set, gone: readonly object[]) => {
+  set(deletedCompareRunsAtom, (held) => held.filter((run) => !gone.includes(run)));
+  return enqueuePersistence(() =>
+    removeUnusedFiles(() => get(fileHoldersAtom), collectFileIds(gone))
+  ).catch((error) => console.error('Failed to remove the pictures of comparisons', error));
+});
 
 /** Removes one message and returns it with its position, so the caller can offer Undo. */
 export const removeThreadMessageAtom = atom(
@@ -2449,7 +2479,7 @@ export interface IConfig {
   imageSize: ImageSizeType;
   quality: 'standard' | 'hd';
   style: 'vivid' | 'natural';
-  /** From before assistants could be saved: only read to make the first one (updateAssistants). */
+  /** From before assistants could be saved: only read to make the first one, as old data is moved. */
   customInstructions: string;
 }
 

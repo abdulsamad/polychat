@@ -14,7 +14,7 @@ import { fetchVideoApi, VideoApiError } from 'utils';
 
 import type { IVideoMessage } from '@/store';
 import { byokProviderRequestAtom } from '@/store';
-import { getAnonymousWorkspaceAccount, getSavedVideo, saveVideo } from '@/utils/lforage';
+import { getAnonymousWorkspaceAccount, getSavedVideo, saveVideo } from '@/utils/storage';
 import { getProviderKey, subscribeVault } from '@/utils/byok-vault';
 import { canShareFile, shareWithFiles } from '@/utils/share-message';
 import { finishVideoJob, isVideoJobActive } from '@/utils/video-jobs';

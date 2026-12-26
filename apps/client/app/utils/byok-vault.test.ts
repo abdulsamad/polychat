@@ -1,12 +1,13 @@
-// Bundle with esbuild, swapping localforage for an in-memory store, then run node's test runner:
+// Bundle with esbuild, then run node's test runner:
 //   esbuild apps/client/app/utils/byok-vault.test.ts --bundle --platform=node --format=esm \
 //     --tsconfig=apps/client/tsconfig.json '--external:node:*' \
-//     --alias:localforage=./apps/client/app/utils/localforage.test-stub.ts \
 //     --outfile=/tmp/byok-vault.test.mjs
 //   node --test /tmp/byok-vault.test.mjs
 // WebAuthn is a fake authenticator below: PRF is an HMAC of the salt under a per-passkey secret.
+import 'fake-indexeddb/auto';
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
+import Dexie from 'dexie';
 
 import {
   addPasskey,
@@ -33,7 +34,6 @@ import {
   unlockWithPassphrase,
   VaultError,
 } from './byok-vault';
-import { stubStores } from './localforage.test-stub';
 
 const BITWARDEN = 'd548826e-79b4-db40-a3d8-11116f7e8349';
 const GPM = 'ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4';
@@ -172,8 +172,13 @@ const freshAccount = (() => {
     return accountId;
   };
 })();
-const storedEnvelope = (accountId: string) =>
-  stubStores.get('polychat-secrets/byok_vault')?.get(`byok-vault:${accountId}`) as
+/** A connection of its own to the vault, as localForage left it. */
+const openVault = async () => {
+  const vault = await new Dexie('polychat-secrets').open();
+  return vault.table('byok_vault');
+};
+const storedEnvelope = async (accountId: string) =>
+  (await (await openVault()).get(`byok-vault:${accountId}`)) as
     { version: number; passkeys?: { kdf: string }[]; recovery?: unknown } | undefined;
 
 beforeEach(() => {
@@ -199,7 +204,7 @@ test('a passkey that returns PRF at registration saves keys with one prompt', as
   await unlockWithPasskey(accountId);
   assert.equal(authenticator.gets.length, 1);
   assert.equal(getProviderKey(accountId, 'openai'), 'sk-fake');
-  assert.equal(storedEnvelope(accountId)?.version, 5);
+  assert.equal((await storedEnvelope(accountId))?.version, 5);
 });
 
 test('every registration gets its own user handle, so passkeys never overwrite each other', async () => {
@@ -400,9 +405,9 @@ const legacyVault = async (accountId: string, version: 3 | 4) => {
   } else {
     envelope.device = { credentialId: b64(crypto.getRandomValues(new Uint8Array(16))) };
   }
-  const vault = stubStores.get('polychat-secrets/byok_vault')!;
-  vault.set(`byok-vault:${accountId}`, envelope);
-  vault.set(`byok-meta:${accountId}`, ['openai']);
+  const vault = await openVault();
+  await vault.put(envelope, `byok-vault:${accountId}`);
+  await vault.put(['openai'], `byok-meta:${accountId}`);
 };
 
 test('a v4 vault unlocks with its passkey and becomes v5 when it next changes', async () => {
@@ -410,10 +415,10 @@ test('a v4 vault unlocks with its passkey and becomes v5 when it next changes', 
   await legacyVault(accountId, 4);
   await unlockWithPasskey(accountId);
   assert.equal(getProviderKey(accountId, 'openai'), 'sk-old');
-  assert.equal(storedEnvelope(accountId)?.version, 4, 'unlocking alone writes nothing');
+  assert.equal((await storedEnvelope(accountId))?.version, 4, 'unlocking alone writes nothing');
 
   await saveProviderKey(accountId, 'google', 'g-new');
-  const upgraded = storedEnvelope(accountId);
+  const upgraded = await storedEnvelope(accountId);
   assert.equal(upgraded?.version, 5);
   assert.equal(upgraded?.passkeys?.[0].kdf, 'raw');
 
@@ -437,7 +442,7 @@ test('a v3 vault unlocks with its passphrase alone and can save again', async ()
   assert.equal(authenticator.gets.length, 0);
   assert.equal(getProviderKey(accountId, 'openai'), 'sk-old');
   await saveProviderKey(accountId, 'mistral', 'm-new');
-  assert.equal(storedEnvelope(accountId)?.version, 5);
+  assert.equal((await storedEnvelope(accountId))?.version, 5);
 });
 
 test('a vault from before passkeys could hold secrets can add one', async () => {
@@ -468,18 +473,15 @@ test('a migrated passkey is not a sure way back in, so the passphrase stays', as
 });
 
 // Locks the vault in the middle of a change: the next time the store reads or writes its keys.
-const lockDuring = (step: 'get' | 'set', accountId: string) => {
-  const store = stubStores.get('polychat-secrets/byok_vault')! as unknown as Record<
-    string,
-    unknown
-  >;
+const lockDuring = (step: 'get' | 'put', accountId: string) => {
+  const store = IDBObjectStore.prototype as unknown as Record<string, unknown>;
   const original = store[step] as (...args: unknown[]) => unknown;
-  store[step] = (...args: unknown[]) => {
-    if (args[0] === `byok-vault:${accountId}`) {
-      delete store[step];
+  store[step] = function (...args: unknown[]) {
+    if (args.includes(`byok-vault:${accountId}`)) {
+      store[step] = original;
       lockVault();
     }
-    return original.apply(store, args);
+    return original.apply(this, args);
   };
 };
 
@@ -492,7 +494,7 @@ test('locking in the middle of a change keeps the vault intact', async () => {
   await unlockWithPassphrase(accountId, 'second');
   assert.equal(getProviderKey(accountId, 'openai'), 'sk-fake');
 
-  lockDuring('set', accountId);
+  lockDuring('put', accountId);
   await saveProviderKey(accountId, 'google', 'g-fake');
   assert.equal(isVaultUnlocked(accountId), false);
   assert.equal(getProviderKey(accountId, 'google'), undefined, 'locked keys stay out of memory');

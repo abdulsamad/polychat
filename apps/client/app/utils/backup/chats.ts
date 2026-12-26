@@ -3,12 +3,10 @@ import { getDefaultModelConfig, type enabledModelsType } from 'utils';
 
 import {
   enqueuePersistence,
-  fileHoldersAtom,
   getDefaultThread,
   incognitoThreadsAtom,
   interruptPendingRequests,
   leftEmptyChatsAtom,
-  restoringFileIdsAtom,
   threadAtom,
   withUnsavedChats,
   type IThreads,
@@ -22,13 +20,10 @@ import {
   collectFileIds,
   getMessages,
   getThreads,
-  hashFile,
   readChatFile,
-  removeUnusedFiles,
-  saveChatFile,
   THREAD_VERSION,
   updateThreadsWithMessages,
-} from '@/utils/lforage';
+} from '@/utils/storage';
 import { isFileId, storeFiles } from '@/utils/stored-files';
 import { MAX_FORK_DEPTH } from '@/utils/thread-forks';
 import {
@@ -39,10 +34,10 @@ import {
   settingsSchema,
 } from '@/utils/thread-import';
 
+import { createFileRestorer } from './restore-files';
 import {
   defineSection,
   deriveId,
-  describeFailure,
   exact,
   idSchema,
   isStoredMedia,
@@ -248,30 +243,9 @@ export const chatsSection = defineSection<Item>({
     return isFileId(value.key) ? value : null;
   },
   getLost: (item) => (isChat(item) ? item.lost : []),
-  createRestorer: ({ store, write }) => {
-    /** Files that are in the backup and couldn't be stored: their chats stay out. */
-    const unsaved = new Set<string>();
-    let fileNote: string | undefined;
-
-    /** False when it is damaged. */
-    const addFile = async ({ key, blob }: StoredMedia) => {
-      if ((await hashFile(blob)) !== key) return false;
-      // Also one that is here: the only chat with it may be deleted meanwhile.
-      store.set(restoringFileIdsAtom, (ids) => [...ids, key]);
-      try {
-        let result = 'failed';
-        await write(async () => {
-          result = await saveChatFile(key, blob);
-        });
-        if (result === 'full') throw new DOMException('No room', 'QuotaExceededError');
-        if (result !== 'saved') throw new Error("A file couldn't be saved");
-      } catch (error) {
-        console.error('Failed to restore a file', error);
-        unsaved.add(key);
-        fileNote = describeFailure(error);
-      }
-      return true;
-    };
+  createRestorer: (context) => {
+    const { store, write } = context;
+    const files = createFileRestorer(context);
 
     const addChats = (items: ChatItem[]) =>
       write(async () => {
@@ -293,10 +267,10 @@ export const chatsSection = defineSection<Item>({
           const contents = item.messages.flatMap(({ id, content }) => [id, content]);
           copyIds.set(item, await deriveId(item.thread.id, ...contents));
         }
-        const files = await storeFiles(
+        const stored = await storeFiles(
           Object.fromEntries(items.map(({ messages }, index) => [index, messages]))
         );
-        if (files.error) throw files.error;
+        if (stored.error) throw stored.error;
 
         const choose = (storedIds: ReadonlySet<string>, stored: Record<string, IMessage[]>) => {
           const unstoredIds = new Set<string>(
@@ -343,7 +317,9 @@ export const chatsSection = defineSection<Item>({
           }
         };
 
-        const stored = new Map(items.map(({ messages }, index) => [messages, files.stored[index]]));
+        const storedMessages = new Map(
+          items.map(({ messages }, index) => [messages, stored.stored[index]])
+        );
         await updateThreadsWithMessages(
           (here) => {
             choose(new Set<string>(here.chats.map(({ id }) => id)), here.messages);
@@ -358,13 +334,13 @@ export const chatsSection = defineSection<Item>({
               messages: Object.fromEntries(
                 [...added]
                   .filter(([id]) => !isKept(id))
-                  .map(([id, { messages }]) => [id, stored.get(messages)!])
+                  .map(([id, { messages }]) => [id, storedMessages.get(messages)!])
               ),
             };
           },
           {
             read: [...new Set([...items.map(({ thread }) => thread.id), ...copyIds.values()])],
-            fileIds: new Set(Object.values(files.fileIds).flatMap((ids) => [...ids])),
+            fileIds: new Set(Object.values(stored.fileIds).flatMap((ids) => [...ids])),
           }
         );
         return {
@@ -378,30 +354,19 @@ export const chatsSection = defineSection<Item>({
 
     return {
       add: async (items) => {
-        const damaged: Loss[] = [];
-        for (const item of items) {
-          if (isChat(item)) continue;
-          if (!(await addFile(item))) damaged.push({ count: 1, what: 'file' });
-        }
+        const damaged = await files.add(items.filter(isStoredMedia));
         const chats = items.filter(isChat);
-        const fitting = chats.filter(({ messages }) =>
-          [...collectFileIds(messages)].every((fileId) => !unsaved.has(fileId))
-        );
+        const fitting = chats.filter(({ messages }) => files.hasAllOf(messages));
         const outcome = fitting.length ? await addChats(fitting) : { added: 0, kept: 0, lost: [] };
         const failed = chats.length - fitting.length;
         return {
           ...outcome,
           failed,
           lost: [...damaged, ...outcome.lost],
-          ...(failed && { note: fileNote }),
+          ...(failed && { note: files.getNote() }),
         };
       },
-      // Files whose chat didn't make it in go again.
-      finish: async () => {
-        const files = new Set(store.get(restoringFileIdsAtom));
-        store.set(restoringFileIdsAtom, []);
-        await write(() => removeUnusedFiles(() => store.get(fileHoldersAtom), files));
-      },
+      finish: files.finish,
     };
   },
 });

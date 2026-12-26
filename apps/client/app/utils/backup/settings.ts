@@ -10,7 +10,7 @@ import {
   type IConfig,
   type IThreadSettings,
 } from '@/store';
-import { getConfig, getUserSettings, setConfig, setUserSettings } from '@/utils/lforage';
+import { getConfig, getUserSettings, setConfig, setUserSettings } from '@/utils/storage';
 import { getDeviceStorage } from '@/utils/storage-keys';
 import { optional, readSettings, settingsSchema } from '@/utils/thread-import';
 

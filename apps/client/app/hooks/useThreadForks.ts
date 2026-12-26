@@ -16,7 +16,7 @@ import {
   workspaceReadyAtom,
   type IThreads,
 } from '@/store';
-import { getActiveWorkspaceAccount, getThreads, updateThreads } from '@/utils/lforage';
+import { getActiveWorkspaceAccount, getThreads, updateThreads } from '@/utils/storage';
 import {
   createFork,
   getForkLineage,

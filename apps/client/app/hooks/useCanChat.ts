@@ -5,7 +5,7 @@ import { useUser } from '@clerk/react-router';
 import { threadAtom } from '@/store';
 import { getProviderKey, subscribeVault } from '@/utils/byok-vault';
 import { providerForModel } from '@/utils/byok-providers';
-import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
+import { getAnonymousWorkspaceAccount } from '@/utils/storage';
 
 /**
  * Whether the open chat can send: signed in, or a key for its model's provider. Adding or removing

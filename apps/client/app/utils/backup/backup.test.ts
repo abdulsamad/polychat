@@ -1,17 +1,18 @@
-// Bundle with esbuild, swapping localforage for an in-memory store, then run node's test runner
+// Bundle with esbuild, then run node's test runner
 // from the repository root (the last tests read the source):
 //   esbuild apps/client/app/utils/backup/backup.test.ts --bundle --platform=node --format=esm \
 //     --tsconfig=apps/client/tsconfig.json '--external:node:*' '--define:import.meta.env={}' \
 //     "--banner:js=import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" \
-//     --alias:localforage=./apps/client/app/utils/localforage.test-stub.ts \
 //     --outfile=/tmp/backup.test.mjs
 //   node --test /tmp/backup.test.mjs
 import {
   changeReads,
   failWrites,
+  listRows,
   resetStorage,
   setThreads,
   setMessages,
+  slowWrites,
   updateMessages,
 } from '@/utils/storage.test-helper';
 import assert from 'node:assert/strict';
@@ -68,10 +69,10 @@ import {
   getSavedVideo,
   getThreads,
   getUserSettings,
-  lforage,
   MAX_COMPARE_MEDIA_RUNS,
   MAX_COMPARE_RUNS,
   removeChats,
+  deleteAllChats,
   saveCompareRuns,
   saveCompareSuite,
   saveCompareVote,
@@ -90,13 +91,13 @@ import {
   updateSavedReports,
   type ICompareRun,
   type ICompareVote,
-} from '@/utils/lforage';
-import { stubStores } from '@/utils/localforage.test-stub';
+} from '@/utils/storage';
 import { resumeMovieTakes } from '@/utils/movie-runner';
 import { enqueueMovieWrite } from '@/utils/movie-writes';
 import { db } from '@/utils/db';
-import { getFailedSaves, SaveBlockedError } from '@/utils/save-status';
-import { withFiles } from '@/utils/stored-files';
+import { createVault } from '@/utils/byok-vault';
+import { getFailedSaves } from '@/utils/save-status';
+import { withFiles, withRunPictures } from '@/utils/stored-files';
 import { stubFileReader } from '@/utils/stored-files.test-stub';
 import {
   backupSectionIds,
@@ -504,11 +505,10 @@ test('restoring the same file twice adds nothing', async () => {
   const store = openWorkspace('new');
   await restoreBackup(file, { store, replacing: everything });
   const once = await snapshot();
-  const getKeys = async () => [...(await lforage.keys()), ...(await getChatFileIds())].sort();
-  const keys = await getKeys();
+  const keys = await listRows();
   const result = await restoreBackup(file, { store, replacing: new Set() });
   assert.deepEqual(await snapshot(), once);
-  assert.deepEqual(await getKeys(), keys);
+  assert.deepEqual(await listRows(), keys);
   assert.equal(describeRestore(result).title, 'You already have everything in this backup');
   assert.deepEqual(summaries(result), {
     settings: 'Kept yours',
@@ -861,27 +861,25 @@ test('a sweep during a restore leaves its media alone, and missing media is said
   await fillWorkspace();
   const file = await backUp(['videos']);
   const store = openWorkspace('new');
-  const { setItem } = lforage;
   let sweeps = 0;
-  lforage.setItem = (async (key, value) => {
-    if (key.startsWith('movie-blob') && (sweeps += 1) < 5) {
+  slowWrites('movieBlobs', () => {
+    if ((sweeps += 1) < 5) {
       // This tab's, waiting its turn, and another tab's at once.
-      void enqueuePersistence(sweepMovieStorage);
-      void sweepMovieStorage();
+      setTimeout(() => {
+        void enqueuePersistence(sweepMovieStorage);
+        void sweepMovieStorage();
+      });
     }
-    return setItem(key, value);
-  }) as typeof setItem;
-  try {
-    await restoreBackup(file, { store, replacing: new Set() });
-  } finally {
-    lforage.setItem = setItem;
-  }
+    return 1;
+  });
+  await restoreBackup(file, { store, replacing: new Set() });
+  slowWrites('movieBlobs', null);
   assert.ok(sweeps > 5);
   for (const { blobKey } of makeUniverse().files) assert.ok(await getMovieBlob(blobKey), blobKey);
 
   openWorkspace('old');
   const [{ blobKey }] = makeUniverse().files;
-  await lforage.removeItem(`movie-blob:old:${blobKey}`);
+  await db.movieBlobs.delete(['old', blobKey]);
   const { file: partial, warnings } = await createBackup(await getBackupParts());
   assert.deepEqual(warnings, [
     'Movie Maker projects: 1 media file may not restore, being damaged or missing here.',
@@ -900,10 +898,7 @@ test('a sweep during a restore leaves its media alone, and missing media is said
 
 test('keys, incognito chats and example chats never reach the file', async () => {
   await fillWorkspace();
-  const secrets = stubStores.get('polychat-secrets/byok_vault') ?? new Map<string, unknown>();
-  stubStores.set('polychat-secrets/byok_vault', secrets);
-  secrets.set('byok-vault:old', { data: 'SECRET-KEY' });
-  secrets.set('byok-meta:old', { data: 'SECRET-PASSKEY' });
+  await createVault('old', 'openai', 'SECRET-KEY', { passphrase: 'SECRET-PASSPHRASE' });
   deviceStorage.set('anonymous-workspace-account', 'SECRET-ACCOUNT');
   const store = openWorkspace('old');
   store.set(incognitoThreadsAtom, [chat(77, { incognito: true, name: 'SECRET-CHAT' })]);
@@ -1086,7 +1081,7 @@ test('a chat stays out when saving its file threw, also from a later batch', asy
   const restorer = backupSections.chats.createRestorer({
     store,
     write: async (change) => {
-      if (isBlocked) throw new SaveBlockedError('Another tab holds the messages');
+      if (isBlocked) throw new DOMException('Full', 'QuotaExceededError');
       return change();
     },
   });
@@ -1100,7 +1095,7 @@ test('a chat stays out when saving its file threw, also from a later batch', asy
     1
   );
   const { added, failed, note } = await restorer.add([item]);
-  assert.deepEqual([added, failed, note], [0, 1, 'Another PolyChat tab was holding up saving.']);
+  assert.deepEqual([added, failed, note], [0, 1, 'This browser is out of storage space.']);
 });
 
 test('a file whose data was lost is said, and the rest of the backup can be read', async () => {
@@ -1111,15 +1106,13 @@ test('a file whose data was lost is said, and the rest of the backup can be read
     [id(2)]: [richChat[3]],
   });
   await saveVideo('job-1', new Blob(['video']));
-  const { getItem } = lforage;
   const hollow = () => {
     const blob = new Blob(['lost']);
     blob.arrayBuffer = async () => new ArrayBuffer(0);
     blob.slice = () => new Blob([]);
     return blob;
   };
-  lforage.getItem = (async (key: Parameters<typeof getItem>[0]) =>
-    key.startsWith('chat-video:') ? hollow() : getItem(key)) as typeof getItem;
+  changeReads('videoData', (row: object) => ({ ...row, blob: hollow() }));
   changeReads('fileData', (row: object) => ({ ...row, blob: hollow() }));
   const { error } = console;
   console.error = () => {};
@@ -1131,7 +1124,6 @@ test('a file whose data was lost is said, and the rest of the backup can be read
     assert.equal(isIncomplete, false);
     assert.equal(contents.find((part) => part.id === 'chats')?.content, '2 chats');
   } finally {
-    lforage.getItem = getItem;
     console.error = error;
   }
 });
@@ -1310,7 +1302,7 @@ test('switching accounts ends a restore before it writes to the other one', asyn
   assert.equal(result.reason, 'account');
   assert.match(describeRestore(result).text, /switched accounts/);
   assert.deepEqual(
-    (await lforage.keys()).filter((key) => key.includes('someone-else')),
+    (await listRows()).filter((key) => key.includes('someone-else')),
     []
   );
   assert.deepEqual(await getThreads(), []);
@@ -1331,7 +1323,7 @@ test('stopping keeps what was added, and leaves no loose media', async () => {
   assert.ok(result.sections.length > 5);
   assert.ok(result.sections.every(({ summary }) => summary === 'Not restored yet'));
   assert.deepEqual(
-    (await lforage.keys()).filter((key) => key.includes(':new')),
+    (await listRows()).filter((key) => key.includes(',new,')),
     []
   );
   await assert.rejects(createBackup(await getBackupParts(), { signal: controller.signal }));
@@ -1354,12 +1346,8 @@ test('a restore stopped part way says what is left of each section', async () =>
   const { contents } = await inspectBackup(file);
   const controller = new AbortController();
   const store = openWorkspace('new');
-  const { setItem } = lforage;
   // Pressed while the first video is written.
-  lforage.setItem = (async (key, value) => {
-    if (key.startsWith('chat-video:')) controller.abort();
-    return setItem(key, value);
-  }) as typeof setItem;
+  slowWrites('videoData', () => (controller.abort(), 0));
   try {
     const result = await restoreBackup(file, {
       store,
@@ -1385,7 +1373,7 @@ test('a restore stopped part way says what is left of each section', async () =>
       text: 'What was added stays. Restore the same file again to add the rest.',
     });
   } finally {
-    lforage.setItem = setItem;
+    slowWrites('videoData', null);
   }
 });
 
@@ -1427,35 +1415,15 @@ test('videos that do not fit say which limit was hit', async () => {
   await fillWorkspace();
   const file = await backUp();
   const store = openWorkspace('new');
-  const { setItem, getItem } = lforage;
-  const noteWhen = async (change: () => void) => {
-    change();
-    try {
-      return notesOf(await restoreBackup(file, { store, replacing: new Set() })).videos;
-    } finally {
-      Object.assign(lforage, { setItem, getItem });
-    }
-  };
+  const restore = async () =>
+    notesOf(await restoreBackup(file, { store, replacing: new Set() })).videos;
   const full = 'There is no room left for more videos in this browser.';
-  assert.equal(
-    await noteWhen(() => {
-      lforage.setItem = (async (key, value) => {
-        if (key.startsWith('chat-video:')) throw new DOMException('Full', 'QuotaExceededError');
-        return setItem(key, value);
-      }) as typeof setItem;
-    }),
-    full
-  );
+  failWrites('videoData', () => new DOMException('Full', 'QuotaExceededError'));
+  assert.equal(await restore(), full);
+  failWrites('videoData', null);
   await saveVideo('here', new Blob(['x'], { type: 'video/mp4' }));
-  assert.equal(
-    await noteWhen(() => {
-      lforage.getItem = (async (key) => {
-        if (key.endsWith(':here')) return { size: 500 * 1024 * 1024 };
-        return getItem(key);
-      }) as typeof getItem;
-    }),
-    `${full} It keeps up to 500 MB of them.`
-  );
+  await db.videos.update(['new', 'here'], { size: 500 * 1024 * 1024 });
+  assert.equal(await restore(), `${full} It keeps up to 500 MB of them.`);
 });
 
 test('code that cannot load is not blamed on the file or the data', async () => {
@@ -1644,6 +1612,57 @@ test('Compare pictures that do not fit are counted', async () => {
   );
 });
 
+test("a Compare run's picture is a file of its own, and comes back from either version", async () => {
+  const made = run(1, { outputType: 'image' });
+  made.columns[0].image = { url: png, alt: 'Drawn', size: '1x1' };
+  await saveCompareRuns([made]);
+  const [stored] = await getCompareRuns();
+  assert.equal(stored.columns[0].image!.url, '');
+  const { fileId } = stored.columns[0].image!;
+  // As the app before wrote it, with the picture inside, and as this one does.
+  const before = handmade([{ section: 'compare-runs', item: made }]);
+  for (const [account, file] of Object.entries({ first: before, second: await backUp() })) {
+    const store = openWorkspace(account);
+    for (const expected of ['1 added', '1 already here']) {
+      const result = await restoreBackup(file, { store, replacing: new Set() });
+      assert.equal(summaries(result)['compare-runs'], expected);
+      assert.equal(result.hasLeftOut, false);
+      assert.equal(notesOf(result)['compare-runs'], undefined);
+    }
+    assert.deepEqual(await getCompareRuns(), [stored]);
+    await removeUnusedFiles(() => []);
+    assert.deepEqual(await withRunPictures(await getCompareRuns()), [made]);
+    // Deleting all chats leaves Compare as it is.
+    await deleteAllChats();
+    assert.deepEqual([...(await getChatFileIds())], [fileId]);
+  }
+
+  openWorkspace('old');
+  await db.fileData.clear();
+  await db.files.clear();
+  const { file, warnings } = await createBackup(await getBackupParts());
+  assert.deepEqual(warnings, [
+    'Compare history: 1 picture may not restore, being damaged or missing here.',
+  ]);
+  const result = await restoreBackup(file, { store: openWorkspace('third'), replacing: new Set() });
+  assert.equal(summaries(result)['compare-runs'], '1 added');
+});
+
+test("a Compare run whose picture can't be stored stays out, and says why", async () => {
+  const made = run(1, { outputType: 'image' });
+  made.columns[0].image = { url: png, alt: '', size: '' };
+  await saveCompareRuns([made, run(2)]);
+  const file = await backUp();
+  const store = openWorkspace('new');
+  const { error } = console;
+  console.error = () => {};
+  failWrites('fileData', () => new DOMException('Full', 'QuotaExceededError'));
+  const result = await restoreBackup(file, { store, replacing: new Set() });
+  console.error = error;
+  assert.equal(summaries(result)['compare-runs'], '1 added, 1 not added');
+  assert.match(notesOf(result)['compare-runs']!, /out of storage space/);
+});
+
 test('parts of a chat that are lost are counted, and the rest of them stays', async () => {
   const file = (name: string, dataUrl: string) => ({
     id: name,
@@ -1795,14 +1814,9 @@ test('deleting everything ends a restore first, so nothing comes back', async ()
   await fillWorkspace();
   const file = await backUp();
   const store = openWorkspace('new');
-  const { setItem } = lforage;
   let isUnderWay = () => {};
   const underWay = new Promise<void>((resolve) => (isUnderWay = resolve));
-  lforage.setItem = (async (key, value) => {
-    if (key.startsWith('chat-video:')) isUnderWay();
-    await new Promise((resolve) => setTimeout(resolve, 2));
-    return setItem(key, value);
-  }) as typeof setItem;
+  slowWrites('videoData', () => (isUnderWay(), 20));
   const ends: RestoreEnd[] = [];
   try {
     void startRestore(store, {
@@ -1819,36 +1833,15 @@ test('deleting everything ends a restore first, so nothing comes back', async ()
     await clearLocalData();
     await new Promise((resolve) => setTimeout(resolve, 100));
   } finally {
-    lforage.setItem = setItem;
+    slowWrites('videoData', null);
   }
   assert.deepEqual(
-    (await lforage.keys()).filter((key) => key.includes(':new')),
+    (await listRows()).filter((key) => key.includes(',new,')),
     []
   );
 });
 
-test('deleting everything removes every key of the account, and no other', async () => {
-  // Kept elsewhere than in lforage, or not about an account.
-  const elsewhere = new Set<string>([
-    'theme',
-    'polychat-compare-blind',
-    'polychat-web-search-notice-seen',
-    'anonymous-workspace-account',
-    'openrouter-model-pricing',
-    'sidebar_state',
-    'asked-to-keep-storage',
-    // `resetVault` clears the vault.
-    'byok-vault',
-    'byok-meta',
-  ]);
-  const keys = (Object.keys(storedKeys) as StoredKeyName[]).filter((key) => !elsewhere.has(key));
-  for (const key of keys) {
-    for (const account of ['old', 'older']) {
-      // Those kept per record have its id after the account.
-      const isRecord = /^(movie-(world|stories|takes|blob)|chat-video|chat-file)$/.test(key);
-      await lforage.setItem(isRecord ? `${key}:${account}:1` : `${key}:${account}`, []);
-    }
-  }
+test('deleting everything removes every row of the account, and no other', async () => {
   for (const table of db.tables) {
     for (const account of ['old', 'older']) {
       const fields = [table.schema.primKey.keyPath ?? []].flat();
@@ -1866,13 +1859,6 @@ test('deleting everything removes every key of the account, and no other', async
       table.name
     );
   }
-  const left = await lforage.keys();
-  assert.deepEqual(
-    left.filter((key) => /:old(:|$)/.test(key)),
-    [],
-    'Add the key to clearLocalData'
-  );
-  assert.equal(left.length, keys.length);
 });
 
 test('every section owns a stored key, and every key left out says why', () => {
@@ -1890,13 +1876,13 @@ test('every section owns a stored key, and every key left out says why', () => {
 test('nothing stores data outside the keys in storage-keys.ts', () => {
   const allowed: Record<string, RegExp> = {
     'apps/client/app/utils/storage-keys.ts': /localStorage/,
-    'apps/client/app/utils/lforage.ts': /localforage/,
     'apps/client/app/utils/db.ts': /dexie/,
-    'apps/client/app/utils/byok-vault.ts': /localforage/,
+    'apps/client/app/utils/byok-vault.ts': /dexie/,
+    'apps/client/app/utils/move-old-records.ts': /dexie/,
     'apps/client/app/components/ui/sidebar.tsx': /document\.cookie/,
   };
   const direct =
-    /\b(?:localStorage|localforage|dexie|indexedDB|cookieStore|caches\.open)\b|document\.cookie|storage\.getDirectory/g;
+    /\b(?:localStorage|dexie|indexedDB|cookieStore|caches\.open)\b|document\.cookie|storage\.getDirectory/g;
   const offenders: string[] = [];
   for (const root of ['apps/client/app', 'packages/utils/src']) {
     for (const name of readdirSync(root, { recursive: true, encoding: 'utf8' })) {
