@@ -30,16 +30,6 @@ import type {
 import type { Assistant } from '@/utils/assistants';
 import * as db from '@/utils/db';
 import { collectFileIds, hashFile } from '@/utils/file-ids';
-import {
-  deleteOldRecords,
-  isWaiting,
-  markNewTab,
-  moveOldGroup,
-  readOldIds,
-  readOldList,
-  readOldValue,
-  readOldVideoSizes,
-} from '@/utils/move-old-records';
 import { isStorageFull } from '@/utils/save-status';
 import { parseSavedList } from '@/utils/saved-reports/schema';
 import type { SavedReport } from '@/utils/saved-reports/schema';
@@ -87,8 +77,6 @@ export const getAnonymousWorkspaceAccount = () => {
   return accountId;
 };
 
-/** How long a wait for this tab's saves, or for another tab's lock, may take. */
-export const LOCK_WAIT_MS = 10_000;
 /**
  * Every tab holds this lock, shared, for as long as it has an account's chats in memory: some, such
  * as an incognito fork, may name a file that no stored chat does. `removeUnusedFiles` looks for it.
@@ -103,7 +91,6 @@ const holdTab = (accountId: string | null) => {
   tabHold?.release();
   tabHold = null;
   if (!accountId || typeof navigator === 'undefined' || !navigator.locks) return;
-  markNewTab();
   let release = () => {};
   const isHeld = new Promise<boolean>((resolve) => {
     const waiting = new AbortController();
@@ -130,32 +117,16 @@ export const setActiveWorkspaceAccount = (accountId: string | null) => {
 
 export const getActiveWorkspaceAccount = () => activeWorkspaceAccount;
 
-/** What is here, or still waits to be moved. Moved between those two looks, it is here by the third. */
-const readEither = async <T>(readHere: () => Promise<T | null>, readOld: () => Promise<T | null>) =>
-  (await readHere()) ?? (await readOld()) ?? (await readHere());
-
 const readValue = async <T>(
   table: db.ValueTable,
   id: string,
   accountId = activeWorkspaceAccount
-): Promise<T | null> =>
-  accountId
-    ? readEither(
-        () => db.readValue<T>(accountId, table, id),
-        () => readOldValue<T>(accountId, table, id)
-      )
-    : null;
+): Promise<T | null> => (accountId ? db.readValue<T>(accountId, table, id) : null);
 
 /** A blob, by an id that can't be missing: that would be a bug. */
 const readBlob = async (table: db.BlobTable, id: string): Promise<Blob | null> => {
-  const accountId = activeWorkspaceAccount;
   if (!isRecordId(id)) throw new Error(`Missing ${table} id.`);
-  return accountId
-    ? readEither(
-        () => db.readBlob(accountId, table, id),
-        () => readOldValue<Blob>(accountId, table, id)
-      )
-    : null;
+  return activeWorkspaceAccount ? db.readBlob(activeWorkspaceAccount, table, id) : null;
 };
 
 const readSetting = <T>(name: StoredKeyName, accountId = activeWorkspaceAccount) =>
@@ -166,22 +137,13 @@ const writeSetting = async (
   value: unknown,
   accountId = activeWorkspaceAccount
 ) => {
-  if (!accountId) return;
-  // Settings that wait are replaced by any that are here.
-  await moveOldGroup(accountId, 'settings');
-  await db.writeValue(accountId, 'settings', name, value);
+  if (accountId) await db.writeValue(accountId, 'settings', name, value);
 };
 
 const readList = async <T extends { id: string }>(table: db.ListTable): Promise<T[]> => {
-  const accountId = activeWorkspaceAccount;
-  if (!accountId) return [];
-  // First: once moved, they are in the other.
-  const old = await readOldList<T>(accountId, table);
-  const rows = await db.readList<T>(accountId, table);
-  const ids = new Set(rows.map(({ id }) => id));
-  return db
-    .inListOrder([...rows, ...old.filter(({ id }) => !ids.has(id))])
-    .map(({ value }) => value);
+  if (!activeWorkspaceAccount) return [];
+  const rows = await db.readList<T>(activeWorkspaceAccount, table);
+  return rows.map(({ value }) => value);
 };
 
 /** See `updateList` in `db.ts`. */
@@ -190,18 +152,12 @@ const updateList = async <T extends { id: string }>(
   change: (items: T[]) => T[],
   fileIds?: Iterable<string>
 ): Promise<T[]> => {
-  const accountId = activeWorkspaceAccount;
-  if (!accountId) throw new Error('No workspace is active.');
-  await moveOldGroup(accountId, table);
-  return db.updateList(accountId, table, change, fileIds);
+  if (!activeWorkspaceAccount) throw new Error('No workspace is active.');
+  return db.updateList(activeWorkspaceAccount, table, change, fileIds);
 };
 
-/** Also when what waits can't be moved, such as on a full disk. */
 const clearList = async (table: db.ListTable) => {
-  const accountId = activeWorkspaceAccount;
-  if (!accountId) return;
-  await deleteOldRecords(accountId, (old) => old?.table === table);
-  await db.updateList(accountId, table, () => []);
+  if (activeWorkspaceAccount) await db.updateList(activeWorkspaceAccount, table, () => []);
 };
 
 export const getConfig = () => readSetting<IConfig>(settingsKey);
@@ -323,11 +279,7 @@ export const removeDemoThreads = async () => {
 };
 
 export const deleteAllChats = async () => {
-  if (!activeWorkspaceAccount) return;
-  const accountId = activeWorkspaceAccount;
-  // First, or one could still be moved after the others are gone.
-  await deleteOldRecords(accountId, (old) => old?.table === 'videoData');
-  await db.deleteChatRows(accountId);
+  if (activeWorkspaceAccount) await db.deleteChatRows(activeWorkspaceAccount);
 };
 
 export type CompareWinner = enabledModelsType | 'tie' | 'none';
@@ -649,11 +601,7 @@ export const addCompareRuns = async (runs: readonly ICompareRun[], fileIds?: Ite
 };
 
 export const clearLocalData = async () => {
-  const accountId = activeWorkspaceAccount;
-  if (!accountId) return;
-  // First, or one could still be moved after the others are gone.
-  await deleteOldRecords(accountId);
-  await db.deleteAccountRows(accountId);
+  if (activeWorkspaceAccount) await db.deleteAccountRows(activeWorkspaceAccount);
 };
 
 /*
@@ -679,13 +627,8 @@ export const isRecordId = (id: unknown): id is string =>
 export const getSavedVideo = (jobId: string) => readBlob('videoData', jobId);
 
 /** The size of each saved video, by provider job. */
-export const getSavedVideoSizes = async (): Promise<Map<string, number>> => {
-  const accountId = activeWorkspaceAccount;
-  if (!accountId) return new Map();
-  // First: once moved, they are in the other.
-  const old = await readOldVideoSizes(accountId);
-  return new Map([...old, ...(await db.readVideoSizes(accountId))]);
-};
+const getSavedVideoSizes = async (): Promise<Map<string, number>> =>
+  activeWorkspaceAccount ? db.readVideoSizes(activeWorkspaceAccount) : new Map();
 
 const addUp = (sizes: ReadonlyMap<string, number>) =>
   [...sizes.values()].reduce((sum, size) => sum + size, 0);
@@ -709,12 +652,11 @@ export const saveVideo = async (
   try {
     let here = await getSavedVideo(jobId);
     if (!here) {
-      const old = await readOldVideoSizes(accountId);
       const outcome = await db.writeVideo(
         accountId,
         jobId,
         blob,
-        (sizes) => addUp(new Map([...old, ...sizes])) + blob.size > limit
+        (sizes) => addUp(sizes) + blob.size > limit
       );
       if (outcome === 'refused') return 'full';
       const readHere = () => db.readBlob(accountId, 'videoData', jobId);
@@ -761,10 +703,7 @@ export const removeVideosOf = async (
   const jobIds = new Set(videoJobIds(deleted));
   if (!accountId || !jobIds.size) return;
   const used = await usedVideoJobIds(inMemory);
-  const isUnused = (jobId: string) => jobIds.has(jobId) && !used.has(jobId);
-  // First, or one could still be moved after the others are gone.
-  await deleteOldRecords(accountId, (old) => old?.table === 'videoData' && isUnused(old.id));
-  await db.removeUnusedVideos(accountId, isUnused);
+  await db.removeUnusedVideos(accountId, (jobId) => jobIds.has(jobId) && !used.has(jobId));
 };
 
 const UNUSED_VIDEO_KEPT_MS = 24 * 60 * 60 * 1000;
@@ -776,7 +715,7 @@ const UNUSED_VIDEO_KEPT_MS = 24 * 60 * 60 * 1000;
 export const sweepSavedVideos = async (inMemory: readonly IMessage[] = [], now = Date.now()) => {
   const accountId = activeWorkspaceAccount;
   if (!accountId) return;
-  // Read first: most people have no saved videos. One still to be moved is looked at once it is here.
+  // Read first: most people have no saved videos.
   const saved = [...(await db.readVideoSizes(accountId)).keys()];
   if (!saved.length) return;
   const used = await usedVideoJobIds(inMemory);
@@ -806,9 +745,9 @@ export const hasChatFile = async (fileId: string) =>
  * The file, or null when this browser no longer has it whole. One whose data was lost on disk still
  * comes with its size: reading it then fails, or gives nothing, so its content is checked.
  */
-export const readChatFile = async (fileId: string, accountId = activeWorkspaceAccount) => {
+export const readChatFile = async (fileId: string) => {
   try {
-    const blob = accountId ? await db.readFile(accountId, fileId) : null;
+    const blob = await getChatFile(fileId);
     return blob && (await hashFile(blob)) === fileId ? blob : null;
   } catch (error) {
     console.error('Failed to read a file', error);
@@ -822,11 +761,11 @@ export const getChatFileIds = async () =>
 /** Call it before the messages that name the file are written, never the other way round. */
 export const saveChatFile = async (
   fileId: string,
-  blob: Blob,
-  accountId = activeWorkspaceAccount
+  blob: Blob
 ): Promise<'saved' | 'full' | 'failed'> => {
+  const accountId = activeWorkspaceAccount;
   if (!accountId) return 'failed';
-  if (await readChatFile(fileId, accountId)) return 'saved';
+  if (await readChatFile(fileId)) return 'saved';
   try {
     return (await db.writeFile(accountId, fileId, blob)) ? 'saved' : 'failed';
   } catch (error) {
@@ -853,13 +792,11 @@ export const removeUnusedFiles = async (
 ) => {
   const accountId = activeWorkspaceAccount;
   if (!accountId || (among && !among.size) || (await isOpenInOtherTab(accountId))) return;
-  // Pictures of runs being moved are stored before the runs that name them.
-  if (await isWaiting(accountId, ['compareRuns'])) return;
   await db.removeUnusedFiles(accountId, () => collectFileIds(getInMemory()), among);
 };
 
 /** True, too, when it can't be told. A tab opened later reads the messages as stored now. */
-export const isOpenInOtherTab = async (accountId: string) => {
+const isOpenInOtherTab = async (accountId: string) => {
   if (tabHold?.accountId !== accountId || !(await tabHold.isHeld)) return true;
   const { held = [] } = await navigator.locks.query();
   return held.filter(({ name }) => name === tabLock(accountId)).length > 1;
@@ -939,10 +876,7 @@ export const getMovieBlob = (blobKey: string) => readBlob('movieBlobs', blobKey)
 
 export const getMovieBlobKeys = async () => {
   const accountId = activeWorkspaceAccount;
-  if (!accountId) return new Set<string>();
-  // First: once moved, they are in the other.
-  const old = await readOldIds(accountId, 'movieBlobs');
-  return new Set([...old, ...(await db.readIds(accountId, 'movieBlobs'))]);
+  return new Set(accountId ? await db.readIds(accountId, 'movieBlobs') : []);
 };
 
 /** Blobs are immutable: a key is written once and never overwritten. */
@@ -983,14 +917,6 @@ export const saveMovieBundle = async (bundle: MovieUniverseBundle) => {
 export const deleteMovieUniverse = (universeId: string) =>
   updateMovieUniverses((universes) => universes.filter(({ id }) => id !== universeId));
 
-const movieTables = [
-  'movieUniverses',
-  'movieWorlds',
-  'movieStories',
-  'movieTakes',
-  'movieBlobs',
-] as const;
-
 const moviesLock = () => `polychat-movies:${activeWorkspaceAccount}`;
 
 /**
@@ -1026,8 +952,6 @@ export const sweepMovieStorage = async () => {
 const removeUnusedMovieRecords = async () => {
   const accountId = activeWorkspaceAccount;
   if (!accountId) return;
-  // What still waits to be moved may be what names a record that is here.
-  if (await isWaiting(accountId, [...movieTables])) return;
   const universeIds = (await getMovieUniverses()).map(({ id }) => id);
   const [worlds, storyData] = await Promise.all([
     Promise.all(universeIds.map(getMovieWorld)),

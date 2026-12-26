@@ -68,7 +68,7 @@ interface VideoRow {
 }
 
 /** A setting, a document or an item of a list. */
-export interface ValueRow<T = unknown> {
+interface ValueRow<T = unknown> {
   account: string;
   id: string;
   /** Where in its list, which goes from the smallest up. */
@@ -515,11 +515,10 @@ export const readValue = async <T>(account: string, table: ValueTable, id: strin
 export const writeValue = async (account: string, table: ValueTable, id: string, value: unknown) =>
   void (await db[table].put({ account, id, value }));
 
-export const inListOrder = <T>(rows: ValueRow<T>[]) =>
-  rows.sort((a, b) => a.position! - b.position!);
-
 export const readList = async <T>(account: string, table: ListTable) =>
-  inListOrder((await startingWith(table, account).toArray()) as ValueRow<T>[]);
+  ((await startingWith(table, account).toArray()) as ValueRow<T>[]).sort(
+    (a, b) => a.position! - b.position!
+  );
 
 /** Compare's lists go by time, newest first, and the others stay in the order they are given. */
 const getPosition = (table: ListTable, item: object, index: number) => {
@@ -588,7 +587,7 @@ export const writeVideo = (
   account: string,
   id: string,
   blob: Blob,
-  isRefused: (sizes: ReadonlyMap<string, number>) => boolean = () => false
+  isRefused: (sizes: ReadonlyMap<string, number>) => boolean
 ): Promise<'written' | 'here' | 'refused'> =>
   db.transaction('rw', [db.videos, db.videoData], async () => {
     const sizes = await readVideoSizes(account);

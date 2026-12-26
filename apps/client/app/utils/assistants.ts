@@ -88,14 +88,6 @@ export const getRowAssistants = (assistants: readonly Assistant[], keptId?: stri
   return kept ? [...newest.slice(0, -1), kept] : newest;
 };
 
-/** The old "Custom instructions" text as an assistant, or nothing when there was none. */
-export const migrateCustomInstructions = (customInstructions: string | undefined): Assistant[] => {
-  const instructions = customInstructions?.trim();
-  return instructions
-    ? [{ id: LEGACY_ASSISTANT_ID, name: 'Custom', instructions, createdAt: Date.now() }]
-    : [];
-};
-
 export interface AssistantProblems {
   name?: string;
   instructions?: string;

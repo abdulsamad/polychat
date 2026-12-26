@@ -44,17 +44,22 @@ import { DOCX_MEDIA_TYPE, PDF_MEDIA_TYPE, PPTX_MEDIA_TYPE } from '@/utils';
 import { requestDataCheck, getDataChecks } from '@/utils/data-check';
 import { decodeDataUrl } from '@/utils/data-url';
 import {
+  clearCompareRuns,
+  clearCompareVotes,
   clearLocalData,
   deleteAllChats,
   deleteCompareRuns,
   getChatFile,
   getChatFileIds,
+  getCompareRuns,
+  getCompareVotes,
   getMessages,
   hashFile,
   readChatFile,
   removeUnusedFiles,
   saveChatFile,
   saveCompareRuns,
+  saveCompareVote,
   setActiveWorkspaceAccount,
   type ICompareRun,
 } from '@/utils/storage';
@@ -559,6 +564,23 @@ test('each account has its own files, and deleting everything removes only its o
     setActiveWorkspaceAccount(theirs);
     assert.deepEqual(await getChatFileIds(), [fileId]);
   }
+});
+
+test("clearing Compare's history or its votes leaves the other, and other accounts", async () => {
+  const vote = { id: 'v', timestamp: 1, prompt: 'P', results: [], winner: 'tie' as const };
+  const counts = async () => [(await getCompareRuns()).length, (await getCompareVotes()).length];
+  const accounts = [`cleared-${account}`, `cleared-${account}-2`];
+  for (const own of accounts) {
+    setActiveWorkspaceAccount(own);
+    await saveCompareRuns([runWith('r', await keepAsPointer(attach('a')))]);
+    await saveCompareVote(vote);
+  }
+  await clearCompareRuns();
+  assert.deepEqual(await counts(), [0, 1]);
+  await clearCompareVotes();
+  assert.deepEqual(await counts(), [0, 0]);
+  setActiveWorkspaceAccount(accounts[0]);
+  assert.deepEqual(await counts(), [1, 1]);
 });
 
 test('a tab holds the files of the open account only', async () => {
