@@ -2,8 +2,9 @@ import type { ImageAttachment } from 'utils';
 
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import type { IMessage } from '@/store';
+import { isReadingFile } from '@/utils/chat-context';
 import { getLargePdfs } from '@/utils/pdf';
-import { isDocument, isPythonFile } from '@/utils/python/chat-files';
+import { isDocument, isPdf, isPythonFile } from '@/utils/python/chat-files';
 
 /** Older chats may hold a .doc file, which the other providers' SDKs refuse. */
 const isRefusedWordFile = (mediaType: string, model: ModelOption) =>
@@ -36,6 +37,62 @@ export const canModelReadFiles = (
             isDocument({ mediaType }) ||
             (runsPython && isPythonFile({ mediaType })))
   );
+
+/**
+ * Whether this model's provider refused the pages or pictures of an earlier document, as it would
+ * again on every turn.
+ */
+export const wereItsPagesRefused = (
+  messages: readonly Pick<IMessage, 'wereRefused' | 'metadata'>[],
+  document: object | undefined,
+  model: string | undefined
+) => {
+  const at = messages.findIndex((message) => message === document);
+  return (
+    at !== -1 &&
+    messages
+      .slice(at + 1)
+      .some(({ wereRefused, metadata }) => wereRefused && metadata.model === model)
+  );
+};
+
+/**
+ * What becomes of an earlier document's files with a new prompt. They go again just as they did the
+ * first time, but only when the model sees one of the documents: Python has its files anyway.
+ */
+export const sortEarlierFiles = (
+  model: ModelOption | undefined,
+  files: readonly ImageAttachment[],
+  {
+    asked,
+    runsPython,
+    wasRefused = false,
+  }: {
+    /** Those of the new prompt, which share what a provider takes. */
+    asked: readonly ImageAttachment[];
+    runsPython: boolean;
+    /** See {@link wereItsPagesRefused}. */
+    wasRefused?: boolean;
+  }
+) => {
+  const large = getLargePdfs([...files, ...asked], model?.provider);
+  const isSeen = (file: ImageAttachment) =>
+    canModelReadFiles(model, [file]) && !large.includes(file) && !(wasRefused && isPdf(file));
+  const isTaken = (file: ImageAttachment) =>
+    isSeen(file) || (runsPython && canModelReadFiles(model, [file], true));
+  const documents = files.filter(isReadingFile);
+  const refused = wasRefused
+    ? documents.filter((file) => isPdf(file) && !large.includes(file))
+    : [];
+  const others = documents.filter((file) => !refused.includes(file));
+  return {
+    sent: documents.some(isSeen) ? files.filter(isTaken) : [],
+    refused,
+    /** PDFs whose text Python reads, while the model doesn't see their pages. */
+    forPython: others.filter((file) => isPdf(file) && !isSeen(file) && isTaken(file)),
+    unreadable: others.filter((file) => !isTaken(file)),
+  };
+};
 
 /** A video that was paid for and can still be watched or fetched. No resend may replace it. */
 export const isPaidVideo = (message: IMessage) =>

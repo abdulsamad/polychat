@@ -728,7 +728,7 @@ const ThreadSettingsFields = ({
               {toggleRow(
                 'preserve-context',
                 'Preserve Context',
-                'Sends recent messages so replies follow the chat. Uses more tokens.',
+                'Sends recent messages, and on your own key your latest document, so replies follow the chat. Uses more tokens.',
                 conversationContextMode === 'multi-turn',
                 (checked) =>
                   onChange({ conversationContextMode: checked ? 'multi-turn' : 'single-turn' })

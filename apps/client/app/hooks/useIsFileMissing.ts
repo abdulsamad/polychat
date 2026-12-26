@@ -5,6 +5,29 @@ import { useIsStaticExport } from '@/components/Message/static-export';
 import { getChatFile } from '@/utils/lforage';
 import { isPointer } from '@/utils/stored-files';
 
+/** The ids of those that this browser no longer has. */
+export const useMissingFiles = (files: readonly ImageAttachment[]) => {
+  const [missing, setMissing] = useState<readonly string[]>([]);
+
+  useEffect(() => {
+    let isCurrent = true;
+    setMissing([]);
+    const find = async () => {
+      const gone: string[] = [];
+      for (const file of files) {
+        if (isPointer(file) && file.fileId && !(await getChatFile(file.fileId))) gone.push(file.id);
+      }
+      if (isCurrent && gone.length) setMissing(gone);
+    };
+    find().catch((error) => console.error('Failed to look for a file', error));
+    return () => {
+      isCurrent = false;
+    };
+  }, [files]);
+
+  return missing;
+};
+
 /** Whether the browser no longer has a file kept apart from its message. */
 export const useIsFileMissing = (attachment: ImageAttachment) => {
   const isStaticExport = useIsStaticExport();
