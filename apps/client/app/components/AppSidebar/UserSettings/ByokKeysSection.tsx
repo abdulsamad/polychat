@@ -13,6 +13,7 @@ import { DEFAULT_OLLAMA_URL, getOllamaOriginsCommand } from '@/utils/ollama';
 import { BrandLogo } from '@/components/BrandLogo';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { SecretInput } from '@/components/ui/secret-input';
 import { Spinner } from '@/components/ui/spinner';
 import CopyButton from '@/components/Message/CopyButton';
 import {
@@ -305,7 +306,7 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
     passphraseFormFor,
     setupError,
     provider,
-    setProvider,
+    pickProvider,
     apiKey,
     setApiKey,
     configuredProviderIds,
@@ -453,7 +454,7 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
       )}
 
       <div className="grid gap-3 sm:grid-cols-[11rem_1fr]">
-        <Select value={provider} onValueChange={(value) => setProvider(value as ByokProvider)}>
+        <Select value={provider} onValueChange={(value) => pickProvider(value as ByokProvider)}>
           <SelectTrigger className="bg-background/70">
             <SelectValue />
           </SelectTrigger>
@@ -472,18 +473,29 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
           </SelectContent>
         </Select>
         <div className="relative">
-          <Input
-            ref={apiKeyInputRef}
-            type={isOllama ? 'url' : 'password'}
-            inputMode={isOllama ? 'url' : undefined}
-            value={apiKey}
-            onChange={(event) => setApiKey(event.target.value)}
-            placeholder={isOllama ? DEFAULT_OLLAMA_URL : 'Provider API key'}
-            aria-label={isOllama ? 'Ollama server URL' : 'Provider API key'}
-            autoComplete="off"
-            spellCheck={false}
-            className="pr-11"
-          />
+          {isOllama ? (
+            <Input
+              ref={apiKeyInputRef}
+              type="url"
+              inputMode="url"
+              value={apiKey}
+              onChange={(event) => setApiKey(event.target.value)}
+              placeholder={DEFAULT_OLLAMA_URL}
+              aria-label="Ollama server URL"
+              autoComplete="off"
+              spellCheck={false}
+              className="pr-11"
+            />
+          ) : (
+            <SecretInput
+              ref={apiKeyInputRef}
+              value={apiKey}
+              onChange={(event) => setApiKey(event.target.value)}
+              placeholder="Provider API key"
+              aria-label="Provider API key"
+              className="pr-11"
+            />
+          )}
           <Button
             type="button"
             variant="ghost"
