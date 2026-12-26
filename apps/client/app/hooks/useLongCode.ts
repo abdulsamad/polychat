@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 
 import { moveThread, stopFollowing } from '@/hooks/useFollowLatest';
+import { UNCOVER_EVENT } from '@/utils/message-landing';
 
 /** A longer block is cut to `CAPPED_LINES` and a half, whose cut line shows there is more. */
 const MAX_FULL_LINES = 25;
@@ -105,15 +106,19 @@ const useLongCode = (lineCount: number, isWriting: boolean) => {
     };
   };
 
-  /** Opens the code at once, moving the thread so what was found stays in view. */
-  const reveal = (distance: number) => {
-    const viewport = getViewport();
-    if (viewport) stopFollowing(viewport);
+  const openAtOnce = () => {
     stopGlideRef.current?.();
     flushSync(() => {
       setIsExpanded(true);
       setIsGliding(false);
     });
+  };
+
+  /** Opens the code at once, moving the thread so what was found stays in view. */
+  const reveal = (distance: number) => {
+    const viewport = getViewport();
+    if (viewport) stopFollowing(viewport);
+    openAtOnce();
     if (viewport) moveThread(viewport, viewport.scrollTop + distance);
   };
 
@@ -139,6 +144,19 @@ const useLongCode = (lineCount: number, isWriting: boolean) => {
     };
     document.addEventListener('selectionchange', revealSelected);
     return () => document.removeEventListener('selectionchange', revealSelected);
+  }, [isCapped]);
+
+  // A chat opened at a line that is cut off, which then brings the line into view itself. It can ask
+  // as soon as the code is drawn, before an effect would listen.
+  useLayoutEffect(() => {
+    if (!isCapped) return;
+    const uncover = (event: Event) => {
+      if (!(event.target instanceof Node) || !panelRef.current?.contains(event.target)) return;
+      event.preventDefault();
+      openAtOnce();
+    };
+    document.addEventListener(UNCOVER_EVENT, uncover);
+    return () => document.removeEventListener(UNCOVER_EVENT, uncover);
   }, [isCapped]);
 
   return { panelRef, isLong, isExpanded, isCapped, isGliding, toggle, revealScrolled };

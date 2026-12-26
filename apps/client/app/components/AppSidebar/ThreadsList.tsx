@@ -44,6 +44,7 @@ import {
   IThreads,
   type IMessage,
   areChatsLoadingAtom,
+  chatSearchAtom,
   chatsBusyElsewhereAtom,
   clearThreadChatErrorAtom,
   enqueuePersistence,
@@ -51,6 +52,7 @@ import {
   incognitoThreadsAtom,
   loadChatAtom,
   loadOtherChatsAtom,
+  NO_CHAT_SEARCH,
   refreshThreadsAtom,
   removeThreadMessagesAtom,
   replaceMessagesAtom,
@@ -72,13 +74,14 @@ import {
   searchThreads,
   splitByTerms,
   toSearchTerms,
-  type SearchSnippet,
+  type ThreadSearchResult,
 } from '@/utils/thread-search';
 import {
   exportThreadJson,
   exportThreadMarkdown,
   formatThreadForSharing,
 } from '@/utils/thread-export';
+import { getMessageLink } from '@/utils/message-link';
 import { MAX_IMPORT_MB } from '@/utils/thread-import';
 import {
   getListedForkName,
@@ -134,7 +137,7 @@ import {
 
 import DeleteAlert from './DeleteAlert';
 import ExportPageDialog, { type PageExport } from './ExportPageDialog';
-import SearchResultsMotion from './SearchResultsMotion';
+import SearchResultsMotion, { getListViewport } from './SearchResultsMotion';
 
 // A chat's actions open from a right click or long press on its row, and from its More button.
 const contextMenuParts = {
@@ -277,19 +280,16 @@ const ThreadsList = () => {
   const { open, isMobile, setOpenMobile } = useSidebar();
 
   // Search across chat titles and messages, all stored in this browser.
-  const [query, setQuery] = useState('');
+  const [{ isOpen: isSearchOpen, query }, setSearch] = useAtom(chatSearchAtom);
   const deferredQuery = useDeferredValue(query);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchToggleRef = useRef<HTMLButtonElement>(null);
-  const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isSearchInstant, setIsSearchInstant] = useState(false);
   const canSearch = threads.length > 0;
   // Search leaves with the last chat, or its old query would hide the next one.
   useLayoutEffect(() => {
-    if (canSearch) return;
-    setIsSearchOpen(false);
-    setQuery('');
-  }, [canSearch]);
+    if (hasLoaded && !canSearch) setSearch(NO_CHAT_SEARCH);
+  }, [canSearch, hasLoaded, setSearch]);
   const searchTerms = useMemo(() => toSearchTerms(deferredQuery), [deferredQuery]);
   const isSearching = searchTerms.length > 0;
   // On phones back closes the search before it closes the sidebar. The desktop sidebar is part of
@@ -350,7 +350,7 @@ const ThreadsList = () => {
   ]);
 
   const searchResults = useMemo(() => {
-    if (!isSearching) return null;
+    if (!isSearching || !canSearch) return null;
     return searchThreads(
       threads.map(({ id, metadata }) => ({
         id,
@@ -360,7 +360,7 @@ const ThreadsList = () => {
       messagesByThread,
       deferredQuery
     );
-  }, [deferredQuery, isSearching, messagesByThread, threads]);
+  }, [canSearch, deferredQuery, isSearching, messagesByThread, threads]);
   const isSimilarOnly = Boolean(searchResults?.[0]?.isSimilar);
   // Search lists matches on their own; otherwise forks sit under the chat they came from, and the
   // example chats wait in their own group below the person's chats.
@@ -376,8 +376,8 @@ const ThreadsList = () => {
     ? groups
     : groups.filter(({ thread }) => !thread.metadata.pinned);
   const isExamplesOpen = examplesOpen ?? exampleThreads.some(({ id }) => id === params.threadId);
-  const snippets = new Map<string, SearchSnippet | undefined>(
-    searchResults?.map(({ id, snippet }) => [id, snippet])
+  const resultsById = new Map<string, ThreadSearchResult>(
+    searchResults?.map((result) => [result.id, result])
   );
 
   useEffect(() => {
@@ -409,7 +409,7 @@ const ThreadsList = () => {
     renamedIdRef.current = null;
     renamedResultRef.current = null;
     setThreadToRename(null);
-    setQuery(value);
+    setSearch((current) => ({ ...current, query: value }));
   };
   const clearSearch = () => {
     changeQuery('');
@@ -419,14 +419,14 @@ const ThreadsList = () => {
     // An inert field refuses focus, and iPhones open the keyboard only within the tap.
     flushSync(() => {
       setIsSearchInstant(isInstant);
-      setIsSearchOpen(true);
+      setSearch((current) => ({ ...current, isOpen: true }));
     });
     searchInputRef.current?.focus({ preventScroll: true });
   };
   const closeSearch = (isInstant = false) => {
     setIsSearchInstant(isInstant);
-    setIsSearchOpen(false);
     changeQuery('');
+    setSearch(NO_CHAT_SEARCH);
     searchToggleRef.current?.focus({ preventScroll: true });
   };
   useEffect(() => {
@@ -585,6 +585,21 @@ const ThreadsList = () => {
 
   // Pin and Unpin move a chat between sections, possibly out of view, so the list follows it there.
   const listRef = useRef<HTMLDivElement>(null);
+  // The phone's sidebar opens again with its results where they were left.
+  const isListPlacedRef = useRef(false);
+  useLayoutEffect(() => {
+    if (!hasLoaded || isListPlacedRef.current) return;
+    isListPlacedRef.current = true;
+    const viewport = getListViewport(listRef.current);
+    if (viewport && query) viewport.scrollTop = store.get(chatSearchAtom).scrollTop;
+  }, [hasLoaded, query, store]);
+  useLayoutEffect(
+    () => () => {
+      const scrollTop = getListViewport(listRef.current)?.scrollTop ?? 0;
+      setSearch((current) => (current.query ? { ...current, scrollTop } : current));
+    },
+    [setSearch]
+  );
   const movedThreadRef = useRef<{ id: string; pinned: boolean } | null>(null);
   useEffect(() => {
     const moved = movedThreadRef.current;
@@ -687,7 +702,10 @@ const ThreadsList = () => {
     } = item;
     const displayName = name || format(new Date(timestamp), 'hh:mm a - dd/MM/yy');
     const isSelected = id === params.threadId;
-    const snippet = snippets.get(id);
+    const { snippet, messageId } = resultsById.get(id) ?? {};
+    // To the message the snippet is from, or else just the chat.
+    const messageLink =
+      messageId && snippet && getMessageLink(id, messageId, { snippet, query: deferredQuery });
     const activity = threadChatState[id];
     const error = threadChatErrors[id];
     // Not `isFork`: search lists a fork on its own row, and it still can't be pinned.
@@ -862,10 +880,12 @@ const ThreadsList = () => {
                     (snippet || forkOf) && 'h-auto items-start py-2 pr-9 pointer-coarse:h-auto'
                   )}>
                   <NavLink
-                    to={`/${id}`}
+                    to={messageLink ? messageLink.to : `/${id}`}
+                    state={messageLink ? messageLink.state : undefined}
+                    replace={isSelected}
                     onClick={(ev) => {
                       if (isSelected) {
-                        ev.preventDefault();
+                        if (!messageLink) ev.preventDefault();
                         setOpenMobile(false);
                         return;
                       }
@@ -878,7 +898,7 @@ const ThreadsList = () => {
                       }
                     }}
                     preventScrollReset
-                    viewTransition>
+                    viewTransition={!isSelected}>
                     <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                       <span className="flex w-full min-w-0 items-center gap-2 overflow-hidden">
                         {!activity && busyElsewhere[id] && (
@@ -1042,7 +1062,7 @@ const ThreadsList = () => {
           }
         }}>
         <h2 className="chat-search-title px-2 text-sm font-semibold">Chats</h2>
-        {canSearch && (
+        {(canSearch || isSearchOpen) && (
           <>
             <div className="chat-search-field absolute inset-0" inert={!isSearchOpen}>
               <SearchIcon
