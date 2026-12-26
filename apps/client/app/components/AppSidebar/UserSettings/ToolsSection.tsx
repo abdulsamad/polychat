@@ -9,7 +9,7 @@ import {
 
 import { FIRECRAWL_KEYS_URL } from '@/utils/firecrawl';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { SecretInput } from '@/components/ui/secret-input';
 import { Spinner } from '@/components/ui/spinner';
 import {
   KeyNoticeBox,
@@ -187,16 +187,13 @@ const ToolsSection = ({ sectionRef, byok, onUnlock }: ToolsSectionProps) => {
         {isFirecrawlSaved && !isReplacing ? null : (
           <>
             <div className="relative">
-              <Input
+              <SecretInput
                 ref={toolKeyInputRef}
                 autoFocus={isReplacing}
-                type="password"
                 value={toolKey}
                 onChange={(event) => setToolKey(event.target.value)}
                 placeholder="Firecrawl API key"
                 aria-label="Firecrawl API key"
-                autoComplete="off"
-                spellCheck={false}
                 className="pr-11 pointer-coarse:h-11 pointer-coarse:pr-12"
               />
               <Button
