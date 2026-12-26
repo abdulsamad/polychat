@@ -2,6 +2,7 @@ import type { ImageAttachment } from 'utils';
 
 import { downloadBlob, PDF_MEDIA_TYPE } from '@/utils';
 import { decodeDataUrl } from '@/utils/data-url';
+import { DemoFileError } from '@/utils/demo-files';
 import { hasPdfMark, PDF_MARK_WITHIN } from '@/utils/pdf';
 import { isPointer, readStoredFile } from '@/utils/stored-files';
 
@@ -33,14 +34,16 @@ const decodePdf = ({ dataUrl }: ImageAttachment) => {
  */
 export const openPdf = async (
   attachment: ImageAttachment
-): Promise<'opened' | 'blocked' | 'missing' | 'not-pdf'> => {
+): Promise<'opened' | 'blocked' | 'missing' | 'not-loaded' | 'not-pdf'> => {
   const isStored = isPointer(attachment);
   // One kept apart is read only after the press, by when no tab may be opened any more.
   const waiting = isStored && opensPdfInTab() ? window.open('', '_blank') : undefined;
   if (waiting === null) return 'blocked';
   if (waiting) waiting.opener = null;
   const file = isStored
-    ? await readPdf(attachment).catch(() => 'missing' as const)
+    ? await readPdf(attachment).catch((error: unknown) =>
+        error instanceof DemoFileError ? ('not-loaded' as const) : ('missing' as const)
+      )
     : decodePdf(attachment);
   if (typeof file === 'string') {
     waiting?.close();

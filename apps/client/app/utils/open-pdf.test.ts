@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 
 import { hashFile, saveChatFile, setActiveWorkspaceAccount } from './lforage';
+import { demoFiles } from './demo-files';
 import { openPdf } from './open-pdf';
 
 const attach = (dataUrl: string, fileId?: string) =>
@@ -71,7 +72,7 @@ test('a blocked tab is said, and its address is freed at once', async () => {
   assert.equal(freed.length, 1);
 });
 
-test('a stored PDF gets its tab in the press, before it is read', async () => {
+test('a stored PDF gets its tab in the press, before it is read', async (context) => {
   setActiveWorkspaceAccount('open-pdf');
   const keep = async (text: string) => {
     const blob = new Blob([text]);
@@ -102,6 +103,13 @@ test('a stored PDF gets its tab in the press, before it is read', async () => {
   assert.equal(isClosed, false);
 
   assert.equal(await openPdf(attach('', '0'.repeat(64))), 'missing');
+  assert.equal(isClosed, true);
+  isClosed = false;
+  // An example's file is fetched, and may be had at the next press.
+  context.mock.method(globalThis, 'fetch', async () => {
+    throw new TypeError('Failed to fetch');
+  });
+  assert.equal(await openPdf(attach('', Object.keys(demoFiles)[0])), 'not-loaded');
   assert.equal(isClosed, true);
   isClosed = false;
   assert.equal(await openPdf(await keep('<script>1</script>')), 'not-pdf');

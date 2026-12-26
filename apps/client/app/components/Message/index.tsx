@@ -269,9 +269,11 @@ const MessageContent = ({
   const displayModel = thread?.metadata.isDemo
     ? thread.metadata.demoKeyModel
       ? `Example - ${thread.metadata.demoKeyModel} with an API key`
-      : 'Example'
+      : modelOption
+        ? `Example - ${modelOption.text}`
+        : 'Example'
     : model;
-  // The mark sits beside the name it stands for, so it is decorative. Examples name no model.
+  // The mark sits beside the name it stands for, so it is decorative. Examples have none.
   const creditsChip = firecrawlCredits ? (
     <span
       title="What this reply's searches and page reads cost, as Firecrawl reports it."
@@ -732,7 +734,6 @@ const MessageContent = ({
                         reasoning={reasoning}
                         isStreaming={requestState === 'streaming'}
                         reasoningComplete={reasoningComplete}
-                        defaultOpen={thread?.metadata.isDemo}
                       />
                     )}
                     {/* Above the answer, which is written after them: the thread follows its end. */}

@@ -5,6 +5,7 @@ import type { ImageAttachment } from 'utils';
 
 import FileButton from '@/components/FileButton';
 import { cleanText } from '@/utils/data-check/values';
+import { DEMO_FILE_PROBLEM } from '@/utils/demo-files';
 import { openPdf, opensPdfInTab } from '@/utils/open-pdf';
 import { FILE_MISSING_TEXT } from '@/utils/stored-files';
 import { useOpenFile } from '.';
@@ -39,6 +40,8 @@ const OpenFileButton = ({ attachment, opening, detail, ...classNames }: OpenFile
       });
     } else if (result === 'missing') {
       toast.error(FILE_MISSING_TEXT);
+    } else if (result === 'not-loaded') {
+      toast.error(DEMO_FILE_PROBLEM.title, { description: DEMO_FILE_PROBLEM.detail });
     } else if (result === 'not-pdf') {
       toast.error("This file can't be opened as a PDF", {
         description: 'It may be damaged or another kind of file. You can still download it.',
