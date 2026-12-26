@@ -367,7 +367,7 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
             <p className="text-xs font-medium text-foreground">Added provider keys</p>
             <span className="text-[11px] text-muted-foreground">{addedCount} configured</span>
           </div>
-          <div ref={keyListRef} className="grid gap-2 sm:grid-cols-2">
+          <div ref={keyListRef} className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {configuredProviderIds.map((providerId) => (
               <KeyRow key={providerId} providerId={providerId} label={labelOf(providerId)} saved>
                 <Button
