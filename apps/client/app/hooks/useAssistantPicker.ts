@@ -22,7 +22,7 @@ import {
   type AssistantModel,
 } from '@/utils/assistants';
 import { getProviderKeyStatus } from '@/utils/byok-vault';
-import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
+import { getAnonymousWorkspaceAccount } from '@/utils/storage';
 
 /**
  * Picks who answers, moving to an assistant's preferred model when it can be used. The models come

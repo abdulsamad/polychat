@@ -1,4 +1,4 @@
-// Bundle with esbuild, swapping localforage for an in-memory store, then run node's test runner
+// Bundle with esbuild, then run node's test runner
 // (see chat-queue.test.ts for the command).
 import { changeReads, setThreads, setMessages } from './storage.test-helper';
 import assert from 'node:assert/strict';
@@ -25,7 +25,7 @@ import {
   type IMessage,
   type ThreadId,
 } from '@/store';
-import { getMessages, setActiveWorkspaceAccount } from '@/utils/lforage';
+import { getMessages, setActiveWorkspaceAccount } from '@/utils/storage';
 
 const thread = getDefaultThread();
 const message = (

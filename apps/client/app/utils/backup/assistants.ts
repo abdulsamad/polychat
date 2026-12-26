@@ -11,7 +11,7 @@ import {
   type Assistant,
   type AssistantModel,
 } from '@/utils/assistants';
-import { updateAssistants } from '@/utils/lforage';
+import { updateAssistants } from '@/utils/storage';
 import { optional } from '@/utils/thread-import';
 
 import {

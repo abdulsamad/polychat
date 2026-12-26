@@ -25,7 +25,7 @@ import {
 } from '@/store';
 import clsx from 'clsx';
 import { appendToDraft, textToEditorHtml } from '@/utils/editor-html';
-import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
+import { getAnonymousWorkspaceAccount } from '@/utils/storage';
 import { getRequestKeys } from '@/utils/request-keys';
 import useSpeechSynthesis from '@/hooks/useSpeechSynthesis';
 import FreeModelNotice from '@/components/FreeModelNotice';

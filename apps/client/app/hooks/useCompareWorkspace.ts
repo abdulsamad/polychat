@@ -11,6 +11,7 @@ import {
   loadOtherChatsAtom,
   resetAssistantsAtom,
   resetChatQueueAtom,
+  sweepStorageAtom,
   threadAtom,
   threadSettingsOpenAtom,
   waitForPersistence,
@@ -22,7 +23,7 @@ import {
   getActiveWorkspaceAccount,
   getAnonymousWorkspaceAccount,
   setActiveWorkspaceAccount,
-} from '@/utils/lforage';
+} from '@/utils/storage';
 import { useSettingsPanel } from '@/hooks/useUrlPanel';
 
 /**
@@ -42,6 +43,7 @@ const useCompareWorkspace = () => {
   const resetAssistants = useSetAtom(resetAssistantsAtom);
   const setThread = useSetAtom(threadAtom);
   const loadOtherChats = useSetAtom(loadOtherChatsAtom);
+  const sweepStorage = useSetAtom(sweepStorageAtom);
   const clearThreadMessages = useSetAtom(clearThreadMessagesAtom);
   const clearSelectedMessages = useSetAtom(clearSelectedMessagesAtom);
   const resetChatQueue = useSetAtom(resetChatQueueAtom);
@@ -91,7 +93,9 @@ const useCompareWorkspace = () => {
         setConfig(config);
         setWorkspaceReady(true);
         // Nothing here shows a chat, so none has to come first.
-        void loadOtherChats(chats.map(({ id }) => id));
+        void loadOtherChats(chats.map(({ id }) => id)).then((areLoaded) =>
+          areLoaded ? sweepStorage() : undefined
+        );
       } catch (loadError) {
         console.error('Failed to load the workspace for compare', loadError);
         if (!cancelled) setError('Your local workspace could not be loaded.');
@@ -116,6 +120,7 @@ const useCompareWorkspace = () => {
     setThread,
     setThreadSettingsOpen,
     setWorkspaceReady,
+    sweepStorage,
     workspaceReady,
     attempt,
   ]);

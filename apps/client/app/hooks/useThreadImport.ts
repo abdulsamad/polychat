@@ -24,7 +24,7 @@ import {
   removeChats,
   THREAD_VERSION,
   updateThreads,
-} from '@/utils/lforage';
+} from '@/utils/storage';
 import { isTouchDevice, readFileAsDataUrl } from '@/utils';
 import {
   isBackupFile,

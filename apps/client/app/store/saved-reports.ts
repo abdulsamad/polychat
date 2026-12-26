@@ -2,7 +2,7 @@ import { atom } from 'jotai';
 import { atomEffect } from 'jotai-effect';
 
 import { restoredCountAtom, workspaceReadyAtom } from '@/store';
-import { getActiveWorkspaceAccount, updateSavedReports } from '@/utils/lforage';
+import { getActiveWorkspaceAccount, updateSavedReports } from '@/utils/storage';
 import type { ReportToSave } from '@/utils/saved-reports/prepare';
 import type { SavedReport } from '@/utils/saved-reports/schema';
 

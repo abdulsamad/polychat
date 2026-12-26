@@ -95,7 +95,7 @@ import {
   removeChats,
   removeUnusedFiles,
   removeVideosOf,
-} from '@/utils/lforage';
+} from '@/utils/storage';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -316,9 +316,12 @@ const ThreadsList = () => {
       // Read after the pending thread save, or the list could show the chat as it was. A failed
       // save is reported where it happens; the list still loads what is stored.
       await waitForPersistence().catch(() => undefined);
-      const { chats } = await readRecords();
-      if (getActiveWorkspaceAccount() === accountId) {
-        setThreads(chats);
+      // Thrown in here, it would take the whole page down. Loading the open chat says what is wrong.
+      const records = await readRecords().catch((error) =>
+        console.error('Failed to list the chats', error)
+      );
+      if (records && getActiveWorkspaceAccount() === accountId) {
+        setThreads(records.chats);
         setHasLoaded(true);
       }
     });

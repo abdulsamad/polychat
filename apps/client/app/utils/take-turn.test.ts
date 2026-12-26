@@ -1,4 +1,4 @@
-// Bundle with esbuild, swapping localforage for an in-memory store, then run node's test runner
+// Bundle with esbuild, then run node's test runner
 // (see chat-queue.test.ts for the command).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';

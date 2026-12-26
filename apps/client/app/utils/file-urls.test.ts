@@ -1,4 +1,4 @@
-// Bundle with esbuild, swapping localforage for an in-memory store, then run node's test runner
+// Bundle with esbuild, then run node's test runner
 // (see chat-queue.test.ts for the command).
 import { changeReads } from './storage.test-helper';
 import assert from 'node:assert/strict';
@@ -6,7 +6,7 @@ import { beforeEach, mock, test } from 'node:test';
 import type { ImageAttachment } from 'utils';
 
 import { getFileUrlKey, holdFileUrl, peekFileUrl } from './file-urls';
-import { hashFile, saveChatFile, setActiveWorkspaceAccount } from './lforage';
+import { hashFile, saveChatFile, setActiveWorkspaceAccount } from './storage';
 
 const live = new Set<string>();
 let made = 0;

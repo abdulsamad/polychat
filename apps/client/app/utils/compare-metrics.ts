@@ -1,5 +1,5 @@
 import type { ChatResponseMetadata } from 'utils';
-import type { ICompareRunColumn } from './lforage';
+import type { ICompareRunColumn } from './storage';
 import type { ModelPrice } from './model-pricing';
 
 interface TimedResult {
@@ -149,6 +149,6 @@ export const hasOutput = ({
   fileAttachments,
 }: Pick<ICompareRunColumn, 'content' | 'image' | 'video' | 'pythonRuns' | 'fileAttachments'>) =>
   content.trim().length > 0 ||
-  Boolean(image?.url) ||
+  Boolean(image?.url || image?.fileId) ||
   video?.status === 'ready' ||
   Boolean(fileAttachments?.length || pythonRuns?.some(({ charts }) => charts?.length));

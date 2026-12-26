@@ -5,8 +5,7 @@ import Dexie, { type DBCore, type DBCoreMutateRequest, type Middleware } from 'd
 
 import type { IMessage, IThreads } from '@/store';
 import { DATABASE_NAME, db, saveMessages, updateChats, updateChatsWithMessages } from './db';
-import { getActiveWorkspaceAccount, getMessages } from './lforage';
-import { stubStores } from './localforage.test-stub';
+import { getActiveWorkspaceAccount, getMessages } from './storage';
 import type { StoredTableName } from './storage-keys';
 
 type GetError = (rows: readonly unknown[]) => unknown;
@@ -43,6 +42,7 @@ const middleware: Middleware<DBCore> = {
         ...table,
         mutate,
         get: (request) => table.get(request).then(read),
+        getMany: (request) => table.getMany(request).then((rows) => rows.map(read)),
         openCursor: (request) => table.openCursor(request).then((cursor) => (read(null), cursor)),
         query: (request) =>
           table
@@ -76,12 +76,20 @@ export const slowWrites = (table: StoredTableName, getTurns: (() => number) | nu
   else pauses.delete(table);
 };
 
-/** Empties this database and the old storage. */
+/** The keys of all rows but messages. */
+export const listRows = async () => {
+  const tables = db.tables.filter(({ name }) => name !== 'messages');
+  const keys = await Promise.all(tables.map((table) => table.toCollection().primaryKeys()));
+  return keys.flatMap((own, index) =>
+    own.map((key) => [tables[index].name, ...[key].flat()].join())
+  );
+};
+
+/** Empties the database. */
 export const resetStorage = async () => {
   failures.clear();
   readers.clear();
   pauses.clear();
-  stubStores.forEach((stored) => stored.clear());
   await Promise.all(db.tables.map((table) => table.clear()));
 };
 

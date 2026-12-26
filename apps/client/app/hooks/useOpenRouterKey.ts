@@ -5,7 +5,7 @@ import type { MovieImageEndpoints } from 'utils';
 
 import { byokProviderRequestAtom } from '@/store';
 import { getProviderKey, subscribeVault } from '@/utils/byok-vault';
-import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
+import { getAnonymousWorkspaceAccount } from '@/utils/storage';
 import { loadImageEndpoints } from '@/utils/movie-openrouter';
 import { useSettingsPanel } from '@/hooks/useUrlPanel';
 

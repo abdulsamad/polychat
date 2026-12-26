@@ -1,6 +1,7 @@
 import { thinkingMs, tokensPerSecond, wordCount, type ResultCost } from './compare-metrics';
 import { csvCell } from './csv';
-import type { ICompareRun, ICompareRunColumn } from './lforage';
+import type { ICompareRun, ICompareRunColumn } from './storage';
+import { withRunPictures } from './stored-files';
 
 const downloadText = (content: string, filename: string, type: string) => {
   const url = URL.createObjectURL(new Blob([content], { type }));
@@ -15,9 +16,9 @@ const downloadText = (content: string, filename: string, type: string) => {
 
 const today = () => new Date().toISOString().slice(0, 10);
 
-export const exportRunsJson = (runs: readonly ICompareRun[]) =>
+export const exportRunsJson = async (runs: readonly ICompareRun[]) =>
   downloadText(
-    JSON.stringify(runs, null, 2),
+    JSON.stringify(await withRunPictures(runs), null, 2),
     `polychat-compare-runs-${today()}.json`,
     'application/json;charset=utf-8'
   );

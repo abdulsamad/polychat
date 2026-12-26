@@ -1,4 +1,4 @@
-// Bundle with esbuild, swapping localforage for an in-memory store, then run node's test runner
+// Bundle with esbuild, then run node's test runner
 // (see chat-queue.test.ts for the command).
 import {
   setThreads,
@@ -48,27 +48,16 @@ import {
 } from '@/store';
 import type { enabledModelsType } from 'utils';
 import {
-  assistantsKey,
-  LOCK_WAIT_MS,
   getConfig,
   getMessages,
   getThreads,
-  lforage,
   removeChats,
   setActiveWorkspaceAccount,
   setConfig,
-  settingsKey,
-  updateAssistants,
   updateThreads,
-} from '@/utils/lforage';
-import type { Assistant } from './assistants';
+} from '@/utils/storage';
 import { db } from './db';
-import {
-  describeFailedSaves,
-  getFailedSaves,
-  onFailedSavesChange,
-  SaveBlockedError,
-} from './save-status';
+import { describeFailedSaves, getFailedSaves, onFailedSavesChange } from './save-status';
 
 const message = (id: string) =>
   ({ id, role: 'user', type: 'text', content: id, metadata: {} }) as unknown as IMessage;
@@ -88,23 +77,18 @@ globalThis.BroadcastChannel = class extends Channel {
   }
 };
 
-const { setItem } = lforage;
 /** Fails every write, or those of one kind, until `work`. */
 const fail = (error: () => Error, kind?: 'chats' | 'messages' | 'settings') => {
   work();
   if (!kind || kind === 'chats') failWrites('chats', error);
   if (!kind || kind === 'messages') failWrites('messages', error);
-  if (kind && kind !== 'settings') return;
-  lforage.setItem = async (key, value) => {
-    if (key.startsWith(settingsKey)) throw error();
-    return setItem(key, value);
-  };
+  if (!kind || kind === 'settings') failWrites('settings', error);
 };
 const work = () => {
   failWrites('chats', null);
   failWrites('messages', null);
+  failWrites('settings', null);
   slowWrites('messages', null);
-  lforage.setItem = setItem;
 };
 
 let stop: (() => void) | undefined;
@@ -789,45 +773,6 @@ test('a chat whose messages could not be deleted is listed again', async () => {
   await removeChats(() => [chats[0].id]);
   assert.deepEqual(await names(), ['Two']);
   assert.deepEqual(await contents(chats[0].id), []);
-});
-
-test('a lock another tab keeps is given up on, and nothing is written without it', async (t) => {
-  await updateAssistants();
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const tick = async (ms: number) => {
-    // Lets the lock's wait begin first.
-    for (let turn = 0; turn < 50; turn += 1) await new Promise(setImmediate);
-    t.mock.timers.tick(ms);
-    for (let turn = 0; turn < 50; turn += 1) await new Promise(setImmediate);
-  };
-  let letGo = () => {};
-  const held = navigator.locks.request(
-    `polychat-assistants:${assistantsKey}:${account}`,
-    () => new Promise<void>((resolve) => (letGo = resolve))
-  );
-  let changes = 0;
-  const change = (assistants: Assistant[]) => {
-    changes += 1;
-    return [...assistants];
-  };
-  let hasFailed = false;
-  const first = assert
-    .rejects(updateAssistants(change), SaveBlockedError)
-    .then(() => (hasFailed = true));
-  await tick(LOCK_WAIT_MS - 1);
-  assert.equal(hasFailed, false);
-  await tick(1);
-  await first;
-
-  // The next ones don't each wait as long, until the lock is free.
-  const again = assert.rejects(updateAssistants(change), SaveBlockedError);
-  await tick(1000);
-  await again;
-  assert.equal(changes, 0);
-  letGo();
-  await held;
-  await updateAssistants(change);
-  assert.equal(changes, 1);
 });
 
 // The last one: this tab's database stays closed.

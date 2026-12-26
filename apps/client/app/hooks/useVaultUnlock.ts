@@ -13,7 +13,7 @@ import {
   VaultError,
   type VaultKeyId,
 } from '@/utils/byok-vault';
-import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
+import { getAnonymousWorkspaceAccount } from '@/utils/storage';
 import useOpenByokSettings from '@/hooks/useOpenByokSettings';
 
 // Shared by every caller, so a double press or two blocked sends open one prompt.

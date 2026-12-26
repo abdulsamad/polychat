@@ -4,7 +4,6 @@
 //   esbuild apps/client/app/utils/thread-export.test.ts --bundle --platform=node --format=esm \
 //     --tsconfig=apps/client/tsconfig.json '--external:node:*' '--define:import.meta.env={}' \
 //     "--banner:js=import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" \
-//     --alias:localforage=./apps/client/app/utils/localforage.test-stub.ts \
 //     '--external:@/components/*' --outfile=/tmp/thread-export.test.mjs
 //   node --test /tmp/thread-export.test.mjs
 import { updateMessages } from './storage.test-helper';
@@ -12,7 +11,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ImageAttachment } from 'utils';
 import { getDefaultThread, type IMessage } from '@/store';
-import { deleteAllChats, hashFile, saveChatFile, setActiveWorkspaceAccount } from '@/utils/lforage';
+import { deleteAllChats, hashFile, saveChatFile, setActiveWorkspaceAccount } from '@/utils/storage';
 import { storeFiles } from './stored-files';
 import { stubFileReader } from './stored-files.test-stub';
 import {

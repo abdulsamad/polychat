@@ -11,7 +11,7 @@ import {
 import { formatCost, type ResultCost } from '@/utils/compare-metrics';
 import { exportRunsCsv, exportRunsJson } from '@/utils/compare-export';
 import type { SuiteReport as SuiteReportData } from '@/utils/compare-suite-report';
-import type { ICompareRun, ICompareRunColumn } from '@/utils/lforage';
+import type { ICompareRun, ICompareRunColumn } from '@/utils/storage';
 import ModelRanking from '@/components/Compare/SuiteReport/ModelRanking';
 import PromptMatrix from '@/components/Compare/SuiteReport/PromptMatrix';
 import { formatDuration } from '@/components/Compare/CompareColumn';
@@ -163,7 +163,7 @@ const SuiteReport = ({
                 <DropdownMenuItem onSelect={() => exportRunsCsv(execution.runs, getColumnCost)}>
                   CSV (one row per answer)
                 </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => exportRunsJson(execution.runs)}>
+                <DropdownMenuItem onSelect={() => void exportRunsJson(execution.runs)}>
                   JSON (full runs)
                 </DropdownMenuItem>
               </DropdownMenuContent>

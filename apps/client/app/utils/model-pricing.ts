@@ -1,5 +1,6 @@
 import { OPENROUTER_APP_HEADERS, type modelProviderType } from 'utils';
-import { lforage, modelPricingKey } from './lforage';
+import { readValue, writeValue } from './db';
+import { modelPricingKey } from './storage';
 
 /** USD per token, as published by OpenRouter. */
 export interface ModelPrice {
@@ -13,6 +14,8 @@ export interface ModelPrice {
 export type PriceTable = Record<string, ModelPrice>;
 
 const PRICING_ENDPOINT = 'https://openrouter.ai/api/v1/models';
+/** Prices are the same for every account. */
+const NO_ACCOUNT = '';
 const PRICING_TTL_MS = 24 * 60 * 60 * 1000;
 
 /** OpenRouter namespaces models by vendor; direct providers map onto those slugs. */
@@ -67,7 +70,9 @@ let pendingTable: Promise<PriceTable> | null = null;
 export const loadPriceTable = () => {
   pendingTable ??= (async () => {
     try {
-      const cached = await lforage.getItem<{ fetchedAt: number; prices: PriceTable }>(
+      const cached = await readValue<{ fetchedAt: number; prices: PriceTable }>(
+        NO_ACCOUNT,
+        'settings',
         modelPricingKey
       );
       if (cached && Date.now() - cached.fetchedAt < PRICING_TTL_MS) return cached.prices;
@@ -78,9 +83,8 @@ export const loadPriceTable = () => {
     const response = await fetch(PRICING_ENDPOINT, { headers: OPENROUTER_APP_HEADERS });
     if (!response.ok) throw new Error(`Model prices request failed: ${response.status}`);
     const prices = parsePriceTable(await response.json());
-    await lforage
-      .setItem(modelPricingKey, { fetchedAt: Date.now(), prices })
-      .catch(() => undefined);
+    const cached = { fetchedAt: Date.now(), prices };
+    await writeValue(NO_ACCOUNT, 'settings', modelPricingKey, cached).catch(() => undefined);
     return prices;
   })().catch((error) => {
     pendingTable = null;

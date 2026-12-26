@@ -23,7 +23,7 @@ import { threadsRefreshAtom, workspaceReadyAtom, type IThreads } from '@/store';
 import { DEMO_COMPARE_PARAM } from '@/utils/demo-compare';
 import { demoSummaries } from '@/utils/demo-threads';
 import { cn } from '@/utils';
-import { getThreads } from '@/utils/lforage';
+import { getThreads } from '@/utils/storage';
 
 const demoIcons: Record<string, LucideIcon> = {
   'demo-sketch': PencilRulerIcon,

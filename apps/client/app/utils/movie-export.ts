@@ -1,7 +1,7 @@
 import type * as Mediabunny from 'mediabunny';
 
 import { canCopyClips, loudnessGainDb, type MovieClipFormat, type MovieExportPlan } from 'utils';
-import { getMovieBlob } from './lforage';
+import { getMovieBlob } from './storage';
 import { drawInsertFrame, outputSize } from './movie-insert';
 
 export interface MovieExportOptions {

@@ -185,8 +185,8 @@ const Privacy = () => (
         <li>
           Delete a chat from its menu, or use Delete everything in Settings to remove what this
           browser keeps for the account you are using. A picture or file stays longer after you
-          delete only its message, or its chat while PolyChat is open in several tabs. It goes when
-          you next open PolyChat in one tab only.
+          delete only its message, or its chat or comparison while PolyChat is open in several tabs.
+          It goes when you next open PolyChat in one tab only.
         </li>
         <li>
           Ask us to show, correct or delete your account details. Depending on where you live, the

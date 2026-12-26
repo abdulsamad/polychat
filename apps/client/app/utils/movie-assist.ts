@@ -1,6 +1,6 @@
 import type { MovieAiCall, MovieAssistRequest, MovieTextPrice } from 'utils';
 import { ByokJsonError, generateByokJson } from './byok-providers';
-import { getMovieBlob } from './lforage';
+import { getMovieBlob } from './storage';
 import { toReferenceAttachment } from './movie-openrouter';
 
 export interface MovieAssistRun {

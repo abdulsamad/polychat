@@ -14,7 +14,7 @@ import './fonts.css';
 import './app.css';
 import { setActiveAccount } from '@/utils/byok-vault';
 import VaultUnlockDialog from '@/components/Vault/VaultUnlockDialog';
-import { getAnonymousWorkspaceAccount } from '@/utils/lforage';
+import { getAnonymousWorkspaceAccount } from '@/utils/storage';
 import { appStructuredData, pageMeta } from '@/utils/seo';
 
 // The home page's tags. They are also the static HTML every path is first served with, and the

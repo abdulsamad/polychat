@@ -9,7 +9,7 @@ import {
   getMovieWorld,
   saveMovieTakes,
   saveMovieWorld,
-} from '@/utils/lforage';
+} from '@/utils/storage';
 import {
   cancelMovieRender,
   getRenderState,
