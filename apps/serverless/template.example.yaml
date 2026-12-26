@@ -6,9 +6,10 @@ Resources:
   ApiFunction:
     Type: AWS::Serverless::Function
     Properties:
-      CodeUri: .
+      # Only the built files: the whole folder would upload .env with it.
+      CodeUri: dist
       FunctionName: ExampleFunction
-      Handler: dist/index.handler
+      Handler: index.handler
       Runtime: nodejs22.x
       Architectures:
         - x86_64
