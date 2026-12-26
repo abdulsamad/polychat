@@ -70,7 +70,7 @@ import {
   demosWithPrivateFile,
   hasOutdatedDemoThreads,
 } from '@/utils/demo-threads';
-import { getProviderKey, hasLockedKeys } from '@/utils/byok-vault';
+import { getProviderKey, getVaultSnapshot, hasLockedKeys } from '@/utils/byok-vault';
 import { isStorageOutdated, noteFailedSave } from '@/utils/save-status';
 import { abortAllStreams } from '@/utils/chat-stream-registry';
 import { wasIncognitoChat } from '@/utils/incognito-session';
@@ -610,24 +610,30 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
 
   // A demo captured with an API key shows what free models can't do, so its bar leads to a key.
   const demoKeyModel = thread?.metadata.isDemo ? thread.metadata.demoKeyModel : undefined;
-  const demoKeyNote = 'Made with an API key. Add yours.';
   const demoNote = demoKeyModel
-    ? demoKeyNote
+    ? 'Made with an API key.'
     : thread?.id === DEMO_TO_RUN_ID
       ? 'Press Run to draw the chart. Then try your own question.'
       : 'Try it with your own question.';
+  // A key for any provider counts, not just the one that made the demo.
+  const hasUsableKey = getVaultSnapshot(workspaceAccountId).providers.length > 0;
+  const hasOwnKey = hasUsableKey || hasLockedKeys(workspaceAccountId);
   // Its model ran Python by itself, which free ones can't.
   const demoRanPython = Boolean(
     demoKeyModel &&
     thread &&
     messagesByThread[thread.id]?.some(({ pythonRuns }) => pythonRuns?.length)
   );
-  const freePythonNote = 'Free models write code, you press Run.';
+  const demoPythonNote = `The AI ran code to make this, using an API key. ${
+    hasOwnKey
+      ? 'To do this with yours, pick a model that can run code.'
+      : 'With free models, you press Run yourself.'
+  }`;
   const demoHasPrivateFile = Boolean(thread && demosWithPrivateFile.has(thread.id));
   // Signed out, a demo offers sign-in or a key right away instead of a new chat that asks again.
   const composerState = selectedMessageIds.length
     ? 'selection'
-    : thread?.metadata.isDemo && canChat
+    : thread?.metadata.isDemo && (canChat || (demoKeyModel && hasUsableKey))
       ? 'demo'
       : !canChat
         ? 'sign-in'
@@ -685,8 +691,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
                       <div className="flex min-w-0 items-center gap-3">
                         <SparklesIcon className="size-4 shrink-0 text-primary" />
                         <p className="min-w-0 text-sm text-muted-foreground">
-                          {demoNote}
-                          {demoRanPython && ` ${freePythonNote}`}
+                          {demoRanPython ? demoPythonNote : demoNote}
                           {demoHasPrivateFile && (
                             <>
                               {' '}
@@ -704,7 +709,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
                       </div>
                       {/* Free models can't search or make images, so the key is the way in here. */}
                       <div className="flex flex-wrap gap-2 @lg:shrink-0">
-                        {demoKeyModel && (
+                        {demoKeyModel && !hasOwnKey && (
                           <Button
                             type="button"
                             className="flex-1 @lg:flex-none"
@@ -715,7 +720,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
                         )}
                         <Button
                           type="button"
-                          variant={demoKeyModel ? 'outline' : 'default'}
+                          variant={demoKeyModel && !hasOwnKey ? 'outline' : 'default'}
                           className="flex-1 @lg:flex-none"
                           onClick={() => void startFromDemo()}>
                           Start chatting
@@ -771,7 +776,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
                             sign in to chat free
                           </button>
                           , without web search, images or videos.
-                          {demoRanPython && ` ${freePythonNote}`}
+                          {demoRanPython && ' If the AI writes code, you press Run.'}
                         </>
                       ) : demoHasPrivateFile ? (
                         <>
