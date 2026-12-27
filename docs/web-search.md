@@ -60,7 +60,8 @@ A web page can contain text written to trick a model into leaking your chat, so:
 - In a chat whose project has files, web search starts off and links aren't opened, since text
   hidden in a file could work the same way. **Web search** in the message box says so and turns
   both on for that chat. A fork of the chat, or moving it to another project with files, starts
-  with them off again, and once turned off, search asks again before it turns on.
+  with them off again. So does adding a file to the project. Once turned off, search asks again
+  before it turns on.
 - Perplexity's Sonar models on OpenRouter always search the web, whatever the switch says.
   With one of them in such a chat, the message box warns you.
 - An image the model links to on another site loads only when you press **Load image**, which shows the
