@@ -674,7 +674,7 @@ export const deletedProjectFilesAtom = atom<readonly object[]>([]);
 export const fileHoldersAtom = atom((get) => [
   get(threadMessagesAtom),
   get(previousRepliesAtom),
-  get(activeChatJobAtom),
+  get(activeChatJobsAtom),
   get(queuedChatJobsAtom),
   get(composerAttachmentsAtom),
   get(waitingFilesAtom),
@@ -1000,11 +1000,21 @@ export interface ChatJob {
   endedPause?: ChatQueuePauseReason;
 }
 
-export const activeChatJobAtom = atom<ChatJob | null>(null);
-/** The active reply waits for the person to allow more Python runs. */
-export const moreRunsQuestionAtom = atom<MoreRunsQuestion | null>(null);
-/** Chats whose video finished while another chat or page was open, until they are opened. */
-export const readyVideoChatsAtom = atom<Partial<Record<ThreadId, true>>>({});
+/**
+ * How many chats reply at once, videos aside. The free models' server takes few requests at a time
+ * from everyone together, and an own key has limits and costs of its own.
+ */
+export const MAX_ACTIVE_CHATS = 3;
+/** The prompts being answered, oldest first: one per chat, up to `MAX_ACTIVE_CHATS` and videos. */
+export const activeChatJobsAtom = atom<ChatJob[]>([]);
+/** A video takes minutes, on the person's own key, so it holds no place and waits for none. */
+const isVideoJob = (job: ChatJob) => job.thread.settings.modelType === 'video';
+const arePlacesTaken = (activeJobs: ChatJob[]) =>
+  activeJobs.filter((job) => !isVideoJob(job)).length >= MAX_ACTIVE_CHATS;
+/** Replies waiting for the person to allow more Python runs, one per chat at most. */
+export const moreRunsQuestionsAtom = atom<MoreRunsQuestion[]>([]);
+/** Chats whose reply ended while another chat or page was open, until they are opened. */
+export const unseenRepliesAtom = atom<Partial<Record<ThreadId, 'ready' | 'failed'>>>({});
 /** The page has brought back the prompts its tab had waiting (or found none to bring back). */
 export const chatQueueRestoredAtom = atom(false);
 /** Every chat's waiting prompts, oldest first. A chat can queue follow-ups behind its own reply. */
@@ -1077,8 +1087,13 @@ export const enqueueChatJobAtom = atom(
       afterPrompt?: IMessage['id'];
     } = {}
   ) => {
-    const activeJob = get(activeChatJobAtom);
+    const activeJobs = get(activeChatJobsAtom);
     const queuedJobs = get(queuedChatJobsAtom);
+    const requestState =
+      (!isVideoJob(job) && arePlacesTaken(activeJobs)) ||
+      [...activeJobs, ...queuedJobs].some(({ threadId }) => threadId === job.threadId)
+        ? 'queued'
+        : 'streaming';
 
     // Sending another prompt is the go-ahead: a paused chat's waiting prompts go first, then this one.
     // A retry is one only once it goes out, so it keeps the pause it ended in case it's cancelled.
@@ -1103,11 +1118,11 @@ export const enqueueChatJobAtom = atom(
     set(upsertThreadMessageAtom, {
       threadId: job.threadId,
       message: toPromptMessage(job, {
-        requestState: activeJob || queuedJobs.length ? 'queued' : 'streaming',
+        requestState,
         videoKey: job.videoKey,
       }),
     });
-    if (job.thread.settings.modelType === 'video') {
+    if (isVideoJob(job)) {
       set(upsertThreadMessageAtom, {
         threadId: job.threadId,
         message: {
@@ -1127,7 +1142,7 @@ export const enqueueChatJobAtom = atom(
             profile: job.thread.settings.profile,
             timestamp: job.createdAt,
             requestId: job.id,
-            requestState: activeJob || queuedJobs.length ? 'queued' : 'streaming',
+            requestState,
           },
         },
       });
@@ -1315,13 +1330,21 @@ export const cancelQueuedChatJobAtom = atom(null, (get, set, jobId: ChatJob['id'
   return job;
 });
 
+/** Starts the oldest prompt that can go out: one whose chat isn't replying, on hold or in use. */
 export const dequeueNextChatJobAtom = atom(null, (get, set) => {
-  if (get(activeChatJobAtom)) return;
-
+  const activeJobs = get(activeChatJobsAtom);
+  const isFull = arePlacesTaken(activeJobs);
+  // Chats passed over: replying, or with an earlier prompt that has to wait for a place.
+  const passed = new Set(activeJobs.map(({ threadId }) => threadId));
   const paused = get(pausedChatQueuesAtom);
   const busyElsewhere = get(chatsBusyElsewhereAtom);
   const queuedJobs = get(queuedChatJobsAtom);
-  const nextJob = queuedJobs.find(({ threadId }) => !paused[threadId] && !busyElsewhere[threadId]);
+  const nextJob = queuedJobs.find((job) => {
+    const { threadId } = job;
+    if (passed.has(threadId) || paused[threadId] || busyElsewhere[threadId]) return false;
+    passed.add(threadId);
+    return !isFull || isVideoJob(job);
+  });
   if (!nextJob) return;
 
   set(
@@ -1333,8 +1356,8 @@ export const dequeueNextChatJobAtom = atom(null, (get, set) => {
   // The conversation as it is now: a follow-up queued behind a reply is sent with that reply.
   const threadMessages = get(threadMessagesAtom)[nextJob.threadId] || [];
   const index = threadMessages.findIndex(({ id }) => id === nextJob.userMessageId);
-  set(
-    activeChatJobAtom,
+  set(activeChatJobsAtom, [
+    ...activeJobs,
     index === -1
       ? nextJob
       : {
@@ -1343,8 +1366,26 @@ export const dequeueNextChatJobAtom = atom(null, (get, set) => {
           messages: threadMessages
             .slice(0, index)
             .filter(({ metadata }) => metadata.requestState !== 'unsent'),
-        }
+        },
+  ]);
+});
+
+/**
+ * Ends a prompt's turn. The chat's follow-ups go behind the other chats' prompts, or a chat with
+ * several would keep its place while others wait.
+ */
+export const endChatJobAtom = atom(null, (get, set, { id, threadId }: ChatJob) => {
+  set(
+    activeChatJobsAtom,
+    get(activeChatJobsAtom).filter((job) => job.id !== id)
   );
+  const queuedJobs = get(queuedChatJobsAtom);
+  const isFollowUp = (job: ChatJob) => job.threadId === threadId;
+  if (!queuedJobs.some(isFollowUp)) return;
+  set(queuedChatJobsAtom, [
+    ...queuedJobs.filter((job) => !isFollowUp(job)),
+    ...queuedJobs.filter(isFollowUp),
+  ]);
 });
 
 /** After a stopped or failed reply, the chat's queued prompts wait until the person says so. */
@@ -1364,7 +1405,7 @@ export const restoreChatQueueAtom = atom(null, (get, set, jobs: ChatJob[]) => {
   // Once a page: the loader runs again on every chat switch, by when the saved queue is the live one.
   set(chatQueueRestoredAtom, true);
   const known = new Set<string>(
-    [...get(queuedChatJobsAtom), get(activeChatJobAtom)].flatMap((job) => (job ? [job.id] : []))
+    [...get(queuedChatJobsAtom), ...get(activeChatJobsAtom)].map(({ id }) => id)
   );
   const restored = jobs.filter(({ id }) => !known.has(id));
   if (!restored.length) return;
@@ -1491,14 +1532,14 @@ export const resetChatQueueAtom = atom(null, (get, set) => {
   );
 
   if (didInterruptMessage) set(threadMessagesAtom, interruptedMessages);
-  set(activeChatJobAtom, null);
+  set(activeChatJobsAtom, []);
   set(queuedChatJobsAtom, []);
   set(pausedChatQueuesAtom, {});
   set(threadChatErrorsAtom, {});
+  set(unseenRepliesAtom, {});
 });
 
 export const threadChatStateAtom = atom((get) => {
-  const active = get(activeChatJobAtom);
   const queued = get(queuedChatJobsAtom);
   const paused = get(pausedChatQueuesAtom);
   const result: Record<
@@ -1506,22 +1547,30 @@ export const threadChatStateAtom = atom((get) => {
     { state: 'streaming' | 'queued'; position?: number; paused?: boolean }
   > = {};
 
-  if (active) result[active.threadId] = { state: 'streaming' };
-  queued.forEach((job, index) => {
+  get(activeChatJobsAtom).forEach(({ threadId }) => {
+    result[threadId] = { state: 'streaming' };
+  });
+  // Only chats waiting for their turn count: a replying chat's follow-ups go behind them
+  // (`endChatJobAtom`).
+  let position = 0;
+  queued.forEach((job) => {
     if (!result[job.threadId]) {
       result[job.threadId] = paused[job.threadId]
         ? { state: 'queued', paused: true }
-        : { state: 'queued', position: index + 1 };
+        : { state: 'queued', position: ++position };
     }
   });
 
   return result;
 });
 
-export const threadLoadingAtom = atom((get) => {
+/** The prompt being answered in the open chat. */
+export const threadActiveJobAtom = atom((get) => {
   const thread = get(threadAtom);
-  return Boolean(thread && get(activeChatJobAtom)?.threadId === thread.id);
+  return thread ? get(activeChatJobsAtom).find((job) => job.threadId === thread.id) : undefined;
 });
+
+export const threadLoadingAtom = atom((get) => Boolean(get(threadActiveJobAtom)));
 
 export const threadQueuedJobAtom = atom((get) => {
   const thread = get(threadAtom);
@@ -1576,9 +1625,12 @@ export const threadQueuePauseReasonAtom = atom((get) => {
   return thread ? get(pausedChatQueuesAtom)[thread.id] : undefined;
 });
 
+/** How the chat's last reply ended no longer matters: a new one starts, or the chat is gone. */
 export const clearThreadChatErrorAtom = atom(null, (get, set, threadId: ThreadId) => {
   const { [threadId]: _cleared, ...remaining } = get(threadChatErrorsAtom);
   set(threadChatErrorsAtom, remaining);
+  const { [threadId]: _seen, ...unseen } = get(unseenRepliesAtom);
+  set(unseenRepliesAtom, unseen);
 });
 
 export const threadsRefreshAtom = atom(0);
@@ -2252,10 +2304,9 @@ const releaseSavedChats = () => {
 // let go once its prompts have gone and been saved, so the others load a finished chat.
 // Incognito chats exist only in this tab and need no lock.
 export const chatTabLocksEffect = atomEffect((get) => {
-  const active = get(activeChatJobAtom);
   const busy = new Map<string, LockedChat>();
-  [active, ...get(queuedChatJobsAtom)].forEach((job) => {
-    if (job && !job.thread.metadata.incognito) {
+  [...get(activeChatJobsAtom), ...get(queuedChatJobsAtom)].forEach((job) => {
+    if (!job.thread.metadata.incognito) {
       const { accountId, threadId } = job;
       const key = `${accountId}:${threadId}`;
       const isGivenUp = givenUpJobs.has(job) && (busy.get(key)?.isGivenUp ?? true);
@@ -2322,11 +2373,9 @@ export const giveUpChatAtom = atom(null, (get, set, threadId: ThreadId) => {
     lockedChats.delete(key);
     releaseChatLock(chat.accountId, chat.threadId);
   });
-  const active = get(activeChatJobAtom);
-  const stopped = [
-    ...(active?.threadId === threadId ? [active] : []),
-    ...get(queuedChatJobsAtom).filter((job) => job.threadId === threadId),
-  ];
+  const stopped = [...get(activeChatJobsAtom), ...get(queuedChatJobsAtom)].filter(
+    (job) => job.threadId === threadId
+  );
   if (!stopped.length) return false;
   stopped.forEach((job) => givenUpJobs.add(job));
   discardThreadStream(threadId);

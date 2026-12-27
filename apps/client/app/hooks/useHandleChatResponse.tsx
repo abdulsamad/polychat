@@ -21,7 +21,7 @@ import {
   byokHintAtom,
   type ChatJob,
   type IMessage,
-  moreRunsQuestionAtom,
+  moreRunsQuestionsAtom,
   removeThreadMessageAtom,
   upsertThreadMessageAtom,
 } from '@/store';
@@ -128,7 +128,7 @@ const useHandleChatResponse = () => {
   const upsertThreadMessage = useSetAtom(upsertThreadMessageAtom);
   const removeThreadMessage = useSetAtom(removeThreadMessageAtom);
   const setByokHint = useSetAtom(byokHintAtom);
-  const setMoreRunsQuestion = useSetAtom(moreRunsQuestionAtom);
+  const setMoreRunsQuestions = useSetAtom(moreRunsQuestionsAtom);
   const store = useStore();
   const [isPending, startTransition] = useTransition();
 
@@ -210,7 +210,7 @@ const useHandleChatResponse = () => {
             if (isDiscardedStream(signal)) submit.abort();
             else if (!videoJob) {
               toast.info('Stopping. Asking the provider if it has the video.');
-              // Every chat's prompts wait for this one to end.
+              // This chat's next prompts wait for this one to end.
               setTimeout(() => submit.abort(), STOPPED_REQUEST_LIMIT_MS);
             }
           },
@@ -489,18 +489,31 @@ const useHandleChatResponse = () => {
         // Timing for speed stats, from the request to its first answer token and to its end.
         const requestStartedAt = performance.now();
         let ttftMs: number | undefined;
-        /** Time spent waiting for the person, which says nothing about the model's speed. */
-        let askedMs = 0;
-        const getElapsedMs = () => Math.round(performance.now() - requestStartedAt - askedMs);
+        /**
+         * Time spent waiting for the person, or for other replies' Python, which says nothing about
+         * the model's speed.
+         */
+        let pausedMs = 0;
+        let pythonWaitStartedAt: number | undefined;
+        const getElapsedMs = () => {
+          const now = performance.now();
+          return Math.round(
+            now - requestStartedAt - pausedMs - (now - (pythonWaitStartedAt ?? now))
+          );
+        };
         const askForMore = async () => {
           const askedAt = performance.now();
           navigator.vibrate?.(100);
           play();
           const areAllowed = await askForMoreRuns(
-            (answer) => setMoreRunsQuestion(answer ? { threadId: thread.id, answer } : null),
+            (answer) =>
+              setMoreRunsQuestions((questions) => [
+                ...questions.filter(({ threadId }) => threadId !== thread.id),
+                ...(answer ? [{ threadId: thread.id, answer }] : []),
+              ]),
             { signal }
           );
-          askedMs += performance.now() - askedAt;
+          pausedMs += performance.now() - askedAt;
           return areAllowed;
         };
         const stream = await getGeneratedText({
@@ -793,7 +806,11 @@ const useHandleChatResponse = () => {
               navigator.vibrate?.(100);
               play();
               console.log('%cDONE', 'font-size:12px;font-weight:bold;color:aqua');
-              if (thread.settings.isTextToSpeechEnabled) {
+              // Only in the chat on screen: speaking cuts off whatever is being read there.
+              if (
+                thread.settings.isTextToSpeechEnabled &&
+                window.location.pathname === `/${thread.id}`
+              ) {
                 speak(
                   getReplyAnswer({ content, pythonRuns, citations, projectSearch }).text,
                   language
@@ -838,6 +855,12 @@ const useHandleChatResponse = () => {
               scheduleMessageUpdate();
             } else if (part.type === 'python-progress') {
               pythonProgress = part.progress;
+              // Said again and again while it waits.
+              if (part.progress?.phase === 'waiting') pythonWaitStartedAt ??= performance.now();
+              else if (pythonWaitStartedAt !== undefined) {
+                pausedMs += performance.now() - pythonWaitStartedAt;
+                pythonWaitStartedAt = undefined;
+              }
               scheduleMessageUpdate();
             } else if (part.type === 'python-run') {
               const isNew = !pythonRuns.some(({ id }) => id === part.run.id);

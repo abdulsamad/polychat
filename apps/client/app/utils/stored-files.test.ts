@@ -13,7 +13,7 @@ import { createStore } from 'jotai';
 import type { ImageAttachment } from 'utils';
 
 import {
-  activeChatJobAtom,
+  activeChatJobsAtom,
   clearThreadMessagesAtom,
   composerAttachmentsAtom,
   deletedCompareRunsAtom,
@@ -390,7 +390,7 @@ test('cleanup keeps a file for as long as anything names it', async () => {
       setMessages({ chat: [{ ...using[0], fileAttachments: [pointer] }] }),
     'an open incognito chat': (store) => store.set(threadMessagesAtom, { incognito: using }),
     'a waiting prompt': (store) => store.set(queuedChatJobsAtom, [job]),
-    'the prompt being answered': (store) => store.set(activeChatJobAtom, job),
+    'the prompt being answered': (store) => store.set(activeChatJobsAtom, [job]),
     'the previous reply': (store) =>
       store.set(previousRepliesAtom, { chat: { messages: using } } as never),
     'the composer': (store) => store.set(composerAttachmentsAtom, [pointer]),

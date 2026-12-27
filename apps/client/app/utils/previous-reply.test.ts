@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { createStore } from 'jotai';
 
 import {
-  activeChatJobAtom,
+  activeChatJobsAtom,
   cancelQueuedChatJobAtom,
   getDefaultThread,
   getSettingsForModel,
@@ -90,10 +90,10 @@ test('a regeneration stopped before any output gives the old reply back for good
 
 test('offered only while nothing runs and nothing was asked since', () => {
   const { store, thread } = regenerated();
-  store.set(activeChatJobAtom, { id: 'q3', threadId: thread.id } as unknown as ChatJob);
+  store.set(activeChatJobsAtom, [{ id: 'q3', threadId: thread.id } as unknown as ChatJob]);
   assert.equal(store.get(threadPreviousReplyAtom), undefined);
   assert.equal(store.set(showPreviousReplyAtom), false);
-  store.set(activeChatJobAtom, null);
+  store.set(activeChatJobsAtom, []);
   store.set(threadMessagesAtom, (all) => ({
     [thread.id]: [...all[thread.id], prompt('q4')],
   }));
