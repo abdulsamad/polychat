@@ -157,6 +157,7 @@ test('DeepSeek Flash, once offered a search it ignores, does not turn to Firecra
 });
 
 const file = { id: 'f1', name: 'lease.txt', mediaType: 'text/plain', size: 10, dataUrl: '' };
+const inP1 = getProjectWithFiles('p1', [file]);
 const openAi = getWebAccess('openai', 'gpt-5.2');
 const claude = getWebAccess('anthropic', 'claude-opus-5-5');
 const mistral = getWebAccess('mistral', 'mistral-large-latest');
@@ -165,17 +166,17 @@ test("a project's files hold search back until it is turned on for that project"
   // Never chosen, picked with Firecrawl, or on from before the chat was in the project.
   for (const config of [{}, { searchWith: 'firecrawl' }, { webSearch: true }] as const) {
     assert.equal(isWebSearchOn(config, openAi, 'normal', undefined), true);
-    assert.equal(isWebSearchOn(config, openAi, 'normal', 'p1'), false);
-    assert.equal(isWebSearchOn(config, openAi, 'custom', 'p1'), false);
+    assert.equal(isWebSearchOn(config, openAi, 'normal', inP1), false);
+    assert.equal(isWebSearchOn(config, openAi, 'custom', inP1), false);
   }
-  const on = toWebSearchChange(true, 'normal', 'p1');
-  assert.equal(isWebSearchOn(on, openAi, 'normal', 'p1'), true);
+  const on = toWebSearchChange(true, 'normal', inP1);
+  assert.equal(isWebSearchOn(on, openAi, 'normal', inP1), true);
   // Moved to another project with files, it waits again. Out of any project it doesn't.
-  assert.equal(isWebSearchOn(on, openAi, 'normal', 'p2'), false);
+  assert.equal(isWebSearchOn(on, openAi, 'normal', getProjectWithFiles('p2', [file])), false);
   assert.equal(isWebSearchOn(on, openAi, 'normal', undefined), true);
-  const off = { ...on, ...toWebSearchChange(false, 'normal', 'p1') };
-  assert.equal(isWebSearchOn(off, openAi, 'normal', 'p1'), false);
-  assert.equal(isWebHeldBack(off, 'normal', 'p1'), true);
+  const off = { ...on, ...toWebSearchChange(false, 'normal', inP1) };
+  assert.equal(isWebSearchOn(off, openAi, 'normal', inP1), false);
+  assert.equal(isWebHeldBack(off, 'normal', inP1), true);
 });
 
 test('turned on before the project had files, search waits once it has', () => {
@@ -185,13 +186,41 @@ test('turned on before the project had files, search waits once it has', () => {
   assert.equal(isWebSearchOn(on, openAi, 'normal', getProjectWithFiles('p1', [file])), false);
 });
 
+test('a file added later makes search wait again, and one removed does not', () => {
+  const hash = (letter: string) => ({ ...file, id: `row-${letter}`, fileId: letter.repeat(64) });
+  const [a, b, c] = ['a', 'b', 'c'].map(hash);
+  const on = toWebSearchChange(true, 'normal', getProjectWithFiles('p1', [a, b]));
+  const isOnBeside = (files: (typeof file)[]) =>
+    isWebSearchOn(on, openAi, 'normal', getProjectWithFiles('p1', files));
+  assert.equal(isOnBeside([a, b]), true);
+  assert.equal(isOnBeside([b, a]), true);
+  assert.equal(isOnBeside([b]), true);
+  assert.equal(isOnBeside([a, b, c]), false);
+  assert.equal(isOnBeside([a, c]), false);
+  assert.equal(isOnBeside([c]), false);
+  // The same file, removed and added again, was allowed. Another under its name was not.
+  assert.equal(isOnBeside([{ ...a, id: 'again' }]), true);
+  assert.equal(isOnBeside([{ ...c, id: a.id }]), false);
+  // Links and what a queued prompt may use follow.
+  const added = getProjectWithFiles('p1', [a, b, c]);
+  assert.equal(getAllowedWebAccess(on, claude, 'normal', added).links, false);
+  setSessionProviderKey('account', 'openai', 'test-not-a-real-key');
+  assert.equal(jobSearches(jobOf(on, [a, b])), true);
+  assert.equal(jobSearches(jobOf(on, [a, b, c])), false);
+  // A choice kept with the project alone, as before, names no file.
+  assert.equal(
+    isWebSearchOn({ webSearch: true, searchAllowedIn: 'p1' }, openAi, 'normal', inP1),
+    false
+  );
+});
+
 test('search turned off is off for good: every way back on beside the files asks again', () => {
-  const allowed = toWebSearchChange(true, 'normal', 'p1');
-  const off = { ...allowed, ...toWebSearchChange(false, 'normal', 'p1') };
-  const isOnBesideFiles = (config: object) => isWebSearchOn(config, openAi, 'normal', 'p1');
+  const allowed = toWebSearchChange(true, 'normal', inP1);
+  const off = { ...allowed, ...toWebSearchChange(false, 'normal', inP1) };
+  const isOnBesideFiles = (config: object) => isWebSearchOn(config, openAi, 'normal', inP1);
   // Turned on in the translator, then back to another profile.
-  const inTranslator = { ...off, ...toWebSearchChange(true, 'grammar-corrector', 'p1') };
-  assert.equal(isWebSearchOn(inTranslator, openAi, 'grammar-corrector', 'p1'), true);
+  const inTranslator = { ...off, ...toWebSearchChange(true, 'grammar-corrector', inP1) };
+  assert.equal(isWebSearchOn(inTranslator, openAi, 'grammar-corrector', inP1), true);
   assert.equal(isOnBesideFiles(inTranslator), false);
   // Turned on while the chat was out of the project, then moved back.
   const outside = { ...off, ...toWebSearchChange(true, 'normal', undefined) };
@@ -217,7 +246,7 @@ test('a link is reported as not opened only where the files are why', () => {
       access,
       getWebSearchService(access, config.searchWith, true),
       'normal',
-      'p1'
+      inP1
     );
   assert.equal(held({}), true);
   // Claude opens links with search off too, but not beside the files.
@@ -227,9 +256,9 @@ test('a link is reported as not opened only where the files are why', () => {
   assert.equal(held({ searchWith: 'firecrawl' }, mistral), true);
   assert.equal(held({}, mistral), false);
   assert.equal(held({}, getWebAccess('openrouter', 'openai/gpt-5', true)), false);
-  assert.equal(held(toWebSearchChange(true, 'normal', 'p1')), false);
+  assert.equal(held(toWebSearchChange(true, 'normal', inP1)), false);
   assert.equal(isLinkHeldBack({}, claude, 'built-in', 'normal', undefined), false);
-  assert.equal(isLinkHeldBack({}, claude, 'built-in', 'grammar-corrector', 'p1'), false);
+  assert.equal(isLinkHeldBack({}, claude, 'built-in', 'grammar-corrector', inP1), false);
 });
 
 test('the warning names links only where they could be opened', () => {
@@ -254,13 +283,13 @@ test("only Perplexity's Sonar models on OpenRouter are known to always search", 
 });
 
 test('the translator gets no project files, so nothing changes for it', () => {
-  assert.equal(isWebSearchOn({}, claude, 'grammar-corrector', 'p1'), false);
-  assert.equal(isWebHeldBack({}, 'grammar-corrector', 'p1'), false);
-  assert.equal(getAllowedWebAccess({}, claude, 'grammar-corrector', 'p1'), claude);
-  const on = toWebSearchChange(true, 'grammar-corrector', 'p1');
-  assert.equal(isWebSearchOn(on, claude, 'grammar-corrector', 'p1'), true);
+  assert.equal(isWebSearchOn({}, claude, 'grammar-corrector', inP1), false);
+  assert.equal(isWebHeldBack({}, 'grammar-corrector', inP1), false);
+  assert.equal(getAllowedWebAccess({}, claude, 'grammar-corrector', inP1), claude);
+  const on = toWebSearchChange(true, 'grammar-corrector', inP1);
+  assert.equal(isWebSearchOn(on, claude, 'grammar-corrector', inP1), true);
   // On there says nothing about the files, which the next profile sends.
-  assert.equal(isWebSearchOn(on, claude, 'normal', 'p1'), false);
+  assert.equal(isWebSearchOn(on, claude, 'normal', inP1), false);
 });
 
 test('links are opened beside project files only with search on', () => {
@@ -268,34 +297,34 @@ test('links are opened beside project files only with search on', () => {
     getAllowedWebAccess(config, claude, 'normal', project).links;
   assert.equal(links({}), true);
   assert.equal(links({ webSearch: false }), true);
-  assert.equal(links({}, 'p1'), false);
-  const on = toWebSearchChange(true, 'normal', 'p1');
-  assert.equal(links(on, 'p1'), true);
-  assert.equal(links({ ...on, webSearch: false }, 'p1'), false);
+  assert.equal(links({}, inP1), false);
+  const on = toWebSearchChange(true, 'normal', inP1);
+  assert.equal(links(on, inP1), true);
+  assert.equal(links({ ...on, webSearch: false }, inP1), false);
 });
 
 test('keys and Python follow the search that project files hold back', () => {
   setSessionProviderKey('account', 'openai', 'test-not-a-real-key');
   setSessionProviderKey('account', 'google', 'test-not-a-real-key');
   const firecrawl = settingsOf('openai', 'gpt-5.2', { searchWith: 'firecrawl' });
-  assert.deepEqual(getRequestKeys('account', firecrawl, true, 'p1'), ['openai']);
-  const allowed = { searchWith: 'firecrawl', ...toWebSearchChange(true, 'normal', 'p1') };
+  assert.deepEqual(getRequestKeys('account', firecrawl, true, inP1), ['openai']);
+  const allowed = { searchWith: 'firecrawl', ...toWebSearchChange(true, 'normal', inP1) };
   assert.deepEqual(
-    getRequestKeys('account', settingsOf('openai', 'gpt-5.2', allowed), true, 'p1'),
+    getRequestKeys('account', settingsOf('openai', 'gpt-5.2', allowed), true, inP1),
     ['openai', 'firecrawl']
   );
   const gemini = settingsOf('google', 'gemini-2.5-flash');
   assert.equal(canRunPython('account', gemini, true, undefined), false);
-  assert.equal(canRunPython('account', gemini, true, 'p1'), true);
+  assert.equal(canRunPython('account', gemini, true, inP1), true);
 });
 
 test('on another model the choice stays, and Firecrawl still waits to be picked', () => {
-  const on = toWebSearchChange(true, 'normal', 'p1');
+  const on = toWebSearchChange(true, 'normal', inP1);
   const next = getSettingsForModel(settingsOf('openai', 'gpt-5.2', on), 'next').modelConfig;
-  assert.equal(isWebSearchOn(next, claude, 'normal', 'p1'), true);
-  assert.equal(isWebSearchOn(next, mistral, 'normal', 'p1'), false);
+  assert.equal(isWebSearchOn(next, claude, 'normal', inP1), true);
+  assert.equal(isWebSearchOn(next, mistral, 'normal', inP1), false);
   const held = getSettingsForModel(settingsOf('openai', 'gpt-5.2'), 'next').modelConfig;
-  assert.equal(isWebSearchOn(held, claude, 'normal', 'p1'), false);
+  assert.equal(isWebSearchOn(held, claude, 'normal', inP1), false);
 });
 
 const message = (id: string, role: 'user' | 'assistant') =>
@@ -313,13 +342,13 @@ const inProject = (modelConfig: object) => {
 };
 
 test('a fork, an import and new chats from saved defaults start with it held back', async () => {
-  const on = toWebSearchChange(true, 'normal', 'p1');
+  const on = toWebSearchChange(true, 'normal', inP1);
   const source = inProject(on);
   const fork = createFork(source, [message('u1', 'user'), message('a1', 'assistant')], 'a1');
   assert.ok(fork);
   assert.equal(fork.thread.metadata.projectId, 'p1');
-  assert.equal(isWebSearchOn(fork.thread.settings.modelConfig, openAi, 'normal', 'p1'), false);
-  assert.equal(isWebSearchOn(source.settings.modelConfig, openAi, 'normal', 'p1'), true);
+  assert.equal(isWebSearchOn(fork.thread.settings.modelConfig, openAi, 'normal', inP1), false);
+  assert.equal(isWebSearchOn(source.settings.modelConfig, openAi, 'normal', inP1), true);
 
   const read = parseThreadExport(
     JSON.stringify({ thread: source, messages: [message('u1', 'user')] }),
@@ -330,7 +359,7 @@ test('a fork, an import and new chats from saved defaults start with it held bac
 
   await setUserSettings(settingsOf('openai', 'gpt-5.2', { webSearch: true }));
   const { settings } = getDefaultThread((await getUserSettings()) || undefined);
-  assert.equal(isWebSearchOn(settings.modelConfig, openAi, 'normal', 'p1'), false);
+  assert.equal(isWebSearchOn(settings.modelConfig, openAi, 'normal', inP1), false);
 });
 
 test('only an open chat that gets the files of a project is held back', () => {
@@ -341,7 +370,7 @@ test('only an open chat that gets the files of a project is held back', () => {
   store.set(projectsAtom, [project]);
   assert.equal(store.get(projectWithFilesAtom), undefined);
   store.set(projectsAtom, [{ ...project, files: [file] }]);
-  assert.equal(store.get(projectWithFilesAtom), 'p1');
+  assert.equal(store.get(projectWithFilesAtom), inP1);
   store.set(threadAtom, { ...thread, metadata: { ...thread.metadata, incognito: true } });
   assert.equal(store.get(projectWithFilesAtom), undefined);
   store.set(threadAtom, getDefaultThread());
@@ -376,7 +405,7 @@ test('a prompt brought back by a reload is decided by the files it was queued wi
       removeItem: (key: string) => void kept.delete(key),
     },
   });
-  const on = toWebSearchChange(true, 'normal', 'p1');
+  const on = toWebSearchChange(true, 'normal', inP1);
   saveQueuedPrompts('account', [jobOf({}, [file]), jobOf({}), jobOf(on, [file])]);
   const { jobs } = restoreQueuedMessages({}, readQueuedPrompts('account'));
   assert.deepEqual(jobs.map(jobSearches), [false, true, true]);
@@ -396,7 +425,7 @@ test('a request gets the web tools and keys that its own files leave it', () => 
     const settings = settingsOf(provider, model, modelConfig);
     return getJobTools('account', { ...job, thread: { ...job.thread, settings } }, true);
   };
-  const on = toWebSearchChange(true, 'normal', 'p1');
+  const on = toWebSearchChange(true, 'normal', inP1);
   const opus = (config: object, files?: ChatJob['projectFiles']) => {
     const { webSearch, webAccess, searchesWithFirecrawl } = toolsOf(
       'anthropic',
@@ -441,5 +470,5 @@ test('waiting prompts moved to another model keep to their own files', () => {
   };
   assert.equal(moved({}), false);
   assert.equal(moved({ webSearch: true }), false);
-  assert.equal(moved(toWebSearchChange(true, 'normal', 'p1')), true);
+  assert.equal(moved(toWebSearchChange(true, 'normal', inP1)), true);
 });

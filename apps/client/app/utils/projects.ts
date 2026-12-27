@@ -54,11 +54,17 @@ export const setProjectFiles = (
   files: readonly ImageAttachment[]
 ): Project => (files.length ? { ...project, files: [...files] } : project);
 
-/** The id of a chat's project when its files go out with the prompts, which holds the web back. */
+/**
+ * The id of a chat's project and those of its files when they go out with the prompts, which holds
+ * the web back. One string, so atoms that give it change only when it does.
+ */
 export const getProjectWithFiles = (
   projectId: string | undefined,
   files: readonly ImageAttachment[] | undefined
-) => (files?.length ? projectId : undefined);
+) =>
+  projectId && files?.length
+    ? [projectId, ...files.map(({ id, fileId }) => fileId ?? id)].join(' ')
+    : undefined;
 
 /** As much as Python holds at once, which is what a chat can have too. */
 export const MAX_PROJECT_MB = 200;

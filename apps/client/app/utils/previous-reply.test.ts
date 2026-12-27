@@ -169,3 +169,57 @@ test('a model is offered only when it can read every file', () => {
   assert.equal(canModelReadFiles({ type: 'image' } as ModelOption, [image]), false);
   assert.equal(canModelReadFiles(undefined, [image]), false);
 });
+
+test('old settings never bring back a yes to searching beside project files', () => {
+  const allowed = { webSearch: true, searchAllowedIn: 'p1 a' };
+  const swap = (then: object, now: object, cancels = false) => {
+    const { store, thread, before, after } = regenerated();
+    const old = { ...before, modelConfig: { ...before.modelConfig, ...then } };
+    const current = { ...after, modelConfig: { ...after.modelConfig, ...now } };
+    store.set(threadAtom, { ...thread, settings: current });
+    if (cancels) {
+      store.set(queuedChatJobsAtom, [
+        {
+          id: 'q3',
+          threadId: thread.id,
+          userMessageId: 'q3',
+          assistantMessageId: 'a3',
+          thread: { ...thread, settings: current },
+          replaces: {
+            messages: [prompt('q2'), reply('a2')],
+            settings: toReplySettings(old),
+          },
+        } as unknown as ChatJob,
+      ]);
+      store.set(cancelQueuedChatJobAtom, prompt('q3').id);
+    } else {
+      const [kept] = Object.values(store.get(previousRepliesAtom));
+      store.set(previousRepliesAtom, {
+        [thread.id]: {
+          ...kept!,
+          settings: toReplySettings(old),
+          shownSettings: toReplySettings(current),
+        },
+      });
+      assert.equal(store.set(showPreviousReplyAtom), true);
+    }
+    const { model, modelConfig } = store.get(threadAtom)!.settings;
+    assert.equal(model, before.model);
+    return modelConfig.searchAllowedIn;
+  };
+  for (const cancels of [false, true]) {
+    assert.equal(swap(allowed, { webSearch: false }, cancels), undefined);
+    // Nor do they take back a newer one, made with a file that was added since.
+    const newer = { webSearch: true, searchAllowedIn: 'p1 a b' };
+    assert.equal(swap(allowed, newer, cancels), 'p1 a b');
+  }
+});
+
+test('a new answer on searching beside the files still lets the model go back', () => {
+  const { store, thread, before, after, model } = regenerated();
+  const modelConfig = { ...after.modelConfig, searchAllowedIn: 'p1 a' };
+  store.set(threadAtom, { ...thread, settings: { ...after, modelConfig } });
+  store.set(showPreviousReplyAtom);
+  assert.equal(model(), before.model);
+  assert.equal(store.get(threadAtom)?.settings.modelConfig.searchAllowedIn, 'p1 a');
+});
