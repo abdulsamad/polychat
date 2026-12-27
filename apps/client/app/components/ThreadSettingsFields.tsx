@@ -12,6 +12,7 @@ import {
   type IThreadSettings,
   type UserSettingsScrollTarget,
 } from '@/store';
+import { projectWithFilesAtom } from '@/store/projects';
 import {
   findAssistant,
   getActiveProfile,
@@ -23,6 +24,7 @@ import { forgetSearchRefusals } from '@/utils/byok-providers';
 import type { ByokProvider } from '@/utils/byok-vault';
 import { getContextMessageLimit } from '@/utils/chat-context';
 import {
+  describeWebHeldBack,
   getIgnoredSampling,
   getMaxOutputTokens,
   getPythonUnavailable,
@@ -31,8 +33,11 @@ import {
   getThinkingUnavailable,
   getWebAccess,
   getWebSearchService,
+  isWebHeldBack,
   isWebSearchOn,
   pythonUnavailableText,
+  sendsProjectFiles,
+  toWebSearchChange,
 } from '@/utils/model-capabilities';
 import { getVideoPrice, getVideoSettingOptions, getVideoSettings } from '@/utils/video-settings';
 import { useProviderKeyStatus } from '@/hooks/useProviderKeyStatus';
@@ -181,6 +186,12 @@ const ThreadSettingsFields = ({
   const usesFirecrawl = isByokModelAvailable && searchService === 'firecrawl';
   const canSearch =
     isByokModelAvailable && (searchService === 'built-in' || (usesFirecrawl && hasFirecrawlKey));
+  const openProjectWithFiles = useAtomValue(projectWithFilesAtom);
+  const projectWithFiles = isDefaults ? undefined : openProjectWithFiles;
+  const isHeldBack = isWebHeldBack(modelConfig, profile, projectWithFiles);
+  // Beside a project's files a link waits for search too, whichever model reads it.
+  const opensLinksAnyway = webAccess.links && !sendsProjectFiles(profile, projectWithFiles);
+  const alwaysSearches = isByokModelAvailable && Boolean(webAccess.alwaysSearches);
   // On is only ever saved for a model without its own search when Firecrawl does it.
   const isFirecrawlPicked =
     modelConfig.searchWith === 'firecrawl' || (!webAccess.search && modelConfig.webSearch === true);
@@ -190,14 +201,15 @@ const ThreadSettingsFields = ({
   // Still on after its key is gone, and each reply says so: it can be turned off here.
   const isSearchOn = setsSearchForLater
     ? modelConfig.webSearch !== false
-    : (canSearch || usesFirecrawl) && isWebSearchOn(modelConfig, webAccess, profile);
+    : (canSearch || usesFirecrawl) &&
+      isWebSearchOn(modelConfig, webAccess, profile, projectWithFiles);
   const setSearch = (webSearch: boolean) => {
     if (webSearch) forgetSearchRefusals();
     updateModelConfig(
       setsSearchForLater
         ? { webSearch: webSearch ? undefined : false }
         : {
-            webSearch,
+            ...toWebSearchChange(webSearch, profile, projectWithFiles),
             // Kept with the chat, so its next model doesn't hand the queries to another company.
             ...(webSearch && usesFirecrawl && { searchWith: 'firecrawl' }),
           }
@@ -591,23 +603,27 @@ const ThreadSettingsFields = ({
                 'web-search',
                 'Web search',
                 setsSearchForLater
-                  ? isByokModelAvailable
-                    ? 'For new chats that use a model with its own search, which this one lacks. The provider may charge for each search.'
-                    : "For new chats that use a model on your own key. The provider may charge for each search. Free models don't search."
+                  ? alwaysSearches
+                    ? 'For new chats that use another model. This one always searches the web, and the provider may charge for each search.'
+                    : isByokModelAvailable
+                      ? 'For new chats that use a model with its own search, which this one lacks. The provider may charge for each search.'
+                      : "For new chats that use a model on your own key. The provider may charge for each search. Free models don't search."
                   : !isByokModelAvailable
                     ? "Free models answer from what they already know and can't open links."
-                    : !searchService
-                      ? "This model can't search the web."
-                      : usesFirecrawl
-                        ? hasFirecrawlKey
-                          ? 'Searches the web, finds images and opens links with Firecrawl, using your Firecrawl credits.'
-                          : webAccess.search
-                            ? 'Firecrawl needs your key to search.'
-                            : 'This model has no web search of its own. Firecrawl can search for it.'
-                        : webAccess.mayLackSources
-                          ? 'Finds current information. The provider may charge for each search.'
-                          : 'Finds current information and lists its sources. The provider may charge for each search.',
-                isSearchOn,
+                    : alwaysSearches
+                      ? 'This model always searches the web. The provider may charge for each search.'
+                      : !searchService
+                        ? "This model can't search the web."
+                        : usesFirecrawl
+                          ? hasFirecrawlKey
+                            ? 'Searches the web, finds images and opens links with Firecrawl, using your Firecrawl credits.'
+                            : webAccess.search
+                              ? 'Firecrawl needs your key to search.'
+                              : 'This model has no web search of its own. Firecrawl can search for it.'
+                          : webAccess.mayLackSources
+                            ? 'Finds current information. The provider may charge for each search.'
+                            : 'Finds current information and lists its sources. The provider may charge for each search.',
+                isSearchOn || (alwaysSearches && !setsSearchForLater),
                 setSearch,
                 !setsSearchForLater && !canSearch && !isSearchOn
               )}
@@ -673,19 +689,26 @@ const ThreadSettingsFields = ({
                     Add a Firecrawl key to see photos in replies
                   </Button>
                 ))}
-              {canSearch && usesFirecrawl && (
+              {canSearch && isHeldBack && (
                 <p className="text-xs text-muted-foreground">
-                  {webAccess.links
+                  {describeWebHeldBack(webAccess, searchService)}
+                </p>
+              )}
+              {canSearch && !isHeldBack && usesFirecrawl && (
+                <p className="text-xs text-muted-foreground">
+                  {opensLinksAnyway
                     ? 'With search off, the provider still opens links in your message.'
                     : 'Links in your message are opened only with search on.'}
                 </p>
               )}
-              {canSearch && !usesFirecrawl && webAccess.links && (
+              {canSearch && !isHeldBack && !usesFirecrawl && webAccess.links && (
                 <p className="text-xs text-muted-foreground">
-                  Links in your message are opened even with search off.
+                  {opensLinksAnyway
+                    ? 'Links in your message are opened even with search off.'
+                    : 'Links in your message are opened only with search on.'}
                 </p>
               )}
-              {canSearch && !usesFirecrawl && webAccess.searchOpensLinks && (
+              {canSearch && !isHeldBack && !usesFirecrawl && webAccess.searchOpensLinks && (
                 <p className="text-xs text-muted-foreground">
                   On this model, links in your message are opened only with search on.
                 </p>

@@ -1,4 +1,9 @@
-import type { modelProviderType, ReasoningLevel } from 'utils';
+import {
+  usesProjectInstructions,
+  type modelProviderType,
+  type profilesType,
+  type ReasoningLevel,
+} from 'utils';
 
 // Provider model lists rarely state what a model can do, so some capabilities are read from its
 // id. These patterns name each family's first matching generation and every later one, so new
@@ -236,6 +241,8 @@ export interface WebAccess {
   mayLackSources?: boolean;
   /** The provider searches only through its Responses API, used just for replies that search. */
   searchUsesResponsesApi?: boolean;
+  /** The model searches for every reply by itself, so search can't be turned on or off here. */
+  alwaysSearches?: boolean;
 }
 
 const noWebAccess: WebAccess = { search: false, links: false };
@@ -277,6 +284,10 @@ export const getWebAccess = (
     const supported = version && (version.major > 3 || (version.major === 3 && version.minor >= 5));
     return supported ? { search: true, links: true } : noWebAccess;
   }
+  // Perplexity's Sonar models search unless a request forbids it, and take no tools.
+  if (provider === 'openrouter' && /^perplexity\/sonar/i.test(modelId)) {
+    return { search: false, links: false, alwaysSearches: true };
+  }
   // OpenRouter's web search is a tool the model calls, so the model must take tools.
   if (provider === 'openrouter') return { search: supportsTools !== false, links: false };
   // OpenAI has no page-reading tool, and each search is billed, so a link waits for search on.
@@ -303,19 +314,100 @@ export const getWebSearchService = (
   return supportsTools === false ? undefined : 'firecrawl';
 };
 
+interface WebSearchSettings {
+  webSearch?: boolean;
+  searchWith?: 'firecrawl';
+  searchAllowedIn?: string;
+}
+
+/** Whether the chat sends its project's files (`projectWithFiles` is from `getProjectWithFiles`). */
+export const sendsProjectFiles = (profile: profilesType, projectWithFiles: string | undefined) =>
+  projectWithFiles !== undefined && usesProjectInstructions(profile);
+
+/**
+ * Whether the web waits to be turned on, as the chat sends its project's files: text hidden in one
+ * could have the model put private details in a search or an address. An on from before, or from
+ * another chat, doesn't count.
+ */
+export const isWebHeldBack = (
+  { webSearch, searchAllowedIn }: WebSearchSettings,
+  profile: profilesType,
+  projectWithFiles: string | undefined
+) =>
+  sendsProjectFiles(profile, projectWithFiles) &&
+  (webSearch === false || searchAllowedIn !== projectWithFiles);
+
+/**
+ * What of the model's web tools the chat may use. While the web is held back no link is opened
+ * either: with one in the prompt, Claude also opens addresses that are in the project's files, or
+ * that Python printed.
+ */
+export const getAllowedWebAccess = (
+  modelConfig: WebSearchSettings,
+  webAccess: WebAccess,
+  profile: profilesType,
+  projectWithFiles: string | undefined
+): WebAccess =>
+  isWebHeldBack(modelConfig, profile, projectWithFiles)
+    ? { ...webAccess, links: false }
+    : webAccess;
+
+type WebSearchService = ReturnType<typeof getWebSearchService>;
+
+const canOpenLinks = (webAccess: WebAccess, service: WebSearchService) =>
+  Boolean(webAccess.links || webAccess.searchOpensLinks || service === 'firecrawl');
+
+/** Why it waits, for the person about to turn it on. */
+export const describeWebHeldBack = (webAccess: WebAccess, service: WebSearchService) => {
+  const [off, address] = canOpenLinks(webAccess, service)
+    ? [" and links aren't opened", ' or link']
+    : ['', ''];
+  return `This project has files, so web search is off${off}. Hidden text in a file could trick the model into putting private details in a search${address}. Turn it on only if you trust the files.`;
+};
+
 /**
  * Whether a chat searches the web. Unless the chat says otherwise, it does with a model that has
  * its own search, or once Firecrawl was picked for it: Firecrawl never starts by itself, since it
  * is another company with its own bill. The translator only does when asked to: it would answer the
- * text it was given to revise.
+ * text it was given to revise. With project files it waits to be turned on (`isWebHeldBack`).
  */
 export const isWebSearchOn = (
-  { webSearch, searchWith }: { webSearch?: boolean; searchWith?: 'firecrawl' },
+  modelConfig: WebSearchSettings,
   webAccess: WebAccess,
-  profile: string
+  profile: profilesType,
+  projectWithFiles: string | undefined
 ) =>
-  webSearch ??
-  (profile !== 'grammar-corrector' && (webAccess.search || searchWith === 'firecrawl'));
+  !isWebHeldBack(modelConfig, profile, projectWithFiles) &&
+  (modelConfig.webSearch ??
+    (profile !== 'grammar-corrector' &&
+      (webAccess.search || modelConfig.searchWith === 'firecrawl')));
+
+/** Whether a link in the prompt would be opened, had the chat's project no files. */
+export const isLinkHeldBack = (
+  modelConfig: WebSearchSettings,
+  webAccess: WebAccess,
+  service: WebSearchService,
+  profile: profilesType,
+  projectWithFiles: string | undefined
+) =>
+  isWebHeldBack(modelConfig, profile, projectWithFiles) &&
+  (webAccess.links ||
+    (canOpenLinks(webAccess, service) &&
+      isWebSearchOn(modelConfig, webAccess, profile, undefined)));
+
+/**
+ * The settings that turn search on or off in a chat. Only the latest choice counts, and only where
+ * the files are sent: an earlier yes to them doesn't outlive turning search off.
+ */
+export const toWebSearchChange = (
+  webSearch: boolean,
+  profile: profilesType,
+  projectWithFiles: string | undefined
+) => ({
+  webSearch,
+  searchAllowedIn:
+    webSearch && sendsProjectFiles(profile, projectWithFiles) ? projectWithFiles : undefined,
+});
 
 /** Claude 4.6 and later take the newer web tools, which filter results before reading them. */
 export const usesLatestClaudeWebTools = (modelId: string) => {

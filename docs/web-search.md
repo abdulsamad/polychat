@@ -3,10 +3,11 @@
 Web search works in text chats that use your own provider key. Free models answer from what
 they already know.
 
-It is on by default in new chats when the model has its own search, and the model decides when a
-question needs it. The provider may charge for each search. **Web search** in the message box
-shows whether it is on and turns it off for that chat, also after you switch models. To turn it
-off for all new chats, use **Settings > New chat defaults**. The Grammar Corrector profile starts
+It is on by default in new chats when the model has its own search, except in a
+[project with files](#protection-from-untrusted-pages), and the model decides when a question needs
+it. The provider may charge for each search. **Web search** in the message box shows whether it is
+on and turns it off for that chat, also after you switch models. To turn it off for all new chats,
+use **Settings > New chat defaults**. The Grammar Corrector profile starts
 with it off, and chats from before this default keep the setting they had.
 
 If a provider refuses to search, for example because the key doesn't include it, the model still
@@ -56,6 +57,12 @@ links to pages likely to have them.
 A web page can contain text written to trick a model into leaking your chat, so:
 
 - With Firecrawl, the model can open only pages you linked or a search found.
+- In a chat whose project has files, web search starts off and links aren't opened, since text
+  hidden in a file could work the same way. **Web search** in the message box says so and turns
+  both on for that chat. A fork of the chat, or moving it to another project with files, starts
+  with them off again, and once turned off, search asks again before it turns on.
+- Perplexity's Sonar models on OpenRouter always search the web, whatever the switch says.
+  With one of them in such a chat, the message box warns you.
 - An image the model links to on another site loads only when you press **Load image**, which shows the
   full address first. Exported chats show a link instead. Image search results load right away,
   because their addresses come from Firecrawl and the model can't change them.
