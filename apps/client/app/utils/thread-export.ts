@@ -141,6 +141,17 @@ export const getExportedThinking = ({ role, reasoning, metadata }: IMessage) =>
     ? reasoning
     : undefined;
 
+/** The renderer itself didn't arrive: offline, or a tab from before a deploy. */
+export class ExportLoadError extends Error {}
+
+export const loadThreadPage = async (load = () => import('@/components/ThreadExport')) => {
+  try {
+    return await load();
+  } catch (cause) {
+    throw new ExportLoadError("The page renderer couldn't load", { cause });
+  }
+};
+
 /**
  * Gets a chat ready to be saved as one HTML file that reads like the chat: files are read, and
  * charts and diagrams drawn. The renderer loads only when asked, so the chat never downloads it.
@@ -151,7 +162,7 @@ export const prepareThreadHtml = async (
   messages: readonly IMessage[],
   options: { signal: AbortSignal; onProgress?: (done: number, total: number) => void }
 ) => {
-  const { prepareThreadPage } = await import('@/components/ThreadExport');
+  const { prepareThreadPage } = await loadThreadPage();
   const whole = await withFiles(messages.filter(isExported));
   options.signal.throwIfAborted();
   return prepareThreadPage({ name, thread, messages: whole, ...options });
