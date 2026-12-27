@@ -38,6 +38,7 @@ import {
   type OpenChat,
 } from '@/utils/project-search/scope';
 import { sortEarlierFiles, wereItsPagesRefused } from '@/utils/message-actions';
+import { getSentThinking } from '@/utils/model-capabilities';
 import { getJobTools } from '@/utils/request-keys';
 import { getVideoSettings, getVideoShape } from '@/utils/video-settings';
 import { startPythonReply } from '@/utils/python';
@@ -548,7 +549,19 @@ const useHandleChatResponse = () => {
                     })
                   ).text,
                 })),
-          modelConfig: apiKey ? { ...modelConfig, webSearch } : modelConfig,
+          modelConfig: apiKey
+            ? {
+                ...modelConfig,
+                webSearch,
+                reasoning: getSentThinking(
+                  provider,
+                  thread.settings.model,
+                  option && Boolean(option.supportsReasoning),
+                  modelConfig.reasoning
+                ),
+              }
+            : // Free models have no reply limit to choose, so one kept from another model waits.
+              { ...modelConfig, maxTokens: undefined },
           maxOutputTokens: findModel(thread.settings.model)?.maxOutputTokens,
           webAccess: apiKey ? webAccess : undefined,
           firecrawlKey,
@@ -611,7 +624,8 @@ const useHandleChatResponse = () => {
         let wroteStreamingMessage = false;
         let reasoningComplete = false;
         let responseMetadata: Extract<ChatStreamPart, { type: 'metadata' }> | undefined;
-        let cost: ReplyCost | undefined;
+        // Ollama is free however the reply ends. Others report no price when stopped.
+        let cost: ReplyCost | undefined = provider === 'ollama' ? { usd: 0 } : undefined;
         let requests: Extract<ChatStreamPart, { type: 'request' }>[] = [];
         /** Priced when saved, since a reply can stop before the price list is here. */
         const getRequestsMetadata = () =>

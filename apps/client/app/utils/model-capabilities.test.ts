@@ -14,6 +14,7 @@ import {
   getIgnoredSampling,
   getMaxOutputTokens,
   getPythonUnavailable,
+  getSentThinking,
   getThinkingLevels,
   getThinkingUnavailable,
   hasOpenAIVisionModelId,
@@ -173,6 +174,32 @@ test('Thinking offers only the levels each model tells apart, and Off only where
   // GPT-5.6 drops reasoning next to the image tool, so chat says so instead of offering levels.
   assert.ok(getThinkingUnavailable('openai', 'gpt-5.6-luna'));
   assert.equal(getThinkingUnavailable('openai', 'gpt-5.5'), undefined);
+});
+
+test('A chosen level is sent as it is, or as the closest one the model has', () => {
+  const sent = (
+    provider: Parameters<typeof getSentThinking>[0],
+    id: string,
+    chosen: Parameters<typeof getSentThinking>[3],
+    supportsReasoning: boolean | undefined = true
+  ) => getSentThinking(provider, id, supportsReasoning, chosen);
+  assert.equal(sent('anthropic', 'claude-opus-5-5', 'high'), 'high');
+  assert.equal(sent('anthropic', 'claude-opus-5-5', undefined), undefined);
+  // Off becomes the lowest level where a model always thinks.
+  assert.equal(sent('anthropic', 'claude-opus-5-5', 'none'), 'low');
+  assert.equal(sent('deepseek', 'deepseek-v4-pro', 'medium'), 'low');
+  // Low never turns thinking off on a model that only switches it on or off.
+  assert.equal(sent('mistral', 'mistral-medium-latest', 'low'), 'high');
+  assert.equal(sent('mistral', 'mistral-medium-latest', 'none'), 'none');
+  // Nothing goes to a model without thinking, or one that can't use it in chat.
+  assert.equal(sent('openai', 'gpt-4.1', 'high', false), undefined);
+  assert.equal(sent('openai', 'gpt-5.6-luna', 'high'), undefined);
+  // Not listed: known by its id.
+  const unlisted = (provider: Parameters<typeof sent>[0], id: string) =>
+    getSentThinking(provider, id, undefined, 'high');
+  assert.equal(unlisted('openai', 'gpt-5.2'), 'high');
+  assert.equal(unlisted('openai', 'gpt-4.1'), undefined);
+  assert.equal(unlisted('openrouter', 'some/model'), 'high');
 });
 
 test('Mistral thinking models are recognised from the SDK list only', () => {

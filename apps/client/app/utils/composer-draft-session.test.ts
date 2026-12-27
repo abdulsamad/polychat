@@ -12,14 +12,25 @@ import {
   composerDraftSessionEffect,
   editorAtom,
   getDefaultThread,
+  leaveAccountDraftAtom,
+  messageSaveEffect,
   readingFilesAtom,
   restoreComposerDraftAtom,
   sweepStorageAtom,
   threadAtom,
+  threadMessagesAtom,
+  threadSaveEffect,
   waitForPersistence,
   workspaceReadyAtom,
+  type IMessage,
 } from '@/store';
-import { deleteAllChats, getChatFileIds, setActiveWorkspaceAccount } from '@/utils/storage';
+import { deleteStoredChatsAtom } from '@/store/delete-chats';
+import {
+  deleteAllChats,
+  getAnonymousWorkspaceAccount,
+  getChatFileIds,
+  setActiveWorkspaceAccount,
+} from '@/utils/storage';
 import { withFile } from '@/utils/stored-files';
 import { stubFileReader } from './stored-files.test-stub';
 
@@ -175,6 +186,81 @@ test('a damaged draft is ignored', async () => {
     const store = createStore();
     assert.equal(await store.set(restoreComposerDraftAtom), undefined);
     assert.equal(store.get(editorAtom), '');
+  }
+});
+
+test('a sent file goes with its chat, and one put back in the composer is kept again', async () => {
+  const { store } = await openPage();
+  const ends = [store.sub(messageSaveEffect, () => {}), store.sub(threadSaveEffect, () => {})];
+  const thread = getDefaultThread();
+  const file = attach('a');
+  store.set(threadAtom, thread);
+  store.set(composerAttachmentsAtom, [file]);
+  await settle();
+  store.set(threadMessagesAtom, {
+    [thread.id]: [
+      {
+        id: crypto.randomUUID(),
+        role: 'user',
+        type: 'text',
+        content: 'Hello',
+        imageAttachments: [file],
+        metadata: { model: thread.settings.model, profile: null, timestamp: 1 },
+      } as IMessage,
+    ],
+  });
+  store.set(composerAttachmentsAtom, []);
+  await settle();
+  assert.equal((await getChatFileIds()).length, 1);
+  await store.set(deleteStoredChatsAtom, () => [thread.id]);
+  await settle();
+  assert.deepEqual(await getChatFileIds(), []);
+
+  store.set(composerAttachmentsAtom, [file]);
+  await settle();
+  assert.equal((await getChatFileIds()).length, 1);
+  ends.forEach((end) => end());
+});
+
+test('turning on incognito removes a file already kept for the draft', async () => {
+  const { store } = await openPage();
+  const thread = getDefaultThread();
+  store.set(threadAtom, thread);
+  store.set(composerAttachmentsAtom, [attach('secret')]);
+  await settle();
+  assert.equal((await getChatFileIds()).length, 1);
+  store.set(threadAtom, { ...thread, metadata: { ...thread.metadata, incognito: true } });
+  await settle();
+  assert.deepEqual(await getChatFileIds(), []);
+  assert.equal(store.get(composerAttachmentsAtom).length, 1);
+});
+
+test('coming back to a chat while a file is read does not call it lost', async () => {
+  const { store } = await openPage();
+  store.set(readingFilesAtom, [attach('slow')]);
+  await settle();
+  store.set(workspaceReadyAtom, false);
+  assert.equal(await store.set(restoreComposerDraftAtom), undefined);
+});
+
+test('text is cleared when an account is left, and stays when someone signs in', async () => {
+  for (const [from, text] of [
+    ['signed-in', ''],
+    [getAnonymousWorkspaceAccount(), '<p>Mine</p>'],
+  ]) {
+    setActiveWorkspaceAccount(from);
+    const { store } = await openPage();
+    store.set(editorAtom, '<p>Mine</p>');
+    await settle();
+    store.set(workspaceReadyAtom, false);
+    store.set(clearThreadMessagesAtom);
+    store.set(leaveAccountDraftAtom, from);
+    setActiveWorkspaceAccount('next');
+    await store.set(restoreComposerDraftAtom);
+    store.set(workspaceReadyAtom, true);
+    await settle();
+    assert.equal(store.get(editorAtom), text);
+    assert.equal([...session.values()].join().includes('Mine'), Boolean(text));
   }
 });
 

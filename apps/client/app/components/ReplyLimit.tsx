@@ -39,7 +39,11 @@ const ReplyLimit = ({ value, thinking, maxOutputTokens, onChange }: ReplyLimitPr
   ];
   const autoTokens = thinking ? THINKING_MAX_TOKENS : DEFAULT_MAX_TOKENS;
   const autoCapped = maxOutputTokens !== undefined && maxOutputTokens < autoTokens;
-  const choice: ReplyLimitChoice = value === undefined ? 'auto' : value === null ? 'max' : value;
+  // A limit kept from another model can be above this one's own, which is then what is sent.
+  const isMax =
+    value === null ||
+    (value !== undefined && maxOutputTokens !== undefined && value > maxOutputTokens);
+  const choice: ReplyLimitChoice = isMax ? 'max' : (value ?? 'auto');
   const isPreset = options.some((option) => option.value === choice);
   const thinkingNote = thinking ? ' Thinking counts toward it on some models.' : '';
 

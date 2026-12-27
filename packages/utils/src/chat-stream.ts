@@ -46,10 +46,24 @@ export interface ReplyRequest {
   cachedInputTokens?: number;
 }
 
-/** Reads the cost OpenRouter attaches to `finish-step` provider metadata; other providers report none. */
+/**
+ * Reads the cost OpenRouter attaches to `finish-step` provider metadata; other providers report none.
+ * On a provider key saved at OpenRouter, `cost` is only OpenRouter's fee, often 0, and the provider
+ * bills the rest. Above 0 the two can't be told apart from an ordinary request, so `cost` stands.
+ */
 export const getReportedCostUsd = (providerMetadata: unknown): number | undefined => {
-  const cost = (providerMetadata as { openrouter?: { usage?: { cost?: unknown } } } | undefined)
-    ?.openrouter?.usage?.cost;
+  const usage = (
+    providerMetadata as
+      | {
+          openrouter?: {
+            usage?: { cost?: unknown; costDetails?: { upstreamInferenceCost?: unknown } };
+          };
+        }
+      | undefined
+  )?.openrouter?.usage;
+  const cost = usage?.cost;
+  const providerCost = usage?.costDetails?.upstreamInferenceCost;
+  if (cost === 0 && typeof providerCost === 'number' && providerCost > 0) return providerCost;
   return typeof cost === 'number' && Number.isFinite(cost) ? cost : undefined;
 };
 
