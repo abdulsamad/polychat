@@ -675,8 +675,9 @@ const MessageContent = ({
               )}>
               <div
                 className={clsx(
-                  // Clip, as hidden would hold a code block's sticky header.
-                  'flex w-full min-w-0 items-start gap-2 overflow-clip sm:gap-3',
+                  // Clip, as hidden would hold a code block's sticky header. It reaches 4px past its
+                  // content, so focus rings aren't cut.
+                  '-m-1 flex min-w-0 items-start gap-2 overflow-clip p-1 sm:gap-3',
                   isUser && 'flex-row-reverse'
                 )}>
                 {/* Name and User or Profile Image */}
