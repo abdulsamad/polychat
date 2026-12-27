@@ -1,8 +1,9 @@
-import { useId, useRef, useState } from 'react';
-import { useSetAtom } from 'jotai';
+import { useEffect, useId, useRef } from 'react';
+import { useAtom, useSetAtom } from 'jotai';
 import { GlobeIcon, GlobeOffIcon } from 'lucide-react';
 
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
+import { webSearchQuestionAtom } from '@/hooks/useChatTools';
 import { costSeenAtom, useWebSearch } from '@/hooks/useWebSearch';
 import { cn } from '@/utils';
 import { Button } from '@/components/ui/button';
@@ -16,7 +17,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 const WebSearchToggle = ({ model }: { model: ModelOption }) => {
   const search = useWebSearch(model);
   const setCostSeen = useSetAtom(costSeenAtom);
-  const [isAsking, setIsAsking] = useState(false);
+  const [isAsking, setIsAsking] = useAtom(webSearchQuestionAtom);
+  useEffect(() => () => setIsAsking(false), [setIsAsking]);
   const textId = useId();
   /** The message box, if it had the focus when the popover opened. */
   const messageBoxRef = useRef<HTMLElement | null>(null);
@@ -59,14 +61,7 @@ const WebSearchToggle = ({ model }: { model: ModelOption }) => {
       // Leaves the message box focused, so a phone's keyboard stays open.
       onMouseDown={(event) => event.preventDefault()}
       onClick={(event) => {
-        if (isHeldBack) {
-          const { activeElement } = document;
-          messageBoxRef.current =
-            activeElement instanceof HTMLElement && activeElement.isContentEditable
-              ? activeElement
-              : null;
-          return;
-        }
+        if (isHeldBack) return;
         event.preventDefault();
         setOn(!isOn);
       }}>
@@ -85,6 +80,11 @@ const WebSearchToggle = ({ model }: { model: ModelOption }) => {
         // Not its button, which a second Enter would press before the text is read.
         onOpenAutoFocus={(event) => {
           event.preventDefault();
+          const { activeElement } = document;
+          messageBoxRef.current =
+            activeElement instanceof HTMLElement && activeElement.isContentEditable
+              ? activeElement
+              : null;
           (event.currentTarget as HTMLElement).focus();
         }}
         onCloseAutoFocus={(event) => {
