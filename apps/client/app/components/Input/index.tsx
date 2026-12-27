@@ -23,10 +23,13 @@ import {
   threadBusyElsewhereAtom,
   threadQueuePausedAtom,
 } from '@/store';
+import { projectWithFilesAtom } from '@/store/projects';
 import clsx from 'clsx';
 import { appendToDraft, textToEditorHtml } from '@/utils/editor-html';
 import { getAnonymousWorkspaceAccount } from '@/utils/storage';
 import { getRequestKeys } from '@/utils/request-keys';
+import { hasWebLink } from '@/utils/web-links';
+import { useWebNotice } from '@/hooks/useWebSearch';
 import useSpeechSynthesis from '@/hooks/useSpeechSynthesis';
 import FreeModelNotice from '@/components/FreeModelNotice';
 import Voice from '@/components/Input/Voice';
@@ -93,10 +96,19 @@ const Text = () => {
   const thread = useAtomValue(threadAtom);
   const { user } = useUser();
   const accountId = user?.id ?? getAnonymousWorkspaceAccount();
+  const projectWithFiles = useAtomValue(projectWithFilesAtom);
   const { cancel } = useSpeechSynthesis();
   const hasText = useEditorState({
     editor,
     selector: ({ editor: currentEditor }) => Boolean(currentEditor?.getText().trim()),
+  });
+  const hasLink = useEditorState({
+    editor,
+    selector: ({ editor: currentEditor }) => hasWebLink(currentEditor?.getText() ?? ''),
+  });
+  const webNotice = useWebNotice(selectedModel, {
+    hasLink: Boolean(hasLink),
+    hasProjectNote: Boolean(projectNote),
   });
   const reducedMotion = useReducedMotion();
   // The action buttons animate in and out, but not on first paint.
@@ -146,8 +158,9 @@ const Text = () => {
           <FreeModelNotice className="pt-0 pb-1.5" />
         </CollapsibleContent>
       </Collapsible>
-      <WebSearchNotice model={selectedModel} />
-      <ProjectFilesNotice note={projectNote} />
+      {/* One line at most from these two. */}
+      <WebSearchNotice notice={webNotice} />
+      <ProjectFilesNotice note={webNotice ? undefined : projectNote} />
       <SentDocumentNotice sent={sentDocument} />
       <EarlierFilesNotice
         files={filesLeftOut}
@@ -284,7 +297,12 @@ const Text = () => {
           )}
           {thread && (
             <VaultLockedChip
-              providers={getRequestKeys(accountId, thread.settings, selectedModel?.supportsTools)}
+              providers={getRequestKeys(
+                accountId,
+                thread.settings,
+                selectedModel?.supportsTools,
+                projectWithFiles
+              )}
             />
           )}
           <div className="ml-auto flex shrink-0 items-center gap-1 @sm:gap-2">

@@ -761,6 +761,11 @@ export interface IBaseModelConfig {
   webSearch?: boolean;
   /** Search with Firecrawl on a model that has its own search. Unset uses the model's own. */
   searchWith?: 'firecrawl';
+  /**
+   * The project the person turned search on for, knowing that it has files (`isWebHeldBack`).
+   * It stays with this chat: forks, imports and restored chats start without it.
+   */
+  searchAllowedIn?: string;
   /** False keeps the model from running Python. Unset lets it, where it can. */
   pythonTool?: false;
   duration?: number;
@@ -1603,6 +1608,9 @@ export const getSettingsForModel = (
       ...(settings.modelConfig.webSearch === false && { webSearch: false }),
       // Who searches, too: the next model's own search would send the queries to someone else.
       ...(settings.modelConfig.searchWith && { searchWith: settings.modelConfig.searchWith }),
+      ...(settings.modelConfig.searchAllowedIn && {
+        searchAllowedIn: settings.modelConfig.searchAllowedIn,
+      }),
     },
   }) as IThreadSettings<enabledModelsType>;
 

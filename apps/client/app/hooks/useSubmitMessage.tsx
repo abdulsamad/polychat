@@ -32,13 +32,13 @@ import {
   threadQueuePausedAtom,
 } from '@/store';
 import type { ChatJob, IMessage, IThreadSettings } from '@/store';
-import { loadProjectsAtom, threadProjectAtom } from '@/store/projects';
+import { loadProjectsAtom, projectWithFilesAtom, threadProjectAtom } from '@/store/projects';
 import type { enabledModelsType, ImageAttachment } from 'utils';
 import { abortThreadStream } from '@/utils/chat-stream-registry';
 import { getProviderKey } from '@/utils/byok-vault';
 import { canRunPython, getRequestKeys, hasLockedRequestKey } from '@/utils/request-keys';
 import { findAssistant, getActiveProfile } from '@/utils/assistants';
-import { getProjectInstructions } from '@/utils/projects';
+import { getProjectInstructions, getProjectWithFiles } from '@/utils/projects';
 import { canModelReadFiles, isPaidVideo } from '@/utils/message-actions';
 import { findMissingFiles, isPointer } from '@/utils/stored-files';
 import { describeLargePdfs, getLargePdfs } from '@/utils/pdf';
@@ -141,8 +141,14 @@ const useSubmitMessage = () => {
       // composer unlocks before it gets here, so this covers resend, regenerate and retry.
       const requestSettings = switchTo?.settings ?? thread.settings;
       const model = switchTo?.option ?? findModel(requestSettings.model);
-      if (hasLockedRequestKey(accountId, requestSettings, model?.supportsTools)) {
-        void unlockProviders(getRequestKeys(accountId, requestSettings, model?.supportsTools));
+      const request = [
+        accountId,
+        requestSettings,
+        model?.supportsTools,
+        store.get(projectWithFilesAtom),
+      ] as const;
+      if (hasLockedRequestKey(...request)) {
+        void unlockProviders(getRequestKeys(...request));
         return null;
       }
 
@@ -172,7 +178,7 @@ const useSubmitMessage = () => {
           return null;
         }
       }
-      const runsPython = canRunPython(accountId, requestSettings, model?.supportsTools);
+      const runsPython = canRunPython(...request);
       if (!canModelReadFiles(model, imageAttachments, runsPython)) {
         toast.error(
           describeLargePdfs(getLargePdfs(imageAttachments, model?.provider), model?.provider) ??
@@ -272,11 +278,12 @@ const useSubmitMessage = () => {
             getRequestKeys(
               accountId,
               thread.settings,
-              findModel(thread.settings.model)?.supportsTools
+              findModel(thread.settings.model)?.supportsTools,
+              store.get(projectWithFilesAtom)
             )
           )
         : Promise.resolve(true),
-    [accountId, findModel, thread, unlockProviders]
+    [accountId, findModel, store, thread, unlockProviders]
   );
 
   /**
@@ -618,7 +625,12 @@ const useSubmitMessage = () => {
         settings.model === option.name
           ? settings
           : getSettingsForModel(settings, option.name, option);
-      const keys = getRequestKeys(accountId, settingsFor(thread.settings), option.supportsTools);
+      const keys = getRequestKeys(
+        accountId,
+        settingsFor(thread.settings),
+        option.supportsTools,
+        store.get(projectWithFilesAtom)
+      );
       if (!(await unlockProviders(keys))) return false;
       // Another page, chat or account may have opened meanwhile; the request was not for it.
       const open = store.get(threadAtom);
@@ -651,7 +663,12 @@ const useSubmitMessage = () => {
             threadId: thread.id,
             from,
             ...switchTo,
-            runsPython: canRunPython(accountId, switchTo.settings, option.supportsTools),
+            runsPython: canRunPython(
+              accountId,
+              switchTo.settings,
+              option.supportsTools,
+              store.get(projectWithFilesAtom)
+            ),
           });
         }
         return true;
@@ -717,10 +734,15 @@ const useSubmitMessage = () => {
     // Lock button, say) asks to unlock from this press, rather than
     // failing once sent.
     const { settings } = next.thread;
-    const supportsTools = findModel(settings.model)?.supportsTools;
-    if (hasLockedRequestKey(accountId, settings, supportsTools)) {
+    const request = [
+      accountId,
+      settings,
+      findModel(settings.model)?.supportsTools,
+      getProjectWithFiles(next.thread.metadata.projectId, next.projectFiles),
+    ] as const;
+    if (hasLockedRequestKey(...request)) {
       const threadId = thread.id;
-      unlockProviders(getRequestKeys(accountId, settings, supportsTools)).then(
+      unlockProviders(getRequestKeys(...request)).then(
         (unlocked) => unlocked && resumeChatQueue(threadId),
         () => {
           // The unlock prompt reports its own problems.

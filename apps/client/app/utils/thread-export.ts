@@ -122,7 +122,7 @@ export const hasMediaToSave = (messages: readonly IMessage[]) =>
   );
 
 /**
- * Everything stored for the chat but its project: its record (settings and metadata) and its
+ * Everything stored for the chat but which project it is in: its record (settings and metadata) and its
  * messages, with their files in them. Resolves to how many files this browser no longer has.
  */
 export const exportThreadJson = async (
@@ -132,7 +132,8 @@ export const exportThreadJson = async (
 ) => {
   const whole = await withFiles(messages);
   const { projectId: _project, ...metadata } = thread.metadata;
-  const record = { ...thread, metadata };
+  const { searchAllowedIn: _allowedIn, ...modelConfig } = thread.settings.modelConfig;
+  const record = { ...thread, metadata, settings: { ...thread.settings, modelConfig } };
   const file = new Blob([JSON.stringify({ thread: record, messages: whole }, null, 2)], {
     type: 'application/json;charset=utf-8',
   });
