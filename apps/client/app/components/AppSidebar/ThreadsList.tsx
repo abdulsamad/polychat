@@ -19,6 +19,7 @@ import {
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
+  CircleCheckIcon,
   Clock3Icon,
   DownloadIcon,
   EllipsisIcon,
@@ -63,7 +64,7 @@ import {
   replaceMessagesAtom,
   threadAtom,
   threadChatErrorsAtom,
-  readyVideoChatsAtom,
+  unseenRepliesAtom,
   threadChatStateAtom,
   threadMessagesAtom,
   threadsRefreshAtom,
@@ -207,6 +208,38 @@ const Match = ({ children }: { children: ReactNode }) => (
   <mark className="rounded-sm bg-primary/25 text-foreground dark:bg-primary/45">{children}</mark>
 );
 
+interface FoldedState {
+  isReplying: boolean;
+  result?: 'ready' | 'failed';
+}
+
+/** On the row that chats are folded under: that one is replying, and how a reply ended. */
+const FoldedMarks = ({ isReplying, result, place }: FoldedState & { place: string }) => (
+  <>
+    {isReplying && (
+      <span
+        role="img"
+        aria-label={`Generating response in ${place}`}
+        className="size-1.5 shrink-0 rounded-full bg-sidebar-primary motion-safe:animate-pulse"
+      />
+    )}
+    {result === 'failed' && (
+      <AlertCircleIcon
+        role="img"
+        aria-label={`Response failed in ${place}`}
+        className="size-3.5 shrink-0 text-destructive"
+      />
+    )}
+    {result === 'ready' && (
+      <CircleCheckIcon
+        role="img"
+        aria-label={`New reply in ${place}`}
+        className="size-3.5 shrink-0 text-sidebar-primary"
+      />
+    )}
+  </>
+);
+
 /** A search can't find what is in them yet. */
 const STILL_LOADING = 'Still loading older chats';
 
@@ -332,7 +365,7 @@ const ThreadsList = () => {
   }, [openProjectId]);
   const threadsRefresh = useAtomValue(threadsRefreshAtom);
   const threadChatState = useAtomValue(threadChatStateAtom);
-  const readyVideoChats = useAtomValue(readyVideoChatsAtom);
+  const unseenReplies = useAtomValue(unseenRepliesAtom);
   const busyElsewhere = useAtomValue(chatsBusyElsewhereAtom);
   const threadChatErrors = useAtomValue(threadChatErrorsAtom);
   const workspaceReady = useAtomValue(workspaceReadyAtom);
@@ -767,8 +800,16 @@ const ThreadsList = () => {
       isFork = false,
       forkCount = 0,
       isExpanded = false,
+      folded,
       onToggle,
-    }: { isFork?: boolean; forkCount?: number; isExpanded?: boolean; onToggle?: () => void } = {}
+    }: {
+      isFork?: boolean;
+      forkCount?: number;
+      isExpanded?: boolean;
+      /** Of the forks folded away under it. */
+      folded?: FoldedState;
+      onToggle?: () => void;
+    } = {}
   ) => {
     const {
       id,
@@ -1007,7 +1048,8 @@ const ThreadsList = () => {
                         return;
                       }
 
-                      clearThreadChatError(id);
+                      // One that failed while they were elsewhere still has to say why.
+                      if (unseenReplies[id] !== 'failed') clearThreadChatError(id);
                       closeSidebar();
                     }}
                     preventScrollReset
@@ -1023,6 +1065,7 @@ const ThreadsList = () => {
                         )}
                         {activity?.state === 'streaming' && (
                           <span
+                            role="img"
                             aria-label="Generating response"
                             className="size-1.5 shrink-0 rounded-full bg-sidebar-primary motion-safe:animate-pulse"
                           />
@@ -1040,12 +1083,11 @@ const ThreadsList = () => {
                               className="size-3.5 shrink-0 text-sidebar-primary"
                             />
                           ))}
-                        {!activity && !error && readyVideoChats[id] && (
-                          <span
+                        {!activity && !error && unseenReplies[id] === 'ready' && (
+                          <CircleCheckIcon
                             role="img"
-                            aria-label="Video ready"
-                            title="Video ready"
-                            className="size-2 shrink-0 rounded-full bg-sidebar-primary"
+                            aria-label="New reply"
+                            className="size-3.5 shrink-0 text-sidebar-primary"
                           />
                         )}
                         {!activity && error && (
@@ -1083,6 +1125,8 @@ const ThreadsList = () => {
                               ? getListedForkName(name)
                               : displayName}
                         </p>
+                        {/* After the name: about the forks inside, not this chat. */}
+                        {folded && <FoldedMarks {...folded} place="a fork" />}
                         {/* The main list has a group for them. */}
                         {pinned && project && !searchResults && (
                           <PinIcon
@@ -1151,6 +1195,17 @@ const ThreadsList = () => {
       part.isMatch ? <Match key={index}>{part.text}</Match> : part.text
     );
 
+  /** What the marks on chats folded away would say, for the row they are under. */
+  const getFoldedState = (rows: IThreads): FoldedState => {
+    const results = rows.map(({ id }) => unseenReplies[id]);
+    return {
+      isReplying: rows.some(({ id }) => threadChatState[id]?.state === 'streaming'),
+      result: results.find((result) => result === 'failed') ?? results.find(Boolean),
+    };
+  };
+  const getProjectChats = (hidden: typeof projectGroups) =>
+    hidden.flatMap(({ groups: chats }) => chats.flatMap(({ thread, forks }) => [thread, ...forks]));
+
   const renderGroup = ({ thread: item, forks }: ThreadGroup) => {
     const isExpanded = expandedRoots[item.id] ?? forks.some(({ id }) => id === params.threadId);
     return (
@@ -1158,6 +1213,7 @@ const ThreadsList = () => {
         {renderThread(item, {
           forkCount: forks.length,
           isExpanded,
+          folded: isExpanded ? undefined : getFoldedState(forks),
           onToggle: () => setExpandedRoots((current) => ({ ...current, [item.id]: !isExpanded })),
         })}
         {forks.length > 0 && (
@@ -1176,7 +1232,8 @@ const ThreadsList = () => {
     );
   };
 
-  const renderProject = ({ project, groups: chats }: (typeof projectGroups)[number]) => {
+  const renderProject = (group: (typeof projectGroups)[number]) => {
+    const { project, groups: chats } = group;
     const isExpanded = expandedProjects[project.id] ?? openProjectId === project.id;
     const isSelected = params.projectId === project.id;
     const isInNewChat = openProjectId === project.id && isOpenChatEmpty;
@@ -1231,9 +1288,15 @@ const ThreadsList = () => {
                         closeSidebar();
                       }}>
                       <Folder aria-hidden="true" className="text-muted-foreground" />
-                      <span className="truncate" title={project.name}>
+                      <span className="min-w-0 flex-1 truncate" title={project.name}>
                         {project.name}
                       </span>
+                      {!isExpanded && (
+                        <FoldedMarks
+                          {...getFoldedState(getProjectChats([group]))}
+                          place="this project"
+                        />
+                      )}
                     </NavLink>
                   </SidebarMenuButton>
                   <MoreMenu name={project.name}>{renderMenuItems(dropdownMenuParts)}</MoreMenu>
@@ -1396,7 +1459,15 @@ const ThreadsList = () => {
             <SidebarGroup className="px-1">
               <SidebarGroupLabel asChild>
                 <CollapsibleTrigger data-projects-toggle="" className={GROUP_TOGGLE}>
-                  Projects
+                  <span className="flex items-center gap-2">
+                    Projects
+                    {!areProjectsOpen && (
+                      <FoldedMarks
+                        {...getFoldedState(getProjectChats(projectGroups))}
+                        place="a project"
+                      />
+                    )}
+                  </span>
                   <ChevronRightIcon
                     aria-hidden="true"
                     className={clsx(
@@ -1426,6 +1497,14 @@ const ThreadsList = () => {
                               : `Show all ${projectGroups.length}`}
                             <span className="sr-only"> projects</span>
                           </span>
+                          <FoldedMarks
+                            {...getFoldedState(
+                              getProjectChats(
+                                projectGroups.filter((group) => !shownProjects.includes(group))
+                              )
+                            )}
+                            place="a hidden project"
+                          />
                         </SidebarMenuButton>
                       </SidebarMenuItem>
                     )}

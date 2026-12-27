@@ -14,7 +14,7 @@ import { afterEach, beforeEach, test } from 'node:test';
 import { createStore } from 'jotai';
 
 import {
-  activeChatJobAtom,
+  activeChatJobsAtom,
   chatSearchAtom,
   chatsBusyElsewhereAtom,
   chatTabLocksEffect,
@@ -232,16 +232,18 @@ test('other tabs wait for a chat until its messages are saved', async () => {
     const { held = [] } = await navigator.locks.query();
     return held.some(({ name }) => name === `polychat-chat:${account}:${chat.id}`);
   };
-  store.set(activeChatJobAtom, {
-    id: 'job',
-    accountId: account,
-    threadId: chat.id,
-    thread: chat,
-  } as unknown as ChatJob);
+  store.set(activeChatJobsAtom, [
+    {
+      id: 'job',
+      accountId: account,
+      threadId: chat.id,
+      thread: chat,
+    } as unknown as ChatJob,
+  ]);
   assert.ok(await isHeld());
   fail(quota, 'messages');
   store.set(threadMessagesAtom, { [chat.id]: [message('a')] });
-  store.set(activeChatJobAtom, null);
+  store.set(activeChatJobsAtom, []);
   await settle();
   assert.ok(await isHeld());
   work();
@@ -254,16 +256,18 @@ test('a chat is let go only after its last save when the account changes', async
   const store = open();
   const chat = named('Trip');
   const stopLocks = store.sub(chatTabLocksEffect, () => {});
-  store.set(activeChatJobAtom, {
-    id: 'job',
-    accountId: account,
-    threadId: chat.id,
-    thread: chat,
-  } as unknown as ChatJob);
+  store.set(activeChatJobsAtom, [
+    {
+      id: 'job',
+      accountId: account,
+      threadId: chat.id,
+      thread: chat,
+    } as unknown as ChatJob,
+  ]);
   await wait(20);
   fail(quota, 'messages');
   store.set(threadMessagesAtom, { [chat.id]: [message('a')] });
-  store.set(activeChatJobAtom, null);
+  store.set(activeChatJobsAtom, []);
   await settle();
   await wait(20);
   // There is room again, which only the save on the way out finds.
@@ -535,16 +539,18 @@ test('an unsaved reply cut off by a takeover joins the chat, and other tabs hear
     [chat.id]: [message('a'), pending('b', 'user', 'b'), pending('b1', 'assistant', 'Some')],
   });
   const sent = { accountId: account, threadId: chat.id, thread: chat };
-  store.set(activeChatJobAtom, {
-    ...sent,
-    id: 'job',
-    userMessageId: 'b',
-    assistantMessageId: 'b1',
-  } as unknown as ChatJob);
+  store.set(activeChatJobsAtom, [
+    {
+      ...sent,
+      id: 'job',
+      userMessageId: 'b',
+      assistantMessageId: 'b1',
+    } as unknown as ChatJob,
+  ]);
   await settle();
 
   store.set(giveUpChatAtom, chat.id);
-  store.set(activeChatJobAtom, null);
+  store.set(activeChatJobsAtom, []);
   store.set(chatsBusyElsewhereAtom, { [chat.id]: true });
   work();
   await updateMessages((stored) => ({ ...stored, [chat.id]: [message('a'), message('c')] }));

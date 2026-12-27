@@ -2,12 +2,15 @@ import { useId } from 'react';
 import { useAtomValue } from 'jotai';
 
 import { Button } from '@/components/ui/button';
-import { moreRunsQuestionAtom } from '@/store';
+import { moreRunsQuestionsAtom, threadAtom } from '@/store';
 import { MORE_RUNS_WAIT_MS } from '@/utils/python/more-runs';
 
 /** Asked in the reply itself, which goes on from where it is with all it has read so far. */
 const MoreRunsQuestion = ({ runs, more }: { runs: number; more: number }) => {
-  const answer = useAtomValue(moreRunsQuestionAtom)?.answer;
+  const openThreadId = useAtomValue(threadAtom)?.id;
+  const answer = useAtomValue(moreRunsQuestionsAtom).find(
+    ({ threadId }) => threadId === openThreadId
+  )?.answer;
   const titleId = useId();
   return (
     <section
