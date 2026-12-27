@@ -763,7 +763,11 @@ const useHandleChatResponse = () => {
               navigator.vibrate?.(100);
               play();
               console.log('%cDONE', 'font-size:12px;font-weight:bold;color:aqua');
-              if (thread.settings.isTextToSpeechEnabled) {
+              // Only in the chat on screen: speaking cuts off whatever is being read there.
+              if (
+                thread.settings.isTextToSpeechEnabled &&
+                window.location.pathname === `/${thread.id}`
+              ) {
                 speak(getReplyAnswer({ content, pythonRuns, citations }).text, language);
               }
               // The first free reply gets a one-time hint about own keys; own-key replies never do.
