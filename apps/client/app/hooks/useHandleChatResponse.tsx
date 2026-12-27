@@ -1,5 +1,5 @@
 import { useTransition } from 'react';
-import { useAtom, useAtomValue, useSetAtom } from 'jotai';
+import { useAtom, useAtomValue, useSetAtom, useStore } from 'jotai';
 import { getTime } from 'date-fns';
 import { useAuth, useUser } from '@clerk/react-router';
 import axios from 'axios';
@@ -8,6 +8,7 @@ import useSound from 'use-sound';
 
 import {
   VideoApiError,
+  type ReplyProjectSearch,
   type VideoJob,
   modelProviderLabels,
   supportedImageModels,
@@ -31,6 +32,11 @@ import {
   getGeneratedVideo,
 } from '@/utils/api-calls';
 import { buildContextMessages, getContextMessageLimit } from '@/utils/chat-context';
+import {
+  createProjectReader,
+  hasProjectToSearch,
+  type OpenChat,
+} from '@/utils/project-search/scope';
 import { sortEarlierFiles, wereItsPagesRefused } from '@/utils/message-actions';
 import { getJobTools } from '@/utils/request-keys';
 import { getVideoSettings, getVideoShape } from '@/utils/video-settings';
@@ -123,6 +129,7 @@ const useHandleChatResponse = () => {
   const removeThreadMessage = useSetAtom(removeThreadMessageAtom);
   const setByokHint = useSetAtom(byokHintAtom);
   const setMoreRunsQuestion = useSetAtom(moreRunsQuestionAtom);
+  const store = useStore();
   const [isPending, startTransition] = useTransition();
 
   const { getToken } = useAuth();
@@ -379,11 +386,8 @@ const useHandleChatResponse = () => {
           ) ?? providerImageModels[0];
 
         const option = findModel(thread.settings.model);
-        const { searchesWithFirecrawl, runsPython, webSearch, webAccess } = getJobTools(
-          accountId,
-          job,
-          option?.supportsTools
-        );
+        const { searchesWithFirecrawl, runsPython, searchesProject, webSearch, webAccess } =
+          getJobTools(accountId, job, option?.supportsTools);
         const firecrawlKey = searchesWithFirecrawl
           ? getProviderKey(accountId, 'firecrawl')
           : undefined;
@@ -439,7 +443,7 @@ const useHandleChatResponse = () => {
         let wasRefused = false;
         let arePicturesLeftOut: IMessage['arePicturesLeftOut'];
         let wereRefused: IMessage['wereRefused'];
-        const contextWithoutFiles = isMultiTurn
+        const contextWithFiles = isMultiTurn
           ? buildContextMessages(textHistory, sentPrompt, askedFiles, {
               maxMessages: getContextMessageLimit(thread.settings.contextMessageLimit),
               hosted: !apiKey,
@@ -454,8 +458,25 @@ const useHandleChatResponse = () => {
                 if (wasRefused && sent.some(isDocument)) arePicturesLeftOut = true;
                 return sent;
               },
-            }).map(({ fileAttachments: _none, ...message }) => message)
+            })
           : undefined;
+        const { searchedProjectId } = job;
+        const openChat: OpenChat = {
+          id: thread.id,
+          historyIds: new Set(messages.map(({ id }) => id)),
+          sentIds: new Set(contextWithFiles?.flatMap(({ id }) => id ?? [])),
+        };
+        const canSearchProject =
+          apiKey && searchesProject && searchedProjectId
+            ? // One that can't be read is offered, so that its search says so.
+              await untilAborted(
+                hasProjectToSearch(store, searchedProjectId, thread.id).catch(() => true),
+                signal
+              )
+            : false;
+        const contextWithoutFiles = contextWithFiles?.map(
+          ({ id: _id, fileAttachments: _none, ...message }) => message
+        );
         const contextMessages =
           contextWithoutFiles && (await withFiles(contextWithoutFiles)).map(nameMissingFiles);
         if (signal?.aborted) return endUnsentRequest(job, signal, removeThreadMessage);
@@ -527,6 +548,12 @@ const useHandleChatResponse = () => {
           },
           python: pythonFiles &&
             python && { ...pythonFiles, projectNames, run: python.run, askForMore },
+          ...(canSearchProject &&
+            searchedProjectId && {
+              projectSearch: {
+                readProject: createProjectReader(store, searchedProjectId, openChat),
+              },
+            }),
           readPictures: option?.supportsVision && !wasRefused ? readDocumentPictures : undefined,
           readsPdfs: !wasRefused && (!option || Boolean(option.supportsFiles)),
           getToken,
@@ -557,6 +584,8 @@ const useHandleChatResponse = () => {
         let searchQueries: string[] = [];
         let citations: NonNullable<IMessage['citations']> = [];
         let unreadLinks: string[] = [];
+        let projectSearch: ReplyProjectSearch = { queries: [] };
+        let projectActivity: IMessage['projectActivity'];
         // Sending asks for the unlock, so a locked key here was locked while the prompt waited.
         let webProblem: IMessage['webProblem'] =
           searchesWithFirecrawl && !firecrawlKey
@@ -615,11 +644,13 @@ const useHandleChatResponse = () => {
               ...(webProblem ? { webProblem } : {}),
               ...(arePicturesLeftOut ? { arePicturesLeftOut } : {}),
               ...(wereRefused ? { wereRefused } : {}),
+              ...(projectSearch.queries.length ? { projectSearch } : {}),
               metadata: {
                 model: thread.settings.model,
                 profile: thread.settings.profile,
                 ...assistantName,
                 ...projectMark,
+                ...(projectSearch.queries.length && { hadProjectSearch: true as const }),
                 timestamp,
                 requestId: job.id,
                 ...(finishReason === 'error' ? { requestState: 'failed' as const } : {}),
@@ -679,12 +710,15 @@ const useHandleChatResponse = () => {
                 ...(arePicturesLeftOut ? { arePicturesLeftOut } : {}),
                 ...(wereRefused ? { wereRefused } : {}),
                 ...(webActivity ? { webActivity } : {}),
+                ...(projectSearch.queries.length ? { projectSearch } : {}),
+                ...(projectActivity ? { projectActivity } : {}),
                 metadata: {
                   model: thread.settings.model,
                   timestamp,
                   profile: thread.settings.profile,
                   ...assistantName,
                   ...projectMark,
+                  ...(projectSearch.queries.length && { hadProjectSearch: true as const }),
                   requestId: job.id,
                   requestState: 'streaming',
                   // Kept if the page closes before the reply ends.
@@ -760,7 +794,10 @@ const useHandleChatResponse = () => {
               play();
               console.log('%cDONE', 'font-size:12px;font-weight:bold;color:aqua');
               if (thread.settings.isTextToSpeechEnabled) {
-                speak(getReplyAnswer({ content, pythonRuns, citations }).text, language);
+                speak(
+                  getReplyAnswer({ content, pythonRuns, citations, projectSearch }).text,
+                  language
+                );
               }
               // The first free reply gets a one-time hint about own keys; own-key replies never do.
               if (!apiKey && (await markStartedToastAsSeen().catch(() => false))) {
@@ -832,6 +869,29 @@ const useHandleChatResponse = () => {
               scheduleMessageUpdate();
             } else if (part.type === 'citation') {
               citations = [...citations, part.citation];
+              scheduleMessageUpdate();
+            } else if (part.type === 'project-search') {
+              projectActivity = part.activity;
+              scheduleMessageUpdate();
+            } else if (part.type === 'project-query') {
+              const { queries } = projectSearch;
+              if (!queries.includes(part.query)) {
+                projectSearch = { ...projectSearch, queries: [...queries, part.query] };
+              }
+              scheduleMessageUpdate();
+            } else if (part.type === 'project-source') {
+              const { sources: found = [] } = projectSearch;
+              projectSearch = { ...projectSearch, sources: [...found, part.source] };
+              scheduleMessageUpdate();
+            } else if (part.type === 'project-citation') {
+              const { citations: cited = [] } = projectSearch;
+              projectSearch = { ...projectSearch, citations: [...cited, part.citation] };
+              scheduleMessageUpdate();
+            } else if (part.type === 'project-problem') {
+              // One that failed says more than one that missed something.
+              if (projectSearch.problem !== 'failed') {
+                projectSearch = { ...projectSearch, problem: part.problem };
+              }
               scheduleMessageUpdate();
             } else if (part.type === 'unread-link') {
               if (!unreadLinks.includes(part.url)) unreadLinks = [...unreadLinks, part.url];

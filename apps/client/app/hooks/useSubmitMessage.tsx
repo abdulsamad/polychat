@@ -38,7 +38,7 @@ import { abortThreadStream } from '@/utils/chat-stream-registry';
 import { getProviderKey } from '@/utils/byok-vault';
 import { canRunPython, getRequestKeys, hasLockedRequestKey } from '@/utils/request-keys';
 import { findAssistant, getActiveProfile } from '@/utils/assistants';
-import { getProjectInstructions, getProjectWithFiles } from '@/utils/projects';
+import { getProjectInstructions, getProjectWithFiles, isProjectSearchOn } from '@/utils/projects';
 import { canModelReadFiles, isPaidVideo } from '@/utils/message-actions';
 import { findMissingFiles, isPointer } from '@/utils/stored-files';
 import { describeLargePdfs, getLargePdfs } from '@/utils/pdf';
@@ -220,6 +220,7 @@ const useSubmitMessage = () => {
           },
           projectInstructions: getProjectInstructions(project),
           ...(project?.files && { projectFiles: project.files }),
+          ...(project && isProjectSearchOn(project) && { searchedProjectId: project.id }),
           messages: history,
           config,
           createdAt,

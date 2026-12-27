@@ -1,4 +1,4 @@
-import type { ChatCitation } from 'utils';
+import type { ChatCitation, ProjectSource } from 'utils';
 
 /**
  * Citation markers travel through the markdown as private-use characters around the source's
@@ -45,7 +45,9 @@ interface MarkEdit {
 export const placeCitationMarks = (
   content: string,
   citations: ChatCitation[],
-  numberOf: ReadonlyMap<string, number>
+  numberOf: ReadonlyMap<string, number>,
+  /** Where the model itself put a mark, for a source of the project. */
+  placed: readonly { at: number; number: number }[] = []
 ) => {
   const edits = new Map<string, MarkEdit>();
   for (const { url, start, end } of citations) {
@@ -72,6 +74,12 @@ export const placeCitationMarks = (
     edit.numbers.add(number);
     edits.set(key, edit);
   }
+  for (const { at, number } of placed) {
+    if (!(at >= 0 && at <= content.length)) continue;
+    const edit = edits.get(`${at}:${at}`) ?? { start: at, end: at, numbers: new Set() };
+    edit.numbers.add(number);
+    edits.set(`${at}:${at}`, edit);
+  }
   if (!edits.size) return content;
 
   // From the end, so earlier positions stay valid. A replacement that overlaps one already made
@@ -85,7 +93,9 @@ export const placeCitationMarks = (
       .map(markFor)
       .join('');
     const end = edit.end > floor ? edit.start : edit.end;
-    result = result.slice(0, edit.start) + marks + result.slice(end);
+    // Right after them, a mark would keep the asterisks that end bold text from ending it.
+    const gap = /[^\s*_~][*_~]+$/.test(content.slice(Math.max(0, edit.start - 8), edit.start));
+    result = result.slice(0, edit.start) + (gap ? ' ' : '') + marks + result.slice(end);
     floor = Math.min(floor, edit.start);
   }
   return result;
@@ -146,11 +156,10 @@ const takeMarks = (node: MarkdownNode, numbers: number[]) => {
 };
 
 /** What a marker needs to show and open its source. */
-export interface CitationTarget {
-  href: string;
-  label: string;
-  host?: string;
-}
+export type CitationTarget =
+  | { href: string; label: string; host?: string }
+  // Never a link: its title and what it opens come from a file or a chat.
+  | { source: ProjectSource };
 
 const isLink = (node: MarkdownNode) => node.type === 'link' || node.type === 'linkReference';
 
@@ -171,15 +180,21 @@ export const remarkCitations =
       return [
         {
           type: 'citationMarker',
-          data: {
-            hName: 'a',
-            hProperties: {
-              href: target.href,
-              dataCitation: number,
-              dataLabel: target.label,
-              ...(target.host && { dataHost: target.host }),
-            },
-          },
+          data:
+            'source' in target
+              ? {
+                  hName: 'button',
+                  hProperties: { dataCitation: number, dataSource: target.source },
+                }
+              : {
+                  hName: 'a',
+                  hProperties: {
+                    href: target.href,
+                    dataCitation: number,
+                    dataLabel: target.label,
+                    ...(target.host && { dataHost: target.host }),
+                  },
+                },
           children: [{ type: 'text', value: String(number) }],
         },
       ];

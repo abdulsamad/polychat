@@ -13,6 +13,7 @@ import {
   type PdfText,
 } from '@/utils/pdf-text';
 import { fitInProject, listFirst } from '@/utils/projects';
+import { hasWords } from '@/utils/python/document-text';
 import {
   collectPythonFiles,
   describeContent,
@@ -25,6 +26,7 @@ import {
   isPdf,
   isPythonFile,
   isSpreadsheet,
+  isTextFile,
   keepInBlock,
   MAX_FULL_TEXT_CHARS,
   PREVIEW_CHARS,
@@ -40,6 +42,7 @@ import {
 import { describeUnsupportedFiles } from '@/utils/read-attachments';
 import { hasChatFile } from '@/utils/storage';
 import { isFileId, isPointer, readStoredFile, withFile } from '@/utils/stored-files';
+import { fitWeight, weigh } from '@/utils/text-weight';
 
 /**
  * All files together, on the person's own key: about 50,000 tokens. That is 200,000 characters of
@@ -199,7 +202,7 @@ export const withProjectFiles = (
 const number = (value: number) => value.toLocaleString('en');
 
 /** "1-3, 7 and 9" as "1-3, 7, 9". Only the first ones when there are many. */
-const listPages = (pages: readonly number[]) => {
+export const listPages = (pages: readonly number[]) => {
   const ranges: [number, number][] = [];
   for (const page of pages) {
     const last = ranges.at(-1);
@@ -231,6 +234,36 @@ export const getEmptyPages = ({ pages }: PdfText) =>
   pages.flatMap((text, at) => (hasPageText(text) ? [] : [at + 1]));
 
 const isPdfScan = (pdf: PdfText) => getEmptyPages(pdf).length === pdf.pages.length;
+
+/** Files that a search in the project looks through. Python reads tables, which it finds whole. */
+export const isSearchableFile = (file: Pick<ImageAttachment, 'mediaType'>) =>
+  isPdf(file) || isDocument(file) || isTextFile(file);
+
+interface SearchableText {
+  parts: { text: string; page?: number }[];
+  isWhole: boolean;
+  emptyPages: number[];
+}
+
+/** The text of such a file, by page where it has pages. None when there is nothing to read. */
+export const getSearchableText = ({ content }: ProjectFileRead): SearchableText => {
+  if (content?.kind === 'pdf') {
+    const { pages, isWhole } = content.pdf;
+    const parts = pages.map((text, at) => ({ text, page: at + 1 }));
+    return {
+      parts: isPdfScan(content.pdf) ? [] : parts.filter(({ text }) => text),
+      isWhole,
+      emptyPages: getEmptyPages(content.pdf),
+    };
+  }
+  if (content?.kind === 'document') {
+    const { text, isWhole } = content.document;
+    return { parts: hasWords(text) ? [{ text }] : [], isWhole, emptyPages: [] };
+  }
+  if (content?.kind !== 'text') return { parts: [], isWhole: true, emptyPages: [] };
+  const { text, isWhole } = content;
+  return { parts: text.trim() ? [{ text }] : [], isWhole, emptyPages: [] };
+};
 
 /** Which pages of the text are in its first `chars` characters. */
 const describePagesIn = (
@@ -280,28 +313,6 @@ const problemTexts: Record<ReadProblem, string> = {
 
 /** Not half of a character that takes two, such as an emoji. */
 const cutAt = (text: string, chars: number) => text.slice(0, chars).replace(/[\ud800-\udbff]$/, '');
-
-/**
- * How many characters of English take about as many tokens: four to a token there, about two in
- * scripts such as Cyrillic and Arabic, and one in Chinese, Japanese and Korean.
- */
-const weighCode = (code: number) => (code < 0x250 ? 1 : code < 0x2e80 ? 2 : 4);
-
-const weigh = (text: string) => {
-  let weight = 0;
-  for (let at = 0; at < text.length; at += 1) weight += weighCode(text.charCodeAt(at));
-  return weight;
-};
-
-/** How many of the text's first characters weigh no more than this. */
-const fitWeight = (text: string, room: number) => {
-  let left = room;
-  for (let at = 0; at < text.length; at += 1) {
-    left -= weighCode(text.charCodeAt(at));
-    if (left < 0) return at;
-  }
-  return text.length;
-};
 
 /** The server counts a free model's characters, and an own key's budget is one of tokens. */
 const getScale = (isHosted: boolean) =>

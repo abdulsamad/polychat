@@ -33,7 +33,8 @@ const decodePdf = ({ dataUrl }: ImageAttachment) => {
  * that it is a PDF, and it can't reach this window.
  */
 export const openPdf = async (
-  attachment: ImageAttachment
+  attachment: ImageAttachment,
+  page?: number
 ): Promise<'opened' | 'blocked' | 'missing' | 'not-loaded' | 'not-pdf'> => {
   const isStored = isPointer(attachment);
   // One kept apart is read only after the press, by when no tab may be opened any more.
@@ -56,12 +57,13 @@ export const openPdf = async (
   }
   const url = URL.createObjectURL(file);
   // Not with `noopener`, which hides whether the tab was blocked.
-  const tab = waiting ?? window.open(url, '_blank');
+  const address = page ? `${url}#page=${page}` : url;
+  const tab = waiting ?? window.open(address, '_blank');
   if (!tab) {
     URL.revokeObjectURL(url);
     return 'blocked';
   }
-  if (waiting) waiting.location.replace(url);
+  if (waiting) waiting.location.replace(address);
   else tab.opener = null;
   // Kept while the tab is open, as reloading it or saving from it reads the address again.
   const timer = setInterval(() => {

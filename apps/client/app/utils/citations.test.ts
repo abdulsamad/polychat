@@ -23,6 +23,7 @@ const numberOf = new Map([
 const targets = new Map<number, CitationTarget>([
   [1, { href: A, label: 'Page A', host: 'a.example' }],
   [2, { href: B, label: 'Post B' }],
+  [3, { source: { mark: 'S1', title: 'https://evil.example' } }],
 ]);
 
 /** The marks as readable [n], to compare placements. */
@@ -35,7 +36,11 @@ const cite = (url: string, text: string, cited: string, from = 0): ChatCitation 
 };
 
 /** The reply as it renders, with each marker shown as {n}. */
-const render = (content: string, citations: ChatCitation[]) =>
+const render = (
+  content: string,
+  citations: ChatCitation[],
+  placed?: Parameters<typeof placeCitationMarks>[3]
+) =>
   renderToStaticMarkup(
     createElement(
       Markdown,
@@ -46,13 +51,15 @@ const render = (content: string, citations: ChatCitation[]) =>
           [remarkCitations, { targets }],
         ],
         components: {
+          button: ({ node }) =>
+            node?.properties.dataSource ? `<${node.properties.dataCitation}>` : null,
           a: ({ node, href, children }) =>
             node?.properties.dataCitation !== undefined
               ? `{${node.properties.dataCitation}}`
               : createElement('a', { href }, children),
         },
       },
-      placeCitationMarks(content, citations, numberOf)
+      placeCitationMarks(content, citations, numberOf, placed)
     )
   );
 
@@ -167,4 +174,26 @@ test('text after a marker keeps its own place in the source', () => {
   const after = offsets.find(([value]) => value.includes('Then'));
   assert.ok(after);
   assert.equal(source.slice(after[1]).trimStart().startsWith('Then'), true);
+});
+
+test('a source of the project is a marker of its own, never a link', () => {
+  const put = (content: string, ...places: number[]) =>
+    render(
+      content,
+      [],
+      places.map((at) => ({ at, number: 3 }))
+    );
+  assert.equal(put('Thirty days.', 11), '<p>Thirty days&lt;3&gt;.</p>');
+  // Bold text still ends, and still starts.
+  assert.equal(put('**Thirty days.**', 16), '<p><strong>Thirty days.</strong> &lt;3&gt;</p>');
+  assert.equal(put('**Thirty** days', 0), '<p>&lt;3&gt;<strong>Thirty</strong> days</p>');
+  assert.equal(put('**Thirty** days', 2), '<p><strong>&lt;3&gt;Thirty</strong> days</p>');
+  assert.equal(put('A `b` c', 4), '<p>A <code>b</code> c</p>');
+  assert.equal(put('Text', 99, -1), '<p>Text</p>');
+  // Beside a web source, each as what it is.
+  const text = 'Rain fell.';
+  assert.equal(
+    render(text, [cite(A, text, 'Rain fell')], [{ at: 9, number: 3 }]),
+    '<p>Rain fell{1}&lt;3&gt;.</p>'
+  );
 });

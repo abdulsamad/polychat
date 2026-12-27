@@ -6,6 +6,7 @@ import { getProviderKeyStatus, type VaultKeyId } from './byok-vault';
 import type { CompareSlotSettings } from './storage';
 import {
   getAllowedWebAccess,
+  getProjectSearchUnavailable,
   getPythonUnavailable,
   getWebAccess,
   getWebSearchService,
@@ -38,24 +39,43 @@ export const getRequestKeys = (
 export const hasLockedRequestKey = (...args: Parameters<typeof getRequestKeys>) =>
   getRequestKeys(...args).some((key) => getProviderKeyStatus(args[0], key) === 'locked');
 
-export const canRunPython = (
+type ToolArgs = [
   accountId: string,
-  { model, modelProvider, modelType, modelConfig, profile }: IThreadSettings<enabledModelsType>,
+  settings: IThreadSettings<enabledModelsType>,
   supportsTools: boolean | undefined,
-  projectWithFiles: string | undefined
+  projectWithFiles: string | undefined,
+];
+
+const getToolFacts = (
+  ...[
+    accountId,
+    { model, modelProvider, modelConfig, profile },
+    supportsTools,
+    projectWithFiles,
+  ]: ToolArgs
 ) => {
-  if ((modelType ?? 'text') !== 'text' || modelConfig.pythonTool === false) return false;
   const provider = providerForModel(model, modelProvider);
   const webAccess = getWebAccess(provider, model, supportsTools);
-  return !getPythonUnavailable({
+  return {
     hasOwnKey: getProviderKeyStatus(accountId, provider) !== 'missing',
     webAccess,
     supportsTools,
     profile,
     webSearch: isWebSearchOn(modelConfig, webAccess, profile, projectWithFiles),
     searchWith: modelConfig.searchWith,
-  });
+  };
 };
+
+const isTextChat = ({ modelType }: ToolArgs[1]) => (modelType ?? 'text') === 'text';
+
+export const canRunPython = (...args: ToolArgs) =>
+  isTextChat(args[1]) &&
+  args[1].modelConfig.pythonTool !== false &&
+  !getPythonUnavailable(getToolFacts(...args));
+
+/** Whether the chat's model can search its project, where that is on and has something to find. */
+export const canSearchProject = (...args: ToolArgs) =>
+  isTextChat(args[1]) && !getProjectSearchUnavailable(getToolFacts(...args));
 
 /** What a queued prompt's request may use, by the files it was queued with. */
 export const getJobTools = (
@@ -75,6 +95,7 @@ export const getJobTools = (
   return {
     searchesWithFirecrawl,
     runsPython: canRunPython(accountId, settings, supportsTools, projectWithFiles),
+    searchesProject: canSearchProject(accountId, settings, supportsTools, projectWithFiles),
     webSearch: isWebSearchOn(modelConfig, webAccess, profile, projectWithFiles),
     webAccess: {
       ...getAllowedWebAccess(modelConfig, webAccess, profile, projectWithFiles),

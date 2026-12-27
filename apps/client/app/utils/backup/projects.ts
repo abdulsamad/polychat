@@ -53,6 +53,7 @@ const parseProject = parseWith(
     name: z.string().trim().min(1).max(MAX_PROJECT_NAME),
     instructions: z.string().trim().max(MAX_PROJECT_INSTRUCTIONS),
     files: each(fileSchema),
+    isSearchOff: optional(z.literal(true)),
     createdAt: timeSchema,
   }).transform(({ files = [], ...project }) => setProjectFiles(project, toProjectFiles(files)))
 );

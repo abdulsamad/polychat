@@ -35,6 +35,7 @@ export const getContextMessageLimit = (value: unknown): ContextMessageLimit =>
   CONTEXT_MESSAGE_LIMITS.find((limit) => limit === value) ?? DEFAULT_CONTEXT_MESSAGES;
 
 export interface ContextMessage {
+  id?: string;
   role: 'user' | 'assistant';
   content: string;
   imageAttachments?: ImageAttachment[];
@@ -208,6 +209,7 @@ export const buildContextMessages = (
       return pythonName ? [{ name, pythonName }] : [];
     });
     return {
+      ...(message.id && { id: message.id }),
       role: message.role,
       content: toContextContent(message, hosted, notSent, pythonFileNames),
       ...(earlierDataFiles.length && { earlierDataFiles }),

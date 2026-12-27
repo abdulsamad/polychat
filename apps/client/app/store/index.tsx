@@ -19,6 +19,8 @@ import type {
   WebActivity,
   PythonProgress,
   PythonRun,
+  ProjectActivity,
+  ReplyProjectSearch,
 } from 'utils';
 
 import { defaultModel, getDefaultModelConfig } from 'utils';
@@ -163,6 +165,10 @@ export interface IMessageCommons {
   citations?: ChatCitation[];
   /** What the reply is doing on the web right now. Only set while it streams. */
   webActivity?: { activity: WebActivity; detail?: string };
+  /** What the reply looked up in its chat's project. */
+  projectSearch?: ReplyProjectSearch;
+  /** Only set while the reply streams. */
+  projectActivity?: ProjectActivity;
   /** Linked pages the provider could not open, so the reply is not based on them. */
   unreadLinks?: string[];
   /** The service that searched, when it was not the model's own provider. */
@@ -183,6 +189,8 @@ export interface IMessageCommons {
     hadProjectInstructions?: true;
     /** The same for its files. */
     hadProjectFiles?: true;
+    /** The same for what it found in the project's files and other chats. */
+    hadProjectSearch?: true;
     timestamp: number;
     model: enabledModelsType;
     usage?: IMessageUsage;
@@ -975,6 +983,8 @@ export interface ChatJob {
   /** Of the chat's project, as they were then. */
   projectInstructions?: string;
   projectFiles?: ImageAttachment[];
+  /** The project its model may search. Nothing the model writes can change which one that is. */
+  searchedProjectId?: string;
   createdAt: number;
   /** The name the chat had before this prompt named it, so cancelling the prompt can undo it. */
   rename?: { from: string; to: string };

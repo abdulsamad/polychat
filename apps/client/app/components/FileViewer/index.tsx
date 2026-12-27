@@ -8,6 +8,7 @@ import AttachmentViewer from '@/components/Message/AttachmentViewer';
 import { Spinner } from '@/components/ui/spinner';
 import { cleanText } from '@/utils/data-check/values';
 import { isTextFile } from '@/utils/python/chat-files';
+import type { SearchSnippet } from '@/utils/thread-search';
 
 const FileText = lazy(() => import('./FileText'));
 
@@ -17,6 +18,8 @@ interface OpenFile {
   /** The card it was opened from. */
   card: string;
   button: HTMLElement;
+  /** Words to open the text at. */
+  find?: SearchSnippet;
 }
 
 const openFileAtom = atom<OpenFile | undefined>(undefined);
@@ -30,8 +33,12 @@ export const useOpenFile = () => {
     [card, setFile]
   );
   return useCallback(
-    (attachment: ImageAttachment, view: OpenFile['view'], button: HTMLElement) =>
-      setFile({ attachment, view, card, button }),
+    (
+      attachment: ImageAttachment,
+      view: OpenFile['view'],
+      button: HTMLElement,
+      find?: SearchSnippet
+    ) => setFile({ attachment, view, card, button, find }),
     [card, setFile]
   );
 };
@@ -78,7 +85,9 @@ const TextViewer = ({ file, onClose }: { file?: OpenFile; onClose: () => void })
             </p>
           }>
           <Suspense fallback={<Spinner className="m-auto size-4 text-muted-foreground" />}>
-            {attachment && <FileText key={attachment.id} attachment={attachment} />}
+            {attachment && (
+              <FileText key={attachment.id} attachment={attachment} find={shown.find} />
+            )}
           </Suspense>
         </ErrorBoundary>
       </div>
