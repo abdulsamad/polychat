@@ -208,6 +208,22 @@ const Match = ({ children }: { children: ReactNode }) => (
   <mark className="rounded-sm bg-primary/25 text-foreground dark:bg-primary/45">{children}</mark>
 );
 
+/** On the row that others are folded under, for how a reply in one of them ended. */
+const FoldedResult = ({ result, place }: { result: 'ready' | 'failed'; place: string }) =>
+  result === 'failed' ? (
+    <AlertCircleIcon
+      role="img"
+      aria-label={`Response failed in ${place}`}
+      className="size-3.5 shrink-0 text-destructive"
+    />
+  ) : (
+    <CircleCheckIcon
+      role="img"
+      aria-label={`New reply in ${place}`}
+      className="size-3.5 shrink-0 text-sidebar-primary"
+    />
+  );
+
 /** A search can't find what is in them yet. */
 const STILL_LOADING = 'Still loading older chats';
 
@@ -768,8 +784,16 @@ const ThreadsList = () => {
       isFork = false,
       forkCount = 0,
       isExpanded = false,
+      foldedResult,
       onToggle,
-    }: { isFork?: boolean; forkCount?: number; isExpanded?: boolean; onToggle?: () => void } = {}
+    }: {
+      isFork?: boolean;
+      forkCount?: number;
+      isExpanded?: boolean;
+      /** How a reply ended in a fork folded away under it. */
+      foldedResult?: 'ready' | 'failed';
+      onToggle?: () => void;
+    } = {}
   ) => {
     const {
       id,
@@ -1050,6 +1074,9 @@ const ThreadsList = () => {
                             className="size-3.5 shrink-0 text-sidebar-primary"
                           />
                         )}
+                        {!activity && !error && !unseenReplies[id] && foldedResult && (
+                          <FoldedResult result={foldedResult} place="a fork" />
+                        )}
                         {!activity && error && (
                           <AlertCircleIcon
                             aria-label="Response failed"
@@ -1153,6 +1180,12 @@ const ThreadsList = () => {
       part.isMatch ? <Match key={index}>{part.text}</Match> : part.text
     );
 
+  /** What the marks on rows folded away would say, for the row they are under. */
+  const getFoldedResult = (rows: IThreads) => {
+    const results = rows.map(({ id }) => unseenReplies[id]);
+    return results.find((result) => result === 'failed') ?? results.find(Boolean);
+  };
+
   const renderGroup = ({ thread: item, forks }: ThreadGroup) => {
     const isExpanded = expandedRoots[item.id] ?? forks.some(({ id }) => id === params.threadId);
     return (
@@ -1160,6 +1193,7 @@ const ThreadsList = () => {
         {renderThread(item, {
           forkCount: forks.length,
           isExpanded,
+          foldedResult: isExpanded ? undefined : getFoldedResult(forks),
           onToggle: () => setExpandedRoots((current) => ({ ...current, [item.id]: !isExpanded })),
         })}
         {forks.length > 0 && (
@@ -1183,6 +1217,9 @@ const ThreadsList = () => {
     const isSelected = params.projectId === project.id;
     const isInNewChat = openProjectId === project.id && isOpenChatEmpty;
     const Folder = isExpanded ? FolderOpenIcon : FolderIcon;
+    const foldedResult = isExpanded
+      ? undefined
+      : getFoldedResult(chats.flatMap(({ thread, forks }) => [thread, ...forks]));
     const openNewChat = () => {
       closeSidebar();
       void startChat(project.id);
@@ -1233,6 +1270,7 @@ const ThreadsList = () => {
                         closeSidebar();
                       }}>
                       <Folder aria-hidden="true" className="text-muted-foreground" />
+                      {foldedResult && <FoldedResult result={foldedResult} place="this project" />}
                       <span className="truncate" title={project.name}>
                         {project.name}
                       </span>

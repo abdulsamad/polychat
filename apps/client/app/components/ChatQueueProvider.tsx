@@ -1,5 +1,5 @@
-import { useEffect, useRef } from 'react';
-import { useAtom, useAtomValue, useSetAtom, useStore } from 'jotai';
+import { useEffect, useRef, useState } from 'react';
+import { useAtomValue, useSetAtom, useStore } from 'jotai';
 
 import {
   activeChatJobsAtom,
@@ -10,6 +10,7 @@ import {
   composerDraftSessionEffect,
   configSaveEffect,
   dequeueNextChatJobAtom,
+  endChatJobAtom,
   messageSaveEffect,
   giveUpChatAtom,
   moreRunsQuestionsAtom,
@@ -42,6 +43,7 @@ import { getActiveWorkspaceAccount } from '@/utils/storage';
 import {
   abortAllStreams,
   clearActiveStream,
+  createJobStarter,
   isDiscardedStream,
   registerActiveStream,
 } from '@/utils/chat-stream-registry';
@@ -83,7 +85,7 @@ const MoreRunsToast = ({
 const getChatName = (job: ChatJob) => job.rename?.to ?? job.thread.metadata.name;
 
 const ChatQueueProvider = () => {
-  const [activeJobs, setActiveJobs] = useAtom(activeChatJobsAtom);
+  const activeJobs = useAtomValue(activeChatJobsAtom);
   const moreRunsQuestions = useAtomValue(moreRunsQuestionsAtom);
   // A phone that locks would suspend the page and cut the reply off.
   useScreenWakeLock(
@@ -169,6 +171,7 @@ const ChatQueueProvider = () => {
     };
   }, [store, workspaceReady]);
   const dequeueNextChatJob = useSetAtom(dequeueNextChatJobAtom);
+  const endChatJob = useSetAtom(endChatJobAtom);
   const pauseChatQueue = useSetAtom(pauseChatQueueAtom);
   const resetChatQueue = useSetAtom(resetChatQueueAtom);
   const setErrors = useSetAtom(threadChatErrorsAtom);
@@ -186,8 +189,7 @@ const ChatQueueProvider = () => {
     dequeueNextChatJob();
   }, [activeJobs, dequeueNextChatJob, queuedJobs.length, pausedQueues, busyElsewhere]);
 
-  // The effect runs again as other chats' replies start and end; each job is sent once.
-  const startedJobs = useRef(new WeakSet<ChatJob>());
+  const [startNewJobs] = useState(createJobStarter);
   useEffect(() => {
     const start = (job: ChatJob) => {
       const controller = new AbortController();
@@ -258,15 +260,11 @@ const ChatQueueProvider = () => {
         })
         .finally(() => {
           clearActiveStream(job.threadId, controller);
-          setActiveJobs((current) => current.filter(({ id }) => id !== job.id));
+          endChatJob(job);
         });
     };
-    activeJobs.forEach((job) => {
-      if (startedJobs.current.has(job)) return;
-      startedJobs.current.add(job);
-      start(job);
-    });
-  }, [activeJobs, pauseChatQueue, setActiveJobs, setErrors, store, upsertThreadMessage]);
+    startNewJobs(activeJobs, start);
+  }, [activeJobs, endChatJob, pauseChatQueue, setErrors, startNewJobs, store, upsertThreadMessage]);
 
   const { pathname } = useLocation();
   useEffect(() => {

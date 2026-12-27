@@ -1,5 +1,19 @@
 import type { ChatJob, ThreadId } from '@/store';
 
+/**
+ * Starts each prompt once, however often it is given the active ones: they change whenever any
+ * chat's reply starts or ends, and sending one again would be billed again.
+ */
+export const createJobStarter = () => {
+  const started = new WeakSet<ChatJob>();
+  return (jobs: readonly ChatJob[], start: (job: ChatJob) => void) =>
+    jobs.forEach((job) => {
+      if (started.has(job)) return;
+      started.add(job);
+      start(job);
+    });
+};
+
 /** By chat: each has one reply at a time. */
 const active = new Map<ThreadId, AbortController>();
 const discardedSignals = new WeakSet<AbortSignal>();

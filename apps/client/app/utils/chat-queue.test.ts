@@ -12,6 +12,7 @@ import {
   cancelQueuedChatJobAtom,
   defaultConfig,
   dequeueNextChatJobAtom,
+  endChatJobAtom,
   chatsBusyElsewhereAtom,
   giveUpChatAtom,
   MAX_ACTIVE_CHATS,
@@ -45,6 +46,7 @@ import {
   abortAllStreams,
   abortThreadStream,
   clearActiveStream,
+  createJobStarter,
   discardThreadStream,
   endUnsentRequest,
   isDiscardedStream,
@@ -79,11 +81,12 @@ const reply = (store: ReturnType<typeof createStore>, of: ChatJob) =>
     },
   });
 
-/** What the queue runner does when replies end: their jobs clear. Every chat's, or one's. */
+/** What the queue runner does when replies end: every chat's, or one's. */
 const finish = (store: ReturnType<typeof createStore>, thread?: { id: string }) =>
-  store.set(activeChatJobsAtom, (jobs) =>
-    thread ? jobs.filter(({ threadId }) => threadId !== thread.id) : []
-  );
+  store
+    .get(activeChatJobsAtom)
+    .filter(({ threadId }) => !thread || threadId === thread.id)
+    .forEach((job) => store.set(endChatJobAtom, job));
 
 test('a chat queues follow-ups behind its own reply, and each starts with the replies before it', () => {
   const store = createStore();
@@ -630,8 +633,9 @@ test('past the limit chats take turns, in the order they asked', () => {
     store.set(enqueueChatJobAtom, job(thread, `t${index}`));
   });
   start();
-  // A follow-up is ahead of them in the list, but holds up nobody.
+  // Asked before them, but its chat is already replying.
   store.set(enqueueChatJobAtom, job(threads[0], 'follow-up'));
+  store.set(enqueueChatJobAtom, job(threads[0], 'follow-up 2'));
   const [next, last] = threads.slice(MAX_ACTIVE_CHATS);
   store.set(enqueueChatJobAtom, job(next, 'next'));
   store.set(enqueueChatJobAtom, job(last, 'last'));
@@ -643,10 +647,29 @@ test('past the limit chats take turns, in the order they asked', () => {
   assert.deepEqual(states[next.id], { state: 'queued', position: 1 });
   assert.deepEqual(states[last.id], { state: 'queued', position: 2 });
 
-  finish(store, threads[1]);
+  // A chat that has replied lets the others go before its own follow-ups, which keep their order.
+  finish(store, threads[0]);
   start();
-  assert.ok(activeIds(store).includes('next'));
+  assert.deepEqual(activeIds(store).at(-1), 'next');
   assert.equal(activeIds(store).length, MAX_ACTIVE_CHATS);
+  assert.deepEqual(
+    store.get(queuedChatJobsAtom).map(({ id }) => id as string),
+    ['last', 'follow-up', 'follow-up 2']
+  );
+  assert.equal(store.get(threadChatStateAtom)[threads[0].id].position, 2);
+});
+
+test('a prompt is sent once, however often other chats start and end', () => {
+  const [a, b] = [job(getDefaultThread(), 'a'), job(getDefaultThread(), 'b')];
+  const startNew = createJobStarter();
+  const sent: string[] = [];
+  const send = ({ id }: ChatJob) => sent.push(id);
+
+  startNew([a], send);
+  startNew([a, b], send);
+  startNew([b], send);
+  startNew([b], send);
+  assert.deepEqual(sent, ['a', 'b']);
 });
 
 test("stopping, giving up or ending one chat's reply leaves the others alone", () => {
