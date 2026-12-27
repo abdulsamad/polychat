@@ -54,11 +54,15 @@ export const ExportLoadFailure = () => (
 );
 
 const FILES_CHOICES: { value: FilesChoice; label: string; detail?: string }[] = [
-  { value: 'page', label: 'Inside the page', detail: 'One file. Works anywhere.' },
+  {
+    value: 'page',
+    label: 'Inside the page',
+    detail: 'One file, with a Download button for each attachment. Best for sharing.',
+  },
   {
     value: 'folder',
     label: 'In a separate folder',
-    detail: 'Saves a zip with the page and the files.',
+    detail: 'A zip with the page and the original files. Best on a computer.',
   },
   { value: 'none', label: 'Leave out' },
 ];
