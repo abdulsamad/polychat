@@ -15,12 +15,23 @@ import { deleteAllChats, hashFile, saveChatFile, setActiveWorkspaceAccount } fro
 import { storeFiles } from './stored-files';
 import { stubFileReader } from './stored-files.test-stub';
 import {
+  ExportLoadError,
   exportThreadJson,
   formatThreadForSharing,
   getExportedThinking,
   isExported,
+  loadThreadPage,
 } from './thread-export';
 import { parseThreadExport } from './thread-import';
+
+test('a renderer that is gone after a deploy fails as a load, not as a page', async () => {
+  const cause = new TypeError('Failed to fetch dynamically imported module');
+  const error = await loadThreadPage(() => Promise.reject(cause)).catch(
+    (reason: unknown) => reason
+  );
+  assert.ok(error instanceof ExportLoadError);
+  assert.equal(error.cause, cause);
+});
 
 test('found pictures are listed as links to their pages, never as the pictures', () => {
   const reply = {
