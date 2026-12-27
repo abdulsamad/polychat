@@ -26,6 +26,8 @@ export const requestActions = [
   'search',
   'images',
   'read',
+  'search-project',
+  'read-passage',
   'ask-picture',
   'picture',
   'answer',
@@ -81,6 +83,45 @@ export interface ChatCitation {
   url: string;
   start: number;
   end: number;
+}
+
+/** A passage of the chat's project that the reply drew on. Never a web address, or a link to one. */
+export interface ProjectSource {
+  /** What the reply cited it by, such as "S1". It means nothing outside that reply. */
+  mark: string;
+  /** The name of the file or chat, as anyone may have written it. */
+  title: string;
+  /** Of a message. An export has none of the ids. */
+  chatId?: string;
+  messageId?: string;
+  date?: number;
+  /** Of a file: its `fileId`, under a name that doesn't count as a use of the file. */
+  fileKey?: string;
+  page?: number;
+  /** A few words of it, to find it by. */
+  quote?: { before: string; match: string; after: string };
+}
+
+/** Where the reply cites a project source, as a position in its text. */
+export interface ProjectCitation {
+  mark: string;
+  at: number;
+}
+
+export const projectSearchProblems = ['failed', 'partial'] as const;
+export type ProjectSearchProblem = (typeof projectSearchProblems)[number];
+
+/** What a reply is doing in its chat's project. */
+export type ProjectActivity = { kind: 'search'; query: string } | { kind: 'read' };
+
+/** What a reply looked up in its chat's project. */
+export interface ReplyProjectSearch {
+  /** What it searched for, in the model's words. */
+  queries: string[];
+  sources?: ProjectSource[];
+  citations?: ProjectCitation[];
+  /** A search didn't work, or couldn't read everything. */
+  problem?: ProjectSearchProblem;
 }
 
 /** What the provider is doing on the web for the reply, while it does it. */
@@ -210,6 +251,13 @@ export type ChatStreamPart =
   | { type: 'web-problem'; problem: WebProblem }
   /** Credits one search or page read used, as the search service reports them. */
   | { type: 'web-credits'; credits: number }
+  /** Sent when the reply looks something up in the project, and with no activity once it is done. */
+  | { type: 'project-search'; activity?: ProjectActivity }
+  | { type: 'project-query'; query: string }
+  /** Sent the first time the reply cites it, or at the end if it cites nothing it found. */
+  | { type: 'project-source'; source: ProjectSource }
+  | { type: 'project-citation'; citation: ProjectCitation }
+  | { type: 'project-problem'; problem: ProjectSearchProblem }
   /**
    * The pictures inside attached documents: being drawn, drawn, or left out of the request, since
    * they couldn't be read here or the provider refused them. `wereRefused` only when it said so.

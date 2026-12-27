@@ -26,6 +26,7 @@ import {
   getProjectFiles,
   getProjectWithFiles,
   setProjectFiles,
+  setProjectSearch,
   type Project,
   type UnsavedProject,
 } from '@/utils/projects';
@@ -117,8 +118,8 @@ export const deleteProjectAtom = atom(null, async (_get, set, id: Project['id'])
 
 export class ProjectGoneError extends Error {}
 
-/** Changes the files of a project as it is stored now. Rejects when it was deleted elsewhere. */
-const changeProjectFilesAtom = atom(
+/** Changes a project as it is stored now. Rejects when it was deleted elsewhere. */
+const changeProjectAtom = atom(
   null,
   (
     _get,
@@ -145,13 +146,19 @@ const changeProjectFilesAtom = atom(
     )
 );
 
+export const setProjectSearchAtom = atom(
+  null,
+  (_get, set, { id, isOn }: { id: Project['id']; isOn: boolean }) =>
+    set(changeProjectAtom, { id, change: (project) => setProjectSearch(project, isOn) })
+);
+
 /** Keeps the files once each and adds them. Resolves to the names of those it didn't add. */
 export const addProjectFilesAtom = atom(
   null,
   async (_get, set, { id, files }: { id: Project['id']; files: readonly ImageAttachment[] }) => {
     const stored = await storeProjectFiles(files);
     let result = { duplicates: [] as string[], leftOut: [] as string[] };
-    await set(changeProjectFilesAtom, {
+    await set(changeProjectAtom, {
       id,
       fileIds: collectFileIds(stored),
       change: (project) => {
@@ -170,7 +177,7 @@ export const removeProjectFileAtom = atom(
   async (_get, set, { id, fileId }: { id: Project['id']; fileId: ImageAttachment['id'] }) => {
     const holder: { file?: ImageAttachment; index: number } = { index: -1 };
     set(deletedProjectFilesAtom, (held) => [...held, holder]);
-    await set(changeProjectFilesAtom, {
+    await set(changeProjectAtom, {
       id,
       change: (project) => {
         const files = getProjectFiles(project);
@@ -187,7 +194,7 @@ export const removeProjectFileAtom = atom(
 export const restoreProjectFileAtom = atom(
   null,
   (_get, set, { id, file, index }: { id: Project['id']; file: ImageAttachment; index: number }) =>
-    set(changeProjectFilesAtom, {
+    set(changeProjectAtom, {
       id,
       change: (project) => {
         const files = getProjectFiles(project);

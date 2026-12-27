@@ -25,6 +25,7 @@ import {
   type PythonToolOptions,
 } from './byok-providers';
 import { startWithProjectText } from './project-files';
+import type { ProjectSearchOptions } from './project-search/tools';
 import { isOfficeFile, sendOfficeFilesAsText } from './python/chat-files';
 
 const configuredBaseURL = import.meta.env.VITE_API_ENDPOINT?.trim();
@@ -75,6 +76,7 @@ interface IGetGeneratedTextBase {
   /** Only used with the user's own key; the hosted server has no image models. */
   imageTool?: ImageToolOptions;
   python?: PythonToolOptions;
+  projectSearch?: ProjectSearchOptions;
   readPictures?: Parameters<typeof streamByokText>[0]['readPictures'];
   readsPdfs: Parameters<typeof streamByokText>[0]['readsPdfs'];
   idsWithoutPictures?: Parameters<typeof streamByokText>[0]['idsWithoutPictures'];
@@ -128,6 +130,7 @@ export const getGeneratedText = async ({
   imageAttachments,
   imageTool,
   python,
+  projectSearch,
   readPictures,
   readsPdfs,
   idsWithoutPictures,
@@ -204,6 +207,7 @@ export const getGeneratedText = async ({
         imageAttachments,
         imageTool,
         python,
+        projectSearch,
         readPictures,
         readsPdfs,
         idsWithoutPictures,

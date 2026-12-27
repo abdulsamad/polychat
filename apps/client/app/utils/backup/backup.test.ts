@@ -1995,3 +1995,28 @@ test('a project from an older backup comes in, and one with a crafted file list 
   );
   assert.deepEqual(projects.find(({ id }) => id === 'new')?.files, [good]);
 });
+
+test('a backup keeps what replies found in their project, and that its search is off', async () => {
+  const projectSearch = {
+    queries: ['refund'],
+    sources: [
+      { mark: 'S1', title: 'Policy', fileKey: pointerTo('rent').fileId, page: 3 },
+      {
+        mark: 'S2',
+        title: 'Old chat',
+        chatId: id(1),
+        messageId: id(3),
+        date: 5,
+        quote: { before: 'a', match: 'b', after: 'c' },
+      },
+    ],
+    citations: [{ mark: 'S1', at: 1 }],
+  };
+  await updateProjects(() => [{ ...trip, isSearchOff: true }]);
+  await setThreads([chat(1)]);
+  await setMessages({ [id(1)]: [message(3, 'Found', { projectSearch })] });
+  const file = await backUp();
+  await restoreBackup(file, { store: openWorkspace('new'), replacing: new Set() });
+  assert.deepEqual((await getMessages())[id(1)][0].projectSearch, projectSearch);
+  assert.deepEqual(await updateProjects(), [{ ...trip, isSearchOff: true }]);
+});

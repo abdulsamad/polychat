@@ -37,7 +37,7 @@ const FOLD_TRIGGER =
 const FOLD_ICON = 'size-3.5 shrink-0';
 
 /** Opens in the app, and without script in an exported file. */
-const Fold = ({
+export const Fold = ({
   className,
   triggerClassName,
   contentClassName,

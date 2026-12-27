@@ -105,7 +105,11 @@ const Privacy = () => (
         settings. OpenRouter is also told that the request came from PolyChat, and gets a random ID
         for the chat, incognito chats included, so its logs can group the chat&apos;s requests.
       </p>
-      <p>With Ollama, messages go only to the server address you enter.</p>
+      <p>
+        With Ollama, messages go only to the server address you enter. There is one exception: in a
+        project, another model on your own key can search your Ollama chats, and what it finds goes
+        to its provider.
+      </p>
     </LegalSection>
 
     <LegalSection title="Search, pictures, voice and Python">
@@ -135,6 +139,13 @@ const Privacy = () => (
         <li>
           A model that reads PDFs gets the whole file. Others get its name, size and what Python
           reads from it.
+        </li>
+        <li>
+          In a project, a model on your own key can search the project&apos;s files and its other
+          chats while it replies, also chats you had with another provider. The search runs in your
+          browser. The parts it finds go to that model&apos;s provider. After that, the reply
+          can&apos;t use the web, but later replies can, and they may quote what it found. You can
+          turn this off on the project&apos;s page.
         </li>
         <li>
           Your browser reads Word and PowerPoint files, and models get their text, comments and

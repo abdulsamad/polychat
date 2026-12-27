@@ -70,6 +70,8 @@ import FoundImages from './FoundImages';
 import SaveReportButton from '@/components/SavedReports/SaveReportButton';
 import {
   PicturesLeftOutNotice,
+  ProjectSearchNotice,
+  ProjectSearchStatus,
   Sources,
   UnreadLinks,
   WebActivityStatus,
@@ -198,6 +200,8 @@ const MessageContent = ({
   webProblem,
   arePicturesLeftOut,
   webActivity,
+  projectSearch,
+  projectActivity,
   role,
   metadata,
   onRetry,
@@ -370,8 +374,8 @@ const MessageContent = ({
     return () => URL.revokeObjectURL(video.url);
   }, [isVideo, video?.url]);
   const answer = useMemo(
-    () => getReplyAnswer({ content, pythonRuns, citations }),
-    [citations, content, pythonRuns]
+    () => getReplyAnswer({ content, pythonRuns, citations, projectSearch }),
+    [citations, content, projectSearch, pythonRuns]
   );
   const chatOrigin = isUser ? 'origin-right' : 'origin-left';
   const shareText = isImage
@@ -801,6 +805,8 @@ const MessageContent = ({
                           isSelectable={isSelectingText}
                           sources={sources}
                           citations={answer.citations}
+                          projectSources={projectSearch?.sources}
+                          projectCitations={answer.projectCitations}
                           isStreaming={!isUser && requestState === 'streaming'}
                         />
                       ))}
@@ -811,10 +817,16 @@ const MessageContent = ({
                         detail={webActivity.detail}
                       />
                     )}
+                    {!isUser && requestState === 'streaming' && projectActivity && (
+                      <ProjectSearchStatus activity={projectActivity} />
+                    )}
                     {!isUser &&
                       requestState === 'streaming' &&
                       (pythonProgress ||
-                        (pythonRuns?.length && !webActivity && !pendingImages)) && (
+                        (pythonRuns?.length &&
+                          !webActivity &&
+                          !projectActivity &&
+                          !pendingImages)) && (
                         <ReplyStatus
                           progress={pythonProgress}
                           runs={pythonRuns}
@@ -850,18 +862,23 @@ const MessageContent = ({
                       Array.from({ length: pendingImages }, (_, index) => (
                         <ImageGenerating key={index} />
                       ))}
-                    {!isUser && (sources?.length || searchQueries?.length) ? (
+                    {!isUser && (
                       <Sources
-                        sources={sources ?? []}
-                        queries={searchQueries ?? []}
+                        sources={sources}
+                        queries={searchQueries}
                         service={searchService}
+                        projectSearch={projectSearch}
+                        isSearchingProject={projectActivity?.kind === 'search'}
                       />
-                    ) : null}
+                    )}
                     {!isUser && unreadLinks?.length ? (
                       <UnreadLinks urls={unreadLinks} sources={sources} />
                     ) : null}
                     {!isUser && webProblem ? (
                       <WebProblemNotice problem={webProblem} isLatest={isLatest} />
+                    ) : null}
+                    {!isUser && projectSearch?.problem ? (
+                      <ProjectSearchNotice problem={projectSearch.problem} />
                     ) : null}
                     {!isUser && arePicturesLeftOut ? <PicturesLeftOutNotice /> : null}
                     {!isUser && finishReason === 'length' && (

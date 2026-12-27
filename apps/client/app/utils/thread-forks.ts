@@ -106,7 +106,12 @@ export const createFork = (
 
   const messages = sourceMessages.slice(0, index + 1).map((message) => {
     // Live-stream fields describe a request in the source chat, not history.
-    const { webActivity: _activity, pendingImages: _pending, ...copy } = structuredClone(message);
+    const {
+      webActivity: _activity,
+      pendingImages: _pending,
+      projectActivity: _projectActivity,
+      ...copy
+    } = structuredClone(message);
     return copy as IMessage;
   });
 

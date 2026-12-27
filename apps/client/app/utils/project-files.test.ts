@@ -13,6 +13,7 @@ import {
   describeRefusedFiles,
   describeSharesForPerson,
   getHostedProjectChars,
+  getSearchableText,
   HOSTED_PROJECT_CHARS,
   MIN_PROJECT_CHARS,
   PROJECT_CHARS,
@@ -89,6 +90,17 @@ test('a scan says so, and so do pages without text', async () => {
   const mixed = await writeProjectText([pdf('a', ['The first page has words.', '', ''])], own);
   assert.match(mixed.text, /little or no text, such as scans and pictures: 2-3\./);
   assert.deepEqual([scan.shares[0].problem, mixed.shares[0].problem], ['scan', undefined]);
+});
+
+test('a search knows which pages have no text, and a scan has none', () => {
+  const words = 'The lease ends in May 2027.';
+  const { parts, emptyPages } = getSearchableText(pdf('a', [words, '', ' 3 ', words]));
+  assert.deepEqual(
+    parts.map(({ page }) => page),
+    [1, 3, 4]
+  );
+  assert.deepEqual(emptyPages, [2, 3]);
+  assert.deepEqual(getSearchableText(pdf('b', ['', ''])).parts, []);
 });
 
 test('the line by the message box tells of all that the model lacks', async () => {

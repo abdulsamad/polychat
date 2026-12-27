@@ -468,3 +468,14 @@ export const getPythonUnavailable = ({
     ? 'web-search'
     : undefined;
 };
+
+export type ProjectSearchUnavailable = PythonUnavailable | 'always-searches';
+
+/**
+ * Whether a chat's model can search its project. It takes the same as Python, but never a model that
+ * always searches the web, as that has to stop once it has read a passage.
+ */
+export const getProjectSearchUnavailable = (
+  options: Parameters<typeof getPythonUnavailable>[0]
+): ProjectSearchUnavailable | undefined =>
+  options.webAccess.alwaysSearches ? 'always-searches' : getPythonUnavailable(options);

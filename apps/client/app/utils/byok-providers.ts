@@ -9,6 +9,7 @@ import {
   Output,
   streamText,
   tool,
+  wrapLanguageModel,
 } from 'ai';
 import { z } from 'zod';
 import { createAnthropic } from '@ai-sdk/anthropic';
@@ -29,6 +30,7 @@ import {
   type ChatResponseMetadata,
   type ChatStreamPart,
   type PythonProgress,
+  type ProjectSource,
   type PythonRun,
   getReportedCostUsd,
   openRouterReasoning,
@@ -55,9 +57,18 @@ import {
   usesLatestClaudeWebTools,
   type WebAccess,
 } from './model-capabilities';
-import { createFirecrawlTools, type FirecrawlOutput } from './firecrawl';
+import { anySignal, createFirecrawlTools, type FirecrawlOutput } from './firecrawl';
 import { PDF_MEDIA_TYPE } from '.';
 import { describeLargePdfs, getLargePdfs } from './pdf';
+import { createMarkReader, type CleanText } from './project-search/marks';
+import {
+  createProjectTools,
+  isSamePlace,
+  MAX_PASSAGE_READS,
+  MAX_PROJECT_SEARCHES,
+  type ProjectSearchOptions,
+  type ProjectSearchPart,
+} from './project-search/tools';
 import { hasWebLink, splitWebLinks } from './web-links';
 import {
   countSentFiles,
@@ -360,9 +371,33 @@ const getToolAction = (toolName: string): RequestAction | undefined => {
   if (toolName === 'run_python') return 'python';
   if (toolName === 'generate_image') return 'ask-picture';
   if (toolName === 'image_search') return 'images';
+  if (toolName === 'search_project') return 'search-project';
+  if (toolName === 'read_passage') return 'read-passage';
   if (webSearchToolNames.has(toolName)) return 'search';
   return pageReadToolNames.has(toolName) ? 'read' : undefined;
 };
+
+/**
+ * The request keeps its tools and allows none. The AI SDK's own `toolChoice` would hide what comes
+ * of a web search that still waits, and ask again and again for it.
+ */
+const withoutToolUse = (model: Parameters<typeof wrapLanguageModel>[0]['model']) =>
+  wrapLanguageModel({
+    model,
+    middleware: {
+      specificationVersion: 'v4',
+      transformParams: async ({ params }) => ({ ...params, toolChoice: { type: 'none' } }),
+    },
+  });
+
+const LATE_WEB_CALL =
+  'This reply was stopped. The model went back to the web after reading this project, and what it looks up could give away what it read. Retry, or turn web search off.';
+
+interface ProviderCall {
+  toolCallId: string;
+  providerExecuted?: boolean;
+  providerMetadata?: { anthropic?: { caller?: unknown } };
+}
 
 /** The status of a provider's answer, also after its retries ran out, as on a 429. */
 const statusOf = (thrown: unknown) => {
@@ -499,6 +534,7 @@ export const streamByokText = async ({
   imageAttachments,
   imageTool,
   python,
+  projectSearch,
   readPictures,
   readsPdfs,
   idsWithoutPictures,
@@ -529,6 +565,8 @@ export const streamByokText = async ({
   /** Lets a text-only model make pictures through an image model from the same provider. */
   imageTool?: ImageToolOptions;
   python?: PythonToolOptions;
+  /** Set when the model may search the chat's project, and there is something to find in it. */
+  projectSearch?: ProjectSearchOptions;
   /** Set for a model that reads images: it also gets the pictures inside Word and PowerPoint files. */
   readPictures?: typeof readDocumentPictures;
   /** Off for a model that can't read PDFs, whose Python opens them instead. */
@@ -590,6 +628,24 @@ export const streamByokText = async ({
           links: Boolean(webAccess?.links && hasWebLink(latestUserText)),
         });
   const webTools = toWebTools(usesBuiltInSearch);
+  // Once the model has read something of the project, text in it could have the model send more of
+  // the project out in a search or an address. So the web stays off until the reply ends.
+  let isWebClosed = false;
+  /** The first step that can have read it. Those before had written their calls by then. */
+  let firstClosedStep = Infinity;
+  // Claude refuses a request whose tools differ from those its thinking or a waiting search had.
+  let closesAllTools = false;
+  const lateWebCall = new AbortController();
+  const begunCalls = new Set<string>();
+  /** Whether Claude began it after it read the project, which it was told it can't. */
+  const isLateWebCall = (call: ProviderCall, step: number) => {
+    // Code that Claude wrote can call its web tools, and names the call that runs the code.
+    const caller = call.providerMetadata?.anthropic?.caller as { toolId?: string } | undefined;
+    if (step < firstClosedStep || begunCalls.has(caller?.toolId ?? '')) {
+      begunCalls.add(call.toolCallId);
+    }
+    return Boolean(closesAllTools && call.providerExecuted && !begunCalls.has(call.toolCallId));
+  };
   const firecrawlTools =
     firecrawlKey &&
     createFirecrawlTools({
@@ -600,6 +656,7 @@ export const streamByokText = async ({
       maxSearches: MAX_WEB_SEARCHES,
       maxImageSearches: MAX_IMAGE_SEARCHES,
       maxPageReads: MAX_PAGE_READS,
+      isClosed: () => isWebClosed,
       signal,
     });
   const imageTools = imageTool && {
@@ -715,18 +772,37 @@ export const streamByokText = async ({
         },
       }),
     };
+  let sendProjectPart: ((part: ProjectSearchPart) => void) | undefined;
+  // As with Python, not beside the web tools of Gemini before 3.
+  const project =
+    projectSearch && !(webTools && webAccess?.replacesImageTool)
+      ? createProjectTools(projectSearch, {
+          signal,
+          onRead: () => {
+            isWebClosed = true;
+          },
+          endsTools: () => closesAllTools,
+          send: (part) => sendProjectPart?.(part),
+        })
+      : undefined;
   // OpenAI's Chat API drops these models' thinking once a request has a tool. Chats accept that for
   // the image tool, but in Compare it would change the answers being judged.
-  const keepsThinkingWithPython = Boolean(
-    pythonTools && !imageTools && getThinkingUnavailable(providerName, model)
+  const keepsThinkingWithTools = Boolean(
+    (pythonTools || project) && !imageTools && getThinkingUnavailable(providerName, model)
   );
   // Tools this app runs itself, unlike the provider's web tools.
   const ownTools =
-    imageTools || firecrawlTools || pythonTools
-      ? { ...imageTools, ...firecrawlTools, ...pythonTools }
+    imageTools || firecrawlTools || pythonTools || project
+      ? { ...imageTools, ...firecrawlTools, ...pythonTools, ...project?.tools }
       : undefined;
-  const getMaxSteps = () => MAX_STEPS + (pythonTools ? pythonLimit : 0);
-  type Steps = { toolCalls: { toolName: string }[] }[];
+  const getMaxSteps = () =>
+    MAX_STEPS +
+    (pythonTools ? pythonLimit : 0) +
+    (project ? MAX_PROJECT_SEARCHES + MAX_PASSAGE_READS : 0);
+  type Steps = {
+    toolCalls: ({ toolName: string } & ProviderCall)[];
+    rawFinishReason?: string;
+  }[];
   const madeImage = (steps: Steps) =>
     steps.some(({ toolCalls }) => toolCalls.some(({ toolName }) => toolName === 'generate_image'));
   // First, so the person's own instructions and the reply language still have the last word. The
@@ -783,8 +859,9 @@ export const streamByokText = async ({
     seen?: ReadonlyMap<string, SeenDocument>
   ) => {
     const webTools = toWebTools(withSearch);
+    closesAllTools = Boolean(webTools) && providerName === 'anthropic';
     const useResponsesApi =
-      keepsThinkingWithPython || Boolean(webTools && webAccess?.searchUsesResponsesApi);
+      keepsThinkingWithTools || Boolean(webTools && webAccess?.searchUsesResponsesApi);
     // The page reader is there only while the prompt has a link, and a cache belongs to its tools.
     const canCache = !(webTools && 'web_fetch' in webTools);
     const canRunCode = Boolean(withOwnTools && pythonTools);
@@ -804,42 +881,61 @@ export const streamByokText = async ({
       )
     );
     const projectText = await getProjectText?.(canRunCode);
+    const tools = { ...config.tools, ...(withOwnTools && ownTools), ...webTools };
+    const offlineTools = Object.keys(tools).filter((name) => !(webTools && name in webTools));
+    /** Refused Python runs would only buy more steps, unless another tool may still help. */
+    const isPythonUsedUp = () =>
+      pythonRuns >= pythonLimit &&
+      !canAskForMore() &&
+      !imageTools &&
+      !firecrawlTools &&
+      !project &&
+      !webTools;
+    const textModel = languageModel(providerName, model, client, useResponsesApi);
     return streamText({
-      model: languageModel(providerName, model, client, useResponsesApi),
+      model: textModel,
       instructions: toInstructions(withSearch),
       messages: projectText
         ? startWithText(modelMessages, projectText, canCache ? cacheMark : undefined)
         : modelMessages,
       temperature: ignoredSampling.temperature ? undefined : config.temperature,
       seed: config.seed,
-      tools: { ...config.tools, ...(withOwnTools && ownTools), ...webTools },
+      tools,
       // One round of image generation, or as many as the web tools and Python need, then the model
       // writes its reply. Its last step asks for no more tools, so it ends with an answer; a reply
       // whose model calls one anyway ends with what it has.
       stopWhen: withOwnTools
         ? ({ steps }: { steps: Steps }) =>
-            steps.length >= getMaxSteps() || madeImage(steps.slice(0, -1))
+            steps.length >= getMaxSteps() ||
+            madeImage(steps.slice(0, -1)) ||
+            // With no tools left Claude has answered, unless it only paused.
+            (closesAllTools &&
+              steps.length > firstClosedStep &&
+              steps.at(-1)?.rawFinishReason !== 'pause_turn') ||
+            steps.some(({ toolCalls }, at) => toolCalls.some((call) => isLateWebCall(call, at)))
         : undefined,
       prepareStep:
-        withOwnTools && (firecrawlTools || pythonTools)
-          ? ({ steps, stepNumber }: { steps: Steps; stepNumber: number }) =>
-              stepNumber === getMaxSteps() - 1 ||
-              madeImage(steps) ||
-              // Refused runs would only buy more steps, unless another tool may still help.
-              (pythonRuns >= pythonLimit &&
-                !canAskForMore() &&
-                !imageTools &&
-                !firecrawlTools &&
-                !webTools)
-                ? { toolChoice: 'none' }
-                : undefined
+        withOwnTools && (firecrawlTools || pythonTools || project)
+          ? ({ steps, stepNumber }: { steps: Steps; stepNumber: number }) => {
+              if (isWebClosed) firstClosedStep = Math.min(firstClosedStep, stepNumber);
+              const isLast =
+                stepNumber === getMaxSteps() - 1 || madeImage(steps) || isPythonUsedUp();
+              if (isWebClosed && closesAllTools) return { model: withoutToolUse(textModel) };
+              return {
+                ...(isLast && { toolChoice: 'none' }),
+                ...(isWebClosed && webTools && { activeTools: offlineTools }),
+              };
+            }
           : undefined,
       toolChoice: config.toolChoice,
       maxOutputTokens: replyLimit,
       topP: ignoredSampling.topP ? undefined : config.topP,
       frequencyPenalty: config.frequencyPenalty,
       presencePenalty: config.presencePenalty,
-      abortSignal: signal,
+      abortSignal:
+        project && closesAllTools
+          ? anySignal([lateWebCall.signal, ...(signal ? [signal] : [])])
+          : signal,
       stopSequences: config.stopSequences,
       // A key without search answers 429 every time, so waiting through each retry is for nothing.
       maxRetries:
@@ -900,6 +996,9 @@ export const streamByokText = async ({
           controller.enqueue(question ? { ...part, progress: question } : part);
         } else send(part);
       };
+      sendProjectPart = (part) => {
+        if (isOpen && !signal?.aborted) controller.enqueue(part);
+      };
       // The address each page read asked for, by tool call, to name a page that failed.
       const pageReads = new Map<string, string>();
       // The same page can come back from several searches; list it once.
@@ -957,7 +1056,48 @@ export const streamByokText = async ({
         const key = `${start}:${end}:${url}`;
         if (sentCitations.has(key)) return;
         sentCitations.add(key);
-        controller.enqueue({ type: 'citation', citation: { url, start, end } });
+        const toClean = (at: number) => markReader?.toClean(at) ?? at;
+        // It may have covered only a mark.
+        if (toClean(end) <= toClean(start)) return;
+        controller.enqueue({
+          type: 'citation',
+          citation: { url, start: toClean(start), end: toClean(end) },
+        });
+      };
+      const markReader = project && createMarkReader((mark) => Boolean(project.getSource(mark)));
+      const citedSources: ProjectSource[] = [];
+      /** The text without its marks, which become citations if this reply was given them. */
+      const sendClean = ({ text, marks }: CleanText) => {
+        if (text) send({ type: 'text', text });
+        for (const { mark, at } of marks) {
+          const source = project?.getSource(mark);
+          if (!source) continue;
+          // Two passages of one page open at the same place.
+          let cited = citedSources.find(
+            (other) => other.mark === mark || (source.page && isSamePlace(other, source))
+          );
+          if (!cited) {
+            cited = source;
+            citedSources.push(source);
+            sendProjectPart?.({ type: 'project-source', source });
+          }
+          sendProjectPart?.({ type: 'project-citation', citation: { mark: cited.mark, at } });
+        }
+      };
+      const sendText = (text: string) => {
+        replyText += text;
+        if (markReader) sendClean(markReader.push(text));
+        else send({ type: 'text', text });
+      };
+      const sendHeldText = () => markReader && sendClean(markReader.end());
+      /** What it found, when it doesn't say what it used. */
+      const sendUncitedSources = () => {
+        if (citedSources.length) return;
+        for (const source of project?.getSources() ?? []) {
+          if (citedSources.some((other) => isSamePlace(other, source))) continue;
+          citedSources.push(source);
+          sendProjectPart?.({ type: 'project-source', source });
+        }
       };
       // Progress is not output: a request whose only parts were progress can still be retried.
       let pendingImages = 0;
@@ -1001,15 +1141,21 @@ export const streamByokText = async ({
 
       const pump = async (withOwnTools: boolean, withSearch: boolean) => {
         const seen = await getSeen(withOwnTools);
+        let step = -1;
         for await (const part of (await startStream(withOwnTools, withSearch, withPages, seen))
           .fullStream) {
           const action = part.type === 'tool-call' && getToolAction(part.toolName);
           if (action) stepActions.add(action);
+          if (part.type === 'tool-call' && isLateWebCall(part as ProviderCall, step)) {
+            const error = new Error(LATE_WEB_CALL);
+            lateWebCall.abort(error);
+            throw error;
+          }
           if (part.type === 'text-delta') {
-            replyText += part.text;
-            send({ type: 'text', text: part.text });
+            sendText(part.text);
           } else if (part.type === 'start-step') {
             hasBegun = true;
+            step += 1;
             const arePagesMissed = withPages
               ? readPdfs.some((file) => largePdfs.includes(file))
               : readPdfs.length > 0;
@@ -1030,12 +1176,12 @@ export const streamByokText = async ({
           } else if (part.type === 'text-start') {
             // What a model says before using a tool and its answer after are separate paragraphs.
             if (withOwnTools && stepStart > 0 && replyText.length === stepStart) {
-              replyText += '\n\n';
+              sendText('\n\n');
               stepStart = replyText.length;
-              send({ type: 'text', text: '\n\n' });
             }
             textBlockStarts.set(part.id, replyText.length);
           } else if (part.type === 'text-end') {
+            sendHeldText();
             // Claude cites whole text blocks; OpenAI gives a range within the block.
             const blockStart = textBlockStarts.get(part.id) ?? stepStart;
             const block = replyText.slice(blockStart);
@@ -1155,6 +1301,7 @@ export const streamByokText = async ({
             // (the SDK skips tools when a step stops for another reason, such as the length limit).
             if (pendingImages) setPendingImages(0);
             if (pythonTools) sendPythonPart?.({ type: 'python-progress' });
+            sendHeldText();
             responseId = part.response.id;
             responseModelId = part.response.modelId;
             responseTimestamp = part.response.timestamp.toISOString();
@@ -1239,6 +1386,8 @@ export const streamByokText = async ({
       for (;;) {
         try {
           await pump(withOwnTools, withSearch);
+          sendHeldText();
+          sendUncitedSources();
           if (withSearch) searchRefusals.delete(searchKey);
           else if (usesBuiltInSearch) {
             controller.enqueue({ type: 'web-problem', problem: 'refused' });
@@ -1249,7 +1398,8 @@ export const streamByokText = async ({
           sendUnreadPages();
           break;
         } catch (error) {
-          const canAskAgain = !hasOutput && !signal?.aborted;
+          // What it read counts as output: asked again without it, it would answer as if there were none.
+          const canAskAgain = !hasOutput && !isWebClosed && !signal?.aborted;
           const refusedPdfs = withPages ? readPdfs : [];
           if (canAskAgain && !hasBegun && isPictureRefusal(providerName, error)) {
             const canDropMore = withSearch || withOwnTools;
@@ -1296,10 +1446,14 @@ export const streamByokText = async ({
             if (firecrawlTools) controller.enqueue({ type: 'web-problem', problem: 'no-tools' });
             continue;
           }
+          sendHeldText();
+          sendUncitedSources();
           sendUnreadPages();
           controller.enqueue({
             type: 'error',
-            error: describeProviderError(providerName, apiKey, error, refusedPdfs, sentAgain),
+            error: lateWebCall.signal.aborted
+              ? LATE_WEB_CALL
+              : describeProviderError(providerName, apiKey, error, refusedPdfs, sentAgain),
           });
           break;
         }
