@@ -560,7 +560,8 @@ const useHandleChatResponse = () => {
                   modelConfig.reasoning
                 ),
               }
-            : modelConfig,
+            : // Free models have no reply limit to choose, so one kept from another model waits.
+              { ...modelConfig, maxTokens: undefined },
           maxOutputTokens: findModel(thread.settings.model)?.maxOutputTokens,
           webAccess: apiKey ? webAccess : undefined,
           firecrawlKey,
@@ -623,7 +624,8 @@ const useHandleChatResponse = () => {
         let wroteStreamingMessage = false;
         let reasoningComplete = false;
         let responseMetadata: Extract<ChatStreamPart, { type: 'metadata' }> | undefined;
-        let cost: ReplyCost | undefined;
+        // Ollama is free however the reply ends. Others report no price when stopped.
+        let cost: ReplyCost | undefined = provider === 'ollama' ? { usd: 0 } : undefined;
         let requests: Extract<ChatStreamPart, { type: 'request' }>[] = [];
         /** Priced when saved, since a reply can stop before the price list is here. */
         const getRequestsMetadata = () =>

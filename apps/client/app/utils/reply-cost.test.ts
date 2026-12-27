@@ -4,6 +4,7 @@
 //   node --test /tmp/reply-cost.test.mjs
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { getReportedCostUsd } from 'utils';
 import { formatReplyCost, getReplyCost, loadReplyPrice } from './reply-cost';
 
 const usage = { inputTokens: 1000, cachedInputTokens: 400, outputTokens: 100 };
@@ -35,6 +36,16 @@ test('free models and Ollama cost nothing', async () => {
   assert.deepEqual(getReplyCost({ usage, costUsd: 0.5 }, { isHosted: true }), { usd: 0 });
   const ollama = await loadReplyPrice('qwen3', 'ollama');
   assert.deepEqual(getReplyCost({ usage }, { ...ownKey, price: ollama }), { usd: 0 });
+});
+
+test("a provider key saved at OpenRouter is not free: its provider's charge counts", () => {
+  const reported = (cost: number, upstreamInferenceCost?: number) =>
+    getReportedCostUsd({ openrouter: { usage: { cost, costDetails: { upstreamInferenceCost } } } });
+  assert.equal(reported(0, 0.25), 0.25);
+  assert.equal(reported(0, 0), 0);
+  assert.equal(reported(0), 0);
+  // An ordinary request may name both, and is billed once.
+  assert.equal(reported(0.25, 0.25), 0.25);
 });
 
 test('prices read cleanly at a glance', () => {
