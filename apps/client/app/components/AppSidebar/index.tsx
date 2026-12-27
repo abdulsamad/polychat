@@ -22,6 +22,7 @@ import {
   threadSettingsOpenAtom,
   waitForPersistence,
 } from '@/store';
+import { threadProjectAtom } from '@/store/projects';
 import { openSavedReportsAtom, savedReportsAtom } from '@/store/saved-reports';
 import { cn, getName } from '@/utils';
 import { setActiveAccount } from '@/utils/byok-vault';
@@ -100,6 +101,7 @@ const AppSidebar = () => {
   const hasSavedReports = Boolean(useAtomValue(savedReportsAtom)?.length) && features.savedReports;
   const showSavedReports = useSetAtom(openSavedReportsAtom);
   const isIncognito = Boolean(useAtomValue(threadAtom)?.metadata.incognito);
+  const isInProject = Boolean(useAtomValue(threadProjectAtom));
 
   const navigate = useNavigate();
   const clerk = useClerk();
@@ -108,6 +110,7 @@ const AppSidebar = () => {
   const { setOpenMobile, isMobile } = useSidebar();
   const isCompareRoute = Boolean(useMatch('/compare'));
   const isMovieRoute = Boolean(useMatch('/movie/*'));
+  const isProjectRoute = Boolean(useMatch('/project/:projectId'));
 
   // Back or forward (iPhone's edge swipe) changes the page under an open phone sidebar or chat
   // settings: show it.
@@ -120,7 +123,14 @@ const AppSidebar = () => {
   }, [locationKey, navigationType, setOpenMobile, setThreadSettingsOpen]);
 
   // Already in a new chat: it isn't listed until its first message, so New Chat stands for it.
-  const isInNewChat = !hasMessages && !isIncognito && !isCompareRoute && !isMovieRoute;
+  // One in a project isn't what it opens.
+  const isInNewChat =
+    !hasMessages &&
+    !isIncognito &&
+    !isInProject &&
+    !isCompareRoute &&
+    !isMovieRoute &&
+    !isProjectRoute;
 
   const addNewChat = useCallback(() => {
     setOpenMobile(false);

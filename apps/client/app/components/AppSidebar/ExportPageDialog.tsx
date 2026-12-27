@@ -108,7 +108,7 @@ const ExportPageDialog = ({ chat, onClose, onCloseAutoFocus }: ExportPageDialogP
           page.files.some(({ name }) => DOCUMENT.test(name)) &&
           "Documents can still show details such as the author's name.",
         page.hidesThinking &&
-          'Thinking by your own assistants is left out, as it can quote their instructions.',
+          'Thinking is left out where it can quote the instructions of your assistants or projects.',
       ].filter((note) => typeof note === 'string')
     : [];
   const isDrawing = !page && progress.total > 0;

@@ -18,6 +18,7 @@ import {
   readRecords,
   workspaceReadyAtom,
 } from '@/store';
+import { loadProjectsAtom, resetProjectsAtom } from '@/store/projects';
 import { abortAllStreams } from '@/utils/chat-stream-registry';
 import {
   getActiveWorkspaceAccount,
@@ -41,6 +42,8 @@ const useCompareWorkspace = () => {
   const setConfig = useSetAtom(configAtom);
   const loadAssistants = useSetAtom(loadAssistantsAtom);
   const resetAssistants = useSetAtom(resetAssistantsAtom);
+  const loadProjects = useSetAtom(loadProjectsAtom);
+  const resetProjects = useSetAtom(resetProjectsAtom);
   const setThread = useSetAtom(threadAtom);
   const loadOtherChats = useSetAtom(loadOtherChatsAtom);
   const sweepStorage = useSetAtom(sweepStorageAtom);
@@ -78,6 +81,7 @@ const useCompareWorkspace = () => {
         clearThreadMessages();
         setConfig(defaultConfig);
         resetAssistants();
+        resetProjects();
         try {
           await waitForPersistence();
         } catch (error) {
@@ -88,7 +92,11 @@ const useCompareWorkspace = () => {
 
       setActiveWorkspaceAccount(accountId);
       try {
-        const [{ config, chats }] = await Promise.all([readRecords(), loadAssistants()]);
+        const [{ config, chats }] = await Promise.all([
+          readRecords(),
+          loadAssistants(),
+          loadProjects(),
+        ]);
         if (cancelled) return;
         setConfig(config);
         setWorkspaceReady(true);
@@ -114,7 +122,9 @@ const useCompareWorkspace = () => {
     isLoaded,
     loadAssistants,
     loadOtherChats,
+    loadProjects,
     resetAssistants,
+    resetProjects,
     resetChatQueue,
     setConfig,
     setThread,

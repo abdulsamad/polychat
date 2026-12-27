@@ -98,6 +98,25 @@ test('titles with every word come first, and each group keeps its order', () => 
   ]);
 });
 
+test("a chat is found by its project's name, after those that have the words themselves", () => {
+  const chats = [
+    { id: 'project', name: 'Hotels', project: 'Trip to Japan' },
+    { id: 'both', name: 'Hotels in Kyoto', project: 'Trip to Japan' },
+    { id: 'message', name: 'Budget' },
+    { id: 'title', name: 'Japan rail pass' },
+    { id: 'none', name: 'Taxes', project: 'Money' },
+  ];
+  const texts = { message: [{ content: 'What does Japan cost?' }] };
+  const find = (query: string) => searchThreads(chats, texts, query).map(({ id }) => id);
+  assert.deepEqual(find('japan'), ['title', 'message', 'project', 'both']);
+  assert.deepEqual(find('kyoto japan'), ['both']);
+  assert.deepEqual(find('money japan'), []);
+  // No message to go to.
+  assert.deepEqual(searchThreads(chats, texts, 'money'), [
+    { id: 'none', snippet: undefined, messageId: undefined },
+  ]);
+});
+
 test('a typo finds the title it comes close to, marked as similar', () => {
   assert.deepEqual(searchThreads(threads, messages, 'lisbn'), [{ id: 'a', isSimilar: true }]);
   for (const query of ['lisbbon', 'lisben', 'lsibon', 'trip lisbn', 'grocr', 'groseriez']) {

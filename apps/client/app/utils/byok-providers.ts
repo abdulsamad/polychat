@@ -475,6 +475,7 @@ export const streamByokText = async ({
   readsPdfs,
   idsWithoutPictures,
   customInstructions,
+  projectInstructions,
   modelConfig,
   maxOutputTokens,
   webAccess,
@@ -505,6 +506,7 @@ export const streamByokText = async ({
   /** Documents and PDFs of older turns, here for Python. Their pictures and pages went with those. */
   idsWithoutPictures?: ReadonlySet<string>;
   customInstructions?: string;
+  projectInstructions?: string;
   modelConfig?: IBaseModelConfig;
   /** The model's reply limit from the provider's model list, when it gives one. */
   maxOutputTokens?: number;
@@ -524,7 +526,14 @@ export const streamByokText = async ({
   today: string;
   signal?: AbortSignal;
 }): Promise<ReadableStream<ChatStreamPart>> => {
-  const config = getAssistantConfig(profile, language, customInstructions, modelConfig, today);
+  const config = getAssistantConfig(
+    profile,
+    language,
+    customInstructions,
+    modelConfig,
+    today,
+    projectInstructions
+  );
   const providerName = providerForModel(model, provider);
   // Leave out what the model ignores (some providers reject it) and stay within its reply limit.
   const ignoredSampling = getIgnoredSampling(providerName, model, config.reasoning);
