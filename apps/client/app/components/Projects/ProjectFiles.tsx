@@ -55,7 +55,7 @@ const ACCEPT = [
   ...OLD_OFFICE_ACCEPT,
 ].join(',');
 
-const CLEARSCAN_URL = 'https://clearscan.abdulsamad.dev';
+const CLEARSCAN_URL = 'https://clearscan.abdulsamad.dev/?utm_source=polychat&utm_medium=referral';
 
 const canTake = (mediaType: string) => getAttachmentKind(mediaType) === 'document';
 
