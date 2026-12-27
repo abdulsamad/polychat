@@ -130,6 +130,10 @@ export interface PythonChart {
 export interface PythonRun {
   id: string;
   code: string;
+  /** What the code is for, in the model's words, written before it ran. */
+  title?: string;
+  /** How long the reply's text and thinking were when it began, which is all that keeps their order. */
+  startedAt?: { content: number; reasoning: number };
   /**
    * `stopped`: the reply was stopped, or its page closed, before the code finished.
    * `unavailable`: Python, or a library the code imports, could not load. `error` says why.
@@ -140,6 +144,8 @@ export interface PythonRun {
   note?: string;
   error?: string;
   charts?: PythonChart[];
+  /** Names of the files it made. */
+  files?: string[];
 }
 
 export type PythonProgress =

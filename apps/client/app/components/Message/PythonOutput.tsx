@@ -71,28 +71,39 @@ export const describeProgressBriefly = (progress: PythonProgress) => {
 
 export const PythonStatus = ({
   progress,
+  idleLabel,
+  title,
   isAnnounced,
 }: {
-  progress: PythonProgress;
+  /** Absent while a reply does something else between runs, which `idleLabel` says. */
+  progress?: PythonProgress;
+  idleLabel?: string;
+  /** What the running code is for. */
+  title?: string;
   isAnnounced: boolean;
 }) => (
   <div className="flex w-full max-w-[24rem] min-w-0 flex-col gap-1.5 text-xs text-muted-foreground">
     <p className="flex min-w-0 items-center gap-2">
       <Spinner aria-hidden="true" className="size-3.5 shrink-0" />
       {/* Only the step is announced: the count would be read out many times a second. */}
-      <span role={isAnnounced ? 'status' : undefined}>
-        {describeProgress(progress)}
-        {progress.phase === 'downloading' && (
-          <span className="sr-only">, {toMegabytes(progress.total)} MB</span>
-        )}
+      <span role={isAnnounced ? 'status' : undefined} className="min-w-0">
+        <span
+          key={progress?.phase ?? idleLabel}
+          className="step-entry block [overflow-wrap:anywhere]">
+          {progress ? describeProgress(progress) : idleLabel}
+          {title && `: ${title}`}
+          {progress?.phase === 'downloading' && (
+            <span className="sr-only">, {toMegabytes(progress.total)} MB</span>
+          )}
+        </span>
       </span>
-      {progress.phase === 'downloading' && (
+      {progress?.phase === 'downloading' && (
         <span className="ml-auto shrink-0 tabular-nums">
           {toMegabytes(progress.loaded, progress.total)} of {toMegabytes(progress.total)} MB
         </span>
       )}
     </p>
-    {progress.phase === 'downloading' && (
+    {progress?.phase === 'downloading' && (
       <progress
         aria-label={`${progress.library ?? 'Python'} download`}
         value={progress.loaded}
@@ -100,7 +111,7 @@ export const PythonStatus = ({
         className="h-1 w-full appearance-none overflow-hidden rounded-full bg-muted [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:bg-primary"
       />
     )}
-    {progress.phase === 'downloading' && <p>Downloaded once, then kept in this browser.</p>}
+    {progress?.phase === 'downloading' && <p>Downloaded once, then kept in this browser.</p>}
   </div>
 );
 

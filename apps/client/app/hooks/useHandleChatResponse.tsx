@@ -58,6 +58,7 @@ import {
 import { DemoFileError } from '@/utils/demo-files';
 import { endUnsentRequest, isDiscardedStream } from '@/utils/chat-stream-registry';
 import { readDocumentPictures } from '@/utils/document-pictures';
+import { getReplyAnswer } from '@/utils/reply-steps';
 import { endPythonRuns, toFileAttachment, upsertPythonRun } from '@/utils/reply-parts';
 import { readReplyPart, REPLY_IDLE_MESSAGE } from '@/utils/reply-stream';
 import { markStartedToastAsSeen } from '@/utils/storage';
@@ -746,7 +747,7 @@ const useHandleChatResponse = () => {
               play();
               console.log('%cDONE', 'font-size:12px;font-weight:bold;color:aqua');
               if (thread.settings.isTextToSpeechEnabled) {
-                speak(content, language);
+                speak(getReplyAnswer({ content, pythonRuns, citations }).text, language);
               }
               // The first free reply gets a one-time hint about own keys; own-key replies never do.
               if (!apiKey && (await markStartedToastAsSeen().catch(() => false))) {
@@ -757,6 +758,9 @@ const useHandleChatResponse = () => {
 
             const part = value as ChatStreamPart;
             if (part.type === 'reasoning') {
+              // Thinking again, after a run or as a new part.
+              if (reasoningComplete && reasoning && !reasoning.endsWith('\n')) reasoning += '\n\n';
+              reasoningComplete = false;
               reasoning += part.text;
               scheduleMessageUpdate();
             } else if (part.type === 'reasoning-end') {
@@ -786,7 +790,14 @@ const useHandleChatResponse = () => {
               pythonProgress = part.progress;
               scheduleMessageUpdate();
             } else if (part.type === 'python-run') {
-              pythonRuns = upsertPythonRun(pythonRuns, part.run);
+              const isNew = !pythonRuns.some(({ id }) => id === part.run.id);
+              if (reasoning) reasoningComplete = true;
+              pythonRuns = upsertPythonRun(pythonRuns, {
+                ...part.run,
+                ...(isNew && {
+                  startedAt: { content: content.length, reasoning: reasoning.length },
+                }),
+              });
               scheduleMessageUpdate();
             } else if (part.type === 'source') {
               sources = [...sources, part.source];

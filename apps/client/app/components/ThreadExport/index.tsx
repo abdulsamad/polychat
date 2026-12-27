@@ -5,7 +5,6 @@ import clsx from 'clsx';
 import { format } from 'date-fns';
 import {
   AlertCircleIcon,
-  BrainCircuitIcon,
   ChevronDownIcon,
   ListIcon,
   PlayIcon,
@@ -31,7 +30,7 @@ import ImageAttachment from '@/components/Message/ImageAttachment';
 import { loadKatex } from '@/utils/katex';
 import FoundImages from '@/components/Message/FoundImages';
 import { PictureLink, SITE_PICTURE_ATTRIBUTE } from '@/components/Message/MessageImage';
-import PythonRuns from '@/components/Message/PythonRuns';
+import ReplySteps, { RunResults } from '@/components/Message/ReplySteps';
 import {
   PicturesLeftOutNotice,
   Sources,
@@ -47,8 +46,12 @@ import {
   pruneCss,
 } from '@/utils/export-css';
 import { anySignal } from '@/utils/firecrawl';
-import { getExportedThinking } from '@/utils/thread-export';
+import { decodeDataUrl } from '@/utils/data-url';
+import { EXPORT_FOLDER, nameFolderFiles } from '@/utils/export-folder';
+import { getReplyAnswer } from '@/utils/reply-steps';
+import { getExportedThinking, getExportFileName } from '@/utils/thread-export';
 import { getMissingFiles, isPointer } from '@/utils/stored-files';
+import { createZip } from '@/utils/zip';
 import { DRAWING_CSS, drawFigures, type Drawings } from './draw';
 import { FULL_SIZE_CSS, FullSize } from './FullSize';
 import { createPictureReader, type PictureReader } from './pictures';
@@ -62,20 +65,6 @@ const CODE_SCOPE = '.export-code';
 const USER_NAME = 'You';
 
 const findModel = (name: string) => supportedModels.find((model) => model.name === name);
-
-/** The reply's thinking, folded like the chat's, opening without script. */
-const Thinking = ({ reasoning }: { reasoning: string }) => (
-  <details className="group w-full max-w-[48rem]">
-    <summary className="flex min-h-8 w-full cursor-pointer list-none items-center gap-2 rounded-lg pointer-coarse:min-h-11 border border-border/70 bg-muted/35 px-2.5 py-1.5 text-left text-xs text-muted-foreground group-open:rounded-b-none hover:bg-accent/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 [&::-webkit-details-marker]:hidden">
-      <BrainCircuitIcon className="size-3.5 shrink-0 text-primary/75" aria-hidden="true" />
-      <span className="min-w-0 flex-1 truncate font-medium text-foreground/75">Thinking</span>
-      <ChevronDownIcon className="size-3.5 shrink-0 group-open:rotate-180" aria-hidden="true" />
-    </summary>
-    <div className="rounded-b-lg border-x border-b border-border/70 bg-muted/20 px-3 py-2.5 text-xs leading-5 whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">
-      {reasoning}
-    </div>
-  </details>
-);
 
 const Notice = ({ children, failed = false }: { children: ReactNode; failed?: boolean }) => (
   <Alert
@@ -201,9 +190,12 @@ const MessageFooter = ({
   );
 };
 
+/** Where the attached files go: in the page, in a folder beside it (then both are one zip), or out. */
+export type FilesChoice = 'page' | 'folder' | 'none';
+
 /** What a file holds is the person's choice, made in the window that saves it. */
 interface PageChoices {
-  includeFiles: boolean;
+  files: FilesChoice;
   includeThinking: boolean;
 }
 
@@ -215,13 +207,7 @@ interface ExportMessageProps extends PageChoices {
 }
 
 /** One message, drawn as the chat draws it, without its buttons. */
-const ExportMessage = ({
-  message,
-  thread,
-  anchor,
-  includeFiles,
-  includeThinking,
-}: ExportMessageProps) => {
+const ExportMessage = ({ message, thread, anchor, files, includeThinking }: ExportMessageProps) => {
   const isUser = message.role === 'user';
   const isImage = message.type === 'image_url';
   const isVideo = message.type === 'video_url';
@@ -241,6 +227,7 @@ const ExportMessage = ({
   } = message;
   const { model, profile, assistantName, finishReason, emptyResponse, requestState } =
     message.metadata;
+  const answer = getReplyAnswer({ content, pythonRuns, citations });
   const thinking = includeThinking ? getExportedThinking(message) : undefined;
   const known = profiles.find((item) => item.code === profile);
   // "Normal" and "Custom" are settings of the app, and say nothing to someone who has only the file.
@@ -317,30 +304,36 @@ const ExportMessage = ({
                   ? 'w-fit max-w-full rounded-2xl bg-muted/30 p-1.5'
                   : 'w-full'
               )}>
-              {thinking && <Thinking reasoning={thinking} />}
+              {!isUser && (
+                <ReplySteps runs={pythonRuns} reasoning={thinking} lines={answer.lines} />
+              )}
               {!isUser && foundImages?.length ? (
                 <FoundImages messageId={message.id} images={foundImages} />
               ) : null}
-              {!isUser && pythonRuns?.length ? <PythonRuns runs={pythonRuns} /> : null}
-              {content && (
+              {!isUser && pythonRuns?.length ? <RunResults runs={pythonRuns} /> : null}
+              {answer.text && (
                 <Text
                   isUser={isUser}
                   isSelectable
                   messageClassNames={MESSAGE_CLASS_NAMES[message.role]}
-                  message={content}
+                  message={answer.text}
                   sources={sources}
-                  citations={citations}
+                  citations={answer.citations}
                 />
               )}
               {[...(imageAttachments ?? []), ...(fileAttachments ?? [])].map((attachment) => {
                 const isPicture = isDrawableImage(attachment);
-                const isLeftOut = !isPicture && !includeFiles && !isPointer(attachment);
+                const isApart = !isPicture && files !== 'page' && !isPointer(attachment);
                 return (
                   <ImageAttachment
                     key={attachment.id}
-                    attachment={isLeftOut ? { ...attachment, dataUrl: '' } : attachment}
+                    attachment={isApart ? { ...attachment, dataUrl: '' } : attachment}
                     compact={!isPicture}
-                    isLeftOut={isLeftOut}
+                    // `putInFolder` left the name where the content was, or nothing for a damaged file.
+                    isLeftOut={isApart && (files === 'none' || !attachment.dataUrl)}
+                    folderName={
+                      isApart && files === 'folder' ? attachment.dataUrl || undefined : undefined
+                    }
                   />
                 );
               })}
@@ -647,6 +640,12 @@ const DOCUMENT_CSS = [
   // The app's shade over the edge of a wide table (`app.css`), which comes without its keyframes.
   '.message div[dir=rtl]:has(>table)::after{background:linear-gradient(to right,hsl(var(--foreground)/.2),transparent)!important}',
   '@keyframes more-columns{0%,85%{opacity:1}100%{opacity:0}}',
+  // Long thinking in a step (`ExportedThinking`), cut to six lines as in the app.
+  '@media screen{',
+  '.export-cut:not(:has(:checked))>p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:6;height:7.5rem;overflow:hidden}',
+  '.export-cut>label{margin-top:.25rem;overflow:clip}',
+  '.export-cut:has(:checked)>label{height:0;margin-top:0;visibility:hidden}',
+  '}',
   // Folds move as the app's do (`.collapse-content`), and never on paper. Browsers that can't
   // animate to a height of `auto` only fade.
   '@media screen and (prefers-reduced-motion:no-preference){',
@@ -658,6 +657,16 @@ const DOCUMENT_CSS = [
   'details:has(>summary:is(:hover,:focus))::details-content{transition:height .16s cubic-bezier(.23,1,.32,1),opacity .16s cubic-bezier(.23,1,.32,1),content-visibility .16s allow-discrete}',
   // Cut only while moving, so an open fold never clips focus rings.
   'details[open]:has(>summary:is(:hover,:focus))::details-content{transition-duration:.2s,.2s,.2s,0s;transition-property:height,opacity,content-visibility,overflow;transition-delay:0s,0s,0s,.2s;transition-behavior:normal,normal,allow-discrete,allow-discrete}',
+  '.export-cut>p{interpolate-size:allow-keywords;overflow:clip;transition:height .2s cubic-bezier(.23,1,.32,1)}',
+  '.export-cut>label{transition:height .2s cubic-bezier(.23,1,.32,1),margin-top .2s cubic-bezier(.23,1,.32,1)}',
+  // A reply's steps grow by their row: Safari closes the way above without gliding.
+  '.export-fold::details-content{display:grid;grid-template-rows:0fr;height:auto;overflow:visible}',
+  '.export-fold[open]::details-content{grid-template-rows:1fr}',
+  '.export-fold>div{min-width:0;min-height:0;overflow:clip}',
+  // Safari drops what is inside as a fold closes, so it stays, unseen, while the heading is pressed.
+  '.export-fold:has(>summary:is(:hover,:focus))::details-content{content-visibility:visible;transition:grid-template-rows .16s cubic-bezier(.23,1,.32,1),opacity .16s cubic-bezier(.23,1,.32,1)}',
+  '.export-fold[open]:has(>summary:is(:hover,:focus))::details-content{transition:grid-template-rows .2s cubic-bezier(.23,1,.32,1),opacity .2s cubic-bezier(.23,1,.32,1)}',
+  '.export-fold:not([open]):has(>summary:is(:hover,:focus))>div{visibility:hidden;transition:visibility .16s}',
   'summary>svg{transition:rotate .15s}',
   '.drawn-toggle::before{transition:transform .15s}',
   '}',
@@ -665,7 +674,7 @@ const DOCUMENT_CSS = [
   '@media print{',
   '@page{margin:1.6cm}',
   'main{max-width:none!important;padding:0!important}',
-  '.export-contents,a[download]{display:none}',
+  '.export-contents,.export-cut>label,a[download]{display:none}',
   // Printers turn shadows into gray boxes.
   '*{box-shadow:none!important;text-shadow:none!important}',
   '.export-code *,.export-code{overflow:visible!important}',
@@ -711,7 +720,7 @@ const renderThreadHtml = async ({
   thread,
   messages,
   drawings,
-  includeFiles,
+  files,
   includeThinking,
   signal,
   pictures,
@@ -748,7 +757,7 @@ const renderThreadHtml = async ({
             message={stashMedia(message, stash)}
             thread={thread}
             anchor={anchorOf(index)}
-            includeFiles={includeFiles}
+            files={files}
             includeThinking={includeThinking}
           />,
           `m${index}-`,
@@ -817,6 +826,44 @@ ${page.body.innerHTML}
 };
 
 const FILE_LIMIT_MS = 30_000;
+
+type FolderFiles = ReadonlyMap<string, Uint8Array<ArrayBuffer>>;
+
+/** The content of each file by its name in the folder, without those too damaged to read. */
+const readFolder = async (names: ReadonlyMap<Attachment, string>, signal: AbortSignal) => {
+  const contents = new Map<string, Uint8Array<ArrayBuffer>>();
+  for (const [{ dataUrl }, name] of names) {
+    // A file attached twice has one name, and is there once.
+    if (contents.has(name)) continue;
+    // Lets a press on Cancel through.
+    await new Promise((resolve) => setTimeout(resolve));
+    signal.throwIfAborted();
+    try {
+      contents.set(name, decodeDataUrl(dataUrl));
+    } catch (error) {
+      console.error('Failed to read an attached file for the export:', error);
+    }
+  }
+  return contents;
+};
+
+/** The message with each file's name in the folder in place of its content. */
+const putInFolder = (
+  message: IMessage,
+  names: ReadonlyMap<Attachment, string>,
+  contents: FolderFiles
+): IMessage => {
+  const place = (list?: Attachment[]) =>
+    list?.map((file) => {
+      const name = names.get(file);
+      return name ? { ...file, dataUrl: contents.has(name) ? name : '' } : file;
+    });
+  return {
+    ...message,
+    imageAttachments: place(message.imageAttachments),
+    fileAttachments: place(message.fileAttachments),
+  };
+};
 
 /** A picture the browser can't show is still the person's file, so it is offered as one. */
 const UNKNOWN_FILE_TYPE = 'application/octet-stream' as Attachment['mediaType'];
@@ -896,6 +943,7 @@ export const prepareThreadPage = async ({
     ...fileAttachments,
   ]);
   const files = attachments.filter((file) => !isDrawableImage(file));
+  const folder = nameFolderFiles(files.filter((file) => file.dataUrl));
   return {
     files: files.filter((file) => file.dataUrl).map(({ name, size }) => ({ name, size })),
     missing: getMissingFiles(whole).map(({ name }) => name),
@@ -906,16 +954,31 @@ export const prepareThreadPage = async ({
     hidesThinking: whole.some(
       (message) => message.reasoning?.trim() && !getExportedThinking(message)
     ),
-    render: (choices: PageChoices, renderSignal: AbortSignal) =>
-      renderThreadHtml({
+    render: async (choices: PageChoices, renderSignal: AbortSignal) => {
+      const contents =
+        choices.files === 'folder' ? await readFolder(folder, renderSignal) : undefined;
+      const made = await renderThreadHtml({
         name,
         thread,
-        messages: whole,
+        messages: contents ? whole.map((message) => putInFolder(message, folder, contents)) : whole,
         drawings,
         pictures,
         signal: renderSignal,
         ...choices,
-      }),
+      });
+      if (!contents) return { ...made, damaged: [] };
+      const page = new Uint8Array(await made.file.arrayBuffer());
+      renderSignal.throwIfAborted();
+      return {
+        ...made,
+        file: createZip([
+          { name: getExportFileName(name, 'html'), bytes: page },
+          ...Array.from(contents, ([file, bytes]) => ({ name: `${EXPORT_FOLDER}/${file}`, bytes })),
+        ]),
+        /** Files that couldn't go in the folder. */
+        damaged: [...folder].filter(([, file]) => !contents.has(file)).map(([file]) => file.name),
+      };
+    },
   };
 };
 

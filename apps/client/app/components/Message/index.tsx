@@ -6,6 +6,7 @@ import {
   type MouseEvent,
   type PointerEvent,
   type SyntheticEvent,
+  useMemo,
 } from 'react';
 import clsx from 'clsx';
 import type { ImageAttachment as ImageAttachmentData } from 'utils';
@@ -66,7 +67,6 @@ import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import ImageGenerating from '@/components/Thread/ImageGenerating';
 import FoundImages from './FoundImages';
-import PythonRuns from './PythonRuns';
 import SaveReportButton from '@/components/SavedReports/SaveReportButton';
 import {
   PicturesLeftOutNotice,
@@ -89,9 +89,11 @@ import {
   isViewableAttachment,
   readPicture,
 } from '@/utils/chat-images';
+import { getReplyAnswer, isBetweenRuns } from '@/utils/reply-steps';
 import { FILE_MISSING_TEXT } from '@/utils/stored-files';
 import MessageEditor from './MessageEditor';
-import ReasoningCollapsible from './ReasoningCollapsible';
+import ReplyStatus from './ReplyStatus';
+import ReplySteps, { RunResults } from './ReplySteps';
 import ForkVersions from './ForkVersions';
 import RegenerateWith from './RegenerateWith';
 import ProfileAvatar from '@/components/ProfileAvatar';
@@ -364,13 +366,17 @@ const MessageContent = ({
     if (!isVideo || !video?.url.startsWith('blob:')) return;
     return () => URL.revokeObjectURL(video.url);
   }, [isVideo, video?.url]);
+  const answer = useMemo(
+    () => getReplyAnswer({ content, pythonRuns, citations }),
+    [citations, content, pythonRuns]
+  );
   const chatOrigin = isUser ? 'origin-right' : 'origin-left';
   const shareText = isImage
     ? image?.alt || 'Generated image'
     : isVideo
       ? 'Generated video'
       : [
-          content,
+          answer.text,
           ...(imageAttachments || []).map(({ name }) => name),
           ...(fileAttachments || []).map(({ name }) => name),
         ]
@@ -394,7 +400,7 @@ const MessageContent = ({
     if (typeof navigator.share === 'function') {
       try {
         await shareWithFiles(
-          content,
+          answer.text,
           isImage ? [] : [...(imageAttachments || []), ...(fileAttachments || [])],
           shareText
         );
@@ -562,7 +568,7 @@ const MessageContent = ({
       )}>
       {showActions && (
         <CopyButton
-          text={content}
+          text={answer.text}
           label="Message"
           className="hover:text-foreground pointer-coarse:size-9"
         />
@@ -675,8 +681,9 @@ const MessageContent = ({
               )}>
               <div
                 className={clsx(
-                  // Clip, as hidden would hold a code block's sticky header.
-                  'flex w-full min-w-0 items-start gap-2 overflow-clip sm:gap-3',
+                  // Clip, as hidden would hold a code block's sticky header. It reaches 4px past its
+                  // content, so focus rings aren't cut.
+                  '-m-1 flex min-w-0 items-start gap-2 overflow-clip p-1 sm:gap-3',
                   isUser && 'flex-row-reverse'
                 )}>
                 {/* Name and User or Profile Image */}
@@ -737,12 +744,14 @@ const MessageContent = ({
                         ? 'w-fit max-w-full rounded-2xl bg-muted/30 p-1.5'
                         : 'w-full'
                     )}>
-                    {!isUser && reasoning && (
-                      <ReasoningCollapsible
-                        messageId={id}
+                    {!isUser && (
+                      <ReplySteps
+                        key={id}
+                        runs={pythonRuns}
                         reasoning={reasoning}
-                        isStreaming={requestState === 'streaming'}
                         reasoningComplete={reasoningComplete}
+                        lines={answer.lines}
+                        isStreaming={requestState === 'streaming'}
                       />
                     )}
                     {/* Above the answer, which is written after them: the thread follows its end. */}
@@ -753,14 +762,10 @@ const MessageContent = ({
                         eager={isLatest || requestState === 'streaming'}
                       />
                     ) : null}
-                    {!isUser && (pythonRuns?.length || pythonProgress) ? (
-                      <PythonRuns
-                        runs={pythonRuns ?? []}
-                        progress={requestState === 'streaming' ? pythonProgress : undefined}
-                        isStreaming={requestState === 'streaming'}
-                      />
+                    {!isUser && pythonRuns?.length ? (
+                      <RunResults runs={pythonRuns} isAnnounced={requestState === 'streaming'} />
                     ) : null}
-                    {content &&
+                    {answer.text &&
                       (isEditing && onEdit ? (
                         <MessageEditor
                           initialValue={content}
@@ -780,6 +785,8 @@ const MessageContent = ({
                         />
                       ) : (
                         <Text
+                          // A new line in the place of the last one fades in from its first word.
+                          key={answer.start}
                           isUser={isUser}
                           // Not sent yet: a lighter bubble, which settles once its turn comes.
                           messageClassNames={clsx(
@@ -787,10 +794,10 @@ const MessageContent = ({
                             'transition-[background-color,border-color] duration-150',
                             isUser && queued && 'border-primary/60 bg-primary/80'
                           )}
-                          message={content}
+                          message={answer.text}
                           isSelectable={isSelectingText}
                           sources={sources}
-                          citations={citations}
+                          citations={answer.citations}
                           isStreaming={!isUser && requestState === 'streaming'}
                         />
                       ))}
@@ -801,6 +808,16 @@ const MessageContent = ({
                         detail={webActivity.detail}
                       />
                     )}
+                    {!isUser &&
+                      requestState === 'streaming' &&
+                      (pythonProgress ||
+                        (pythonRuns?.length && !webActivity && !pendingImages)) && (
+                        <ReplyStatus
+                          progress={pythonProgress}
+                          runs={pythonRuns}
+                          isWriting={!isBetweenRuns({ content, pythonRuns })}
+                        />
+                      )}
                     {imageAttachments?.map((attachment) => (
                       <ImageAttachment
                         key={attachment.id}

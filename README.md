@@ -7,11 +7,11 @@
 **One app for Gemini, GPT, Claude, Mistral, DeepSeek and local Ollama models.**<br>
 Start free or bring your own API keys. Your chats stay in your browser.
 
-[**Try it live**](https://polychat.abdulsamad.dev) · [Features](docs/features.md) · [Run it locally](#quick-start) · [Architecture](ARCHITECTURE.md)
+[![Try the PolyChat live demo](https://img.shields.io/badge/try_it-live_demo-6554d9?style=for-the-badge&labelColor=2d2a4a)](https://polychat.abdulsamad.dev)
+[![Compare up to 8 models](https://img.shields.io/badge/compare-up_to_8_models-6554d9?style=for-the-badge&labelColor=2d2a4a)](docs/features.md)
+[![Python runs in your browser](https://img.shields.io/badge/Python-in_your_browser-6554d9?style=for-the-badge&labelColor=2d2a4a&logo=python&logoColor=white)](docs/features.md)
 
-![React 19](https://img.shields.io/badge/React-19-61dafb?logo=react&logoColor=white)
-![TypeScript 7](https://img.shields.io/badge/TypeScript-7-3178c6?logo=typescript&logoColor=white)
-![Tailwind CSS 4](https://img.shields.io/badge/Tailwind_CSS-4-06b6d4?logo=tailwindcss&logoColor=white)
+[Features](docs/features.md) · [Run it locally](#quick-start) · [Architecture](ARCHITECTURE.md)
 
 ![PolyChat in 30 seconds: chat with any model, generate images and video, then compare models in a blind vote](docs/media/polychat-launch.gif)
 

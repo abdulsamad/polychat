@@ -3,7 +3,9 @@ import { supportedModels, type PythonRun } from 'utils';
 
 import type { IMessage, IThreads } from '@/store';
 import { downloadBlob } from '@/utils';
+import { toLinkText } from '@/utils/export-folder';
 import { getChartName, getChartTable } from '@/utils/python/chart-format';
+import { getReplyAnswer } from './reply-steps';
 import { getMissingFiles, withFiles } from '@/utils/stored-files';
 import { MAX_IMPORT_MB } from '@/utils/thread-import';
 
@@ -13,7 +15,7 @@ const modelNames = new Map<string, string>(supportedModels.map(({ name, text }) 
 
 /** A picture from an image search, as a link to its page: a Markdown viewer would load the picture. */
 const foundImageLink = ({ title, pageUrl }: NonNullable<IMessage['foundImages']>[number]) => {
-  const label = title?.replace(/\s+/g, ' ').replace(/[\\[\]]/g, '\\$&');
+  const label = title && toLinkText(title);
   const address = pageUrl.replace(/[()<>\s]/g, (character) =>
     character === '(' ? '%28' : character === ')' ? '%29' : encodeURIComponent(character)
   );
@@ -29,8 +31,9 @@ const fenced = (text: string, language = '') => {
 const tableRow = (cells: readonly unknown[]) =>
   `| ${cells.map((cell) => `${cell ?? ''}`.replace(/\s+/g, ' ').replace(/[\\|]/g, '\\$&')).join(' | ')} |`;
 
-const formatPythonRun = ({ code, output, note, error, charts = [] }: PythonRun) =>
+const formatPythonRun = ({ title, code, output, note, error, charts = [] }: PythonRun) =>
   [
+    title && `Python: ${title.replace(/[\\*_`[\]<>#]/g, '\\$&')}`,
     fenced(code, 'python'),
     output?.trim() && `Output:\n\n${fenced(output)}`,
     note,
@@ -49,25 +52,31 @@ const formatPythonRun = ({ code, output, note, error, charts = [] }: PythonRun) 
     .filter(Boolean)
     .join('\n\n');
 
+/** One that failed or was never sent was never part of the exchange. */
+const isShared = ({ metadata: { requestState } }: IMessage) =>
+  requestState !== 'failed' && requestState !== 'unsent';
+
 /**
  * A chat as Markdown text, for the share sheet, the clipboard or an export. Media is named, never
- * embedded, and a prompt or reply that failed or was never sent is left out, as it was never part
- * of the exchange.
+ * embedded, or linked with what `links` has for its attachment or `image_url`.
  */
-export const formatThreadForSharing = (name: string, messages: readonly IMessage[]) => {
-  const turns = messages.flatMap((message) => {
-    const { requestState } = message.metadata;
-    if (requestState === 'failed' || requestState === 'unsent') return [];
+export const formatThreadForSharing = (
+  name: string,
+  messages: readonly IMessage[],
+  links?: ReadonlyMap<object, string>
+) => {
+  const turns = messages.filter(isShared).flatMap((message) => {
     const body =
       message.type === 'image_url'
-        ? `[Image${message.image_url.alt ? `: ${message.image_url.alt}` : ''}]`
+        ? (links?.get(message.image_url) ??
+          `[Image${message.image_url.alt ? `: ${message.image_url.alt}` : ''}]`)
         : message.type === 'video_url'
           ? '[Video]'
           : [
               ...(message.pythonRuns ?? []).map(formatPythonRun),
-              message.content.trim(),
+              getReplyAnswer(message).text.trim(),
               ...[...(message.imageAttachments || []), ...(message.fileAttachments || [])].map(
-                ({ name }) => `[Attachment: ${name}]`
+                (file) => links?.get(file) ?? `[Attachment: ${file.name}]`
               ),
               (message.foundImages || []).map(foundImageLink).join('\n'),
             ]
@@ -85,7 +94,7 @@ export const formatThreadForSharing = (name: string, messages: readonly IMessage
 };
 
 /** A file name from the chat's name, keeping letters and digits in any script. */
-const getExportFileName = (name: string, extension: string) => {
+export const getExportFileName = (name: string, extension: string) => {
   const slug = Array.from(name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-'))
     // By code point, so a character outside the basic plane is never cut in half.
     .slice(0, 60)
@@ -94,10 +103,22 @@ const getExportFileName = (name: string, extension: string) => {
   return `${slug || 'chat'}-${format(new Date(), 'yyyy-MM-dd')}.${extension}`;
 };
 
+export const toMarkdownBlob = (text: string) =>
+  new Blob([text], { type: 'text/markdown;charset=utf-8' });
+
 export const exportThreadMarkdown = (name: string, messages: readonly IMessage[]) =>
   downloadBlob(
-    new Blob([formatThreadForSharing(name, messages)], { type: 'text/markdown;charset=utf-8' }),
+    toMarkdownBlob(formatThreadForSharing(name, messages)),
     getExportFileName(name, 'md')
+  );
+
+/** Whether the chat has pictures or files that could be saved beside its Markdown. */
+export const hasMediaToSave = (messages: readonly IMessage[]) =>
+  messages.some(
+    (message) =>
+      isShared(message) &&
+      (message.type === 'image_url' ||
+        Boolean(message.imageAttachments?.length || message.fileAttachments?.length))
   );
 
 /**
@@ -145,13 +166,16 @@ export const getExportedThinking = ({ role, reasoning, metadata }: IMessage) =>
 /** The renderer itself didn't arrive: offline, or a tab from before a deploy. */
 export class ExportLoadError extends Error {}
 
-export const loadThreadPage = async (load = () => import('@/components/ThreadExport')) => {
+const loadExporter = async <T>(load: () => Promise<T>) => {
   try {
     return await load();
   } catch (cause) {
     throw new ExportLoadError("The page renderer couldn't load", { cause });
   }
 };
+
+export const loadThreadPage = (load = () => import('@/components/ThreadExport')) =>
+  loadExporter(load);
 
 /**
  * Gets a chat ready to be saved as one HTML file that reads like the chat: files are read, and
@@ -169,5 +193,19 @@ export const prepareThreadHtml = async (
   return prepareThreadPage({ name, thread, messages: whole, ...options });
 };
 
-export const saveThreadHtml = (name: string, file: Blob) =>
-  downloadBlob(file, getExportFileName(name, 'html'));
+/** Gets a chat ready to be saved as Markdown, alone or in a zip with its pictures and files. */
+export const prepareThreadMarkdown = async (
+  name: string,
+  messages: readonly IMessage[],
+  signal: AbortSignal
+) => {
+  const { prepareMarkdown } = await loadExporter(
+    () => import('@/components/ThreadExport/markdown')
+  );
+  const whole = await withFiles(messages.filter(isShared));
+  signal.throwIfAborted();
+  return prepareMarkdown(name, whole, signal);
+};
+
+export const saveThreadFile = (name: string, file: Blob, extension: 'html' | 'md' | 'zip') =>
+  downloadBlob(file, getExportFileName(name, extension));

@@ -291,6 +291,19 @@ const storeMessage = async (message: IMessage, context: StoreContext): Promise<I
 };
 
 /**
+ * Saves a file that no message has yet and gives the pointer to it, or nothing when it can't be kept
+ * apart. Until a message names it, only `fileHoldersAtom` keeps it from being swept.
+ */
+export const storeAttachment = async (attachment: ImageAttachment) => {
+  if (!fileStore.isWriting || !isStorable(attachment)) return undefined;
+  const pointer = await storeFile(attachment, attachment, {
+    stored: new Set(),
+    save: saveChatFile,
+  });
+  return pointer && { ...attachment, dataUrl: '', ...pointer, size: attachment.size };
+};
+
+/**
  * Saves the files of the chats' messages and gives the messages with pointers in their place, and the
  * ids of the files. Save the messages right after, or the files are swept again. A chat whose files
  * don't fit is left out, and `error` says so: the others can still be saved.
