@@ -31,6 +31,7 @@ import CodePreview from './CodePreview';
 import CodeRunResult, { describeCodeRun } from './CodeRunResult';
 import CopyButton from './CopyButton';
 import { describeProgressBriefly } from './PythonOutput';
+import { renderCode } from './render-code';
 import { useExportDrawings, useIsStaticExport } from './static-export';
 
 // Demo chats exist to show what a reply can become, so their previews open first.
@@ -265,6 +266,9 @@ const CodeBlock = ({
         language={normalizedLanguage}
         // An export colors its tokens from a stylesheet, so they follow the reader's theme.
         useInlineStyles={!isStaticExport}
+        renderer={isStaticExport ? undefined : renderCode}
+        // A renderer would otherwise turn it on.
+        wrapLines={false}
         style={codeTheme}>
         {code}
       </SyntaxHighlighter>
