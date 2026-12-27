@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { Dialog, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Spinner } from '@/components/ui/spinner';
 import type { IMessage, IThreads } from '@/store';
-import type { PreparedPage } from '@/components/ThreadExport';
-import { ExportLoadError, prepareThreadHtml, saveThreadHtml } from '@/utils/thread-export';
+import type { FilesChoice, PreparedPage } from '@/components/ThreadExport';
+import { ExportLoadError, prepareThreadHtml, saveThreadPage } from '@/utils/thread-export';
 import {
   BackupDialogContent,
   ChoiceRow,
@@ -42,15 +42,82 @@ const listNames = (names: readonly string[]) => {
   return [named.join(', '), last].filter(Boolean).join(' and ');
 };
 
+const FILES_CHOICES: { value: FilesChoice; label: string; detail?: string }[] = [
+  { value: 'page', label: 'Inside the page', detail: 'One file. Works anywhere.' },
+  {
+    value: 'folder',
+    label: 'In a separate folder',
+    detail: 'Saves a zip with the page and the files.',
+  },
+  { value: 'none', label: 'Leave out' },
+];
+
+interface FilesRowProps {
+  files: PreparedPage['files'];
+  value: FilesChoice;
+  onChange: (value: FilesChoice) => void;
+}
+
+const FilesRow = ({ files, value, onChange }: FilesRowProps) => {
+  const id = useId();
+  return (
+    <li className="py-2.5">
+      <p className="flex flex-wrap justify-between gap-x-4 px-3">
+        <span id={`${id}-title`} className="font-medium">
+          Attached files
+        </span>
+        <span className="text-muted-foreground">
+          {formatBytes(files.reduce((total, { size }) => total + size, 0))}
+        </span>
+      </p>
+      <p
+        id={`${id}-names`}
+        className="mt-0.5 px-3 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+        {listNames(files.map(({ name }) => name))}
+      </p>
+      <div
+        role="radiogroup"
+        aria-labelledby={`${id}-title`}
+        aria-describedby={`${id}-names`}
+        className="mt-1.5">
+        {FILES_CHOICES.map((choice) => (
+          <label
+            key={choice.value}
+            className="flex cursor-pointer items-start gap-3 px-3 py-1.5 pointer-coarse:min-h-11 pointer-coarse:py-2.5">
+            <input
+              type="radio"
+              name={id}
+              value={choice.value}
+              checked={value === choice.value}
+              onChange={() => onChange(choice.value)}
+              aria-labelledby={`${id}-${choice.value}`}
+              aria-describedby={choice.detail && `${id}-${choice.value}-detail`}
+              className="mt-0.5 size-4 shrink-0 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-full"
+            />
+            <span className="grid min-w-0 gap-0.5">
+              <span id={`${id}-${choice.value}`}>{choice.label}</span>
+              {choice.detail && (
+                <span id={`${id}-${choice.value}-detail`} className="text-xs text-muted-foreground">
+                  {choice.detail}
+                </span>
+              )}
+            </span>
+          </label>
+        ))}
+      </div>
+    </li>
+  );
+};
+
 /** Mount it anew for each export. It draws while open, so closing it ends that. */
 const ExportPageDialog = ({ chat, onClose, onCloseAutoFocus }: ExportPageDialogProps) => {
   const [page, setPage] = useState<PreparedPage | null>(null);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
-  const [includeFiles, setIncludeFiles] = useState(true);
+  const [files, setFiles] = useState<FilesChoice>('page');
   const [includeThinking, setIncludeThinking] = useState(true);
-  const [made, setMade] = useState<{ choices: string; file: Blob; plainMessages: number } | null>(
-    null
-  );
+  const [made, setMade] = useState<
+    ({ choices: string } & Awaited<ReturnType<PreparedPage['render']>>) | null
+  >(null);
   const [failure, setFailure] = useState<'load' | 'page' | null>(null);
   const hasFailed = failure !== null;
   const [attempt, setAttempt] = useState(0);
@@ -77,12 +144,13 @@ const ExportPageDialog = ({ chat, onClose, onCloseAutoFocus }: ExportPageDialogP
     return () => controller.abort();
   }, [chat, attempt]);
 
-  const choices = `${includeFiles} ${includeThinking}`;
+  const isZip = files === 'folder';
+  const choices = `${files} ${includeThinking}`;
   useEffect(() => {
     if (!page) return;
     const controller = new AbortController();
     const { signal } = controller;
-    page.render({ includeFiles, includeThinking }, signal).then(
+    page.render({ files, includeThinking }, signal).then(
       (result) => {
         if (!signal.aborted) setMade({ choices, ...result });
       },
@@ -93,18 +161,19 @@ const ExportPageDialog = ({ chat, onClose, onCloseAutoFocus }: ExportPageDialogP
       }
     );
     return () => controller.abort();
-  }, [page, choices, includeFiles, includeThinking]);
+  }, [page, choices, files, includeThinking]);
 
   const current = made?.choices === choices ? made : undefined;
   const file = current?.file;
   const plainMessages = current?.plainMessages ?? 0;
+  const damaged = current?.damaged ?? [];
   const detailed = (page?.detailed ?? [])
-    .filter(({ isFile }) => includeFiles || !isFile)
+    .filter(({ isFile }) => files !== 'none' || !isFile)
     .map(({ name }) => name);
   const notes = page
     ? [
         page.files.length > 0 && page.hasPhotos && 'Photos in the chat are always included.',
-        includeFiles &&
+        files !== 'none' &&
           page.files.some(({ name }) => DOCUMENT.test(name)) &&
           "Documents can still show details such as the author's name.",
         page.hidesThinking &&
@@ -125,8 +194,16 @@ const ExportPageDialog = ({ chat, onClose, onCloseAutoFocus }: ExportPageDialogP
   };
   const save = () => {
     if (!file) return;
-    saveThreadHtml(chat.name, file);
-    toast.success('Your web page is ready', { description: 'Check your downloads for the file.' });
+    saveThreadPage(chat.name, file, isZip ? 'zip' : 'html');
+    if (isZip) {
+      toast.success('Your zip is ready', {
+        description: 'Check your downloads, and unzip it before you open the page.',
+      });
+    } else {
+      toast.success('Your web page is ready', {
+        description: 'Check your downloads for the file.',
+      });
+    }
     onClose();
   };
 
@@ -159,7 +236,7 @@ const ExportPageDialog = ({ chat, onClose, onCloseAutoFocus }: ExportPageDialogP
               </>
             ) : (
               <DialogButton key="save" disabled={!file} onClick={save}>
-                Save
+                {isZip ? 'Save zip' : 'Save'}
               </DialogButton>
             )}
           </>
@@ -202,19 +279,7 @@ const ExportPageDialog = ({ chat, onClose, onCloseAutoFocus }: ExportPageDialogP
             {(page.files.length > 0 || page.hasThinking) && (
               <ContentList>
                 {page.files.length > 0 && (
-                  <ChoiceRow isChecked={includeFiles} onChange={setIncludeFiles}>
-                    <span className="grid min-w-0 flex-1 gap-0.5">
-                      <span className="flex flex-wrap justify-between gap-x-4">
-                        <span className="font-medium">Attached files</span>
-                        <span className="text-muted-foreground">
-                          {formatBytes(page.files.reduce((total, { size }) => total + size, 0))}
-                        </span>
-                      </span>
-                      <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
-                        {listNames(page.files.map(({ name }) => name))}
-                      </span>
-                    </span>
-                  </ChoiceRow>
+                  <FilesRow files={page.files} value={files} onChange={setFiles} />
                 )}
                 {page.hasThinking && (
                   <ChoiceRow isChecked={includeThinking} onChange={setIncludeThinking}>
@@ -243,6 +308,13 @@ const ExportPageDialog = ({ chat, onClose, onCloseAutoFocus }: ExportPageDialogP
                 {listNames(detailed)}.
               </p>
             )}
+            {damaged.length > 0 && (
+              <p className="text-sm [overflow-wrap:anywhere]">
+                {damaged.length === 1
+                  ? `${damaged[0]} is damaged, so it can't go in the zip.`
+                  : `${damaged.length} files are damaged, so they can't go in the zip: ${listNames(damaged)}.`}
+              </p>
+            )}
             {plainMessages > 0 && (
               <p className="text-sm">
                 {plainMessages === 1
@@ -252,7 +324,7 @@ const ExportPageDialog = ({ chat, onClose, onCloseAutoFocus }: ExportPageDialogP
             )}
             <div className="grid gap-1 text-sm">
               <p className="flex min-h-5 items-center justify-between gap-4">
-                <span>File size</span>
+                <span>{isZip ? 'Zip size' : 'File size'}</span>
                 {file ? (
                   <span className="font-medium tabular-nums">{formatBytes(file.size)}</span>
                 ) : (
@@ -263,7 +335,9 @@ const ExportPageDialog = ({ chat, onClose, onCloseAutoFocus }: ExportPageDialogP
                 )}
               </p>
               {file && file.size > MAX_EMAIL_BYTES && (
-                <p className="text-muted-foreground">This file may be too big to email.</p>
+                <p className="text-muted-foreground">
+                  This {isZip ? 'zip' : 'file'} may be too big to email.
+                </p>
               )}
             </div>
           </>

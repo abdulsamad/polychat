@@ -1,4 +1,4 @@
-import { DownloadIcon, ImageOffIcon, XIcon } from 'lucide-react';
+import { DownloadIcon, ExternalLinkIcon, ImageOffIcon, XIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import type { ImageAttachment as ImageAttachmentData } from 'utils';
@@ -13,6 +13,7 @@ import { useIsFileMissing } from '@/hooks/useIsFileMissing';
 import { cn, isDrawableImage } from '@/utils';
 import { canCheckData } from '@/utils/data-check';
 import { downloadAttachment } from '@/utils/download-attachment';
+import { EXPORT_FOLDER, getFolderLink } from '@/utils/export-folder';
 import { getFileOpening } from '@/utils/file-text';
 import { isBase64Url } from '@/utils/data-url';
 import { FILE_MISSING_TEXT, isPointer, pictureAsAttachment } from '@/utils/stored-files';
@@ -31,6 +32,8 @@ interface ImageAttachmentProps {
   viewerId?: string;
   /** An exported file names it but doesn't hold it. */
   isLeftOut?: boolean;
+  /** Its name in the folder beside an exported page, which then doesn't hold it. */
+  folderName?: string;
 }
 
 const formatBytes = (bytes: number) => {
@@ -65,6 +68,7 @@ const ImageAttachment = ({
   onCheck,
   viewerId,
   isLeftOut = false,
+  folderName,
 }: ImageAttachmentProps) => {
   const isImage = isDrawableImage(attachment);
   const isStaticExport = useIsStaticExport();
@@ -95,6 +99,7 @@ const ImageAttachment = ({
   const canOpen = isCheckable || opensHere || (opening === 'picture' && !imageError);
   // The button of one of these has the name and size.
   const isNamed = isCheckable || opensHere;
+  const folderLink = folderName && getFolderLink(folderName);
 
   useEffect(() => {
     setCouldNotLoad(false);
@@ -220,6 +225,8 @@ const ImageAttachment = ({
                   {kind && `${kind.label}, `}
                   {formatBytes(attachment.size)}
                   {isLeftOut && ', not included'}
+                  {folderName &&
+                    `, in the ${EXPORT_FOLDER} folder${folderName === attachment.name ? '' : ` as ${folderName}`}`}
                 </>
               )}
             </span>
@@ -244,6 +251,17 @@ const ImageAttachment = ({
                   : formatBytes(attachment.size)}
             </span>
           </span>
+        )}
+        {folderLink && (
+          <a
+            href={folderLink}
+            target="_blank"
+            rel="noreferrer noopener"
+            className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-11"
+            title={`Open ${folderName}`}
+            aria-label={`Open ${folderName}`}>
+            <ExternalLinkIcon className="size-4" aria-hidden="true" />
+          </a>
         )}
         {/* An exported picture is already in the page, so only a file gets the link there. */}
         {attachment.dataUrl && !savesByButton && !(isStaticExport && isImage) && (

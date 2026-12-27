@@ -31,11 +31,12 @@ export const createZip = (files: readonly { name: string; bytes: Uint8Array<Arra
       free = name.replace(/(\.[^.]*)?$/, ` (${count})$1`);
     taken.add(free.toLowerCase());
     const path = new TextEncoder().encode(free);
+    const crc = getCrc(bytes);
     const about = (view: DataView, at: number) => {
       view.setUint16(at, 20, true);
       view.setUint16(at + 2, UTF8_NAMES, true);
       view.setUint16(at + 8, NO_DATE, true);
-      view.setUint32(at + 10, getCrc(bytes), true);
+      view.setUint32(at + 10, crc, true);
       view.setUint32(at + 14, bytes.length, true);
       view.setUint32(at + 18, bytes.length, true);
       view.setUint16(at + 22, path.length, true);
