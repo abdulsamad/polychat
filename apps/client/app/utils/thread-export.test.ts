@@ -19,6 +19,7 @@ import {
   exportThreadJson,
   formatThreadForSharing,
   getExportedThinking,
+  hasMediaToSave,
   isExported,
   loadThreadPage,
 } from './thread-export';
@@ -209,6 +210,37 @@ test('thinking leaves with a page only when a built-in assistant wrote it', () =
   assert.equal(getExportedThinking(reply({ profile: undefined })), undefined);
   assert.equal(getExportedThinking(reply({}, { reasoning: ' ' })), undefined);
   assert.equal(getExportedThinking(reply({}, { role: 'user' })), undefined);
+});
+
+test('Markdown names pictures and files, or has the links it is given', () => {
+  const [linked, named] = [attach('a'), attach('b')];
+  const image_url = { url: 'data:image/png;base64,AA==', alt: 'A cat', size: '1x1' };
+  const messages = [
+    { ...reply({}), role: 'user', content: 'See these', fileAttachments: [linked, named] },
+    reply({}, { type: 'image_url', image_url }),
+  ] as IMessage[];
+  assert.equal(
+    formatThreadForSharing('Chat', messages),
+    '# Chat\n\n**You**\n\nSee these\n\n[Attachment: a.csv]\n\n[Attachment: b.csv]\n\n**m**\n\n[Image: A cat]'
+  );
+  const links = new Map<object, string>([
+    [linked, '[a.csv](files/a.csv)'],
+    [image_url, '![A cat](files/picture-1.png)'],
+  ]);
+  assert.equal(
+    formatThreadForSharing('Chat', messages, links),
+    '# Chat\n\n**You**\n\nSee these\n\n[a.csv](files/a.csv)\n\n[Attachment: b.csv]\n\n**m**\n\n![A cat](files/picture-1.png)'
+  );
+});
+
+test('only a chat with pictures or files in the exchange has some to save', () => {
+  const withFile = { fileAttachments: [attach('a')] };
+  assert.equal(hasMediaToSave([reply({})]), false);
+  assert.equal(hasMediaToSave([reply({}, { type: 'video_url' })]), false);
+  assert.equal(hasMediaToSave([reply({ requestState: 'failed' }, withFile)]), false);
+  assert.equal(hasMediaToSave([reply({}), reply({}, withFile)]), true);
+  assert.equal(hasMediaToSave([reply({}, { imageAttachments: [attach('a')] })]), true);
+  assert.equal(hasMediaToSave([reply({}, { type: 'image_url' })]), true);
 });
 
 test('only what was part of the exchange is in a page', () => {
