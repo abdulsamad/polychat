@@ -91,6 +91,14 @@ test('a chat with replies of no known price says so instead of passing for cheap
   assert.equal(formatChatCost(getThreadStats([old])), undefined);
 });
 
+test('a stopped reply adds the requests it finished to the price', () => {
+  const paid = reply({ usage: { totalTokens: 10 }, cost: { usd: 0.25 } });
+  const requests = [{ actions: ['python' as const], cost: { usd: 0.5 } }];
+  const stats = getThreadStats([paid, reply({ cancelled: true, requests })]);
+  assert.equal(stats.unpricedReplies, 1);
+  assert.equal(formatChatCost(stats), '$0.75+');
+});
+
 test('Firecrawl credits count stopped replies too', () => {
   const stats = getThreadStats([
     reply({ usage: { outputTokens: 10 }, firecrawlCredits: 3 }),

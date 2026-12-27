@@ -89,7 +89,7 @@ import {
   isViewableAttachment,
   readPicture,
 } from '@/utils/chat-images';
-import { formatReplyCost } from '@/utils/reply-cost';
+import ReplyPrice from './ReplyPrice';
 import { getReplyAnswer, isBetweenRuns } from '@/utils/reply-steps';
 import { FILE_MISSING_TEXT } from '@/utils/stored-files';
 import MessageEditor from './MessageEditor';
@@ -231,6 +231,7 @@ const MessageContent = ({
     usage,
     imageUsageUnreported,
     cost,
+    requests,
     firecrawlCredits,
     finishReason,
     cancelled,
@@ -965,20 +966,7 @@ const MessageContent = ({
                         {usage.cachedInputTokens !== undefined && (
                           <span>Cached: {usage.cachedInputTokens.toLocaleString()}</span>
                         )}
-                        {!thread?.metadata.isDemo && (
-                          <span
-                            title={
-                              !cost
-                                ? "This reply's price isn't known, or it is from before prices were saved."
-                                : cost.isEstimate
-                                  ? 'Estimated from tokens and public prices. Web search fees and some other charges are left out, so your bill may differ.'
-                                  : cost.usd === 0
-                                    ? 'This reply cost you nothing.'
-                                    : 'The price your provider reported.'
-                            }>
-                            Price: {cost ? formatReplyCost(cost) : 'Unknown'}
-                          </span>
-                        )}
+                        {!thread?.metadata.isDemo && <ReplyPrice cost={cost} requests={requests} />}
                         {creditsChip}
                       </span>
                     ) : (
@@ -1000,6 +988,12 @@ const MessageContent = ({
                     {actionButtons}
                   </>
                 )}
+                {/* A stopped reply's. It waits for the end, or an open list would close as usage comes. */}
+                {!isUser &&
+                  showDetailedUsage &&
+                  !usage &&
+                  requestState !== 'streaming' &&
+                  requests?.length && <ReplyPrice requests={requests} />}
                 {!isUser && forkLinks?.length ? <ForkVersions links={forkLinks} /> : null}
                 {!isUser && cancelled && (
                   <span className="inline-flex items-center rounded-full border border-muted-foreground/20 bg-muted/50 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">

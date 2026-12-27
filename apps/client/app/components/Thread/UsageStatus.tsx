@@ -112,7 +112,7 @@ const UsageStatus = () => {
   return (
     <aside className="mx-auto mb-2 flex w-full max-w-5xl justify-center px-3 sm:px-5 lg:px-8">
       <Popover>
-        <PopoverTrigger className="inline-flex max-w-full items-center gap-2 rounded-full border border-border/70 bg-muted/40 px-3 py-1.5 text-xs whitespace-nowrap text-muted-foreground shadow-sm transition-[transform,background-color] duration-150 ease-[var(--ease-out)] hover:bg-muted active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none">
+        <PopoverTrigger className="inline-flex max-w-full items-center gap-2 rounded-full border border-border/70 bg-muted/40 px-3 py-1.5 text-xs whitespace-nowrap text-muted-foreground shadow-sm transition-[scale,background-color] duration-150 ease-[var(--ease-out)] hover:bg-muted active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:active:scale-100 data-[state=open]:bg-muted">
           <span className="font-semibold text-foreground">Chat usage</span>
           <span aria-hidden="true">·</span>
           <span className="font-mono tabular-nums">{formatUsageTotal(stats)}</span>
@@ -159,8 +159,8 @@ const UsageStatus = () => {
             {stats.unpricedReplies > 0 && (
               <p>
                 {stats.unpricedReplies === 1
-                  ? '1 reply has no known price.'
-                  : `${stats.unpricedReplies} replies have no known price.`}
+                  ? "The full price of 1 reply isn't known."
+                  : `The full price of ${stats.unpricedReplies} replies isn't known.`}
               </p>
             )}
           </div>
