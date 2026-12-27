@@ -37,6 +37,7 @@ import {
   collectFileIds,
   removeUnusedFiles,
   sweepSavedVideos,
+  hasChatFile,
 } from '@/utils/storage';
 import {
   findAssistant,
@@ -70,6 +71,13 @@ import {
   type AssistantDrafts,
 } from '@/utils/assistant-drafts-session';
 import { saveQueuedPrompts } from '@/utils/queued-prompts-session';
+import {
+  describeLostFiles,
+  readComposerDraft,
+  saveComposerDraft,
+} from '@/utils/composer-draft-session';
+import { isEmptyDraft } from '@/utils/editor-html';
+import { isDemoFile } from '@/utils/demo-files';
 import { forgetFailedSaves, getFailedSaves, noteFailedSave, noteSaved } from '@/utils/save-status';
 import {
   hasChatLock,
@@ -78,7 +86,7 @@ import {
   waitForChatLock,
 } from '@/utils/chat-tab-locks';
 import { discardThreadStream } from '@/utils/chat-stream-registry';
-import { fileStore, storeFiles } from '@/utils/stored-files';
+import { fileStore, isPointer, storeAttachment, storeFiles } from '@/utils/stored-files';
 import { getRetryRun } from '@/utils/retry-run';
 import type { MoreRunsQuestion } from '@/utils/python/more-runs';
 import type { ChatChange } from '@/utils/db';
@@ -97,6 +105,8 @@ export const waitingFilesAtom = atom<ImageAttachment[]>([]);
 export type ReadingFile = Pick<ImageAttachment, 'id' | 'name' | 'mediaType' | 'size'>;
 /** Those still being read for it. Taking one out leaves it out. */
 export const readingFilesAtom = atom<ReadingFile[]>([]);
+/** Pointers to the composer's files that were stored ahead of a message, by attachment id. */
+const keptDraftFilesAtom = atom<Record<string, ImageAttachment>>({});
 
 // Chats
 
@@ -568,6 +578,7 @@ export const clearThreadMessagesAtom = atom(null, (_get, set) => {
   set(composerAttachmentsAtom, []);
   set(waitingFilesAtom, []);
   set(readingFilesAtom, []);
+  set(keptDraftFilesAtom, {});
   set(threadMessagesAtom, {});
   set(previousRepliesAtom, {});
   set(incognitoThreadsAtom, []);
@@ -652,6 +663,7 @@ export const fileHoldersAtom = atom((get) => [
   get(queuedChatJobsAtom),
   get(composerAttachmentsAtom),
   get(waitingFilesAtom),
+  get(keptDraftFilesAtom),
   get(shownCompareRunAtom),
   get(deletedCompareRunsAtom),
   get(deletedProjectFilesAtom),
@@ -2447,6 +2459,89 @@ export const queuedPromptsSessionEffect = atomEffect((get) => {
     getActiveWorkspaceAccount(),
     jobs.filter((job) => !job.thread.metadata.incognito && !incognitoIds.has(job.threadId))
   );
+});
+
+/** Files being stored for the draft, or that couldn't be: each is tried once. */
+const triedDraftFiles = new WeakSet<ImageAttachment>();
+
+const keepDraftFileAtom = atom(null, async (get, set, file: ImageAttachment) => {
+  triedDraftFiles.add(file);
+  const accountId = getActiveWorkspaceAccount();
+  // In the save queue, so a sweep can't come between the file and the pointer that holds it.
+  await enqueuePersistence(async () => {
+    if (
+      getActiveWorkspaceAccount() !== accountId ||
+      get(openIncognitoIdAtom) ||
+      !get(composerAttachmentsAtom).includes(file)
+    ) {
+      triedDraftFiles.delete(file);
+      return;
+    }
+    try {
+      const pointer = await storeAttachment(file);
+      if (pointer && getActiveWorkspaceAccount() === accountId) {
+        set(keptDraftFilesAtom, (kept) => ({ ...kept, [file.id]: pointer }));
+      }
+    } catch (error) {
+      // It can still be sent, and a reload says that it is gone.
+      console.error('Failed to keep a file of the draft', error);
+    }
+  }).catch(() => undefined);
+});
+
+/**
+ * Keeps what the composer holds for a reload. Nothing while an incognito chat is open, which must
+ * leave no trace.
+ */
+export const composerDraftSessionEffect = atomEffect((get, set) => {
+  const html = get(editorAtom);
+  const attachments = get(composerAttachmentsAtom);
+  const reading = get(readingFilesAtom);
+  const kept = get(keptDraftFilesAtom);
+  const isIncognito = get(openIncognitoIdAtom) !== null;
+  if (!get(workspaceReadyAtom)) return;
+  if (isIncognito) {
+    saveComposerDraft(getActiveWorkspaceAccount(), null);
+    return;
+  }
+  const files = attachments.flatMap((file) => (isPointer(file) ? file : (kept[file.id] ?? [])));
+  const notStored = attachments.filter((file) => !isPointer(file) && !kept[file.id]);
+  saveComposerDraft(getActiveWorkspaceAccount(), {
+    html,
+    files,
+    notKept: [...notStored, ...reading].map(({ name }) => name),
+  });
+  notStored
+    .filter((file) => !triedDraftFiles.has(file))
+    .forEach((file) => void set(keepDraftFileAtom, file));
+});
+
+/**
+ * Puts back what this tab's composer held before a reload. Call it as a workspace loads, before it is
+ * ready: the draft is saved from then on, and a sweep removes files that nothing holds. Gives what to
+ * tell the person when some files are gone.
+ */
+export const restoreComposerDraftAtom = atom(null, async (get, set) => {
+  if (get(workspaceReadyAtom)) return undefined;
+  // What is there already is newer.
+  if (!isEmptyDraft(get(editorAtom)) || get(composerAttachmentsAtom).length) return undefined;
+  const accountId = getActiveWorkspaceAccount();
+  const draft = readComposerDraft(accountId);
+  if (!draft) return undefined;
+  set(editorAtom, draft.html);
+  set(composerAttachmentsAtom, draft.files);
+
+  const areHere = await Promise.all(
+    draft.files.map(
+      ({ fileId = '' }) => isDemoFile(fileId) || hasChatFile(fileId).catch(() => true)
+    )
+  );
+  if (getActiveWorkspaceAccount() !== accountId) return undefined;
+  const gone = draft.files.filter((_, at) => !areHere[at]);
+  if (gone.length) {
+    set(composerAttachmentsAtom, (files) => files.filter((file) => !gone.includes(file)));
+  }
+  return describeLostFiles([...draft.notKept, ...gone.map(({ name }) => name)]);
 });
 
 export const messageSaveEffect = atomEffect((get) => {

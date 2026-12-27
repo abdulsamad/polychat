@@ -13,6 +13,7 @@ import { useIsFileMissing } from '@/hooks/useIsFileMissing';
 import { cn, isDrawableImage } from '@/utils';
 import { canCheckData } from '@/utils/data-check';
 import { downloadAttachment } from '@/utils/download-attachment';
+import { EXPORT_FOLDER } from '@/utils/export-folder';
 import { getFileOpening } from '@/utils/file-text';
 import { isBase64Url } from '@/utils/data-url';
 import { FILE_MISSING_TEXT, isPointer, pictureAsAttachment } from '@/utils/stored-files';
@@ -31,6 +32,8 @@ interface ImageAttachmentProps {
   viewerId?: string;
   /** An exported file names it but doesn't hold it. */
   isLeftOut?: boolean;
+  /** Its name in the folder beside an exported page, which then doesn't hold it. */
+  folderName?: string;
 }
 
 const formatBytes = (bytes: number) => {
@@ -65,6 +68,7 @@ const ImageAttachment = ({
   onCheck,
   viewerId,
   isLeftOut = false,
+  folderName,
 }: ImageAttachmentProps) => {
   const isImage = isDrawableImage(attachment);
   const isStaticExport = useIsStaticExport();
@@ -212,7 +216,7 @@ const ImageAttachment = ({
               title={attachment.name}>
               {attachment.name}
             </span>
-            <span className="text-xs text-muted-foreground">
+            <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
               {isMissing ? (
                 missingText
               ) : (
@@ -220,6 +224,8 @@ const ImageAttachment = ({
                   {kind && `${kind.label}, `}
                   {formatBytes(attachment.size)}
                   {isLeftOut && ', not included'}
+                  {folderName &&
+                    `. In the "${EXPORT_FOLDER}" folder that came with this page${folderName === attachment.name ? '' : `, as ${folderName}`}`}
                 </>
               )}
             </span>
@@ -252,11 +258,15 @@ const ImageAttachment = ({
             download={attachment.name}
             className={cn(
               ABOVE_CARD,
-              'inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-11'
+              'inline-flex shrink-0 items-center justify-center rounded-md hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              isStaticExport
+                ? 'h-8 gap-1.5 border border-border bg-background px-2.5 text-xs font-medium text-foreground pointer-coarse:h-11'
+                : 'size-7 text-muted-foreground pointer-coarse:size-11'
             )}
             title={`Download ${attachment.name}`}
             aria-label={`Download ${attachment.name}`}>
             <DownloadIcon className="size-4" aria-hidden="true" />
+            {isStaticExport && 'Download'}
           </a>
         )}
         {savesByButton && (

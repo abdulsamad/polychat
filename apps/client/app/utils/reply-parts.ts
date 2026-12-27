@@ -15,10 +15,10 @@ export const toFileAttachment = ({
   };
 };
 
-/** A run arrives when it starts and again when it ends. */
+/** A run arrives when it starts and again when it ends, which says nothing of where it began. */
 export const upsertPythonRun = (runs: readonly PythonRun[], run: PythonRun) =>
   runs.some(({ id }) => id === run.id)
-    ? runs.map((known) => (known.id === run.id ? run : known))
+    ? runs.map((known) => (known.id === run.id ? { ...known, ...run } : known))
     : [...runs, run];
 
 export const endPythonRuns = (runs: readonly PythonRun[]) =>

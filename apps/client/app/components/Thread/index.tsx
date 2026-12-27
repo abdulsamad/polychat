@@ -470,7 +470,8 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
         ) : // A video's card shows its own progress.
         messages[statusAnchorIndex]?.type === 'video_url' ||
           messages[statusAnchorIndex]?.webActivity ||
-          messages[statusAnchorIndex]?.pythonProgress ? null : (
+          messages[statusAnchorIndex]?.pythonProgress ||
+          messages[statusAnchorIndex]?.pythonRuns?.length ? null : (
           <Typing />
         ))}
       {chatError && !isImageModel && (
@@ -526,12 +527,14 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
         <div className={clsx('relative min-w-0', className)}>
           <ScrollArea
             ref={rootRef}
-            className="thread-scroll box-border h-full min-w-0 px-3 sm:px-5 lg:px-8">
+            className="thread-scroll box-border h-full min-w-0 px-2 sm:px-4 lg:px-7">
             <div
               ref={contentRef}
               className={clsx(
                 // Holds its own hidden status lines, which could otherwise scroll the box around the thread.
-                'relative mx-auto w-full min-w-0 max-w-5xl flex-1 overflow-x-clip pb-5',
+                // The side padding is the last 4px of the thread's own, kept inside the clip so focus
+                // rings aren't cut.
+                'relative mx-auto w-full min-w-0 max-w-[64.5rem] flex-1 overflow-x-clip px-1 pb-5',
                 // Messages stay in block flow so their margins collapse; the empty state fills the height.
                 !hasMessages && 'flex flex-col'
               )}>

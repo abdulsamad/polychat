@@ -107,7 +107,8 @@ const Fields = ({ form, onCreate }: { form: Form; onCreate: (id: string) => void
   return (
     <form
       noValidate
-      className="grid min-h-0 gap-4 overflow-y-auto"
+      // Reaches past its content, so scrolling doesn't cut the fields' focus rings.
+      className="-mx-5 -mb-1 grid min-h-0 gap-4 overflow-y-auto px-5 pb-1 sm:-mx-6 sm:px-6"
       onSubmit={(event) => {
         event.preventDefault();
         void submit();

@@ -9,6 +9,7 @@ import {
   clearThreadMessagesAtom,
   configAtom,
   defaultConfig,
+  editorAtom,
   getDefaultThread,
   refreshThreadsAtom,
   replaceMessagesAtom,
@@ -90,6 +91,7 @@ export const useDangerActions = ({
     await resetVault(accountId);
     // Everything goes, including keys used without saving.
     lockVault();
+    store.set(editorAtom, '');
     setConfig(defaultConfig);
     setThread(getDefaultThread());
     replaceMessages([]);
