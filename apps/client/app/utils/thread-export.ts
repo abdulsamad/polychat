@@ -5,6 +5,7 @@ import type { IMessage, IThreads } from '@/store';
 import { downloadBlob } from '@/utils';
 import { toLinkText } from '@/utils/export-folder';
 import { getChartName, getChartTable } from '@/utils/python/chart-format';
+import { getReplyAnswer } from './reply-steps';
 import { getMissingFiles, withFiles } from '@/utils/stored-files';
 import { MAX_IMPORT_MB } from '@/utils/thread-import';
 
@@ -30,8 +31,9 @@ const fenced = (text: string, language = '') => {
 const tableRow = (cells: readonly unknown[]) =>
   `| ${cells.map((cell) => `${cell ?? ''}`.replace(/\s+/g, ' ').replace(/[\\|]/g, '\\$&')).join(' | ')} |`;
 
-const formatPythonRun = ({ code, output, note, error, charts = [] }: PythonRun) =>
+const formatPythonRun = ({ title, code, output, note, error, charts = [] }: PythonRun) =>
   [
+    title && `Python: ${title.replace(/[\\*_`[\]<>#]/g, '\\$&')}`,
     fenced(code, 'python'),
     output?.trim() && `Output:\n\n${fenced(output)}`,
     note,
@@ -72,7 +74,7 @@ export const formatThreadForSharing = (
           ? '[Video]'
           : [
               ...(message.pythonRuns ?? []).map(formatPythonRun),
-              message.content.trim(),
+              getReplyAnswer(message).text.trim(),
               ...[...(message.imageAttachments || []), ...(message.fileAttachments || [])].map(
                 (file) => links?.get(file) ?? `[Attachment: ${file.name}]`
               ),

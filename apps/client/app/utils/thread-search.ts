@@ -1,3 +1,5 @@
+import type { PythonRun } from 'utils';
+import { getReplyAnswer } from '@/utils/reply-steps';
 /** What search needs from a thread. */
 export interface SearchableThread {
   id: string;
@@ -12,6 +14,7 @@ export interface SearchableThread {
 export interface SearchableMessage {
   id?: string;
   content?: string;
+  pythonRuns?: readonly PythonRun[];
 }
 
 export interface SearchSnippet {
@@ -85,7 +88,7 @@ const toPlainMessage = (message: SearchableMessage): PlainMessage => {
   const content = message.content || '';
   const cached = plainTextCache.get(message);
   if (cached?.content === content) return cached;
-  const text = toPlainText(content);
+  const text = toPlainText(getReplyAnswer({ content, pythonRuns: message.pythonRuns }).text);
   const plain = { content, text, folded: fold(text) };
   plainTextCache.set(message, plain);
   return plain;

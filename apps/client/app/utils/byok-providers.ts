@@ -87,6 +87,7 @@ import {
   STATSMODELS_NOTE,
 } from './python/libraries';
 import {
+  cleanRunTitle,
   describeResult,
   MAX_MODEL_OUTPUT_CHARS,
   MAX_CODE_CHARS,
@@ -636,8 +637,17 @@ export const streamByokText = async ({
     !(webTools && webAccess?.replacesImageTool) && {
       run_python: tool({
         description: PYTHON_TOOL_DESCRIPTION,
-        inputSchema: z.object({ code: z.string().describe('The Python code to run.') }),
-        execute: async ({ code }): Promise<string> => {
+        inputSchema: z.object({
+          title: z
+            .string()
+            .optional()
+            .catch(undefined)
+            .describe(
+              'What this code is for, in 3 to 8 plain words in the language of the chat, such as "Read the first 3 pages". The user sees it as the name of this step.'
+            ),
+          code: z.string().describe('The Python code to run.'),
+        }),
+        execute: async ({ title, code }): Promise<string> => {
           pythonRuns += 1;
           const runNumber = pythonRuns;
           while (runNumber > pythonLimit) {
@@ -652,15 +662,23 @@ export const streamByokText = async ({
           if (code.length > MAX_CODE_CHARS) return 'Not run: the code is too long.';
           // Not the call's own id: some providers start those again at each step.
           const id = crypto.randomUUID();
-          const sendRun = (run: Omit<PythonRun, 'id' | 'code'>) =>
-            sendPythonPart?.({ type: 'python-run', run: { id, code, ...run } });
+          const name = cleanRunTitle(title);
+          const sendRun = (run: Omit<PythonRun, 'id' | 'code' | 'title'>) =>
+            sendPythonPart?.({
+              type: 'python-run',
+              run: { id, code, ...(name && { title: name }), ...run },
+            });
           sendRun({ status: 'running' });
           try {
             const result = await python.run(code, (progress) =>
               sendPythonPart?.({ type: 'python-progress', progress })
             );
             const { files = [], ...shown } = result;
-            sendRun({ status: result.error ? 'failed' : 'done', ...shown });
+            sendRun({
+              status: result.error ? 'failed' : 'done',
+              ...shown,
+              ...(files.length && { files: files.map(({ name: fileName }) => fileName) }),
+            });
             for (const file of files) sendPythonPart?.({ type: 'file', file, fromPython: true });
             return `${describeResult(result)}${describeRunsLeft(pythonLimit - pythonRuns, canAskForMore())}`;
           } catch (error) {

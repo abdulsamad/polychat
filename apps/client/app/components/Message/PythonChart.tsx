@@ -1003,7 +1003,10 @@ const PythonChart = ({
           <p className="text-muted-foreground py-8 text-center text-sm">
             There are no values to draw.
           </p>
-        ) : !width ? null : chart.kind === 'heatmap' ? (
+        ) : !width ? (
+          // As tall as its placeholder: a page that is shorter for a moment stops following the reply.
+          <div className="h-64" />
+        ) : chart.kind === 'heatmap' ? (
           <PythonHeatmap chart={chart} width={width} />
         ) : chart.kind === 'treemap' || chart.kind === 'sankey' || chart.kind === 'pie' ? (
           <PythonPartsChart chart={chart} width={width} />

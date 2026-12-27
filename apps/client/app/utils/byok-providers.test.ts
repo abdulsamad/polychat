@@ -1636,7 +1636,7 @@ test('a model runs Python on an attached file, then answers from the result', as
   const [{ id }] = runsOf(parts);
   assert.deepEqual(runsOf(parts), [
     { id, code: 'print(1002)', status: 'running' },
-    { id, code: 'print(1002)', status: 'done', output: '1002\n' },
+    { id, code: 'print(1002)', status: 'done', output: '1002\n', files: ['out.csv'] },
   ]);
   assert.ok(parts.some((part) => part.type === 'file' && part.file.name === 'out.csv'));
   const progress = parts.filter((part) => part.type === 'python-progress');
