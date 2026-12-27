@@ -197,6 +197,23 @@ function SidebarProvider({
   );
 }
 
+/**
+ * Radix turns pointer events off on the body while the phone's sheet is open. The page inherits that,
+ * so a long chat would be restyled whole before the sheet can slide. The sheet's overlay already covers
+ * the page, so it keeps its own value, from before the sheet opens until it has slid away.
+ */
+function KeepPagePointerEvents() {
+  React.useLayoutEffect(() => {
+    const page = document.querySelector<HTMLElement>('[data-slot="sidebar-wrapper"]');
+    page?.style.setProperty('pointer-events', 'auto');
+    return () => {
+      page?.style.removeProperty('pointer-events');
+    };
+  }, []);
+
+  return null;
+}
+
 function Sidebar({
   side = 'left',
   variant = 'sidebar',
@@ -286,6 +303,7 @@ function Sidebar({
             }
           }}
           side={side}>
+          <KeepPagePointerEvents />
           {/* Inside the sheet, so these names only exist while it is open. */}
           <SheetHeader className="sr-only">
             <SheetTitle>Chats and settings</SheetTitle>
