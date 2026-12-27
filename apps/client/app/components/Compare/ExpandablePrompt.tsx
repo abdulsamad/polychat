@@ -48,7 +48,7 @@ const ExpandablePrompt = ({ prompt }: { prompt: string }) => {
     <div className="flex min-w-0 flex-col items-start">
       <motion.div
         id={contentId}
-        className="w-full min-w-0 overflow-hidden"
+        className="-mx-1 min-w-0 self-stretch overflow-hidden"
         initial={false}
         animate={{ height: canExpand && !isExpanded ? collapsedHeight : 'auto' }}
         transition={
@@ -62,7 +62,8 @@ const ExpandablePrompt = ({ prompt }: { prompt: string }) => {
           // Focusable while it can scroll, so keyboard users can read a long prompt too.
           tabIndex={isExpanded ? 0 : undefined}
           className={cn(
-            'rounded-sm focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none',
+            // Inset, since the box around it cuts anything drawn outside.
+            'rounded-sm px-1 focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset',
             isExpanded && 'max-h-[40dvh] overflow-y-auto overscroll-contain'
           )}>
           <p

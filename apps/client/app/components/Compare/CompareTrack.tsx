@@ -453,7 +453,7 @@ const CompareTrack = ({
               title={isOverviewOpen ? 'Back to the panes' : 'Show every pane'}
               onClick={() => (isOverviewOpen ? closeOverview() : openOverview())}
               className={cn(
-                'absolute right-2 size-9 rounded-xl text-muted-foreground hover:text-foreground sm:right-4 lg:right-7',
+                'absolute right-2 size-9 rounded-xl text-muted-foreground hover:text-foreground focus-visible:ring-inset focus-visible:ring-offset-0 sm:right-4 lg:right-7',
                 isOverviewOpen &&
                   'bg-accent text-accent-foreground hover:bg-accent hover:text-accent-foreground'
               )}>
