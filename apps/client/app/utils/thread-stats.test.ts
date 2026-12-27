@@ -99,6 +99,24 @@ test('a stopped reply adds the requests it finished to the price', () => {
   assert.equal(formatChatCost(stats), '$0.75+');
 });
 
+test('pictures and videos of no known price add a plus, and unfinished ones do not', () => {
+  const paid = reply({ usage: { totalTokens: 10 }, cost: { usd: 0.25 } });
+  const picture: StatsMessage = { role: 'assistant', type: 'image_url', metadata: {} };
+  const video = (video_url: StatsMessage['video_url']): StatsMessage => ({
+    role: 'assistant',
+    type: 'video_url',
+    metadata: {},
+    video_url,
+  });
+  const total = (message: StatsMessage) => formatChatCost(getThreadStats([paid, message]));
+  assert.equal(total(picture), '$0.25+');
+  assert.equal(total(video({ status: 'ready' })), '$0.25+');
+  assert.equal(total(video({ status: 'expired' })), '$0.25+');
+  assert.equal(total(video({ status: 'generating' })), '$0.25');
+  assert.equal(total(video({ status: 'failed' })), '$0.25');
+  assert.equal(total(video({ status: 'ready', cost: 1 })), '$1.25');
+});
+
 test('Firecrawl credits count stopped replies too', () => {
   const stats = getThreadStats([
     reply({ usage: { outputTokens: 10 }, firecrawlCredits: 3 }),

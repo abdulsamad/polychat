@@ -6,7 +6,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { crc32 } from 'node:zlib';
-import { isCleanablePicture, removePhotoDetails } from './photo-details';
+import { getPictureType, removePhotoDetails } from './photo-details';
+
+test('a picture is known by its bytes, whatever it was labeled', () => {
+  const typeOf = (start: string) => getPictureType(Buffer.from(start, 'latin1'));
+  assert.equal(typeOf('\xff\xd8\xff\xe0'), 'image/jpeg');
+  assert.equal(typeOf('\x89PNG\r\n\x1a\n'), 'image/png');
+  assert.equal(typeOf('RIFF\0\0\0\0WEBP'), 'image/webp');
+  assert.equal(typeOf('GIF89a'), 'image/gif');
+});
 
 /** 24 by 16 pictures made by Pillow: a progressive JPEG, and a GIF of two frames. */
 const pictures = {
@@ -238,7 +246,7 @@ test('a GIF loses its comments and XMP and keeps its animation', () => {
 test('other formats and files that are not pictures are not touched', () => {
   const heic = Buffer.from('\0\0\0\x18ftypheic\0\0\0\0mif1heic', 'latin1');
   for (const bytes of [heic, Buffer.from('<svg/>'), Buffer.from('%PDF-1.7'), Buffer.alloc(0)]) {
-    assert.equal(isCleanablePicture(bytes), false);
+    assert.equal(getPictureType(bytes), undefined);
     assert.equal(removePhotoDetails(bytes), undefined);
   }
 });

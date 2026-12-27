@@ -70,6 +70,7 @@ const PreviewFrame = ({
   srcDoc,
   fitContent = false,
   onBlockedImages,
+  restartHint,
   className,
 }: {
   srcDoc: string;
@@ -77,6 +78,8 @@ const PreviewFrame = ({
   fitContent?: boolean;
   /** The page has images from other sites that its policy blocked. */
   onBlockedImages?: () => void;
+  /** How to run the page again from where the frame is, once it stopped. */
+  restartHint: string;
   className?: string;
 }) => {
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -112,7 +115,7 @@ const PreviewFrame = ({
           'flex min-h-40 items-center justify-center bg-code p-4 text-center text-sm text-code-foreground/80',
           className
         )}>
-        The page tried to open another site, so the preview stopped. Restart to run it again.
+        The page tried to open another site, so the preview stopped. {restartHint}
       </div>
     );
   }
@@ -170,7 +173,13 @@ const HtmlPreview = ({ code }: { code: string }) => {
     <Dialog
       open={fullScreen.isOpen}
       onOpenChange={(open) => (open ? fullScreen.open() : fullScreen.close())}>
-      <PreviewFrame key={frameKey} srcDoc={srcDoc} fitContent onBlockedImages={onBlockedImages} />
+      <PreviewFrame
+        key={frameKey}
+        srcDoc={srcDoc}
+        fitContent
+        onBlockedImages={onBlockedImages}
+        restartHint="Restart to run it again."
+      />
       {blockedImagesBar}
       <Toolbar>
         <p className="mr-auto min-w-0 truncate text-xs text-code-foreground/70">
@@ -205,6 +214,7 @@ const HtmlPreview = ({ code }: { code: string }) => {
             key={frameKey}
             srcDoc={srcDoc}
             onBlockedImages={onBlockedImages}
+            restartHint="Close full screen and open it again to restart."
             className="min-h-0 flex-1"
           />
           {blockedImagesBar}
