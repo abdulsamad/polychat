@@ -402,6 +402,13 @@
   initial-value: 0;
 }
 
+/* Radix's scroll lock sets this on the body while a dialog is open. Nothing here reads it, and
+   inherited it would restyle every element of a long chat each time one opens or closes. */
+@property --removed-body-scroll-bar-size {
+  syntax: '*';
+  inherits: false;
+}
+
 /* Everything that expands and collapses. Overflow is cut only while moving, so an open one never
    clips focus rings. */
 .collapse-content:not([hidden]) {
