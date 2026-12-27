@@ -27,6 +27,7 @@ import {
 import {
   describeWebHeldBack,
   getAllowedWebAccess,
+  getProjectSearchUnavailable,
   getWebAccess,
   getWebSearchService,
   isLinkHeldBack,
@@ -280,6 +281,34 @@ test("only Perplexity's Sonar models on OpenRouter are known to always search", 
   assert.equal(always('openrouter', 'relace/relace-search', true), false);
   assert.equal(always('openrouter', 'x-ai/grok-4.7', true), false);
   assert.equal(always('ollama', 'perplexity/sonar'), false);
+});
+
+test('a model that may search by itself never searches the project', () => {
+  const canSearch = (provider: Parameters<typeof getWebAccess>[0], id: string) =>
+    !getProjectSearchUnavailable({
+      hasOwnKey: true,
+      webAccess: getWebAccess(provider, id, true),
+      supportsTools: true,
+      profile: 'normal',
+    });
+  for (const id of [
+    'perplexity/sonar-pro',
+    'openai/o3-deep-research',
+    'openai/gpt-4o-search-preview',
+    'openai/gpt-5:online',
+    'sakana/fugu-ultra-v2',
+  ]) {
+    assert.equal(canSearch('openrouter', id), false, id);
+  }
+  assert.equal(canSearch('openai', 'gpt-4o-mini-search-preview'), false);
+  assert.equal(canSearch('openai', 'o4-mini-deep-research'), false);
+  for (const id of ['openai/gpt-5', 'relace/relace-search', 'x-ai/grok-4.7']) {
+    assert.equal(canSearch('openrouter', id), true, id);
+  }
+  assert.equal(canSearch('openai', 'gpt-5'), true);
+  assert.equal(canSearch('ollama', 'sakana/fugu'), true);
+  // The rest of what they can do on the web stays as it was.
+  assert.equal(getWebAccess('openrouter', 'sakana/fugu-max', true).search, true);
 });
 
 test('the translator gets no project files, so nothing changes for it', () => {
