@@ -211,6 +211,22 @@ test('a reply keeps what it cost, unless the price makes no sense', () => {
   for (const cost of [{ usd: -1 }, { usd: '1' }, 5]) assert.equal(read(cost), undefined);
 });
 
+test('a reply keeps its requests, without the ones that make no sense', () => {
+  const request = {
+    actions: ['python'],
+    model: 'm',
+    id: 'gen-1',
+    inputTokens: 5,
+    cost: { usd: 0.1, isEstimate: true },
+  };
+  const requests = [request, { actions: ['hack'] }, 'x', { ...request, cost: { usd: -1 }, bad: 1 }];
+  const crafted = { ...reply, metadata: { ...reply.metadata, requests } };
+  const result = parseThreadExport(exported({}, [prompt, crafted]), newId);
+  assert.ok(result.ok);
+  const { cost: _none, ...unpriced } = request;
+  assert.deepEqual(result.chat.messages[1].metadata.requests, [request, unpriced]);
+});
+
 test('a picture message without its picture is refused', () => {
   const picture = { ...reply, type: 'image_url' };
   assert.equal(parseThreadExport(exported({}, [prompt, picture]), newId).ok, false);

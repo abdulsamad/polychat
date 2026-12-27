@@ -38,6 +38,8 @@ import {
   OPENROUTER_APP_HEADERS,
   openRouterSession,
   parseVideoJob,
+  type ReplyRequest,
+  type RequestAction,
   type VideoFrameImage,
   type VideoJob,
 } from 'utils';
@@ -353,6 +355,14 @@ const toolInput = (input: unknown): { query?: string; url?: string } => {
 
 const webSearchToolNames = new Set(['web_search', 'google_search', 'image_search']);
 const pageReadToolNames = new Set(['web_fetch', 'url_context']);
+
+const getToolAction = (toolName: string): RequestAction | undefined => {
+  if (toolName === 'run_python') return 'python';
+  if (toolName === 'generate_image') return 'ask-picture';
+  if (toolName === 'image_search') return 'images';
+  if (webSearchToolNames.has(toolName)) return 'search';
+  return pageReadToolNames.has(toolName) ? 'read' : undefined;
+};
 
 /** The status of a provider's answer, also after its retries ran out, as on a 429. */
 const statusOf = (thrown: unknown) => {
@@ -959,6 +969,9 @@ export const streamByokText = async ({
       const imageUsage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
       let imageUsageUnreported = false;
       let hasUnpricedPicture = false;
+      const stepActions = new Set<RequestAction>();
+      /** Made while the step that asked for them still runs, and listed after it. */
+      let stepPictures: ReplyRequest[] = [];
       const withImageTokens = (chatTokens: number | undefined, imageTokens: number) =>
         chatTokens === undefined ? undefined : chatTokens + imageTokens;
 
@@ -990,6 +1003,8 @@ export const streamByokText = async ({
         const seen = await getSeen(withOwnTools);
         for await (const part of (await startStream(withOwnTools, withSearch, withPages, seen))
           .fullStream) {
+          const action = part.type === 'tool-call' && getToolAction(part.toolName);
+          if (action) stepActions.add(action);
           if (part.type === 'text-delta') {
             replyText += part.text;
             send({ type: 'text', text: part.text });
@@ -1010,6 +1025,8 @@ export const streamByokText = async ({
             }
             stepStart = replyText.length;
             stepCitations = [];
+            stepActions.clear();
+            stepPictures = [];
           } else if (part.type === 'text-start') {
             // What a model says before using a tool and its answer after are separate paragraphs.
             if (withOwnTools && stepStart > 0 && replyText.length === stepStart) {
@@ -1064,6 +1081,12 @@ export const streamByokText = async ({
             setPendingImages(pendingImages - 1);
             hasUnpricedPicture = true;
             const { inputTokens, outputTokens, totalTokens } = image.usage ?? {};
+            stepPictures.push({
+              actions: ['picture'],
+              model: imageTool?.model,
+              inputTokens,
+              outputTokens,
+            });
             const imageTotal =
               totalTokens ??
               (inputTokens !== undefined || outputTokens !== undefined
@@ -1137,9 +1160,11 @@ export const streamByokText = async ({
             responseTimestamp = part.response.timestamp.toISOString();
             finishReason = part.finishReason;
             firstInputTokens ??= part.usage.inputTokens;
-            for (const query of groundingSearchQueries(part.providerMetadata)) {
-              sendSearchQuery(query);
-            }
+            const groundingQueries = groundingSearchQueries(part.providerMetadata);
+            for (const query of groundingQueries) sendSearchQuery(query);
+            // Gemini and OpenRouter search without a tool call to tell of it.
+            if (groundingQueries.length || stepCitations.length) stepActions.add('search');
+            if (part.finishReason !== 'tool-calls') stepActions.add('answer');
             const stepText = replyText.slice(stepStart);
             for (const { url, start, end } of stepCitations) {
               sendCitation(
@@ -1163,6 +1188,19 @@ export const streamByokText = async ({
             }
             const stepCost = getReportedCostUsd(part.providerMetadata);
             if (stepCost !== undefined) costUsd = (costUsd ?? 0) + stepCost;
+            controller.enqueue({
+              type: 'request',
+              request: {
+                actions: [...stepActions],
+                model: part.response.modelId || model,
+                id: part.response.id,
+                inputTokens: part.usage.inputTokens,
+                outputTokens: part.usage.outputTokens,
+                cachedInputTokens: part.usage.inputTokenDetails.cacheReadTokens,
+              },
+              costUsd: stepCost,
+            });
+            for (const request of stepPictures) controller.enqueue({ type: 'request', request });
           } else if (part.type === 'finish') {
             const metadata: ChatResponseMetadata = {
               usage: {

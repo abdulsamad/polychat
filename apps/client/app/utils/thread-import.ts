@@ -3,6 +3,7 @@ import {
   defaultModel,
   MAX_PICTURE_RATIO,
   modelProviders,
+  requestActions,
   supportedModels,
   webProblems,
   type ChatCitation,
@@ -24,6 +25,7 @@ import { exact, oneOf, text } from '@/utils/backup/section';
 import { CONTEXT_MESSAGE_LIMITS } from '@/utils/chat-context';
 import { pythonRunSchema } from '@/utils/python/results';
 import type { ReplyCost } from '@/utils/reply-cost';
+import type { SavedReplyRequest } from '@/utils/reply-requests';
 import { isFileId } from '@/utils/stored-files';
 
 /**
@@ -42,6 +44,9 @@ const MAX_FOUND_IMAGES = 30;
 
 /** Far more than anyone allows a reply, which asks again after every ten. */
 const MAX_PYTHON_RUNS = 500;
+
+/** Far more than a reply makes: each run of Python is one, and so is each picture. */
+const MAX_REQUESTS = 1000;
 
 /** The chat a file holds, before it gets an id and a record of its own. */
 export interface ThreadImport {
@@ -165,6 +170,21 @@ export const videoSchema = exact<Video>({
   cost: optional(z.number()),
 });
 
+const costSchema = exact<ReplyCost>({
+  usd: z.number().finite().nonnegative(),
+  isEstimate: optional(z.literal(true)),
+});
+
+const requestSchema = exact<SavedReplyRequest>({
+  actions: z.array(z.enum(requestActions)).max(requestActions.length),
+  model: optional(z.string().max(300)),
+  id: optional(z.string().max(300)),
+  inputTokens: count,
+  outputTokens: count,
+  cachedInputTokens: count,
+  cost: optional(costSchema),
+});
+
 export const messageSchema = z
   .object({
     role: oneOf<IMessage['role']>({ user: true, assistant: true }),
@@ -213,12 +233,8 @@ export const messageSchema = z
       ),
       firstInputTokens: count,
       imageUsageUnreported: optional(z.boolean()),
-      cost: optional(
-        exact<ReplyCost>({
-          usd: z.number().finite().nonnegative(),
-          isEstimate: optional(z.literal(true)),
-        })
-      ),
+      cost: optional(costSchema),
+      requests: each(requestSchema, MAX_REQUESTS),
       firecrawlCredits: count,
       finishReason: optional(z.string()),
       cancelled: optional(z.boolean()),
@@ -358,6 +374,9 @@ export const readMessage = (
       ...metadata,
       usage: metadata.usage && compact(metadata.usage),
       cost: metadata.cost && compact(metadata.cost),
+      requests: metadata.requests?.map(({ cost, ...request }) =>
+        compact({ ...request, cost: cost && compact(cost) })
+      ),
       timing: metadata.timing && compact(metadata.timing),
       // A prompt waiting or a reply streaming when the chat was exported never finished there.
       requestState:

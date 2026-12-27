@@ -146,6 +146,26 @@ test('a text model draws through generate_image, then writes its reply', async (
   assert.equal(metadataOf(parts)?.firstInputTokens, 10);
   assert.equal(usage?.outputTokens, 5 + 8 + 1000);
   assert.equal(usage?.totalTokens, 15 + 28 + 1050);
+  // Each request on its own, the picture after the one that asked for it.
+  assert.deepEqual(
+    parts.flatMap((part) =>
+      part.type === 'request'
+        ? [
+            [
+              part.request.actions,
+              part.request.model,
+              part.request.inputTokens,
+              part.request.outputTokens,
+            ],
+          ]
+        : []
+    ),
+    [
+      [['ask-picture'], 'gpt-test', 10, 5],
+      [['picture'], 'gpt-image-test', 50, 1000],
+      [['answer'], 'gpt-test', 20, 8],
+    ]
+  );
   // Those can't be priced as the chat model's.
   assert.equal(metadataOf(parts)?.hasUnpricedPicture, true);
   assert.equal(metadataOf(parts)?.imageUsageUnreported, undefined);

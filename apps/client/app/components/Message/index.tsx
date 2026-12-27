@@ -90,6 +90,7 @@ import {
   readPicture,
 } from '@/utils/chat-images';
 import { formatReplyCost } from '@/utils/reply-cost';
+import ReplyRequests from './ReplyRequests';
 import { getReplyAnswer, isBetweenRuns } from '@/utils/reply-steps';
 import { FILE_MISSING_TEXT } from '@/utils/stored-files';
 import MessageEditor from './MessageEditor';
@@ -231,6 +232,7 @@ const MessageContent = ({
     usage,
     imageUsageUnreported,
     cost,
+    requests,
     firecrawlCredits,
     finishReason,
     cancelled,
@@ -291,6 +293,7 @@ const MessageContent = ({
       Firecrawl: {firecrawlCredits.toLocaleString()} {firecrawlCredits === 1 ? 'credit' : 'credits'}
     </span>
   ) : null;
+  const requestsChip = requests?.length ? <ReplyRequests requests={requests} /> : null;
   const modelLabel = displayModel && (
     <span className="inline-flex min-w-0 max-w-full items-center gap-1">
       {/* Phones hide the name beside the reply. */}
@@ -980,6 +983,7 @@ const MessageContent = ({
                           </span>
                         )}
                         {creditsChip}
+                        {requestsChip}
                       </span>
                     ) : (
                       <span>Total: {usage.totalTokens ?? 'Unknown'} tokens</span>
@@ -988,6 +992,7 @@ const MessageContent = ({
                     <span>Finish: {finishReason}</span>
                   ))}
                 {!isUser && showDetailedUsage && !usage && creditsChip}
+                {!isUser && showDetailedUsage && !usage && requestsChip}
                 {!isUser && usage && imageUsageUnreported && (
                   <span title="The image model did not report its usage, so the total covers the text only.">
                     (image not counted)
