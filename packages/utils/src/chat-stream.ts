@@ -144,6 +144,8 @@ export interface PythonRun {
 
 export type PythonProgress =
   | { phase: 'writing' | 'waiting' | 'running' }
+  /** The reply used the runs it may make, and waits for the person to allow more. */
+  | { phase: 'asking'; runs: number; more: number }
   /** The library names what is starting or downloading when it isn't Python itself. */
   | { phase: 'starting'; library?: string }
   | { phase: 'downloading'; loaded: number; total: number; library?: string };

@@ -42,6 +42,8 @@ export const describeProgress = (progress: PythonProgress) => {
       return `Downloading ${progress.library ?? 'Python'}`;
     case 'waiting':
       return 'Waiting for a turn to run Python';
+    case 'asking':
+      return 'Waiting for your answer';
     case 'starting':
       if (progress.library) return `Preparing ${progress.library}. This can take a minute.`;
       return isFirefox()
@@ -58,6 +60,7 @@ export const describeProgressBriefly = (progress: PythonProgress) => {
     case 'downloading':
       return `${Math.floor((progress.loaded / Math.max(progress.total, 1)) * 100)}%`;
     case 'waiting':
+    case 'asking':
       return 'Waiting';
     case 'running':
       return 'Running';

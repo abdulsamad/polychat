@@ -60,6 +60,18 @@ test('data files get names that never hide each other, and other files are left 
   });
 });
 
+test('spaces around a file name are left out, and two that then match stay apart', () => {
+  const { files, names } = collectPythonFiles([
+    { imageAttachments: [file('1', ' Old list.csv', 'a'), file('2', 'Old list.csv ', 'b')] },
+    { imageAttachments: [file('3', '  ', 'c')] },
+  ]);
+  assert.deepEqual(
+    files.map(({ name }) => name),
+    ['Old list.csv', 'Old list-2.csv', 'file']
+  );
+  assert.equal(names.get('1'), 'Old list.csv');
+});
+
 test('no file name can stand for a folder', () => {
   const { files } = collectPythonFiles([
     { imageAttachments: ['..', '.', '', '/'].map((name, id) => file(`${id}`, name, name)) },

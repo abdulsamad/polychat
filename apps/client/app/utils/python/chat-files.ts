@@ -107,7 +107,9 @@ export const collectPythonFiles = (
       if (!isPythonFile(attachment)) continue;
       const { id, dataUrl, size, fileId } = attachment;
       const content = dataUrl || fileId;
-      const [, stem, extension] = /^(.+?)(\.[^.]*)?$/s.exec(safeName(attachment.name))!;
+      // Models drop a space at either end when they write the name, and then can't open the file.
+      const trimmed = safeName(safeName(attachment.name).trim());
+      const [, stem, extension] = /^(.+?)(\.[^.]*)?$/s.exec(trimmed)!;
       let name = `${stem}${extension ?? ''}`;
       for (let at = 2; byName.has(name) && byName.get(name)?.content !== content; at += 1) {
         name = `${stem}-${at}${extension ?? ''}`;
