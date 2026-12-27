@@ -317,6 +317,18 @@ export const storeFiles = async (
   return { stored, fileIds, error };
 };
 
+/** A project's files, which are only ever pointers. Throws when one can't be stored. */
+export const storeProjectFiles = async (files: readonly ImageAttachment[]) => {
+  const stored: ImageAttachment[] = [];
+  for (const file of files) {
+    const pointer = await storeFile(file, file, { stored: new Set(), save: saveChatFile });
+    if (!pointer?.fileId) throw new Error("This browser can't keep files apart");
+    const { id, name, mediaType, size } = file;
+    stored.push({ id, name, mediaType, size, dataUrl: '', fileId: pointer.fileId });
+  }
+  return stored;
+};
+
 /** The same for the pictures of Compare runs. */
 export const storeRunPictures = async <Run extends { columns: { image?: Picture }[] }>(
   runs: readonly Run[]

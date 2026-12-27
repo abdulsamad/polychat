@@ -19,6 +19,7 @@ import {
   deletedCompareRunsAtom,
   fileHoldersAtom,
   forgetCompareRunsAtom,
+  forgetProjectFilesAtom,
   getDefaultThread,
   hydrateThreadMessagesAtom,
   incognitoThreadsAtom,
@@ -41,6 +42,14 @@ import {
 import { getMainPicture, readPicture } from '@/utils/chat-images';
 import { buildContextMessages } from '@/utils/chat-context';
 import { DOCX_MEDIA_TYPE, PDF_MEDIA_TYPE, PPTX_MEDIA_TYPE } from '@/utils';
+import {
+  addProjectFilesAtom,
+  deleteProjectAtom,
+  ProjectGoneError,
+  removeProjectFileAtom,
+  restoreProjectFileAtom,
+} from '@/store/projects';
+import { getProjectFiles } from '@/utils/projects';
 import { requestDataCheck, getDataChecks } from '@/utils/data-check';
 import { decodeDataUrl } from '@/utils/data-url';
 import {
@@ -62,6 +71,7 @@ import {
   saveCompareVote,
   setActiveWorkspaceAccount,
   type ICompareRun,
+  updateProjects,
 } from '@/utils/storage';
 import { collectPythonFiles, isPythonFile } from '@/utils/python/chat-files';
 import { getFailedSaves } from '@/utils/save-status';
@@ -884,4 +894,54 @@ test('a picture kept apart counts as the same message as one that holds it', asy
   store.set(hydrateThreadMessagesAtom, { chat: [inside] });
   await store.set(reloadChatFromStorageAtom, 'chat');
   assert.deepEqual(store.get(threadMessagesAtom).chat, [apart]);
+});
+
+test("a project's files stay while a project or its Undo has them, and go after", async () => {
+  await updateProjects(() => [
+    { id: 'trip', name: 'Trip', instructions: '', createdAt: 1 },
+    { id: 'work', name: 'Work', instructions: '', createdAt: 2 },
+  ]);
+  const store = createStore();
+  const left = async () => {
+    await store.set(sweepStorageAtom);
+    return (await getChatFileIds()).length;
+  };
+  const files = () =>
+    updateProjects().then(([project]) => getProjectFiles(project).map(({ name }) => name));
+  const add = (id: string, ...added: ImageAttachment[]) =>
+    store.set(addProjectFilesAtom, { id, files: added });
+
+  assert.deepEqual(await add('trip', attach('a'), attach('b')), { duplicates: [], leftOut: [] });
+  // The same bytes under another name are the same file.
+  const again = await add('trip', { ...attach('c', 'a'), id: 'again' });
+  assert.deepEqual(again.duplicates, ['c.csv']);
+  await add('work', { ...attach('a'), id: 'other' });
+  assert.deepEqual(await files(), ['a.csv', 'b.csv']);
+  assert.ok((await updateProjects())[0].files?.every(({ dataUrl, fileId }) => !dataUrl && fileId));
+  assert.equal(await left(), 2);
+
+  const removed = await store.set(removeProjectFileAtom, { id: 'trip', fileId: 'b' });
+  assert.equal(await left(), 2);
+  await store.set(restoreProjectFileAtom, {
+    id: 'trip',
+    file: removed.file!,
+    index: removed.index,
+  });
+  await store.set(forgetProjectFilesAtom, [removed]);
+  assert.deepEqual(await files(), ['a.csv', 'b.csv']);
+  assert.equal(await left(), 2);
+
+  // A chat's message keeps what the deleted project had, and so does the other project.
+  const [, b] = (await updateProjects())[0].files!;
+  await setMessages({ chat: [message('m', b)] });
+  const gone = await store.set(deleteProjectAtom, 'trip');
+  assert.equal(await left(), 2);
+  await store.set(forgetProjectFilesAtom, [gone]);
+  assert.equal(await left(), 2);
+  await setMessages({});
+  assert.equal(await left(), 1);
+  await store.set(forgetProjectFilesAtom, [await store.set(deleteProjectAtom, 'work')]);
+  assert.equal(await left(), 0);
+  await assert.rejects(add('work', attach('late')), ProjectGoneError);
+  assert.equal(await left(), 0);
 });

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { readDocument, type DocumentPiece } from './document-text';
+import { hasWords, readDocument, type DocumentPiece } from './document-text';
 import { relations, zip } from './workbook.test-helper';
 
 type Link = [id: string, type: string, target: string];
@@ -607,4 +607,13 @@ test('slides come with their number, notes and comments as pieces of their own',
     ['speaker-notes', ['|Say hello']],
     { text: 'Shorter', author: 'Bo', about: '' },
   ]);
+});
+
+test('picture marks that never end take no longer to look through', () => {
+  assert.equal(hasWords('## Slide 2 (hidden)\n[Picture: a sunset] [3 pictures]'), false);
+  assert.equal(hasWords('[Picture: a sunset] Words'), true);
+  assert.equal(hasWords('[Picture 1] [Picture'), true);
+  const startedAt = performance.now();
+  assert.equal(hasWords('[Picture'.repeat(50_000)), true);
+  assert.ok(performance.now() - startedAt < 500);
 });

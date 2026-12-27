@@ -44,7 +44,7 @@ export interface ContextMessage {
   fileAttachments?: Pick<ImageAttachment, 'name'>[];
   earlierDataFiles?: { name: string; pythonName: string }[];
   isLeftOut?: true;
-  metadata?: { requestState?: string; firstInputTokens?: number };
+  metadata?: { requestState?: string; firstInputTokens?: number; hadProjectFiles?: true };
   /** The chat up to here is sent the same way next time, so a provider can cache it. */
   isCacheable?: boolean;
 }
@@ -101,7 +101,8 @@ const LONG_DOCUMENT_TOKENS = 50_000;
 /**
  * Whether a document's message is long, by the tokens the provider counted when it first read it.
  * That count holds the chat before it too, taken off here at about 4 characters a token, and what
- * the provider's own search read, so a reply that searched says nothing about the document.
+ * the provider's own search read, so a reply that searched says nothing about the document. Nor
+ * does one that had a project's files with it.
  */
 export const isDocumentLong = (
   messages: readonly (Pick<ContextMessage, 'role' | 'content' | 'metadata'> & {
@@ -115,6 +116,7 @@ export const isDocumentLong = (
   const reply = messages[at + 1];
   if (at === -1 || reply?.role !== 'assistant') return false;
   if (!reply.searchService && (reply.searchQueries?.length || reply.sources?.length)) return false;
+  if (reply.metadata?.hadProjectFiles) return false;
   const charsBefore = messages.slice(0, at).reduce((sum, { content }) => sum + content.length, 0);
   return (reply.metadata?.firstInputTokens ?? 0) - charsBefore / 4 >= LONG_DOCUMENT_TOKENS;
 };

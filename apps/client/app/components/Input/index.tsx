@@ -42,6 +42,7 @@ import WebSearchNotice from '@/components/Input/WebSearchNotice';
 import WebSearchToggle from '@/components/Input/WebSearchToggle';
 import EarlierFilesNotice from '@/components/Input/EarlierFilesNotice';
 import SentDocumentNotice from '@/components/Input/SentDocumentNotice';
+import ProjectFilesNotice from '@/components/Projects/ProjectFilesNotice';
 import FileDropOverlay from '@/components/Input/FileDropOverlay';
 import VaultLockedChip from '@/components/Vault/VaultLockedChip';
 
@@ -71,6 +72,7 @@ const Text = () => {
     filesLeftOut,
     areFilesReplaced,
     areOnlyPagesLeftOut,
+    projectNote,
     sentDocument,
     canAttach,
     canAttachPictures,
@@ -145,6 +147,7 @@ const Text = () => {
         </CollapsibleContent>
       </Collapsible>
       <WebSearchNotice model={selectedModel} />
+      <ProjectFilesNotice note={projectNote} />
       <SentDocumentNotice sent={sentDocument} />
       <EarlierFilesNotice
         files={filesLeftOut}

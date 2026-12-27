@@ -14,6 +14,9 @@ catalog:
 allowBuilds:
   '@clerk/shared': false
   esbuild: false
+# Only for drawing PDFs in Node. pdfjs-dist runs in the browser here.
+ignoredOptionalDependencies:
+  - '@napi-rs/canvas'
 minimumReleaseAge: 10080
 minimumReleaseAgeExclude:
   - '@ai-sdk/gateway@4.0.53 || 4.0.74'

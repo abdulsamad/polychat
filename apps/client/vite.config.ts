@@ -6,9 +6,9 @@ import { VitePWA } from 'vite-plugin-pwa';
 import mkcert from 'vite-plugin-mkcert';
 import tailwindcss from '@tailwindcss/vite';
 
-/** Packages the app only imports on demand, such as Mermaid when a diagram is first shown. */
+/** Packages the app only imports on demand: Mermaid for a diagram, pdf.js for a project's PDF. */
 const onDemandPackage =
-  /[\\/]node_modules[\\/](?:\.pnpm[\\/][^\\/]+[\\/]node_modules[\\/])?mermaid[\\/]/;
+  /[\\/]node_modules[\\/](?:\.pnpm[\\/][^\\/]+[\\/]node_modules[\\/])?(?:mermaid|pdfjs-dist)[\\/]/;
 
 /** Client chunks that only an on-demand package reaches, by file name. */
 const onDemandChunks = new Set<string>();
@@ -70,8 +70,13 @@ export default defineConfig({
       includeAssets: ['favicon.ico', '*x*.png'],
       workbox: {
         // Python is 21 MB that only some chats need, so it is fetched on the first run, and what
-        // reads Parquet with the first such file.
-        globIgnores: ['**/node_modules/**/*', 'python/**', 'assets/parquet-worker-*'],
+        // reads Parquet, or a PDF with a character map, with the first such file.
+        globIgnores: [
+          '**/node_modules/**/*',
+          'python/**',
+          'assets/parquet-worker-*',
+          'assets/char-maps-*',
+        ],
         manifestTransforms: [
           async (entries) => ({
             manifest: entries.filter(({ url }) => !onDemandChunks.has(url)),

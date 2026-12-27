@@ -20,6 +20,7 @@ import { useSidebar } from '@/components/ui/sidebar';
 import { useReturnFocus } from '@/hooks/useReturnFocus';
 import {
   chatsBusyElsewhereAtom,
+  forgetProjectFilesAtom,
   hasMessagesAtom,
   refreshThreadsAtom,
   threadAtom,
@@ -33,7 +34,7 @@ import {
   restoreProjectAtom,
   threadProjectAtom,
 } from '@/store/projects';
-import type { Project } from '@/utils/projects';
+import { getProjectFiles, type Project } from '@/utils/projects';
 
 const countChats = (count: number) => `${count} ${count === 1 ? 'chat' : 'chats'}`;
 
@@ -71,6 +72,8 @@ const DeleteProject = ({ project, chats, open, onOpenChange }: DeleteProjectProp
   }, [open]);
 
   const { length: count } = chats;
+  const hasInstructions = Boolean(project.instructions);
+  const hasFiles = getProjectFiles(project).length > 0;
   const its = count === 1 ? 'Its chat' : `Its ${count} chats`;
 
   const remove = async () => {
@@ -85,6 +88,7 @@ const DeleteProject = ({ project, chats, open, onOpenChange }: DeleteProjectProp
       }
     }
     let deleted: ReadonlySet<ThreadId> = new Set();
+    let gone: object;
     try {
       if (withChats) {
         deleted = await store.set(deleteProjectChatsAtom, {
@@ -101,7 +105,7 @@ const DeleteProject = ({ project, chats, open, onOpenChange }: DeleteProjectProp
       ) {
         store.set(threadAtom, null);
       }
-      await store.set(deleteProjectAtom, project.id);
+      gone = await store.set(deleteProjectAtom, project.id);
     } catch (error) {
       console.error('Failed to delete the project', error);
       toast.error("Couldn't delete the project");
@@ -117,7 +121,10 @@ const DeleteProject = ({ project, chats, open, onOpenChange }: DeleteProjectProp
       setOpenMobile(false);
     }
     requestAnimationFrame(focusStart);
+    /** Its files, once nothing brings them back. */
+    const forget = () => void store.set(forgetProjectFilesAtom, [gone]);
     if (withChats) {
+      forget();
       toast.success(
         `Deleted ${project.name}${deleted.size ? ` and ${countChats(deleted.size)}` : ''}`
       );
@@ -128,18 +135,23 @@ const DeleteProject = ({ project, chats, open, onOpenChange }: DeleteProjectProp
       action: {
         label: 'Undo',
         onClick: () =>
-          void store.set(restoreProjectAtom, project).then(
-            () => {
-              if (!isPageGone) return;
-              navigate(`/project/${project.id}`);
-              setOpenMobile(false);
-            },
-            (error: unknown) => {
-              console.error('Failed to restore the project', error);
-              toast.error("Couldn't bring the project back");
-            }
-          ),
+          void store
+            .set(restoreProjectAtom, project)
+            .then(
+              () => {
+                if (!isPageGone) return;
+                navigate(`/project/${project.id}`);
+                setOpenMobile(false);
+              },
+              (error: unknown) => {
+                console.error('Failed to restore the project', error);
+                toast.error("Couldn't bring the project back");
+              }
+            )
+            .finally(forget),
       },
+      onAutoClose: forget,
+      onDismiss: forget,
     });
   };
 
@@ -157,7 +169,9 @@ const DeleteProject = ({ project, chats, open, onOpenChange }: DeleteProjectProp
           <AlertDialogTitle>Delete this project?</AlertDialogTitle>
           <AlertDialogDescription className="[overflow-wrap:anywhere]">
             <span className="font-medium text-foreground">{project.name}</span>
-            {project.instructions ? ' and its instructions' : ''} will be deleted.
+            {(hasInstructions || hasFiles) &&
+              ` and its ${[hasInstructions && 'instructions', hasFiles && 'files'].filter(Boolean).join(' and ')}`}{' '}
+            will be deleted.
             {count > 0 &&
               (withChats
                 ? ` ${its} will be deleted too, for good.`

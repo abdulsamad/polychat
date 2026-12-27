@@ -174,10 +174,12 @@ export const updateAssistants = async (
 ): Promise<Assistant[]> =>
   change ? updateList('assistants', change) : readList<Assistant>('assistants');
 
-/** The account's projects, as `updateAssistants` does it. */
+/** The account's projects, as `updateAssistants` does it. `fileIds` are files just stored for them. */
 export const updateProjects = async (
-  change?: (projects: Project[]) => Project[]
-): Promise<Project[]> => (change ? updateList('projects', change) : readList<Project>('projects'));
+  change?: (projects: Project[]) => Project[],
+  fileIds?: Iterable<string>
+): Promise<Project[]> =>
+  change ? updateList('projects', change, fileIds) : readList<Project>('projects');
 
 /** The same for saved reports. What can't be used is left out, and goes with the next change. */
 export const updateSavedReports = async (

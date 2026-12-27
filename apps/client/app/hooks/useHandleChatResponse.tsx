@@ -7,7 +7,6 @@ import { toast } from 'sonner';
 import useSound from 'use-sound';
 
 import {
-  MAX_CHAT_MESSAGE_CHARS,
   VideoApiError,
   type VideoJob,
   modelProviderLabels,
@@ -38,15 +37,17 @@ import { canRunPython, getRequestKeys } from '@/utils/request-keys';
 import { getVideoSettings, getVideoShape } from '@/utils/video-settings';
 import { startPythonReply } from '@/utils/python';
 import { askForMoreRuns } from '@/utils/python/more-runs';
+import { getNoteOnRun, isDocument, isPythonFile } from '@/utils/python/chat-files';
 import {
-  collectPythonFiles,
-  getRunnablePythonNote,
-  hasDataOrDocument,
-  isDocument,
-  isOfficeFile,
-  isPythonFile,
-  MIN_OFFICE_FILE_CHARS,
-} from '@/utils/python/chat-files';
+  countPromptChars,
+  getHostedProjectChars,
+  MIN_PROJECT_CHARS,
+  PROJECT_CHARS,
+  readProjectFiles,
+  untilAborted,
+  withProjectFiles,
+  writeProjectText,
+} from '@/utils/project-files';
 import {
   isKeptHere,
   MissingFileError,
@@ -148,10 +149,13 @@ const useHandleChatResponse = () => {
     // A prompt queued before assistants could be saved has its instructions in the settings.
     const customInstructions = job.assistant?.instructions ?? config.customInstructions;
     const assistantName = job.assistant && { assistantName: job.assistant.name };
-    const projectInstructions = usesProjectInstructions(thread.settings.profile)
-      ? job.projectInstructions
-      : undefined;
-    const projectMark = projectInstructions ? { hadProjectInstructions: true as const } : undefined;
+    const usesProject = usesProjectInstructions(thread.settings.profile);
+    const projectInstructions = usesProject ? job.projectInstructions : undefined;
+    const projectFiles = (usesProject && job.projectFiles) || [];
+    const projectMark = {
+      ...(projectInstructions && { hadProjectInstructions: true as const }),
+      ...(projectFiles.length && { hadProjectFiles: true as const }),
+    };
     let isSharedApiRequest = true;
     const isImageModel =
       thread.settings.modelType === 'image' ||
@@ -382,10 +386,23 @@ const useHandleChatResponse = () => {
           ? getProviderKey(accountId, 'firecrawl')
           : undefined;
 
+        const projectReads = projectFiles.length
+          ? await untilAborted(readProjectFiles(projectFiles), signal)
+          : [];
+        if (!projectReads) return endUnsentRequest(job, signal, removeThreadMessage);
+
         const isMultiTurn = thread.settings.conversationContextMode === 'multi-turn';
         // Named from the whole chat, as Run names them, or a name used twice could open the older file.
-        const chatFiles = collectPythonFiles([...history, asked]);
-        const ownNames = new Set(askedFiles.map(({ id }) => chatFiles.names.get(id)));
+        const { notInPython, ...chatFiles } = withProjectFiles(
+          [...history, asked],
+          projectFiles,
+          projectReads.flatMap(({ file, problem }) => (problem === 'missing' ? [file.id] : []))
+        );
+        const projectNames = new Set(projectFiles.map(({ id }) => chatFiles.names.get(id) ?? ''));
+        const ownNames = new Set([
+          ...projectNames,
+          ...askedFiles.map(({ id }) => chatFiles.names.get(id)),
+        ]);
         const pythonFiles =
           apiKey && canRunPython(accountId, thread.settings, supportsTools)
             ? isMultiTurn
@@ -399,16 +416,22 @@ const useHandleChatResponse = () => {
 
         const note =
           // A PDF alone gets none, since these models read it themselves.
-          !pythonFiles &&
-          hasDataOrDocument(chatFiles.files) &&
-          thread.settings.profile !== 'grammar-corrector'
-            ? `\n\n${getRunnablePythonNote(chatFiles, askedFiles)}`
+          !pythonFiles && thread.settings.profile !== 'grammar-corrector'
+            ? getNoteOnRun(askedText.length, chatFiles, askedFiles)
             : '';
-        const officeFileChars = askedFiles.filter(isOfficeFile).length * MIN_OFFICE_FILE_CHARS;
-        const sentPrompt =
-          askedText.length + note.length + officeFileChars <= MAX_CHAT_MESSAGE_CHARS
-            ? `${askedText}${note}`
-            : askedText;
+        const sentPrompt = `${askedText}${note}`;
+
+        const projectText = { names: chatFiles.names, notInPython };
+        const hostedProjectChars = getHostedProjectChars(
+          countPromptChars(askedText),
+          note,
+          askedFiles
+        );
+        if (projectReads.length && !apiKey && hostedProjectChars < MIN_PROJECT_CHARS) {
+          throw new Error(
+            "This message is too long to send with the project's files on a free model. Shorten it, or use your own key."
+          );
+        }
 
         const textHistory = history.filter(({ type }) => type === 'text');
         let wasRefused = false;
@@ -462,6 +485,28 @@ const useHandleChatResponse = () => {
           language,
           customInstructions: thread.settings.profile === 'custom' ? customInstructions : undefined,
           projectInstructions,
+          ...(projectReads.length &&
+            (apiKey
+              ? {
+                  getProjectText: async (runsPython: boolean) =>
+                    (
+                      await writeProjectText(projectReads, {
+                        ...projectText,
+                        limit: PROJECT_CHARS,
+                        runsPython,
+                      })
+                    ).text,
+                }
+              : {
+                  projectText: (
+                    await writeProjectText(projectReads, {
+                      ...projectText,
+                      limit: hostedProjectChars,
+                      runsPython: false,
+                      isHosted: true,
+                    })
+                  ).text,
+                })),
           modelConfig: apiKey
             ? {
                 ...modelConfig,
@@ -484,7 +529,8 @@ const useHandleChatResponse = () => {
                 ? referenceImages
                 : undefined,
           },
-          python: pythonFiles && python && { ...pythonFiles, run: python.run, askForMore },
+          python: pythonFiles &&
+            python && { ...pythonFiles, projectNames, run: python.run, askForMore },
           readPictures: option?.supportsVision && !wasRefused ? readDocumentPictures : undefined,
           readsPdfs: !wasRefused && (!option || Boolean(option.supportsFiles)),
           getToken,
