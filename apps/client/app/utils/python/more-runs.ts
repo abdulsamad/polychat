@@ -1,6 +1,6 @@
 /**
- * How long a reply waits for an answer. The replies of all chats wait behind it, and it must stay
- * under REPLY_IDLE_TIMEOUT_MS, or the reply would end as one that stopped arriving.
+ * How long a reply waits for an answer. It holds one of the few places for replies meanwhile, and
+ * it must stay under REPLY_IDLE_TIMEOUT_MS, or the reply would end as one that stopped arriving.
  */
 export const MORE_RUNS_WAIT_MS = 3 * 60_000;
 

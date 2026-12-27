@@ -9,9 +9,9 @@ const HOLD_AFTER_MS = 30 * 1000;
  * Keeps the screen on while `active` (at most `limitMs`) and shortly after, so a phone does not
  * lock and suspend the page mid-task. The browser drops the lock when the page is hidden, so it is
  * taken again on return. Where the API is missing or the lock is refused (low battery, for one),
- * nothing changes.
+ * nothing changes. A new `task` starts the limit anew, for tasks that overlap.
  */
-const useScreenWakeLock = (active: boolean, limitMs?: number) => {
+const useScreenWakeLock = (active: boolean, limitMs?: number, task?: string) => {
   const [isAwake, setIsAwake] = useState(false);
   useEffect(() => {
     if (active) setIsAwake(true);
@@ -19,7 +19,7 @@ const useScreenWakeLock = (active: boolean, limitMs?: number) => {
     if (timeLeft === undefined) return;
     const timer = setTimeout(() => setIsAwake(false), timeLeft);
     return () => clearTimeout(timer);
-  }, [active, limitMs]);
+  }, [active, limitMs, task]);
 
   useEffect(() => {
     if (!isAwake || typeof navigator === 'undefined' || !('wakeLock' in navigator)) return;
