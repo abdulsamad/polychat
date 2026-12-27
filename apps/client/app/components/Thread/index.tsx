@@ -43,7 +43,10 @@ import useSubmitMessage from '@/hooks/useSubmitMessage';
 import { getName } from '@/utils';
 import { appendToDraft, textToEditorHtml } from '@/utils/editor-html';
 import { features } from '@/utils/features';
-import { collectPythonFiles, isPythonFile } from '@/utils/python/chat-files';
+import { findMissingIds, withProjectFiles } from '@/utils/project-files';
+import { getProjectFiles } from '@/utils/projects';
+import { threadProjectAtom } from '@/store/projects';
+import { isPythonFile } from '@/utils/python/chat-files';
 import { withFiles } from '@/utils/stored-files';
 import { useMissingFiles } from '@/hooks/useIsFileMissing';
 import { getAnonymousWorkspaceAccount } from '@/utils/storage';
@@ -135,8 +138,14 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
   const codeRunSource = useMemo<CodeRunSource>(
     () => ({
       threadId,
-      getFiles: async () =>
-        collectPythonFiles(await withFiles(store.get(messagesAtom), isPythonFile)),
+      getFiles: async () => {
+        const projectFiles = getProjectFiles(store.get(threadProjectAtom));
+        return withProjectFiles(
+          await withFiles(store.get(messagesAtom), isPythonFile),
+          projectFiles,
+          await findMissingIds(projectFiles)
+        );
+      },
       canSaveReport: features.savedReports,
       // An example has no composer to add it to.
       addToMessage: isDemo

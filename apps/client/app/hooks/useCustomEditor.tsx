@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { useEditor } from '@tiptap/react';
+import { useEditor, type Editor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { Placeholder } from '@tiptap/extensions';
 import { useAtom, useSetAtom, useStore } from 'jotai';
@@ -11,13 +11,15 @@ import {
   composerAttachmentsAtom,
   earlierFilesAtom,
   editorAtom,
+  hasMessagesAtom,
   messagesAtom,
+  promptCharsAtom,
   readingFilesAtom,
   threadAssistantAtom,
   threadAtom,
   waitingFilesAtom,
 } from '@/store/index';
-import { isHostedModel, type ImageAttachment } from 'utils';
+import type { ImageAttachment } from 'utils';
 import { useAtomValue } from 'jotai';
 import {
   ATTACHMENT_TYPES,
@@ -27,13 +29,15 @@ import {
   MAX_IMAGE_ATTACHMENTS,
   PDF_MEDIA_TYPE,
 } from '@/utils';
-import { getProviderKey, getProviderKeyStatus } from '@/utils/byok-vault';
+import { getProviderKey } from '@/utils/byok-vault';
 import { putBackDraft } from '@/utils/editor-html';
 import { getActiveWorkspaceAccount, getAnonymousWorkspaceAccount } from '@/utils/storage';
 import { isReadingFile } from '@/utils/chat-context';
 import { canModelReadFiles } from '@/utils/message-actions';
 import { readLinkedMessage } from '@/utils/message-link';
 import { describeLargePdfs, describePdfPages, getLargePdfs } from '@/utils/pdf';
+import { countPromptChars, describeSharesForPerson } from '@/utils/project-files';
+import { fitInProject } from '@/utils/projects';
 import { DATA_FILE_ACCEPT, DOCUMENT_ACCEPT, isPdf, isPythonFile } from '@/utils/python/chat-files';
 import {
   describeUnsupportedFiles,
@@ -42,9 +46,9 @@ import {
   OLD_OFFICE_ACCEPT,
   type FileToAttach,
 } from '@/utils/read-attachments';
-import { canRunPython } from '@/utils/request-keys';
 import usePartlyReadNote from './usePartlyReadNote';
 import usePicturesNote from './usePicturesNote';
+import useChatProjectText from './useChatProjectText';
 import useReadFiles, { describeReading } from './useReadFiles';
 import useSentDocument from './useSentDocument';
 import { useByokModelAvailability } from './useByokModelAvailability';
@@ -89,6 +93,9 @@ const getClipboardFiles = (clipboardData: DataTransfer | null) => {
   return itemFiles.length ? itemFiles : Array.from(clipboardData.files);
 };
 
+const getPrompt = (editor: Editor | null) =>
+  !editor || editor.isDestroyed ? '' : editor.getText({ blockSeparator: '\n' }).trim();
+
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 const useCustomEditor = () => {
@@ -99,6 +106,7 @@ const useCustomEditor = () => {
   const { models, findModel } = useByokModelAvailability();
   const [imageAttachments, setImageAttachments] = useAtom(composerAttachmentsAtom);
   const setWaitingFiles = useSetAtom(waitingFilesAtom);
+  const setPromptChars = useSetAtom(promptCharsAtom);
   const isUnlocking = useRef(false);
   const store = useStore();
   const { readingFiles, readFiles, cancelReading } = useReadFiles(readingFilesAtom);
@@ -118,18 +126,11 @@ const useCustomEditor = () => {
     selectedModel?.type === 'video' && selectedModel.supportsVideoReferences
   );
   const canAttachFiles = Boolean(selectedModel?.type === 'text' && selectedModel.supportsFiles);
-  const runsPython = Boolean(
-    thread && selectedModel && canRunPython(accountId, thread.settings, selectedModel.supportsTools)
-  );
+  const project = useChatProjectText(selectedModel);
+  const { runsPython, isFree: isFreeModel } = project;
   const canAttachData = canAttachFiles || runsPython;
   const isByok = Boolean(
     selectedModel?.provider && getProviderKey(accountId, selectedModel.provider)
-  );
-  // A locked key counts as the person's own: Send unlocks it first.
-  const isFreeModel = Boolean(
-    selectedModel &&
-    isHostedModel(selectedModel.name, selectedModel.type) &&
-    getProviderKeyStatus(accountId, selectedModel.provider) === 'missing'
   );
   const canAttachDocuments = selectedModel?.type === 'text';
   const canAttach = canAttachImages || canAttachVideos || canAttachDocuments;
@@ -353,7 +354,7 @@ const useCustomEditor = () => {
       return undefined;
     }
 
-    const prompt = editor.getText({ blockSeparator: '\n' }).trim();
+    const prompt = getPrompt(editor);
     const files = store.get(composerAttachmentsAtom);
     if (!prompt && !files.length) return undefined;
     // They may have been attached in another chat, which had more room.
@@ -493,16 +494,26 @@ const useCustomEditor = () => {
     editor.commands.focus('end');
   }, [editor, editorState]);
 
+  // After the above, which can change what the composer holds.
+  useEffect(() => {
+    setPromptChars(countPromptChars(getPrompt(editor)));
+  }, [editor, editorState, setPromptChars]);
+
   // Kept, not dropped, when the model or a setting changes: Send refuses them until it is sorted.
   const hasUnreadableFiles = Boolean(
     selectedModel && imageAttachments.some(({ mediaType }) => !canAttachType(mediaType))
   );
+
+  // The project's text goes with the first message sent, which is this one then.
+  const isSentFirst =
+    !useAtomValue(hasMessagesAtom) || thread?.settings.conversationContextMode !== 'multi-turn';
 
   const { partlyReadNote, isAdviceGiven } = usePartlyReadNote(
     imageAttachments.filter(({ mediaType }) => canAttachType(mediaType)),
     {
       isFree: isFreeModel,
       runsPython,
+      reserved: isSentFirst ? project.freeChars : 0,
     }
   );
   const provider = selectedModel?.provider;
@@ -517,6 +528,18 @@ const useCustomEditor = () => {
     isAdviceGiven,
     runsPython,
   });
+  const projectNote = project.isPromptTooLong
+    ? "Too long to send with this project's files."
+    : project.shares &&
+      describeSharesForPerson(project.shares, {
+        isHosted: isFreeModel,
+        isBeyondPython:
+          runsPython &&
+          fitInProject(
+            project.files.filter(isPythonFile),
+            [...getChatFiles(), ...imageAttachments].filter(isPythonFile)
+          ).leftOut.length > 0,
+      });
   // Python opens files from earlier, where the chat sends its history. Nothing else reaches them.
   const canOpenEarlier = runsPython && thread?.settings.conversationContextMode === 'multi-turn';
   const earlierFiles = useAtomValue(earlierFilesAtom).filter(
@@ -577,6 +600,7 @@ const useCustomEditor = () => {
     pagesNote,
     partlyReadNote,
     picturesNote,
+    projectNote,
     filesLeftOut,
     areFilesReplaced,
     areOnlyPagesLeftOut,

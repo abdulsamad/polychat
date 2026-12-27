@@ -419,6 +419,8 @@ export interface ImageToolOptions {
 export interface PythonToolOptions extends PythonFiles {
   /** Runs one piece of code. It rejects only when Python itself could not run, or on Stop. */
   run: (code: string, onProgress: (progress: PythonProgress) => void) => Promise<PythonResult>;
+  /** Names of the files that `projectText` tells of. */
+  projectNames?: ReadonlySet<string>;
   /** Asks the person to allow more runs. Without it, a reply ends at the limit. */
   askForMore?: () => Promise<boolean>;
 }
@@ -491,6 +493,7 @@ export const streamByokText = async ({
   idsWithoutPictures,
   customInstructions,
   projectInstructions,
+  getProjectText,
   modelConfig,
   maxOutputTokens,
   webAccess,
@@ -522,6 +525,8 @@ export const streamByokText = async ({
   idsWithoutPictures?: ReadonlySet<string>;
   customInstructions?: string;
   projectInstructions?: string;
+  /** The text of the project's files, which goes before everything else in the chat. */
+  getProjectText?: (runsPython: boolean) => Promise<string>;
   modelConfig?: IBaseModelConfig;
   /** The model's reply limit from the provider's model list, when it gives one. */
   maxOutputTokens?: number;
@@ -767,23 +772,29 @@ export const streamByokText = async ({
       keepsThinkingWithPython || Boolean(webTools && webAccess?.searchUsesResponsesApi);
     // The page reader is there only while the prompt has a link, and a cache belongs to its tools.
     const canCache = !(webTools && 'web_fetch' in webTools);
+    const canRunCode = Boolean(withOwnTools && pythonTools);
+    const cacheMark = getFileCacheMark(providerName, model);
+    const modelMessages = await Promise.all(
+      sentMessages.map((message, index) =>
+        toModelMessage(message, python, canRunCode, providerName, {
+          canCache,
+          cacheMark,
+          // The translator would take the names for text to translate.
+          namesFiles: index === sentMessages.length - 1 && profile !== 'grammar-corrector',
+          seen,
+          readsPictures: Boolean(readPictures),
+          readsPdfs,
+          sentPdfs: withPages ? readPdfs.filter((file) => !largePdfs.includes(file)) : [],
+        })
+      )
+    );
+    const projectText = await getProjectText?.(canRunCode);
     return streamText({
       model: languageModel(providerName, model, client, useResponsesApi),
       instructions: toInstructions(withSearch),
-      messages: await Promise.all(
-        sentMessages.map((message, index) =>
-          toModelMessage(message, python, Boolean(withOwnTools && pythonTools), providerName, {
-            canCache,
-            cacheMark: getFileCacheMark(providerName, model),
-            // The translator would take the names for text to translate.
-            namesFiles: index === sentMessages.length - 1 && profile !== 'grammar-corrector',
-            seen,
-            readsPictures: Boolean(readPictures),
-            readsPdfs,
-            sentPdfs: withPages ? readPdfs.filter((file) => !largePdfs.includes(file)) : [],
-          })
-        )
-      ),
+      messages: projectText
+        ? startWithText(modelMessages, projectText, canCache ? cacheMark : undefined)
+        : modelMessages,
       temperature: ignoredSampling.temperature ? undefined : config.temperature,
       seed: config.seed,
       tools: { ...config.tools, ...(withOwnTools && ownTools), ...webTools },
@@ -1438,7 +1449,9 @@ const toModelMessage = async (
   const described = new Set([...dataFiles, ...pdfs].map(({ id }) => python?.names.get(id)));
   const otherFiles =
     canRunCode && namesFiles
-      ? (python?.files ?? []).filter(({ name }) => !described.has(name))
+      ? (python?.files ?? []).filter(
+          ({ name }) => !described.has(name) && !python?.projectNames?.has(name)
+        )
       : [];
   const getPythonName = ({ id }: ImageAttachment) =>
     canRunCode ? python?.names.get(id) : undefined;
@@ -1518,6 +1531,34 @@ const toModelMessage = async (
         providerOptions: { anthropic: { cacheControl: { type: 'ephemeral' as const } } },
       }),
   };
+};
+
+/**
+ * Puts text that is the same on every turn before the first of the user's messages, as a part of it:
+ * some services refuse two of the user's in a row. `mark` has the service cache up to its end.
+ */
+const startWithText = (
+  messages: readonly Awaited<ReturnType<typeof toModelMessage>>[],
+  text: string,
+  mark: ReturnType<typeof getFileCacheMark>
+) => {
+  const first = messages.findIndex(({ role }) => role === 'user');
+  return messages.map((message, index) => {
+    if (index !== first) return message;
+    const { content } = message;
+    return {
+      ...message,
+      content: [
+        // DeepSeek's SDK joins the parts as they are.
+        { type: 'text' as const, text: `${text}\n\n`, ...(mark && { providerOptions: mark }) },
+        ...(typeof content === 'string'
+          ? content
+            ? [{ type: 'text' as const, text: content }]
+            : []
+          : content),
+      ],
+    };
+  });
 };
 
 export const generateByokImage = async ({

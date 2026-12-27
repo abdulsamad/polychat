@@ -58,8 +58,11 @@ const Privacy = () => (
         without saving is gone once you close or reload the tab.
       </p>
       <p>
-        A project&apos;s instructions go to the text model with each message in its chats, unless
-        the chat uses the translator. They stay in this browser otherwise.
+        A project&apos;s instructions and the text of its files go to the text model with each
+        message in its chats, unless the chat uses the translator. They stay in this browser
+        otherwise. Your browser reads the files itself, PDFs too. A model gets as much of their text
+        as fits, and for data files it may get only the start. A model that can run Python can also
+        open the files in your browser, and gets the results.
       </p>
       <p>
         Incognito chats aren&apos;t saved
@@ -71,8 +74,9 @@ const Privacy = () => (
     <LegalSection title="Free models">
       <p>
         When you use a free model, your message, its files, the earlier messages the model needs,
-        your assistant&apos;s and project&apos;s instructions and today&apos;s date pass through our
-        server. It sends them on and doesn&apos;t store them. They go to one of these:
+        your assistant&apos;s and project&apos;s instructions, text from the project&apos;s files
+        and today&apos;s date pass through our server. It sends them on and doesn&apos;t store them.
+        They go to one of these:
       </p>
       <LegalList>
         <li>

@@ -11,13 +11,16 @@ import Dexie, { type Table } from 'dexie';
 import type { IMessage, IThreads } from '@/store';
 import {
   chatOwner,
+  projectOwner,
   runOwner,
   toFileUses,
+  toProjectUses,
   toRunUses,
   type FileUse,
   type RunWithPictures,
 } from '@/utils/file-uses';
 import { assignListedAt, assignOrders, moveListed, withOthers } from '@/utils/message-order';
+import type { Project } from '@/utils/projects';
 import { storedTables, type StoredTableName } from '@/utils/storage-keys';
 import { upgradeThread } from '@/utils/thread-version';
 
@@ -529,6 +532,23 @@ const getPosition = (table: ListTable, item: object, index: number) => {
   return -(timestamp ?? createdAt ?? 0);
 };
 
+/** The lists whose items name files. */
+const fileHolders: Partial<
+  Record<
+    ListTable,
+    { getOwner: (id: string) => string; toUses: (account: string, value: unknown) => FileUse[] }
+  >
+> = {
+  compareRuns: {
+    getOwner: runOwner,
+    toUses: (account, run) => toRunUses(account, run as RunWithPictures),
+  },
+  projects: {
+    getOwner: projectOwner,
+    toUses: (account, project) => toProjectUses(account, project as Project),
+  },
+};
+
 /**
  * Reads, changes and writes a list as one step, so two tabs never undo each other. `change` is given
  * what is stored now. `fileIds` are the files stored just before for these items.
@@ -560,13 +580,12 @@ export const updateList = <T extends { id: string }>(
       });
     await db[table].bulkDelete(removed.map(({ id }) => [account, id]));
     await db[table].bulkPut(written);
-    if (table !== 'compareRuns') return next;
+    const holder = fileHolders[table];
+    if (!holder) return next;
     for (const { id } of [...removed, ...written]) {
-      await startingWith('fileUses', account, runOwner(id)).delete();
+      await startingWith('fileUses', account, holder.getOwner(id)).delete();
     }
-    await db.fileUses.bulkPut(
-      written.flatMap(({ value }) => toRunUses(account, value as unknown as RunWithPictures))
-    );
+    await db.fileUses.bulkPut(written.flatMap(({ value }) => holder.toUses(account, value)));
     return next;
   });
 

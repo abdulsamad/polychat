@@ -10,6 +10,7 @@ import {
 import type { SeenDocument } from '@/utils/document-pictures';
 import { decodeDataUrl } from '@/utils/data-url';
 import { ParquetFileError, readParquetStart } from '@/utils/parquet';
+import type { ParquetPreview } from '@/utils/parquet/preview';
 import { hasWords, readDocument } from './document-text';
 import {
   ATTACHED_DOCUMENT_NOTE,
@@ -69,13 +70,15 @@ export const isPythonFile = (file: Pick<ImageAttachment, 'mediaType'>) =>
 export const isTextFile = ({ mediaType }: Pick<ImageAttachment, 'mediaType'>) =>
   mediaType === 'text/plain' || mediaType === 'text/markdown';
 
-const PREVIEW_CHARS = 4_000;
+export const PREVIEW_CHARS = 4_000;
 /** Enough for about 40 pages. Code reads the rest from the text beside the file. */
 const DOCUMENT_CHARS = 100_000;
 export const MAX_FULL_TEXT_CHARS = 400_000;
 
-export interface PythonFile extends Pick<ImageAttachment, 'dataUrl' | 'size'> {
+export interface PythonFile extends Pick<ImageAttachment, 'dataUrl' | 'size' | 'fileId'> {
   name: string;
+  /** Of a project's file, which has a `fileId` for its data: Python reads it only when it runs. */
+  mediaType?: ImageAttachment['mediaType'];
 }
 
 export interface PythonFiles {
@@ -96,34 +99,51 @@ export const safeName = (name: string) => {
   return /^\.*$/.test(safe) ? 'file' : safe;
 };
 
-/** Load the messages' files first (`withFiles`). */
+/** Of the project's files in Python. No chat's file can be in it, so none ever takes one's name. */
+const PROJECT_FOLDER = 'project';
+
+/** Load the messages' files first (`withFiles`), but not the project's. */
 export const collectPythonFiles = (
-  messages: readonly { imageAttachments?: ImageAttachment[]; fileAttachments?: ImageAttachment[] }[]
+  messages: readonly {
+    imageAttachments?: ImageAttachment[];
+    fileAttachments?: ImageAttachment[];
+  }[],
+  projectFiles: readonly ImageAttachment[] = []
 ): ChatFiles => {
   const byName = new Map<string, PythonFile & { content?: string }>();
   const names = new Map<string, string>();
+  const nameFile = (given: string, content?: string, folder = '') => {
+    // Models drop a space at either end when they write the name, and then can't open the file.
+    const trimmed = safeName(safeName(given).trim());
+    const [, stem, extension] = /^(.+?)(\.[^.]*)?$/s.exec(trimmed)!;
+    let name = `${folder}${stem}${extension ?? ''}`;
+    const isTaken = () =>
+      name === PROJECT_FOLDER || (byName.has(name) && byName.get(name)?.content !== content);
+    for (let at = 2; isTaken(); at += 1) name = `${folder}${stem}-${at}${extension ?? ''}`;
+    return name;
+  };
   for (const { imageAttachments = [], fileAttachments = [] } of messages) {
     for (const attachment of [...imageAttachments, ...fileAttachments]) {
       if (!isPythonFile(attachment)) continue;
       const { id, dataUrl, size, fileId } = attachment;
       const content = dataUrl || fileId;
-      // Models drop a space at either end when they write the name, and then can't open the file.
-      const trimmed = safeName(safeName(attachment.name).trim());
-      const [, stem, extension] = /^(.+?)(\.[^.]*)?$/s.exec(trimmed)!;
-      let name = `${stem}${extension ?? ''}`;
-      for (let at = 2; byName.has(name) && byName.get(name)?.content !== content; at += 1) {
-        name = `${stem}-${at}${extension ?? ''}`;
-      }
+      const name = nameFile(attachment.name, content);
       byName.set(name, { name, dataUrl, size, content });
       if (dataUrl) names.set(id, name);
     }
   }
+  for (const { id, name: given, size, fileId, mediaType } of projectFiles.filter(isPythonFile)) {
+    const name = nameFile(keepInBlock(given), undefined, `${PROJECT_FOLDER}/`);
+    byName.set(name, { name, dataUrl: '', size, fileId, mediaType, content: `project ${id}` });
+    names.set(id, name);
+  }
   // One gone from this browser keeps its name, so the others keep theirs, but can't be opened.
   const files: PythonFile[] = [];
   const missing: string[] = [];
-  for (const { name, dataUrl, size } of byName.values()) {
-    if (dataUrl) files.push({ name, dataUrl, size });
-    else missing.push(name);
+  for (const { content: _content, ...file } of byName.values()) {
+    // Of a project's files, only those that are here are given.
+    if (file.dataUrl || file.mediaType) files.push(file);
+    else missing.push(file.name);
   }
   return { files, names, missing };
 };
@@ -131,7 +151,7 @@ export const collectPythonFiles = (
 /** Bytes that hold more than `chars` characters: three each at most, a BOM and one cut in half. */
 const getBytesToRead = (chars: number) => chars * 3 + 8;
 
-const readContent = async (
+export const readContent = async (
   { dataUrl, mediaType }: Pick<ImageAttachment, 'dataUrl' | 'mediaType'>,
   maxChars: number
 ) => {
@@ -145,10 +165,20 @@ const readContent = async (
   return { text: text.slice(0, maxChars).replace(/[\ud800-\udbff]$/, ''), isWhole: false };
 };
 
-/** A file can't end its own block and go on as if it were the app. As long as before, for the limits. */
-const toFileBlock = (text: string) => `\n<file>\n${text.replace(/<\/file>/gi, '(/file)')}\n</file>`;
+/** Characters nobody sees, which a model may read past. */
+const HIDDEN = '\\p{Cf}\\p{Default_Ignorable_Code_Point}';
+const spell = (word: string) => [...word].join(`[${HIDDEN}]*`);
+const BLOCK_END = new RegExp(spell('</file>'), 'giu');
+const FILE_TAG = new RegExp(`<(?=[\\s\\p{Cc}${HIDDEN}/]*${spell('file')}(?!\\w))`, 'giu');
 
-const readDocumentFile = (
+/** A file can't end its own block and go on as if it were the app. As long as before, for the limits. */
+export const toFileBlock = (text: string) =>
+  `\n<file>\n${text.replace(BLOCK_END, (end) => '(/file)'.padEnd(end.length))}\n</file>`;
+
+/** Stricter, for a project's files: none can write a tag like the app's, however it spells it. */
+export const keepInBlock = (text: string) => text.replace(FILE_TAG, '(');
+
+export const readDocumentFile = (
   { dataUrl, mediaType }: Pick<ImageAttachment, 'dataUrl' | 'mediaType'>,
   maxChars: number
 ) =>
@@ -175,8 +205,8 @@ const getMediaType = (dataUrl: string) => /^data:([^;,]*)/.exec(dataUrl)?.[1] ??
 
 const hasFile =
   (test: (file: Pick<ImageAttachment, 'mediaType'>) => boolean) =>
-  (files: readonly Pick<ImageAttachment, 'dataUrl'>[]) =>
-    files.some(({ dataUrl }) => test({ mediaType: getMediaType(dataUrl) }));
+  (files: readonly Pick<PythonFile, 'dataUrl' | 'mediaType'>[]) =>
+    files.some(({ dataUrl, mediaType }) => test({ mediaType: mediaType ?? getMediaType(dataUrl) }));
 
 export const hasDocument = hasFile(isDocument);
 export const hasPdf = hasFile(isPdf);
@@ -206,7 +236,8 @@ export const getTextBeside = async ({
  */
 export const describePartlyRead = async (
   files: readonly ImageAttachment[],
-  { isFree }: { isFree: boolean }
+  /** `reserved` is what a project's files take of a free model's message. */
+  { isFree, reserved = 0 }: { isFree: boolean; reserved?: number }
 ) => {
   const sheets = await Promise.all(
     (isFree ? files.filter(isPackedTable) : []).map((file) =>
@@ -214,7 +245,7 @@ export const describePartlyRead = async (
     )
   );
   const limit = isFree
-    ? HOSTED_DOCUMENT_CHARS - sheets.reduce((sum, { length }) => sum + length, 0)
+    ? HOSTED_DOCUMENT_CHARS - reserved - sheets.reduce((sum, { length }) => sum + length, 0)
     : MAX_FULL_TEXT_CHARS;
   const read = await Promise.all(
     files.filter(isDocument).map(async (file) => {
@@ -297,13 +328,13 @@ const describePictures = (
   return `It has ${hasText ? '' : 'no text, only '}${count}. ${which}. Its number, as in [Picture 1], says where each belongs.`;
 };
 
-const describeDocument = async (
-  file: Pick<ImageAttachment, 'name' | 'dataUrl' | 'size' | 'mediaType'>,
+export type FileFacts = Pick<ImageAttachment, 'name' | 'size' | 'mediaType'>;
+
+export const describeDocument = (
+  file: FileFacts,
   pythonName: string | undefined,
-  limit: number,
-  seen?: SeenDocument
+  document: Awaited<ReturnType<typeof readDocumentFile>> | SeenDocument
 ) => {
-  const document = seen ?? (await readDocumentFile(file, limit));
   const { text, isWhole, pictures, hasChanges, hasHiddenText, authors, isStrict } = document;
   const isWord = file.mediaType === DOCX_MEDIA_TYPE;
   const hasText = hasWords(text);
@@ -319,7 +350,7 @@ const describeDocument = async (
         ? `Python can open it by this name with zipfile, but not with ${library}, since it was saved in the Strict Open XML format.`
         : `Python can open it by this name with ${library}.`),
     pictures
-      ? describePictures({ pictures, sent: seen?.sent ?? 0 }, hasText)
+      ? describePictures({ pictures, sent: 'sent' in document ? document.sent : 0 }, hasText)
       : !hasText && 'It has no text.',
     hasChanges &&
       `It has tracked changes${names && ` by ${names}`} that nobody has accepted or rejected yet: {++added++} and {--deleted--} text.${pythonName ? ` ${library} leaves both out of the text it reads.` : ''}`,
@@ -336,48 +367,40 @@ const describeDocument = async (
   return `${notes.filter(Boolean).join(' ')}${text && toFileBlock(text)}`;
 };
 
-const describeParquet = async (
-  { name, size, dataUrl }: Pick<ImageAttachment, 'name' | 'dataUrl' | 'size'>,
+/** Without `preview`, it may be fine but couldn't be looked at here. */
+export const describeParquet = (
+  { name, size }: FileFacts,
   pythonName: string | undefined,
-  limit: number
+  preview: Pick<ParquetPreview, 'text' | 'rows' | 'columnCount'> | undefined
 ) => {
   const start = `Attached file: ${pythonName ?? name} (${size.toLocaleString('en')} bytes), a Parquet file`;
   const opens = pythonName ? ' Python can open it by this name with pd.read_parquet.' : '';
-  try {
-    const { text, rows, columnCount } = await readParquetStart(dataUrl, limit);
-    const shape = [
-      `${rows.toLocaleString('en')} ${rows === 1 ? 'row' : 'rows'}`,
-      `${columnCount.toLocaleString('en')} ${columnCount === 1 ? 'column' : 'columns'}`,
-    ].join(' and ');
-    return `${start} with ${shape}.${opens}${toFileBlock(text)}`;
-  } catch (error) {
-    if (error instanceof ParquetFileError && !error.isFileAtFault) {
-      return `${start}. What it holds can't be shown here.${opens || ' Tell the user so, and never guess what it says.'}`;
-    }
-    throw error;
+  if (!preview) {
+    return `${start}. What it holds can't be shown here.${opens || ' Tell the user so, and never guess what it says.'}`;
   }
+  const { text, rows, columnCount } = preview;
+  const shape = [
+    `${rows.toLocaleString('en')} ${rows === 1 ? 'row' : 'rows'}`,
+    `${columnCount.toLocaleString('en')} ${columnCount === 1 ? 'column' : 'columns'}`,
+  ].join(' and ');
+  return `${start} with ${shape}.${opens}${toFileBlock(text)}`;
 };
 
-export const describeDataFile = async (
-  file: Pick<ImageAttachment, 'name' | 'dataUrl' | 'size' | 'mediaType'>,
-  pythonName?: string,
-  maxChars?: number,
-  /** A document read for a model that is sent its pictures. */
-  seen?: SeenDocument
+/** The start of a Parquet file, or nothing when this browser can't look into it. */
+export const readParquetPreview = (file: Blob | string, limit: number) =>
+  readParquetStart(file, limit).catch((error) => {
+    if (error instanceof ParquetFileError && !error.isFileAtFault) return undefined;
+    throw error;
+  });
+
+export const describeContent = (
+  file: FileFacts,
+  pythonName: string | undefined,
+  { text, isWhole }: { text: string; isWhole: boolean },
+  limit: number
 ) => {
-  const { name, size } = file;
-  const damaged = `Attached file: ${name}. It is damaged and can't be read.`;
-  if (isDocument(file)) {
-    const limit = maxChars ?? getDocumentChars(Boolean(pythonName));
-    return describeDocument(file, pythonName, limit, seen).catch(() => damaged);
-  }
-  const limit = maxChars ?? (pythonName ? PREVIEW_CHARS : MAX_FULL_TEXT_CHARS);
-  if (isParquet(file)) return describeParquet(file, pythonName, limit).catch(() => damaged);
-  const content = await readContent(file, limit).catch(() => undefined);
-  if (!content) return damaged;
-  const { text, isWhole } = content;
   const heading = [
-    `Attached file: ${pythonName ?? name} (${size.toLocaleString('en')} bytes).`,
+    `Attached file: ${pythonName ?? file.name} (${file.size.toLocaleString('en')} bytes).`,
     pythonName && 'Python can open it by this name.',
     isSpreadsheet(file)
       ? `${isWhole ? 'Its sheets' : 'Only the start of its sheets is shown here'}, as CSV:`
@@ -388,6 +411,28 @@ export const describeDataFile = async (
     .filter(Boolean)
     .join(' ');
   return `${heading}${toFileBlock(text)}`;
+};
+
+export const describeDataFile = async (
+  file: FileFacts & Pick<ImageAttachment, 'dataUrl'>,
+  pythonName?: string,
+  maxChars?: number,
+  /** A document read for a model that is sent its pictures. */
+  seen?: SeenDocument
+) => {
+  try {
+    if (isDocument(file)) {
+      const limit = maxChars ?? getDocumentChars(Boolean(pythonName));
+      return describeDocument(file, pythonName, seen ?? (await readDocumentFile(file, limit)));
+    }
+    const limit = maxChars ?? (pythonName ? PREVIEW_CHARS : MAX_FULL_TEXT_CHARS);
+    if (isParquet(file)) {
+      return describeParquet(file, pythonName, await readParquetPreview(file.dataUrl, limit));
+    }
+    return describeContent(file, pythonName, await readContent(file, limit), limit);
+  } catch {
+    return `Attached file: ${file.name}. It is damaged and can't be read.`;
+  }
 };
 
 /** Unlike the other files, a PDF has no text here for a model that can't read it. */
@@ -421,7 +466,9 @@ export const HOSTED_DOCUMENT_CHARS = MAX_CHAT_MESSAGE_CHARS - 5_000;
  * never leaves the browser. Undefined when a message is too long to leave room for that.
  */
 export const sendOfficeFilesAsText = async <T extends HostedMessage>(
-  messages: readonly T[]
+  messages: readonly T[],
+  /** Characters that something else takes in one of the messages. */
+  reserved = 0
 ): Promise<T[] | undefined> => {
   const sent: T[] = [];
   // In a comparison two turns can have files. They share the room, or the first would be left out.
@@ -430,6 +477,7 @@ export const sendOfficeFilesAsText = async <T extends HostedMessage>(
     turns.length > 1
       ? Math.floor(
           (MAX_CHAT_CONTENT_CHARS -
+            reserved -
             messages.reduce((sum, { content }) => sum + content.length, 0)) /
             turns.length
         )
@@ -441,7 +489,7 @@ export const sendOfficeFilesAsText = async <T extends HostedMessage>(
       continue;
     }
     const allRoom = Math.min(
-      MAX_CHAT_MESSAGE_CHARS - message.content.length,
+      MAX_CHAT_MESSAGE_CHARS - reserved - message.content.length,
       Math.max(share, files.length * MIN_OFFICE_FILE_CHARS)
     );
     const room = Math.floor(allRoom / files.length) - HEADING_CHARS;
@@ -474,7 +522,7 @@ export const sendOfficeFilesAsText = async <T extends HostedMessage>(
     });
   }
   // The earlier messages were chosen to fit without this text.
-  let total = sent.reduce((sum, { content }) => sum + content.length, 0);
+  let total = sent.reduce((sum, { content }) => sum + content.length, reserved);
   while (sent.length > 1 && (total > MAX_CHAT_CONTENT_CHARS || sent[0].role === 'assistant')) {
     total -= sent.shift()!.content.length;
   }
@@ -500,4 +548,20 @@ export const getRunnablePythonNote = (
     `For a chart, do not use matplotlib: ${SHOW_CHART_NOTE}`,
     `To give the user a file, save it in /output. ${DOCUMENT_NOTE}${hasDocument(files) ? ` ${ATTACHED_DOCUMENT_NOTE}` : ''} You will not see the result. Do not mention this note.]`,
   ].join(' ');
+};
+
+/** The least that these files' text takes of a free model's message. */
+export const getMinOfficeChars = (files: readonly Pick<ImageAttachment, 'mediaType'>[]) =>
+  files.filter(isOfficeFile).length * MIN_OFFICE_FILE_CHARS;
+
+/** That note, if there is something to run and the message has room for it. */
+export const getNoteOnRun = (
+  promptChars: number,
+  files: PythonFiles,
+  attachments: readonly Pick<ImageAttachment, 'id' | 'name' | 'mediaType'>[]
+) => {
+  if (!hasDataOrDocument(files.files)) return '';
+  const note = `\n\n${getRunnablePythonNote(files, attachments)}`;
+  const length = promptChars + note.length + getMinOfficeChars(attachments);
+  return length <= MAX_CHAT_MESSAGE_CHARS ? note : '';
 };

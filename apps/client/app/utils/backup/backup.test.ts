@@ -1947,3 +1947,51 @@ test('nothing stores data outside the keys in storage-keys.ts', () => {
   }
   assert.deepEqual(offenders, []);
 });
+
+test("a project's files come back with it, once, and a chat can share them", async () => {
+  await keepFile('rent');
+  await keepFile('gone');
+  const files = [pointerTo('rent')];
+  await updateProjects(() => [{ ...trip, files }], [files[0].fileId]);
+  await setThreads([chat(1)]);
+  await setMessages({ [id(1)]: [message(3, 'Look', { imageAttachments: files })] });
+  const file = await backUp();
+  for (const expected of ['1 added', '1 already here']) {
+    const result = await restoreBackup(file, { store: openWorkspace('new'), replacing: new Set() });
+    assert.equal(summaries(result).projects, expected);
+    assert.deepEqual(await updateProjects(), [{ ...trip, files }]);
+    assert.equal(await readFile('rent'), 'rent');
+  }
+  assert.deepEqual(await getChatFileIds(), [files[0].fileId]);
+});
+
+test('a project from an older backup comes in, and one with a crafted file list is checked', async () => {
+  const [good] = [pointerTo('rent')];
+  const lines = [
+    { section: 'projects', item: { ...trip, id: 'old' } },
+    { section: 'projects', media: { key: good.fileId, type: 'text/csv', size: 4 } },
+    { data: btoa('rent') },
+    {
+      section: 'projects',
+      item: {
+        ...trip,
+        id: 'new',
+        files: [
+          good,
+          { ...good, id: 'twice' },
+          { ...good, id: 'x', fileId: '../x' },
+          { ...good, id: 'y', dataUrl: 'https://example.com' },
+          { ...good, id: 'z', mediaType: 'image/png' },
+        ],
+      },
+    },
+  ];
+  const store = openWorkspace('new');
+  await restoreBackup(handmade(lines), { store, replacing: new Set() });
+  const projects = await updateProjects();
+  assert.deepEqual(
+    projects.find(({ id }) => id === 'old'),
+    { ...trip, id: 'old' }
+  );
+  assert.deepEqual(projects.find(({ id }) => id === 'new')?.files, [good]);
+});
