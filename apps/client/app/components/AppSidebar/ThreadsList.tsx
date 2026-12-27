@@ -17,10 +17,15 @@ import clsx from 'clsx';
 import {
   AlertCircleIcon,
   CheckIcon,
+  ChevronDownIcon,
   ChevronRightIcon,
   Clock3Icon,
   DownloadIcon,
   EllipsisIcon,
+  FolderIcon,
+  FolderInputIcon,
+  FolderOpenIcon,
+  FolderPlusIcon,
   GitBranchIcon,
   AppWindowIcon,
   HatGlassesIcon,
@@ -28,6 +33,7 @@ import {
   PencilIcon,
   PinIcon,
   PinOffIcon,
+  PlusIcon,
   SaveIcon,
   SearchIcon,
   ShareIcon,
@@ -47,8 +53,7 @@ import {
   chatSearchAtom,
   chatsBusyElsewhereAtom,
   clearThreadChatErrorAtom,
-  enqueuePersistence,
-  fileHoldersAtom,
+  hasMessagesAtom,
   incognitoThreadsAtom,
   loadChatAtom,
   loadOtherChatsAtom,
@@ -58,7 +63,6 @@ import {
   replaceMessagesAtom,
   threadAtom,
   threadChatErrorsAtom,
-  previousRepliesAtom,
   readyVideoChatsAtom,
   threadChatStateAtom,
   threadMessagesAtom,
@@ -70,6 +74,8 @@ import {
   withUnsavedChats,
   workspaceReadyAtom,
 } from '@/store';
+import { deleteStoredChatsAtom } from '@/store/delete-chats';
+import { movedChatAtom, projectFormAtom, projectsAtom } from '@/store/projects';
 import {
   searchThreads,
   splitByTerms,
@@ -81,7 +87,9 @@ import {
   exportThreadMarkdown,
   formatThreadForSharing,
 } from '@/utils/thread-export';
+import { isTouchDevice } from '@/utils';
 import { getMessageLink } from '@/utils/message-link';
+import { getDeviceStorage, type StoredKeyName } from '@/utils/storage-keys';
 import { MAX_IMPORT_MB } from '@/utils/thread-import';
 import {
   getListedForkName,
@@ -90,15 +98,10 @@ import {
   type ThreadGroup,
 } from '@/utils/thread-forks';
 import { useBackDismiss } from '@/hooks/useBackDismiss';
+import { useProjects } from '@/hooks/useProjects';
 import { useThreadForks } from '@/hooks/useThreadForks';
-import {
-  collectFileIds,
-  dismissDemoThreads,
-  getActiveWorkspaceAccount,
-  removeChats,
-  removeUnusedFiles,
-  removeVideosOf,
-} from '@/utils/storage';
+import { getActiveWorkspaceAccount } from '@/utils/storage';
+import { findProject, sortProjectChats, type Project } from '@/utils/projects';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -136,10 +139,13 @@ import {
 } from '@/components/ui/sidebar';
 
 import DeleteAlert from './DeleteAlert';
+import DeleteProject from '@/components/Projects/DeleteProject';
+
 import ExportPageDialog, { type PageExport } from './ExportPageDialog';
+import { focusMovedChat, getMoreButton } from './chat-row';
 import SearchResultsMotion, { getListViewport } from './SearchResultsMotion';
 
-// A chat's actions open from a right click or long press on its row, and from its More button.
+// A chat's or project's actions open from a right click or long press on its row, and from its More button.
 const contextMenuParts = {
   Item: ContextMenuItem,
   Separator: ContextMenuSeparator,
@@ -195,19 +201,48 @@ const MoreMenu = ({ name, children }: { name: string; children: ReactNode }) => 
   );
 };
 
-const getMoreButton = (threadId: string | undefined) =>
-  threadId
-    ? document.querySelector<HTMLElement>(
-        `[data-thread-id="${CSS.escape(threadId)}"] [data-more-button]`
-      )
-    : null;
-
 const Match = ({ children }: { children: ReactNode }) => (
   <mark className="rounded-sm bg-primary/25 text-foreground dark:bg-primary/45">{children}</mark>
 );
 
 /** A search can't find what is in them yet. */
 const STILL_LOADING = 'Still loading older chats';
+
+/** A long list of projects scrolls, and their names are cut to the room beside the menu. */
+const PROJECT_MENU =
+  'max-h-[60dvh] max-w-[min(16rem,var(--radix-popper-available-width))] overflow-y-auto';
+/**
+ * A phone has too little room beside the menu, so there it covers part of it. Never with a mouse: it
+ * would open under the pointer, which closes it again.
+ */
+const TOUCH_SUBMENU_OFFSET = -96;
+
+/** A row of the list that isn't a chat. */
+const PLAIN_ROW = 'w-0 min-w-0 flex-1 rounded-xl text-sidebar-foreground pointer-coarse:h-11';
+
+/** Room for the More button while it shows, and always on touch. Marks the row its menu is open for. */
+const MORE_BUTTON_ROOM = clsx(
+  'group-hover/chat:pr-9 group-has-[:focus-visible]/chat:pr-9 group-has-[button[data-state=open]]/chat:pr-9',
+  'pointer-coarse:pr-11 pointer-coarse:group-has-[:focus-visible]/chat:pr-11 pointer-coarse:group-has-[button[data-state=open]]/chat:pr-11',
+  'group-has-[button[data-state=open]]/chat:bg-sidebar-accent group-has-[button[data-state=open]]/chat:shadow-[inset_0_0_0_1px_hsl(var(--sidebar-ring)/0.4)]'
+);
+
+/** The heading of a group that folds. */
+const GROUP_TOGGLE =
+  'w-full justify-between hover:bg-sidebar-accent hover:text-sidebar-foreground pointer-coarse:h-11';
+
+/** How many projects show before "Show all", so they don't push the chats off the screen. */
+const PROJECTS_SHOWN = 5;
+const PROJECTS_SHOWN_ON_PHONES = 3;
+
+const PROJECTS_FOLDED_KEY = 'projects-folded' satisfies StoredKeyName;
+const readProjectsFolded = () => {
+  try {
+    return getDeviceStorage().getItem(PROJECTS_FOLDED_KEY) === '1';
+  } catch {
+    return false;
+  }
+};
 
 const noMessagesAtom = atom<Record<string, IMessage[]>>({});
 
@@ -246,10 +281,15 @@ const ThreadsList = () => {
   // Closed until opened, except while one of the examples is the open chat.
   const [examplesOpen, setExamplesOpen] = useState<boolean | null>(null);
   const refreshThreads = useSetAtom(refreshThreadsAtom);
+  const projects = useAtomValue(projectsAtom);
+  const setProjectForm = useSetAtom(projectFormAtom);
+  const { startChat, moveChat } = useProjects();
   const { keepChat } = useThreadForks();
   // Until the first load finishes, an empty list means "not known yet", not "no chats".
   const [hasLoaded, setHasLoaded] = useState(false);
   const [threadToDelete, setThreadToDelete] = useState<string | null>(null);
+  // The project stays named while the window closes.
+  const [projectToDelete, setProjectToDelete] = useState<{ project: Project; open: boolean }>();
   const [pageExport, setPageExport] = useState<PageExport | null>(null);
   const [threadToRename, setThreadToRename] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
@@ -257,7 +297,7 @@ const ThreadsList = () => {
   // Ends the rename, as its Cancel does, and leaves the sidebar open.
   useBackDismiss(() => setThreadToRename(null), threadToRename !== null);
   const [isPending, startTransition] = useTransition();
-  const params = useParams<Route.ClientLoaderArgs['params']>();
+  const params = useParams<Route.ClientLoaderArgs['params'] & { projectId?: string }>();
   // A group opened by visiting one of its forks stays open, so the list doesn't shift on leaving.
   const openRootId = threads.find(({ id }) => id === params.threadId)?.metadata.fork?.rootId;
   useEffect(() => {
@@ -266,6 +306,27 @@ const ThreadsList = () => {
       openRootId in current ? current : { ...current, [openRootId]: true }
     );
   }, [openRootId]);
+  // The same for projects. An empty chat isn't listed, so the open one is looked at itself.
+  const openChat = thread?.id === params.threadId ? thread : undefined;
+  const openProjectId = openChat && findProject(projects, openChat.metadata)?.id;
+  const isOpenChatEmpty = !useAtomValue(hasMessagesAtom);
+  const [areProjectsOpen, setAreProjectsOpen] = useState(() => !readProjectsFolded());
+  const foldProjects = (isOpen: boolean) => {
+    setAreProjectsOpen(isOpen);
+    try {
+      getDeviceStorage().setItem(PROJECTS_FOLDED_KEY, isOpen ? '0' : '1');
+    } catch {
+      // Site storage is blocked: it lasts until the sidebar closes.
+    }
+  };
+  const [areAllProjectsShown, setAreAllProjectsShown] = useState(false);
+  const [expandedProjects, setExpandedProjects] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    if (!openProjectId) return;
+    setExpandedProjects((current) =>
+      openProjectId in current ? current : { ...current, [openProjectId]: true }
+    );
+  }, [openProjectId]);
   const threadsRefresh = useAtomValue(threadsRefreshAtom);
   const threadChatState = useAtomValue(threadChatStateAtom);
   const readyVideoChats = useAtomValue(readyVideoChatsAtom);
@@ -278,6 +339,11 @@ const ThreadsList = () => {
   const store = useStore();
 
   const { open, isMobile, setOpenMobile } = useSidebar();
+  /** For a press that opens another page: on phones the sheet goes before the page changes. */
+  const closeSidebar = () => {
+    if (isMobile) flushSync(() => setOpenMobile(false));
+    else setOpenMobile(false);
+  };
 
   // Search across chat titles and messages, all stored in this browser.
   const [{ isOpen: isSearchOpen, query }, setSearch] = useAtom(chatSearchAtom);
@@ -355,12 +421,13 @@ const ThreadsList = () => {
       threads.map(({ id, metadata }) => ({
         id,
         name: metadata.name || '',
+        project: findProject(projects, metadata)?.name,
         copiedUpTo: metadata.fork?.messageId,
       })),
       messagesByThread,
       deferredQuery
     );
-  }, [canSearch, deferredQuery, isSearching, messagesByThread, threads]);
+  }, [canSearch, deferredQuery, isSearching, messagesByThread, projects, threads]);
   const isSimilarOnly = Boolean(searchResults?.[0]?.isSimilar);
   // Search lists matches on their own; otherwise forks sit under the chat they came from, and the
   // example chats wait in their own group below the person's chats.
@@ -369,7 +436,25 @@ const ThreadsList = () => {
     ? searchResults.flatMap(({ id }) =>
         threads.filter((thread) => thread.id === id).map((thread) => ({ thread, forks: [] }))
       )
-    : groupThreadsByRoot(threads.filter(({ metadata }) => !metadata.isDemo));
+    : groupThreadsByRoot(
+        threads.filter(({ metadata }) => !metadata.isDemo && !findProject(projects, metadata))
+      );
+  const projectGroups = searchResults
+    ? []
+    : projects.map((project) => ({
+        project,
+        groups: groupThreadsByRoot(
+          sortProjectChats(threads.filter(({ metadata }) => findProject([project], metadata)))
+        ),
+      }));
+  const shownCount = isMobile ? PROJECTS_SHOWN_ON_PHONES : PROJECTS_SHOWN;
+  const firstProjects = projectGroups.filter(
+    ({ project: { id } }, index) =>
+      index < shownCount || id === params.projectId || id === openProjectId
+  );
+  // A row that says one more is hidden takes the room of that one.
+  const canFoldProjects = projectGroups.length - firstProjects.length > 1;
+  const shownProjects = canFoldProjects && !areAllProjectsShown ? firstProjects : projectGroups;
   // Pinned chats wait above the rest with their forks; search lists matches on their own.
   const pinnedGroups = searchResults ? [] : groups.filter(({ thread }) => thread.metadata.pinned);
   const chatGroups = searchResults
@@ -477,49 +562,23 @@ const ThreadsList = () => {
         // Messages first: once the record is gone, the message save no longer filters its id.
         removeThreadMessages(threadId);
         setIncognitoThreads((current) => current.filter(({ id }) => id !== threadId));
+        setThread((current) => (current?.id === threadId ? null : current));
         clearThreadChatError(threadId);
         return;
       }
 
-      const { nextThreads } = await enqueuePersistence(async () => {
-        let isDemo = false;
-        let deletedIdSet = new Set<string>();
-        const { threads: nextThreads, removed: deletedMessages } = await removeChats(
-          (storedThreads) => {
-            isDemo = Boolean(storedThreads.find(({ id }) => id === threadId)?.metadata.isDemo);
-            const deletedIds =
-              isDemo && deleteAllDemo
-                ? storedThreads.filter((thread) => thread.metadata.isDemo).map(({ id }) => id)
-                : [threadId];
-            deletedIdSet = new Set(deletedIds);
-            return deletedIds;
-          }
-        );
-        // Before any write queued behind this one, which would list an unsaved chat again.
-        deletedIdSet.forEach((id) => removeThreadMessages(id));
-        // The chat is gone either way; a video or file left behind goes with the next sweep.
-        const inMemory = [
-          ...Object.entries(store.get(threadMessagesAtom)),
-          ...Object.entries(store.get(previousRepliesAtom)).map(
-            ([id, previous]) => [id, previous?.messages ?? []] as const
-          ),
-        ].flatMap(([id, messages]) => (deletedIdSet.has(id) ? [] : messages));
-        await removeVideosOf(deletedMessages, inMemory).catch((error) =>
-          console.error('Failed to remove saved videos', error)
-        );
-        await removeUnusedFiles(
-          () => store.get(fileHoldersAtom),
-          collectFileIds(deletedMessages)
-        ).catch((error) => console.error('Failed to remove files', error));
-        // Removing an example chat is a choice: an empty list must not bring them all back.
-        if (isDemo) await dismissDemoThreads();
+      const { threads: nextThreads, deletedIds } = await store.set(
+        deleteStoredChatsAtom,
+        (stored) => {
+          const isDemo = stored.find(({ id }) => id === threadId)?.metadata.isDemo;
+          return isDemo && deleteAllDemo
+            ? stored.filter(({ metadata }) => metadata.isDemo).map(({ id }) => id)
+            : [threadId];
+        },
+        params.threadId
+      );
 
-        return { nextThreads };
-      });
-
-      clearThreadChatError(threadId);
-
-      if (params.threadId === threadId) {
+      if (params.threadId && deletedIds.has(params.threadId)) {
         const nextThread = withUnsavedChats(nextThreads)[0];
 
         if (nextThread) {
@@ -600,22 +659,26 @@ const ThreadsList = () => {
     },
     [setSearch]
   );
-  const movedThreadRef = useRef<{ id: string; pinned: boolean } | null>(null);
+  const setMoved = useSetAtom(movedChatAtom);
+  useEffect(() => () => setMoved(null), [setMoved]);
   useEffect(() => {
-    const moved = movedThreadRef.current;
+    const moved = store.get(movedChatAtom);
     if (!moved) return;
     const listed = threads.find(({ id }) => id === moved.id);
     // The list re-reads storage after the change; wait for the copy that has it.
-    if (listed && Boolean(listed.metadata.pinned) !== moved.pinned) return;
-    movedThreadRef.current = null;
+    const keys = Object.keys(moved.metadata) as (keyof typeof moved.metadata)[];
+    if (listed && keys.some((key) => listed.metadata[key] !== moved.metadata[key])) return;
+    setMoved(null);
     if (!listed) return;
     requestAnimationFrame(() => {
       const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      listRef.current
-        ?.querySelector(`[data-thread-id="${CSS.escape(moved.id)}"]`)
-        ?.scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' });
+      const row = listRef.current?.querySelector<HTMLElement>(
+        `[data-thread-id="${CSS.escape(moved.id)}"]`
+      );
+      row?.scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' });
+      focusMovedChat(moved.id, listed.metadata.projectId);
     });
-  }, [threads]);
+  }, [setMoved, store, threads]);
 
   const renameThread = useCallback(async () => {
     if (!threadToRename) return;
@@ -635,16 +698,24 @@ const ThreadsList = () => {
 
   const togglePinned = useCallback(
     async (threadId: string, pinned: boolean) => {
-      movedThreadRef.current = { id: threadId, pinned };
+      setMoved({ id: threadId, metadata: { pinned: pinned || undefined } });
       try {
         await updateThreadMetadata(threadId, { pinned: pinned || undefined });
       } catch (error) {
-        movedThreadRef.current = null;
+        setMoved(null);
         console.error('Failed to pin chat:', error);
         toast.error(pinned ? "Couldn't pin the chat" : "Couldn't unpin the chat");
       }
     },
-    [updateThreadMetadata]
+    [setMoved, updateThreadMetadata]
+  );
+
+  const moveToProject = useCallback(
+    async (threadId: string, project: Project | undefined, from?: Project) => {
+      setMoved({ id: threadId, metadata: { projectId: project?.id } });
+      if (!(await moveChat(threadId, project, from))) setMoved(null);
+    },
+    [moveChat, setMoved]
   );
 
   /** Runs `use` with the chat's messages, which may still be on their way. */
@@ -714,6 +785,7 @@ const ThreadsList = () => {
     const isListedFork = Boolean(searchResults && item.metadata.fork);
     // A numbered fork's name already says so.
     const forkOf = isListedFork && root && !isNumberedForkName(name) ? root.metadata.name : null;
+    const project = findProject(projects, item.metadata);
 
     const renderMenuItems = (Menu: MenuParts) => (
       <>
@@ -735,6 +807,45 @@ const ThreadsList = () => {
           <PencilIcon className="size-3.5" />
           Rename
         </Menu.Item>
+        {!isDemo && !incognito && (
+          <Menu.Sub>
+            <Menu.SubTrigger className="gap-2">
+              <FolderInputIcon className="size-3.5" />
+              Move to project
+            </Menu.SubTrigger>
+            <Menu.SubContent
+              className={PROJECT_MENU}
+              collisionPadding={8}
+              sideOffset={isMobile && isTouchDevice() ? TOUCH_SUBMENU_OFFSET : undefined}>
+              <Menu.Item className="gap-2" onSelect={() => setProjectForm({ threadId: id })}>
+                <FolderPlusIcon className="size-3.5" />
+                New project
+              </Menu.Item>
+              {project && (
+                <Menu.Item
+                  className="gap-2"
+                  onSelect={() => void moveToProject(id, undefined, project)}>
+                  <XIcon className="size-3.5" />
+                  Remove from project
+                </Menu.Item>
+              )}
+              {projects.length > 0 && <Menu.Separator />}
+              {projects.map((other) => (
+                <Menu.Item
+                  key={other.id}
+                  className="gap-2"
+                  onSelect={() => {
+                    if (other !== project) void moveToProject(id, other);
+                  }}>
+                  <span className="min-w-0 flex-1 truncate">{other.name}</span>
+                  {other === project && (
+                    <CheckIcon aria-label="Current project" className="size-3.5 shrink-0" />
+                  )}
+                </Menu.Item>
+              ))}
+            </Menu.SubContent>
+          </Menu.Sub>
+        )}
         {incognito && (
           <Menu.Item className="gap-2" onSelect={() => void keepChat(id)}>
             <SaveIcon className="size-3.5" />
@@ -869,15 +980,13 @@ const ThreadsList = () => {
                     '[&.pending]:bg-primary/20',
                     isSelected &&
                       'bg-accent font-medium shadow-[inset_0_0_0_1px_hsl(var(--sidebar-primary)/0.3)] hover:bg-accent active:bg-accent',
-                    // Room for the More button while it shows, and always on touch.
-                    'group-hover/chat:pr-9 group-has-[:focus-visible]/chat:pr-9 group-has-[button[data-state=open]]/chat:pr-9',
-                    'pointer-coarse:pr-11 pointer-coarse:group-has-[:focus-visible]/chat:pr-11 pointer-coarse:group-has-[button[data-state=open]]/chat:pr-11',
+                    MORE_BUTTON_ROOM,
                     // The row a menu is open for, so it's clear which chat it acts on.
                     'group-data-[state=open]/menu-item:bg-sidebar-accent group-data-[state=open]/menu-item:shadow-[inset_0_0_0_1px_hsl(var(--sidebar-ring)/0.4)]',
-                    'group-has-[button[data-state=open]]/chat:bg-sidebar-accent group-has-[button[data-state=open]]/chat:shadow-[inset_0_0_0_1px_hsl(var(--sidebar-ring)/0.4)]',
                     // A search result adds lines, more than the menu's fixed row height. It always
                     // leaves room for the More button, so they don't wrap anew when it shows.
-                    (snippet || forkOf) && 'h-auto items-start py-2 pr-9 pointer-coarse:h-auto'
+                    (snippet || forkOf || (searchResults && project)) &&
+                      'h-auto items-start py-2 pr-9 pointer-coarse:h-auto'
                   )}>
                   <NavLink
                     to={messageLink ? messageLink.to : `/${id}`}
@@ -891,11 +1000,7 @@ const ThreadsList = () => {
                       }
 
                       clearThreadChatError(id);
-                      if (isMobile) {
-                        flushSync(() => setOpenMobile(false));
-                      } else {
-                        setOpenMobile(false);
-                      }
+                      closeSidebar();
                     }}
                     preventScrollReset
                     viewTransition={!isSelected}>
@@ -969,6 +1074,13 @@ const ThreadsList = () => {
                               ? getListedForkName(name)
                               : displayName}
                         </p>
+                        {/* The main list has a group for them. */}
+                        {pinned && project && !searchResults && (
+                          <PinIcon
+                            aria-label="Pinned"
+                            className="size-3 shrink-0 text-muted-foreground"
+                          />
+                        )}
                         {/* Outside search, the Examples group already says so. */}
                         {isDemo && searchResults && (
                           <Badge
@@ -981,6 +1093,12 @@ const ThreadsList = () => {
                       {forkOf && (
                         <span className="truncate text-left text-xs/4 font-normal text-muted-foreground">
                           Fork of {forkOf}
+                        </span>
+                      )}
+                      {searchResults && project && (
+                        <span className="flex min-w-0 items-center gap-1 text-xs/4 font-normal text-muted-foreground">
+                          <FolderIcon aria-label="Project" className="size-3 shrink-0" />
+                          <span className="truncate">{markTerms(project.name)}</span>
                         </span>
                       )}
                       {snippet && (
@@ -1049,6 +1167,110 @@ const ThreadsList = () => {
     );
   };
 
+  const renderProject = ({ project, groups: chats }: (typeof projectGroups)[number]) => {
+    const isExpanded = expandedProjects[project.id] ?? openProjectId === project.id;
+    const isSelected = params.projectId === project.id;
+    const isInNewChat = openProjectId === project.id && isOpenChatEmpty;
+    const Folder = isExpanded ? FolderOpenIcon : FolderIcon;
+    const openNewChat = () => {
+      closeSidebar();
+      void startChat(project.id);
+    };
+
+    const renderMenuItems = (Menu: MenuParts) => (
+      <>
+        <Menu.Item className="gap-2" onSelect={openNewChat}>
+          <PlusIcon className="size-3.5" />
+          New chat
+        </Menu.Item>
+        <Menu.Item className="gap-2" onSelect={() => setProjectForm({ id: project.id })}>
+          <PencilIcon className="size-3.5" />
+          Edit
+        </Menu.Item>
+        <Menu.Separator />
+        <Menu.Item
+          className="gap-2 text-destructive focus:bg-destructive/10 focus:text-destructive dark:text-red-400 dark:focus:text-red-400"
+          disabled={!hasLoaded}
+          onSelect={() => setProjectToDelete({ project, open: true })}>
+          <Trash2Icon className="size-3.5" />
+          Delete
+        </Menu.Item>
+      </>
+    );
+
+    return (
+      <SidebarMenuItem key={project.id} data-project-id={project.id}>
+        <Collapsible open={isExpanded}>
+          <ContextMenu>
+            {/* Only this row: its chats have menus of their own. */}
+            <ContextMenuTrigger asChild>
+              <div className="group/project flex items-center">
+                <div className="group/chat relative flex min-w-0 flex-1">
+                  <SidebarMenuButton
+                    asChild
+                    className={clsx(
+                      PLAIN_ROW,
+                      isSelected &&
+                        'bg-accent font-medium shadow-[inset_0_0_0_1px_hsl(var(--sidebar-primary)/0.3)] hover:bg-accent active:bg-accent',
+                      MORE_BUTTON_ROOM,
+                      'group-data-[state=open]/project:bg-sidebar-accent group-data-[state=open]/project:shadow-[inset_0_0_0_1px_hsl(var(--sidebar-ring)/0.4)]'
+                    )}>
+                    <NavLink
+                      to={`/project/${project.id}`}
+                      onClick={(event) => {
+                        if (isSelected) event.preventDefault();
+                        closeSidebar();
+                      }}>
+                      <Folder aria-hidden="true" className="text-muted-foreground" />
+                      <span className="truncate" title={project.name}>
+                        {project.name}
+                      </span>
+                    </NavLink>
+                  </SidebarMenuButton>
+                  <MoreMenu name={project.name}>{renderMenuItems(dropdownMenuParts)}</MoreMenu>
+                </div>
+                <CollapsibleTrigger asChild>
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    className="ml-0.5 size-7 shrink-0 text-muted-foreground pointer-coarse:size-11"
+                    aria-label={`Chats in ${project.name}`}
+                    onClick={() =>
+                      setExpandedProjects((current) => ({ ...current, [project.id]: !isExpanded }))
+                    }>
+                    <ChevronRightIcon
+                      className={clsx(
+                        'size-4 transition-transform duration-150 motion-reduce:transition-none',
+                        isExpanded && 'rotate-90'
+                      )}
+                    />
+                  </Button>
+                </CollapsibleTrigger>
+              </div>
+            </ContextMenuTrigger>
+            <ContextMenuContent>{renderMenuItems(contextMenuParts)}</ContextMenuContent>
+          </ContextMenu>
+          <CollapsibleContent>
+            <SidebarMenu className="pt-1 pl-3">
+              <SidebarMenuItem className="flex">
+                <SidebarMenuButton
+                  className={clsx(PLAIN_ROW, 'text-muted-foreground')}
+                  isActive={isInNewChat}
+                  aria-current={isInNewChat ? 'page' : undefined}
+                  aria-label={`New chat in ${project.name}`}
+                  onClick={openNewChat}>
+                  <PlusIcon aria-hidden="true" />
+                  <span>New chat</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              {chats.map(renderGroup)}
+            </SidebarMenu>
+          </CollapsibleContent>
+        </Collapsible>
+      </SidebarMenuItem>
+    );
+  };
+
   const header = (
     <div className="relative z-10 shrink-0 p-1 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-2 after:bg-linear-to-b after:from-card after:to-transparent">
       <div
@@ -1062,6 +1284,21 @@ const ThreadsList = () => {
           }
         }}>
         <h2 className="chat-search-title px-2 text-sm font-semibold">Chats</h2>
+        {hasLoaded && (
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label="New project"
+            title="New project"
+            inert={isSearchOpen}
+            className="chat-search-title ml-auto rounded-xl text-muted-foreground pointer-coarse:size-11"
+            onClick={() => {
+              setOpenMobile(false);
+              setProjectForm({});
+            }}>
+            <FolderPlusIcon />
+          </Button>
+        )}
         {(canSearch || isSearchOpen) && (
           <>
             <div className="chat-search-field absolute inset-0" inert={!isSearchOpen}>
@@ -1100,7 +1337,7 @@ const ThreadsList = () => {
                 isSearchOpen ? closeSearch(detail === 0) : openSearch(detail === 0)
               }
               className={clsx(
-                'relative ml-auto rounded-xl text-muted-foreground pointer-coarse:size-11',
+                'relative rounded-xl text-muted-foreground pointer-coarse:size-11',
                 isSearchOpen && 'hover:bg-transparent'
               )}>
               <SearchIcon className="chat-search-icon" />
@@ -1122,7 +1359,7 @@ const ThreadsList = () => {
     </div>
   );
 
-  if (!isPending && !threads.length) {
+  if (!isPending && !threads.length && !projects.length) {
     return (
       <>
         {header}
@@ -1145,6 +1382,50 @@ const ThreadsList = () => {
         isInstant={isSearchInstant && !isSearchOpen}
       />
       <ScrollArea ref={listRef} className="threads-scroll min-h-0 flex-1 overflow-hidden">
+        {projectGroups.length > 0 && (
+          <Collapsible open={areProjectsOpen} onOpenChange={foldProjects} asChild>
+            <SidebarGroup className="px-1">
+              <SidebarGroupLabel asChild>
+                <CollapsibleTrigger data-projects-toggle="" className={GROUP_TOGGLE}>
+                  Projects
+                  <ChevronRightIcon
+                    aria-hidden="true"
+                    className={clsx(
+                      'transition-transform duration-150 motion-reduce:transition-none',
+                      areProjectsOpen && 'rotate-90'
+                    )}
+                  />
+                </CollapsibleTrigger>
+              </SidebarGroupLabel>
+              <CollapsibleContent>
+                <SidebarGroupContent>
+                  <SidebarMenu>
+                    {shownProjects.map(renderProject)}
+                    {canFoldProjects && (
+                      <SidebarMenuItem className="flex">
+                        <SidebarMenuButton
+                          className={clsx(PLAIN_ROW, 'text-muted-foreground')}
+                          aria-expanded={areAllProjectsShown}
+                          onClick={() => setAreAllProjectsShown(!areAllProjectsShown)}>
+                          <ChevronDownIcon
+                            aria-hidden="true"
+                            className={clsx(areAllProjectsShown && 'rotate-180')}
+                          />
+                          <span>
+                            {areAllProjectsShown
+                              ? 'Show fewer'
+                              : `Show all ${projectGroups.length}`}
+                            <span className="sr-only"> projects</span>
+                          </span>
+                        </SidebarMenuButton>
+                      </SidebarMenuItem>
+                    )}
+                  </SidebarMenu>
+                </SidebarGroupContent>
+              </CollapsibleContent>
+            </SidebarGroup>
+          </Collapsible>
+        )}
         {pinnedGroups.length > 0 && (
           <SidebarGroup className="px-1">
             <SidebarGroupLabel>Pinned</SidebarGroupLabel>
@@ -1155,7 +1436,8 @@ const ThreadsList = () => {
         )}
         <SidebarGroup
           className={clsx('px-1', hasLoaded && !chatGroups.length && !searchResults && 'py-0')}>
-          {(searchResults || (pinnedGroups.length > 0 && chatGroups.length > 0)) && (
+          {(searchResults ||
+            (pinnedGroups.length + projectGroups.length > 0 && chatGroups.length > 0)) && (
             <SidebarGroupLabel className="justify-between">
               {searchResults ? (isSimilarOnly ? 'Similar titles' : 'Results') : 'Recent'}
               {searchResults && searchResults.length > 0 && (
@@ -1207,6 +1489,20 @@ const ThreadsList = () => {
                 onCloseAutoFocus={returnFocusToChat}
               />
             )}
+            {projectToDelete && (
+              <DeleteProject
+                // As it is now, for Undo: another tab may have edited it since.
+                project={
+                  projects.find(({ id }) => id === projectToDelete.project.id) ??
+                  projectToDelete.project
+                }
+                chats={threads.filter(({ metadata }) =>
+                  findProject([projectToDelete.project], metadata)
+                )}
+                open={projectToDelete.open}
+                onOpenChange={(open) => setProjectToDelete({ ...projectToDelete, open })}
+              />
+            )}
             <DeleteAlert
               open={threadToDelete !== null}
               isDemo={threads.some(({ id, metadata }) => id === threadToDelete && metadata.isDemo)}
@@ -1241,7 +1537,7 @@ const ThreadsList = () => {
           <Collapsible open={isExamplesOpen} onOpenChange={setExamplesOpen} asChild>
             <SidebarGroup className="px-1">
               <SidebarGroupLabel asChild>
-                <CollapsibleTrigger className="w-full justify-between hover:bg-sidebar-accent hover:text-sidebar-foreground pointer-coarse:h-11">
+                <CollapsibleTrigger className={GROUP_TOGGLE}>
                   Examples
                   <ChevronRightIcon
                     aria-hidden="true"

@@ -65,6 +65,7 @@ interface IGetGeneratedTextBase {
   provider?: modelProviderType;
   profile: profilesType;
   customInstructions?: string;
+  projectInstructions?: string;
   modelConfig?: IBaseModelConfig;
   imageAttachments?: ImageAttachment[];
   /** Only used with the user's own key; the hosted server has no image models. */
@@ -114,6 +115,7 @@ export const getGeneratedText = async ({
   getToken,
   apiKey,
   customInstructions,
+  projectInstructions,
   modelConfig,
   imageAttachments,
   imageTool,
@@ -134,6 +136,7 @@ export const getGeneratedText = async ({
     profile,
     model,
     customInstructions,
+    projectInstructions,
     modelConfig,
     imageAttachments,
     maxRetries,
@@ -171,6 +174,7 @@ export const getGeneratedText = async ({
         provider,
         profile,
         customInstructions,
+        projectInstructions,
         modelConfig,
         language: (language || 'en-US') as Parameters<typeof streamByokText>[0]['language'],
         prompt,

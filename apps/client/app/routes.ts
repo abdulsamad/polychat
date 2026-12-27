@@ -18,6 +18,7 @@ export default [
         route('/movie/:universeId/story/:storyId', 'routes/movie-story.tsx'),
         route('/movie/:universeId/:section?', 'routes/movie-universe.tsx'),
       ]),
+      route('/project/:projectId', 'routes/project.tsx'),
       route('/:threadId?', 'routes/home.tsx'),
       route('/*', 'routes/not-found.tsx'), // Fix for dev server error
     ]),

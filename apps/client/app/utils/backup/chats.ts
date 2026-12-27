@@ -86,6 +86,7 @@ const threadSchema = z.object({
       })
     ),
     pinned: optional(z.boolean()),
+    projectId: optional(idSchema),
   }),
 });
 

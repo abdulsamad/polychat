@@ -10,6 +10,7 @@ import { getDefaultThread, type IMessage } from '@/store';
 import {
   MAX_FORK_DEPTH,
   createFork,
+  getFamilyIds,
   getForkLineage,
   getForkLinksByMessage,
   getForkName,
@@ -249,4 +250,19 @@ test('a numbered fork lists by its number under its chat', () => {
   assert.equal(getListedForkName('Fork 2 of Trip plan'), 'Fork 2');
   assert.equal(getListedForkName('Make it cheaper'), 'Make it cheaper');
   assert.equal(getListedForkName('Forked 2 of Trip'), 'Forked 2 of Trip');
+});
+
+test("a fork joins its source's project, and the family is found from any of its chats", () => {
+  const root = named('Trip');
+  const inProject = { ...root, metadata: { ...root.metadata, projectId: 'p' } };
+  const first = createFork(inProject, chat, 'a1')!.thread;
+  const second = createFork(first, chat, 'a2')!.thread;
+  assert.equal(second.metadata.projectId, 'p');
+  assert.ok(!('projectId' in createFork(root, chat, 'a1')!.thread.metadata));
+  const all = [second, first, named('Other'), inProject];
+  for (const { id } of [root, first, second]) {
+    assert.deepEqual(getFamilyIds(all, id), new Set([root.id, first.id, second.id]));
+  }
+  // Its first chat is gone.
+  assert.deepEqual(getFamilyIds([second, first], first.id), new Set([first.id, second.id]));
 });

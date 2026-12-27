@@ -26,6 +26,7 @@ import {
   workspaceReadyAtom,
   type ChatJob,
 } from '@/store';
+import { projectsSyncEffect } from '@/store/projects';
 import {
   getChatsBusyElsewhere,
   onChatBusyElsewhere,
@@ -62,6 +63,7 @@ const ChatQueueProvider = () => {
   // Settings opens from every page.
   useAtomValue(configSaveEffect);
   useAtomValue(assistantsSyncEffect);
+  useAtomValue(projectsSyncEffect);
   useAtomValue(restoreSyncEffect);
   useAtomValue(assistantDraftsSessionEffect);
   const store = useStore();

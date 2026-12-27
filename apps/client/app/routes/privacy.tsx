@@ -42,7 +42,7 @@ const Privacy = () => (
 
     <LegalSection title="What stays in your browser">
       <p>
-        Your chats, attached files, generated images, saved videos, assistants,
+        Your chats, attached files, generated images, saved videos, assistants, projects,
         {features.savedReports && ' saved reports,'} settings, Compare history and Movie Maker
         projects are stored in this browser. They don&apos;t sync to other devices. They aren&apos;t
         encrypted, so anyone who can use this browser can read them. Each chat, message and file is
@@ -54,6 +54,10 @@ const Privacy = () => (
         without saving is gone once you close or reload the tab.
       </p>
       <p>
+        A project&apos;s instructions go to the text model with each message in its chats, unless
+        the chat uses the translator. They stay in this browser otherwise.
+      </p>
+      <p>
         Incognito chats aren&apos;t saved
         {features.savedReports && ', but a report you save from one is'}. The model&apos;s provider
         still receives what you send in them.
@@ -63,8 +67,8 @@ const Privacy = () => (
     <LegalSection title="Free models">
       <p>
         When you use a free model, your message, its files, the earlier messages the model needs,
-        your assistant&apos;s instructions and today&apos;s date pass through our server. It sends
-        them on and doesn&apos;t store them. They go to one of these:
+        your assistant&apos;s and project&apos;s instructions and today&apos;s date pass through our
+        server. It sends them on and doesn&apos;t store them. They go to one of these:
       </p>
       <LegalList>
         <li>

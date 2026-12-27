@@ -126,7 +126,7 @@ test('a JSON export holds its files, counts what is missing, and imports elsewhe
     return 'blob:export';
   };
   const { pinned: _pinned, ...metadata } = getDefaultThread().metadata;
-  const thread = { ...getDefaultThread(), metadata };
+  const thread = { ...getDefaultThread(), metadata: { ...metadata, projectId: 'my-project' } };
   const metadataOf = { timestamp: 1, model: 'claude-x', profile: null };
   const own = [
     {
@@ -136,6 +136,14 @@ test('a JSON export holds its files, counts what is missing, and imports elsewhe
       content: 'm',
       metadata: metadataOf,
       imageAttachments: [pointer, gone],
+    },
+    {
+      id: 'r',
+      role: 'assistant',
+      type: 'text',
+      content: 'Hi',
+      reasoning: 'They said two weeks',
+      metadata: { ...metadataOf, profile: 'normal', hadProjectInstructions: true },
     },
   ] as unknown as IMessage[];
   try {
@@ -153,11 +161,17 @@ test('a JSON export holds its files, counts what is missing, and imports elsewhe
     delete (globalThis as { document?: unknown }).document;
     delete (globalThis as { window?: unknown }).window;
   }
+  // The whole chat, thinking included, as with a person's own assistant. Its project isn't in it.
+  assert.doesNotMatch(await exported!.text(), /projectId|my-project/);
   // As in another browser.
   await deleteAllChats();
   const result = parseThreadExport(await exported!.text());
   assert.ok(result.ok);
-  assert.deepEqual(result.chat.messages[0].imageAttachments, [file, gone]);
+  const [asked, answer] = result.chat.messages;
+  assert.deepEqual(asked.imageAttachments, [file, gone]);
+  // Imported, its thinking still stays out of a page.
+  assert.equal(answer.reasoning, 'They said two weeks');
+  assert.equal(getExportedThinking(answer), undefined);
 });
 
 const reply = (metadata: object, more: object = {}) =>
@@ -178,6 +192,7 @@ test('thinking leaves with a page only when a built-in assistant wrote it', () =
   assert.equal(getExportedThinking(reply({ profile: 'custom', assistantName: 'Mine' })), undefined);
   assert.equal(getExportedThinking(reply({ profile: 'custom' })), undefined);
   assert.equal(getExportedThinking(reply({ assistantName: 'Mine' })), undefined);
+  assert.equal(getExportedThinking(reply({ hadProjectInstructions: true })), undefined);
   // It can't be told who wrote it.
   assert.equal(getExportedThinking(reply({ profile: null })), undefined);
   assert.equal(getExportedThinking(reply({ profile: undefined })), undefined);

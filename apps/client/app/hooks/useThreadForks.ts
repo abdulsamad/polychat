@@ -19,6 +19,7 @@ import {
 import { getActiveWorkspaceAccount, getThreads, updateThreads } from '@/utils/storage';
 import {
   createFork,
+  getFamilyIds,
   getForkLineage,
   getForkLinksByMessage,
   getForkName,
@@ -39,16 +40,17 @@ export const canToggleIncognitoAtom = atom((get) => {
   return !(sourceId && get(incognitoThreadsAtom).some(({ id }) => id === sourceId));
 });
 
-/** Saved chats plus this tab's incognito chats, newest incognito first. */
-export const useAllThreads = (reloadKey?: unknown) => {
-  const incognitoThreads = useAtomValue(incognitoThreadsAtom);
+/** The saved chats, or null until they are read, which can fail. */
+export const useStoredThreads = (reloadKey?: unknown) => {
   const workspaceReady = useAtomValue(workspaceReadyAtom);
   const threadsRefresh = useAtomValue(threadsRefreshAtom);
-  const [storedThreads, setStoredThreads] = useState<IThreads>([]);
+  const [threads, setThreads] = useState<IThreads | null>(null);
+  const [hasFailed, setHasFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!workspaceReady) {
-      setStoredThreads([]);
+      setThreads(null);
       return;
     }
     let cancelled = false;
@@ -57,17 +59,35 @@ export const useAllThreads = (reloadKey?: unknown) => {
     void waitForPersistence()
       .catch(() => undefined)
       .then(getThreads)
-      .then((threads) => {
-        if (!cancelled && getActiveWorkspaceAccount() === accountId) setStoredThreads(threads);
+      .then((stored) => {
+        if (cancelled || getActiveWorkspaceAccount() !== accountId) return;
+        setThreads(stored);
+        setHasFailed(false);
+      })
+      .catch((error) => {
+        console.error('Failed to read the chats', error);
+        if (!cancelled) setHasFailed(true);
       });
     return () => {
       cancelled = true;
     };
-  }, [workspaceReady, threadsRefresh, reloadKey]);
+  }, [workspaceReady, threadsRefresh, reloadKey, attempt]);
+
+  const retry = useCallback(() => setAttempt((value) => value + 1), []);
+  return { threads, hasFailed, retry };
+};
+
+/** Saved chats plus this tab's incognito chats, newest incognito first. */
+export const useAllThreads = (reloadKey?: unknown) => {
+  const incognitoThreads = useAtomValue(incognitoThreadsAtom);
+  const { threads: storedThreads } = useStoredThreads(reloadKey);
 
   return useMemo(() => {
     const incognitoIds = new Set(incognitoThreads.map(({ id }) => id));
-    return [...incognitoThreads, ...storedThreads.filter(({ id }) => !incognitoIds.has(id))];
+    return [
+      ...incognitoThreads,
+      ...(storedThreads ?? []).filter(({ id }) => !incognitoIds.has(id)),
+    ];
   }, [incognitoThreads, storedThreads]);
 };
 
@@ -78,10 +98,10 @@ export const useThreadFamily = () => {
 
   return useMemo(() => {
     if (!thread) return { lineage: [], linksByMessage: new Map() };
-    const rootId = thread.metadata.fork?.rootId ?? thread.id;
     // The open chat's own record is the freshest; the list may lag a rename.
+    const familyIds = getFamilyIds([thread, ...threads], thread.id);
     const family = threads
-      .filter(({ id, metadata }) => id === rootId || metadata.fork?.rootId === rootId)
+      .filter(({ id }) => familyIds.has(id))
       .map((item) => (item.id === thread.id ? thread : item));
     return {
       lineage: getForkLineage(thread, family),

@@ -2,6 +2,8 @@
 export interface SearchableThread {
   id: string;
   name: string;
+  /** The name of the project it is in. */
+  project?: string;
   /** The last message a fork copied. Its own messages, after it, tell it from its family. */
   copiedUpTo?: string;
 }
@@ -244,8 +246,9 @@ const findSimilarTitles = (threads: SearchableThread[], terms: string[]): Thread
 
 /**
  * Threads whose title and messages together contain every word of the query, each with a snippet
- * that shows as many of the words its title lacks as it can. Those whose title has every word
- * come first; otherwise the order given is kept. With no match at all, titles that come close.
+ * that shows as many of the words its title lacks as it can. Those whose title has every word come
+ * first, and those that need their project's name for one come last; otherwise the order given is
+ * kept. With no match at all, titles that come close.
  */
 export const searchThreads = (
   threads: SearchableThread[],
@@ -255,9 +258,17 @@ export const searchThreads = (
   const terms = toSearchTerms(query);
   if (!terms.length) return threads.map(({ id }) => ({ id }));
 
+  // Many chats share a project.
+  const projectNames = new Map<string, string>();
+  const inProject = (project: string, term: string) => {
+    const known = projectNames.get(project) ?? fold(toPlainText(project));
+    projectNames.set(project, known);
+    return known.includes(term);
+  };
   const titleMatches: ThreadSearchResult[] = [];
   const otherMatches: ThreadSearchResult[] = [];
-  threads.forEach(({ id, name, copiedUpTo }) => {
+  const projectMatches: ThreadSearchResult[] = [];
+  threads.forEach(({ id, name, project, copiedUpTo }) => {
     // As shown, and as the query is cleaned, so `my_func_()` is found by its own name.
     const titles = [fold(name.normalize('NFC')), fold(toPlainText(name))];
     const messages = messagesByThread[id] || [];
@@ -270,7 +281,10 @@ export const searchThreads = (
     const inTitle = (term: string) => titles.some((title) => title.includes(term));
     const found = (term: string) =>
       inTitle(term) || texts.some(({ folded }) => folded.includes(term));
-    if (!terms.every(found)) return;
+    const isFound = terms.every(found);
+    if (!isFound && !(project && terms.every((term) => found(term) || inProject(project, term)))) {
+      return;
+    }
 
     const missing = terms.filter((term) => !inTitle(term));
     const wanted = missing.length ? missing : terms;
@@ -283,12 +297,12 @@ export const searchThreads = (
     );
     // The title is the match, and a message that repeats part of it isn't where to go.
     const isPlace = missing.length || terms.every((term) => message?.folded.includes(term));
-    (missing.length ? otherMatches : titleMatches).push({
+    (!isFound ? projectMatches : missing.length ? otherMatches : titleMatches).push({
       id,
       snippet,
       messageId: snippet && isPlace ? message?.id : undefined,
     });
   });
-  const matches = [...titleMatches, ...otherMatches];
+  const matches = [...titleMatches, ...otherMatches, ...projectMatches];
   return matches.length ? matches : findSimilarTitles(threads, terms);
 };

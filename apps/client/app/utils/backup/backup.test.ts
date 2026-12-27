@@ -47,6 +47,7 @@ import {
   type IThreads,
 } from '@/store';
 import type { Assistant } from '@/utils/assistants';
+import { findProject, type Project } from '@/utils/projects';
 import { MAX_SAVED_REPORTS } from '@/utils/saved-reports/limits';
 import type { SavedReport } from '@/utils/saved-reports/schema';
 import {
@@ -87,6 +88,7 @@ import {
   setUserSettings,
   sweepMovieStorage,
   updateAssistants,
+  updateProjects,
   updateThreads,
   updateSavedReports,
   type ICompareRun,
@@ -337,6 +339,13 @@ const makeUniverse = () => {
   return { bundle, files };
 };
 
+const trip: Project = {
+  id: 'trip',
+  name: 'Trip',
+  instructions: 'Two weeks in April.',
+  createdAt: 4,
+};
+
 /** One of everything, in the open workspace. Returns what a restore should bring back. */
 const fillWorkspace = async () => {
   await setConfig({ ...defaultConfig, language: 'hi-IN', customInstructions: 'Old text' });
@@ -346,12 +355,13 @@ const fillWorkspace = async () => {
   );
   deviceStorage.set('theme', 'dark').set('polychat-compare-blind', '1');
   await updateAssistants(() => [assistant]);
+  await updateProjects(() => [trip]);
   await updateSavedReports(() => [monthly]);
   await setThreads([
     chat(20, {
       fork: { rootId: id(10), parentId: id(10), sourceId: id(10), messageId: id(2), depth: 1 },
     }),
-    chat(10, { pinned: true }),
+    chat(10, { pinned: true, projectId: trip.id }),
     chat(1, { isDemo: true }),
   ]);
   await setMessages({ [id(10)]: richChat, [id(20)]: richChat.slice(0, 2), [id(1)]: [message(9)] });
@@ -374,6 +384,7 @@ const snapshot = async () => {
     language: (await getConfig())?.language,
     defaults: await getUserSettings(),
     assistants: await updateAssistants(),
+    projects: await updateProjects(),
     steps: await updateSavedReports(),
     threads: await getThreads(),
     // With the files themselves, which the ones that came back have to have too.
@@ -457,6 +468,7 @@ test('everything comes back in another browser', async () => {
     {
       settings: 'Look, language and how new chats begin',
       assistants: '1 assistant',
+      projects: '1 project',
       'saved-reports': '1 saved report',
       chats: '2 chats',
       videos: '1 video',
@@ -513,6 +525,7 @@ test('restoring the same file twice adds nothing', async () => {
   assert.deepEqual(summaries(result), {
     settings: 'Kept yours',
     assistants: '1 already here',
+    projects: '1 already here',
     'saved-reports': '1 already here',
     chats: '2 already here',
     videos: '1 already here',
@@ -559,6 +572,44 @@ test('an assistant changed here stays, and the saved one comes in beside it, onc
       ['Writer', 'Changed.'],
     ]);
   }
+});
+
+test('a project changed here stays, and the chats in the file go into it', async () => {
+  await updateProjects(() => [trip]);
+  await setThreads([chat(1, { projectId: trip.id })]);
+  await setMessages({ [id(1)]: [message(11)] });
+  const file = await backUp();
+  await deleteAllChats();
+  const changed = { ...trip, name: 'Japan' };
+  await updateProjects(() => [changed]);
+  const store = openWorkspace('old');
+  for (const added of ['1 added', '1 already here']) {
+    const result = await restoreBackup(file, { store, replacing: new Set() });
+    assert.equal(summaries(result).chats, added);
+    assert.equal(result.hasDifferent, true);
+    assert.deepEqual(await updateProjects(), [changed]);
+    const [{ metadata }] = await getThreads();
+    assert.equal(findProject([changed], metadata), changed);
+  }
+});
+
+test('projects in a crafted file are checked, and a chat of a missing one still comes in', async () => {
+  const lines = [
+    { ...trip, id: 'one', name: ' ' },
+    { ...trip, id: 'two', instructions: 'x'.repeat(4001) },
+    { ...trip, id: '../three' },
+    { ...trip, id: 'four', createdAt: 'now' },
+    { ...trip, id: 'five', secret: true },
+  ].map((item) => ({ section: 'projects', item }));
+  const own = chat(1, { projectId: 'gone' });
+  const store = openWorkspace('new');
+  await restoreBackup(handmade([...lines, chatLine(own, [message(11)])]), {
+    store,
+    replacing: new Set(),
+  });
+  assert.deepEqual(await updateProjects(), [{ ...trip, id: 'five' }]);
+  const [{ metadata }] = await getThreads();
+  assert.equal(findProject(await updateProjects(), metadata), undefined);
 });
 
 test('saved reports changed here stay, and the ones in the file come in beside them, once', async () => {
@@ -1360,6 +1411,7 @@ test('a restore stopped part way says what is left of each section', async () =>
     assert.deepEqual(summaries(result), {
       settings: 'Kept yours',
       assistants: '1 added',
+      projects: '1 added',
       'saved-reports': '1 added',
       chats: '2 added',
       videos: '1 added, 2 not restored yet',

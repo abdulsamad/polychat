@@ -97,6 +97,7 @@ export const createFork = (
         messageId,
         depth: atLimit ? MAX_FORK_DEPTH : sourceDepth + 1,
       },
+      ...(source.metadata.projectId && { projectId: source.metadata.projectId }),
       ...(incognito || source.metadata.incognito ? { incognito: true } : {}),
     },
   };
@@ -108,6 +109,15 @@ export const createFork = (
   });
 
   return { thread, messages };
+};
+
+/** The ids of a chat, the chat it was first forked from, and all forks of that one. */
+export const getFamilyIds = (threads: readonly Thread[], threadId: ThreadId) => {
+  const rootId = threads.find(({ id }) => id === threadId)?.metadata.fork?.rootId ?? threadId;
+  const family = threads.filter(
+    ({ id, metadata }) => id === rootId || metadata.fork?.rootId === rootId
+  );
+  return new Set<ThreadId>([threadId, ...family.map(({ id }) => id)]);
 };
 
 /** One sidebar row and the forks grouped under it, newest first. */

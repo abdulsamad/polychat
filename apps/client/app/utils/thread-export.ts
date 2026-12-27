@@ -101,8 +101,8 @@ export const exportThreadMarkdown = (name: string, messages: readonly IMessage[]
   );
 
 /**
- * Everything stored for the chat: its record (settings and metadata) and its messages, with their
- * files in them. Resolves to how many files this browser no longer has.
+ * Everything stored for the chat but its project: its record (settings and metadata) and its
+ * messages, with their files in them. Resolves to how many files this browser no longer has.
  */
 export const exportThreadJson = async (
   name: string,
@@ -110,7 +110,9 @@ export const exportThreadJson = async (
   messages: readonly IMessage[]
 ) => {
   const whole = await withFiles(messages);
-  const file = new Blob([JSON.stringify({ thread, messages: whole }, null, 2)], {
+  const { projectId: _project, ...metadata } = thread.metadata;
+  const record = { ...thread, metadata };
+  const file = new Blob([JSON.stringify({ thread: record, messages: whole }, null, 2)], {
     type: 'application/json;charset=utf-8',
   });
   downloadBlob(file, getExportFileName(name, 'json'));
@@ -125,14 +127,16 @@ export const isExported = ({ metadata: { requestState } }: IMessage) =>
   requestState !== 'failed' && requestState !== 'unsent' && requestState !== 'queued';
 
 /**
- * The thinking that may leave with a chat. One of the person's own assistants can quote its
- * instructions there, so theirs stays out, and so does that of a reply that doesn't say who wrote it.
+ * The thinking that may leave with a chat. It can quote the instructions of the person's own
+ * assistant or project, so with those it stays out, and so does that of a reply that doesn't say who
+ * wrote it.
  */
 export const getExportedThinking = ({ role, reasoning, metadata }: IMessage) =>
   role === 'assistant' &&
   metadata.profile &&
   metadata.profile !== 'custom' &&
   !metadata.assistantName &&
+  !metadata.hadProjectInstructions &&
   reasoning?.trim()
     ? reasoning
     : undefined;
