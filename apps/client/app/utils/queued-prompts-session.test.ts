@@ -17,7 +17,7 @@ import {
   restoreChatQueueAtom,
   enqueueChatJobAtom,
   chatQueueRestoredAtom,
-  activeChatJobAtom,
+  activeChatJobsAtom,
   resumeChatQueueAtom,
   type ChatJob,
   type IMessage,
@@ -124,11 +124,11 @@ test('waiting prompts come back on hold after a reload, in order, history left t
   store.set(restoreChatQueueAtom, restored.jobs);
   assert.equal(store.get(pausedChatQueuesAtom)[thread.id], 'reloaded');
   store.set(dequeueNextChatJobAtom);
-  assert.equal(store.get(activeChatJobAtom), null, 'nothing goes out unasked');
+  assert.equal(store.get(activeChatJobsAtom).length, 0, 'nothing goes out unasked');
 
   store.set(resumeChatQueueAtom, thread.id);
   store.set(dequeueNextChatJobAtom);
-  assert.equal(store.get(activeChatJobAtom)?.id, 'b');
+  assert.equal(store.get(activeChatJobsAtom)[0]?.id, 'b');
   assert.deepEqual(
     store.get(queuedChatJobsAtom).map(({ id }) => id),
     ['c']

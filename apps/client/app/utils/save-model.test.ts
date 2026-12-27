@@ -9,7 +9,7 @@ import { createStore } from 'jotai';
 import type { ImageAttachment } from 'utils';
 
 import {
-  activeChatJobAtom,
+  activeChatJobsAtom,
   cancelQueuedChatJobAtom,
   chatsBusyElsewhereAtom,
   clearThreadMessagesAtom,
@@ -693,7 +693,7 @@ const run = async (seed: number, { mock }: TestContext) => {
   } finally {
     fileStore.isWriting = false;
     failing.clear();
-    store.set(activeChatJobAtom, null);
+    store.set(activeChatJobsAtom, []);
     store.set(workspaceReadyAtom, false);
     store.set(threadAtom, null);
     store.set(clearThreadMessagesAtom);

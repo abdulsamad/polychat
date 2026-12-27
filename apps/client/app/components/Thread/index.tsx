@@ -15,7 +15,7 @@ import { ArrowDownIcon, HistoryIcon, KeyRoundIcon, RotateCcwIcon } from 'lucide-
 import { toast } from 'sonner';
 
 import {
-  activeChatJobAtom,
+  threadActiveJobAtom,
   byokHintAtom,
   editorAtom,
   threadAtom,
@@ -113,7 +113,7 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
   const byokHint = useAtomValue(byokHintAtom);
   const openByokSettings = useOpenByokSettings();
   const queuedJob = useAtomValue(threadQueuedJobAtom);
-  const activeJob = useAtomValue(activeChatJobAtom);
+  const activeJob = useAtomValue(threadActiveJobAtom);
   const queuedJobs = useAtomValue(threadQueuedJobsAtom);
   const isQueuePaused = useAtomValue(threadQueuePausedAtom);
   const pauseReason = useAtomValue(threadQueuePauseReasonAtom);

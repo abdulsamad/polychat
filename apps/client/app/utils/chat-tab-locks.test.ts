@@ -7,7 +7,7 @@ import { createStore } from 'jotai';
 
 import {
   chatsBusyElsewhereAtom,
-  activeChatJobAtom,
+  activeChatJobsAtom,
   getDefaultThread,
   giveUpChatAtom,
   hydrateThreadMessagesAtom,
@@ -205,7 +205,7 @@ test('prompts given up to another tab come back as not sent if its copy lacks th
       message('y', 'user', 'queued'),
     ],
   });
-  store.set(activeChatJobAtom, job('x'));
+  store.set(activeChatJobsAtom, [job('x')]);
   store.set(queuedChatJobsAtom, [job('y')]);
 
   assert.equal(store.set(giveUpChatAtom, thread.id), true);
