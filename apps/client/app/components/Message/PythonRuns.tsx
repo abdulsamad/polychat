@@ -5,6 +5,7 @@ import type { PythonProgress, PythonRun } from 'utils';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { cn } from '@/utils';
 import CodeBlock from './CodeBlock';
+import MoreRunsQuestion from './MoreRunsQuestion';
 import { ChartFigure, Output, PythonStatus, RunNote } from './PythonOutput';
 import { useIsStaticExport } from './static-export';
 
@@ -106,7 +107,11 @@ const PythonRuns = ({
         ))}
       </div>
     ))}
-    {progress && <PythonStatus progress={progress} isAnnounced={isAnnounced} />}
+    {progress?.phase === 'asking' ? (
+      <MoreRunsQuestion runs={progress.runs} more={progress.more} />
+    ) : (
+      progress && <PythonStatus progress={progress} isAnnounced={isAnnounced} />
+    )}
     {/* Only as it happens: a chat opened later has the warnings to read. */}
     {isStreaming && isAnnounced && (
       <span role="status" className="sr-only">

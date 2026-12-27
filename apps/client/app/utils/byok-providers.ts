@@ -4,7 +4,6 @@ import {
   RetryError,
   generateImage,
   generateText,
-  isStepCount,
   jsonSchema,
   NoObjectGeneratedError,
   Output,
@@ -89,6 +88,7 @@ import {
 } from './python/libraries';
 import {
   describeResult,
+  MAX_MODEL_OUTPUT_CHARS,
   MAX_CODE_CHARS,
   PythonLibraryError,
   type PythonResult,
@@ -156,14 +156,26 @@ const MAX_PAGE_READS = 3;
 const MAX_IMAGE_SEARCHES = 3;
 /** Room for each search and page read in a step of its own, a picture, and the reply. */
 const MAX_STEPS = MAX_WEB_SEARCHES + MAX_PAGE_READS + 2;
-const MAX_PYTHON_RUNS = 5;
+const MAX_PYTHON_RUNS = 10;
+/** From here on each result says how many are left, so the file is made before they run out. */
+const FEW_PYTHON_RUNS = 3;
+
+const describeRunsLeft = (left: number, canAskForMore: boolean) => {
+  if (left > FEW_PYTHON_RUNS) return '';
+  if (left <= 0 && canAskForMore) {
+    return '\n\n[No Python runs are left. If the work is done, answer now. If it is not, run Python again: the user is then asked to allow more runs.]';
+  }
+  if (left <= 0) return '\n\n[That was the last Python run in this reply.]';
+  return `\n\n[Python runs left in this reply: ${left}. If the user asked for a file and it is not made yet, write it now with what you have, and mark what you could not read.]`;
+};
 
 // The same in every request: naming the chat's files here would undo Claude's cache whenever one is
 // added. The new prompt names them instead (see toModelMessage).
 const PYTHON_TOOL_DESCRIPTION = [
   "Run Python in the user's browser and get back what it prints. Use it whenever an answer needs calculation (unit conversions, payment schedules and equations included), data analysis, a chart or a file made from data, rather than working numbers out yourself. Do not use it for code the user only wants to read.",
   `Available: ${AVAILABLE_PYTHON}. ${SCIPY_NOTE} ${STATSMODELS_NOTE} There is no internet access and no other package, matplotlib included.`,
-  'Print what you need to see. Variables stay between runs in the same reply.',
+  `Print what you need to see, at most ${MAX_MODEL_OUTPUT_CHARS.toLocaleString('en')} characters a run: the middle of a longer output is left out.`,
+  `A reply can run Python ${MAX_PYTHON_RUNS} times, failed runs included. Variables stay between runs in the same reply but are gone in the next one, so finish a file the user asked for in this reply: look at the data in a few runs, then write the file, and improve it if runs are left.`,
   `To show a chart, ${SHOW_CHART_NOTE} Charts appear in the reply on their own.`,
   `To give the user a file, save it in /output. It appears in the reply as a download. ${DOCUMENT_NOTE}`,
   'The user sees the code, its output, the charts and the files. So answer with what they mean, in words, and do not repeat the code or add links to files or images.',
@@ -406,6 +418,8 @@ export interface ImageToolOptions {
 export interface PythonToolOptions extends PythonFiles {
   /** Runs one piece of code. It rejects only when Python itself could not run, or on Stop. */
   run: (code: string, onProgress: (progress: PythonProgress) => void) => Promise<PythonResult>;
+  /** Asks the person to allow more runs. Without it, a reply ends at the limit. */
+  askForMore?: () => Promise<boolean>;
 }
 
 type PythonPart = Extract<ChatStreamPart, { type: 'python-progress' | 'python-run' | 'file' }>;
@@ -596,6 +610,27 @@ export const streamByokText = async ({
   };
   let sendPythonPart: ((part: PythonPart) => void) | undefined;
   let pythonRuns = 0;
+  let pythonLimit = MAX_PYTHON_RUNS;
+  let wereMoreRefused = false;
+  /** Shown until it is answered, whatever another call of the same step reports meanwhile. */
+  let question: PythonProgress | undefined;
+  let asking: Promise<boolean> | undefined;
+  const canAskForMore = () => Boolean(python?.askForMore) && !wereMoreRefused;
+  /** Once for all calls of a step, which can run side by side. */
+  const askForMore = () => {
+    asking ??= (async () => {
+      question = { phase: 'asking', runs: pythonLimit, more: MAX_PYTHON_RUNS };
+      sendPythonPart?.({ type: 'python-progress', progress: question });
+      const areAllowed = Boolean(await python?.askForMore?.());
+      question = undefined;
+      asking = undefined;
+      sendPythonPart?.({ type: 'python-progress' });
+      if (areAllowed) pythonLimit += MAX_PYTHON_RUNS;
+      else wereMoreRefused = true;
+      return areAllowed;
+    })();
+    return asking;
+  };
   // Gemini before 3 drops our tools while its web tools are on, so files go in as text there.
   const pythonTools = python &&
     !(webTools && webAccess?.replacesImageTool) && {
@@ -604,8 +639,15 @@ export const streamByokText = async ({
         inputSchema: z.object({ code: z.string().describe('The Python code to run.') }),
         execute: async ({ code }): Promise<string> => {
           pythonRuns += 1;
-          if (pythonRuns > MAX_PYTHON_RUNS) {
-            return `Not run: a reply can run Python ${MAX_PYTHON_RUNS} times. Answer with what you have.`;
+          const runNumber = pythonRuns;
+          while (runNumber > pythonLimit) {
+            if (!python.askForMore) {
+              return `Not run: a reply can run Python ${MAX_PYTHON_RUNS} times. Answer with what you have.`;
+            }
+            if (!canAskForMore() || !(await askForMore())) {
+              signal?.throwIfAborted();
+              return 'Not run: the user did not allow more Python runs. Answer with what you have, and say what is not finished.';
+            }
           }
           if (code.length > MAX_CODE_CHARS) return 'Not run: the code is too long.';
           // Not the call's own id: some providers start those again at each step.
@@ -620,7 +662,7 @@ export const streamByokText = async ({
             const { files = [], ...shown } = result;
             sendRun({ status: result.error ? 'failed' : 'done', ...shown });
             for (const file of files) sendPythonPart?.({ type: 'file', file, fromPython: true });
-            return describeResult(result);
+            return `${describeResult(result)}${describeRunsLeft(pythonLimit - pythonRuns, canAskForMore())}`;
           } catch (error) {
             if (signal?.aborted) throw error;
             const message = error instanceof Error ? error.message : 'Python could not run.';
@@ -645,7 +687,7 @@ export const streamByokText = async ({
     imageTools || firecrawlTools || pythonTools
       ? { ...imageTools, ...firecrawlTools, ...pythonTools }
       : undefined;
-  const maxSteps = MAX_STEPS + (pythonTools ? MAX_PYTHON_RUNS : 0);
+  const getMaxSteps = () => MAX_STEPS + (pythonTools ? pythonLimit : 0);
   type Steps = { toolCalls: { toolName: string }[] }[];
   const madeImage = (steps: Steps) =>
     steps.some(({ toolCalls }) => toolCalls.some(({ toolName }) => toolName === 'generate_image'));
@@ -731,15 +773,20 @@ export const streamByokText = async ({
       // writes its reply. Its last step asks for no more tools, so it ends with an answer; a reply
       // whose model calls one anyway ends with what it has.
       stopWhen: withOwnTools
-        ? [isStepCount(maxSteps), ({ steps }: { steps: Steps }) => madeImage(steps.slice(0, -1))]
+        ? ({ steps }: { steps: Steps }) =>
+            steps.length >= getMaxSteps() || madeImage(steps.slice(0, -1))
         : undefined,
       prepareStep:
         withOwnTools && (firecrawlTools || pythonTools)
           ? ({ steps, stepNumber }: { steps: Steps; stepNumber: number }) =>
-              stepNumber === maxSteps - 1 ||
+              stepNumber === getMaxSteps() - 1 ||
               madeImage(steps) ||
               // Refused runs would only buy more steps, unless another tool may still help.
-              (pythonRuns >= MAX_PYTHON_RUNS && !imageTools && !firecrawlTools && !webTools)
+              (pythonRuns >= pythonLimit &&
+                !canAskForMore() &&
+                !imageTools &&
+                !firecrawlTools &&
+                !webTools)
                 ? { toolChoice: 'none' }
                 : undefined
           : undefined,
@@ -805,8 +852,9 @@ export const streamByokText = async ({
       sendPythonPart = (part) => {
         // Code stopped with the reply can still report once its stream has closed.
         if (!isOpen || signal?.aborted) return;
-        if (part.type === 'python-progress') controller.enqueue(part);
-        else send(part);
+        if (part.type === 'python-progress') {
+          controller.enqueue(question ? { ...part, progress: question } : part);
+        } else send(part);
       };
       // The address each page read asked for, by tool call, to name a page that failed.
       const pageReads = new Map<string, string>();
@@ -965,9 +1013,9 @@ export const streamByokText = async ({
               },
             });
           else if (part.type === 'tool-input-start' && part.toolName === 'run_python') {
-            controller.enqueue({ type: 'python-progress', progress: { phase: 'writing' } });
+            sendPythonPart?.({ type: 'python-progress', progress: { phase: 'writing' } });
           } else if (part.type === 'tool-error' && part.toolName === 'run_python') {
-            controller.enqueue({ type: 'python-progress' });
+            sendPythonPart?.({ type: 'python-progress' });
           } else if (part.type === 'tool-call' && part.toolName === 'generate_image') {
             setPendingImages(pendingImages + 1);
           } else if (part.type === 'tool-error' && part.toolName === 'generate_image') {
@@ -1047,7 +1095,7 @@ export const streamByokText = async ({
             // A step's tool results arrive before its end, so anything still pending never ran
             // (the SDK skips tools when a step stops for another reason, such as the length limit).
             if (pendingImages) setPendingImages(0);
-            if (pythonTools) controller.enqueue({ type: 'python-progress' });
+            if (pythonTools) sendPythonPart?.({ type: 'python-progress' });
             responseId = part.response.id;
             responseModelId = part.response.modelId;
             responseTimestamp = part.response.timestamp.toISOString();

@@ -80,6 +80,7 @@ import {
 import { discardThreadStream } from '@/utils/chat-stream-registry';
 import { fileStore, storeFiles } from '@/utils/stored-files';
 import { getRetryRun } from '@/utils/retry-run';
+import type { MoreRunsQuestion } from '@/utils/python/more-runs';
 import type { ChatChange } from '@/utils/db';
 import { onStorageOutdated } from '@/utils/db';
 import type { VaultError } from '@/utils/byok-vault';
@@ -955,6 +956,8 @@ export interface ChatJob {
 }
 
 export const activeChatJobAtom = atom<ChatJob | null>(null);
+/** The active reply waits for the person to allow more Python runs. */
+export const moreRunsQuestionAtom = atom<MoreRunsQuestion | null>(null);
 /** Chats whose video finished while another chat or page was open, until they are opened. */
 export const readyVideoChatsAtom = atom<Partial<Record<ThreadId, true>>>({});
 /** The page has brought back the prompts its tab had waiting (or found none to bring back). */
