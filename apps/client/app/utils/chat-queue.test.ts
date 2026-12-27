@@ -659,6 +659,41 @@ test('past the limit chats take turns, in the order they asked', () => {
   assert.equal(store.get(threadChatStateAtom)[threads[0].id].position, 2);
 });
 
+test('a video holds no place and waits for none, but keeps its turn in its own chat', () => {
+  const store = createStore();
+  const videoJob = (thread: ReturnType<typeof getDefaultThread>, id: string) =>
+    job({ ...thread, settings: { ...thread.settings, modelType: 'video' } }, id);
+  const [film, clip, mixed] = Array.from({ length: 3 }, () => getDefaultThread());
+  const texts = Array.from({ length: MAX_ACTIVE_CHATS }, () => getDefaultThread());
+  const start = () => Array.from({ length: 8 }).forEach(() => store.set(dequeueNextChatJobAtom));
+
+  store.set(enqueueChatJobAtom, videoJob(film, 'film'));
+  start();
+  texts.forEach((thread, index) => store.set(enqueueChatJobAtom, job(thread, `t${index}`)));
+  start();
+  assert.equal(activeIds(store).length, MAX_ACTIVE_CHATS + 1);
+
+  // All places are taken: a text prompt waits, and so does the video written after it.
+  store.set(enqueueChatJobAtom, job(mixed, 'text'));
+  store.set(enqueueChatJobAtom, videoJob(mixed, 'after text'));
+  store.set(enqueueChatJobAtom, videoJob(clip, 'clip'));
+  assert.equal(stateOf(store, mixed, 'text'), 'queued');
+  assert.equal(stateOf(store, clip, 'clip'), 'streaming');
+  start();
+  assert.deepEqual(
+    store.get(queuedChatJobsAtom).map(({ id }) => id as string),
+    ['text', 'after text']
+  );
+
+  // A video ending frees no place.
+  finish(store, film);
+  start();
+  assert.equal(activeIds(store).includes('text'), false);
+  finish(store, texts[0]);
+  start();
+  assert.equal(activeIds(store).at(-1), 'text');
+});
+
 test('a prompt is sent once, however often other chats start and end', () => {
   const [a, b] = [job(getDefaultThread(), 'a'), job(getDefaultThread(), 'b')];
   const startNew = createJobStarter();
