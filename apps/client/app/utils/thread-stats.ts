@@ -1,5 +1,6 @@
 import { median } from '@/utils/compare-metrics';
 import { formatReplyCost, type ReplyCost } from '@/utils/reply-cost';
+import { getReplyPrice, type SavedReplyRequest } from '@/utils/reply-requests';
 
 /** What stats need from a message. */
 export interface StatsMessage {
@@ -16,6 +17,7 @@ export interface StatsMessage {
     cancelled?: boolean;
     firecrawlCredits?: number;
     cost?: ReplyCost;
+    requests?: SavedReplyRequest[];
   };
   /** A video reply's price, as OpenRouter reports it. */
   video_url?: { cost?: number };
@@ -36,9 +38,9 @@ export interface ThreadStats {
   medianTtftMs?: number;
   /** Across every reply, stopped and failed ones included: their searches were billed too. */
   firecrawlCredits: number;
-  /** Of the replies and videos whose price is known. Undefined when none is. */
+  /** What is known of the prices of its replies and videos. Undefined when nothing is. */
   cost?: ReplyCost;
-  /** Replies that used tokens at a price that isn't known, so `cost` leaves them out. */
+  /** Replies whose price isn't known, or only in part, stopped ones included. */
   unpricedReplies: number;
 }
 
@@ -67,7 +69,8 @@ export const getThreadStats = (messages: StatsMessage[]): ThreadStats => {
   const costs = messages.flatMap(({ role, metadata, video_url }): ReplyCost[] => {
     if (role !== 'assistant') return [];
     if (video_url?.cost !== undefined) return [{ usd: video_url.cost }];
-    return metadata.cost ? [metadata.cost] : [];
+    const { cost } = getReplyPrice(metadata);
+    return cost ? [cost] : [];
   });
 
   return {
@@ -77,7 +80,10 @@ export const getThreadStats = (messages: StatsMessage[]): ThreadStats => {
           ...(costs.some(({ isEstimate }) => isEstimate) && { isEstimate: true as const }),
         }
       : undefined,
-    unpricedReplies: replies.filter(({ metadata }) => !metadata.cost).length,
+    unpricedReplies: messages.filter(
+      ({ role, metadata: { cost, usage, requests } }) =>
+        role === 'assistant' && !cost && (usage || requests?.length)
+    ).length,
     replies: messages.filter(
       ({ role, metadata }) => role === 'assistant' && (metadata.usage || metadata.firecrawlCredits)
     ).length,

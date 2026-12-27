@@ -20,6 +20,30 @@ export interface ChatResponseMetadata {
   timestamp?: string;
 }
 
+/** `ask-picture` is the chat model asking for one, and `picture` the image model making it. */
+export const requestActions = [
+  'python',
+  'search',
+  'images',
+  'read',
+  'ask-picture',
+  'picture',
+  'answer',
+] as const;
+export type RequestAction = (typeof requestActions)[number];
+
+/** One of the requests a reply made to its provider. */
+export interface ReplyRequest {
+  /** What the model did in it, in order. */
+  actions: RequestAction[];
+  model?: string;
+  /** The provider's own id for it, to find it in their logs. */
+  id?: string;
+  inputTokens?: number;
+  outputTokens?: number;
+  cachedInputTokens?: number;
+}
+
 /** Reads the cost OpenRouter attaches to `finish-step` provider metadata; other providers report none. */
 export const getReportedCostUsd = (providerMetadata: unknown): number | undefined => {
   const cost = (providerMetadata as { openrouter?: { usage?: { cost?: unknown } } } | undefined)
@@ -191,5 +215,7 @@ export type ChatStreamPart =
    * they couldn't be read here or the provider refused them. `wereRefused` only when it said so.
    */
   | { type: 'document-pictures'; state: 'drawing' | 'drawn' | 'left-out'; wereRefused?: boolean }
+  /** Sent as each request ends, so a reply stopped later still has it. Own keys only. */
+  | { type: 'request'; request: ReplyRequest; costUsd?: number }
   | { type: 'metadata'; metadata: ChatResponseMetadata }
   | { type: 'error'; error: string };

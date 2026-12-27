@@ -66,6 +66,7 @@ import {
   type ReplacedAnswer,
 } from '@/utils/previous-reply';
 import type { ReplyCost } from '@/utils/reply-cost';
+import type { SavedReplyRequest } from '@/utils/reply-requests';
 import { endPythonRuns } from '@/utils/reply-parts';
 import {
   readAssistantDrafts,
@@ -191,6 +192,8 @@ export interface IMessageCommons {
     imageUsageUnreported?: boolean;
     /** Missing when the price isn't known, and on replies from before it was saved. */
     cost?: ReplyCost;
+    /** Every request the reply made with the person's own key, in order. Free models have none. */
+    requests?: SavedReplyRequest[];
     /** Firecrawl credits the reply's searches and page reads used, as Firecrawl reports them. */
     firecrawlCredits?: number;
     finishReason?: string;
