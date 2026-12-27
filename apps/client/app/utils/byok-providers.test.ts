@@ -174,6 +174,47 @@ test('a text model draws through generate_image, then writes its reply', async (
   assert.equal(calls.length, 3);
 });
 
+test('OpenRouter gets the chat id with every request of a reply, and no other provider does', async () => {
+  const send = async (provider: 'openrouter' | 'openai', imageModel: string) => {
+    const requests: { url: string; session: string | null; body: string }[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      requests.push({
+        url,
+        session: new Headers(init?.headers).get('x-session-id'),
+        body: String(init?.body),
+      });
+      if (url.includes('/images')) return imageReply();
+      return requests.length === 1 ? toolCallReply() : textReply('Here is your fox.');
+    }) as typeof fetch;
+    const parts = await readAll(
+      await streamByokText({
+        today: '2026-12-26',
+        readsPdfs: true,
+        model: 'gpt-test',
+        provider,
+        apiKey: 'sk-test-not-a-real-key',
+        profile: 'normal',
+        language: 'en-US' as Parameters<typeof streamByokText>[0]['language'],
+        prompt: 'Draw a red fox',
+        imageTool: { model: imageModel as never },
+        maxRetries: 0,
+        sessionId: 'chat-1',
+      })
+    );
+    assert.ok(!parts.some((part) => part.type === 'error'));
+    assert.equal(requests.length, 3);
+    assert.ok(requests.some(({ url }) => url.includes('/images')));
+    return requests;
+  };
+
+  for (const { session } of await send('openrouter', 'some/image')) assert.equal(session, 'chat-1');
+  for (const { session, body } of await send('openai', 'gpt-image-test')) {
+    assert.equal(session, null);
+    assert.ok(!body.includes('chat-1'));
+  }
+});
+
 test('an image without reported usage is flagged and left out of the totals', async () => {
   stubFetch(({ url }, index) => {
     if (url.endsWith('/images/generations')) return imageReply();

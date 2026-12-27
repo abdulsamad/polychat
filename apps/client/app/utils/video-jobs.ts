@@ -1,5 +1,6 @@
 import {
   fetchVideoApi,
+  openRouterSession,
   parseVideoJob,
   resolveVideoApiUrl,
   VideoApiError,
@@ -52,13 +53,15 @@ export const submitVideoJob = async (
   request: object,
   apiKey: string,
   signal?: AbortSignal,
-  requestKey: string = crypto.randomUUID()
+  requestKey: string = crypto.randomUUID(),
+  sessionId?: string
 ) => {
   const body = JSON.stringify(request);
   const init = {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
+      ...openRouterSession(sessionId),
       // One key is refused for two different requests.
       'Idempotency-Key': `${requestKey}-${await toHash(body)}`,
     },

@@ -290,6 +290,22 @@ test('the same prompt asks under its own key again, and a changed request under 
     }
   ));
 
+test('a video asked for in a chat carries the chat id', async () => {
+  const original = globalThis.fetch;
+  const sessions: (string | null)[] = [];
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    sessions.push(new Headers(init?.headers).get('x-session-id'));
+    return Response.json({ id: 'job', status: 'pending' });
+  }) as typeof fetch;
+  try {
+    await submitVideoJob({ prompt: 'x' }, 'key', undefined, 'prompt', 'chat-1');
+    await submitVideoJob({ prompt: 'x' }, 'key');
+    assert.deepEqual(sessions, ['chat-1', null]);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
 test('only a refusal has a status, since a lost answer leaves it open', async () => {
   const statusOf = (error: unknown) => (error as { status?: number }).status;
   await withSubmits([lost, answer({}, 429), answer({}, 429)], () =>

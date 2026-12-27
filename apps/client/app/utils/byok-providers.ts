@@ -36,6 +36,7 @@ import {
 import {
   fetchVideoApi,
   OPENROUTER_APP_HEADERS,
+  openRouterSession,
   parseVideoJob,
   type VideoFrameImage,
   type VideoJob,
@@ -106,7 +107,7 @@ export const providerForModel = (
 };
 
 /** `credential` is the API key, or for Ollama the server URL. */
-const createProvider = (provider: ByokProvider, credential: string) => {
+const createProvider = (provider: ByokProvider, credential: string, sessionId?: string) => {
   switch (provider) {
     case 'google':
       return createGoogleGenerativeAI({ apiKey: credential });
@@ -125,7 +126,7 @@ const createProvider = (provider: ByokProvider, credential: string) => {
     case 'openrouter':
       return createOpenRouter({
         apiKey: credential,
-        headers: OPENROUTER_APP_HEADERS,
+        headers: { ...OPENROUTER_APP_HEADERS, ...openRouterSession(sessionId) },
       });
     case 'ollama':
       // Ollama serves an OpenAI-style API under /v1; this client also streams reasoning.
@@ -500,6 +501,7 @@ export const streamByokText = async ({
   firecrawlKey,
   maxRetries,
   today,
+  sessionId,
   signal,
 }: {
   model: availableModelsType;
@@ -544,6 +546,8 @@ export const streamByokText = async ({
   maxRetries?: number;
   /** The person's date, as YYYY-MM-DD. */
   today: string;
+  /** The chat's id. Only OpenRouter gets it, to group the chat's requests. */
+  sessionId?: string;
   signal?: AbortSignal;
 }): Promise<ReadableStream<ChatStreamPart>> => {
   const config = getAssistantConfig(
@@ -562,7 +566,7 @@ export const streamByokText = async ({
     config.maxTokens !== undefined && modelMaxTokens !== undefined
       ? Math.min(config.maxTokens, modelMaxTokens)
       : config.maxTokens;
-  const client = createProvider(providerName, apiKey) as any;
+  const client = createProvider(providerName, apiKey, sessionId) as any;
   // Only a link in the new message is read, so one old link does not add reads to every reply.
   const latestUserText = messages
     ? (messages.filter(({ role }) => role === 'user').at(-1)?.content ?? '')
@@ -603,6 +607,7 @@ export const streamByokText = async ({
           referenceImages: imageTool.referenceImages,
           quality: 'standard',
           style: 'vivid',
+          sessionId,
           signal,
         });
         return { base64: image.b64_json, mediaType: image.mediaType, usage: image.usage };
@@ -1573,6 +1578,7 @@ export const generateByokImage = async ({
   style,
   size,
   referenceImages = [],
+  sessionId,
   signal,
 }: {
   model: availableModelsType;
@@ -1583,11 +1589,13 @@ export const generateByokImage = async ({
   style: 'vivid' | 'natural';
   size?: string;
   referenceImages?: ImageAttachment[];
+  /** As in `streamByokText`. */
+  sessionId?: string;
   signal?: AbortSignal;
 }) => {
   requireContent(referenceImages);
   const providerName = providerForModel(model, provider);
-  const providerClient = createProvider(providerName, apiKey) as any;
+  const providerClient = createProvider(providerName, apiKey, sessionId) as any;
   const isAspectRatio = Boolean(size?.includes(':'));
   const result = await generateImage({
     model: providerClient.imageModel(model),
@@ -1629,6 +1637,7 @@ export const generateByokVideo = async ({
   signal,
   submitSignal = signal,
   requestKey,
+  sessionId,
   onJob,
 }: {
   model: string;
@@ -1642,6 +1651,8 @@ export const generateByokVideo = async ({
   submitSignal?: AbortSignal;
   /** Asked again with the same one, the provider returns the video it has already taken. */
   requestKey?: string;
+  /** As in `streamByokText`. */
+  sessionId?: string;
   onJob?: (job: VideoJob, downloading: boolean) => void;
 }) => {
   requireContent([...inputReferences, ...frameImages]);
@@ -1677,7 +1688,8 @@ export const generateByokVideo = async ({
     },
     apiKey,
     submitSignal,
-    requestKey
+    requestKey,
+    sessionId
   );
   // Reported even once stopped: the provider has it, so it can be fetched later for free.
   onJob?.(job, false);
