@@ -19,6 +19,7 @@ import {
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
+  CircleCheckIcon,
   Clock3Icon,
   DownloadIcon,
   EllipsisIcon,
@@ -63,7 +64,7 @@ import {
   replaceMessagesAtom,
   threadAtom,
   threadChatErrorsAtom,
-  readyVideoChatsAtom,
+  unseenRepliesAtom,
   threadChatStateAtom,
   threadMessagesAtom,
   threadsRefreshAtom,
@@ -332,7 +333,7 @@ const ThreadsList = () => {
   }, [openProjectId]);
   const threadsRefresh = useAtomValue(threadsRefreshAtom);
   const threadChatState = useAtomValue(threadChatStateAtom);
-  const readyVideoChats = useAtomValue(readyVideoChatsAtom);
+  const unseenReplies = useAtomValue(unseenRepliesAtom);
   const busyElsewhere = useAtomValue(chatsBusyElsewhereAtom);
   const threadChatErrors = useAtomValue(threadChatErrorsAtom);
   const workspaceReady = useAtomValue(workspaceReadyAtom);
@@ -1007,7 +1008,8 @@ const ThreadsList = () => {
                         return;
                       }
 
-                      clearThreadChatError(id);
+                      // One that failed while they were elsewhere still has to say why.
+                      if (unseenReplies[id] !== 'failed') clearThreadChatError(id);
                       closeSidebar();
                     }}
                     preventScrollReset
@@ -1023,6 +1025,7 @@ const ThreadsList = () => {
                         )}
                         {activity?.state === 'streaming' && (
                           <span
+                            role="img"
                             aria-label="Generating response"
                             className="size-1.5 shrink-0 rounded-full bg-sidebar-primary motion-safe:animate-pulse"
                           />
@@ -1040,12 +1043,11 @@ const ThreadsList = () => {
                               className="size-3.5 shrink-0 text-sidebar-primary"
                             />
                           ))}
-                        {!activity && !error && readyVideoChats[id] && (
-                          <span
+                        {!activity && !error && unseenReplies[id] === 'ready' && (
+                          <CircleCheckIcon
                             role="img"
-                            aria-label="Video ready"
-                            title="Video ready"
-                            className="size-2 shrink-0 rounded-full bg-sidebar-primary"
+                            aria-label="New reply"
+                            className="size-3.5 shrink-0 text-sidebar-primary"
                           />
                         )}
                         {!activity && error && (

@@ -18,6 +18,7 @@ import {
   threadActiveJobAtom,
   byokHintAtom,
   editorAtom,
+  MAX_ACTIVE_CHATS,
   threadAtom,
   threadChatErrorsAtom,
   threadLoadingAtom,
@@ -86,6 +87,8 @@ export type UserInfo = {
 };
 
 const NO_FILES: ImageAttachment[] = [];
+
+const WAITING_TURN_TEXT = `Up to ${MAX_ACTIVE_CHATS} chats can reply at once. This one is waiting for its turn.`;
 
 interface ThreadProps {
   className?: HTMLAttributes<HTMLDivElement>['className'];
@@ -680,10 +683,8 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
                   {queuedJob &&
                     (!chatError || isImageModel) &&
                     (isQueuePaused || !isChatResponseLoading) && (
-                      <p className="px-2 py-3 text-center text-sm text-muted-foreground">
-                        {isQueuePaused
-                          ? onHoldText
-                          : 'Waiting for a reply in another chat to finish.'}
+                      <p className="px-2 py-3 text-center text-sm text-balance text-muted-foreground">
+                        {isQueuePaused ? onHoldText : WAITING_TURN_TEXT}
                       </p>
                     )}
                   {/* Always mounted, so a change to the queue is announced. */}
@@ -696,7 +697,9 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
                           : ''
                         : isQueuePaused
                           ? `${waitingCount} ${promptsWord} on hold.`
-                          : `${waitingCount} ${promptsWord} queued. ${waitingCount === 1 ? 'It sends' : 'They send'} after the current reply.`}
+                          : isChatResponseLoading
+                            ? `${waitingCount} ${promptsWord} queued. ${waitingCount === 1 ? 'It sends' : 'They send'} after the current reply.`
+                            : WAITING_TURN_TEXT}
                   </p>
                   <UsageStatus />
                 </>

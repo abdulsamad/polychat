@@ -999,8 +999,8 @@ export const MAX_ACTIVE_CHATS = 3;
 export const activeChatJobsAtom = atom<ChatJob[]>([]);
 /** Replies waiting for the person to allow more Python runs, one per chat at most. */
 export const moreRunsQuestionsAtom = atom<MoreRunsQuestion[]>([]);
-/** Chats whose video finished while another chat or page was open, until they are opened. */
-export const readyVideoChatsAtom = atom<Partial<Record<ThreadId, true>>>({});
+/** Chats whose reply ended while another chat or page was open, until they are opened. */
+export const unseenRepliesAtom = atom<Partial<Record<ThreadId, 'ready' | 'failed'>>>({});
 /** The page has brought back the prompts its tab had waiting (or found none to bring back). */
 export const chatQueueRestoredAtom = atom(false);
 /** Every chat's waiting prompts, oldest first. A chat can queue follow-ups behind its own reply. */
@@ -1501,6 +1501,7 @@ export const resetChatQueueAtom = atom(null, (get, set) => {
   set(queuedChatJobsAtom, []);
   set(pausedChatQueuesAtom, {});
   set(threadChatErrorsAtom, {});
+  set(unseenRepliesAtom, {});
 });
 
 export const threadChatStateAtom = atom((get) => {
@@ -1588,9 +1589,12 @@ export const threadQueuePauseReasonAtom = atom((get) => {
   return thread ? get(pausedChatQueuesAtom)[thread.id] : undefined;
 });
 
+/** How the chat's last reply ended no longer matters: a new one starts, or the chat is gone. */
 export const clearThreadChatErrorAtom = atom(null, (get, set, threadId: ThreadId) => {
   const { [threadId]: _cleared, ...remaining } = get(threadChatErrorsAtom);
   set(threadChatErrorsAtom, remaining);
+  const { [threadId]: _seen, ...unseen } = get(unseenRepliesAtom);
+  set(unseenRepliesAtom, unseen);
 });
 
 export const threadsRefreshAtom = atom(0);

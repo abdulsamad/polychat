@@ -17,13 +17,13 @@ import {
   pausedChatQueuesAtom,
   queuedChatJobsAtom,
   queuedPromptsSessionEffect,
-  readyVideoChatsAtom,
   reloadChatFromStorageAtom,
   resetChatQueueAtom,
   restoreSyncEffect,
   threadAtom,
   threadChatErrorsAtom,
   toPromptMessage,
+  unseenRepliesAtom,
   upsertThreadMessageAtom,
   workspaceReadyAtom,
   type ChatJob,
@@ -51,7 +51,13 @@ import useHandleChatResponse from '@/hooks/useHandleChatResponse';
 import useScreenWakeLock, { REPLY_AWAKE_LIMIT_MS } from '@/hooks/useScreenWakeLock';
 
 /** The question is in its chat, where someone reading another chat or page wouldn't see it. */
-const MoreRunsToast = ({ question }: { question: MoreRunsQuestion }) => {
+const MoreRunsToast = ({
+  question,
+  chatName,
+}: {
+  question: MoreRunsQuestion;
+  chatName?: string;
+}) => {
   const navigate = useNavigate();
   const navigateRef = useRef(navigate);
   useEffect(() => {
@@ -62,15 +68,19 @@ const MoreRunsToast = ({ question }: { question: MoreRunsQuestion }) => {
   useEffect(() => {
     if (isOpen) return;
     const id = toast.info('A reply needs your OK to keep running Python', {
+      description: chatName,
       duration: MORE_RUNS_WAIT_MS,
       action: { label: 'Open', onClick: () => navigateRef.current(`/${threadId}`) },
     });
     return () => {
       toast.dismiss(id);
     };
-  }, [isOpen, question, threadId]);
+  }, [chatName, isOpen, question, threadId]);
   return null;
 };
+
+/** The chat's name as its prompt went out, which may be the prompt that named it. */
+const getChatName = (job: ChatJob) => job.rename?.to ?? job.thread.metadata.name;
 
 const ChatQueueProvider = () => {
   const [activeJobs, setActiveJobs] = useAtom(activeChatJobsAtom);
@@ -202,21 +212,23 @@ const ChatQueueProvider = () => {
             pauseChatQueue(job.threadId, result.status === 'failed' ? 'failed' : 'stopped');
           }
 
-          // A video takes minutes, so the person may be reading another chat or page by now. One
-          // they stopped waiting for has nothing to report.
-          if (
-            job.thread.settings.modelType === 'video' &&
-            !controller.signal.aborted &&
-            window.location.pathname !== `/${job.threadId}`
-          ) {
+          // The person may be reading another chat or page by now. A reply they stopped waiting
+          // for has nothing to report.
+          const isUnseen =
+            !controller.signal.aborted && window.location.pathname !== `/${job.threadId}`;
+          if (isUnseen && (result.status === 'completed' || result.status === 'failed')) {
+            const ended = result.status === 'completed' ? 'ready' : 'failed';
+            store.set(unseenRepliesAtom, (unseen) => ({ ...unseen, [job.threadId]: ended }));
+          }
+          // Only a video, which takes minutes, is worth a toast too.
+          if (isUnseen && job.thread.settings.modelType === 'video') {
             const options = {
               id: `video-${job.id}`,
-              description: job.rename?.to ?? job.thread.metadata.name,
+              description: getChatName(job),
               duration: 15_000,
               action: { label: 'Open', onClick: () => navigateRef.current(`/${job.threadId}`) },
             };
             if (result.status === 'completed') {
-              store.set(readyVideoChatsAtom, (chats) => ({ ...chats, [job.threadId]: true }));
               toast.success('Your video is ready', options);
             } else if (result.status === 'failed') {
               toast.error("Your video couldn't be made", options);
@@ -258,7 +270,7 @@ const ChatQueueProvider = () => {
 
   const { pathname } = useLocation();
   useEffect(() => {
-    store.set(readyVideoChatsAtom, ({ [pathname.slice(1)]: _seen, ...rest }) => rest);
+    store.set(unseenRepliesAtom, ({ [pathname.slice(1)]: _seen, ...rest }) => rest);
   }, [pathname, store]);
 
   const openThreadId = useAtomValue(threadAtom)?.id;
@@ -273,9 +285,16 @@ const ChatQueueProvider = () => {
     [resetChatQueue]
   );
 
-  return moreRunsQuestions.map((question) => (
-    <MoreRunsToast key={question.threadId} question={question} />
-  ));
+  return moreRunsQuestions.map((question) => {
+    const job = activeJobs.find(({ threadId }) => threadId === question.threadId);
+    return (
+      <MoreRunsToast
+        key={question.threadId}
+        question={question}
+        chatName={job && getChatName(job)}
+      />
+    );
+  });
 };
 
 export default ChatQueueProvider;
