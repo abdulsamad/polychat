@@ -27,7 +27,7 @@ Start free or bring your own API keys. Your chats stay in your browser.
 - **Attach files** - Images, PDF, Word, PowerPoint, Excel, CSV, JSON, Parquet and text.
 - **Create images and video** - Video needs an OpenRouter key, and its price shows first where the model lists one.
 - **Search the web** - With your model's own search or your [Firecrawl](https://www.firecrawl.dev) key. [Web search and tools](docs/web-search.md)
-- **Group chats in projects** - Keep chats about one subject together, with instructions and files they all share.
+- **Group chats in projects** - Keep chats about one subject together, with instructions and files they all share. On your own key, models can search a project's files and other chats, and link what they used.
 - **Keep your work** - Export a chat as one HTML page, or back up everything to one file.
 
 Analysis and web search need your own key. Free models run through PolyChat's server, and their providers may review what you send, so don't share private information with them.

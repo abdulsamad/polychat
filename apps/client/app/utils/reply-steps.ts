@@ -1,4 +1,4 @@
-import type { ChatCitation, PythonRun } from 'utils';
+import type { ChatCitation, ProjectCitation, PythonRun, ReplyProjectSearch } from 'utils';
 
 const MAX_LINE_CHARS = 200;
 const MAX_LABEL_CHARS = 120;
@@ -55,6 +55,7 @@ interface Reply {
   reasoning?: string;
   pythonRuns?: readonly PythonRun[];
   citations?: ChatCitation[];
+  projectSearch?: Pick<ReplyProjectSearch, 'citations'>;
 }
 
 /** Where each run began in a text, or null when the chat doesn't say, as older ones don't. */
@@ -79,17 +80,29 @@ const split = (starts: readonly number[], length: number) =>
  * run. The newest text always stays, so a line gives its place to the next one as that arrives. Its
  * run is named after it from the start, so names never change.
  */
-export const getReplyAnswer = ({ content, pythonRuns = [], citations }: Reply) => {
-  const whole = { text: content, citations, lines: [] as (string | undefined)[], start: 0 };
+export const getReplyAnswer = ({ content, pythonRuns = [], citations, projectSearch }: Reply) => {
+  const projectCitations = projectSearch?.citations;
+  const whole = {
+    text: content,
+    citations,
+    projectCitations,
+    lines: [] as (string | undefined)[],
+    start: 0,
+  };
   const starts = pythonRuns.length ? getStarts(pythonRuns, 'content', content.length) : null;
   if (!starts) return whole;
 
   const parts = split(starts, content.length);
   const newest = parts.findLastIndex(({ start, end }) => content.slice(start, end).trim());
+  // A mark comes after what it is about, so one between two parts belongs to the first, and one
+  // before all text to none.
+  const isIn = ({ at }: ProjectCitation, { start, end }: (typeof parts)[number]) =>
+    at <= end && at > start;
   const lines = parts
     .slice(0, -1)
     .map(({ start, end }) =>
-      citations?.some((citation) => citation.start < end && citation.end > start)
+      citations?.some((citation) => citation.start < end && citation.end > start) ||
+      projectCitations?.some((citation) => isIn(citation, { start, end }))
         ? undefined
         : toLine(content.slice(start, end))
     );
@@ -100,6 +113,7 @@ export const getReplyAnswer = ({ content, pythonRuns = [], citations }: Reply) =
   let first = 0;
   let text = '';
   const moved: ChatCitation[] = [];
+  const movedProject: ProjectCitation[] = (projectCitations ?? []).filter(({ at }) => at === 0);
   parts.forEach(({ start, end }, index) => {
     if (isFolded(index)) return;
     const part = content.slice(start, end);
@@ -111,9 +125,19 @@ export const getReplyAnswer = ({ content, pythonRuns = [], citations }: Reply) =
       if (citation.start < start || citation.start >= end) continue;
       moved.push({ ...citation, start: citation.start + shift, end: citation.end + shift });
     }
+    for (const citation of projectCitations ?? []) {
+      if (!isIn(citation, { start, end })) continue;
+      movedProject.push({ ...citation, at: Math.max(text.length, citation.at + shift) });
+    }
     text += kept;
   });
-  return { text, citations: citations && moved, lines, start: first };
+  return {
+    text,
+    citations: citations && moved,
+    projectCitations: projectCitations && movedProject,
+    lines,
+    start: first,
+  };
 };
 
 const cut = (text: string) =>

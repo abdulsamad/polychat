@@ -179,3 +179,23 @@ test('a title is one short line, and a bad one costs nothing', () => {
     undefined
   );
 });
+
+test('marks of the project keep their place, and a line with one stays', () => {
+  const content = "I'll check it.\n\nLet me see.\n\nThirty days.";
+  const mark = (place: number) => ({ citations: [{ mark: 'S1', at: place }] });
+  const pythonRuns = [run(at(14)), run(at(27))];
+  const folded = getReplyAnswer({
+    content,
+    pythonRuns,
+    projectSearch: mark(content.indexOf('.', 30)),
+  });
+  assert.equal(folded.text, 'Thirty days.');
+  assert.deepEqual(folded.projectCitations, [{ mark: 'S1', at: 11 }]);
+  const kept = getReplyAnswer({ content, pythonRuns, projectSearch: mark(14) });
+  assert.match(kept.text, /^I'll check it\./);
+  assert.deepEqual(kept.projectCitations, [{ mark: 'S1', at: 14 }]);
+  // One before all text is about none of it, and goes to the start of what is shown.
+  const first = getReplyAnswer({ content, pythonRuns, projectSearch: mark(0) });
+  assert.equal(first.text, 'Thirty days.');
+  assert.deepEqual(first.projectCitations, [{ mark: 'S1', at: 0 }]);
+});

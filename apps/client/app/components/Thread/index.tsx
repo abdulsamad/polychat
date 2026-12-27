@@ -473,6 +473,7 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
         ) : // A video's card shows its own progress.
         messages[statusAnchorIndex]?.type === 'video_url' ||
           messages[statusAnchorIndex]?.webActivity ||
+          messages[statusAnchorIndex]?.projectActivity ||
           messages[statusAnchorIndex]?.pythonProgress ||
           messages[statusAnchorIndex]?.pythonRuns?.length ? null : (
           <Typing />

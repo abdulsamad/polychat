@@ -365,3 +365,22 @@ test('a picture that was missing when its chat was exported comes in as one, nev
   assert.deepEqual(read({ ...kept, url }), { ...picture, url });
   assert.deepEqual(read({ ...picture, url: '', fileId: '../settings' }), { ...picture, url: '' });
 });
+
+test('an import keeps what was searched for in a project, and none of its sources', () => {
+  const read = (projectSearch: unknown) => {
+    const result = parseThreadExport(
+      exported({}, [prompt, { ...reply, projectSearch, projectActivity: { kind: 'read' } }]),
+      newId
+    );
+    return result.ok ? result.chat.messages[1] : undefined;
+  };
+  const message = read({
+    queries: ['refund'],
+    sources: [{ mark: 'S1', title: 'Bank statement', chatId: 'a', messageId: 'b' }],
+    citations: [{ mark: 'S1', at: 2 }],
+    problem: 'partial',
+  });
+  assert.deepEqual(message?.projectSearch, { queries: ['refund'], problem: 'partial' });
+  assert.ok(message && !('projectActivity' in message));
+  assert.equal(read({ queries: 'x' })?.projectSearch, undefined);
+});

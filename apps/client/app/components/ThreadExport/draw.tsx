@@ -362,6 +362,8 @@ const findDiagrams = (message: IMessage) => {
         message={message.content}
         sources={message.sources}
         citations={message.citations}
+        projectSources={message.projectSearch?.sources}
+        projectCitations={message.projectSearch?.citations}
       />
     </StaticExportContext>
   );

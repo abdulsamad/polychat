@@ -77,7 +77,7 @@ export const costSeenAtom = atom(
   }
 );
 
-export type WebNotice = 'always-searches' | 'link-held-back' | 'cost';
+export type WebNotice = 'always-searches' | 'may-search' | 'link-held-back' | 'cost';
 
 /** The one line about the web to show by the composer: a risk to the person's files goes first. */
 export const useWebNotice = (
@@ -94,10 +94,11 @@ export const useWebNotice = (
     profile &&
     model?.type === 'text' &&
     keyStatus(model.provider) !== 'missing' &&
-    getWebAccess(model.provider, model.name, model.supportsTools).alwaysSearches &&
     sendsProjectFiles(profile, projectWithFiles)
   ) {
-    return 'always-searches';
+    const access = getWebAccess(model.provider, model.name, model.supportsTools);
+    if (access.alwaysSearches) return 'always-searches';
+    if (access.maySearchUnasked) return 'may-search';
   }
   if (hasLink && search?.isLinkHeldBack) return 'link-held-back';
   return search?.isOn && search.service === 'built-in' && !isCostSeen && !hasProjectNote

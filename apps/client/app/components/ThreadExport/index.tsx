@@ -33,6 +33,7 @@ import { PictureLink, SITE_PICTURE_ATTRIBUTE } from '@/components/Message/Messag
 import ReplySteps, { RunResults } from '@/components/Message/ReplySteps';
 import {
   PicturesLeftOutNotice,
+  ProjectSearchNotice,
   Sources,
   UnreadLinks,
   WebProblemNotice,
@@ -224,10 +225,11 @@ const ExportMessage = ({ message, thread, anchor, files, includeThinking }: Expo
     searchService,
     webProblem,
     arePicturesLeftOut,
+    projectSearch,
   } = message;
   const { model, profile, assistantName, finishReason, emptyResponse, requestState } =
     message.metadata;
-  const answer = getReplyAnswer({ content, pythonRuns, citations });
+  const answer = getReplyAnswer({ content, pythonRuns, citations, projectSearch });
   const thinking = includeThinking ? getExportedThinking(message) : undefined;
   const known = profiles.find((item) => item.code === profile);
   // "Normal" and "Custom" are settings of the app, and say nothing to someone who has only the file.
@@ -319,6 +321,8 @@ const ExportMessage = ({ message, thread, anchor, files, includeThinking }: Expo
                   message={answer.text}
                   sources={sources}
                   citations={answer.citations}
+                  projectSources={projectSearch?.sources}
+                  projectCitations={answer.projectCitations}
                 />
               )}
               {[...(imageAttachments ?? []), ...(fileAttachments ?? [])].map((attachment) => {
@@ -337,17 +341,21 @@ const ExportMessage = ({ message, thread, anchor, files, includeThinking }: Expo
                   />
                 );
               })}
-              {!isUser && (sources?.length || searchQueries?.length) ? (
+              {!isUser && (
                 <Sources
-                  sources={sources ?? []}
-                  queries={searchQueries ?? []}
+                  sources={sources}
+                  queries={searchQueries}
                   service={searchService}
+                  projectSearch={projectSearch}
                 />
-              ) : null}
+              )}
               {!isUser && unreadLinks?.length ? (
                 <UnreadLinks urls={unreadLinks} sources={sources} />
               ) : null}
               {!isUser && webProblem ? <WebProblemNotice problem={webProblem} /> : null}
+              {!isUser && projectSearch?.problem ? (
+                <ProjectSearchNotice problem={projectSearch.problem} />
+              ) : null}
               {!isUser && arePicturesLeftOut ? <PicturesLeftOutNotice /> : null}
               {!isUser && requestState === 'streaming' && (
                 <Notice>This reply was still being written when the chat was exported.</Notice>

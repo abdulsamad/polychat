@@ -1,5 +1,7 @@
 import type { PythonRun } from 'utils';
-import { getReplyAnswer } from '@/utils/reply-steps';
+// Relative: the project search reads this in a worker, whose bundle has no aliases.
+import { getReplyAnswer } from './reply-steps';
+
 /** What search needs from a thread. */
 export interface SearchableThread {
   id: string;
@@ -66,7 +68,7 @@ const toPlainText = (text: string) =>
  * Text as it is compared: any case, with Turkish dotted I as a plain one and both Greek small
  * sigmas alike. It never changes the length, so positions also hold in the original text.
  */
-const fold = (text: string) =>
+export const fold = (text: string) =>
   text
     .replace(/\u0130/g, 'I')
     .toLowerCase()

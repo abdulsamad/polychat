@@ -1,5 +1,11 @@
 import type { FoundText } from '@/utils/message-link';
-import { findTerms, locateInLinks, locateSnippet, toSearchTerms } from '@/utils/thread-search';
+import {
+  findTerms,
+  locateInLinks,
+  locateSnippet,
+  toSearchTerms,
+  type SearchSnippet,
+} from '@/utils/thread-search';
 
 export interface Landing {
   message: HTMLElement;
@@ -49,6 +55,16 @@ const readText = (root: HTMLElement) => {
     return range;
   };
   return { text, toRange };
+};
+
+/** Where a snippet is in a text shown whole, such as a file's. */
+export const findInText = (root: HTMLElement, snippet: SearchSnippet): Landing | null => {
+  const { text, toRange } = readText(root);
+  const match = locateSnippet(text, snippet);
+  if (!match) return null;
+  const place = toRange(match);
+  const block = place.startContainer.parentElement?.closest<HTMLElement>(BLOCKS) ?? root;
+  return { message: root, place, words: [place], block };
 };
 
 /** What cuts the words off: a long code block, a wide table, or the box around a formula's source. */

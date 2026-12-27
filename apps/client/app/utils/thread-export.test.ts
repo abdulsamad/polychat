@@ -213,6 +213,7 @@ test('thinking leaves with a page only when a built-in assistant wrote it', () =
   assert.equal(getExportedThinking(reply({ assistantName: 'Mine' })), undefined);
   assert.equal(getExportedThinking(reply({ hadProjectInstructions: true })), undefined);
   assert.equal(getExportedThinking(reply({ hadProjectFiles: true })), undefined);
+  assert.equal(getExportedThinking(reply({ hadProjectSearch: true })), undefined);
   // It can't be told who wrote it.
   assert.equal(getExportedThinking(reply({ profile: null })), undefined);
   assert.equal(getExportedThinking(reply({ profile: undefined })), undefined);
@@ -300,4 +301,51 @@ test('an export counts a missing picture, also a generated one, as it does other
   assert.equal(json.messages[0].imageAttachments[0].dataUrl, dataUrl);
   assert.deepEqual(json.messages[1].image_url, { url: dataUrl, alt: '', size: '1x1' });
   assert.equal(json.messages[2].image_url.fileId, gone.fileId);
+});
+
+test('a JSON export names what a reply found in its project, without where it is or what it says', async () => {
+  Object.assign(globalThis, {
+    document: {
+      createElement: () => ({ click: () => {}, remove: () => {} }),
+      body: { appendChild: () => {} },
+    },
+    window: { setTimeout: () => 0 },
+  });
+  let exported: Blob | undefined;
+  const { createObjectURL } = URL;
+  URL.createObjectURL = (blob) => {
+    exported = blob as Blob;
+    return 'blob:export';
+  };
+  const found = reply(
+    { timestamp: 1, model: 'm', profile: null },
+    {
+      projectSearch: {
+        queries: ['refund'],
+        sources: [
+          {
+            mark: 'S1',
+            title: 'Policy',
+            fileKey: 'f'.repeat(64),
+            page: 3,
+            quote: { before: 'secret', match: 'words', after: '' },
+          },
+          { mark: 'S2', title: 'Old chat', chatId: 'chat-id', messageId: 'message-id', date: 5 },
+        ],
+        citations: [{ mark: 'S1', at: 1 }],
+      },
+    }
+  );
+  await exportThreadJson('Chat', getDefaultThread(), [found]);
+  URL.createObjectURL = createObjectURL;
+  const text = await exported!.text();
+  assert.deepEqual(JSON.parse(text).messages[0].projectSearch, {
+    queries: ['refund'],
+    sources: [
+      { mark: 'S1', title: 'Policy', page: 3 },
+      { mark: 'S2', title: 'Old chat' },
+    ],
+    citations: [{ mark: 'S1', at: 1 }],
+  });
+  assert.doesNotMatch(text, /chat-id|message-id|secret|f{64}/);
 });

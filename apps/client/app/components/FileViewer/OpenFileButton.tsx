@@ -1,14 +1,12 @@
 import type { MouseEvent } from 'react';
 import { ExternalLinkIcon } from 'lucide-react';
-import { toast } from 'sonner';
 import type { ImageAttachment } from 'utils';
 
 import FileButton from '@/components/FileButton';
 import { cleanText } from '@/utils/data-check/values';
-import { DEMO_FILE_PROBLEM } from '@/utils/demo-files';
-import { openPdf, opensPdfInTab } from '@/utils/open-pdf';
-import { FILE_MISSING_TEXT } from '@/utils/stored-files';
+import { opensPdfInTab } from '@/utils/open-pdf';
 import { useOpenFile } from '.';
+import { showPdf } from './show-pdf';
 
 interface OpenFileButtonProps {
   attachment: ImageAttachment;
@@ -31,22 +29,9 @@ const OpenFileButton = ({ attachment, opening, detail, ...classNames }: OpenFile
       : 'opens outside PolyChat';
   const line = detail ? `${detail}, ${action}` : `${action[0].toUpperCase()}${action.slice(1)}`;
 
-  const press = async (event: MouseEvent<HTMLButtonElement>) => {
-    if (!isPdf) return open(attachment, 'text', event.currentTarget);
-    const result = await openPdf(attachment);
-    if (result === 'blocked') {
-      toast.error('Your browser blocked the new tab', {
-        description: 'Allow pop-ups for PolyChat, or download the file.',
-      });
-    } else if (result === 'missing') {
-      toast.error(FILE_MISSING_TEXT);
-    } else if (result === 'not-loaded') {
-      toast.error(DEMO_FILE_PROBLEM.title, { description: DEMO_FILE_PROBLEM.detail });
-    } else if (result === 'not-pdf') {
-      toast.error("This file can't be opened as a PDF", {
-        description: 'It may be damaged or another kind of file. You can still download it.',
-      });
-    }
+  const press = (event: MouseEvent<HTMLButtonElement>) => {
+    if (isPdf) void showPdf(attachment);
+    else open(attachment, 'text', event.currentTarget);
   };
 
   return (
@@ -55,7 +40,7 @@ const OpenFileButton = ({ attachment, opening, detail, ...classNames }: OpenFile
       line={line}
       icon={isPdf ? ExternalLinkIcon : undefined}
       title={isPdf ? `Open ${name}` : `Read the text of ${name}`}
-      onClick={(event) => void press(event)}
+      onClick={press}
       {...classNames}
     />
   );
