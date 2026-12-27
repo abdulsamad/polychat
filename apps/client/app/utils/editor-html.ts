@@ -20,7 +20,7 @@ export const textToEditorHtml = (text: string) =>
     .map((line) => `<p>${escapeHtml(line)}</p>`)
     .join('');
 
-const isEmptyDraft = (draft: string) => !draft.trim() || draft === '<p></p>';
+export const isEmptyDraft = (draft: string) => !draft.trim() || draft === '<p></p>';
 
 export const appendToDraft = (draft: string, html: string) =>
   isEmptyDraft(draft) ? html : `${draft}<p></p>${html}`;

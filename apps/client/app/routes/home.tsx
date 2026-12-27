@@ -28,6 +28,7 @@ import {
   newChatSessionEffect,
   resetChatQueueAtom,
   restoreChatQueueAtom,
+  restoreComposerDraftAtom,
   chatQueueRestoredAtom,
   byokProviderRequestAtom,
   selectedMessageIdsAtom,
@@ -369,6 +370,9 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
       }
       setActiveWorkspaceAccount(workspaceAccountId);
       if (isAccountChange) forgetSyncedMessages();
+      void store.set(restoreComposerDraftAtom).then((problem) => {
+        if (problem) toast.info(problem, { id: 'draft-files', duration: 8000 });
+      });
 
       try {
         const [records, userSettings, ownsSavedQueue] = await Promise.all([
