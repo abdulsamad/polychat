@@ -20,7 +20,7 @@ import {
   byokHintAtom,
   type ChatJob,
   type IMessage,
-  moreRunsQuestionAtom,
+  moreRunsQuestionsAtom,
   removeThreadMessageAtom,
   upsertThreadMessageAtom,
 } from '@/store';
@@ -122,7 +122,7 @@ const useHandleChatResponse = () => {
   const upsertThreadMessage = useSetAtom(upsertThreadMessageAtom);
   const removeThreadMessage = useSetAtom(removeThreadMessageAtom);
   const setByokHint = useSetAtom(byokHintAtom);
-  const setMoreRunsQuestion = useSetAtom(moreRunsQuestionAtom);
+  const setMoreRunsQuestions = useSetAtom(moreRunsQuestionsAtom);
   const [isPending, startTransition] = useTransition();
 
   const { getToken } = useAuth();
@@ -203,7 +203,7 @@ const useHandleChatResponse = () => {
             if (isDiscardedStream(signal)) submit.abort();
             else if (!videoJob) {
               toast.info('Stopping. Asking the provider if it has the video.');
-              // Every chat's prompts wait for this one to end.
+              // This chat's next prompts wait for this one to end.
               setTimeout(() => submit.abort(), STOPPED_REQUEST_LIMIT_MS);
             }
           },
@@ -476,7 +476,11 @@ const useHandleChatResponse = () => {
           navigator.vibrate?.(100);
           play();
           const areAllowed = await askForMoreRuns(
-            (answer) => setMoreRunsQuestion(answer ? { threadId: thread.id, answer } : null),
+            (answer) =>
+              setMoreRunsQuestions((questions) => [
+                ...questions.filter(({ threadId }) => threadId !== thread.id),
+                ...(answer ? [{ threadId: thread.id, answer }] : []),
+              ]),
             { signal }
           );
           askedMs += performance.now() - askedAt;

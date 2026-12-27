@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useAtom, useAtomValue, useSetAtom, useStore } from 'jotai';
 
 import {
-  activeChatJobAtom,
+  activeChatJobsAtom,
   assistantDraftsSessionEffect,
   assistantsSyncEffect,
   chatTabLocksEffect,
@@ -12,7 +12,7 @@ import {
   dequeueNextChatJobAtom,
   messageSaveEffect,
   giveUpChatAtom,
-  moreRunsQuestionAtom,
+  moreRunsQuestionsAtom,
   pauseChatQueueAtom,
   pausedChatQueuesAtom,
   queuedChatJobsAtom,
@@ -46,15 +46,41 @@ import {
   registerActiveStream,
 } from '@/utils/chat-stream-registry';
 import { setPythonChat } from '@/utils/python';
-import { MORE_RUNS_WAIT_MS } from '@/utils/python/more-runs';
+import { MORE_RUNS_WAIT_MS, type MoreRunsQuestion } from '@/utils/python/more-runs';
 import useHandleChatResponse from '@/hooks/useHandleChatResponse';
 import useScreenWakeLock, { REPLY_AWAKE_LIMIT_MS } from '@/hooks/useScreenWakeLock';
 
+/** The question is in its chat, where someone reading another chat or page wouldn't see it. */
+const MoreRunsToast = ({ question }: { question: MoreRunsQuestion }) => {
+  const navigate = useNavigate();
+  const navigateRef = useRef(navigate);
+  useEffect(() => {
+    navigateRef.current = navigate;
+  }, [navigate]);
+  const { threadId } = question;
+  const isOpen = useLocation().pathname === `/${threadId}`;
+  useEffect(() => {
+    if (isOpen) return;
+    const id = toast.info('A reply needs your OK to keep running Python', {
+      duration: MORE_RUNS_WAIT_MS,
+      action: { label: 'Open', onClick: () => navigateRef.current(`/${threadId}`) },
+    });
+    return () => {
+      toast.dismiss(id);
+    };
+  }, [isOpen, question, threadId]);
+  return null;
+};
+
 const ChatQueueProvider = () => {
-  const [activeJob, setActiveJob] = useAtom(activeChatJobAtom);
-  const moreRunsQuestion = useAtomValue(moreRunsQuestionAtom);
+  const [activeJobs, setActiveJobs] = useAtom(activeChatJobsAtom);
+  const moreRunsQuestions = useAtomValue(moreRunsQuestionsAtom);
   // A phone that locks would suspend the page and cut the reply off.
-  useScreenWakeLock(Boolean(activeJob) && !moreRunsQuestion, REPLY_AWAKE_LIMIT_MS);
+  useScreenWakeLock(
+    activeJobs.some((job) => !moreRunsQuestions.some(({ threadId }) => threadId === job.threadId)),
+    REPLY_AWAKE_LIMIT_MS,
+    activeJobs.at(-1)?.id
+  );
   const queuedJobs = useAtomValue(queuedChatJobsAtom);
   const pausedQueues = useAtomValue(pausedChatQueuesAtom);
   const busyElsewhere = useAtomValue(chatsBusyElsewhereAtom);
@@ -143,103 +169,97 @@ const ChatQueueProvider = () => {
     handleChatResponseRef.current = handleChatResponse;
   }, [handleChatResponse]);
 
-  // Paused chats are skipped, so resuming one has to look again.
+  // Starts one at a time, and looks again as each start changes the active ones. Paused chats are
+  // skipped, so resuming one has to look again too.
   useEffect(() => {
-    if (activeJob || !queuedJobs.length) return;
+    if (!queuedJobs.length) return;
     dequeueNextChatJob();
-  }, [activeJob, dequeueNextChatJob, queuedJobs.length, pausedQueues, busyElsewhere]);
+  }, [activeJobs, dequeueNextChatJob, queuedJobs.length, pausedQueues, busyElsewhere]);
 
+  // The effect runs again as other chats' replies start and end; each job is sent once.
+  const startedJobs = useRef(new WeakSet<ChatJob>());
   useEffect(() => {
-    if (!activeJob) return;
+    const start = (job: ChatJob) => {
+      const controller = new AbortController();
+      registerActiveStream(job.threadId, controller);
 
-    const job = activeJob as ChatJob;
-    const controller = new AbortController();
-    registerActiveStream(job.threadId, controller);
+      upsertThreadMessage({
+        threadId: job.threadId,
+        message: toPromptMessage(job, {
+          requestState: 'streaming',
+          videoKey: job.videoKey,
+        }),
+      });
 
-    upsertThreadMessage({
-      threadId: job.threadId,
-      message: toPromptMessage(job, {
-        requestState: 'streaming',
-        videoKey: job.videoKey,
-      }),
-    });
-
-    void handleChatResponseRef
-      .current({ job, signal: controller.signal })
-      .then((result) => {
-        if (isDiscardedStream(controller.signal)) return;
-        if (result.status === 'discarded') return;
-        // Prompts queued after a reply that was stopped or failed were written expecting it, so
-        // they wait for the person instead of going out on their own.
-        if (result.status === 'failed' || result.status === 'cancelled') {
-          pauseChatQueue(job.threadId, result.status === 'failed' ? 'failed' : 'stopped');
-        }
-
-        // A video takes minutes, so the person may be reading another chat or page by now. One
-        // they stopped waiting for has nothing to report.
-        if (
-          job.thread.settings.modelType === 'video' &&
-          !controller.signal.aborted &&
-          window.location.pathname !== `/${job.threadId}`
-        ) {
-          const options = {
-            id: `video-${job.id}`,
-            description: job.rename?.to ?? job.thread.metadata.name,
-            duration: 15_000,
-            action: { label: 'Open', onClick: () => navigateRef.current(`/${job.threadId}`) },
-          };
-          if (result.status === 'completed') {
-            store.set(readyVideoChatsAtom, (chats) => ({ ...chats, [job.threadId]: true }));
-            toast.success('Your video is ready', options);
-          } else if (result.status === 'failed') {
-            toast.error("Your video couldn't be made", options);
-          } else {
-            toast.info("Your video isn't here yet. Checking it is free.", options);
+      void handleChatResponseRef
+        .current({ job, signal: controller.signal })
+        .then((result) => {
+          if (isDiscardedStream(controller.signal)) return;
+          if (result.status === 'discarded') return;
+          // Prompts queued after a reply that was stopped or failed were written expecting it, so
+          // they wait for the person instead of going out on their own.
+          if (result.status === 'failed' || result.status === 'cancelled') {
+            pauseChatQueue(job.threadId, result.status === 'failed' ? 'failed' : 'stopped');
           }
-        }
 
-        if (result.status === 'failed') {
-          setErrors((current) => ({ ...current, [job.threadId]: result.error }));
+          // A video takes minutes, so the person may be reading another chat or page by now. One
+          // they stopped waiting for has nothing to report.
+          if (
+            job.thread.settings.modelType === 'video' &&
+            !controller.signal.aborted &&
+            window.location.pathname !== `/${job.threadId}`
+          ) {
+            const options = {
+              id: `video-${job.id}`,
+              description: job.rename?.to ?? job.thread.metadata.name,
+              duration: 15_000,
+              action: { label: 'Open', onClick: () => navigateRef.current(`/${job.threadId}`) },
+            };
+            if (result.status === 'completed') {
+              store.set(readyVideoChatsAtom, (chats) => ({ ...chats, [job.threadId]: true }));
+              toast.success('Your video is ready', options);
+            } else if (result.status === 'failed') {
+              toast.error("Your video couldn't be made", options);
+            } else {
+              toast.info("Your video isn't here yet. Checking it is free.", options);
+            }
+          }
+
+          if (result.status === 'failed') {
+            setErrors((current) => ({ ...current, [job.threadId]: result.error }));
+            upsertThreadMessage({
+              threadId: job.threadId,
+              message: toPromptMessage(job, {
+                requestState: 'failed',
+                videoKey: result.videoKey,
+              }),
+            });
+            return;
+          }
+
           upsertThreadMessage({
             threadId: job.threadId,
             message: toPromptMessage(job, {
-              requestState: 'failed',
-              videoKey: result.videoKey,
+              videoKey: 'videoKey' in result ? result.videoKey : undefined,
             }),
           });
-          return;
-        }
-
-        upsertThreadMessage({
-          threadId: job.threadId,
-          message: toPromptMessage(job, {
-            videoKey: 'videoKey' in result ? result.videoKey : undefined,
-          }),
+        })
+        .finally(() => {
+          clearActiveStream(job.threadId, controller);
+          setActiveJobs((current) => current.filter(({ id }) => id !== job.id));
         });
-      })
-      .finally(() => {
-        clearActiveStream(controller);
-        setActiveJob((current) => (current?.id === job.id ? null : current));
-      });
-  }, [activeJob, pauseChatQueue, setActiveJob, setErrors, store, upsertThreadMessage]);
+    };
+    activeJobs.forEach((job) => {
+      if (startedJobs.current.has(job)) return;
+      startedJobs.current.add(job);
+      start(job);
+    });
+  }, [activeJobs, pauseChatQueue, setActiveJobs, setErrors, store, upsertThreadMessage]);
 
   const { pathname } = useLocation();
   useEffect(() => {
     store.set(readyVideoChatsAtom, ({ [pathname.slice(1)]: _seen, ...rest }) => rest);
   }, [pathname, store]);
-
-  // The question is in its chat, where someone reading another chat or page wouldn't see it.
-  useEffect(() => {
-    if (!moreRunsQuestion || pathname === `/${moreRunsQuestion.threadId}`) return;
-    const { threadId } = moreRunsQuestion;
-    const id = toast.info('A reply needs your OK to keep running Python', {
-      duration: MORE_RUNS_WAIT_MS,
-      action: { label: 'Open', onClick: () => navigateRef.current(`/${threadId}`) },
-    });
-    return () => {
-      toast.dismiss(id);
-    };
-  }, [moreRunsQuestion, pathname]);
 
   const openThreadId = useAtomValue(threadAtom)?.id;
   useEffect(() => setPythonChat(openThreadId), [openThreadId]);
@@ -253,7 +273,9 @@ const ChatQueueProvider = () => {
     [resetChatQueue]
   );
 
-  return null;
+  return moreRunsQuestions.map((question) => (
+    <MoreRunsToast key={question.threadId} question={question} />
+  ));
 };
 
 export default ChatQueueProvider;
