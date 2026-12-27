@@ -5,7 +5,7 @@ import { Dialog, DialogDescription, DialogHeader, DialogTitle } from '@/componen
 import { Spinner } from '@/components/ui/spinner';
 import type { IMessage, IThreads } from '@/store';
 import type { FilesChoice, PreparedPage } from '@/components/ThreadExport';
-import { ExportLoadError, prepareThreadHtml, saveThreadPage } from '@/utils/thread-export';
+import { ExportLoadError, prepareThreadHtml, saveThreadFile } from '@/utils/thread-export';
 import {
   BackupDialogContent,
   ChoiceRow,
@@ -29,18 +29,29 @@ interface ExportPageDialogProps {
 }
 
 /** What most mail services take. */
-const MAX_EMAIL_BYTES = 20 * 1024 * 1024;
+export const MAX_EMAIL_BYTES = 20 * 1024 * 1024;
 const MAX_NAMED_FILES = 3;
 /** Files that usually say who made them. */
-const DOCUMENT = /\.(?:docx|xlsx|pptx|pdf)$/i;
+export const DOCUMENT = /\.(?:docx|xlsx|pptx|pdf)$/i;
 
 /** "a.csv, b.csv, c.csv and 2 more". */
-const listNames = (names: readonly string[]) => {
+export const listNames = (names: readonly string[]) => {
   const isCut = names.length > MAX_NAMED_FILES;
   const named = isCut ? names.slice(0, MAX_NAMED_FILES) : names.slice(0, -1);
   const last = isCut ? `${names.length - MAX_NAMED_FILES} more` : names.at(-1);
   return [named.join(', '), last].filter(Boolean).join(' and ');
 };
+
+/** Part of the app didn't arrive, which trying again can't fix in a tab from before a deploy. */
+export const ExportLoadFailure = () => (
+  <div role="alert" className="grid gap-2 text-sm">
+    <p className="text-destructive">
+      This part of PolyChat couldn&apos;t load. If you&apos;re online, PolyChat was probably updated
+      since you opened it: reload the page, then export again.
+    </p>
+    <p className="text-muted-foreground">Reloading stops any reply that is still being written.</p>
+  </div>
+);
 
 const FILES_CHOICES: { value: FilesChoice; label: string; detail?: string }[] = [
   { value: 'page', label: 'Inside the page', detail: 'One file. Works anywhere.' },
@@ -194,7 +205,7 @@ const ExportPageDialog = ({ chat, onClose, onCloseAutoFocus }: ExportPageDialogP
   };
   const save = () => {
     if (!file) return;
-    saveThreadPage(chat.name, file, isZip ? 'zip' : 'html');
+    saveThreadFile(chat.name, file, isZip ? 'zip' : 'html');
     if (isZip) {
       toast.success('Your zip is ready', {
         description: 'Check your downloads, and unzip it before you open the page.',
@@ -249,15 +260,7 @@ const ExportPageDialog = ({ chat, onClose, onCloseAutoFocus }: ExportPageDialogP
           <DialogDescription>Anyone with this file can read the whole chat.</DialogDescription>
         </DialogHeader>
         {failure === 'load' ? (
-          <div role="alert" className="grid gap-2 text-sm">
-            <p className="text-destructive">
-              This part of PolyChat couldn&apos;t load. If you&apos;re online, PolyChat was probably
-              updated since you opened it: reload the page, then export again.
-            </p>
-            <p className="text-muted-foreground">
-              Reloading stops any reply that is still being written.
-            </p>
-          </div>
+          <ExportLoadFailure />
         ) : hasFailed ? (
           <p role="alert" className="text-sm text-destructive">
             Couldn&apos;t make the page. Try again, or reload PolyChat if it keeps happening.

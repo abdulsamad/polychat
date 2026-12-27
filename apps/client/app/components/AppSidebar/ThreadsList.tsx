@@ -86,6 +86,7 @@ import {
   exportThreadJson,
   exportThreadMarkdown,
   formatThreadForSharing,
+  hasMediaToSave,
 } from '@/utils/thread-export';
 import { isTouchDevice } from '@/utils';
 import { getMessageLink } from '@/utils/message-link';
@@ -141,6 +142,7 @@ import {
 import DeleteAlert from './DeleteAlert';
 import DeleteProject from '@/components/Projects/DeleteProject';
 
+import ExportMarkdownDialog, { type MarkdownExport } from './ExportMarkdownDialog';
 import ExportPageDialog, { type PageExport } from './ExportPageDialog';
 import { focusMovedChat, getMoreButton } from './chat-row';
 import SearchResultsMotion, { getListViewport } from './SearchResultsMotion';
@@ -291,6 +293,7 @@ const ThreadsList = () => {
   // The project stays named while the window closes.
   const [projectToDelete, setProjectToDelete] = useState<{ project: Project; open: boolean }>();
   const [pageExport, setPageExport] = useState<PageExport | null>(null);
+  const [markdownExport, setMarkdownExport] = useState<MarkdownExport | null>(null);
   const [threadToRename, setThreadToRename] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const renameInputRef = useRef<HTMLInputElement>(null);
@@ -866,9 +869,14 @@ const ThreadsList = () => {
           </Menu.SubTrigger>
           <Menu.SubContent>
             <Menu.Item
-              onSelect={() =>
-                void withMessages(id, (messages) => exportThreadMarkdown(displayName, messages))
-              }>
+              onSelect={() => {
+                returnFocusIdRef.current = id;
+                void withMessages(id, (messages) =>
+                  hasMediaToSave(messages)
+                    ? setMarkdownExport({ name: displayName, messages })
+                    : exportThreadMarkdown(displayName, messages)
+                );
+              }}>
               Markdown
             </Menu.Item>
             <Menu.Item
@@ -1486,6 +1494,13 @@ const ThreadsList = () => {
               <ExportPageDialog
                 chat={pageExport}
                 onClose={() => setPageExport(null)}
+                onCloseAutoFocus={returnFocusToChat}
+              />
+            )}
+            {markdownExport && (
+              <ExportMarkdownDialog
+                chat={markdownExport}
+                onClose={() => setMarkdownExport(null)}
                 onCloseAutoFocus={returnFocusToChat}
               />
             )}
