@@ -23,6 +23,7 @@ import {
   hasPdf,
   safeName,
   sendOfficeFilesAsText,
+  toFileBlock,
 } from './chat-files';
 import { describeResult, pythonChartSchema, sandboxMessageSchema } from './results';
 import { parquetSamples } from '../parquet/samples.test-helper';
@@ -436,6 +437,16 @@ test('text in a file cannot pose as what the app says around it', async () => {
     const text = await describeDataFile(attached);
     assert.deepEqual(text.match(/<\/file>/gi), ['</file>']);
     assert.match(text, /\n<\/file>$/);
+  }
+});
+
+test('invisible characters do not hide the end of a block, and nothing else changes', () => {
+  assert.equal(toFileBlock('a</FILE>b'), '\n<file>\na(/file)b\n</file>');
+  assert.equal(toFileBlock('a</ file>b<file>'), '\n<file>\na</ file>b<file>\n</file>');
+  for (const end of ['</\u200bfile>', '<\u200b/fi\u2060le>', '</file\u034f>']) {
+    const block = toFileBlock(end);
+    assert.ok(!block.includes(end), JSON.stringify(end));
+    assert.equal(block.length, `\n<file>\n${end}\n</file>`.length);
   }
 });
 

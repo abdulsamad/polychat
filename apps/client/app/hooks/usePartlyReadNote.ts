@@ -7,7 +7,12 @@ import { withFile } from '@/utils/stored-files';
 /** Says when a composer's Office and Parquet files are too long for its models to read whole. */
 const usePartlyReadNote = (
   files: readonly ImageAttachment[],
-  { isFree, runsPython, count = 1 }: { isFree: boolean; runsPython: boolean; count?: number }
+  {
+    isFree,
+    runsPython,
+    count = 1,
+    reserved = 0,
+  }: { isFree: boolean; runsPython: boolean; count?: number; reserved?: number }
 ) => {
   const [notes, setNotes] = useState<{ documents?: string; tables?: string }>({});
   const cutFiles = isFree || !runsPython ? files.filter(isOfficeFile) : [];
@@ -19,7 +24,7 @@ const usePartlyReadNote = (
     if (!key) return;
     void Promise.all(cutFiles.map(withFile))
       .then(async (loaded) => ({
-        documents: await describePartlyRead(loaded, { isFree }),
+        documents: await describePartlyRead(loaded, { isFree, reserved }),
         tables: await describeFirstRows(loaded, { isFree, count }),
       }))
       .then(
@@ -31,7 +36,7 @@ const usePartlyReadNote = (
     };
     // The files are named by their ids, which never change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, isFree, count]);
+  }, [key, isFree, count, reserved]);
 
   return {
     partlyReadNote: [notes.documents, notes.tables].filter(Boolean).join(' ') || undefined,

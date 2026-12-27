@@ -7,15 +7,21 @@ import { usesProjectInstructions } from 'utils';
 import { assistantsAtom, threadAtom } from '@/store';
 import { threadProjectAtom } from '@/store/projects';
 import { getActiveProfile } from '@/utils/assistants';
+import useChatProjectText from '@/hooks/useChatProjectText';
+import type { ModelOption } from '@/hooks/useByokModelAvailability';
+import { describeFileUse } from '@/utils/project-files';
+import { getProjectFiles } from '@/utils/projects';
 
-/** Above an open chat: the project it is in, and when that project's instructions don't apply. */
-const ProjectBar = () => {
+/** Above an open chat: the project it is in, and whether it uses that project's instructions and files. */
+const ProjectBar = ({ model }: { model?: ModelOption }) => {
   const thread = useAtomValue(threadAtom);
   const project = useAtomValue(threadProjectAtom);
   const assistants = useAtomValue(assistantsAtom);
+  const { shares, runsPython } = useChatProjectText(model);
   if (!thread || !project) return null;
 
   const { modelType } = thread.settings;
+  const { length: count } = getProjectFiles(project);
   const unused =
     modelType === 'image'
       ? 'Image models'
@@ -34,9 +40,17 @@ const ProjectBar = () => {
         <span className="sr-only">Project: </span>
         <span className="truncate">{project.name}</span>
       </Link>
-      {unused && project.instructions && (
-        <p className="pb-1 sm:pb-0">{unused} can&apos;t use its instructions.</p>
-      )}
+      {unused
+        ? (project.instructions || count > 0) && (
+            <p className="pb-1 sm:pb-0">
+              {unused} can&apos;t use its{' '}
+              {[project.instructions && 'instructions', count > 0 && 'files']
+                .filter(Boolean)
+                .join(' or ')}
+              .
+            </p>
+          )
+        : shares && shares.length > 0 && <p>{describeFileUse(shares, runsPython)}</p>}
     </div>
   );
 };

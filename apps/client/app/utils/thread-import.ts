@@ -67,7 +67,7 @@ const mediaUrl = z.string().refine(isMediaUrl);
 export const optional = <T extends z.ZodType>(schema: T) => schema.optional().catch(undefined);
 
 /** A list the chat can do without. Items that don't fit are dropped one by one. */
-const each = <T>(item: z.ZodType<T>, max = Infinity) =>
+export const each = <T>(item: z.ZodType<T>, max = Infinity) =>
   optional(
     z.array(z.unknown()).transform((values) => {
       const read = values.flatMap((value) => {
@@ -200,6 +200,7 @@ export const messageSchema = z
       profile: z.string().nullable().catch(null),
       assistantName: optional(z.string().max(MAX_ASSISTANT_NAME)),
       hadProjectInstructions: optional(z.literal(true)),
+      hadProjectFiles: optional(z.literal(true)),
       usage: optional(
         exact<IMessageUsage>({
           inputTokens: count,

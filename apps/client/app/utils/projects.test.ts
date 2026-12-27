@@ -51,6 +51,9 @@ import {
   saveProjectDraft,
   sortProjectChats,
   type Project,
+  addFilesToProject,
+  getProjectFiles,
+  setProjectFiles,
 } from './projects';
 
 // An open channel would keep node running after the last test.
@@ -89,7 +92,11 @@ const projectOf = async () =>
   Object.fromEntries(
     (await getThreads()).map(({ id, metadata }) => [id, metadata.projectId ?? null])
   );
-const pause = () => new Promise((resolve) => setTimeout(resolve, 50));
+/** Not for a fixed time, which a busy machine can use up before anything has happened. */
+const waitUntil = async (isDone: () => boolean) => {
+  for (let tries = 0; !isDone() && tries < 400; tries += 1)
+    await new Promise((resolve) => setTimeout(resolve, 5));
+};
 
 const openTab = (thread?: IThreads[number]) => {
   const store = createStore();
@@ -234,7 +241,7 @@ test('another tab with the chat open follows a move, and its later saves keep it
   }));
   const channel = new BroadcastChannel('polychat-projects');
   channel.postMessage('account-1');
-  await pause();
+  await waitUntil(() => store.get(threadAtom)?.metadata.projectId === 'trip');
   assert.equal(store.get(threadAtom)?.metadata.projectId, 'trip');
   assert.deepEqual(store.get(projectsAtom), [trip]);
   await waitForPersistence();
@@ -384,4 +391,30 @@ test('the server takes instructions up to the limit, and none', () => {
   assert.ok(parse('x'.repeat(MAX_PROJECT_INSTRUCTIONS)).success);
   assert.ok(!parse('x'.repeat(MAX_PROJECT_INSTRUCTIONS + 1)).success);
   assert.ok(!parse(7).success);
+});
+
+test('a project holds 200 MB, takes each file once, and an edit keeps its files', () => {
+  const file = (id: string, mb: number) => ({
+    id,
+    name: `${id}.csv`,
+    mediaType: 'text/csv' as const,
+    size: mb * 1024 * 1024,
+    dataUrl: '',
+    fileId: id.repeat(64).slice(0, 64),
+  });
+  const { project, duplicates, leftOut } = addFilesToProject(trip, [
+    file('a', 150),
+    file('b', 60),
+    file('a', 150),
+    file('c', 50),
+  ]);
+  assert.deepEqual(
+    getProjectFiles(project).map(({ id }) => id),
+    ['a', 'c']
+  );
+  assert.deepEqual([duplicates, leftOut], [['a.csv'], ['b.csv']]);
+  const draft = { name: 'Trip 2', instructions: '', base: trip };
+  const { saved } = saveProjectDraft([project], draft, { id: 'trip', now: 9 });
+  assert.deepEqual(getProjectFiles(saved), getProjectFiles(project));
+  assert.ok(!('files' in setProjectFiles(project, [])));
 });

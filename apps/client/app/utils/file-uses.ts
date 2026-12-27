@@ -1,6 +1,7 @@
 import type { ImageAttachment } from 'utils';
 
 import type { IImageMessage, IMessage } from '@/store';
+import type { Project } from '@/utils/projects';
 import { isDemoFile } from '@/utils/demo-files';
 import { isDataFile, isDocument, isPdf, isTextFile } from '@/utils/python/chat-files';
 
@@ -9,11 +10,11 @@ export type FileKind = 'picture' | 'video' | 'pdf' | 'document' | 'data' | 'text
 /** One file in one place that shows it. */
 export interface FileUse {
   account: string;
-  /** What shows it: `chat:<id>` or `compare:<run id>`. */
+  /** What shows it: `chat:<id>`, `compare:<run id>` or `project:<id>`. */
   owner: string;
-  /** Where in it: the id of a message or of a run's column. */
+  /** Where in it: the id of a message, of a run's column or of a project's file. */
   item: string;
-  /** Where in that: `image:<n>` or `file:<n>` for attachments, `picture` or `video`. */
+  /** Where in that: `image:<n>` or `file:<n>` for attachments, `picture`, `video` or `file`. */
   slot: string;
   /** Unset for a file kept in its message. */
   fileId?: string;
@@ -23,13 +24,14 @@ export interface FileUse {
   name: string;
   mediaType: string;
   size: number;
-  /** When its message was made. */
+  /** When its message or project was made. */
   createdAt: number;
   origin: 'attached' | 'made';
 }
 
 export const chatOwner = (chatId: string) => `chat:${chatId}`;
 export const runOwner = (runId: string) => `compare:${runId}`;
+export const projectOwner = (projectId: string) => `project:${projectId}`;
 
 const getKind = (mediaType: string): FileKind => {
   const file = { mediaType } as ImageAttachment;
@@ -129,3 +131,21 @@ export const toRunUses = (
         ]
       : []
   );
+
+export const toProjectUses = (
+  account: string,
+  { id: projectId, createdAt, files = [] }: Pick<Project, 'id' | 'createdAt' | 'files'>
+): FileUse[] =>
+  files.map(({ id, fileId, name, mediaType, size }) => ({
+    account,
+    owner: projectOwner(projectId),
+    item: id,
+    slot: 'file',
+    ...(fileId && { fileId }),
+    kind: getKind(mediaType),
+    name,
+    mediaType,
+    size,
+    createdAt,
+    origin: 'attached',
+  }));

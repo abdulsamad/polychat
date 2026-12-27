@@ -24,6 +24,7 @@ import {
   type ImageToolOptions,
   type PythonToolOptions,
 } from './byok-providers';
+import { startWithProjectText } from './project-files';
 import { isOfficeFile, sendOfficeFilesAsText } from './python/chat-files';
 
 const configuredBaseURL = import.meta.env.VITE_API_ENDPOINT?.trim();
@@ -66,6 +67,9 @@ interface IGetGeneratedTextBase {
   profile: profilesType;
   customInstructions?: string;
   projectInstructions?: string;
+  /** Of an own-key request. A hosted one has it in `projectText`, made to fit its message. */
+  getProjectText?: Parameters<typeof streamByokText>[0]['getProjectText'];
+  projectText?: string;
   modelConfig?: IBaseModelConfig;
   imageAttachments?: ImageAttachment[];
   /** Only used with the user's own key; the hosted server has no image models. */
@@ -116,6 +120,8 @@ export const getGeneratedText = async ({
   apiKey,
   customInstructions,
   projectInstructions,
+  getProjectText,
+  projectText,
   modelConfig,
   imageAttachments,
   imageTool,
@@ -147,7 +153,8 @@ export const getGeneratedText = async ({
   );
   if (!apiKey && hasOfficeFile) {
     const sent = await sendOfficeFilesAsText(
-      messages ?? [{ role: 'user', content: prompt ?? '', imageAttachments }]
+      messages ?? [{ role: 'user', content: prompt ?? '', imageAttachments }],
+      projectText ? projectText.length + 2 : 0
     );
     if (!sent) {
       return {
@@ -157,6 +164,17 @@ export const getGeneratedText = async ({
     }
     Object.assign(requestPayload, {
       messages: sent,
+      prompt: undefined,
+      imageAttachments: undefined,
+    });
+  }
+  if (!apiKey && projectText) {
+    const { messages: sent, imageAttachments: files } = requestPayload;
+    Object.assign(requestPayload, {
+      messages: startWithProjectText<IMessage>(
+        sent ?? [{ role: 'user', content: prompt ?? '', imageAttachments: files }],
+        projectText
+      ),
       prompt: undefined,
       imageAttachments: undefined,
     });
@@ -175,6 +193,7 @@ export const getGeneratedText = async ({
         profile,
         customInstructions,
         projectInstructions,
+        getProjectText,
         modelConfig,
         language: (language || 'en-US') as Parameters<typeof streamByokText>[0]['language'],
         prompt,

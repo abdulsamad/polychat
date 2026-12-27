@@ -1,4 +1,4 @@
-import type { ImageAttachment, PythonProgress } from 'utils';
+import type { PythonProgress } from 'utils';
 
 import {
   DOCX_MEDIA_TYPE,
@@ -8,8 +8,9 @@ import {
   XLSX_MEDIA_TYPE,
 } from '@/utils';
 import { decodeDataUrl } from '@/utils/data-url';
+import { withFile } from '@/utils/stored-files';
 import manifest from './files.json';
-import { getTextBeside, safeName } from './chat-files';
+import { getTextBeside, safeName, type PythonFile } from './chat-files';
 import {
   describeLibraries,
   findPythonLibraries,
@@ -44,7 +45,7 @@ export interface PythonRequest {
   /** The reply's chat. Compare's columns have none. */
   threadId?: string;
   replyId: string;
-  files: Pick<ImageAttachment, 'name' | 'dataUrl'>[];
+  files: PythonFile[];
   code: string;
   /** Blocks before it in the same reply. They run first if it builds on them. */
   earlier?: string[];
@@ -172,8 +173,9 @@ const parseJson = (json: string): unknown => {
   }
 };
 
-const readInput = async ({ name, dataUrl }: PythonRequest['files'][number]) => {
+const readInput = async ({ name, ...given }: PythonRequest['files'][number]) => {
   try {
+    const { dataUrl } = await withFile({ id: name, name, mediaType: 'text/plain', ...given });
     const file = { name, bytes: decodeDataUrl(dataUrl).buffer };
     const beside = await getTextBeside({ name, dataUrl });
     if (!beside) return [file];
