@@ -109,6 +109,13 @@ test('turned off, or handed to Firecrawl, it stays so on the next model', () => 
   assert.deepEqual(next({ webSearch: true }), {});
 });
 
+test('the thinking level survives a model change, past an image model too; sampling resets', () => {
+  const chosen = settingsOf('openai', 'gpt-5.2', { reasoning: 'high', temperature: 1, topP: 0.5 });
+  assert.deepEqual(getSettingsForModel(chosen, 'next').modelConfig, { reasoning: 'high' });
+  const image = getSettingsForModel(chosen, 'dall-e-3', { provider: 'openai', type: 'image' });
+  assert.deepEqual(getSettingsForModel(image, 'next').modelConfig, { reasoning: 'high' });
+});
+
 test('chats saved before search was on by default keep it as it was', async () => {
   const chat = (id: string, version: number, modelConfig: object) => {
     const thread = getDefaultThread({ modelConfig } as never);

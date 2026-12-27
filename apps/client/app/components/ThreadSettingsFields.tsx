@@ -28,6 +28,7 @@ import {
   getIgnoredSampling,
   getMaxOutputTokens,
   getPythonUnavailable,
+  getSentThinking,
   getTemperatureMax,
   getThinkingLevels,
   getThinkingUnavailable,
@@ -164,10 +165,15 @@ const ThreadSettingsFields = ({
     : undefined;
   // What the request carries: free models think at Low at most.
   const sentReasoning =
-    !thinkingLevels.length || thinkingUnavailable
+    !modelProvider || !thinkingLevels.length || thinkingUnavailable
       ? undefined
       : isByokModelAvailable
-        ? modelConfig.reasoning
+        ? getSentThinking(
+            modelProvider,
+            model,
+            selectedModel?.supportsReasoning,
+            modelConfig.reasoning
+          )
         : getHostedReasoning(modelConfig.reasoning);
   const ignoredSampling = modelProvider
     ? getIgnoredSampling(modelProvider, model, sentReasoning, {
@@ -255,7 +261,7 @@ const ThreadSettingsFields = ({
   // Model settings reset when the model changes, so defaults name the model they are for.
   const modelName = selectedModel?.text ?? 'this model';
   const generationDescription = isDefaults
-    ? `Applies to ${modelName}. Changing the model resets these.`
+    ? `Applies to ${modelName}. Changing the model resets these${thinkingLevels.length ? ', except Thinking' : ''}.`
     : 'Control the response in this chat';
   // Inside the tinted defaults card, fields keep a solid fill so they read as fields.
   const fieldClassName = isDefaults ? 'bg-background/70' : undefined;
@@ -560,7 +566,7 @@ const ThreadSettingsFields = ({
               {thinkingLevels.length > 0 && (
                 <ThinkingLevel
                   levels={thinkingLevels}
-                  value={modelConfig.reasoning}
+                  value={sentReasoning}
                   freeModel={!isByokModelAvailable}
                   unavailable={thinkingUnavailable}
                   offMayBeLowest={modelProvider === 'openrouter'}
