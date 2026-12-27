@@ -1090,18 +1090,6 @@ const ThreadsList = () => {
                             className="size-3.5 shrink-0 text-sidebar-primary"
                           />
                         )}
-                        {/* Only what the row's own marks don't say. */}
-                        {folded && (
-                          <FoldedMarks
-                            isReplying={folded.isReplying && activity?.state !== 'streaming'}
-                            result={
-                              folded.result === (error ? 'failed' : unseenReplies[id])
-                                ? undefined
-                                : folded.result
-                            }
-                            place="a fork"
-                          />
-                        )}
                         {!activity && error && (
                           <AlertCircleIcon
                             aria-label="Response failed"
@@ -1137,6 +1125,8 @@ const ThreadsList = () => {
                               ? getListedForkName(name)
                               : displayName}
                         </p>
+                        {/* After the name: about the forks inside, not this chat. */}
+                        {folded && <FoldedMarks {...folded} place="a fork" />}
                         {/* The main list has a group for them. */}
                         {pinned && project && !searchResults && (
                           <PinIcon
@@ -1298,15 +1288,15 @@ const ThreadsList = () => {
                         closeSidebar();
                       }}>
                       <Folder aria-hidden="true" className="text-muted-foreground" />
+                      <span className="min-w-0 flex-1 truncate" title={project.name}>
+                        {project.name}
+                      </span>
                       {!isExpanded && (
                         <FoldedMarks
                           {...getFoldedState(getProjectChats([group]))}
                           place="this project"
                         />
                       )}
-                      <span className="truncate" title={project.name}>
-                        {project.name}
-                      </span>
                     </NavLink>
                   </SidebarMenuButton>
                   <MoreMenu name={project.name}>{renderMenuItems(dropdownMenuParts)}</MoreMenu>
