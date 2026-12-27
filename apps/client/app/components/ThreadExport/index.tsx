@@ -669,7 +669,7 @@ const DOCUMENT_CSS = [
   '@media print{',
   '@page{margin:1.6cm}',
   'main{max-width:none!important;padding:0!important}',
-  `.export-contents,a[download],figcaption>a[href^="${EXPORT_FOLDER}/"]{display:none}`,
+  '.export-contents,a[download]{display:none}',
   // Printers turn shadows into gray boxes.
   '*{box-shadow:none!important;text-shadow:none!important}',
   '.export-code *,.export-code{overflow:visible!important}',

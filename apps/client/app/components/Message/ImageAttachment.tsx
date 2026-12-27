@@ -1,4 +1,4 @@
-import { DownloadIcon, ExternalLinkIcon, ImageOffIcon, XIcon } from 'lucide-react';
+import { DownloadIcon, ImageOffIcon, XIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import type { ImageAttachment as ImageAttachmentData } from 'utils';
@@ -13,7 +13,7 @@ import { useIsFileMissing } from '@/hooks/useIsFileMissing';
 import { cn, isDrawableImage } from '@/utils';
 import { canCheckData } from '@/utils/data-check';
 import { downloadAttachment } from '@/utils/download-attachment';
-import { EXPORT_FOLDER, getFolderLink } from '@/utils/export-folder';
+import { EXPORT_FOLDER } from '@/utils/export-folder';
 import { getFileOpening } from '@/utils/file-text';
 import { isBase64Url } from '@/utils/data-url';
 import { FILE_MISSING_TEXT, isPointer, pictureAsAttachment } from '@/utils/stored-files';
@@ -99,7 +99,6 @@ const ImageAttachment = ({
   const canOpen = isCheckable || opensHere || (opening === 'picture' && !imageError);
   // The button of one of these has the name and size.
   const isNamed = isCheckable || opensHere;
-  const folderLink = folderName && getFolderLink(folderName);
 
   useEffect(() => {
     setCouldNotLoad(false);
@@ -217,7 +216,7 @@ const ImageAttachment = ({
               title={attachment.name}>
               {attachment.name}
             </span>
-            <span className="text-xs text-muted-foreground">
+            <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
               {isMissing ? (
                 missingText
               ) : (
@@ -226,7 +225,7 @@ const ImageAttachment = ({
                   {formatBytes(attachment.size)}
                   {isLeftOut && ', not included'}
                   {folderName &&
-                    `, in the ${EXPORT_FOLDER} folder${folderName === attachment.name ? '' : ` as ${folderName}`}`}
+                    `. In the "${EXPORT_FOLDER}" folder that came with this page${folderName === attachment.name ? '' : `, as ${folderName}`}`}
                 </>
               )}
             </span>
@@ -252,17 +251,6 @@ const ImageAttachment = ({
             </span>
           </span>
         )}
-        {folderLink && (
-          <a
-            href={folderLink}
-            target="_blank"
-            rel="noreferrer noopener"
-            className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-11"
-            title={`Open ${folderName}`}
-            aria-label={`Open ${folderName}`}>
-            <ExternalLinkIcon className="size-4" aria-hidden="true" />
-          </a>
-        )}
         {/* An exported picture is already in the page, so only a file gets the link there. */}
         {attachment.dataUrl && !savesByButton && !(isStaticExport && isImage) && (
           <a
@@ -270,11 +258,15 @@ const ImageAttachment = ({
             download={attachment.name}
             className={cn(
               ABOVE_CARD,
-              'inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-11'
+              'inline-flex shrink-0 items-center justify-center rounded-md hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              isStaticExport
+                ? 'h-8 gap-1.5 border border-border bg-background px-2.5 text-xs font-medium text-foreground pointer-coarse:h-11'
+                : 'size-7 text-muted-foreground pointer-coarse:size-11'
             )}
             title={`Download ${attachment.name}`}
             aria-label={`Download ${attachment.name}`}>
             <DownloadIcon className="size-4" aria-hidden="true" />
+            {isStaticExport && 'Download'}
           </a>
         )}
         {savesByButton && (
