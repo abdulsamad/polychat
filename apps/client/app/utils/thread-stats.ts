@@ -5,6 +5,7 @@ import { getReplyPrice, type SavedReplyRequest } from '@/utils/reply-requests';
 /** What stats need from a message. */
 export interface StatsMessage {
   role: 'user' | 'assistant';
+  type?: 'text' | 'image_url' | 'video_url';
   metadata: {
     usage?: {
       inputTokens?: number;
@@ -20,7 +21,7 @@ export interface StatsMessage {
     requests?: SavedReplyRequest[];
   };
   /** A video reply's price, as OpenRouter reports it. */
-  video_url?: { cost?: number };
+  video_url?: { cost?: number; status?: 'generating' | 'ready' | 'expired' | 'failed' };
 }
 
 export interface ThreadStats {
@@ -43,6 +44,10 @@ export interface ThreadStats {
   /** Replies whose price isn't known, or only in part, stopped ones included. */
   unpricedReplies: number;
 }
+
+/** A picture or video that was made, which costs money even when nothing says how much. */
+const isMadeMedia = ({ type, video_url }: StatsMessage) =>
+  type === 'image_url' || video_url?.status === 'ready' || video_url?.status === 'expired';
 
 /** Totals for a chat's replies. */
 export const getThreadStats = (messages: StatsMessage[]): ThreadStats => {
@@ -80,10 +85,13 @@ export const getThreadStats = (messages: StatsMessage[]): ThreadStats => {
           ...(costs.some(({ isEstimate }) => isEstimate) && { isEstimate: true as const }),
         }
       : undefined,
-    unpricedReplies: messages.filter(
-      ({ role, metadata: { cost, usage, requests } }) =>
-        role === 'assistant' && !cost && (usage || requests?.length)
-    ).length,
+    unpricedReplies: messages.filter((message) => {
+      const { cost, usage, requests } = message.metadata;
+      if (message.role !== 'assistant' || cost || message.video_url?.cost !== undefined) {
+        return false;
+      }
+      return usage || requests?.length || isMadeMedia(message);
+    }).length,
     replies: messages.filter(
       ({ role, metadata }) => role === 'assistant' && (metadata.usage || metadata.firecrawlCredits)
     ).length,

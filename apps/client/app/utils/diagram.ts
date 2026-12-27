@@ -50,7 +50,11 @@ const loadMermaid = () =>
     (module) => module.default,
     (error: unknown) => {
       mermaidLoader = undefined;
-      throw error;
+      // Shown as it is. A tab from before a deploy asks for a file that is gone.
+      throw new Error(
+        "The part that draws diagrams couldn't be loaded. Check your connection, or reload the page.",
+        { cause: error }
+      );
     }
   ));
 

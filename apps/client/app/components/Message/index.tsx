@@ -1010,7 +1010,7 @@ const MessageContent = ({
                   showDetailedUsage &&
                   !usage &&
                   requestState !== 'streaming' &&
-                  requests?.length && <ReplyPrice requests={requests} />}
+                  requests?.length && <ReplyPrice cost={cost} requests={requests} />}
                 {!isUser && forkLinks?.length ? <ForkVersions links={forkLinks} /> : null}
                 {!isUser && cancelled && (
                   <span className="inline-flex items-center rounded-full border border-muted-foreground/20 bg-muted/50 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">

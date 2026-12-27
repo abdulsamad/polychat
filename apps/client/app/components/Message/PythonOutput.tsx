@@ -177,10 +177,14 @@ const SaveChart = ({
   plotRef: RefObject<HTMLDivElement | null>;
 }) => {
   const save = async (type: 'image' | 'data') => {
+    const chartExport = await import('@/utils/python/chart-export').catch(() => undefined);
+    if (!chartExport) {
+      toast.error("The download couldn't start. Check your connection, or reload the page.");
+      return;
+    }
     try {
-      const { saveChartCsv, saveChartImage } = await import('@/utils/python/chart-export');
-      if (type === 'data') saveChartCsv(chart);
-      else if (plotRef.current) await saveChartImage(chart, plotRef.current);
+      if (type === 'data') chartExport.saveChartCsv(chart);
+      else if (plotRef.current) await chartExport.saveChartImage(chart, plotRef.current);
       else throw new Error('The chart is not drawn');
     } catch {
       toast.error(

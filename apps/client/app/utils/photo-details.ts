@@ -311,24 +311,30 @@ const cleanGif = (bytes: Uint8Array) => {
   return join(parts);
 };
 
-const getCleaner = (bytes: Uint8Array) => {
-  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return cleanJpeg;
-  if (ascii(bytes, 0, 8) === '\x89PNG\r\n\x1a\n') return cleanPng;
-  if (ascii(bytes, 0, 4) === 'RIFF' && ascii(bytes, 8, 4) === 'WEBP') return cleanWebp;
-  if (/^GIF8[79]a$/.test(ascii(bytes, 0, 6))) return cleanGif;
-  return undefined;
+const cleaners = {
+  'image/jpeg': cleanJpeg,
+  'image/png': cleanPng,
+  'image/webp': cleanWebp,
+  'image/gif': cleanGif,
 };
 
-/** Whether the bytes begin as a kind of picture whose details can be removed. */
-export const isCleanablePicture = (firstBytes: Uint8Array) => Boolean(getCleaner(firstBytes));
+/** What a picture is by its first bytes, for the kinds whose details can be removed. */
+export const getPictureType = (bytes: Uint8Array): keyof typeof cleaners | undefined => {
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  if (ascii(bytes, 0, 8) === '\x89PNG\r\n\x1a\n') return 'image/png';
+  if (ascii(bytes, 0, 4) === 'RIFF' && ascii(bytes, 8, 4) === 'WEBP') return 'image/webp';
+  if (/^GIF8[79]a$/.test(ascii(bytes, 0, 6))) return 'image/gif';
+  return undefined;
+};
 
 /**
  * The picture without its details. Nothing when they can't be removed: another format, such as HEIC
  * or AVIF, or a damaged file. The picture may still show, so the caller says that they are in it.
  */
 export const removePhotoDetails = (bytes: Uint8Array): Uint8Array | undefined => {
+  const type = getPictureType(bytes);
   try {
-    return getCleaner(bytes)?.(bytes);
+    return type && cleaners[type](bytes);
   } catch (error) {
     // A cut file can also end in the middle of a number.
     if (error instanceof UnreadablePicture || error instanceof RangeError) return undefined;

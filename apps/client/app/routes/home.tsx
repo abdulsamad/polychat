@@ -14,6 +14,7 @@ import {
   forgetSyncedMessages,
   hydrateThreadMessagesAtom,
   incognitoThreadsAtom,
+  leaveAccountDraftAtom,
   loadAssistantsAtom,
   loadOtherChatsAtom,
   resetAssistantsAtom,
@@ -200,6 +201,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
       setThread(null);
       clearSelectedMessages();
       clearThreadMessages();
+      store.set(leaveAccountDraftAtom, previousAccountId);
       setIsWorkspaceLoaded(false);
 
       void waitForPersistence().then(
@@ -351,6 +353,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
         // Settings may have been opened on purpose, such as after connecting OpenRouter.
         if (previousAccountId !== null) closeSettings();
         clearThreadMessages();
+        store.set(leaveAccountDraftAtom, previousAccountId);
         setConfig(defaultConfig);
         resetAssistants();
         resetProjects();
