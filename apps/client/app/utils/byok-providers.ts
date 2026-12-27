@@ -89,6 +89,7 @@ import {
 } from './python/libraries';
 import {
   describeResult,
+  MAX_MODEL_OUTPUT_CHARS,
   MAX_CODE_CHARS,
   PythonLibraryError,
   type PythonResult,
@@ -156,14 +157,23 @@ const MAX_PAGE_READS = 3;
 const MAX_IMAGE_SEARCHES = 3;
 /** Room for each search and page read in a step of its own, a picture, and the reply. */
 const MAX_STEPS = MAX_WEB_SEARCHES + MAX_PAGE_READS + 2;
-const MAX_PYTHON_RUNS = 5;
+const MAX_PYTHON_RUNS = 10;
+/** From here on each result says how many are left, so the file is made before they run out. */
+const FEW_PYTHON_RUNS = 3;
+
+const describeRunsLeft = (left: number) => {
+  if (left > FEW_PYTHON_RUNS) return '';
+  if (left <= 0) return '\n\n[That was the last Python run in this reply.]';
+  return `\n\n[Python runs left in this reply: ${left}. If the user asked for a file and it is not made yet, write it now with what you have, and mark what you could not read.]`;
+};
 
 // The same in every request: naming the chat's files here would undo Claude's cache whenever one is
 // added. The new prompt names them instead (see toModelMessage).
 const PYTHON_TOOL_DESCRIPTION = [
   "Run Python in the user's browser and get back what it prints. Use it whenever an answer needs calculation (unit conversions, payment schedules and equations included), data analysis, a chart or a file made from data, rather than working numbers out yourself. Do not use it for code the user only wants to read.",
   `Available: ${AVAILABLE_PYTHON}. ${SCIPY_NOTE} ${STATSMODELS_NOTE} There is no internet access and no other package, matplotlib included.`,
-  'Print what you need to see. Variables stay between runs in the same reply.',
+  `Print what you need to see, at most ${MAX_MODEL_OUTPUT_CHARS.toLocaleString('en')} characters a run: the middle of a longer output is left out.`,
+  `A reply can run Python ${MAX_PYTHON_RUNS} times, failed runs included. Variables stay between runs in the same reply but are gone in the next one, so finish a file the user asked for in this reply: look at the data in a few runs, then write the file, and improve it if runs are left.`,
   `To show a chart, ${SHOW_CHART_NOTE} Charts appear in the reply on their own.`,
   `To give the user a file, save it in /output. It appears in the reply as a download. ${DOCUMENT_NOTE}`,
   'The user sees the code, its output, the charts and the files. So answer with what they mean, in words, and do not repeat the code or add links to files or images.',
@@ -611,7 +621,7 @@ export const streamByokText = async ({
             const { files = [], ...shown } = result;
             sendRun({ status: result.error ? 'failed' : 'done', ...shown });
             for (const file of files) sendPythonPart?.({ type: 'file', file, fromPython: true });
-            return describeResult(result);
+            return `${describeResult(result)}${describeRunsLeft(MAX_PYTHON_RUNS - pythonRuns)}`;
           } catch (error) {
             if (signal?.aborted) throw error;
             const message = error instanceof Error ? error.message : 'Python could not run.';

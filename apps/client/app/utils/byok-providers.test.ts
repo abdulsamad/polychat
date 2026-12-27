@@ -1653,10 +1653,18 @@ test('a reply runs Python a few times, then has to answer', async () => {
       return { error: 'ZeroDivisionError' };
     })
   );
-  assert.equal(ran, 5);
-  assert.equal(calls.length, 6);
-  assert.equal(runsOf(parts).filter(({ status }) => status === 'failed').length, 5);
+  assert.equal(ran, 10);
+  assert.equal(calls.length, 11);
+  assert.equal(runsOf(parts).filter(({ status }) => status === 'failed').length, 10);
   assert.ok(parts.some((part) => part.type === 'text'));
+
+  // It knows the limit from the start, and is told in time to write the file.
+  assert.match(JSON.stringify(calls[0].body.tools), /can run Python 10 times/);
+  const results = calls.slice(1).map(({ body }) => body.messages.at(-1).content as string);
+  assert.doesNotMatch(results[5], /runs left/);
+  assert.match(results[6], /runs left in this reply: 3\.[^]*write it now/);
+  assert.match(results[8], /runs left in this reply: 1\./);
+  assert.match(results[9], /last Python run/);
 });
 
 test('Python that could not start is shown, and the model is told to go without', async () => {
@@ -1674,9 +1682,9 @@ test('Python that could not start is shown, and the model is told to go without'
 test('a model that keeps asking for Python after its last run still ends the reply', async () => {
   const calls = stubFetch(() => pythonCall('1/0'));
   const parts = await readAll(await pythonChat(async () => ({ error: 'ZeroDivisionError' })));
-  assert.equal(calls.length, 6);
+  assert.equal(calls.length, 11);
   assert.ok(!parts.some((part) => part.type === 'error'));
-  assert.equal(new Set(runsOf(parts).map(({ id }) => id)).size, 5);
+  assert.equal(new Set(runsOf(parts).map(({ id }) => id)).size, 10);
 });
 
 test('models learn how to work with a Word file only in a chat that has one', async () => {
