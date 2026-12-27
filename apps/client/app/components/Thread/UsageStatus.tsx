@@ -112,7 +112,7 @@ const UsageStatus = () => {
   return (
     <aside className="mx-auto mb-2 flex w-full max-w-5xl justify-center px-3 sm:px-5 lg:px-8">
       <Popover>
-        <PopoverTrigger className="inline-flex max-w-full items-center gap-2 rounded-full border border-border/70 bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground shadow-sm transition-[transform,background-color] duration-150 ease-[var(--ease-out)] hover:bg-muted active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none">
+        <PopoverTrigger className="inline-flex max-w-full items-center gap-2 rounded-full border border-border/70 bg-muted/40 px-3 py-1.5 text-xs whitespace-nowrap text-muted-foreground shadow-sm transition-[transform,background-color] duration-150 ease-[var(--ease-out)] hover:bg-muted active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none">
           <span className="font-semibold text-foreground">Chat usage</span>
           <span aria-hidden="true">·</span>
           <span className="font-mono tabular-nums">{formatUsageTotal(stats)}</span>
@@ -124,8 +124,13 @@ const UsageStatus = () => {
           )}
           {speed !== undefined && (
             <>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono tabular-nums">{formatSpeed(speed)}</span>
+              {/* Phones have no room for it beside a price. The breakdown has it. */}
+              <span aria-hidden="true" className={cn(cost && 'max-sm:hidden')}>
+                ·
+              </span>
+              <span className={cn('font-mono tabular-nums', cost && 'max-sm:hidden')}>
+                {formatSpeed(speed)}
+              </span>
             </>
           )}
         </PopoverTrigger>
