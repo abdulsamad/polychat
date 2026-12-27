@@ -1011,7 +1011,8 @@ const ThreadsList = () => {
                       closeSidebar();
                     }}
                     preventScrollReset
-                    viewTransition={!isSelected}>
+                    // On phones its snapshot would freeze the sidebar as it slides away.
+                    viewTransition={!isSelected && !isMobile}>
                     <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                       <span className="flex w-full min-w-0 items-center gap-2 overflow-hidden">
                         {!activity && busyElsewhere[id] && (
