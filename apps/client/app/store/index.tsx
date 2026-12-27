@@ -1659,6 +1659,8 @@ export const getSettingsForModel = (
     modelType: option?.type,
     modelConfig: {
       ...getDefaultModelConfig(name, option?.imageCapabilities, option?.videoCapabilities),
+      // Kept as chosen, even past a model without it: getSentThinking fits it to each model.
+      ...(settings.modelConfig.reasoning && { reasoning: settings.modelConfig.reasoning }),
       // Turned off, these stay off: they are choices about the chat, not settings of the model.
       ...(settings.modelConfig.pythonTool === false && { pythonTool: false }),
       ...(settings.modelConfig.webSearch === false && { webSearch: false }),

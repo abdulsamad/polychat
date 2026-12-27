@@ -1,4 +1,5 @@
 import {
+  reasoningLevels,
   usesProjectInstructions,
   type modelProviderType,
   type profilesType,
@@ -119,6 +120,33 @@ export const getThinkingUnavailable = (provider: modelProviderType, modelId: str
   provider === 'openai' && isGptWithoutToolReasoning(modelId)
     ? 'In chat this model answers without thinking, so it can also make images.'
     : undefined;
+
+/**
+ * The level a request to this model carries for the one chosen in the chat, which stays saved as
+ * it is when the model changes: that level, or the closest one the model has. Only Off may turn
+ * thinking off, and of two equally close levels the lower one costs less. Unset is Auto, or a
+ * model that takes no level.
+ */
+export const getSentThinking = (
+  provider: modelProviderType,
+  modelId: string,
+  /** Undefined for a model that isn't listed, which is then known by its id. */
+  supportsReasoning: boolean | undefined,
+  chosen: ReasoningLevel | undefined
+): ReasoningLevel | undefined => {
+  if (!chosen || getThinkingUnavailable(provider, modelId)) return undefined;
+  // OpenRouter ids don't tell, and it ignores a level its model doesn't take.
+  const thinks =
+    supportsReasoning ?? (provider === 'openrouter' || hasReasoningModelId(provider, modelId));
+  const levels = getThinkingLevels(provider, modelId, thinks);
+  if (!levels.length) return undefined;
+  if (levels.includes(chosen)) return chosen;
+  const distance = (level: ReasoningLevel) =>
+    Math.abs(reasoningLevels.indexOf(level) - reasoningLevels.indexOf(chosen));
+  return levels
+    .filter((level) => level !== 'none')
+    .reduce((best, level) => (distance(level) < distance(best) ? level : best));
+};
 
 /** What the provider's model list says about a model, where it says anything. */
 export interface ListedModelLimits {
