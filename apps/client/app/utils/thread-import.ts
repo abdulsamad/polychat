@@ -23,6 +23,7 @@ import { MAX_ASSISTANT_NAME, type AssistantRef } from '@/utils/assistants';
 import { exact, oneOf, text } from '@/utils/backup/section';
 import { CONTEXT_MESSAGE_LIMITS } from '@/utils/chat-context';
 import { pythonRunSchema } from '@/utils/python/results';
+import type { ReplyCost } from '@/utils/reply-cost';
 import { isFileId } from '@/utils/stored-files';
 
 /**
@@ -212,6 +213,12 @@ export const messageSchema = z
       ),
       firstInputTokens: count,
       imageUsageUnreported: optional(z.boolean()),
+      cost: optional(
+        exact<ReplyCost>({
+          usd: z.number().finite().nonnegative(),
+          isEstimate: optional(z.literal(true)),
+        })
+      ),
       firecrawlCredits: count,
       finishReason: optional(z.string()),
       cancelled: optional(z.boolean()),
@@ -350,6 +357,7 @@ export const readMessage = (
     metadata: compact({
       ...metadata,
       usage: metadata.usage && compact(metadata.usage),
+      cost: metadata.cost && compact(metadata.cost),
       timing: metadata.timing && compact(metadata.timing),
       // A prompt waiting or a reply streaming when the chat was exported never finished there.
       requestState:

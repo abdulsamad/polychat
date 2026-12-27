@@ -146,6 +146,8 @@ test('a text model draws through generate_image, then writes its reply', async (
   assert.equal(metadataOf(parts)?.firstInputTokens, 10);
   assert.equal(usage?.outputTokens, 5 + 8 + 1000);
   assert.equal(usage?.totalTokens, 15 + 28 + 1050);
+  // Those can't be priced as the chat model's.
+  assert.equal(metadataOf(parts)?.hasUnpricedPicture, true);
   assert.equal(metadataOf(parts)?.imageUsageUnreported, undefined);
 
   const file = parts.find((part) => part.type === 'file');
@@ -199,6 +201,7 @@ test('a failed image clears its placeholder and the model still replies', async 
   assert.ok(!parts.some((part) => part.type === 'file'));
   assert.ok(!parts.some((part) => part.type === 'error'));
   assert.equal(parts.find((part) => part.type === 'text')?.text, 'I could not draw that.');
+  assert.equal(metadataOf(parts)?.hasUnpricedPicture, undefined);
   assert.equal(metadataOf(parts)?.imageUsageUnreported, undefined);
 });
 

@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  formatChatCost,
   formatDuration,
   formatSpeed,
   formatTokens,
@@ -65,6 +66,29 @@ test('numbers read cleanly at a glance', () => {
   assert.equal(formatSpeed(7.46), '7.5 tok/s');
   assert.equal(formatDuration(850), '850ms');
   assert.equal(formatDuration(1240), '1.2s');
+});
+
+test('a chat adds up its prices, videos included, and is an estimate if any of them is', () => {
+  const usage = { totalTokens: 10 };
+  const paid = reply({ usage, cost: { usd: 0.25 } });
+  const estimated = reply({ usage, cost: { usd: 0.5, isEstimate: true } });
+  const video: StatsMessage = { role: 'assistant', metadata: {}, video_url: { cost: 1 } };
+  assert.deepEqual(getThreadStats([question, paid, video]).cost, { usd: 1.25 });
+  const stats = getThreadStats([paid, estimated, video]);
+  assert.deepEqual(stats.cost, { usd: 1.75, isEstimate: true });
+  assert.equal(formatChatCost(stats), '~$1.75');
+});
+
+test('a chat with replies of no known price says so instead of passing for cheap or free', () => {
+  const usage = { totalTokens: 10 };
+  const old = reply({ usage });
+  const some = getThreadStats([old, reply({ usage, cost: { usd: 0.25 } })]);
+  assert.equal(some.unpricedReplies, 1);
+  assert.equal(formatChatCost(some), '$0.25+');
+  const free = reply({ usage, cost: { usd: 0 } });
+  assert.equal(formatChatCost(getThreadStats([free, free])), 'Free');
+  assert.equal(formatChatCost(getThreadStats([free, old])), undefined);
+  assert.equal(formatChatCost(getThreadStats([old])), undefined);
 });
 
 test('Firecrawl credits count stopped replies too', () => {

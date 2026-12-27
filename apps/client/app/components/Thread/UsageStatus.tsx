@@ -5,6 +5,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { messagesAtom, threadAtom } from '@/store';
 import { cn } from '@/utils';
 import {
+  formatChatCost,
   formatDuration,
   formatSpeed,
   formatTokens,
@@ -106,6 +107,7 @@ const UsageStatus = () => {
   if (!showDetailedUsage || stats.replies < 2) return null;
 
   const speed = stats.averageTokensPerSecond;
+  const cost = formatChatCost(stats);
 
   return (
     <aside className="mx-auto mb-2 flex w-full max-w-5xl justify-center px-3 sm:px-5 lg:px-8">
@@ -114,6 +116,12 @@ const UsageStatus = () => {
           <span className="font-semibold text-foreground">Chat usage</span>
           <span aria-hidden="true">·</span>
           <span className="font-mono tabular-nums">{formatUsageTotal(stats)}</span>
+          {cost && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono tabular-nums">{cost}</span>
+            </>
+          )}
           {speed !== undefined && (
             <>
               <span aria-hidden="true">·</span>
@@ -133,6 +141,24 @@ const UsageStatus = () => {
             speedNote="Average"
             ttftNote="Typical wait"
           />
+          <div className="grid gap-0.5 border-t border-border/70 px-4 py-3 text-xs text-muted-foreground">
+            <p className="flex items-baseline justify-between gap-3">
+              Price
+              <span className="font-mono text-sm font-semibold text-foreground tabular-nums">
+                {cost ?? 'Unknown'}
+              </span>
+            </p>
+            {cost && stats.cost?.isEstimate && (
+              <p>Estimated from public prices. Your bill may differ.</p>
+            )}
+            {stats.unpricedReplies > 0 && (
+              <p>
+                {stats.unpricedReplies === 1
+                  ? '1 reply has no known price.'
+                  : `${stats.unpricedReplies} replies have no known price.`}
+              </p>
+            )}
+          </div>
           {stats.firecrawlCredits > 0 && (
             <p className="flex items-baseline justify-between gap-3 border-t border-border/70 px-4 py-3 text-xs text-muted-foreground">
               Firecrawl credits, stopped replies included
