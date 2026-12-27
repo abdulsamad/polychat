@@ -40,7 +40,7 @@ import {
   toWebSearchChange,
 } from '@/utils/model-capabilities';
 import { getVideoPrice, getVideoSettingOptions, getVideoSettings } from '@/utils/video-settings';
-import { useProviderKeyStatus } from '@/hooks/useProviderKeyStatus';
+import { useHasProviderKey, useProviderKeyStatus } from '@/hooks/useProviderKeyStatus';
 import type { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -60,6 +60,7 @@ import { ModelCombobox } from '@/components/ModelCombobox';
 import ReplyLimit from '@/components/ReplyLimit';
 import SamplingSlider from '@/components/SamplingSlider';
 import ThinkingLevel from '@/components/ThinkingLevel';
+import VaultLockedNotice from '@/components/Vault/VaultLockedNotice';
 
 type ModelAvailability = ReturnType<typeof useByokModelAvailability>;
 type ThreadSettings = IThreadSettings<enabledModelsType>;
@@ -83,7 +84,7 @@ interface ThreadSettingsFieldsProps {
   disabled?: boolean;
   /** A line under the model, e.g. why a saved default isn't shown. */
   modelNotice?: ReactNode;
-  availability: Pick<ModelAvailability, 'models' | 'findModel' | 'isProviderAvailable'>;
+  availability: Pick<ModelAvailability, 'models' | 'findModel'>;
   /** What the last pick did to the model. */
   assistantNotice?: AssistantNotice | null;
   onPickAssistant: (assistant: Assistant) => void;
@@ -106,7 +107,7 @@ const ThreadSettingsFields = ({
   scope,
   disabled = false,
   modelNotice,
-  availability: { models, findModel, isProviderAvailable },
+  availability: { models, findModel },
   assistantNotice,
   onPickAssistant,
   onPickProfile,
@@ -138,9 +139,6 @@ const ThreadSettingsFields = ({
   const isVideoModelSelected = modelType === 'video';
   const isTextModelSelected = modelType === 'text';
   const isDallE3Selected = model === 'dall-e-3';
-  const isByokModelAvailable = Boolean(
-    selectedModel && isProviderAvailable(selectedModel.provider)
-  );
   const imageSize =
     'size' in modelConfig && typeof modelConfig.size === 'string' ? modelConfig.size : undefined;
   const imageSizeConfig = imageSizes(model, selectedModel?.imageCapabilities);
@@ -153,6 +151,11 @@ const ThreadSettingsFields = ({
   const profileSource =
     assistant?.name ?? `${profiles.find(({ code }) => code === profile)?.text ?? 'Normal'} profile`;
   const modelProvider = selectedModel?.provider ?? settings.modelProvider;
+  const getKeyStatus = useProviderKeyStatus();
+  const modelKeyStatus = modelProvider ? getKeyStatus(modelProvider) : 'missing';
+  // A locked key counts as the person's own: Send unlocks it first. Its models aren't listed until
+  // then, so this can't wait for `selectedModel`.
+  const isByokModelAvailable = modelKeyStatus !== 'missing';
   const thinkingLevels = modelProvider
     ? getThinkingLevels(modelProvider, model, selectedModel?.supportsReasoning)
     : [];
@@ -181,8 +184,8 @@ const ThreadSettingsFields = ({
     modelConfig.searchWith,
     selectedModel?.supportsTools
   );
-  const hasAnyKey = models.some(({ provider }) => isProviderAvailable(provider));
-  const hasFirecrawlKey = useProviderKeyStatus()('firecrawl') !== 'missing';
+  const hasAnyKey = useHasProviderKey();
+  const hasFirecrawlKey = getKeyStatus('firecrawl') !== 'missing';
   const usesFirecrawl = isByokModelAvailable && searchService === 'firecrawl';
   const canSearch =
     isByokModelAvailable && (searchService === 'built-in' || (usesFirecrawl && hasFirecrawlKey));
@@ -203,6 +206,9 @@ const ThreadSettingsFields = ({
     ? modelConfig.webSearch !== false
     : (canSearch || usesFirecrawl) &&
       isWebSearchOn(modelConfig, webAccess, profile, projectWithFiles);
+  const isLocked =
+    modelKeyStatus === 'locked' ||
+    (usesFirecrawl && isSearchOn && getKeyStatus('firecrawl') === 'locked');
   const setSearch = (webSearch: boolean) => {
     if (webSearch) forgetSearchRefusals();
     updateModelConfig(
@@ -292,6 +298,11 @@ const ThreadSettingsFields = ({
     // Two columns when the container is wide enough (the Settings dialog), one in the chat menu.
     <div className="@container">
       <ul className="grid gap-5 @md:grid-cols-2 @md:gap-x-4">
+        {isLocked && (
+          <li className="@md:col-span-2">
+            <VaultLockedNotice />
+          </li>
+        )}
         <li className="grid content-start gap-2">
           <label htmlFor={id('model')} className={fieldLabel}>
             Model
@@ -304,7 +315,8 @@ const ThreadSettingsFields = ({
             className={fieldClassName}
             onValueChange={onModelChange}
             onAddProviderKey={onAddProviderKey}
-            placeholder="Model"
+            // Not listed while its key is locked: named by its id, as in the composer.
+            placeholder={model}
           />
           {modelNotice && <p className="px-1 text-xs text-muted-foreground">{modelNotice}</p>}
         </li>
