@@ -138,7 +138,13 @@ test('a JSON export holds its files, counts what is missing, and imports elsewhe
     return 'blob:export';
   };
   const { pinned: _pinned, ...metadata } = getDefaultThread().metadata;
-  const thread = { ...getDefaultThread(), metadata: { ...metadata, projectId: 'my-project' } };
+  const { settings } = getDefaultThread();
+  const modelConfig = { ...settings.modelConfig, webSearch: true, searchAllowedIn: 'my-project' };
+  const thread = {
+    ...getDefaultThread(),
+    settings: { ...settings, modelConfig },
+    metadata: { ...metadata, projectId: 'my-project' },
+  };
   const metadataOf = { timestamp: 1, model: 'claude-x', profile: null };
   const own = [
     {
@@ -174,7 +180,8 @@ test('a JSON export holds its files, counts what is missing, and imports elsewhe
     delete (globalThis as { window?: unknown }).window;
   }
   // The whole chat, thinking included, as with a person's own assistant. Its project isn't in it.
-  assert.doesNotMatch(await exported!.text(), /projectId|my-project/);
+  assert.doesNotMatch(await exported!.text(), /projectId|searchAllowedIn|my-project/);
+  assert.equal(thread.settings.modelConfig.searchAllowedIn, 'my-project');
   // As in another browser.
   await deleteAllChats();
   const result = parseThreadExport(await exported!.text());

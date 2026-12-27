@@ -32,8 +32,7 @@ import {
 } from '@/utils/api-calls';
 import { buildContextMessages, getContextMessageLimit } from '@/utils/chat-context';
 import { sortEarlierFiles, wereItsPagesRefused } from '@/utils/message-actions';
-import { getWebAccess, isWebSearchOn } from '@/utils/model-capabilities';
-import { canRunPython, getRequestKeys } from '@/utils/request-keys';
+import { getJobTools } from '@/utils/request-keys';
 import { getVideoSettings, getVideoShape } from '@/utils/video-settings';
 import { startPythonReply } from '@/utils/python';
 import { askForMoreRuns } from '@/utils/python/more-runs';
@@ -379,13 +378,11 @@ const useHandleChatResponse = () => {
           ) ?? providerImageModels[0];
 
         const option = findModel(thread.settings.model);
-        const supportsTools = option?.supportsTools;
-        const webAccess = getWebAccess(provider, thread.settings.model, supportsTools);
-        const searchesWithFirecrawl = getRequestKeys(
+        const { searchesWithFirecrawl, runsPython, webSearch, webAccess } = getJobTools(
           accountId,
-          thread.settings,
-          supportsTools
-        ).includes('firecrawl');
+          job,
+          option?.supportsTools
+        );
         const firecrawlKey = searchesWithFirecrawl
           ? getProviderKey(accountId, 'firecrawl')
           : undefined;
@@ -408,7 +405,7 @@ const useHandleChatResponse = () => {
           ...askedFiles.map(({ id }) => chatFiles.names.get(id)),
         ]);
         const pythonFiles =
-          apiKey && canRunPython(accountId, thread.settings, supportsTools)
+          apiKey && runsPython
             ? isMultiTurn
               ? chatFiles
               : { ...chatFiles, files: chatFiles.files.filter(({ name }) => ownNames.has(name)) }
@@ -512,20 +509,9 @@ const useHandleChatResponse = () => {
                     })
                   ).text,
                 })),
-          modelConfig: apiKey
-            ? {
-                ...modelConfig,
-                webSearch: isWebSearchOn(modelConfig, webAccess, thread.settings.profile),
-              }
-            : modelConfig,
+          modelConfig: apiKey ? { ...modelConfig, webSearch } : modelConfig,
           maxOutputTokens: findModel(thread.settings.model)?.maxOutputTokens,
-          webAccess: apiKey
-            ? {
-                ...webAccess,
-                // The chat picked Firecrawl, so without its key nothing else searches instead.
-                ...(searchesWithFirecrawl && { search: false }),
-              }
-            : undefined,
+          webAccess: apiKey ? webAccess : undefined,
           firecrawlKey,
           imageTool: imageToolModel && {
             model: imageToolModel.name,

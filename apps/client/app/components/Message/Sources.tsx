@@ -7,6 +7,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { PICTURES_LEFT_OUT_TEXT } from '@/utils/document-pictures/describe';
 import { cn } from '@/utils';
 import { FIRECRAWL_BILLING_URL } from '@/utils/firecrawl';
+import { toWebSearchChange } from '@/utils/model-capabilities';
 import { threadAtom, threadBusyElsewhereAtom, updateThreadSettingsAtom } from '@/store';
 import useOpenByokSettings from '@/hooks/useOpenByokSettings';
 import { Button } from '@/components/ui/button';
@@ -320,7 +321,10 @@ const RefusedSearchActions = () => {
         className={noticeActionClassName}
         onClick={() =>
           updateThreadSettings({
-            modelConfig: { ...thread.settings.modelConfig, webSearch: false },
+            modelConfig: {
+              ...thread.settings.modelConfig,
+              ...toWebSearchChange(false, thread.settings.profile, undefined),
+            },
           })
         }>
         Turn off for this chat

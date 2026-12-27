@@ -307,6 +307,8 @@ export const readSettings = (
       showDetailedUsage: rest.showDetailedUsage,
     }).filter(([, value]) => value !== undefined)
   );
+  // A file can't answer for the person that search may run beside a project's files.
+  delete modelConfig?.searchAllowedIn;
   if (model && (hostedModelNames.has(model) || modelProvider)) {
     return {
       ...kept,

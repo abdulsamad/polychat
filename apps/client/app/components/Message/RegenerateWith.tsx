@@ -12,6 +12,7 @@ import {
   resendWaitHintAtom,
   threadAtom,
 } from '@/store';
+import { projectWithFilesAtom } from '@/store/projects';
 import { ModelCombobox } from '@/components/ModelCombobox';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -66,6 +67,7 @@ const RegenerateWith = ({
   const { user } = useUser();
   const thread = useAtomValue(threadAtom);
   const messages = useAtomValue(messagesAtom);
+  const projectWithFiles = useAtomValue(projectWithFilesAtom);
   const draftFiles = useAtomValue(composerAttachmentsAtom);
   const waitHint = useAtomValue(resendWaitHintAtom);
   const getKeyStatus = useProviderKeyStatus();
@@ -87,7 +89,12 @@ const RegenerateWith = ({
       thread.settings.model === model.name
         ? thread.settings
         : getSettingsForModel(thread.settings, model.name, model);
-    return canRunPython(user?.id ?? getAnonymousWorkspaceAccount(), settings, model.supportsTools);
+    return canRunPython(
+      user?.id ?? getAnonymousWorkspaceAccount(),
+      settings,
+      model.supportsTools,
+      projectWithFiles
+    );
   };
   const options = models
     .filter(

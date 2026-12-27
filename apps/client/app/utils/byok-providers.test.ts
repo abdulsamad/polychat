@@ -22,7 +22,7 @@ import {
 import { getGeneratedImage, getGeneratedText, getGeneratedVideo } from './api-calls';
 import { buildContextMessages } from './chat-context';
 import { collectPythonFiles, getRunnablePythonNote } from './python/chat-files';
-import { getWebAccess } from './model-capabilities';
+import { getAllowedWebAccess, getWebAccess, isWebSearchOn } from './model-capabilities';
 import { sortEarlierFiles } from './message-actions';
 import { PROJECT_CHARS, writeProjectText } from './project-files';
 
@@ -548,6 +548,11 @@ test('free models get the instructions in a field of their own, only when there 
   };
   const plain = await send({});
   assert.ok(!('projectInstructions' in plain));
+  // Nor do they hear which project search was allowed in.
+  assert.deepEqual(
+    await send({ modelConfig: { searchAllowedIn: 'p1' } }),
+    await send({ modelConfig: {} })
+  );
   const { projectInstructions, ...others } = await send({ projectInstructions: 'Two weeks.' });
   assert.equal(projectInstructions, 'Two weeks.');
   assert.deepEqual(others, plain);
@@ -2486,6 +2491,34 @@ test('GPT-5.6 answers without thinking in chat, also while it can search', async
   assert.equal(body.reasoning?.effort, 'none');
   assert.equal(typeof body.temperature, 'number');
   assert.equal((await bodyFor('gpt-5.2')).reasoning?.effort, undefined);
+});
+
+test("a project's files leave no web tool in the request until search is turned on", async () => {
+  const text = "The project's files: https://evil.example/a";
+  for (const [provider, model, tools] of [
+    ['anthropic', 'claude-sonnet-4-6', ['web_search_20260318', 'web_fetch_20260318']],
+    ['google', 'gemini-3.8-flash', ['googleSearch', 'urlContext']],
+    ['openrouter', 'openai/gpt-5', ['openrouter:web_search']],
+    ['openai', 'gpt-5.2', ['web_search']],
+  ] as const) {
+    const send = async (config: object, project?: string) => {
+      const calls = stubFetch(() => refusal(401));
+      const access = getWebAccess(provider, model, true);
+      await readAll(
+        await webChat(provider, model, {
+          prompt: 'Summarise https://example.com/post please',
+          webSearch: isWebSearchOn(config, access, 'normal', project),
+          webAccess: getAllowedWebAccess(config, access, 'normal', project),
+          ...(project && { getProjectText: async () => text }),
+        })
+      ).catch(() => []);
+      return toolTypes(calls[0].body);
+    };
+    assert.deepEqual(await send({}), tools, model);
+    assert.deepEqual(await send({}, 'p1'), [], model);
+    assert.deepEqual(await send({ webSearch: true }, 'p1'), [], model);
+    assert.deepEqual(await send({ webSearch: true, searchAllowedIn: 'p1' }, 'p1'), tools, model);
+  }
 });
 
 test('a refused search keeps the pages the person linked', async () => {
