@@ -1,17 +1,29 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import * as DialogPrimitive from '@radix-ui/react-dialog';
 import {
   DownloadIcon,
   ImageIcon,
   Maximize2Icon,
   RotateCcwIcon,
   TriangleAlertIcon,
+  XIcon,
 } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { toast } from 'sonner';
 import { POLYCHAT_APP_NAME } from 'utils';
 
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogClose,
+  DialogDescription,
+  DialogPortal,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog';
 import { Spinner } from '@/components/ui/spinner';
+import { useBackDismissRef } from '@/hooks/useBackDismiss';
+import { useFullScreen } from '@/hooks/useFullScreen';
 import { cn, downloadBlob } from '@/utils';
 import {
   buildHtmlPreviewDocument,
@@ -138,7 +150,8 @@ const BlockedImagesBar = ({ onLoad }: { onLoad: () => void }) => (
 
 const HtmlPreview = ({ code }: { code: string }) => {
   const [run, setRun] = useState(0);
-  const [isFullScreen, setIsFullScreen] = useState(false);
+  const fullScreen = useFullScreen();
+  const backDismissRef = useBackDismissRef<HTMLDivElement>();
   const [remoteImages, setRemoteImages] = useState(false);
   const [hasBlockedImages, setHasBlockedImages] = useState(false);
   const srcDoc = useMemo(
@@ -154,27 +167,36 @@ const HtmlPreview = ({ code }: { code: string }) => {
   const frameKey = `${run}-${remoteImages}`;
 
   return (
-    <div>
+    <Dialog
+      open={fullScreen.isOpen}
+      onOpenChange={(open) => (open ? fullScreen.open() : fullScreen.close())}>
       <PreviewFrame key={frameKey} srcDoc={srcDoc} fitContent onBlockedImages={onBlockedImages} />
       {blockedImagesBar}
       <Toolbar>
         <p className="mr-auto min-w-0 truncate text-xs text-code-foreground/70">
           Runs in a sandbox, cut off from {POLYCHAT_APP_NAME} and your keys.
         </p>
-        <ToolbarButton onClick={() => setIsFullScreen(true)} aria-label="Full screen">
-          <Maximize2Icon className="size-3.5" />
-          <span className="hidden sm:inline">Full screen</span>
-        </ToolbarButton>
+        <DialogTrigger asChild>
+          <ToolbarButton aria-label="Full screen">
+            <Maximize2Icon className="size-3.5" />
+            <span className="hidden sm:inline">Full screen</span>
+          </ToolbarButton>
+        </DialogTrigger>
         <ToolbarButton onClick={() => setRun((count) => count + 1)}>
           <RotateCcwIcon className="size-3.5" />
           Restart
         </ToolbarButton>
       </Toolbar>
-      <Dialog open={isFullScreen} onOpenChange={setIsFullScreen}>
-        <DialogContent className="flex h-[90dvh] w-[calc(100vw-2rem)] max-w-6xl flex-col gap-0 overflow-hidden p-0">
-          <DialogTitle className="border-b px-4 py-3 pr-12 text-sm font-medium">
-            HTML preview
-          </DialogTitle>
+      <DialogPortal>
+        <DialogPrimitive.Content
+          ref={backDismissRef}
+          // Focus starts on the viewer, not in the page, which would keep Escape to itself.
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            (event.currentTarget as HTMLElement).focus();
+          }}
+          className="fixed inset-0 z-50 flex h-dvh flex-col bg-background pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] outline-none">
+          <DialogTitle className="sr-only">HTML preview</DialogTitle>
           <DialogDescription className="sr-only">
             The page runs again here, in the same sandbox as in the reply.
           </DialogDescription>
@@ -186,9 +208,21 @@ const HtmlPreview = ({ code }: { code: string }) => {
             className="min-h-0 flex-1"
           />
           {blockedImagesBar}
-        </DialogContent>
-      </Dialog>
-    </div>
+          {/* Always there: Escape does not reach the app while the page has the focus, and the
+                page cannot draw over it. Its own colors, to show on any page. */}
+          <DialogClose asChild>
+            <Button
+              type="button"
+              size="icon"
+              title="Close full screen"
+              aria-label="Close full screen"
+              className="absolute top-[calc(0.75rem+env(safe-area-inset-top))] right-[calc(0.75rem+env(safe-area-inset-right))] size-11 rounded-full border border-white/30 bg-black/60 text-white hover:bg-black/80">
+              <XIcon />
+            </Button>
+          </DialogClose>
+        </DialogPrimitive.Content>
+      </DialogPortal>
+    </Dialog>
   );
 };
 
