@@ -181,14 +181,39 @@ export const pythonChartSchema = exact<PythonChart>({
   text: z.string().max(100).optional(),
 }).refine(fitsKind);
 
+const MAX_TITLE_CHARS = 80;
+
+/** One plain line, or nothing: a bad title must never cost a run. */
+export const cleanRunTitle = (title: string | undefined) => {
+  const line = Array.from(
+    title
+      ?.replace(/[\s\p{Cc}]+/gu, ' ')
+      // Hidden characters, but not the joiners that Persian, Hindi and emoji are written with.
+      .replace(/[^\P{Cf}\u200c\u200d]/gu, '')
+      .trim() ?? ''
+  );
+  const cut = line.slice(0, MAX_TITLE_CHARS).join('').trimEnd();
+  return (line.length > MAX_TITLE_CHARS ? `${cut}...` : cut) || undefined;
+};
+
+const position = z.number().int().nonnegative();
+
 export const pythonRunSchema = exact<PythonRun>({
   id: z.string().max(200),
   code: z.string().max(MAX_CODE_CHARS),
+  title: z
+    .string()
+    .max(MAX_TITLE_CHARS + 3)
+    .transform(cleanRunTitle)
+    .optional()
+    .catch(undefined),
+  startedAt: z.object({ content: position, reasoning: position }).optional().catch(undefined),
   status: z.enum(['running', 'done', 'failed', 'stopped', 'unavailable']),
   output: z.string().max(MAX_OUTPUT_CHARS).optional().catch(undefined),
   note: z.string().max(MAX_NOTE_CHARS).optional().catch(undefined),
   error: z.string().max(MAX_ERROR_CHARS).optional().catch(undefined),
   charts: list(pythonChartSchema, MAX_CHARTS).optional().catch(undefined),
+  files: list(z.string().min(1).max(255), MAX_CREATED_FILES).optional().catch(undefined),
 });
 
 export const pythonOutputSchema = z.object({
