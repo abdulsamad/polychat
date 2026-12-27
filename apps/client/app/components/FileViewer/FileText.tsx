@@ -1,4 +1,4 @@
-import { startTransition, useEffect, useState } from 'react';
+import { startTransition, useEffect, useRef, useState } from 'react';
 import { DownloadIcon, InfoIcon } from 'lucide-react';
 import type { ImageAttachment } from 'utils';
 
@@ -10,7 +10,10 @@ import { downloadAttachment } from '@/utils/download-attachment';
 import { readTextOfFile } from '@/utils/file-text';
 import type { FileText as Text, FileTextProblem, FileTextResult } from '@/utils/file-text/read';
 import { HOSTED_DOCUMENT_CHARS, isTextFile } from '@/utils/python/chat-files';
+import { markLanding } from '@/utils/landing-mark';
+import { findInText } from '@/utils/message-landing';
 import { FILE_MISSING_TEXT } from '@/utils/stored-files';
+import type { SearchSnippet } from '@/utils/thread-search';
 import { FilePart, markClassNames } from './pieces';
 
 const problems: Record<FileTextProblem, { title: string; detail: string }> = {
@@ -116,10 +119,32 @@ const useGrowingCount = (total: number) => {
   return Math.min(count, total);
 };
 
-const Parts = ({ parts }: Pick<Text, 'parts'>) => {
+const Parts = ({ parts, find }: Pick<Text, 'parts'> & { find?: SearchSnippet }) => {
   const count = useGrowingCount(parts.length);
+  const box = useRef<HTMLDivElement>(null);
+  const isAll = count === parts.length;
+  useEffect(() => {
+    const view = box.current?.closest<HTMLElement>('[role="region"]');
+    // Once all of it is there, as the words can be in it more than once. Not if it was scrolled.
+    if (!isAll || !find || !box.current || !view || view.scrollTop > 0) return;
+    const landing = findInText(box.current, find);
+    if (!landing) return;
+    let frame = 0;
+    // Parts that weren't drawn yet have a guessed height, so the words move as they are.
+    const settle = (left: number) => {
+      const top = landing.place.getBoundingClientRect().top - view.getBoundingClientRect().top;
+      view.scrollTop += top - view.clientHeight / 3;
+      if (left) frame = requestAnimationFrame(() => settle(left - 1));
+    };
+    settle(10);
+    const clearMark = markLanding(landing, () => null, true);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearMark();
+    };
+  }, [find, isAll]);
   return (
-    <div className="min-w-0 text-[0.9375rem] leading-relaxed">
+    <div ref={box} className="min-w-0 text-[0.9375rem] leading-relaxed">
       {parts.slice(0, count).map((pieces, at) => (
         <FilePart key={at} pieces={pieces} />
       ))}
@@ -127,7 +152,7 @@ const Parts = ({ parts }: Pick<Text, 'parts'>) => {
   );
 };
 
-const FileText = ({ attachment }: { attachment: ImageAttachment }) => {
+const FileText = ({ attachment, find }: { attachment: ImageAttachment; find?: SearchSnippet }) => {
   const [result, setResult] = useState<FileTextResult>();
   const [attempt, setAttempt] = useState(0);
   const isPlain = isTextFile(attachment);
@@ -200,7 +225,7 @@ const FileText = ({ attachment }: { attachment: ImageAttachment }) => {
       )}
       {text && !isEmpty && (
         <>
-          <Parts parts={text.parts} />
+          <Parts parts={text.parts} find={find} />
           {!text.isWhole && (
             <div className="mt-6">
               <PartNote />

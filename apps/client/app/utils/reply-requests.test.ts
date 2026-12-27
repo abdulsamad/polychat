@@ -50,5 +50,9 @@ test('what a request did reads as words', () => {
     describeRequest({ actions: ['search', 'answer'] }),
     'Searched the web, wrote the answer'
   );
+  assert.equal(
+    describeRequest({ actions: ['search-project', 'read-passage'] }),
+    'Searched this project, read more of this project'
+  );
   assert.equal(describeRequest({ actions: [] }), 'Worked on the answer');
 });

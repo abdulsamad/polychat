@@ -5,7 +5,7 @@ import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import { ErrorBoundary, type FallbackProps } from 'react-error-boundary';
 import { clsx } from 'clsx';
-import type { ChatCitation, ChatSource } from 'utils';
+import type { ChatCitation, ChatSource, ProjectCitation, ProjectSource } from 'utils';
 
 import { Card } from '@/components/ui/card';
 import {
@@ -30,6 +30,7 @@ import { placeCitationMarks, remarkCitations, type CitationTarget } from '@/util
 import { rehypeStreamFade } from '@/utils/stream-fade';
 import type { PythonBlock } from '@/hooks/useCodeRun';
 import useStreamFade from '@/hooks/useStreamFade';
+import { numberProjectSources, ProjectCitationMarker } from './ProjectSources';
 import { CitationMarker, describeSources } from './Sources';
 import { useIsStaticExport } from './static-export';
 
@@ -42,6 +43,8 @@ interface IText {
   /** The reply's sources and where it cites them, shown as numbered markers in the text. */
   sources?: ChatSource[];
   citations?: ChatCitation[];
+  projectSources?: ProjectSource[];
+  projectCitations?: ProjectCitation[];
   /** A reply still arriving: its new words fade in. */
   isStreaming?: boolean;
 }
@@ -269,6 +272,16 @@ const markdownComponents: Components = {
     }
     return <MessageLink href={href}>{children}</MessageLink>;
   },
+  // Only remarkCitations makes these: HTML in a reply shows as text.
+  button: ({ node }) => {
+    const { dataCitation, dataSource } = node?.properties ?? {};
+    return typeof dataCitation === 'number' && dataSource ? (
+      <ProjectCitationMarker
+        number={dataCitation}
+        source={dataSource as unknown as ProjectSource}
+      />
+    ) : null;
+  },
   img: ({ src, alt, title }) => (src ? <MessageImage src={src} alt={alt} title={title} /> : null),
   hr: () => <hr className="my-6 border-border" />,
   table: ({ children }) => (
@@ -352,29 +365,46 @@ const Text = ({
   isSelectable = false,
   sources,
   citations,
+  projectSources,
+  projectCitations,
   isStreaming = false,
 }: IText) => {
   // Citations become marks in the text before it is parsed, and markers once it is.
   const citationMarks = useMemo(() => {
-    if (isUser || !citations?.length || !sources?.length) return undefined;
-    const numbered = describeSources(sources);
-    const targets = new Map<number, CitationTarget>(
-      numbered.map(({ number, href, label, host }) => [number, { href, label, host }])
-    );
+    const hasWeb = citations?.length && sources?.length;
+    const hasProject = projectCitations?.length && projectSources?.length;
+    if (isUser || (!hasWeb && !hasProject)) return undefined;
+    const numbered = describeSources(sources ?? []);
+    const ofProject = numberProjectSources(projectSources, numbered.length);
+    const targets = new Map<number, CitationTarget>([
+      ...numbered.map(({ number, href, label, host }) => [number, { href, label, host }] as const),
+      ...ofProject.map(({ number, source }) => [number, { source }] as const),
+    ]);
+    const numberOfMark = new Map(ofProject.map(({ number, source }) => [source.mark, number]));
     return {
+      citations: citations ?? [],
       numberOf: new Map(numbered.map(({ url, number }) => [url, number])),
+      placed: (projectCitations ?? []).flatMap(({ mark, at }) => {
+        const number = numberOfMark.get(mark);
+        return number ? [{ at, number }] : [];
+      }),
       citationPlugin: [remarkCitations, { targets }] as [typeof remarkCitations, object],
     };
-  }, [isUser, citations, sources]);
+  }, [isUser, citations, sources, projectCitations, projectSources]);
   const markdown = useMemo(() => {
     if (isUser) return '';
     const text = message || '';
     return normalizeMath(
-      citationMarks && citations
-        ? placeCitationMarks(text, citations, citationMarks.numberOf)
+      citationMarks
+        ? placeCitationMarks(
+            text,
+            citationMarks.citations,
+            citationMarks.numberOf,
+            citationMarks.placed
+          )
         : text
     );
-  }, [isUser, message, citations, citationMarks]);
+  }, [isUser, message, citationMarks]);
   const remarkPlugins = useMemo(() => {
     const plugins = isStreaming ? streamingPlugins : settledPlugins;
     return citationMarks ? [...plugins, citationMarks.citationPlugin] : plugins;

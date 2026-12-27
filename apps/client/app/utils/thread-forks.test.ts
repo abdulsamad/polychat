@@ -47,7 +47,11 @@ const named = (name: string) => {
 test('a fork copies up to and including the reply, without live-stream fields', () => {
   const root = named('Trip');
   const withActivity = [...chat];
-  withActivity[1] = { ...withActivity[1], webActivity: { activity: 'searching' } as never };
+  withActivity[1] = {
+    ...withActivity[1],
+    webActivity: { activity: 'searching' } as never,
+    projectActivity: { kind: 'read' },
+  };
   const fork = createFork(root, withActivity, 'a1');
   assert.ok(fork);
   assert.deepEqual(
@@ -55,6 +59,7 @@ test('a fork copies up to and including the reply, without live-stream fields', 
     ['u1', 'a1']
   );
   assert.equal(fork.messages[1].webActivity, undefined);
+  assert.equal(fork.messages[1].projectActivity, undefined);
   assert.equal(fork.thread.metadata.name, 'Fork of Trip');
   assert.deepEqual(fork.thread.metadata.fork, {
     rootId: root.id,

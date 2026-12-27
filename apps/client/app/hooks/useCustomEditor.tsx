@@ -35,6 +35,7 @@ import { getActiveWorkspaceAccount, getAnonymousWorkspaceAccount } from '@/utils
 import { isReadingFile } from '@/utils/chat-context';
 import { canModelReadFiles } from '@/utils/message-actions';
 import { readLinkedMessage } from '@/utils/message-link';
+import { getOpenedSource } from '@/utils/opened-sources';
 import { describeLargePdfs, describePdfPages, getLargePdfs } from '@/utils/pdf';
 import { countPromptChars, describeSharesForPerson } from '@/utils/project-files';
 import { fitInProject } from '@/utils/projects';
@@ -437,8 +438,10 @@ const useCustomEditor = () => {
   // On a desktop, the composer is ready to type in when the page loads and when a chat opens. Not
   // on touch screens, where focusing it would open the keyboard over the chat.
   const threadId = thread?.id;
-  // The message a link opens the chat at gets the focus, unless it turns out not to be there.
-  const isJumping = readLinkedMessage(useLocation().search) !== null;
+  // The message a link opens the chat at gets the focus, unless it turns out not to be there, and so
+  // does the source that Back returns to.
+  const { search, key } = useLocation();
+  const isJumping = readLinkedMessage(search) !== null || getOpenedSource(key) !== undefined;
   useEffect(() => {
     if (!editor || editor.isDestroyed || isJumping) return;
     if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
@@ -446,11 +449,13 @@ const useCustomEditor = () => {
     const frame = requestAnimationFrame(() => {
       if (editor.isDestroyed || editor.isFocused) return;
       const active = document.activeElement;
-      // Not away from a dialog, another field, the message a link opened, or text being selected.
+      // Not away from a dialog, another field, what a link or Back led to, or text being selected.
       if (active?.closest('[role="dialog"], [role="alertdialog"]')) return;
       if (
         active instanceof HTMLElement &&
-        (active.isContentEditable || active.matches('input, textarea, select, [data-message-id]'))
+        (active.isContentEditable ||
+          active.matches('input, textarea, select') ||
+          active.closest('[data-message-id]'))
       ) {
         return;
       }

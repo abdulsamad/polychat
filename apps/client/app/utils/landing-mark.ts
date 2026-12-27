@@ -11,7 +11,7 @@ const TINTED = '[data-message-id], p, li, h1, h2, h3, .katex';
 
 const canHighlight = () => typeof Highlight === 'function' && Boolean(CSS.highlights);
 
-const tint = (element: HTMLElement, startedAt: number, isReduced: boolean) => {
+const tint = (element: HTMLElement, startedAt: number, isReduced: boolean, stays: boolean) => {
   const primary = 'var(--primary)';
   // The tint is pale enough for links on it to stay readable, so it has an edge.
   const [marked, clear] = element.matches(TINTED)
@@ -34,15 +34,15 @@ const tint = (element: HTMLElement, startedAt: number, isReduced: boolean) => {
         outlineOffset: '-2px',
       }));
   const animation = element.animate(
-    [marked, { ...marked, offset: HOLD_MS / TOTAL_MS }, isReduced ? marked : clear],
-    TOTAL_MS
+    [marked, { ...marked, offset: HOLD_MS / TOTAL_MS }, isReduced || stays ? marked : clear],
+    { duration: TOTAL_MS, iterations: stays ? Infinity : 1 }
   );
   animation.currentTime = performance.now() - startedAt;
   return animation;
 };
 
-/** Marks what a jump landed on for about two seconds. Returns what ends it early. */
-export const markLanding = (landing: Landing, find: () => Landing | null) => {
+/** Marks what a jump landed on for about two seconds, or until ended. Returns what ends it. */
+export const markLanding = (landing: Landing, find: () => Landing | null, stays = false) => {
   const startedAt = performance.now();
   const isReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   let words = landing.words;
@@ -54,7 +54,7 @@ export const markLanding = (landing: Landing, find: () => Landing | null) => {
     if (words.length && canHighlight()) {
       clearWords();
       CSS.highlights.set(HIGHLIGHTS[step], new Highlight(...words));
-    } else animation = tint(block, startedAt, isReduced);
+    } else animation = tint(block, startedAt, isReduced, stays);
   };
   draw(landing);
 
@@ -97,6 +97,6 @@ export const markLanding = (landing: Landing, find: () => Landing | null) => {
     }
     timer = setTimeout(fade, FADE_STEP_MS);
   };
-  let timer = setTimeout(fade, HOLD_MS);
+  let timer = stays ? undefined : setTimeout(fade, HOLD_MS);
   return end;
 };

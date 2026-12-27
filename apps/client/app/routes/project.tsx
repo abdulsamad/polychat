@@ -16,6 +16,7 @@ import { POLYCHAT_APP_NAME } from 'utils';
 
 import DeleteProject from '@/components/Projects/DeleteProject';
 import ProjectFiles from '@/components/Projects/ProjectFiles';
+import ProjectSearchSwitch from '@/components/Projects/ProjectSearchSwitch';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -161,6 +162,8 @@ const Project = ({ params: { projectId } }: Route.ComponentProps) => {
         </section>
 
         <ProjectFiles key={project.id} project={project} />
+
+        <ProjectSearchSwitch project={project} />
 
         <section aria-labelledby="project-chats" className="grid grid-cols-[minmax(0,1fr)] gap-2">
           <h2 id="project-chats" className="text-sm font-semibold">

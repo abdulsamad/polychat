@@ -121,6 +121,18 @@ export const hasMediaToSave = (messages: readonly IMessage[]) =>
         Boolean(message.imageAttachments?.length || message.fileAttachments?.length))
   );
 
+/** What a reply found in its project by title only: the rest is the person's own, or means nothing elsewhere. */
+const withSourceTitles = <T extends IMessage>(message: T): T => {
+  const { projectSearch } = message;
+  if (!projectSearch?.sources) return message;
+  const sources = projectSearch.sources.map(({ mark, title, page }) => ({
+    mark,
+    title,
+    ...(page && { page }),
+  }));
+  return { ...message, projectSearch: { ...projectSearch, sources } };
+};
+
 /**
  * Everything stored for the chat but which project it is in: its record (settings and metadata) and its
  * messages, with their files in them. Resolves to how many files this browser no longer has.
@@ -130,7 +142,7 @@ export const exportThreadJson = async (
   thread: IThreads[number],
   messages: readonly IMessage[]
 ) => {
-  const whole = await withFiles(messages);
+  const whole = (await withFiles(messages)).map(withSourceTitles);
   const { projectId: _project, ...metadata } = thread.metadata;
   const { searchAllowedIn: _allowedIn, ...modelConfig } = thread.settings.modelConfig;
   const record = { ...thread, metadata, settings: { ...thread.settings, modelConfig } };
@@ -150,8 +162,8 @@ export const isExported = ({ metadata: { requestState } }: IMessage) =>
 
 /**
  * The thinking that may leave with a chat. It can quote the instructions of the person's own
- * assistant, or the instructions and files of a project, so with those it stays out, and so does that of a reply that doesn't say who
- * wrote it.
+ * assistant, or the instructions, files and other chats of a project, so with those it stays out, and
+ * so does that of a reply that doesn't say who wrote it.
  */
 export const getExportedThinking = ({ role, reasoning, metadata }: IMessage) =>
   role === 'assistant' &&
@@ -160,6 +172,7 @@ export const getExportedThinking = ({ role, reasoning, metadata }: IMessage) =>
   !metadata.assistantName &&
   !metadata.hadProjectInstructions &&
   !metadata.hadProjectFiles &&
+  !metadata.hadProjectSearch &&
   reasoning?.trim()
     ? reasoning
     : undefined;
@@ -189,7 +202,7 @@ export const prepareThreadHtml = async (
   options: { signal: AbortSignal; onProgress?: (done: number, total: number) => void }
 ) => {
   const { prepareThreadPage } = await loadThreadPage();
-  const whole = await withFiles(messages.filter(isExported));
+  const whole = (await withFiles(messages.filter(isExported))).map(withSourceTitles);
   options.signal.throwIfAborted();
   return prepareThreadPage({ name, thread, messages: whole, ...options });
 };

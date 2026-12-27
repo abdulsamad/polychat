@@ -4,12 +4,16 @@ import {
   MAX_PICTURE_RATIO,
   modelProviders,
   requestActions,
+  projectSearchProblems,
   supportedModels,
   webProblems,
   type ChatCitation,
   type ChatSource,
   type FoundImage,
   type ImageAttachment,
+  type ProjectCitation,
+  type ProjectSource,
+  type ReplyProjectSearch,
 } from 'utils';
 
 import type {
@@ -185,6 +189,27 @@ const requestSchema = exact<SavedReplyRequest>({
   cost: optional(costSchema),
 });
 
+/** An id in this browser. It only ever finds something by being equal to one. */
+const localId = z.string().min(1).max(200);
+
+const projectSearchSchema = exact<ReplyProjectSearch>({
+  queries: z.array(z.string()),
+  sources: each(
+    exact<ProjectSource>({
+      mark: z.string().regex(/^S\d{1,3}$/),
+      title: z.string(),
+      chatId: optional(localId),
+      messageId: optional(localId),
+      date: optional(z.number().min(0).max(8.64e15)),
+      fileKey: optional(z.string().refine(isFileId)),
+      page: optional(z.number().int().positive()),
+      quote: optional(z.object({ before: z.string(), match: z.string(), after: z.string() })),
+    })
+  ),
+  citations: each(exact<ProjectCitation>({ mark: z.string(), at: z.number().int().nonnegative() })),
+  problem: optional(z.enum(projectSearchProblems)),
+});
+
 export const messageSchema = z
   .object({
     role: oneOf<IMessage['role']>({ user: true, assistant: true }),
@@ -213,6 +238,7 @@ export const messageSchema = z
     arePicturesLeftOut: optional(z.literal(true)),
     wereRefused: optional(z.literal(true)),
     isLeftOut: optional(z.literal(true)),
+    projectSearch: optional(projectSearchSchema),
     image_url: imageSchema.optional(),
     video_url: videoSchema.optional(),
     metadata: z.object({
@@ -222,6 +248,7 @@ export const messageSchema = z
       assistantName: optional(z.string().max(MAX_ASSISTANT_NAME)),
       hadProjectInstructions: optional(z.literal(true)),
       hadProjectFiles: optional(z.literal(true)),
+      hadProjectSearch: optional(z.literal(true)),
       usage: optional(
         exact<IMessageUsage>({
           inputTokens: count,
@@ -345,8 +372,11 @@ export const readMessage = (
   const sources = rest.sources?.filter(({ url }) => isWebUrl(url)).map(compact);
   const sourceUrls = new Set(sources?.map(({ url }) => url));
   const { requestState } = metadata;
+  const { projectSearch } = rest;
   return compact({
     ...rest,
+    projectSearch:
+      projectSearch && compact({ ...projectSearch, sources: projectSearch.sources?.map(compact) }),
     // New ids: the file may be imported twice, or next to the chat it came from.
     id: newId(),
     ...(image_url && rest.type === 'image_url' && { image_url }),
@@ -391,6 +421,13 @@ export const readMessage = (
   }) as IMessage;
 };
 
+/** They are of another browser: nothing here has their ids, and a file could name any title. */
+const withoutProjectSources = (message: IMessage): IMessage => {
+  if (!message.projectSearch) return message;
+  const { sources: _sources, citations: _citations, ...projectSearch } = message.projectSearch;
+  return { ...message, projectSearch };
+};
+
 /** The chat in an exported file's text, or why it can't be imported. */
 export const parseThreadExport = (
   text: string,
@@ -414,7 +451,7 @@ export const parseThreadExport = (
       name: thread.metadata.name.replace(/\s*\(imported\)$/, '').trim() || 'Chat',
       settings: readSettings(thread.settings),
       version: thread.metadata.version,
-      messages: messages.map((item) => readMessage(item, newId)),
+      messages: messages.map((item) => withoutProjectSources(readMessage(item, newId))),
     },
   };
 };

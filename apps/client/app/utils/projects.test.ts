@@ -28,6 +28,7 @@ import {
   projectsSyncEffect,
   restoreProjectAtom,
   saveProjectAtom,
+  setProjectSearchAtom,
   undoMoveAtom,
 } from '@/store/projects';
 import {
@@ -53,6 +54,7 @@ import {
   type Project,
   addFilesToProject,
   getProjectFiles,
+  isProjectSearchOn,
   setProjectFiles,
 } from './projects';
 
@@ -417,4 +419,16 @@ test('a project holds 200 MB, takes each file once, and an edit keeps its files'
   const { saved } = saveProjectDraft([project], draft, { id: 'trip', now: 9 });
   assert.deepEqual(getProjectFiles(saved), getProjectFiles(project));
   assert.ok(!('files' in setProjectFiles(project, [])));
+});
+
+test('models may search a project until that is turned off, and its row says only that', async () => {
+  await updateProjects(() => [trip]);
+  const store = createStore();
+  assert.equal(isProjectSearchOn(trip), true);
+  await store.set(setProjectSearchAtom, { id: 'trip', isOn: false });
+  assert.deepEqual(await updateProjects(), [{ ...trip, isSearchOff: true }]);
+  assert.equal(isProjectSearchOn(store.get(projectsAtom)[0]), false);
+  await store.set(setProjectSearchAtom, { id: 'trip', isOn: true });
+  assert.deepEqual(await updateProjects(), [trip]);
+  await assert.rejects(store.set(setProjectSearchAtom, { id: 'gone', isOn: false }));
 });

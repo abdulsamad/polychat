@@ -14,6 +14,8 @@ export interface Project {
   instructions: string;
   /** Kept once each in the file store, so without their data. Unset for none. */
   files?: ImageAttachment[];
+  /** Models may not search its files and chats. Unset, they may. */
+  isSearchOff?: true;
   createdAt: number;
 }
 
@@ -53,6 +55,14 @@ export const setProjectFiles = (
   { files: _files, ...project }: Project,
   files: readonly ImageAttachment[]
 ): Project => (files.length ? { ...project, files: [...files] } : project);
+
+/** Whether models may search the project's files and chats, for its page and for each request. */
+export const isProjectSearchOn = (project: Pick<Project, 'isSearchOff'>) => !project.isSearchOff;
+
+export const setProjectSearch = (
+  { isSearchOff: _isOff, ...project }: Project,
+  isOn: boolean
+): Project => (isOn ? project : { ...project, isSearchOff: true });
 
 /**
  * The id of a chat's project and those of its files when they go out with the prompts, which holds

@@ -1,7 +1,14 @@
-import { useId, useState, type FocusEvent, type PointerEvent } from 'react';
+import { useId, useState } from 'react';
 import { useAtomValue, useSetAtom } from 'jotai';
 import { AlertCircleIcon } from 'lucide-react';
-import type { ChatSource, WebActivity, WebProblem } from 'utils';
+import type {
+  ChatSource,
+  ProjectActivity,
+  ProjectSearchProblem,
+  ReplyProjectSearch,
+  WebActivity,
+  WebProblem,
+} from 'utils';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { PICTURES_LEFT_OUT_TEXT } from '@/utils/document-pictures/describe';
@@ -13,6 +20,9 @@ import useOpenByokSettings from '@/hooks/useOpenByokSettings';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { numberProjectSources, ProjectSourcePill } from './ProjectSources';
+import { Fold } from './ReplySteps';
+import { highlightHandlers, markerClassName, pillClassName } from './source-parts';
 import { useIsStaticExport } from './static-export';
 
 /** How many sources show before "more", so a long search does not bury the reply. */
@@ -68,31 +78,6 @@ export const describeSources = (sources: ChatSource[]): NumberedSource[] =>
     })
     .map((source, index) => ({ ...source, number: index + 1 }));
 
-/**
- * Lights up a source's pill and every marker that cites it, in the same message. A DOM attribute
- * rather than state, so hovering never re-renders the reply.
- */
-const highlightSource = (element: HTMLElement, on: boolean) => {
-  const number = element.dataset.sourceNumber;
-  const message = element.closest('article');
-  if (!number || !message) return;
-  for (const match of message.querySelectorAll(`[data-source-number="${number}"]`)) {
-    match.toggleAttribute('data-highlighted', on);
-  }
-};
-
-/** Mouse hover and keyboard focus only: a tap would light up and fade at once. */
-const highlightHandlers = {
-  onPointerEnter: (event: PointerEvent<HTMLElement>) => {
-    if (event.pointerType === 'mouse') highlightSource(event.currentTarget, true);
-  },
-  onPointerLeave: (event: PointerEvent<HTMLElement>) => highlightSource(event.currentTarget, false),
-  onFocus: (event: FocusEvent<HTMLElement>) => {
-    if (event.currentTarget.matches(':focus-visible')) highlightSource(event.currentTarget, true);
-  },
-  onBlur: (event: FocusEvent<HTMLElement>) => highlightSource(event.currentTarget, false),
-};
-
 /** A numbered marker after the text a source backs up, opening that source like its pill. */
 export const CitationMarker = (source: {
   number: number;
@@ -118,8 +103,7 @@ export const CitationMarker = (source: {
       }
       data-source-number={source.number}
       {...highlightHandlers}
-      // The marker is small, so a coarse pointer gets a larger invisible hit area around it.
-      className="relative mx-0.5 inline-flex h-[1.35em] min-w-[1.35em] -translate-y-[0.1em] items-center justify-center rounded-full border border-border/70 bg-muted px-1 align-middle text-[0.7em] leading-none font-medium tabular-nums text-muted-foreground no-underline transition-colors [-webkit-touch-callout:default] hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 data-[highlighted]:border-primary/60 data-[highlighted]:bg-primary/15 data-[highlighted]:text-foreground pointer-coarse:after:absolute pointer-coarse:after:-inset-2.5 pointer-coarse:after:content-['']">
+      className={markerClassName}>
       {source.number}
     </a>
   );
@@ -140,83 +124,114 @@ const shortQuery = (query: string) => (query.length > 60 ? `${query.slice(0, 57)
 
 const quoteQueries = (queries: string[]) => queries.map((query) => `"${query}"`).join(', ');
 
-/** What the reply searched for, and the web pages it drew on, as links under it. */
+/**
+ * The line names the first queries, cut to fit while "+N more" stays in view; the title and screen
+ * readers get every one.
+ */
+const SearchedFor = ({ label, queries }: { label: string; queries: string[] }) => {
+  const isStaticExport = useIsStaticExport();
+  // An exported file has no title tooltip on touch, so it names every query.
+  const namedQueries = isStaticExport ? queries.length : NAMED_QUERIES;
+  const unnamedQueries = queries.length - namedQueries;
+  return (
+    <p
+      className="mb-1.5 flex min-w-0 gap-1 text-xs text-muted-foreground"
+      title={quoteQueries(queries)}>
+      <span aria-hidden="true" className={cn('min-w-0', !isStaticExport && 'truncate')}>
+        {label}{' '}
+        {quoteQueries(isStaticExport ? queries : queries.slice(0, namedQueries).map(shortQuery))}
+      </span>
+      {unnamedQueries > 0 && (
+        <span aria-hidden="true" className="shrink-0">
+          +{unnamedQueries} more
+        </span>
+      )}
+      <span className="sr-only">
+        {label} {quoteQueries(queries)}
+      </span>
+    </p>
+  );
+};
+
+/** What the reply searched for, and the web pages and parts of its project it drew on. */
 export const Sources = ({
-  sources,
-  queries,
+  sources = [],
+  queries = [],
   service,
+  projectSearch,
+  isSearchingProject = false,
 }: {
-  sources: ChatSource[];
-  queries: string[];
+  sources?: ChatSource[];
+  queries?: string[];
   /** Named when the search ran somewhere other than the model's own provider. */
   service?: 'firecrawl';
+  projectSearch?: ReplyProjectSearch;
+  /** Its status says what for. */
+  isSearchingProject?: boolean;
 }) => {
-  const searchedFor = service ? 'Searched with Firecrawl for' : 'Searched for';
   const [expanded, setExpanded] = useState(false);
   const isStaticExport = useIsStaticExport();
   const listId = useId();
   const links = describeSources(sources);
-  if (!links.length && !queries.length) return null;
+  const projectQueries = isSearchingProject ? [] : (projectSearch?.queries ?? []);
+  const found = projectSearch?.sources ?? [];
+  const isCited = Boolean(projectSearch?.citations?.length);
+  const pills = [
+    ...links.map(({ href, label, host, number }) => (
+      <a
+        href={href}
+        data-source-number={number}
+        {...highlightHandlers}
+        target="_blank"
+        rel="noopener noreferrer"
+        referrerPolicy="no-referrer"
+        title={href}
+        className={pillClassName}>
+        {/* The number the reply's citation markers use. */}
+        <span className="shrink-0 font-medium tabular-nums text-muted-foreground">{number}</span>
+        <span className="min-w-0 truncate">{label}</span>
+        {host && (
+          <span className="max-w-[8rem] shrink-0 truncate text-muted-foreground">{host}</span>
+        )}
+      </a>
+    )),
+    ...numberProjectSources(isCited ? found : [], links.length).map((source) => (
+      <ProjectSourcePill {...source} />
+    )),
+  ];
+  const uncited = isCited ? [] : found;
+  if (!pills.length && !queries.length && !projectQueries.length && !uncited.length) return null;
   // A button that would reveal a single source is not worth the click: show it instead.
   // An exported file has no script for the toggle, so it lists them all.
-  const collapsible = !isStaticExport && links.length > VISIBLE_SOURCES + 1;
-  const shown = collapsible && !expanded ? links.slice(0, VISIBLE_SOURCES) : links;
-  // An exported file has no title tooltip on touch, so it names every query.
-  const namedQueries = isStaticExport ? queries.length : NAMED_QUERIES;
-  const unnamedQueries = queries.length - namedQueries;
+  const collapsible = !isStaticExport && pills.length > VISIBLE_SOURCES + 1;
+  const shown = collapsible && !expanded ? pills.slice(0, VISIBLE_SOURCES) : pills;
 
   return (
     <section aria-label="Sources" className="w-full max-w-[48rem]">
-      {links.length > 0 && (
-        <p className="mb-1 text-xs font-medium text-muted-foreground">Sources ({links.length})</p>
+      {pills.length > 0 && (
+        <p className="mb-1 text-xs font-medium text-muted-foreground">Sources ({pills.length})</p>
       )}
       {queries.length > 0 && (
-        // The line names the first queries, cut to fit while "+N more" stays in view; the title
-        // and screen readers get every one.
-        <p
-          className="mb-1.5 flex min-w-0 gap-1 text-xs text-muted-foreground"
-          title={quoteQueries(queries)}>
-          <span aria-hidden="true" className={cn('min-w-0', !isStaticExport && 'truncate')}>
-            {searchedFor}{' '}
-            {quoteQueries(
-              isStaticExport ? queries : queries.slice(0, namedQueries).map(shortQuery)
-            )}
-          </span>
-          {unnamedQueries > 0 && (
-            <span aria-hidden="true" className="shrink-0">
-              +{unnamedQueries} more
-            </span>
-          )}
-          <span className="sr-only">
-            {searchedFor} {quoteQueries(queries)}
-          </span>
-        </p>
+        <SearchedFor
+          label={service ? 'Searched with Firecrawl for' : 'Searched for'}
+          queries={queries}
+        />
       )}
-      {links.length > 0 && (
+      {projectQueries.length > 0 && (
+        <SearchedFor
+          label={
+            projectSearch?.problem === 'failed' && !found.length
+              ? 'Tried to search this project for'
+              : 'Searched this project for'
+          }
+          queries={projectQueries}
+        />
+      )}
+      {pills.length > 0 && (
         <ul id={listId} className="flex flex-wrap gap-1.5">
-          {shown.map(({ href, label, host, number }) => (
-            <li key={href} className="min-w-0 max-w-full">
-              <a
-                href={href}
-                data-source-number={number}
-                {...highlightHandlers}
-                target="_blank"
-                rel="noopener noreferrer"
-                referrerPolicy="no-referrer"
-                title={href}
-                // Long press shows the link's own preview and menu on iOS, which links elsewhere skip.
-                className="flex min-h-7 pointer-coarse:min-h-9 [-webkit-touch-callout:default] max-w-[20rem] items-center gap-1.5 rounded-full border border-border/70 bg-background/70 px-2.5 py-1 text-xs text-foreground/85 shadow-sm transition-colors hover:bg-accent/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 data-[highlighted]:border-primary/60 data-[highlighted]:bg-primary/10">
-                {/* The number the reply's citation markers use. */}
-                <span className="shrink-0 font-medium tabular-nums text-muted-foreground">
-                  {number}
-                </span>
-                <span className="min-w-0 truncate">{label}</span>
-                {host && (
-                  <span className="max-w-[8rem] shrink-0 truncate text-muted-foreground">
-                    {host}
-                  </span>
-                )}
-              </a>
+          {shown.map((pill, index) => (
+            <li key={index} className="min-w-0 max-w-full">
+              {pill}
             </li>
           ))}
           {collapsible && (
@@ -226,12 +241,30 @@ export const Sources = ({
                 aria-expanded={expanded}
                 aria-controls={listId}
                 onClick={() => setExpanded((value) => !value)}
-                className="flex min-h-7 pointer-coarse:min-h-9 items-center rounded-full px-2.5 py-1 text-xs text-muted-foreground hover:bg-accent/45 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60">
-                {expanded ? 'Show fewer' : `${links.length - VISIBLE_SOURCES} more`}
+                data-sources-toggle
+                className="flex min-h-7 pointer-coarse:min-h-11 items-center rounded-full px-2.5 py-1 text-xs text-muted-foreground hover:bg-accent/45 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60">
+                {expanded ? 'Show fewer' : `${pills.length - VISIBLE_SOURCES} more`}
               </button>
             </li>
           )}
         </ul>
+      )}
+      {uncited.length > 0 && (
+        <Fold
+          className="mt-1.5"
+          triggerClassName="-ml-1 w-fit rounded-md px-1 py-1"
+          contentClassName="pt-1.5"
+          heading={
+            <span data-sources-toggle>Found in this project, not cited ({uncited.length})</span>
+          }>
+          <ul className="flex flex-wrap gap-1.5">
+            {uncited.map((source) => (
+              <li key={source.mark} className="min-w-0 max-w-full">
+                <ProjectSourcePill source={source} />
+              </li>
+            ))}
+          </ul>
+        </Fold>
       )}
     </section>
   );
@@ -250,6 +283,13 @@ const describeActivity = (activity: WebActivity, detail?: string) => {
   return detail ? `Reading ${hostOf(detail)}` : 'Reading the linked page';
 };
 
+const ActivityStatus = ({ children }: { children: string }) => (
+  <p role="status" className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+    <Spinner aria-hidden="true" className="size-3.5 shrink-0" />
+    <span className="truncate">{children}</span>
+  </p>
+);
+
 /** What the reply is doing on the web, while it streams. */
 export const WebActivityStatus = ({
   activity,
@@ -257,12 +297,29 @@ export const WebActivityStatus = ({
 }: {
   activity: WebActivity;
   detail?: string;
-}) => (
-  <p role="status" className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-    <Spinner aria-hidden="true" className="size-3.5 shrink-0" />
-    <span className="truncate">{describeActivity(activity, detail)}</span>
-  </p>
+}) => <ActivityStatus>{describeActivity(activity, detail)}</ActivityStatus>;
+
+export const ProjectSearchStatus = ({ activity }: { activity: ProjectActivity }) => (
+  <ActivityStatus>
+    {activity.kind === 'search'
+      ? `Searching this project for "${shortQuery(activity.query)}"`
+      : 'Reading more of this project'}
+  </ActivityStatus>
 );
+
+export const ProjectSearchNotice = ({ problem }: { problem: ProjectSearchProblem }) =>
+  problem === 'partial' ? (
+    <p className="text-xs text-muted-foreground">
+      Some files or chats couldn&apos;t be searched in full.
+    </p>
+  ) : (
+    <Alert className={noticeClassName}>
+      <AlertCircleIcon aria-hidden="true" />
+      <AlertDescription>
+        Searching this project didn&apos;t work, so this reply may be missing what is in it.
+      </AlertDescription>
+    </Alert>
+  );
 
 const problemText: Record<WebProblem, string> = {
   'no-credits': "Firecrawl is out of credits. This reply didn't finish searching the web.",

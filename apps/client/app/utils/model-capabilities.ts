@@ -243,6 +243,8 @@ export interface WebAccess {
   searchUsesResponsesApi?: boolean;
   /** The model searches for every reply by itself, so search can't be turned on or off here. */
   alwaysSearches?: boolean;
+  /** The model may search without being given a search tool, and nothing here can stop it. */
+  maySearchUnasked?: boolean;
 }
 
 const noWebAccess: WebAccess = { search: false, links: false };
@@ -264,11 +266,28 @@ const supportsDeepSeekWebSearch = (modelId: string) =>
   /^deepseek-v\d+(?:\.\d+)?-pro$/i.test(modelId);
 
 /**
+ * Made to search, or with a search of their own whose default Sakana doesn't make clear. OpenRouter's
+ * routers pick the model themselves, and Fusion gives each of its models the web.
+ */
+const maySearchUnasked = (provider: modelProviderType, modelId: string) =>
+  (provider === 'openai' || provider === 'openrouter') &&
+  /deep-research|search-preview|search-api|:online\b|^(?:sakana|openrouter)\//i.test(modelId);
+
+/**
  * What a model can do on the web with the user's own key, through the provider's own tools: the
  * provider searches or reads the page and bills the key. Free models have none, since they run
  * on the server's key. Mistral offers web search only through its agents API.
  */
 export const getWebAccess = (
+  provider: modelProviderType,
+  modelId: string,
+  supportsTools?: boolean
+): WebAccess => ({
+  ...getProviderWebAccess(provider, modelId, supportsTools),
+  ...(maySearchUnasked(provider, modelId) && { maySearchUnasked: true }),
+});
+
+const getProviderWebAccess = (
   provider: modelProviderType,
   modelId: string,
   supportsTools?: boolean
@@ -468,3 +487,16 @@ export const getPythonUnavailable = ({
     ? 'web-search'
     : undefined;
 };
+
+export type ProjectSearchUnavailable = PythonUnavailable | 'always-searches';
+
+/**
+ * Whether a chat's model can search its project. It takes the same as Python, but never a model that
+ * searches the web by itself, or may, as that has to stop once it has read a passage.
+ */
+export const getProjectSearchUnavailable = (
+  options: Parameters<typeof getPythonUnavailable>[0]
+): ProjectSearchUnavailable | undefined =>
+  options.webAccess.alwaysSearches || options.webAccess.maySearchUnasked
+    ? 'always-searches'
+    : getPythonUnavailable(options);

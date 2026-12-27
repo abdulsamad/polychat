@@ -54,6 +54,8 @@ const actionLabels: Record<RequestAction, string> = {
   search: 'searched the web',
   images: 'searched for pictures',
   read: 'read a page',
+  'search-project': 'searched this project',
+  'read-passage': 'read more of this project',
   'ask-picture': 'asked for a picture',
   picture: 'made the picture',
   answer: 'wrote the answer',
