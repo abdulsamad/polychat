@@ -16,7 +16,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import useCustomTiptapEditor from '@/hooks/useCustomEditor';
 import { IS_SPEECH_RECOGNITION_SUPPORTED } from '@/utils';
 import {
-  activeChatJobAtom,
+  threadActiveJobAtom,
   editorAtom,
   speechPlaybackAtom,
   threadAtom,
@@ -123,7 +123,7 @@ const Text = () => {
   const isBusyElsewhere = useAtomValue(threadBusyElsewhereAtom);
   // It can't stop the provider, which finishes and charges for the video either way.
   const stopLabel =
-    useAtomValue(activeChatJobAtom)?.thread.settings.modelType === 'video'
+    useAtomValue(threadActiveJobAtom)?.thread.settings.modelType === 'video'
       ? 'Stop waiting'
       : 'Stop generating';
   const sendLabel = isBusyElsewhere
@@ -345,7 +345,7 @@ const Text = () => {
                     className="size-10 rounded-full border border-destructive/30 bg-destructive/15 p-0 text-destructive shadow-sm hover:bg-destructive/25 focus-visible:ring-destructive/30 sm:size-11"
                     onPointerDown={() => {
                       aimedJobRef.current = {
-                        jobId: store.get(activeChatJobAtom)?.id,
+                        jobId: store.get(threadActiveJobAtom)?.id,
                         at: performance.now(),
                       };
                     }}
@@ -357,7 +357,7 @@ const Text = () => {
                       if (
                         aimed?.jobId &&
                         performance.now() - aimed.at < 1000 &&
-                        aimed.jobId !== store.get(activeChatJobAtom)?.id
+                        aimed.jobId !== store.get(threadActiveJobAtom)?.id
                       ) {
                         return;
                       }

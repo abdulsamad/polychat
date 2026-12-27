@@ -1,33 +1,45 @@
 import type { ChatJob, ThreadId } from '@/store';
 
-let active: { threadId: ThreadId; controller: AbortController } | null = null;
+/**
+ * Starts each prompt once, however often it is given the active ones: they change whenever any
+ * chat's reply starts or ends, and sending one again would be billed again.
+ */
+export const createJobStarter = () => {
+  const started = new WeakSet<ChatJob>();
+  return (jobs: readonly ChatJob[], start: (job: ChatJob) => void) =>
+    jobs.forEach((job) => {
+      if (started.has(job)) return;
+      started.add(job);
+      start(job);
+    });
+};
+
+/** By chat: each has one reply at a time. */
+const active = new Map<ThreadId, AbortController>();
 const discardedSignals = new WeakSet<AbortSignal>();
 
 export const registerActiveStream = (threadId: ThreadId, controller: AbortController) => {
-  active = { threadId, controller };
+  active.set(threadId, controller);
 };
 
-export const clearActiveStream = (controller: AbortController) => {
-  if (active?.controller === controller) active = null;
+export const clearActiveStream = (threadId: ThreadId, controller: AbortController) => {
+  // The chat may have a newer reply by now.
+  if (active.get(threadId) === controller) active.delete(threadId);
 };
 
-export const abortThreadStream = (threadId: ThreadId) => {
-  if (active?.threadId === threadId) active.controller.abort();
-};
+export const abortThreadStream = (threadId: ThreadId) => active.get(threadId)?.abort();
 
 /** Ends the chat's reply without it counting as stopped or failed: the chat's queue goes on. */
 export const discardThreadStream = (threadId: ThreadId) => {
-  if (active?.threadId !== threadId) return;
-  discardedSignals.add(active.controller.signal);
-  active.controller.abort();
+  const controller = active.get(threadId);
+  if (!controller) return;
+  discardedSignals.add(controller.signal);
+  controller.abort();
 };
 
 export const abortAllStreams = () => {
-  if (active) {
-    discardedSignals.add(active.controller.signal);
-    active.controller.abort();
-  }
-  active = null;
+  [...active.keys()].forEach(discardThreadStream);
+  active.clear();
 };
 
 export const isDiscardedStream = (signal?: AbortSignal) =>
