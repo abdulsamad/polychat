@@ -10,6 +10,7 @@ const Nav = () => {
   // Thread settings act on the selected thread, which the other pages do not use.
   const isCompareRoute = Boolean(useMatch('/compare'));
   const isMovieRoute = Boolean(useMatch('/movie/*'));
+  const isProjectRoute = Boolean(useMatch('/project/:projectId'));
 
   return (
     <>
@@ -18,7 +19,7 @@ const Nav = () => {
         <div className="absolute left-1/2 -translate-x-1/2">
           <Wordmark />
         </div>
-        {!isCompareRoute && !isMovieRoute && (
+        {!isCompareRoute && !isMovieRoute && !isProjectRoute && (
           <div className="ml-auto flex items-center gap-1">
             <IncognitoToggle />
             <SettingsDropdown />

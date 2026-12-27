@@ -28,6 +28,7 @@ import type {
   IVideoMessage,
 } from '@/store';
 import type { Assistant } from '@/utils/assistants';
+import type { Project } from '@/utils/projects';
 import * as db from '@/utils/db';
 import { collectFileIds, hashFile } from '@/utils/file-ids';
 import { isStorageFull } from '@/utils/save-status';
@@ -172,6 +173,11 @@ export const updateAssistants = async (
   change?: (assistants: Assistant[]) => Assistant[]
 ): Promise<Assistant[]> =>
   change ? updateList('assistants', change) : readList<Assistant>('assistants');
+
+/** The account's projects, as `updateAssistants` does it. */
+export const updateProjects = async (
+  change?: (projects: Project[]) => Project[]
+): Promise<Project[]> => (change ? updateList('projects', change) : readList<Project>('projects'));
 
 /** The same for saved reports. What can't be used is left out, and goes with the next change. */
 export const updateSavedReports = async (

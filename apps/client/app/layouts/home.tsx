@@ -2,6 +2,7 @@ import { Outlet } from 'react-router';
 
 import FileViewer from '@/components/FileViewer';
 import Nav from '@/components/Nav';
+import ProjectForm from '@/components/Projects/ProjectForm';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import AppSidebar from '@/components/AppSidebar';
 import SavedReports from '@/components/SavedReports';
@@ -21,6 +22,7 @@ const Home = () => {
         </div>
       </main>
       <FileViewer />
+      <ProjectForm />
     </SidebarProvider>
   );
 };

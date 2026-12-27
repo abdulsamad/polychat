@@ -198,6 +198,7 @@ export const messageSchema = z
       model: z.string().min(1),
       profile: z.string().nullable().catch(null),
       assistantName: optional(z.string().max(MAX_ASSISTANT_NAME)),
+      hadProjectInstructions: optional(z.literal(true)),
       usage: optional(
         exact<IMessageUsage>({
           inputTokens: count,

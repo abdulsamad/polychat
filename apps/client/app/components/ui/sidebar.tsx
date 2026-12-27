@@ -278,6 +278,13 @@ function Sidebar({
               event.preventDefault();
             }
           }}
+          // A toast over it, such as one that offers Undo, is pressed without closing it.
+          onPointerDownOutside={(event) => {
+            const { target } = event.detail.originalEvent;
+            if (target instanceof Element && target.closest('[data-sonner-toast]')) {
+              event.preventDefault();
+            }
+          }}
           side={side}>
           {/* Inside the sheet, so these names only exist while it is open. */}
           <SheetHeader className="sr-only">

@@ -468,6 +468,46 @@ test('every provider gets the date in its instructions', async () => {
   }
 });
 
+test("a project's instructions reach every provider, and without them nothing changes", async () => {
+  for (const [provider, model] of [
+    ['openai', 'gpt-6.2-sol'],
+    ['anthropic', 'claude-opus-5-5'],
+    ['google', 'gemini-3.8-flash'],
+    ['openrouter', 'openai/gpt-5'],
+  ] as const) {
+    const send = async (rest: object) => {
+      const calls = stubFetch(() => textReply('Hi'));
+      await readAll(await webChat(provider, model, rest)).catch(() => []);
+      return JSON.stringify(calls[0].body);
+    };
+    const inProject = { projectInstructions: 'Two weeks in April.' };
+    assert.match(await send(inProject), /Project's instructions:\\nTwo weeks in April\./, provider);
+    assert.equal(await send(inProject), await send(inProject));
+    assert.equal(await send({ projectInstructions: undefined }), await send({}));
+    assert.doesNotMatch(await send({}), /project/);
+  }
+});
+
+test('free models get the instructions in a field of their own, only when there are some', async () => {
+  const send = async (rest: object) => {
+    const calls = stubFetch(() => new Response(null, { status: 500 }));
+    await getGeneratedText({
+      model: 'gemini-3.8-flash',
+      prompt: 'Hi',
+      profile: 'normal',
+      language: 'en-US',
+      getToken: async () => 'token',
+      ...rest,
+    } as never).catch(() => undefined);
+    return calls[0].body;
+  };
+  const plain = await send({});
+  assert.ok(!('projectInstructions' in plain));
+  const { projectInstructions, ...others } = await send({ projectInstructions: 'Two weeks.' });
+  assert.equal(projectInstructions, 'Two weeks.');
+  assert.deepEqual(others, plain);
+});
+
 test('linked pages are read wherever the model can, and search only when the chat turns it on', async () => {
   const send = async (...args: Parameters<typeof webChat>) => {
     const calls = stubFetch(() => textReply('Hi'));
