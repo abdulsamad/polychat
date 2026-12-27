@@ -60,7 +60,8 @@ import RubricPopover from '@/components/Compare/RubricPopover';
 import SlotSettingsPopover from '@/components/Compare/SlotSettingsPopover';
 import Image from '@/components/Message/Image';
 import ImageAttachment from '@/components/Message/ImageAttachment';
-import PythonRuns from '@/components/Message/PythonRuns';
+import ReplyStatus from '@/components/Message/ReplyStatus';
+import ReplySteps, { RunResults } from '@/components/Message/ReplySteps';
 import { CodeRunContext } from '@/components/Message/code-run';
 import Text from '@/components/Message/Text';
 import Video from '@/components/Message/Video';
@@ -411,12 +412,13 @@ const CompareColumn = ({
     );
   const python = useMemo(
     () =>
-      pythonRuns?.length || pythonProgress ? (
+      pythonRuns?.length ? (
         <div className="flex min-w-0 flex-col gap-2 px-1">
-          <PythonRuns runs={pythonRuns ?? []} progress={pythonProgress} isAnnounced={false} />
+          <ReplySteps runs={pythonRuns} isStreaming={status === 'streaming'} />
+          {pythonRuns && <RunResults runs={pythonRuns} />}
         </div>
       ) : null,
-    [pythonProgress, pythonRuns]
+    [pythonRuns, status]
   );
   const canSwapModel = Boolean(
     canPickModel && modelOptions && onPickModel && !isIdentityHidden && !isActive
@@ -737,6 +739,11 @@ const CompareColumn = ({
             </Button>
           )}
           {answer}
+          {pythonProgress && (
+            <div className="px-2">
+              <ReplyStatus progress={pythonProgress} runs={pythonRuns} isAnnounced={false} />
+            </div>
+          )}
           {fileAttachments?.map((file) =>
             file.dataUrl ? (
               <ImageAttachment key={file.id} attachment={file} compact={!isDrawableImage(file)} />
@@ -766,7 +773,7 @@ const CompareColumn = ({
               )}
             />
           )}
-          {!isMedia && !hasContent && !python && isActive && (
+          {!isMedia && !hasContent && !python && !pythonProgress && isActive && (
             <div className="flex flex-col gap-2.5 px-2 py-3" aria-hidden="true">
               {isThinking && (
                 <p className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
