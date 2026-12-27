@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useAtomValue, useSetAtom } from 'jotai';
 import { useAuth, useUser } from '@clerk/react-router';
+import { toast } from 'sonner';
 
 import {
   clearSelectedMessagesAtom,
@@ -11,6 +12,7 @@ import {
   loadOtherChatsAtom,
   resetAssistantsAtom,
   resetChatQueueAtom,
+  restoreComposerDraftAtom,
   sweepStorageAtom,
   threadAtom,
   threadSettingsOpenAtom,
@@ -50,6 +52,7 @@ const useCompareWorkspace = () => {
   const clearThreadMessages = useSetAtom(clearThreadMessagesAtom);
   const clearSelectedMessages = useSetAtom(clearSelectedMessagesAtom);
   const resetChatQueue = useSetAtom(resetChatQueueAtom);
+  const restoreComposerDraft = useSetAtom(restoreComposerDraftAtom);
   const setThreadSettingsOpen = useSetAtom(threadSettingsOpenAtom);
   const { closeSettings } = useSettingsPanel();
   const [error, setError] = useState<string | null>(null);
@@ -91,6 +94,10 @@ const useCompareWorkspace = () => {
       }
 
       setActiveWorkspaceAccount(accountId);
+      // The chat's, before the sweep below: it would remove the files.
+      void restoreComposerDraft().then((problem) => {
+        if (problem) toast.info(problem, { id: 'draft-files', duration: 8000 });
+      });
       try {
         const [{ config, chats }] = await Promise.all([
           readRecords(),
@@ -126,6 +133,7 @@ const useCompareWorkspace = () => {
     resetAssistants,
     resetProjects,
     resetChatQueue,
+    restoreComposerDraft,
     setConfig,
     setThread,
     setThreadSettingsOpen,

@@ -50,6 +50,10 @@ const Privacy = () => (
         this data when space runs low.
       </p>
       <p>
+        A message you haven&apos;t sent yet, with its files, is kept in this browser too, so
+        reloading the tab doesn&apos;t lose it. In an incognito chat it isn&apos;t.
+      </p>
+      <p>
         API keys you save are encrypted and locked with your passkey or passphrase. A key you use
         without saving is gone once you close or reload the tab.
       </p>
