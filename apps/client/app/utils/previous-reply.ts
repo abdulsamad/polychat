@@ -40,9 +40,30 @@ export const toReplySettings = ({
   modelConfig,
 });
 
+/** With `searchAllowedIn` as given: it is the person's word on the files, not part of a reply. */
+const withSearchAllowedIn = (settings: ReplySettings, allowedIn?: string): ReplySettings => {
+  const { searchAllowedIn: _own, ...modelConfig } = settings.modelConfig;
+  return {
+    ...toReplySettings(settings),
+    modelConfig: { ...modelConfig, ...(allowedIn && { searchAllowedIn: allowedIn }) },
+  };
+};
+
 // Settings are plain data, but a chat loaded again from storage holds a copy of them.
 export const isSameSettings = (a: ReplySettings, b: ReplySettings) =>
-  JSON.stringify(toReplySettings(a)) === JSON.stringify(toReplySettings(b));
+  JSON.stringify(withSearchAllowedIn(a)) === JSON.stringify(withSearchAllowedIn(b));
+
+/**
+ * Puts a reply's settings back. The person's latest answer on searching beside a project's files
+ * stays, or a yes they took back would return with an old reply.
+ */
+export const restoreReplySettings = (
+  current: IThreadSettings<enabledModelsType>,
+  earlier: ReplySettings
+): IThreadSettings<enabledModelsType> => ({
+  ...current,
+  ...withSearchAllowedIn(earlier, current.modelConfig.searchAllowedIn),
+});
 
 const hasOutput = (message: IMessage) =>
   message.role === 'assistant' &&
@@ -107,7 +128,7 @@ export const swapPreviousReply = (
   return {
     messages: [...(at === -1 ? messages : messages.slice(0, at)), ...previous.messages],
     settings: isSameSettings(settings, previous.shownSettings)
-      ? { ...settings, ...previous.settings }
+      ? restoreReplySettings(settings, previous.settings)
       : settings,
     previous: hasReply(shown)
       ? {

@@ -60,6 +60,7 @@ import { getPromptName } from '@/utils/prompt-name';
 import {
   isPreviousReplyCurrent,
   isSameSettings,
+  restoreReplySettings,
   swapPreviousReply,
   type PreviousReply,
   type ReplacedAnswer,
@@ -762,8 +763,8 @@ export interface IBaseModelConfig {
   /** Search with Firecrawl on a model that has its own search. Unset uses the model's own. */
   searchWith?: 'firecrawl';
   /**
-   * The project the person turned search on for, knowing that it has files (`isWebHeldBack`).
-   * It stays with this chat: forks, imports and restored chats start without it.
+   * The project and files the person turned search on beside (`getProjectWithFiles`). A file added
+   * later isn't among them, so search waits again (`isWebHeldBack`). It stays with this chat: forks, imports and restored chats start without it.
    */
   searchAllowedIn?: string;
   /** False keeps the model from running Python. Unset lets it, where it can. */
@@ -1238,7 +1239,7 @@ export const cancelQueuedChatJobAtom = atom(null, (get, set, jobId: ChatJob['id'
     set(previousRepliesAtom, { ...get(previousRepliesAtom), [threadId]: previous });
     const open = get(threadAtom);
     if (open?.id === threadId && isSameSettings(open.settings, job.thread.settings)) {
-      set(threadAtom, { ...open, settings: { ...open.settings, ...settings } });
+      set(threadAtom, { ...open, settings: restoreReplySettings(open.settings, settings) });
     }
   }
   // A prompt that never went out shouldn't keep naming the chat, unless it was renamed since.

@@ -324,6 +324,13 @@ interface WebSearchSettings {
 export const sendsProjectFiles = (profile: profilesType, projectWithFiles: string | undefined) =>
   projectWithFiles !== undefined && usesProjectInstructions(profile);
 
+/** Whether the person allowed it beside each of these files. One added since is news to them. */
+const isAllowedBeside = (allowedIn: string | undefined, projectWithFiles: string) => {
+  const [allowedProject, ...allowedFiles] = allowedIn?.split(' ') ?? [];
+  const [project, ...files] = projectWithFiles.split(' ');
+  return allowedProject === project && files.every((file) => allowedFiles.includes(file));
+};
+
 /**
  * Whether the web waits to be turned on, as the chat sends its project's files: text hidden in one
  * could have the model put private details in a search or an address. An on from before, or from
@@ -334,8 +341,9 @@ export const isWebHeldBack = (
   profile: profilesType,
   projectWithFiles: string | undefined
 ) =>
+  projectWithFiles !== undefined &&
   sendsProjectFiles(profile, projectWithFiles) &&
-  (webSearch === false || searchAllowedIn !== projectWithFiles);
+  (webSearch === false || !isAllowedBeside(searchAllowedIn, projectWithFiles));
 
 /**
  * What of the model's web tools the chat may use. While the web is held back no link is opened
