@@ -89,6 +89,7 @@ import {
   isViewableAttachment,
   readPicture,
 } from '@/utils/chat-images';
+import { formatReplyCost } from '@/utils/reply-cost';
 import { getReplyAnswer, isBetweenRuns } from '@/utils/reply-steps';
 import { FILE_MISSING_TEXT } from '@/utils/stored-files';
 import MessageEditor from './MessageEditor';
@@ -229,6 +230,7 @@ const MessageContent = ({
     model,
     usage,
     imageUsageUnreported,
+    cost,
     firecrawlCredits,
     finishReason,
     cancelled,
@@ -962,6 +964,20 @@ const MessageContent = ({
                         )}
                         {usage.cachedInputTokens !== undefined && (
                           <span>Cached: {usage.cachedInputTokens.toLocaleString()}</span>
+                        )}
+                        {!thread?.metadata.isDemo && (
+                          <span
+                            title={
+                              !cost
+                                ? "This reply's price isn't known, or it is from before prices were saved."
+                                : cost.isEstimate
+                                  ? 'Estimated from tokens and public prices. Web search fees and some other charges are left out, so your bill may differ.'
+                                  : cost.usd === 0
+                                    ? 'This reply cost you nothing.'
+                                    : 'The price your provider reported.'
+                            }>
+                            Price: {cost ? formatReplyCost(cost) : 'Unknown'}
+                          </span>
                         )}
                         {creditsChip}
                       </span>

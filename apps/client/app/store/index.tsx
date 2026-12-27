@@ -64,6 +64,7 @@ import {
   type PreviousReply,
   type ReplacedAnswer,
 } from '@/utils/previous-reply';
+import type { ReplyCost } from '@/utils/reply-cost';
 import { endPythonRuns } from '@/utils/reply-parts';
 import {
   readAssistantDrafts,
@@ -187,6 +188,8 @@ export interface IMessageCommons {
     firstInputTokens?: number;
     /** A picture in the reply came back without usage, so `usage` leaves it out. */
     imageUsageUnreported?: boolean;
+    /** Missing when the price isn't known, and on replies from before it was saved. */
+    cost?: ReplyCost;
     /** Firecrawl credits the reply's searches and page reads used, as Firecrawl reports them. */
     firecrawlCredits?: number;
     finishReason?: string;

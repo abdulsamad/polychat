@@ -60,6 +60,7 @@ import { endUnsentRequest, isDiscardedStream } from '@/utils/chat-stream-registr
 import { readDocumentPictures } from '@/utils/document-pictures';
 import { getReplyAnswer } from '@/utils/reply-steps';
 import { endPythonRuns, toFileAttachment, upsertPythonRun } from '@/utils/reply-parts';
+import { getReplyCost, loadReplyPrice, type ReplyCost } from '@/utils/reply-cost';
 import { readReplyPart, REPLY_IDLE_MESSAGE } from '@/utils/reply-stream';
 import { markStartedToastAsSeen } from '@/utils/storage';
 import { getAnonymousWorkspaceAccount, saveVideo } from '@/utils/storage';
@@ -459,6 +460,7 @@ const useHandleChatResponse = () => {
           contextWithoutFiles && (await withFiles(contextWithoutFiles)).map(nameMissingFiles);
         if (signal?.aborted) return endUnsentRequest(job, signal, removeThreadMessage);
 
+        const loadingPrice = apiKey ? loadReplyPrice(thread.settings.model, provider) : undefined;
         // Timing for speed stats, from the request to its first answer token and to its end.
         const requestStartedAt = performance.now();
         let ttftMs: number | undefined;
@@ -573,6 +575,9 @@ const useHandleChatResponse = () => {
         let wroteStreamingMessage = false;
         let reasoningComplete = false;
         let responseMetadata: Extract<ChatStreamPart, { type: 'metadata' }> | undefined;
+        let cost: ReplyCost | undefined;
+        /** The reply has ended by then, and waiting for its price is not the model's time. */
+        let endedAtMs: number | undefined;
         let updateTimeoutId: ReturnType<typeof setTimeout> | null = null;
 
         const saveAssistantMessage = (finishReason?: string, cancelled = false) => {
@@ -629,12 +634,13 @@ const useHandleChatResponse = () => {
                       responseTimestamp: responseMetadata.metadata.timestamp,
                     }
                   : {}),
+                ...(cost ? { cost } : {}),
                 ...(firecrawlCredits ? { firecrawlCredits } : {}),
                 ...(reasoning ? { reasoningComplete } : {}),
                 ...(finishReason ? { finishReason } : {}),
                 ...(cancelled ? { cancelled: true } : {}),
                 ...(emptyResponse ? { emptyResponse: true } : {}),
-                timing: { ttftMs, totalMs: getElapsedMs() },
+                timing: { ttftMs, totalMs: endedAtMs ?? getElapsedMs() },
               },
               role: 'assistant',
               type: 'text',
@@ -834,6 +840,11 @@ const useHandleChatResponse = () => {
               }
             } else if (part.type === 'metadata') {
               responseMetadata = part;
+              endedAtMs = getElapsedMs();
+              cost = getReplyCost(part.metadata, {
+                isHosted: isSharedApiRequest,
+                price: loadingPrice && (await untilAborted(loadingPrice, signal)),
+              });
             } else {
               throw new ReplyError(part.error);
             }
