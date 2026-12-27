@@ -7,6 +7,7 @@ import {
   assistantsSyncEffect,
   chatTabLocksEffect,
   chatsBusyElsewhereAtom,
+  composerDraftSessionEffect,
   configSaveEffect,
   dequeueNextChatJobAtom,
   messageSaveEffect,
@@ -69,6 +70,7 @@ const ChatQueueProvider = () => {
   useAtomValue(projectsSyncEffect);
   useAtomValue(restoreSyncEffect);
   useAtomValue(assistantDraftsSessionEffect);
+  useAtomValue(composerDraftSessionEffect);
   const store = useStore();
   const navigate = useNavigate();
   const navigateRef = useRef(navigate);
