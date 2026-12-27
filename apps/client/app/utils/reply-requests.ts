@@ -1,6 +1,6 @@
 import type { ReplyRequest, RequestAction } from 'utils';
 import type { ModelPrice } from './model-pricing';
-import { getReplyCost, type ReplyCost } from './reply-cost';
+import { formatReplyCost, getReplyCost, type ReplyCost } from './reply-cost';
 
 /** A request as it is saved with its reply. */
 export interface SavedReplyRequest extends ReplyRequest {
@@ -21,6 +21,33 @@ export const toSavedRequest = (
   );
   return { ...request, ...(isProviderId(id) && { id }), ...(cost && { cost }) };
 };
+
+export interface ReplyPrice {
+  cost?: ReplyCost;
+  /** Some of it isn't known: a picture's price, or a request cut off by Stop. */
+  isPartial?: true;
+}
+
+/** A reply's price, or without one, what those of its requests that have a price add up to. */
+export const getReplyPrice = ({
+  cost,
+  requests = [],
+}: {
+  cost?: ReplyCost;
+  requests?: readonly SavedReplyRequest[];
+}): ReplyPrice => {
+  if (cost) return { cost };
+  const known = requests.flatMap((request) => request.cost ?? []);
+  const usd = known.reduce((total, part) => total + part.usd, 0);
+  // Free so far says nothing about the rest.
+  if (!usd) return {};
+  const isEstimate = known.some((part) => part.isEstimate);
+  return { cost: { usd, ...(isEstimate && { isEstimate }) }, isPartial: true };
+};
+
+/** $0.012, $0.012+ when that isn't all of it, or Unknown. */
+export const formatReplyPrice = ({ cost, isPartial }: ReplyPrice) =>
+  cost ? `${formatReplyCost(cost)}${isPartial ? '+' : ''}` : 'Unknown';
 
 const actionLabels: Record<RequestAction, string> = {
   python: 'wrote Python',
