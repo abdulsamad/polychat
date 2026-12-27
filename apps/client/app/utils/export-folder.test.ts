@@ -7,7 +7,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { cleanFileName, getFolderLink, nameFolderFiles } from './export-folder';
+import {
+  cleanFileName,
+  getFolderLink,
+  linkInMarkdown,
+  nameFolderFiles,
+  namePicture,
+} from './export-folder';
 
 test('a name keeps its letters in any script', () => {
   for (const name of ['notes.pdf', 'Budget 2026 #1 (50%).xlsx', '\u0628\u062d\u062b.pdf', 'README'])
@@ -66,4 +72,31 @@ test('only files that can run nothing are linked', () => {
   assert.equal(getFolderLink('Data.XLSX'), 'files/Data.XLSX');
   for (const name of ['a.html', 'a.svg', 'a.xml', 'a.pdf.html', 'a.md', 'pdf', 'a.js', 'a.exe'])
     assert.equal(getFolderLink(name), undefined);
+});
+
+test('a picture is named as what it is', () => {
+  assert.equal(namePicture('a.png', 'image/png'), 'a.png');
+  assert.equal(namePicture('a.JPEG', 'image/jpeg'), 'a.JPEG');
+  assert.equal(namePicture('image', 'image/webp'), 'image.webp');
+  assert.equal(namePicture('a.png', 'image/jpeg'), 'a.png.jpg');
+  assert.equal(namePicture('page.html', 'image/png'), 'page.html.png');
+});
+
+test('Markdown shows pictures, links safe files and only names the rest', () => {
+  assert.equal(
+    linkInMarkdown({ label: 'A [big]\n cat', folderName: 'cat (2).png', isPicture: true }),
+    '![A \\[big\\] cat](files/cat%20%282%29.png)'
+  );
+  assert.equal(
+    linkInMarkdown({ label: 'a.pdf', folderName: 'a.pdf', isPicture: false }),
+    '[a.pdf](files/a.pdf)'
+  );
+  assert.equal(
+    linkInMarkdown({ label: 'a.html', folderName: 'a.html', isPicture: false }),
+    '[Attachment: a.html, in the files folder]'
+  );
+  assert.equal(
+    linkInMarkdown({ label: 'x/a.svg', folderName: 'x_a.svg', isPicture: false }),
+    '[Attachment: x/a.svg, in the files folder as x_a.svg]'
+  );
 });

@@ -1,5 +1,5 @@
 /*
- * The folder of attached files beside an exported page, when both are saved as one zip.
+ * The folder of files beside an exported page or Markdown file, when both are saved as one zip.
  */
 
 export const EXPORT_FOLDER = 'files';
@@ -76,3 +76,47 @@ export const nameFolderFiles = <T extends { name: string; dataUrl: string }>(
 /** The link from the page to a file in the folder, or nothing for one that shouldn't be opened. */
 export const getFolderLink = (name: string) =>
   SAFE_TO_OPEN.test(name) ? `${EXPORT_FOLDER}/${encodeURIComponent(name)}` : undefined;
+
+const PICTURE_EXTENSIONS: Record<string, RegExp> = {
+  png: /\.png$/i,
+  jpg: /\.jpe?g$/i,
+  gif: /\.gif$/i,
+  webp: /\.webp$/i,
+};
+
+/** A picture's name with the extension of what it is, so nothing opens it as something else. */
+export const namePicture = (name: string, mediaType: string) => {
+  const kind = mediaType.toLowerCase().replace(/^image\//, '');
+  const extension = kind === 'jpeg' ? 'jpg' : kind;
+  return PICTURE_EXTENSIONS[extension]?.test(name) ? name : `${name}.${extension}`;
+};
+
+/** Text as a Markdown link shows it, in one line. */
+export const toLinkText = (text: string) =>
+  text
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/[\\[\]]/g, '\\$&');
+
+/** Brackets would end the address of a Markdown link early. */
+const toMarkdownAddress = (address: string) => address.replace(/\(/g, '%28').replace(/\)/g, '%29');
+
+/** What a Markdown file says where a file of the folder was. */
+export const linkInMarkdown = ({
+  label,
+  folderName,
+  isPicture,
+}: {
+  label: string;
+  folderName: string;
+  isPicture: boolean;
+}) => {
+  if (isPicture) {
+    const address = `${EXPORT_FOLDER}/${encodeURIComponent(folderName)}`;
+    return `![${toLinkText(label)}](${toMarkdownAddress(address)})`;
+  }
+  const link = getFolderLink(folderName);
+  return link
+    ? `[${toLinkText(label)}](${toMarkdownAddress(link)})`
+    : `[Attachment: ${label}, in the ${EXPORT_FOLDER} folder${folderName === label ? '' : ` as ${folderName}`}]`;
+};
