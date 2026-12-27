@@ -19,6 +19,7 @@ import {
   waitForPersistence,
   type IThreadSettings,
 } from '@/store';
+import { announceProjects, resetProjectsAtom } from '@/store/projects';
 import { resetSavedReportsAtom } from '@/store/saved-reports';
 import {
   clearLocalData,
@@ -48,6 +49,7 @@ export const useDangerActions = ({
 }: UseDangerActionsOptions) => {
   const setConfig = useSetAtom(configAtom);
   const resetAssistants = useSetAtom(resetAssistantsAtom);
+  const resetProjects = useSetAtom(resetProjectsAtom);
   const resetSavedReports = useSetAtom(resetSavedReportsAtom);
   const setThread = useSetAtom(threadAtom);
   const replaceMessages = useSetAtom(replaceMessagesAtom);
@@ -93,6 +95,8 @@ export const useDangerActions = ({
     replaceMessages([]);
     resetAssistants();
     announceAssistants();
+    resetProjects();
+    announceProjects();
     resetSavedReports();
     setThreadSettings(getDefaultThread().settings);
     setTheme('system');

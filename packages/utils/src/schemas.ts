@@ -81,6 +81,7 @@ export const chatRequestSchema = z
     language: languageSchema.optional(),
     profile: profileSchema.optional(),
     customInstructions: z.string().trim().max(4_000).optional(),
+    projectInstructions: z.string().trim().max(4_000).optional(),
     modelConfig: z
       .object({
         // null asks for no limit, the model's own maximum.

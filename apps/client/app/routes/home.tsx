@@ -44,6 +44,8 @@ import {
   workspaceReadyAtom,
 } from '@/store';
 import type { IMessage } from '@/store';
+import ProjectBar from '@/components/Projects/ProjectBar';
+import { loadProjectsAtom, projectsAtom, resetProjectsAtom } from '@/store/projects';
 import type { modelProviderType } from 'utils';
 import { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
 import { useVaultUnlock } from '@/hooks/useVaultUnlock';
@@ -70,6 +72,7 @@ import {
   demosWithPrivateFile,
   hasOutdatedDemoThreads,
 } from '@/utils/demo-threads';
+import { findProject } from '@/utils/projects';
 import { getProviderKey, hasLockedKeys } from '@/utils/byok-vault';
 import { isStorageOutdated, noteFailedSave } from '@/utils/save-status';
 import { abortAllStreams } from '@/utils/chat-stream-registry';
@@ -110,6 +113,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
   const selectedMessageIds = useAtomValue(selectedMessageIdsAtom);
   const setConfig = useSetAtom(configAtom);
   const resetAssistants = useSetAtom(resetAssistantsAtom);
+  const resetProjects = useSetAtom(resetProjectsAtom);
   const resetChatQueue = useSetAtom(resetChatQueueAtom);
   const restoreChatQueue = useSetAtom(restoreChatQueueAtom);
   const setThreadSettingsOpen = useSetAtom(threadSettingsOpenAtom);
@@ -191,6 +195,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
       if (previousAccountId !== null) closeSettings();
       setConfig(defaultConfig);
       resetAssistants();
+      resetProjects();
       setThread(null);
       clearSelectedMessages();
       clearThreadMessages();
@@ -347,6 +352,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
         clearThreadMessages();
         setConfig(defaultConfig);
         resetAssistants();
+        resetProjects();
 
         try {
           await waitForPersistence();
@@ -370,6 +376,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
           getUserSettings(),
           claimSavedQueue(),
           store.set(loadAssistantsAtom),
+          store.set(loadProjectsAtom),
         ]);
         if (cancelled) return;
 
@@ -442,6 +449,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
           !openThread.metadata.incognito &&
           !openThread.metadata.isDemo &&
           !openThread.metadata.fork &&
+          !findProject(store.get(projectsAtom), openThread.metadata) &&
           !messagesByThreadRef.current[openThread.id]?.length &&
           !storedThreads.some(({ id }) => id === openThread.id)
             ? openThread
@@ -589,6 +597,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
     hydrateThreadMessages,
     replaceMessages,
     resetAssistants,
+    resetProjects,
     resetChatQueue,
     restoreChatQueue,
     setConfig,
@@ -637,6 +646,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
   return (
     <Suspense fallback={<Loading />}>
       <div className="file-drop-scope flex h-full min-h-0 min-w-0 flex-col">
+        <ProjectBar />
         <section className="file-drop-recede min-h-0 min-w-0 flex-1">
           <Thread className="h-full" findModel={findModel} models={models} />
         </section>

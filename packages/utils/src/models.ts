@@ -184,6 +184,9 @@ const generationOverrideKeys = [
   'reasoning',
 ] as const satisfies readonly (keyof SamplingOverrides)[];
 
+/** The translator only translates, so a project's instructions would distract it. */
+export const usesProjectInstructions = (profile: profilesType) => profile !== 'grammar-corrector';
+
 /**
  * The profile's prompt and generation settings, with the chat's own settings on top. Only values
  * the chat sets replace the profile's: an unset one keeps the profile's, so a profile's
@@ -196,9 +199,14 @@ export const getAssistantConfig = (
   customInstructions = '',
   overrides?: GenerationOverrides,
   /** The person's date, as YYYY-MM-DD. */
-  today?: string
+  today?: string,
+  projectInstructions = ''
 ): SystemPromptConfig => {
   const config = getProfileConfig(profile, language, customInstructions, today);
+  const project = projectInstructions.trim();
+  if (project && usesProjectInstructions(profile)) {
+    config.prompt += `\n\nThis chat is part of a project. Follow the project's instructions below too, when they do not conflict with safety, accuracy, or the user's current request. Where they disagree with the assistant role or the custom instructions above, the project's instructions win.\n\nProject's instructions:\n${project}`;
+  }
   const sampling: SamplingOverrides | undefined = overrides;
   const set = <K extends keyof SamplingOverrides>(key: K) => {
     const value = sampling?.[key];

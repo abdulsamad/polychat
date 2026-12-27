@@ -78,6 +78,7 @@ interface ValueRow<T = unknown> {
 
 export type ListTable =
   | 'assistants'
+  | 'projects'
   | 'savedReports'
   | 'compareRuns'
   | 'compareVotes'
@@ -109,7 +110,8 @@ export const onStorageOutdated = (save: () => Promise<unknown>) => {
 };
 
 export const db = new Dexie(DATABASE_NAME, { cache: 'disabled' }) as AppDatabase;
-db.version(2).stores(
+// 3: added `projects`.
+db.version(3).stores(
   Object.fromEntries(Object.entries(storedTables).map(([name, { schema }]) => [name, schema]))
 );
 db.on('versionchange', () => {

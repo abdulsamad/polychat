@@ -12,6 +12,7 @@ import {
   type VideoJob,
   modelProviderLabels,
   supportedImageModels,
+  usesProjectInstructions,
 } from 'utils';
 import { providerForModel } from '@/utils/byok-providers';
 import { getProviderKey, getProviderKeyStatus, isProviderConfigured } from '@/utils/byok-vault';
@@ -144,6 +145,10 @@ const useHandleChatResponse = () => {
     // A prompt queued before assistants could be saved has its instructions in the settings.
     const customInstructions = job.assistant?.instructions ?? config.customInstructions;
     const assistantName = job.assistant && { assistantName: job.assistant.name };
+    const projectInstructions = usesProjectInstructions(thread.settings.profile)
+      ? job.projectInstructions
+      : undefined;
+    const projectMark = projectInstructions ? { hadProjectInstructions: true as const } : undefined;
     let isSharedApiRequest = true;
     const isImageModel =
       thread.settings.modelType === 'image' ||
@@ -439,6 +444,7 @@ const useHandleChatResponse = () => {
           profile: thread.settings.profile,
           language,
           customInstructions: thread.settings.profile === 'custom' ? customInstructions : undefined,
+          projectInstructions,
           modelConfig: apiKey
             ? {
                 ...modelConfig,
@@ -540,6 +546,7 @@ const useHandleChatResponse = () => {
                 model: thread.settings.model,
                 profile: thread.settings.profile,
                 ...assistantName,
+                ...projectMark,
                 timestamp,
                 requestId: job.id,
                 ...(finishReason === 'error' ? { requestState: 'failed' as const } : {}),
@@ -602,6 +609,7 @@ const useHandleChatResponse = () => {
                   timestamp,
                   profile: thread.settings.profile,
                   ...assistantName,
+                  ...projectMark,
                   requestId: job.id,
                   requestState: 'streaming',
                   // Kept if the page closes before the reply ends.

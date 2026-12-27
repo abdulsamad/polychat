@@ -32,11 +32,13 @@ import {
   threadQueuePausedAtom,
 } from '@/store';
 import type { ChatJob, IMessage, IThreadSettings } from '@/store';
+import { threadProjectAtom } from '@/store/projects';
 import type { enabledModelsType, ImageAttachment } from 'utils';
 import { abortThreadStream } from '@/utils/chat-stream-registry';
 import { getProviderKey } from '@/utils/byok-vault';
 import { canRunPython, getRequestKeys, hasLockedRequestKey } from '@/utils/request-keys';
 import { findAssistant, getActiveProfile } from '@/utils/assistants';
+import { getProjectInstructions } from '@/utils/projects';
 import { canModelReadFiles, isPaidVideo } from '@/utils/message-actions';
 import { findMissingFiles, isPointer } from '@/utils/stored-files';
 import { describeLargePdfs, getLargePdfs } from '@/utils/pdf';
@@ -209,6 +211,7 @@ const useSubmitMessage = () => {
             name: assistant.name,
             instructions: assistant.instructions,
           },
+          projectInstructions: getProjectInstructions(store.get(threadProjectAtom)),
           messages: history,
           config,
           createdAt,

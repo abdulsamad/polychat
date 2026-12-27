@@ -118,6 +118,7 @@ const chat = async (c: Context<AppContext>) => {
       language = 'en-US',
       profile = 'normal',
       customInstructions,
+      projectInstructions,
       model,
       modelConfig,
       imageAttachments = [],
@@ -155,7 +156,8 @@ const chat = async (c: Context<AppContext>) => {
       language,
       customInstructions,
       modelConfig,
-      today
+      today,
+      projectInstructions
     );
 
     // Hosted thinking models think at Low at most; the others get no thinking setting.

@@ -9,6 +9,7 @@ export const backupSectionIds = [
   'settings',
   // Before the chats that use them.
   'assistants',
+  'projects',
   'saved-reports',
   'chats',
   // After the chats that show them.
@@ -53,6 +54,7 @@ export const storedKeys = {
       'When this browser made a backup. Restored elsewhere, it would claim one not made there.',
   },
   'openrouter-model-pricing': { leftOut: 'A copy of public prices, downloaded again when old.' },
+  'projects-folded': { leftOut: 'Only says whether the sidebar had its projects folded away.' },
   /** A cookie that lasts a week. */
   sidebar_state: { leftOut: 'Only says whether the sidebar was open.' },
 } as const satisfies Record<string, BackupDecision>;
@@ -74,6 +76,7 @@ export const storedTables = {
   /** One row per setting. Each name is in `storedKeys`, with a decision of its own. */
   settings: { schema: '[account+id]', section: 'settings' },
   assistants: { schema: '[account+id]', section: 'assistants' },
+  projects: { schema: '[account+id]', section: 'projects' },
   savedReports: { schema: '[account+id]', section: 'saved-reports' },
   compareRuns: { schema: '[account+id]', section: 'compare-runs' },
   compareVotes: { schema: '[account+id]', section: 'compare-votes' },

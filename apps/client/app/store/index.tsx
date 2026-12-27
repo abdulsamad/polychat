@@ -163,6 +163,8 @@ export interface IMessageCommons {
     profile: null | profilesType; // null is for self
     /** The saved assistant that replied, as it was named then. */
     assistantName?: string;
+    /** Its chat's project had instructions, which its thinking may quote. */
+    hadProjectInstructions?: true;
     timestamp: number;
     model: enabledModelsType;
     usage?: IMessageUsage;
@@ -810,8 +812,10 @@ export interface IThread<T extends enabledModelsType> {
     fork?: IThreadFork;
     /** Never written to this device: the chat lives in memory until the tab reloads. */
     incognito?: boolean;
-    /** Listed under "Pinned" in the sidebar, above the other chats. */
+    /** Listed above the other chats in the sidebar, or above those of its project. */
     pinned?: boolean;
+    /** Read it through findProject: the project may be gone. */
+    projectId?: string;
   };
   queue?: {
     pending: IMessage[];
@@ -933,6 +937,8 @@ export interface ChatJob {
   config: IConfig;
   /** The saved assistant this was sent to, as it was then: later edits don't reach it. */
   assistant?: Pick<Assistant, 'name' | 'instructions'>;
+  /** Of the chat's project, as they were then. */
+  projectInstructions?: string;
   createdAt: number;
   /** The name the chat had before this prompt named it, so cancelling the prompt can undo it. */
   rename?: { from: string; to: string };
@@ -2054,26 +2060,37 @@ export const retryUnsaved = () => {
   return persistenceQueue.catch(() => undefined);
 };
 
-/** Stores a chat's new name or pin, along with what couldn't be saved before. */
-export const saveChatMetadata = async (
-  threadId: ThreadId,
-  changes: Partial<IThread<enabledModelsType>['metadata']>
+type MetadataChanges = Partial<IThread<enabledModelsType>['metadata']>;
+
+/** Stores new names, pins or projects of chats, along with what couldn't be saved before. */
+export const saveChatsMetadata = async (
+  getChanges: (chats: IThreads) => ReadonlyMap<ThreadId, MetadataChanges>
 ) => {
   await enqueuePersistence(async () => {
-    await updateThreads((stored) =>
-      withUnsavedChats(stored).map((chat) =>
-        chat.id === threadId ? { ...chat, metadata: { ...chat.metadata, ...changes } } : chat
-      )
-    );
+    let changed: ReadonlyMap<ThreadId, MetadataChanges> = new Map();
+    await updateThreads((stored) => {
+      const chats = withUnsavedChats(stored);
+      changed = getChanges(chats);
+      return chats.map((chat) =>
+        changed.has(chat.id)
+          ? { ...chat, metadata: { ...chat.metadata, ...changed.get(chat.id) } }
+          : chat
+      );
+    });
     // An older name still unsaved would undo this one.
-    const unsaved = workspace.chats.get(threadId);
-    if (!unsaved) return;
-    unsaved.metadata = Object.fromEntries(
-      Object.entries(unsaved.metadata).filter(([key]) => !(key in changes))
-    );
+    changed.forEach((changes, id) => {
+      const unsaved = workspace.chats.get(id);
+      if (!unsaved) return;
+      unsaved.metadata = Object.fromEntries(
+        Object.entries(unsaved.metadata).filter(([key]) => !(key in changes))
+      );
+    });
   });
   void retryUnsaved();
 };
+
+export const saveChatMetadata = (threadId: ThreadId, changes: MetadataChanges) =>
+  saveChatsMetadata(() => new Map([[threadId, changes]]));
 
 const MAX_QUEUE_WAIT_MS = 10_000;
 
