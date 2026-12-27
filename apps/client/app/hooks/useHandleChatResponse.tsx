@@ -38,6 +38,7 @@ import {
   type OpenChat,
 } from '@/utils/project-search/scope';
 import { sortEarlierFiles, wereItsPagesRefused } from '@/utils/message-actions';
+import { getSentThinking } from '@/utils/model-capabilities';
 import { getJobTools } from '@/utils/request-keys';
 import { getVideoSettings, getVideoShape } from '@/utils/video-settings';
 import { startPythonReply } from '@/utils/python';
@@ -548,7 +549,18 @@ const useHandleChatResponse = () => {
                     })
                   ).text,
                 })),
-          modelConfig: apiKey ? { ...modelConfig, webSearch } : modelConfig,
+          modelConfig: apiKey
+            ? {
+                ...modelConfig,
+                webSearch,
+                reasoning: getSentThinking(
+                  provider,
+                  thread.settings.model,
+                  option && Boolean(option.supportsReasoning),
+                  modelConfig.reasoning
+                ),
+              }
+            : modelConfig,
           maxOutputTokens: findModel(thread.settings.model)?.maxOutputTokens,
           webAccess: apiKey ? webAccess : undefined,
           firecrawlKey,
