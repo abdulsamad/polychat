@@ -13,12 +13,13 @@ import {
 } from '@/store';
 import { getUserSettings } from '@/utils/storage';
 import type { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
+import { useProviderKeyStatus } from '@/hooks/useProviderKeyStatus';
 
 type ModelAvailability = ReturnType<typeof useByokModelAvailability>;
 
 interface UseThreadDefaultsOptions {
   open: boolean;
-  availability: Pick<ModelAvailability, 'findModel' | 'isModelAvailable' | 'isProviderAvailable'>;
+  availability: Pick<ModelAvailability, 'findModel' | 'isModelAvailable'>;
 }
 
 export const useThreadDefaults = ({ open, availability }: UseThreadDefaultsOptions) => {
@@ -28,7 +29,11 @@ export const useThreadDefaults = ({ open, availability }: UseThreadDefaultsOptio
   const [isLoading, setIsLoading] = useState(true);
   // The saved default model when it can't be used right now; it stays saved until a change here.
   const [unavailableModel, setUnavailableModel] = useState<string | null>(null);
-  const { findModel, isModelAvailable, isProviderAvailable } = availability;
+  const { findModel, isModelAvailable } = availability;
+  const getKeyStatus = useProviderKeyStatus();
+  const { modelProvider } = threadSettings;
+  // A default whose key is only locked stays: unlocking brings its model back.
+  const hasProviderKey = Boolean(modelProvider && getKeyStatus(modelProvider) !== 'missing');
   const restoredCount = useAtomValue(restoredCountAtom);
 
   useEffect(() => {
@@ -57,23 +62,20 @@ export const useThreadDefaults = ({ open, availability }: UseThreadDefaultsOptio
 
   useEffect(() => {
     const currentModel = findModel(threadSettings.model);
-    const modelProviderAvailable = threadSettings.modelProvider
-      ? isProviderAvailable(threadSettings.modelProvider)
-      : false;
     if (
       isLoading ||
       (currentModel && isModelAvailable(currentModel)) ||
-      (!currentModel && (!threadSettings.modelProvider || modelProviderAvailable))
+      (!currentModel && (!modelProvider || hasProviderKey))
     ) {
       return;
     }
 
-    // Show an available model without saving it, so a key that isn't unlocked or added yet doesn't
+    // Show an available model without saving it, so a key that isn't added yet doesn't
     // cost the saved default. The model's own settings go with it, so the fallback starts fresh.
     const nextSettings = getSettingsForModel(threadSettings, defaultModel);
     setUnavailableModel(threadSettings.model);
     setThreadSettings(nextSettings);
-  }, [findModel, isLoading, isModelAvailable, isProviderAvailable, threadSettings]);
+  }, [findModel, hasProviderKey, isLoading, isModelAvailable, modelProvider, threadSettings]);
 
   // A change made here is saved with the model shown, which replaces the unavailable one.
   const saveThreadSettings = useCallback((settings: IThreadSettings<enabledModelsType>) => {
