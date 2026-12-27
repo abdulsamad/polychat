@@ -204,6 +204,7 @@ test('thinking leaves with a page only when a built-in assistant wrote it', () =
   assert.equal(getExportedThinking(reply({ profile: 'custom' })), undefined);
   assert.equal(getExportedThinking(reply({ assistantName: 'Mine' })), undefined);
   assert.equal(getExportedThinking(reply({ hadProjectInstructions: true })), undefined);
+  assert.equal(getExportedThinking(reply({ hadProjectFiles: true })), undefined);
   // It can't be told who wrote it.
   assert.equal(getExportedThinking(reply({ profile: null })), undefined);
   assert.equal(getExportedThinking(reply({ profile: undefined })), undefined);

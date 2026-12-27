@@ -88,6 +88,8 @@ import type { VaultError } from '@/utils/byok-vault';
 // Editor
 
 export const editorAtom = atom('');
+/** About how long the composer's prompt is, counted as `countPromptChars` does. */
+export const promptCharsAtom = atom(0);
 /** Files attached in the composer, so a cancelled prompt can give its own back. */
 export const composerAttachmentsAtom = atom<ImageAttachment[]>([]);
 /** Those of a message that left the composer and waits to be sent: it may come back. */
@@ -166,6 +168,8 @@ export interface IMessageCommons {
     assistantName?: string;
     /** Its chat's project had instructions, which its thinking may quote. */
     hadProjectInstructions?: true;
+    /** The same for its files. */
+    hadProjectFiles?: true;
     timestamp: number;
     model: enabledModelsType;
     usage?: IMessageUsage;
@@ -637,6 +641,8 @@ export const restoringFileIdsAtom = atom<readonly string[]>([]);
 export const shownCompareRunAtom = atom<object | null>(null);
 /** Compare runs that Undo may bring back. */
 export const deletedCompareRunsAtom = atom<readonly object[]>([]);
+/** The same for projects and for files taken out of one. */
+export const deletedProjectFilesAtom = atom<readonly object[]>([]);
 
 /** Everything in this tab that may name a file, for `removeUnusedFiles`. */
 export const fileHoldersAtom = atom((get) => [
@@ -648,6 +654,7 @@ export const fileHoldersAtom = atom((get) => [
   get(waitingFilesAtom),
   get(shownCompareRunAtom),
   get(deletedCompareRunsAtom),
+  get(deletedProjectFilesAtom),
   [...get(deletedFileIdsAtom), ...get(restoringFileIdsAtom)].map((fileId) => ({ fileId })),
 ]);
 
@@ -664,13 +671,16 @@ export const sweepStorageAtom = atom(null, (get) => {
   }).catch((error) => console.error('Failed to remove unused videos and files', error));
 });
 
-/** Once Undo is over, used or not: removes the pictures that only these runs had. */
-export const forgetCompareRunsAtom = atom(null, (get, set, gone: readonly object[]) => {
-  set(deletedCompareRunsAtom, (held) => held.filter((run) => !gone.includes(run)));
-  return enqueuePersistence(() =>
-    removeUnusedFiles(() => get(fileHoldersAtom), collectFileIds(gone))
-  ).catch((error) => console.error('Failed to remove the pictures of comparisons', error));
-});
+/** Once Undo is over, used or not: removes the files that only these had. */
+const createForgetAtom = (heldAtom: typeof deletedCompareRunsAtom) =>
+  atom(null, (get, set, gone: readonly object[]) => {
+    set(heldAtom, (held) => held.filter((item) => !gone.includes(item)));
+    return enqueuePersistence(() =>
+      removeUnusedFiles(() => get(fileHoldersAtom), collectFileIds(gone))
+    ).catch((error) => console.error('Failed to remove the files of what was deleted', error));
+  });
+export const forgetCompareRunsAtom = createForgetAtom(deletedCompareRunsAtom);
+export const forgetProjectFilesAtom = createForgetAtom(deletedProjectFilesAtom);
 
 /** Removes one message and returns it with its position, so the caller can offer Undo. */
 export const removeThreadMessageAtom = atom(
@@ -940,6 +950,7 @@ export interface ChatJob {
   assistant?: Pick<Assistant, 'name' | 'instructions'>;
   /** Of the chat's project, as they were then. */
   projectInstructions?: string;
+  projectFiles?: ImageAttachment[];
   createdAt: number;
   /** The name the chat had before this prompt named it, so cancelling the prompt can undo it. */
   rename?: { from: string; to: string };

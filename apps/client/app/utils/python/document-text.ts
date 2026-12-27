@@ -1180,10 +1180,15 @@ export interface DocumentText extends DocumentFacts {
 }
 
 /** Slides have a heading each, and pictures a mark, also where nothing is written. */
-export const hasWords = (text: string) =>
-  /[\p{L}\p{N}]/u.test(
-    text.replace(/^## Slide \d+(?: \(hidden\))?$|\[(?:\d+ pictures|Picture[^\]]*)\]/gm, '')
-  );
+export const hasWords = (text: string) => {
+  const withoutHeadings = text.replace(/^## Slide \d+(?: \(hidden\))?$/gm, '');
+  // No mark ends after this. Looking for its end from each start would take ages in a crafted text.
+  const end = withoutHeadings.lastIndexOf(']') + 1;
+  const written =
+    withoutHeadings.slice(0, end).replace(/\[(?:\d+ pictures|Picture[^\]]*)\]/g, '') +
+    withoutHeadings.slice(end);
+  return /[\p{L}\p{N}]/u.test(written);
+};
 
 const isCropped = ({ left, top, right, bottom }: DocumentPicture['crop']) =>
   left + top + right + bottom > 0;

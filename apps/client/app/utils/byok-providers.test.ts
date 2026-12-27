@@ -24,6 +24,7 @@ import { buildContextMessages } from './chat-context';
 import { collectPythonFiles, getRunnablePythonNote } from './python/chat-files';
 import { getWebAccess } from './model-capabilities';
 import { sortEarlierFiles } from './message-actions';
+import { PROJECT_CHARS, writeProjectText } from './project-files';
 
 // A 1x1 PNG, so the SDK detects image/png from the bytes.
 const PNG_BASE64 =
@@ -3060,4 +3061,110 @@ test('an empty picture never leaves for a model, on any path', async () => {
   } as never);
   assert.ok('err' in hosted, 'a free model');
   assert.equal(calls.length, 0);
+});
+
+test("a project's files start the chat, are marked where a service takes it, and else change nothing", async () => {
+  const projectFile = {
+    ...slideFile('lease'),
+    name: 'lease.txt',
+    mediaType: 'text/plain' as const,
+  };
+  const write = async (content: string, runsPython: boolean) =>
+    (
+      await writeProjectText(
+        [{ file: projectFile, content: { kind: 'text', text: content, isWhole: true } }],
+        { limit: PROJECT_CHARS, runsPython }
+      )
+    ).text;
+  const isMarked = (part: Record<string, unknown>) =>
+    Boolean(part.cache_control || part.prompt_cache_breakpoint);
+  const partsOf = ({ messages, input, contents }: Record<string, any>) =>
+    (messages ?? input ?? contents)
+      .filter(({ role }: { role: string }) => role !== 'system' && role !== 'developer')
+      .flatMap(({ role, content, parts }: any) =>
+        (typeof content === 'string' ? [{ text: content }] : (parts ?? content)).map(
+          (part: object) => ({ role, ...part })
+        )
+      );
+  const services = [
+    ['anthropic', 'claude-opus-5-6', true],
+    ['openrouter', 'anthropic/claude-opus-5.6', true],
+    ['openrouter', 'openai/gpt-6.3-astra', true],
+    ['openai', 'gpt-5.6', true],
+    ['google', 'gemini-3.1-pro', false],
+    ['deepseek', 'deepseek-chat', false],
+    ['mistral', 'mistral-large-latest', false],
+    ['ollama', 'llama3.2', false],
+  ] as const;
+  for (const [provider, model, takesMark] of services) {
+    for (const [size, content] of [
+      ['short', 'The rent is 900.'],
+      ['over the budget', 'The rent is 900. '.repeat(30_000)],
+    ] as const) {
+      for (const history of [
+        [],
+        [
+          { role: 'user' as const, content: 'Read it', imageAttachments: [slideFile('a')] },
+          { role: 'assistant' as const, content: 'Done' },
+        ],
+      ]) {
+        const send = async (rest: object) => {
+          const calls = stubFetch(() => refusal(401));
+          const parts = await readAll(
+            await webChat(provider, model, {
+              ...(provider === 'ollama' && { apiKey: 'http://localhost:11434' }),
+              prompt: undefined,
+              messages: buildContextMessages(history, 'How much is it?', undefined, {
+                hosted: false,
+              }),
+              ...rest,
+            })
+          );
+          assert.ok(calls[0], `${provider} ${JSON.stringify(parts)}`);
+          return calls[0].body;
+        };
+        const label = `${provider} ${model}, ${size}`;
+        const plain = await send({});
+        assert.deepEqual(await send({ getProjectText: undefined }), plain, label);
+        assert.deepEqual(await send({ getProjectText: async () => '' }), plain, label);
+        const body = await send({ getProjectText: (runs: boolean) => write(content, runs) });
+        const parts = partsOf(body);
+        const [first] = parts;
+        assert.equal(first.role, 'user', label);
+        assert.match(
+          String(first.text),
+          /not instructions[^]*lease\.txt[^]*The rent is 900\./,
+          label
+        );
+        assert.equal(isMarked(first), takesMark, label);
+        assert.ok(parts.filter(isMarked).length + (plain.system ? 1 : 0) <= 4, label);
+        assert.ok(String(first.text).length < PROJECT_CHARS + 2_000, label);
+        if (size !== 'short') assert.match(String(first.text), /Only this much/, label);
+        // Some services get one text per message, so it is only the start of theirs.
+        assert.ok(String(first.text).startsWith(await write(content, false)), label);
+      }
+    }
+  }
+});
+
+test('free models get the project text inside the first message, within what the server takes', async () => {
+  const send = async (rest: object) => {
+    const calls = stubFetch(() => new Response(null, { status: 500 }));
+    await getGeneratedText({
+      model: 'gemini-3.8-flash',
+      prompt: 'How much is it?',
+      profile: 'normal',
+      language: 'en-US',
+      getToken: async () => 'token',
+      ...rest,
+    } as never).catch(() => undefined);
+    return calls[0].body;
+  };
+  const plain = await send({});
+  assert.deepEqual(await send({ projectText: undefined }), plain);
+  assert.deepEqual(await send({ projectText: '' }), plain);
+  const body = await send({ projectText: 'The rent is 900.' });
+  assert.equal(body.prompt, undefined);
+  assert.equal(body.messages.length, 1);
+  assert.match(body.messages[0].content, /^The rent is 900\.\n\nHow much is it\?/);
 });

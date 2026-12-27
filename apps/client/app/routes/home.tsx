@@ -652,7 +652,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
   return (
     <Suspense fallback={<Loading />}>
       <div className="file-drop-scope flex h-full min-h-0 min-w-0 flex-col">
-        <ProjectBar />
+        <ProjectBar model={thread ? findModel(thread.settings.model) : undefined} />
         <section className="file-drop-recede min-h-0 min-w-0 flex-1">
           <Thread className="h-full" findModel={findModel} models={models} />
         </section>

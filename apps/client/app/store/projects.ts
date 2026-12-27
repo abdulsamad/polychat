@@ -1,8 +1,10 @@
+import type { ImageAttachment } from 'utils';
 import { atom } from 'jotai';
 import { atomEffect } from 'jotai-effect';
 
 import {
   chatsBusyElsewhereAtom,
+  deletedProjectFilesAtom,
   incognitoThreadsAtom,
   noteStoredChat,
   readRecords,
@@ -20,10 +22,15 @@ import {
   addProjects,
   findProject,
   saveProjectDraft,
+  addFilesToProject,
+  getProjectFiles,
+  setProjectFiles,
   type Project,
   type UnsavedProject,
 } from '@/utils/projects';
-import { getActiveWorkspaceAccount, updateProjects } from '@/utils/storage';
+import { keepFileTexts } from '@/utils/project-files';
+import { collectFileIds, getActiveWorkspaceAccount, updateProjects } from '@/utils/storage';
+import { storeProjectFiles } from '@/utils/stored-files';
 import { getFamilyIds } from '@/utils/thread-forks';
 
 /** Newest first. */
@@ -52,10 +59,13 @@ export const announceProjects = (accountId = getActiveWorkspaceAccount()) => {
 
 const changeProjectsAtom = atom(
   null,
-  async (_get, set, change?: (projects: Project[]) => Project[]) => {
+  async (_get, set, change?: (projects: Project[]) => Project[], fileIds?: Iterable<string>) => {
     const accountId = getActiveWorkspaceAccount();
-    const projects = await updateProjects(change);
-    if (getActiveWorkspaceAccount() === accountId) set(projectsAtom, projects);
+    const projects = await updateProjects(change, fileIds);
+    if (getActiveWorkspaceAccount() === accountId) {
+      set(projectsAtom, projects);
+      keepFileTexts(collectFileIds(projects));
+    }
     if (change) announceProjects(accountId);
   }
 );
@@ -84,9 +94,101 @@ export const saveProjectAtom = atom(
   }
 );
 
-/** Its chats keep its id, which puts them in the main list until it is restored. */
-export const deleteProjectAtom = atom(null, (_get, set, id: Project['id']) =>
-  set(changeProjectsAtom, (projects) => projects.filter((other) => other.id !== id))
+/**
+ * Its chats keep its id, which puts them in the main list until it is restored. Its files stay until
+ * `forgetProjectFilesAtom` is given what this resolves to.
+ */
+export const deleteProjectAtom = atom(null, async (_get, set, id: Project['id']) => {
+  const holder: { project?: Project } = {};
+  set(deletedProjectFilesAtom, (held) => [...held, holder]);
+  await set(changeProjectsAtom, (projects) => {
+    holder.project = projects.find((project) => project.id === id);
+    return projects.filter((project) => project !== holder.project);
+  });
+  return holder;
+});
+
+export class ProjectGoneError extends Error {}
+
+/** Changes the files of a project as it is stored now. Rejects when it was deleted elsewhere. */
+const changeProjectFilesAtom = atom(
+  null,
+  (
+    _get,
+    set,
+    {
+      id,
+      change,
+      fileIds,
+    }: {
+      id: Project['id'];
+      change: (project: Project) => Project;
+      fileIds?: Iterable<string>;
+    }
+  ) =>
+    set(
+      changeProjectsAtom,
+      (projects) => {
+        if (!projects.some((project) => project.id === id)) {
+          throw new ProjectGoneError('This project was deleted.');
+        }
+        return projects.map((project) => (project.id === id ? change(project) : project));
+      },
+      fileIds
+    )
+);
+
+/** Keeps the files once each and adds them. Resolves to the names of those it didn't add. */
+export const addProjectFilesAtom = atom(
+  null,
+  async (_get, set, { id, files }: { id: Project['id']; files: readonly ImageAttachment[] }) => {
+    const stored = await storeProjectFiles(files);
+    let result = { duplicates: [] as string[], leftOut: [] as string[] };
+    await set(changeProjectFilesAtom, {
+      id,
+      fileIds: collectFileIds(stored),
+      change: (project) => {
+        const { project: changed, ...others } = addFilesToProject(project, stored);
+        result = others;
+        return changed;
+      },
+    });
+    return result;
+  }
+);
+
+/** The file stays until `forgetProjectFilesAtom` is given what this resolves to. */
+export const removeProjectFileAtom = atom(
+  null,
+  async (_get, set, { id, fileId }: { id: Project['id']; fileId: ImageAttachment['id'] }) => {
+    const holder: { file?: ImageAttachment; index: number } = { index: -1 };
+    set(deletedProjectFilesAtom, (held) => [...held, holder]);
+    await set(changeProjectFilesAtom, {
+      id,
+      change: (project) => {
+        const files = getProjectFiles(project);
+        holder.index = files.findIndex(({ id }) => id === fileId);
+        if (holder.index === -1) return project;
+        holder.file = files[holder.index];
+        return setProjectFiles(project, files.toSpliced(holder.index, 1));
+      },
+    });
+    return holder;
+  }
+);
+
+export const restoreProjectFileAtom = atom(
+  null,
+  (_get, set, { id, file, index }: { id: Project['id']; file: ImageAttachment; index: number }) =>
+    set(changeProjectFilesAtom, {
+      id,
+      change: (project) => {
+        const files = getProjectFiles(project);
+        return files.some(({ fileId }) => fileId === file.fileId)
+          ? project
+          : setProjectFiles(project, files.toSpliced(index, 0, file));
+      },
+    })
 );
 
 /**
@@ -220,6 +322,7 @@ export const projectsSyncEffect = atomEffect((get, set) => {
 /** Forgets one account's projects before another's load, or once everything is deleted. */
 export const resetProjectsAtom = atom(null, (_get, set) => {
   set(projectsAtom, []);
+  keepFileTexts(new Set());
   set(projectFormAtom, null);
   set(projectDraftsAtom, {});
 });

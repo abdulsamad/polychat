@@ -32,7 +32,7 @@ import {
   threadQueuePausedAtom,
 } from '@/store';
 import type { ChatJob, IMessage, IThreadSettings } from '@/store';
-import { threadProjectAtom } from '@/store/projects';
+import { loadProjectsAtom, threadProjectAtom } from '@/store/projects';
 import type { enabledModelsType, ImageAttachment } from 'utils';
 import { abortThreadStream } from '@/utils/chat-stream-registry';
 import { getProviderKey } from '@/utils/byok-vault';
@@ -190,6 +190,7 @@ const useSubmitMessage = () => {
       const createdAt = getTime(new Date());
       const assistants = store.get(assistantsAtom);
       const assistant = findAssistant(assistants, requestSettings);
+      const project = store.get(threadProjectAtom);
       const accepted = enqueueChatJob(
         {
           id,
@@ -211,7 +212,8 @@ const useSubmitMessage = () => {
             name: assistant.name,
             instructions: assistant.instructions,
           },
-          projectInstructions: getProjectInstructions(store.get(threadProjectAtom)),
+          projectInstructions: getProjectInstructions(project),
+          ...(project?.files && { projectFiles: project.files }),
           messages: history,
           config,
           createdAt,
@@ -501,6 +503,13 @@ const useSubmitMessage = () => {
 
       return takeTurn(chatId, async () => {
         if (!isOpen()) return false;
+        if (store.get(threadProjectAtom)) {
+          if (!hasWaited) onWait?.();
+          hasWaited = true;
+          // Another tab may have changed it a moment ago.
+          await store.set(loadProjectsAtom);
+          if (!isOpen()) return false;
+        }
         const settings = store.get(threadAtom)?.settings;
         const type =
           switchTo?.option.type ??
