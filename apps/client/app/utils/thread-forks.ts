@@ -84,9 +84,11 @@ export const createFork = (
   const sourceDepth = source.metadata.fork?.depth ?? 0;
   const atLimit = sourceDepth >= MAX_FORK_DEPTH && Boolean(source.metadata.fork);
   const base = getDefaultThread();
+  const settings = structuredClone(source.settings);
+  delete settings.modelConfig.searchAllowedIn;
   const thread: Thread = {
     ...base,
-    settings: structuredClone(source.settings),
+    settings,
     metadata: {
       ...base.metadata,
       name: name ?? `Fork of ${source.metadata.name}`,

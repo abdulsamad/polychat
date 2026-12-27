@@ -1,36 +1,56 @@
+import { useId, useRef, useState } from 'react';
+import { useSetAtom } from 'jotai';
 import { GlobeIcon, GlobeOffIcon } from 'lucide-react';
 
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
-import { useWebSearch } from '@/hooks/useWebSearch';
+import { costSeenAtom, useWebSearch } from '@/hooks/useWebSearch';
 import { cn } from '@/utils';
 import { Button } from '@/components/ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 
 /**
  * Web search for the open chat, shown wherever its replies can search: it is on by default and
- * can cost money, so it is never on out of sight.
+ * can cost money, so it is never on out of sight. Beside a project's files it is off, and says
+ * what the risk is before it turns on.
  */
 const WebSearchToggle = ({ model }: { model: ModelOption }) => {
   const search = useWebSearch(model);
+  const setCostSeen = useSetAtom(costSeenAtom);
+  const [isAsking, setIsAsking] = useState(false);
+  const textId = useId();
+  /** The message box, if it had the focus when the popover opened. */
+  const messageBoxRef = useRef<HTMLElement | null>(null);
   if (!search) return null;
 
-  const { isOn, service, setOn } = search;
+  const { isOn, isHeldBack, service, risk, setOn } = search;
   const Icon = isOn ? GlobeIcon : GlobeOffIcon;
   const cost =
     service === 'firecrawl'
       ? 'Firecrawl searches with your credits.'
       : 'the provider may charge for each search.';
-  return (
+  const costSentence = `${cost[0].toUpperCase()}${cost.slice(1)}`;
+  const button = (
     <Button
       type="button"
       variant="ghost"
-      aria-pressed={isOn}
+      // Held back, it opens the popover, which is there only for that. Else it is a switch.
+      {...(isHeldBack
+        ? { 'aria-label': 'Web search is off' }
+        : {
+            'aria-pressed': isOn,
+            'aria-haspopup': undefined,
+            'aria-expanded': undefined,
+            'aria-controls': undefined,
+          })}
       title={
         isOn
-          ? `Web search is on. ${cost[0].toUpperCase()}${cost.slice(1)}`
-          : `Web search is off. When on, ${cost}`
+          ? `Web search is on. ${costSentence}`
+          : isHeldBack
+            ? 'Web search is off. Select to see why.'
+            : `Web search is off. When on, ${cost}`
       }
       className={cn(
-        'h-9 shrink-0 gap-1.5 rounded-full border px-2.5 text-sm font-medium active:scale-[0.97]',
+        'h-9 shrink-0 gap-1.5 rounded-full border px-2.5 text-sm font-medium active:scale-[0.97] pointer-coarse:h-11 pointer-coarse:min-w-11',
         // Only on has a fill and an outline, also under the pointer that just turned it off.
         isOn
           ? 'border-primary/40 bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary'
@@ -38,10 +58,61 @@ const WebSearchToggle = ({ model }: { model: ModelOption }) => {
       )}
       // Leaves the message box focused, so a phone's keyboard stays open.
       onMouseDown={(event) => event.preventDefault()}
-      onClick={() => setOn(!isOn)}>
+      onClick={(event) => {
+        if (isHeldBack) {
+          const { activeElement } = document;
+          messageBoxRef.current =
+            activeElement instanceof HTMLElement && activeElement.isContentEditable
+              ? activeElement
+              : null;
+          return;
+        }
+        event.preventDefault();
+        setOn(!isOn);
+      }}>
       <Icon aria-hidden="true" className="size-4 shrink-0" />
       <span className="sr-only @lg:not-sr-only">Web search</span>
     </Button>
+  );
+  return (
+    <Popover open={isAsking && isHeldBack} onOpenChange={setIsAsking}>
+      <PopoverTrigger asChild>{button}</PopoverTrigger>
+      <PopoverContent
+        align="start"
+        collisionPadding={12}
+        aria-label="Web search"
+        aria-describedby={`${textId}-risk ${textId}-cost`}
+        // Not its button, which a second Enter would press before the text is read.
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          (event.currentTarget as HTMLElement).focus();
+        }}
+        onCloseAutoFocus={(event) => {
+          if (!messageBoxRef.current || document.activeElement !== document.body) return;
+          event.preventDefault();
+          messageBoxRef.current.focus();
+        }}
+        className="grid w-72 max-w-[calc(100vw-1.5rem)] gap-3">
+        <p id={`${textId}-risk`} className="text-sm text-pretty">
+          {risk}
+        </p>
+        <p id={`${textId}-cost`} className="text-xs text-muted-foreground">
+          {costSentence}
+        </p>
+        <Button
+          type="button"
+          size="sm"
+          className="justify-self-start pointer-coarse:h-11"
+          onClick={() => {
+            setIsAsking(false);
+            // It says so just above.
+            if (service === 'built-in') setCostSeen();
+            setOn(true);
+          }}>
+          Turn on for this chat
+        </Button>
+      </PopoverContent>
+    </Popover>
   );
 };
 

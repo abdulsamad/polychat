@@ -24,6 +24,7 @@ import {
   saveProjectDraft,
   addFilesToProject,
   getProjectFiles,
+  getProjectWithFiles,
   setProjectFiles,
   type Project,
   type UnsavedProject,
@@ -40,6 +41,12 @@ export const projectsAtom = atom<Project[]>([]);
 export const threadProjectAtom = atom((get) => {
   const thread = get(threadAtom);
   return thread ? findProject(get(projectsAtom), thread.metadata) : undefined;
+});
+
+/** The open chat's project if it has files, for what asks whether the chat uses the web. */
+export const projectWithFilesAtom = atom((get) => {
+  const project = get(threadProjectAtom);
+  return getProjectWithFiles(project?.id, project?.files);
 });
 
 /** The project being written: a new one, or `id`. A new one takes `threadId` in, or else opens. */

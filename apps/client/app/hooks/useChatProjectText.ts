@@ -10,7 +10,7 @@ import {
   messagesAtom,
   threadAtom,
 } from '@/store';
-import { threadProjectAtom } from '@/store/projects';
+import { projectWithFilesAtom, threadProjectAtom } from '@/store/projects';
 import { getActiveProfile } from '@/utils/assistants';
 import { getProviderKeyStatus } from '@/utils/byok-vault';
 import {
@@ -38,10 +38,13 @@ const useChatProjectText = (model: ModelOption | undefined) => {
   const accountId = user?.id ?? getAnonymousWorkspaceAccount();
   const thread = useAtomValue(threadAtom);
   const project = useAtomValue(threadProjectAtom);
+  const projectWithFiles = useAtomValue(projectWithFilesAtom);
   const assistants = useAtomValue(assistantsAtom);
 
   const runsPython = Boolean(
-    thread && model && canRunPython(accountId, thread.settings, model.supportsTools)
+    thread &&
+    model &&
+    canRunPython(accountId, thread.settings, model.supportsTools, projectWithFiles)
   );
   // A locked key counts as the person's own: Send unlocks it first.
   const isFree = Boolean(
