@@ -992,7 +992,6 @@ const MessageContent = ({
                     <span>Finish: {finishReason}</span>
                   ))}
                 {!isUser && showDetailedUsage && !usage && creditsChip}
-                {!isUser && showDetailedUsage && !usage && requestsChip}
                 {!isUser && usage && imageUsageUnreported && (
                   <span title="The image model did not report its usage, so the total covers the text only.">
                     (image not counted)
@@ -1005,6 +1004,12 @@ const MessageContent = ({
                     {actionButtons}
                   </>
                 )}
+                {/* A stopped reply's. It waits for the end, or an open list would close as usage comes. */}
+                {!isUser &&
+                  showDetailedUsage &&
+                  !usage &&
+                  requestState !== 'streaming' &&
+                  requestsChip}
                 {!isUser && forkLinks?.length ? <ForkVersions links={forkLinks} /> : null}
                 {!isUser && cancelled && (
                   <span className="inline-flex items-center rounded-full border border-muted-foreground/20 bg-muted/50 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
