@@ -297,6 +297,8 @@ test('a model that may search by itself never searches the project', () => {
     'openai/gpt-4o-search-preview',
     'openai/gpt-5:online',
     'sakana/fugu-ultra-v2',
+    'openrouter/auto',
+    'openrouter/fusion',
   ]) {
     assert.equal(canSearch('openrouter', id), false, id);
   }

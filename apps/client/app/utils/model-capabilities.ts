@@ -265,10 +265,13 @@ const supportsOpenAiWebSearch = (modelId: string) => {
 const supportsDeepSeekWebSearch = (modelId: string) =>
   /^deepseek-v\d+(?:\.\d+)?-pro$/i.test(modelId);
 
-/** Made to search, or with a search of their own whose default Sakana doesn't make clear. */
+/**
+ * Made to search, or with a search of their own whose default Sakana doesn't make clear. OpenRouter's
+ * routers pick the model themselves, and Fusion gives each of its models the web.
+ */
 const maySearchUnasked = (provider: modelProviderType, modelId: string) =>
   (provider === 'openai' || provider === 'openrouter') &&
-  /deep-research|search-preview|:online\b|^sakana\//i.test(modelId);
+  /deep-research|search-preview|search-api|:online\b|^(?:sakana|openrouter)\//i.test(modelId);
 
 /**
  * What a model can do on the web with the user's own key, through the provider's own tools: the
