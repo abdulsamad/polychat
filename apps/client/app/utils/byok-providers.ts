@@ -953,6 +953,7 @@ export const streamByokText = async ({
       // Tokens the image model reported, added to the chat model's own totals at the end.
       const imageUsage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
       let imageUsageUnreported = false;
+      let hasUnpricedPicture = false;
       const withImageTokens = (chatTokens: number | undefined, imageTokens: number) =>
         chatTokens === undefined ? undefined : chatTokens + imageTokens;
 
@@ -1056,6 +1057,7 @@ export const streamByokText = async ({
               usage?: ChatResponseMetadata['usage'];
             };
             setPendingImages(pendingImages - 1);
+            hasUnpricedPicture = true;
             const { inputTokens, outputTokens, totalTokens } = image.usage ?? {};
             const imageTotal =
               totalTokens ??
@@ -1170,6 +1172,7 @@ export const streamByokText = async ({
               },
               firstInputTokens,
               ...(imageUsageUnreported ? { imageUsageUnreported } : {}),
+              ...(hasUnpricedPicture ? { hasUnpricedPicture } : {}),
               finishReason: finishReason || part.finishReason,
               costUsd,
               responseId,

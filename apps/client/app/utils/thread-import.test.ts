@@ -199,6 +199,18 @@ test('a field that does not fit is dropped, so it cannot break the chat', () => 
   assert.equal('timing' in answer.metadata, false);
 });
 
+test('a reply keeps what it cost, unless the price makes no sense', () => {
+  const read = (cost: unknown) => {
+    const priced = { ...reply, metadata: { ...reply.metadata, cost } };
+    const result = parseThreadExport(exported({}, [prompt, priced]), newId);
+    assert.ok(result.ok);
+    return result.chat.messages[1].metadata.cost;
+  };
+  assert.deepEqual(read({ usd: 0.012, isEstimate: true }), { usd: 0.012, isEstimate: true });
+  assert.deepEqual(read({ usd: 0 }), { usd: 0 });
+  for (const cost of [{ usd: -1 }, { usd: '1' }, 5]) assert.equal(read(cost), undefined);
+});
+
 test('a picture message without its picture is refused', () => {
   const picture = { ...reply, type: 'image_url' };
   assert.equal(parseThreadExport(exported({}, [prompt, picture]), newId).ok, false);
