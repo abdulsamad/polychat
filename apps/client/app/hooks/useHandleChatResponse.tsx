@@ -61,6 +61,7 @@ import { readDocumentPictures } from '@/utils/document-pictures';
 import { getReplyAnswer } from '@/utils/reply-steps';
 import { endPythonRuns, toFileAttachment, upsertPythonRun } from '@/utils/reply-parts';
 import { getReplyCost, loadReplyPrice, type ReplyCost } from '@/utils/reply-cost';
+import { toSavedRequest } from '@/utils/reply-requests';
 import { readReplyPart, REPLY_IDLE_MESSAGE } from '@/utils/reply-stream';
 import { markStartedToastAsSeen } from '@/utils/storage';
 import { getAnonymousWorkspaceAccount, saveVideo } from '@/utils/storage';
@@ -463,6 +464,10 @@ const useHandleChatResponse = () => {
         if (signal?.aborted) return endUnsentRequest(job, signal, removeThreadMessage);
 
         const loadingPrice = apiKey ? loadReplyPrice(thread.settings.model, provider) : undefined;
+        let price: Awaited<typeof loadingPrice>;
+        void loadingPrice?.then((loaded) => {
+          price = loaded;
+        });
         // Timing for speed stats, from the request to its first answer token and to its end.
         const requestStartedAt = performance.now();
         let ttftMs: number | undefined;
@@ -579,6 +584,16 @@ const useHandleChatResponse = () => {
         let reasoningComplete = false;
         let responseMetadata: Extract<ChatStreamPart, { type: 'metadata' }> | undefined;
         let cost: ReplyCost | undefined;
+        let requests: Extract<ChatStreamPart, { type: 'request' }>[] = [];
+        /** Priced when saved, since a reply can stop before the price list is here. */
+        const getRequestsMetadata = () =>
+          requests.length
+            ? {
+                requests: requests.map(({ request, costUsd }) =>
+                  toSavedRequest(request, { costUsd, price })
+                ),
+              }
+            : {};
         /** The reply has ended by then, and waiting for its price is not the model's time. */
         let endedAtMs: number | undefined;
         let updateTimeoutId: ReturnType<typeof setTimeout> | null = null;
@@ -638,6 +653,7 @@ const useHandleChatResponse = () => {
                     }
                   : {}),
                 ...(cost ? { cost } : {}),
+                ...getRequestsMetadata(),
                 ...(firecrawlCredits ? { firecrawlCredits } : {}),
                 ...(reasoning ? { reasoningComplete } : {}),
                 ...(finishReason ? { finishReason } : {}),
@@ -687,6 +703,7 @@ const useHandleChatResponse = () => {
                   requestState: 'streaming',
                   // Kept if the page closes before the reply ends.
                   ...(firecrawlCredits ? { firecrawlCredits } : {}),
+                  ...getRequestsMetadata(),
                   ...(reasoning ? { reasoningComplete } : {}),
                 },
                 role: 'assistant',
@@ -715,6 +732,7 @@ const useHandleChatResponse = () => {
             pythonRuns.length ||
             // Its searches were billed, so the reply stays to show it.
             firecrawlCredits ||
+            requests.length ||
             responseMetadata
           )
             saveAssistantMessage(finishReason, cancelled);
@@ -841,6 +859,9 @@ const useHandleChatResponse = () => {
                 if (part.wereRefused) wereRefused = true;
                 scheduleMessageUpdate();
               }
+            } else if (part.type === 'request') {
+              requests = [...requests, part];
+              scheduleMessageUpdate();
             } else if (part.type === 'metadata') {
               responseMetadata = part;
               endedAtMs = getElapsedMs();
