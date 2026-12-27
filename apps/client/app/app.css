@@ -191,43 +191,43 @@
     -webkit-user-select: text;
   }
 
-::selection {
-  background: hsl(var(--primary) / 0.24);
-  color: hsl(var(--foreground));
-}
+  ::selection {
+    background: hsl(var(--primary) / 0.24);
+    color: hsl(var(--foreground));
+  }
 
-.chat-selection-highlight::after {
-  position: absolute;
-  inset-inline: 0;
-  top: -1.25rem;
-  bottom: -1.25rem;
-  z-index: 0;
-  pointer-events: none;
-  content: '';
-  border: 1px solid hsl(var(--primary) / 0.3);
-  border-radius: 1rem;
-  background: hsl(var(--primary) / 0.1);
-}
+  .chat-selection-highlight::after {
+    position: absolute;
+    inset-inline: 0;
+    top: -1.25rem;
+    bottom: -1.25rem;
+    z-index: 0;
+    pointer-events: none;
+    content: '';
+    border: 1px solid hsl(var(--primary) / 0.3);
+    border-radius: 1rem;
+    background: hsl(var(--primary) / 0.1);
+  }
 
-.chat[data-selected='true'] > * {
-  position: relative;
-  z-index: 1;
-}
+  .chat[data-selected='true'] > * {
+    position: relative;
+    z-index: 1;
+  }
 
-/* Adjacent selected messages share one continuous highlight. */
-.chat[data-selected='true'] + .chat[data-selected='true']::after {
-  top: -1.25rem;
-  border-top: 0;
-  border-top-left-radius: 0;
-  border-top-right-radius: 0;
-}
+  /* Adjacent selected messages share one continuous highlight. */
+  .chat[data-selected='true'] + .chat[data-selected='true']::after {
+    top: -1.25rem;
+    border-top: 0;
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+  }
 
-.chat[data-selected='true']:has(+ .chat[data-selected='true'])::after {
-  bottom: -1.25rem;
-  border-bottom: 0;
-  border-bottom-left-radius: 0;
-  border-bottom-right-radius: 0;
-}
+  .chat[data-selected='true']:has(+ .chat[data-selected='true'])::after {
+    bottom: -1.25rem;
+    border-bottom: 0;
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+  }
 
   a {
     @apply text-current;
@@ -235,7 +235,8 @@
 }
 
 @theme {
-  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
+  --font-sans:
+    'Inter', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
     'Segoe UI Symbol', 'Noto Color Emoji';
   --font-mono: 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --color-gradient-conic: conic-gradient(from 180deg at 50% 50%, var(--tw-gradient-stops));
@@ -344,6 +345,11 @@
   animation: chat-message-enter 200ms var(--ease-out) backwards;
 }
 
+/* A step of a reply's work, or a word on it, taking its place while the reply is written. */
+.step-entry {
+  animation: chat-message-enter 160ms var(--ease-out);
+}
+
 @keyframes chat-message-enter {
   from {
     opacity: 0;
@@ -408,7 +414,8 @@
 }
 
 .collapse-content[data-state='closed'] {
-  animation: collapse-close 160ms var(--ease-out);
+  /* Held closed, or it can show at full height for a frame before it is removed. */
+  animation: collapse-close 160ms var(--ease-out) forwards;
 }
 
 @keyframes collapse-open {
@@ -511,6 +518,10 @@
   .stream-fade,
   .stream-fade-plain .stream-fade {
     animation: none;
+  }
+
+  .step-entry {
+    animation-name: chat-message-fade;
   }
 }
 
@@ -773,12 +784,7 @@
 }
 
 .image-shimmer {
-  background: linear-gradient(
-    90deg,
-    transparent,
-    hsl(var(--accent) / 0.8),
-    transparent
-  );
+  background: linear-gradient(90deg, transparent, hsl(var(--accent) / 0.8), transparent);
   animation: image-shimmer 1.8s ease-in-out infinite;
 }
 

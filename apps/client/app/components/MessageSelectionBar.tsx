@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import { getReplyAnswer } from '@/utils/reply-steps';
 import { useAtomValue, useSetAtom } from 'jotai';
 import {
   ChevronDownIcon,
@@ -153,7 +154,9 @@ const MessageSelectionBar = () => {
   );
   const selectedText = selectedMessages
     .map((message) =>
-      message.type === 'image_url' ? message.image_url.alt || 'Generated image' : message.content
+      message.type === 'image_url'
+        ? message.image_url.alt || 'Generated image'
+        : getReplyAnswer(message).text
     )
     .filter(Boolean)
     .join('\n\n');

@@ -408,3 +408,23 @@ test('a match in a link address is found in the right link', () => {
   assert.equal(locateInLinks(links, { before: '', match: 'absent', after: '' }), -1);
   assert.equal(locateInLinks([], { before: '', match: 'needle', after: '' }), -1);
 });
+
+test('a line that left the answer for its run is not found, since a hit could not be shown', () => {
+  const line = 'Now I will build the file.';
+  const pythonRuns = [
+    {
+      id: '1',
+      code: '',
+      status: 'done' as const,
+      startedAt: { content: line.length, reasoning: 0 },
+    },
+  ];
+  const find = (query: string) =>
+    searchThreads(
+      [{ id: 'a', name: 'Chat' }] as unknown as Parameters<typeof searchThreads>[0],
+      { a: [{ id: 'm', content: `${line}\n\nIt is ready.`, pythonRuns }] } as never,
+      query
+    );
+  assert.ok(JSON.stringify(find('ready')).includes('ready'));
+  assert.ok(!JSON.stringify(find('build')).includes('build'));
+});

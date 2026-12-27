@@ -39,7 +39,8 @@ export const MAX_TOUCH_IMPORT_MB = 50;
 /** The most a reply can find itself: 3 searches of 10. They load as the chat opens. */
 const MAX_FOUND_IMAGES = 30;
 
-const MAX_PYTHON_RUNS = 20;
+/** Far more than anyone allows a reply, which asks again after every ten. */
+const MAX_PYTHON_RUNS = 500;
 
 /** The chat a file holds, before it gets an id and a record of its own. */
 export interface ThreadImport {
