@@ -88,7 +88,7 @@ export type UserInfo = {
 
 const NO_FILES: ImageAttachment[] = [];
 
-const WAITING_TURN_TEXT = `Up to ${MAX_ACTIVE_CHATS} chats can reply at once. This one is waiting for its turn.`;
+const WAITING_TURN_TEXT = `Up to ${MAX_ACTIVE_CHATS} chats can reply at once, not counting videos. This one is waiting for its turn.`;
 
 interface ThreadProps {
   className?: HTMLAttributes<HTMLDivElement>['className'];
