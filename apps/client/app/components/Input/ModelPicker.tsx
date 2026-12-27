@@ -1,10 +1,12 @@
-import { useAtomValue, useSetAtom } from 'jotai';
+import { useEffect } from 'react';
+import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { ChevronDownIcon } from 'lucide-react';
 
 import { byokProviderRequestAtom, selectThreadModelAtom, threadAtom } from '@/store';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import { ModelCombobox, ModelLogo, getDisplayName } from '@/components/ModelCombobox';
 import { Button } from '@/components/ui/button';
+import { modelPickerOpenAtom } from '@/hooks/useChatTools';
 import { useSettingsPanel } from '@/hooks/useUrlPanel';
 
 interface ModelPickerProps {
@@ -22,6 +24,10 @@ const ModelPicker = ({ models, selectedModel }: ModelPickerProps) => {
   const { openSettings } = useSettingsPanel();
   const setByokProviderRequest = useSetAtom(byokProviderRequestAtom);
 
+  const [isOpen, setIsOpen] = useAtom(modelPickerOpenAtom);
+  // Left open, it would open by itself with the next composer.
+  useEffect(() => () => setIsOpen(false), [setIsOpen]);
+
   if (!thread) return null;
 
   const model = thread.settings.model;
@@ -38,6 +44,8 @@ const ModelPicker = ({ models, selectedModel }: ModelPickerProps) => {
         setByokProviderRequest(provider);
         openSettings('byok');
       }}
+      open={isOpen}
+      onOpenChange={setIsOpen}
       align="start"
       trigger={
         <Button

@@ -478,6 +478,44 @@ export const getTemperatureMax = (provider: modelProviderType | undefined) =>
 export const hasOpenAIVisionModelId = (modelId: string) =>
   /gpt-4o|gpt-4\.1|^o[134]/i.test(modelId) || gpt5OrLater.test(modelId);
 
+export type SearchUnavailable =
+  'free-model' | 'always-searches' | 'no-search' | 'firecrawl-key' | 'firecrawl-only';
+
+/** The part of Settings that would make a tool available. */
+export type ToolFix = 'byok' | 'tools';
+
+export const searchUnavailableText: Record<SearchUnavailable, string> = {
+  'free-model': "Free models answer from what they already know and can't open links.",
+  'always-searches': 'This model always searches the web. The provider may charge for each search.',
+  'no-search': "This model can't search the web.",
+  'firecrawl-key': 'Firecrawl needs your key to search.',
+  'firecrawl-only': 'This model has no web search of its own. Firecrawl can search for it.',
+};
+
+/** Why web search can't be switched in a chat, or undefined when it can. */
+export const getSearchUnavailable = ({
+  hasOwnKey,
+  webAccess,
+  service,
+  hasFirecrawlKey,
+}: {
+  hasOwnKey: boolean;
+  webAccess: WebAccess;
+  service: WebSearchService;
+  hasFirecrawlKey: boolean;
+}): SearchUnavailable | undefined => {
+  if (!hasOwnKey) return 'free-model';
+  if (webAccess.alwaysSearches) return 'always-searches';
+  if (!service) return 'no-search';
+  if (service === 'built-in' || hasFirecrawlKey) return undefined;
+  return webAccess.search ? 'firecrawl-key' : 'firecrawl-only';
+};
+
+/** The settings that let a chat's replies run Python, or stop them. On is the default. */
+export const toPythonChange = (isOn: boolean): { pythonTool: false | undefined } => ({
+  pythonTool: isOn ? undefined : false,
+});
+
 export type PythonUnavailable = 'free-model' | 'no-tools' | 'profile' | 'web-search';
 
 export const pythonUnavailableText: Record<PythonUnavailable, string> = {

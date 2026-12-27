@@ -28,6 +28,7 @@ import {
   getIgnoredSampling,
   getMaxOutputTokens,
   getPythonUnavailable,
+  getSearchUnavailable,
   getSentThinking,
   getTemperatureMax,
   getThinkingLevels,
@@ -37,7 +38,9 @@ import {
   isWebHeldBack,
   isWebSearchOn,
   pythonUnavailableText,
+  searchUnavailableText,
   sendsProjectFiles,
+  toPythonChange,
   toWebSearchChange,
 } from '@/utils/model-capabilities';
 import { getVideoPrice, getVideoSettingOptions, getVideoSettings } from '@/utils/video-settings';
@@ -202,6 +205,12 @@ const ThreadSettingsFields = ({
   const isHeldBack = isWebHeldBack(modelConfig, profile, projectWithFiles);
   // Beside a project's files a link waits for search too, whichever model reads it.
   const opensLinksAnyway = webAccess.links && !sendsProjectFiles(profile, projectWithFiles);
+  const searchUnavailable = getSearchUnavailable({
+    hasOwnKey: isByokModelAvailable,
+    webAccess,
+    service: searchService,
+    hasFirecrawlKey,
+  });
   const alwaysSearches = isByokModelAvailable && Boolean(webAccess.alwaysSearches);
   // On is only ever saved for a model without its own search when Firecrawl does it.
   const isFirecrawlPicked =
@@ -628,21 +637,13 @@ const ThreadSettingsFields = ({
                     : isByokModelAvailable
                       ? 'For new chats that use a model with its own search, which this one lacks. The provider may charge for each search.'
                       : "For new chats that use a model on your own key. The provider may charge for each search. Free models don't search."
-                  : !isByokModelAvailable
-                    ? "Free models answer from what they already know and can't open links."
-                    : alwaysSearches
-                      ? 'This model always searches the web. The provider may charge for each search.'
-                      : !searchService
-                        ? "This model can't search the web."
-                        : usesFirecrawl
-                          ? hasFirecrawlKey
-                            ? 'Searches the web, finds images and opens links with Firecrawl, using your Firecrawl credits.'
-                            : webAccess.search
-                              ? 'Firecrawl needs your key to search.'
-                              : 'This model has no web search of its own. Firecrawl can search for it.'
-                          : webAccess.mayLackSources
-                            ? 'Finds current information. The provider may charge for each search.'
-                            : 'Finds current information and lists its sources. The provider may charge for each search.',
+                  : searchUnavailable
+                    ? searchUnavailableText[searchUnavailable]
+                    : usesFirecrawl
+                      ? 'Searches the web, finds images and opens links with Firecrawl, using your Firecrawl credits.'
+                      : webAccess.mayLackSources
+                        ? 'Finds current information. The provider may charge for each search.'
+                        : 'Finds current information and lists its sources. The provider may charge for each search.',
                 isSearchOn || (alwaysSearches && !setsSearchForLater),
                 setSearch,
                 !setsSearchForLater && !canSearch && !isSearchOn
@@ -753,7 +754,7 @@ const ThreadSettingsFields = ({
                   ? pythonUnavailableText[pythonUnavailable]
                   : 'Works out numbers, reads CSV, Excel, JSON, Parquet, Word, PowerPoint and PDF files, and makes charts and documents. The code runs in your browser, with no internet access. The first use downloads about 21 MB.',
                 !pythonUnavailable && modelConfig.pythonTool !== false,
-                (checked) => updateModelConfig({ pythonTool: checked ? undefined : false }),
+                (checked) => updateModelConfig(toPythonChange(checked)),
                 Boolean(pythonUnavailable)
               )}
               {!pythonUnavailable && webAccess.replacesImageTool && (
