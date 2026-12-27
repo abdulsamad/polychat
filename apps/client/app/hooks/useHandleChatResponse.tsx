@@ -468,9 +468,18 @@ const useHandleChatResponse = () => {
         // Timing for speed stats, from the request to its first answer token and to its end.
         const requestStartedAt = performance.now();
         let ttftMs: number | undefined;
-        /** Time spent waiting for the person, which says nothing about the model's speed. */
-        let askedMs = 0;
-        const getElapsedMs = () => Math.round(performance.now() - requestStartedAt - askedMs);
+        /**
+         * Time spent waiting for the person, or for other replies' Python, which says nothing about
+         * the model's speed.
+         */
+        let pausedMs = 0;
+        let pythonWaitStartedAt: number | undefined;
+        const getElapsedMs = () => {
+          const now = performance.now();
+          return Math.round(
+            now - requestStartedAt - pausedMs - (now - (pythonWaitStartedAt ?? now))
+          );
+        };
         const askForMore = async () => {
           const askedAt = performance.now();
           navigator.vibrate?.(100);
@@ -483,7 +492,7 @@ const useHandleChatResponse = () => {
               ]),
             { signal }
           );
-          askedMs += performance.now() - askedAt;
+          pausedMs += performance.now() - askedAt;
           return areAllowed;
         };
         const stream = await getGeneratedText({
@@ -809,6 +818,12 @@ const useHandleChatResponse = () => {
               scheduleMessageUpdate();
             } else if (part.type === 'python-progress') {
               pythonProgress = part.progress;
+              // Said again and again while it waits.
+              if (part.progress?.phase === 'waiting') pythonWaitStartedAt ??= performance.now();
+              else if (pythonWaitStartedAt !== undefined) {
+                pausedMs += performance.now() - pythonWaitStartedAt;
+                pythonWaitStartedAt = undefined;
+              }
               scheduleMessageUpdate();
             } else if (part.type === 'python-run') {
               const isNew = !pythonRuns.some(({ id }) => id === part.run.id);

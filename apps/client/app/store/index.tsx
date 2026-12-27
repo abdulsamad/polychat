@@ -1353,6 +1353,24 @@ export const dequeueNextChatJobAtom = atom(null, (get, set) => {
   ]);
 });
 
+/**
+ * Ends a prompt's turn. The chat's follow-ups go behind the other chats' prompts, or a chat with
+ * several would keep its place while others wait.
+ */
+export const endChatJobAtom = atom(null, (get, set, { id, threadId }: ChatJob) => {
+  set(
+    activeChatJobsAtom,
+    get(activeChatJobsAtom).filter((job) => job.id !== id)
+  );
+  const queuedJobs = get(queuedChatJobsAtom);
+  const isFollowUp = (job: ChatJob) => job.threadId === threadId;
+  if (!queuedJobs.some(isFollowUp)) return;
+  set(queuedChatJobsAtom, [
+    ...queuedJobs.filter((job) => !isFollowUp(job)),
+    ...queuedJobs.filter(isFollowUp),
+  ]);
+});
+
 /** After a stopped or failed reply, the chat's queued prompts wait until the person says so. */
 export const pauseChatQueueAtom = atom(
   null,
@@ -1515,7 +1533,8 @@ export const threadChatStateAtom = atom((get) => {
   get(activeChatJobsAtom).forEach(({ threadId }) => {
     result[threadId] = { state: 'streaming' };
   });
-  // Only chats waiting for their turn count: follow-ups in a replying chat hold nobody up.
+  // Only chats waiting for their turn count: a replying chat's follow-ups go behind them
+  // (`endChatJobAtom`).
   let position = 0;
   queued.forEach((job) => {
     if (!result[job.threadId]) {
