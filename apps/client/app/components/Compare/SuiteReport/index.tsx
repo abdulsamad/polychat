@@ -7,6 +7,7 @@ import {
   VoteIcon,
   XIcon,
 } from 'lucide-react';
+import { ErrorBoundary } from 'react-error-boundary';
 
 import { formatCost, type ResultCost } from '@/utils/compare-metrics';
 import { exportRunsCsv, exportRunsJson } from '@/utils/compare-export';
@@ -200,16 +201,26 @@ const SuiteReport = ({
                 <ModelRanking report={report} getModelLabel={getModelLabel} />
               </div>
             </Section>
-            <Suspense
+            {/* A tab from before a deploy can't load them. Uncaught, that replaces the whole app. */}
+            <ErrorBoundary
               fallback={
-                <div className="grid gap-3 md:grid-cols-3 lg:gap-4">
-                  {[0, 1, 2].map((item) => (
-                    <Skeleton key={item} className="h-40 rounded-xl" />
-                  ))}
-                </div>
+                <p
+                  role="alert"
+                  className="rounded-xl bg-muted/60 px-3 py-2.5 text-sm text-pretty text-muted-foreground">
+                  The charts couldn&apos;t be shown. Reload the page to try again.
+                </p>
               }>
-              <ComparisonCharts report={report} getModelLabel={getModelLabel} />
-            </Suspense>
+              <Suspense
+                fallback={
+                  <div className="grid gap-3 md:grid-cols-3 lg:gap-4">
+                    {[0, 1, 2].map((item) => (
+                      <Skeleton key={item} className="h-40 rounded-xl" />
+                    ))}
+                  </div>
+                }>
+                <ComparisonCharts report={report} getModelLabel={getModelLabel} />
+              </Suspense>
+            </ErrorBoundary>
           </>
         )}
 

@@ -5,7 +5,7 @@ import { Dialog, DialogDescription, DialogHeader, DialogTitle } from '@/componen
 import { Spinner } from '@/components/ui/spinner';
 import type { IMessage, IThreads } from '@/store';
 import type { PreparedPage } from '@/components/ThreadExport';
-import { prepareThreadHtml, saveThreadHtml } from '@/utils/thread-export';
+import { ExportLoadError, prepareThreadHtml, saveThreadHtml } from '@/utils/thread-export';
 import {
   BackupDialogContent,
   ChoiceRow,
@@ -51,7 +51,8 @@ const ExportPageDialog = ({ chat, onClose, onCloseAutoFocus }: ExportPageDialogP
   const [made, setMade] = useState<{ choices: string; file: Blob; plainMessages: number } | null>(
     null
   );
-  const [hasFailed, setHasFailed] = useState(false);
+  const [failure, setFailure] = useState<'load' | 'page' | null>(null);
+  const hasFailed = failure !== null;
   const [attempt, setAttempt] = useState(0);
   const cancelRef = useRef<HTMLButtonElement>(null);
 
@@ -70,7 +71,7 @@ const ExportPageDialog = ({ chat, onClose, onCloseAutoFocus }: ExportPageDialogP
       (error: unknown) => {
         if (signal.aborted) return;
         console.error('Failed to prepare a chat as a web page:', error);
-        setHasFailed(true);
+        setFailure(error instanceof ExportLoadError ? 'load' : 'page');
       }
     );
     return () => controller.abort();
@@ -88,7 +89,7 @@ const ExportPageDialog = ({ chat, onClose, onCloseAutoFocus }: ExportPageDialogP
       (error: unknown) => {
         if (signal.aborted) return;
         console.error('Failed to make a chat into a web page:', error);
-        setHasFailed(true);
+        setFailure('page');
       }
     );
     return () => controller.abort();
@@ -116,7 +117,7 @@ const ExportPageDialog = ({ chat, onClose, onCloseAutoFocus }: ExportPageDialogP
   const retry = () => {
     // The button pressed goes away.
     cancelRef.current?.focus();
-    setHasFailed(false);
+    setFailure(null);
     setPage(null);
     setMade(null);
     setProgress({ done: 0, total: 0 });
@@ -143,9 +144,19 @@ const ExportPageDialog = ({ chat, onClose, onCloseAutoFocus }: ExportPageDialogP
               Cancel
             </DialogButton>
             {hasFailed ? (
-              <DialogButton key="retry" onClick={retry}>
-                Try again
-              </DialogButton>
+              <>
+                <DialogButton
+                  key="retry"
+                  variant={failure === 'load' ? 'outline' : 'default'}
+                  onClick={retry}>
+                  Try again
+                </DialogButton>
+                {failure === 'load' && (
+                  <DialogButton key="reload" onClick={() => window.location.reload()}>
+                    Reload
+                  </DialogButton>
+                )}
+              </>
             ) : (
               <DialogButton key="save" disabled={!file} onClick={save}>
                 Save
@@ -160,7 +171,17 @@ const ExportPageDialog = ({ chat, onClose, onCloseAutoFocus }: ExportPageDialogP
           </p>
           <DialogDescription>Anyone with this file can read the whole chat.</DialogDescription>
         </DialogHeader>
-        {hasFailed ? (
+        {failure === 'load' ? (
+          <div role="alert" className="grid gap-2 text-sm">
+            <p className="text-destructive">
+              This part of PolyChat couldn&apos;t load. If you&apos;re online, PolyChat was probably
+              updated since you opened it: reload the page, then export again.
+            </p>
+            <p className="text-muted-foreground">
+              Reloading stops any reply that is still being written.
+            </p>
+          </div>
+        ) : hasFailed ? (
           <p role="alert" className="text-sm text-destructive">
             Couldn&apos;t make the page. Try again, or reload PolyChat if it keeps happening.
           </p>
