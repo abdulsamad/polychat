@@ -1,4 +1,5 @@
 import { median } from '@/utils/compare-metrics';
+import { formatReplyCost, type ReplyCost } from '@/utils/reply-cost';
 
 /** What stats need from a message. */
 export interface StatsMessage {
@@ -14,7 +15,10 @@ export interface StatsMessage {
     timing?: { ttftMs?: number; totalMs: number };
     cancelled?: boolean;
     firecrawlCredits?: number;
+    cost?: ReplyCost;
   };
+  /** A video reply's price, as OpenRouter reports it. */
+  video_url?: { cost?: number };
 }
 
 export interface ThreadStats {
@@ -32,6 +36,10 @@ export interface ThreadStats {
   medianTtftMs?: number;
   /** Across every reply, stopped and failed ones included: their searches were billed too. */
   firecrawlCredits: number;
+  /** Of the replies and videos whose price is known. Undefined when none is. */
+  cost?: ReplyCost;
+  /** Replies that used tokens at a price that isn't known, so `cost` leaves them out. */
+  unpricedReplies: number;
 }
 
 /** Totals for a chat's replies. */
@@ -56,7 +64,20 @@ export const getThreadStats = (messages: StatsMessage[]): ThreadStats => {
     }
   }
 
+  const costs = messages.flatMap(({ role, metadata, video_url }): ReplyCost[] => {
+    if (role !== 'assistant') return [];
+    if (video_url?.cost !== undefined) return [{ usd: video_url.cost }];
+    return metadata.cost ? [metadata.cost] : [];
+  });
+
   return {
+    cost: costs.length
+      ? {
+          usd: costs.reduce((total, { usd }) => total + usd, 0),
+          ...(costs.some(({ isEstimate }) => isEstimate) && { isEstimate: true as const }),
+        }
+      : undefined,
+    unpricedReplies: replies.filter(({ metadata }) => !metadata.cost).length,
     replies: messages.filter(
       ({ role, metadata }) => role === 'assistant' && (metadata.usage || metadata.firecrawlCredits)
     ).length,
@@ -92,6 +113,17 @@ export const formatUsageTotal = ({
   totalTokens > 0 || !firecrawlCredits
     ? `${formatTokens(totalTokens)} tokens`
     : `${formatTokens(firecrawlCredits)} Firecrawl ${firecrawlCredits === 1 ? 'credit' : 'credits'}`;
+
+/** A chat's price, with a plus when some of its replies have none: ~$0.08, or ~$0.08+. */
+export const formatChatCost = ({
+  cost,
+  unpricedReplies,
+}: Pick<ThreadStats, 'cost' | 'unpricedReplies'>) => {
+  if (!cost) return undefined;
+  // Free so far says nothing about the ones without a price.
+  if (!unpricedReplies) return formatReplyCost(cost);
+  return cost.usd > 0 ? `${formatReplyCost(cost)}+` : undefined;
+};
 
 /** Whole numbers, with one decimal below 10: 48 tok/s, 7.5 tok/s. */
 export const formatSpeed = (tokensPerSecond: number) =>

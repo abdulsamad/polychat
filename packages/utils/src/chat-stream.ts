@@ -13,6 +13,8 @@ export interface ChatResponseMetadata {
   costUsd?: number;
   /** A picture made during the reply came back without usage, so `usage` leaves it out. */
   imageUsageUnreported?: boolean;
+  /** An image model made a picture during the reply. Its price isn't known, nor in `costUsd`. */
+  hasUnpricedPicture?: boolean;
   responseId?: string;
   modelId?: string;
   timestamp?: string;
