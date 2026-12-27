@@ -28,6 +28,7 @@ import { defaultModel, getDefaultModelConfig } from 'utils';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import {
   getActiveWorkspaceAccount,
+  getAnonymousWorkspaceAccount,
   getThreads,
   getMessages,
   saveMessages,
@@ -2561,6 +2562,8 @@ const keepDraftFileAtom = atom(null, async (get, set, file: ImageAttachment) => 
       const pointer = await storeAttachment(file);
       if (pointer && getActiveWorkspaceAccount() === accountId) {
         set(keptDraftFilesAtom, (kept) => ({ ...kept, [file.id]: pointer }));
+        // Put back in the composer after it was sent, it is stored again.
+        triedDraftFiles.delete(file);
       }
     } catch (error) {
       // It can still be sent, and a reload says that it is gone.
@@ -2568,6 +2571,24 @@ const keepDraftFileAtom = atom(null, async (get, set, file: ImageAttachment) => 
     }
   }).catch(() => undefined);
 });
+
+/** Lets go of draft files, so that they go with the chat they were sent in. */
+const releaseDraftFilesAtom = atom(
+  null,
+  (get, set, { ids, isIncognito }: { ids: string[]; isIncognito: boolean }) => {
+    const kept = get(keptDraftFilesAtom);
+    set(
+      keptDraftFilesAtom,
+      Object.fromEntries(Object.entries(kept).filter(([id]) => !ids.includes(id)))
+    );
+    // One taken out of the composer waits for the next sweep, but incognito leaves no trace.
+    if (!isIncognito) return;
+    const fileIds = collectFileIds(ids.map((id) => kept[id]));
+    void enqueuePersistence(() => removeUnusedFiles(() => get(fileHoldersAtom), fileIds)).catch(
+      (error) => console.error('Failed to remove the files of an incognito draft', error)
+    );
+  }
+);
 
 /**
  * Keeps what the composer holds for a reload. Nothing while an incognito chat is open, which must
@@ -2579,7 +2600,13 @@ export const composerDraftSessionEffect = atomEffect((get, set) => {
   const reading = get(readingFilesAtom);
   const kept = get(keptDraftFilesAtom);
   const isIncognito = get(openIncognitoIdAtom) !== null;
+  const waitingIds = new Set(get(waitingFilesAtom).map(({ id }) => id));
   if (!get(workspaceReadyAtom)) return;
+  const draftIds = new Set(attachments.map(({ id }) => id));
+  const ids = Object.keys(kept).filter(
+    (id) => isIncognito || !(draftIds.has(id) || waitingIds.has(id))
+  );
+  if (ids.length) set(releaseDraftFilesAtom, { ids, isIncognito });
   if (isIncognito) {
     saveComposerDraft(getActiveWorkspaceAccount(), null);
     return;
@@ -2597,6 +2624,16 @@ export const composerDraftSessionEffect = atomEffect((get, set) => {
 });
 
 /**
+ * Clears the composer's text as an account is left, or it would be saved again for whoever comes
+ * next. Text typed before signing in stays: it is the same person's. Call it once the workspace is
+ * no longer ready.
+ */
+export const leaveAccountDraftAtom = atom(null, (_get, set, previousAccountId: string | null) => {
+  if (previousAccountId === null || previousAccountId === getAnonymousWorkspaceAccount()) return;
+  set(editorAtom, '');
+});
+
+/**
  * Puts back what this tab's composer held before a reload. Call it as a workspace loads, before it is
  * ready: the draft is saved from then on, and a sweep removes files that nothing holds. Gives what to
  * tell the person when some files are gone.
@@ -2604,7 +2641,13 @@ export const composerDraftSessionEffect = atomEffect((get, set) => {
 export const restoreComposerDraftAtom = atom(null, async (get, set) => {
   if (get(workspaceReadyAtom)) return undefined;
   // What is there already is newer.
-  if (!isEmptyDraft(get(editorAtom)) || get(composerAttachmentsAtom).length) return undefined;
+  if (
+    !isEmptyDraft(get(editorAtom)) ||
+    get(composerAttachmentsAtom).length ||
+    get(readingFilesAtom).length
+  ) {
+    return undefined;
+  }
   const accountId = getActiveWorkspaceAccount();
   const draft = readComposerDraft(accountId);
   if (!draft) return undefined;

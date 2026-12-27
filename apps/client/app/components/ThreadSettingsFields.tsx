@@ -164,17 +164,19 @@ const ThreadSettingsFields = ({
     ? getThinkingUnavailable(modelProvider, model)
     : undefined;
   // What the request carries: free models think at Low at most.
-  const sentReasoning =
-    !modelProvider || !thinkingLevels.length || thinkingUnavailable
-      ? undefined
-      : isByokModelAvailable
-        ? getSentThinking(
-            modelProvider,
-            model,
-            selectedModel?.supportsReasoning,
-            modelConfig.reasoning
-          )
-        : getHostedReasoning(modelConfig.reasoning);
+  const sentReasoning = !modelProvider
+    ? undefined
+    : isByokModelAvailable
+      ? // Not listed while its key is locked, the model is known by its id, as when sending.
+        getSentThinking(
+          modelProvider,
+          model,
+          selectedModel && Boolean(selectedModel.supportsReasoning),
+          modelConfig.reasoning
+        )
+      : thinkingLevels.length && !thinkingUnavailable
+        ? getHostedReasoning(modelConfig.reasoning)
+        : undefined;
   const ignoredSampling = modelProvider
     ? getIgnoredSampling(modelProvider, model, sentReasoning, {
         supportedParameters: selectedModel?.supportedParameters,

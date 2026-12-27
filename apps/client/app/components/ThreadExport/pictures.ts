@@ -1,7 +1,7 @@
 import { readFileAsDataUrl } from '@/utils';
 import { decodeDataUrl } from '@/utils/data-url';
 import { anySignal } from '@/utils/firecrawl';
-import { isCleanablePicture, removePhotoDetails } from '@/utils/photo-details';
+import { getPictureType, removePhotoDetails } from '@/utils/photo-details';
 
 export interface ExportPicture {
   dataUrl: string;
@@ -46,9 +46,10 @@ const measure = async (blob: Blob) => {
 const read = async (src: string, signal: AbortSignal): Promise<ExportPicture | undefined> => {
   try {
     const { bytes, type } = await readBytes(src, signal);
-    const mediaType = type.toLowerCase();
+    // Generated pictures are all labeled PNG, whatever the model made.
+    const mediaType = getPictureType(bytes) ?? type.toLowerCase();
     // An address on this site can answer with the app's own page.
-    if (!mediaType.startsWith('image/') && !isCleanablePicture(bytes)) return undefined;
+    if (!mediaType.startsWith('image/')) return undefined;
     const cleaned = removePhotoDetails(bytes);
     const blob = new Blob([(cleaned ?? bytes) as BlobPart], { type: mediaType });
     return {

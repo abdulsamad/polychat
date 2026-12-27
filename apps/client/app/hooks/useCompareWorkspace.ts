@@ -8,6 +8,7 @@ import {
   clearThreadMessagesAtom,
   configAtom,
   defaultConfig,
+  leaveAccountDraftAtom,
   loadAssistantsAtom,
   loadOtherChatsAtom,
   resetAssistantsAtom,
@@ -53,6 +54,7 @@ const useCompareWorkspace = () => {
   const clearSelectedMessages = useSetAtom(clearSelectedMessagesAtom);
   const resetChatQueue = useSetAtom(resetChatQueueAtom);
   const restoreComposerDraft = useSetAtom(restoreComposerDraftAtom);
+  const leaveAccountDraft = useSetAtom(leaveAccountDraftAtom);
   const setThreadSettingsOpen = useSetAtom(threadSettingsOpenAtom);
   const { closeSettings } = useSettingsPanel();
   const [error, setError] = useState<string | null>(null);
@@ -82,6 +84,7 @@ const useCompareWorkspace = () => {
         setThread(null);
         clearSelectedMessages();
         clearThreadMessages();
+        leaveAccountDraft(previousAccountId);
         setConfig(defaultConfig);
         resetAssistants();
         resetProjects();
@@ -127,6 +130,7 @@ const useCompareWorkspace = () => {
     clearThreadMessages,
     closeSettings,
     isLoaded,
+    leaveAccountDraft,
     loadAssistants,
     loadOtherChats,
     loadProjects,
