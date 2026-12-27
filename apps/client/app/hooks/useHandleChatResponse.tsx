@@ -20,6 +20,7 @@ import {
   byokHintAtom,
   type ChatJob,
   type IMessage,
+  moreRunsQuestionAtom,
   removeThreadMessageAtom,
   upsertThreadMessageAtom,
 } from '@/store';
@@ -35,6 +36,7 @@ import { getWebAccess, isWebSearchOn } from '@/utils/model-capabilities';
 import { canRunPython, getRequestKeys } from '@/utils/request-keys';
 import { getVideoSettings, getVideoShape } from '@/utils/video-settings';
 import { startPythonReply } from '@/utils/python';
+import { askForMoreRuns } from '@/utils/python/more-runs';
 import {
   collectPythonFiles,
   getRunnablePythonNote,
@@ -116,6 +118,7 @@ const useHandleChatResponse = () => {
   const upsertThreadMessage = useSetAtom(upsertThreadMessageAtom);
   const removeThreadMessage = useSetAtom(removeThreadMessageAtom);
   const setByokHint = useSetAtom(byokHintAtom);
+  const setMoreRunsQuestion = useSetAtom(moreRunsQuestionAtom);
   const [isPending, startTransition] = useTransition();
 
   const { getToken } = useAuth();
@@ -430,6 +433,20 @@ const useHandleChatResponse = () => {
         // Timing for speed stats, from the request to its first answer token and to its end.
         const requestStartedAt = performance.now();
         let ttftMs: number | undefined;
+        /** Time spent waiting for the person, which says nothing about the model's speed. */
+        let askedMs = 0;
+        const getElapsedMs = () => Math.round(performance.now() - requestStartedAt - askedMs);
+        const askForMore = async () => {
+          const askedAt = performance.now();
+          navigator.vibrate?.(100);
+          play();
+          const areAllowed = await askForMoreRuns(
+            (answer) => setMoreRunsQuestion(answer ? { threadId: thread.id, answer } : null),
+            { signal }
+          );
+          askedMs += performance.now() - askedAt;
+          return areAllowed;
+        };
         const stream = await getGeneratedText({
           ...(contextMessages
             ? { messages: contextMessages }
@@ -461,7 +478,7 @@ const useHandleChatResponse = () => {
                 ? referenceImages
                 : undefined,
           },
-          python: pythonFiles && python && { ...pythonFiles, run: python.run },
+          python: pythonFiles && python && { ...pythonFiles, run: python.run, askForMore },
           readPictures: option?.supportsVision && !wasRefused ? readDocumentPictures : undefined,
           readsPdfs: !wasRefused && (!option || Boolean(option.supportsFiles)),
           getToken,
@@ -563,7 +580,7 @@ const useHandleChatResponse = () => {
                 ...(finishReason ? { finishReason } : {}),
                 ...(cancelled ? { cancelled: true } : {}),
                 ...(emptyResponse ? { emptyResponse: true } : {}),
-                timing: { ttftMs, totalMs: Math.round(performance.now() - requestStartedAt) },
+                timing: { ttftMs, totalMs: getElapsedMs() },
               },
               role: 'assistant',
               type: 'text',
@@ -694,7 +711,7 @@ const useHandleChatResponse = () => {
             } else if (part.type === 'text') {
               if (reasoning) reasoningComplete = true;
               webActivity = undefined;
-              ttftMs ??= Math.round(performance.now() - requestStartedAt);
+              ttftMs ??= getElapsedMs();
               content += part.text;
               scheduleMessageUpdate();
             } else if (part.type === 'file') {

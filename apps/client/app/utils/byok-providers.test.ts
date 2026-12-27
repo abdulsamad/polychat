@@ -1687,6 +1687,105 @@ test('a model that keeps asking for Python after its last run still ends the rep
   assert.equal(new Set(runsOf(parts).map(({ id }) => id)).size, 10);
 });
 
+const pythonWith = (askForMore: PythonOptions['askForMore'], run: PythonOptions['run']) => ({
+  python: {
+    files: [{ name: 'sales.csv', size: csvFile.size, dataUrl: csvFile.dataUrl }],
+    names: new Map([['f1', 'sales.csv']]),
+    run,
+    askForMore,
+  },
+});
+
+test('a reply that needs more runs asks each time it has used them, and goes on', async () => {
+  let ran = 0;
+  let asked = 0;
+  const run = async () => ({ output: `${(ran += 1)}` });
+  const askForMore = async () => {
+    asked += 1;
+    return true;
+  };
+  const calls = stubFetch((_call, index) =>
+    index < 24 ? pythonCall('1', `call_${index}`) : textReply('Done.')
+  );
+  const parts = await readAll(await pythonChat(run, pythonWith(askForMore, run)));
+  assert.deepEqual([ran, asked, calls.length], [24, 2, 25]);
+  assert.ok(parts.some((part) => part.type === 'text' && part.text === 'Done.'));
+  const questions = parts.flatMap((part) =>
+    part.type === 'python-progress' && part.progress?.phase === 'asking' ? [part.progress] : []
+  );
+  assert.deepEqual(questions, [
+    { phase: 'asking', runs: 10, more: 10 },
+    { phase: 'asking', runs: 20, more: 10 },
+  ]);
+  assert.match(calls[10].body.messages.at(-1).content, /the user is then asked to allow more/);
+});
+
+test('a reply that is done by its last run asks nothing', async () => {
+  const run = async () => ({ output: '1' });
+  stubFetch((_call, index) => (index < 10 ? pythonCall('1', `call_${index}`) : textReply('Done.')));
+  const askForMore = () => assert.fail('nothing to ask');
+  const parts = await readAll(await pythonChat(run, pythonWith(askForMore, run)));
+  assert.ok(!parts.some((part) => part.type === 'error'));
+});
+
+test('a no ends the runs, is asked once, and the reply still answers', async () => {
+  let ran = 0;
+  let asked = 0;
+  const run = async () => ({ output: `${(ran += 1)}` });
+  const askForMore = async () => {
+    asked += 1;
+    return false;
+  };
+  const calls = stubFetch(({ body }, index) =>
+    body.tool_choice === 'none' ? textReply('So far.') : pythonCall('1', `call_${index}`)
+  );
+  const parts = await readAll(await pythonChat(run, pythonWith(askForMore, run)));
+  assert.deepEqual([ran, asked, calls.length], [10, 1, 12]);
+  assert.match(calls[11].body.messages.at(-1).content, /did not allow more[^]*not finished/);
+  assert.ok(parts.some((part) => part.type === 'text' && part.text === 'So far.'));
+  assert.equal(runsOf(parts).filter(({ status }) => status === 'done').length, 10);
+});
+
+test('calls side by side share one question, which stays until it is answered', async () => {
+  let asked = 0;
+  let ran = 0;
+  const run: PythonOptions['run'] = async (_code, onProgress) => {
+    ran += 1;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    onProgress({ phase: 'running' });
+    return { output: '1' };
+  };
+  const askForMore = async () => {
+    asked += 1;
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    return true;
+  };
+  const twelve = () =>
+    sse([
+      chunk({
+        role: 'assistant',
+        tool_calls: Array.from({ length: 12 }, (_, index) => ({
+          index,
+          id: `call_${index}`,
+          type: 'function',
+          function: { name: 'run_python', arguments: JSON.stringify({ code: '1' }) },
+        })),
+      }),
+      chunk({}, 'tool_calls'),
+      usageChunk(10, 5),
+    ]);
+  stubFetch((_call, index) => (index === 0 ? twelve() : textReply('Done.')));
+  const parts = await readAll(await pythonChat(run, pythonWith(askForMore, run)));
+  assert.deepEqual([ran, asked], [12, 1]);
+  const phases = parts.flatMap((part) =>
+    part.type === 'python-progress' ? [part.progress?.phase] : []
+  );
+  const first = phases.indexOf('asking');
+  const last = phases.lastIndexOf('asking');
+  assert.ok(last > first);
+  assert.ok(phases.slice(first, last).every((phase) => phase === 'asking'));
+});
+
 test('models learn how to work with a Word file only in a chat that has one', async () => {
   const calls = stubFetch(() => textReply('Hi'));
   const chat = (name: string, mediaType: string) =>

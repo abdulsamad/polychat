@@ -11,6 +11,7 @@ import {
   dequeueNextChatJobAtom,
   messageSaveEffect,
   giveUpChatAtom,
+  moreRunsQuestionAtom,
   pauseChatQueueAtom,
   pausedChatQueuesAtom,
   queuedChatJobsAtom,
@@ -43,13 +44,15 @@ import {
   registerActiveStream,
 } from '@/utils/chat-stream-registry';
 import { setPythonChat } from '@/utils/python';
+import { MORE_RUNS_WAIT_MS } from '@/utils/python/more-runs';
 import useHandleChatResponse from '@/hooks/useHandleChatResponse';
 import useScreenWakeLock, { REPLY_AWAKE_LIMIT_MS } from '@/hooks/useScreenWakeLock';
 
 const ChatQueueProvider = () => {
   const [activeJob, setActiveJob] = useAtom(activeChatJobAtom);
+  const moreRunsQuestion = useAtomValue(moreRunsQuestionAtom);
   // A phone that locks would suspend the page and cut the reply off.
-  useScreenWakeLock(Boolean(activeJob), REPLY_AWAKE_LIMIT_MS);
+  useScreenWakeLock(Boolean(activeJob) && !moreRunsQuestion, REPLY_AWAKE_LIMIT_MS);
   const queuedJobs = useAtomValue(queuedChatJobsAtom);
   const pausedQueues = useAtomValue(pausedChatQueuesAtom);
   const busyElsewhere = useAtomValue(chatsBusyElsewhereAtom);
@@ -220,6 +223,19 @@ const ChatQueueProvider = () => {
   useEffect(() => {
     store.set(readyVideoChatsAtom, ({ [pathname.slice(1)]: _seen, ...rest }) => rest);
   }, [pathname, store]);
+
+  // The question is in its chat, where someone reading another chat or page wouldn't see it.
+  useEffect(() => {
+    if (!moreRunsQuestion || pathname === `/${moreRunsQuestion.threadId}`) return;
+    const { threadId } = moreRunsQuestion;
+    const id = toast.info('A reply needs your OK to keep running Python', {
+      duration: MORE_RUNS_WAIT_MS,
+      action: { label: 'Open', onClick: () => navigateRef.current(`/${threadId}`) },
+    });
+    return () => {
+      toast.dismiss(id);
+    };
+  }, [moreRunsQuestion, pathname]);
 
   const openThreadId = useAtomValue(threadAtom)?.id;
   useEffect(() => setPythonChat(openThreadId), [openThreadId]);
