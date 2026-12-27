@@ -991,12 +991,16 @@ export interface ChatJob {
 }
 
 /**
- * How many chats reply at once. The free models' server takes few requests at a time from everyone
- * together, and an own key has limits and costs of its own.
+ * How many chats reply at once, videos aside. The free models' server takes few requests at a time
+ * from everyone together, and an own key has limits and costs of its own.
  */
 export const MAX_ACTIVE_CHATS = 3;
-/** The prompts being answered, oldest first: one per chat, up to `MAX_ACTIVE_CHATS`. */
+/** The prompts being answered, oldest first: one per chat, up to `MAX_ACTIVE_CHATS` and videos. */
 export const activeChatJobsAtom = atom<ChatJob[]>([]);
+/** A video takes minutes, on the person's own key, so it holds no place and waits for none. */
+const isVideoJob = (job: ChatJob) => job.thread.settings.modelType === 'video';
+const arePlacesTaken = (activeJobs: ChatJob[]) =>
+  activeJobs.filter((job) => !isVideoJob(job)).length >= MAX_ACTIVE_CHATS;
 /** Replies waiting for the person to allow more Python runs, one per chat at most. */
 export const moreRunsQuestionsAtom = atom<MoreRunsQuestion[]>([]);
 /** Chats whose reply ended while another chat or page was open, until they are opened. */
@@ -1076,7 +1080,7 @@ export const enqueueChatJobAtom = atom(
     const activeJobs = get(activeChatJobsAtom);
     const queuedJobs = get(queuedChatJobsAtom);
     const requestState =
-      activeJobs.length >= MAX_ACTIVE_CHATS ||
+      (!isVideoJob(job) && arePlacesTaken(activeJobs)) ||
       [...activeJobs, ...queuedJobs].some(({ threadId }) => threadId === job.threadId)
         ? 'queued'
         : 'streaming';
@@ -1108,7 +1112,7 @@ export const enqueueChatJobAtom = atom(
         videoKey: job.videoKey,
       }),
     });
-    if (job.thread.settings.modelType === 'video') {
+    if (isVideoJob(job)) {
       set(upsertThreadMessageAtom, {
         threadId: job.threadId,
         message: {
@@ -1319,15 +1323,18 @@ export const cancelQueuedChatJobAtom = atom(null, (get, set, jobId: ChatJob['id'
 /** Starts the oldest prompt that can go out: one whose chat isn't replying, on hold or in use. */
 export const dequeueNextChatJobAtom = atom(null, (get, set) => {
   const activeJobs = get(activeChatJobsAtom);
-  if (activeJobs.length >= MAX_ACTIVE_CHATS) return;
-
-  const replying = new Set(activeJobs.map(({ threadId }) => threadId));
+  const isFull = arePlacesTaken(activeJobs);
+  // Chats passed over: replying, or with an earlier prompt that has to wait for a place.
+  const passed = new Set(activeJobs.map(({ threadId }) => threadId));
   const paused = get(pausedChatQueuesAtom);
   const busyElsewhere = get(chatsBusyElsewhereAtom);
   const queuedJobs = get(queuedChatJobsAtom);
-  const nextJob = queuedJobs.find(
-    ({ threadId }) => !replying.has(threadId) && !paused[threadId] && !busyElsewhere[threadId]
-  );
+  const nextJob = queuedJobs.find((job) => {
+    const { threadId } = job;
+    if (passed.has(threadId) || paused[threadId] || busyElsewhere[threadId]) return false;
+    passed.add(threadId);
+    return !isFull || isVideoJob(job);
+  });
   if (!nextJob) return;
 
   set(
