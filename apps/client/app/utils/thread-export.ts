@@ -85,7 +85,7 @@ export const formatThreadForSharing = (name: string, messages: readonly IMessage
 };
 
 /** A file name from the chat's name, keeping letters and digits in any script. */
-const getExportFileName = (name: string, extension: string) => {
+export const getExportFileName = (name: string, extension: string) => {
   const slug = Array.from(name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-'))
     // By code point, so a character outside the basic plane is never cut in half.
     .slice(0, 60)
@@ -168,5 +168,5 @@ export const prepareThreadHtml = async (
   return prepareThreadPage({ name, thread, messages: whole, ...options });
 };
 
-export const saveThreadHtml = (name: string, file: Blob) =>
-  downloadBlob(file, getExportFileName(name, 'html'));
+export const saveThreadPage = (name: string, file: Blob, extension: 'html' | 'zip') =>
+  downloadBlob(file, getExportFileName(name, extension));

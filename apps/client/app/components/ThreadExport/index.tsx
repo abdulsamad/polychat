@@ -47,8 +47,11 @@ import {
   pruneCss,
 } from '@/utils/export-css';
 import { anySignal } from '@/utils/firecrawl';
-import { getExportedThinking } from '@/utils/thread-export';
+import { decodeDataUrl } from '@/utils/data-url';
+import { EXPORT_FOLDER, nameFolderFiles } from '@/utils/export-folder';
+import { getExportedThinking, getExportFileName } from '@/utils/thread-export';
 import { getMissingFiles, isPointer } from '@/utils/stored-files';
+import { createZip } from '@/utils/zip';
 import { DRAWING_CSS, drawFigures, type Drawings } from './draw';
 import { FULL_SIZE_CSS, FullSize } from './FullSize';
 import { createPictureReader, type PictureReader } from './pictures';
@@ -201,9 +204,12 @@ const MessageFooter = ({
   );
 };
 
+/** Where the attached files go: in the page, in a folder beside it (then both are one zip), or out. */
+export type FilesChoice = 'page' | 'folder' | 'none';
+
 /** What a file holds is the person's choice, made in the window that saves it. */
 interface PageChoices {
-  includeFiles: boolean;
+  files: FilesChoice;
   includeThinking: boolean;
 }
 
@@ -215,13 +221,7 @@ interface ExportMessageProps extends PageChoices {
 }
 
 /** One message, drawn as the chat draws it, without its buttons. */
-const ExportMessage = ({
-  message,
-  thread,
-  anchor,
-  includeFiles,
-  includeThinking,
-}: ExportMessageProps) => {
+const ExportMessage = ({ message, thread, anchor, files, includeThinking }: ExportMessageProps) => {
   const isUser = message.role === 'user';
   const isImage = message.type === 'image_url';
   const isVideo = message.type === 'video_url';
@@ -334,13 +334,17 @@ const ExportMessage = ({
               )}
               {[...(imageAttachments ?? []), ...(fileAttachments ?? [])].map((attachment) => {
                 const isPicture = isDrawableImage(attachment);
-                const isLeftOut = !isPicture && !includeFiles && !isPointer(attachment);
+                const isApart = !isPicture && files !== 'page' && !isPointer(attachment);
                 return (
                   <ImageAttachment
                     key={attachment.id}
-                    attachment={isLeftOut ? { ...attachment, dataUrl: '' } : attachment}
+                    attachment={isApart ? { ...attachment, dataUrl: '' } : attachment}
                     compact={!isPicture}
-                    isLeftOut={isLeftOut}
+                    // `putInFolder` left the name where the content was, or nothing for a damaged file.
+                    isLeftOut={isApart && (files === 'none' || !attachment.dataUrl)}
+                    folderName={
+                      isApart && files === 'folder' ? attachment.dataUrl || undefined : undefined
+                    }
                   />
                 );
               })}
@@ -665,7 +669,7 @@ const DOCUMENT_CSS = [
   '@media print{',
   '@page{margin:1.6cm}',
   'main{max-width:none!important;padding:0!important}',
-  '.export-contents,a[download]{display:none}',
+  `.export-contents,a[download],figcaption>a[href^="${EXPORT_FOLDER}/"]{display:none}`,
   // Printers turn shadows into gray boxes.
   '*{box-shadow:none!important;text-shadow:none!important}',
   '.export-code *,.export-code{overflow:visible!important}',
@@ -711,7 +715,7 @@ const renderThreadHtml = async ({
   thread,
   messages,
   drawings,
-  includeFiles,
+  files,
   includeThinking,
   signal,
   pictures,
@@ -748,7 +752,7 @@ const renderThreadHtml = async ({
             message={stashMedia(message, stash)}
             thread={thread}
             anchor={anchorOf(index)}
-            includeFiles={includeFiles}
+            files={files}
             includeThinking={includeThinking}
           />,
           `m${index}-`,
@@ -817,6 +821,44 @@ ${page.body.innerHTML}
 };
 
 const FILE_LIMIT_MS = 30_000;
+
+type FolderFiles = ReadonlyMap<string, Uint8Array<ArrayBuffer>>;
+
+/** The content of each file by its name in the folder, without those too damaged to read. */
+const readFolder = async (names: ReadonlyMap<Attachment, string>, signal: AbortSignal) => {
+  const contents = new Map<string, Uint8Array<ArrayBuffer>>();
+  for (const [{ dataUrl }, name] of names) {
+    // A file attached twice has one name, and is there once.
+    if (contents.has(name)) continue;
+    // Lets a press on Cancel through.
+    await new Promise((resolve) => setTimeout(resolve));
+    signal.throwIfAborted();
+    try {
+      contents.set(name, decodeDataUrl(dataUrl));
+    } catch (error) {
+      console.error('Failed to read an attached file for the export:', error);
+    }
+  }
+  return contents;
+};
+
+/** The message with each file's name in the folder in place of its content. */
+const putInFolder = (
+  message: IMessage,
+  names: ReadonlyMap<Attachment, string>,
+  contents: FolderFiles
+): IMessage => {
+  const place = (list?: Attachment[]) =>
+    list?.map((file) => {
+      const name = names.get(file);
+      return name ? { ...file, dataUrl: contents.has(name) ? name : '' } : file;
+    });
+  return {
+    ...message,
+    imageAttachments: place(message.imageAttachments),
+    fileAttachments: place(message.fileAttachments),
+  };
+};
 
 /** A picture the browser can't show is still the person's file, so it is offered as one. */
 const UNKNOWN_FILE_TYPE = 'application/octet-stream' as Attachment['mediaType'];
@@ -896,6 +938,7 @@ export const prepareThreadPage = async ({
     ...fileAttachments,
   ]);
   const files = attachments.filter((file) => !isDrawableImage(file));
+  const folder = nameFolderFiles(files.filter((file) => file.dataUrl));
   return {
     files: files.filter((file) => file.dataUrl).map(({ name, size }) => ({ name, size })),
     missing: getMissingFiles(whole).map(({ name }) => name),
@@ -906,16 +949,31 @@ export const prepareThreadPage = async ({
     hidesThinking: whole.some(
       (message) => message.reasoning?.trim() && !getExportedThinking(message)
     ),
-    render: (choices: PageChoices, renderSignal: AbortSignal) =>
-      renderThreadHtml({
+    render: async (choices: PageChoices, renderSignal: AbortSignal) => {
+      const contents =
+        choices.files === 'folder' ? await readFolder(folder, renderSignal) : undefined;
+      const made = await renderThreadHtml({
         name,
         thread,
-        messages: whole,
+        messages: contents ? whole.map((message) => putInFolder(message, folder, contents)) : whole,
         drawings,
         pictures,
         signal: renderSignal,
         ...choices,
-      }),
+      });
+      if (!contents) return { ...made, damaged: [] };
+      const page = new Uint8Array(await made.file.arrayBuffer());
+      renderSignal.throwIfAborted();
+      return {
+        ...made,
+        file: createZip([
+          { name: getExportFileName(name, 'html'), bytes: page },
+          ...Array.from(contents, ([file, bytes]) => ({ name: `${EXPORT_FOLDER}/${file}`, bytes })),
+        ]),
+        /** Files that couldn't go in the folder. */
+        damaged: [...folder].filter(([, file]) => !contents.has(file)).map(([file]) => file.name),
+      };
+    },
   };
 };
 
