@@ -159,8 +159,8 @@ const UsageStatus = () => {
             {stats.unpricedReplies > 0 && (
               <p>
                 {stats.unpricedReplies === 1
-                  ? '1 reply has no known price.'
-                  : `${stats.unpricedReplies} replies have no known price.`}
+                  ? "The full price of 1 reply isn't known."
+                  : `The full price of ${stats.unpricedReplies} replies isn't known.`}
               </p>
             )}
           </div>
