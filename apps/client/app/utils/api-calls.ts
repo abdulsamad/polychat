@@ -89,6 +89,8 @@ interface IGetGeneratedTextBase {
   apiKey?: string;
   /** Provider retries on transient errors; omitted keeps the AI SDK default. */
   maxRetries?: number;
+  /** The chat's id, for own-key requests. Only OpenRouter gets it. */
+  sessionId?: string;
   signal?: AbortSignal;
 }
 
@@ -133,6 +135,7 @@ export const getGeneratedText = async ({
   webAccess,
   firecrawlKey,
   maxRetries,
+  sessionId,
   signal,
 }: IGetGeneratedText): Promise<ReadableStream<ChatStreamPart> | ErrorType> => {
   const requestPayload = {
@@ -210,6 +213,7 @@ export const getGeneratedText = async ({
         firecrawlKey,
         maxRetries,
         today: requestPayload.today,
+        sessionId,
         signal,
       });
     } catch {
@@ -288,6 +292,7 @@ interface IGetGeneratedImage {
   referenceImages?: ImageAttachment[];
   getToken: (options?: GetTokenOptions) => Promise<string | null>;
   apiKey?: string;
+  sessionId?: string;
   signal?: AbortSignal;
 }
 
@@ -307,6 +312,7 @@ export const getGeneratedImage = async ({
   referenceImages,
   getToken,
   apiKey,
+  sessionId,
   signal,
 }: IGetGeneratedImage): Promise<GeneratedImageResponse | ErrorType> => {
   const requestBody = imageRequestSchema.safeParse({
@@ -331,6 +337,7 @@ export const getGeneratedImage = async ({
         size,
         referenceImages,
         apiKey,
+        sessionId,
         signal,
       });
     } catch {
@@ -391,6 +398,7 @@ export const getGeneratedVideo = async ({
   signal,
   submitSignal,
   requestKey,
+  sessionId,
   onJob,
 }: {
   prompt: string;
@@ -403,6 +411,7 @@ export const getGeneratedVideo = async ({
   signal?: AbortSignal;
   submitSignal?: AbortSignal;
   requestKey?: string;
+  sessionId?: string;
   onJob?: (job: VideoJob, downloading: boolean) => void;
 }): Promise<
   | {
@@ -450,6 +459,7 @@ export const getGeneratedVideo = async ({
     signal,
     submitSignal,
     requestKey,
+    sessionId,
     onJob,
   });
 };

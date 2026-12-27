@@ -258,6 +258,7 @@ const useHandleChatResponse = () => {
           signal,
           submitSignal: submit.signal,
           requestKey: job.videoKey,
+          sessionId: thread.id,
         });
         if (!('url' in videoResponse)) {
           throw Object.assign(new Error(videoResponse.err), { status: videoResponse.status });
@@ -307,6 +308,7 @@ const useHandleChatResponse = () => {
           referenceImages,
           getToken,
           apiKey,
+          sessionId: thread.id,
           signal,
         });
 
@@ -536,6 +538,7 @@ const useHandleChatResponse = () => {
           readsPdfs: !wasRefused && (!option || Boolean(option.supportsFiles)),
           getToken,
           apiKey,
+          sessionId: thread.id,
           signal,
         });
 

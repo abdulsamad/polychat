@@ -12,6 +12,13 @@ export const OPENROUTER_APP_HEADERS = {
 } as const;
 
 /**
+ * Groups a chat's requests under Sessions in the person's OpenRouter logs, and keeps the chat on one
+ * provider, whose cache it can then reuse. Also on OpenRouter's CORS allow list.
+ */
+export const openRouterSession = (sessionId: string | undefined): Record<string, string> =>
+  sessionId ? { 'x-session-id': sessionId } : {};
+
+/**
  * A thinking level as OpenRouter provider options. OpenRouter's AI SDK provider ignores the SDK's
  * own reasoning setting and reads the level from here instead.
  */
