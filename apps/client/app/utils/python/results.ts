@@ -234,7 +234,7 @@ export interface PythonResult extends Pick<PythonRun, 'output' | 'note' | 'error
   earlierFailures?: { at: number; error: string }[];
 }
 
-const MAX_MODEL_OUTPUT_CHARS = 8_000;
+export const MAX_MODEL_OUTPUT_CHARS = 8_000;
 
 const shorten = (text: string) =>
   text.length <= MAX_MODEL_OUTPUT_CHARS
