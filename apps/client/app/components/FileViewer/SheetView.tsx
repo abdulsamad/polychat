@@ -1,0 +1,215 @@
+import { useEffect, useRef, useState } from 'react';
+import { DownloadIcon } from 'lucide-react';
+import type { ImageAttachment } from 'utils';
+
+import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
+import { cleanText } from '@/utils/data-check/values';
+import { downloadAttachment } from '@/utils/download-attachment';
+import {
+  openSheets,
+  type BookData,
+  type OpenSheets,
+  type SheetAnswer,
+  type SheetData,
+} from '@/utils/sheet-view';
+import { countOn, getRowAxis } from '@/utils/sheet-view/layout';
+import FileProblem, { problems } from './FileProblem';
+import SheetGrid, { type SheetPlace } from './SheetGrid';
+
+/** Which sheet is open, and where in each. Kept outside, as the view starts anew on a phone's turn. */
+export interface SheetReading {
+  at?: number;
+  places: Map<number, SheetPlace>;
+  hadFocus?: boolean;
+}
+
+/** The sheet that opens first may be far along the row of them. */
+const showTab = (tab: HTMLElement | null) =>
+  tab?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+
+const describeMissing = (sheet: SheetData) => {
+  const shownRows = countOn(getRowAxis(sheet));
+  return [
+    (!sheet.isWhole || shownRows < sheet.lastRow) &&
+      `Only the first ${Math.min(sheet.lastRow, shownRows).toLocaleString()} rows are shown here. Download the file to see the rest.`,
+    sheet.hasDrawings && "Charts and pictures aren't shown.",
+    sheet.hasRuleColors && "Colors from rules and table styles aren't shown.",
+  ]
+    .filter(Boolean)
+    .join(' ');
+};
+
+interface SheetViewProps {
+  attachment: ImageAttachment;
+  /** Kept up to date. */
+  reading: SheetReading;
+}
+
+/** An Excel file's sheets as they look. */
+const SheetView = ({ attachment, reading }: SheetViewProps) => {
+  const [at, setAt] = useState(reading.at);
+  const [attempt, setAttempt] = useState(0);
+  const [book, setBook] = useState<BookData>();
+  const [answer, setAnswer] = useState<{ asked?: number; result: SheetAnswer }>();
+  const [cell, setCell] = useState({ name: '', value: '' });
+  const file = useRef<OpenSheets>(undefined);
+  const box = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const opened = openSheets(attachment);
+    file.current = opened;
+    return () => opened.close();
+  }, [attachment, attempt]);
+
+  useEffect(() => {
+    let isCurrent = true;
+    void file.current?.read(at).then((result) => {
+      if (!isCurrent) return;
+      if ('book' in result) setBook(result.book);
+      setAnswer({ asked: at, result });
+    });
+    return () => {
+      isCurrent = false;
+    };
+  }, [at, attachment, attempt]);
+
+  const result = answer && answer.asked === at ? answer.result : undefined;
+  const problem = result && 'problem' in result ? result.problem : undefined;
+  const opened = result && 'sheet' in result ? result : undefined;
+  const sheet = opened?.sheet;
+  const isEmpty = sheet && !sheet.rows.length && !sheet.merges.length;
+  const isChart = book?.sheets.find((each) => each.at === opened?.at)?.isChart;
+
+  // So the arrow keys move in the sheet at once.
+  const hasGrid = Boolean(sheet && !isEmpty);
+  useEffect(() => {
+    if (!hasGrid || reading.hadFocus) return;
+    reading.hadFocus = true;
+    const dialog = box.current?.closest('[role=dialog]');
+    if (dialog?.contains(document.activeElement))
+      box.current?.querySelector<HTMLElement>('[role=grid]')?.focus({ preventScroll: true });
+  }, [hasGrid, reading]);
+
+  const getPlace = (sheetAt: number) => {
+    let place = reading.places.get(sheetAt);
+    if (!place) reading.places.set(sheetAt, (place = { x: 0, y: 0, row: 1, column: 0 }));
+    return place;
+  };
+  const missing = sheet ? describeMissing(sheet) : '';
+  const current = opened?.at ?? at;
+  const isThere = problem !== 'missing' && problem !== 'not-loaded';
+
+  return (
+    <div ref={box} className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <p role="status" className="sr-only">
+        {problem ? problems[problem].title : result ? '' : 'Opening the sheet'}
+      </p>
+      {(book || problem) && isThere && (
+        <div className="flex h-12 shrink-0 items-center short:h-10 gap-3 border-b pr-2 pl-4">
+          {hasGrid && (
+            <>
+              <span className="min-w-10 shrink-0 text-sm font-medium tabular-nums">
+                {cell.name}
+              </span>
+              <p
+                aria-label="What the cell holds"
+                className="max-h-full min-w-0 flex-1 overflow-y-auto py-1 text-sm leading-5 [overflow-wrap:anywhere] whitespace-pre-wrap text-muted-foreground select-text">
+                {cell.value}
+              </p>
+            </>
+          )}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="ml-auto size-8 shrink-0 pointer-coarse:size-11 short:size-9"
+            aria-label="Download"
+            title="Download"
+            onClick={() => void downloadAttachment(attachment)}>
+            <DownloadIcon aria-hidden="true" />
+          </Button>
+        </div>
+      )}
+      {!result && (
+        <p
+          aria-hidden="true"
+          className="m-auto flex items-center gap-2 text-sm text-muted-foreground delay-200 duration-150 fill-mode-backwards animate-in fade-in-0">
+          <Spinner className="size-4" />
+          Opening the sheet
+        </p>
+      )}
+      {problem && (
+        <FileProblem
+          {...problems[problem]}
+          onRetry={
+            problem === 'not-loaded' || problem === 'unavailable'
+              ? () => {
+                  setAnswer(undefined);
+                  setAttempt((count) => count + 1);
+                }
+              : undefined
+          }
+        />
+      )}
+      {isEmpty && (
+        <FileProblem
+          title={isChart ? 'This sheet is a chart' : 'This sheet is empty'}
+          detail={
+            isChart
+              ? "Charts can't be shown here. Download the file to see it."
+              : sheet.hasDrawings
+                ? "It has only charts or pictures, which can't be shown here."
+                : undefined
+          }
+        />
+      )}
+      {opened && hasGrid && (
+        <>
+          <SheetGrid
+            key={opened.at}
+            data={opened.sheet}
+            name={cleanText(book?.sheets.find((each) => each.at === opened.at)?.name ?? '', 100)}
+            place={getPlace(opened.at)}
+            onSelect={setCell}
+          />
+        </>
+      )}
+      <div className="flex shrink-0 flex-col short:flex-row short:items-center short:justify-between short:border-t">
+        {hasGrid && missing && (
+          <p className="shrink-0 border-t px-4 py-2 text-xs text-muted-foreground short:order-last short:max-w-1/2 short:border-0 short:py-1">
+            {missing}
+          </p>
+        )}
+        {book && (book.sheets.length > 1 || book.hiddenCount > 0) && (
+          <div className="flex shrink-0 items-center gap-3 overflow-x-auto border-t px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] short:min-w-0 short:shrink short:border-0 short:py-1">
+            <div role="group" aria-label="Sheets" className="flex gap-1">
+              {book.sheets.map((each) => (
+                <Button
+                  key={each.at}
+                  type="button"
+                  variant="ghost"
+                  aria-pressed={each.at === current}
+                  ref={each.at === current ? showTab : undefined}
+                  className="h-8 max-w-56 px-3 aria-pressed:bg-accent aria-pressed:text-accent-foreground pointer-coarse:h-11 short:h-9"
+                  onClick={() => {
+                    reading.at = each.at;
+                    setAt(each.at);
+                  }}>
+                  <span className="truncate">{cleanText(each.name, 100) || 'Sheet'}</span>
+                </Button>
+              ))}
+            </div>
+            {book.hiddenCount > 0 && (
+              <p className="shrink-0 text-xs text-muted-foreground">
+                {book.hiddenCount} hidden {book.hiddenCount === 1 ? 'sheet' : 'sheets'}
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export default SheetView;
