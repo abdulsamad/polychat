@@ -1,13 +1,12 @@
 import type { MouseEvent } from 'react';
 import { useStore } from 'jotai';
 import { format } from 'date-fns';
-import { ExternalLinkIcon, FileTextIcon, MessageSquareIcon } from 'lucide-react';
+import { FileTextIcon, MessageSquareIcon } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { toast } from 'sonner';
 import type { ProjectSource } from 'utils';
 
 import { useOpenFile } from '@/components/FileViewer';
-import { showPdf } from '@/components/FileViewer/show-pdf';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { loadChatAtom, readRecords } from '@/store';
 import { projectsAtom } from '@/store/projects';
@@ -44,19 +43,10 @@ const describe = ({ title, page, date, quote }: ProjectSource) => {
 const nameSource = ({ number, source }: ProjectSourceProps) => {
   const { label, detail, quote } = describe(source);
   const kind = source.chatId ? 'chat' : 'file';
-  return [
-    number && `Source ${number}`,
-    `${kind}: ${label}`,
-    detail,
-    quote,
-    opensTab(source) && 'opens outside PolyChat',
-  ]
+  return [number && `Source ${number}`, `${kind}: ${label}`, detail, quote]
     .filter(Boolean)
     .join(', ');
 };
-
-/** Only PDFs have pages, and they open in a tab of the browser's own. */
-const opensTab = ({ page }: ProjectSource) => page !== undefined;
 
 /** Opens a chat at the message, or a file at the passage. One that is gone only says so. */
 const useOpenProjectSource = () => {
@@ -97,9 +87,8 @@ const useOpenProjectSource = () => {
       .flatMap(getProjectFiles)
       .find(({ fileId }) => fileId && fileId === source.fileKey);
     if (!file) toast.error('This file was removed from the project');
-    // In the press itself, or the browser takes the new tab for a pop-up.
-    else if (isPdf(file)) void showPdf(file, source.page);
-    else openFile(file, 'text', button, source.quote);
+    else if (isPdf(file)) openFile(file, 'pdf', button, { page: source.page });
+    else openFile(file, 'text', button, { find: source.quote });
   };
 };
 
@@ -143,9 +132,6 @@ const PillButton = ({ number, source }: ProjectSourceProps) => {
       {...highlightHandlers}
       className={pillClassName}>
       <PillContent number={number} source={source} />
-      {opensTab(source) && (
-        <ExternalLinkIcon aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
-      )}
     </button>
   );
 };
