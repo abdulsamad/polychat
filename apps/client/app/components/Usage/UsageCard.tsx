@@ -66,18 +66,22 @@ const UsageCard = ({
   const jumpIdRef = useRef<string | null>(null);
   // Kept here, as another screen size swaps the popover for the drawer with all that is in it.
   const [pages, setPages] = useState<UsagePage[]>([{}]);
+  // Opened again while it still closes, it starts afresh.
+  const [openings, setOpenings] = useState(0);
   const cardRef = useRef<HTMLDivElement>(null);
   const [side, setSide] = useState<Side>();
 
   const change = (isOpen: boolean) => {
     if (isOpen) {
       setSide(undefined);
+      setOpenings((times) => times + 1);
       setPages(replyId === undefined ? [{}] : [{}, { replyId }]);
     }
     onOpenChange(isOpen);
   };
   const details = (Title: typeof DrawerTitle | typeof PopoverTitle) => (
     <UsageDetails
+      key={openings}
       pages={pages}
       onPagesChange={(next) => {
         // It stays on the side it opened on, or a short page that fits on the other would jump there.
