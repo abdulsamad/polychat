@@ -167,7 +167,7 @@ const SheetView = ({ attachment, reading, picked, onPick }: SheetViewProps) => {
 
   const getPlace = (sheetAt: number) => {
     let place = reading.places.get(sheetAt);
-    if (!place) reading.places.set(sheetAt, (place = { x: 0, y: 0, row: 1, column: 0 }));
+    if (!place) reading.places.set(sheetAt, (place = { x: 0, y: 0, row: 1, column: 0, zoom: 1 }));
     return place;
   };
   // It lays out every row, which is too much for each press of an arrow key.
