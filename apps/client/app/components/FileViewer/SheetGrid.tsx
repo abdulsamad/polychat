@@ -15,6 +15,7 @@ import type { Merge, SheetData, ViewLook, ViewRow } from '@/utils/sheet-view';
 import {
   countOn,
   findAt,
+  findShown,
   getColumnAxis,
   getFrozen,
   getRowAxis,
@@ -387,7 +388,10 @@ const SheetGrid = ({ data, name, place, onSelect }: SheetGridProps) => {
   const headerWidth = 18 + String(rowCount).length * 8;
 
   const [box, setBox] = useState({ width: 0, height: 0 });
-  const [active, setActive] = useState({ row: place.row, column: place.column });
+  const [active, setActive] = useState(() => ({
+    row: findShown(rowAxis, place.row - 1, 1) + 1,
+    column: findShown(columnAxis, place.column, 1),
+  }));
   const [range, setRange] = useState<Range & { isAtStart: boolean; isAtTop: boolean }>();
 
   const frozenColumns = getFrozen(columnAxis, data.frozenColumns, box.width - headerWidth);
@@ -478,19 +482,22 @@ const SheetGrid = ({ data, name, place, onSelect }: SheetGridProps) => {
     if (event.altKey) return;
     const isFar = event.ctrlKey || event.metaKey;
     const page = Math.max(1, Math.floor((box.height - HEADER_HEIGHT - frozenHeight) / 20) - 1);
-    const lastRow = Math.min(rowCount, Math.max(1, data.lastRow));
-    const lastColumn = Math.min(columnCount - 1, data.lastColumn);
+    const firstRow = findShown(rowAxis, 0, 1) + 1;
+    const firstColumn = findShown(columnAxis, 0, 1);
+    const lastRow = findShown(rowAxis, Math.min(rowCount, Math.max(1, data.lastRow)) - 1, -1) + 1;
+    const lastColumn = findShown(columnAxis, Math.min(columnCount - 1, data.lastColumn), -1);
     const down = (from: number, by: number) => step(rowAxis, from - 1, by) + 1;
     let { row, column } = active;
     // Out of a merged cell, not through it.
     if (event.key === 'ArrowDown') row = isFar ? lastRow : down(selected.bottom, 1);
-    else if (event.key === 'ArrowUp') row = isFar ? 1 : down(selected.top, -1);
+    else if (event.key === 'ArrowUp') row = isFar ? firstRow : down(selected.top, -1);
     else if (event.key === 'ArrowRight')
       column = isFar ? lastColumn : step(columnAxis, selected.right, 1);
-    else if (event.key === 'ArrowLeft') column = isFar ? 0 : step(columnAxis, selected.left, -1);
+    else if (event.key === 'ArrowLeft')
+      column = isFar ? firstColumn : step(columnAxis, selected.left, -1);
     else if (event.key === 'PageDown') row = down(active.row, page);
     else if (event.key === 'PageUp') row = down(active.row, -page);
-    else if (event.key === 'Home') [row, column] = [isFar ? 1 : row, 0];
+    else if (event.key === 'Home') [row, column] = [isFar ? firstRow : row, firstColumn];
     else if (event.key === 'End') [row, column] = [isFar ? lastRow : row, lastColumn];
     else return;
     event.preventDefault();

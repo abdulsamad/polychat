@@ -6,6 +6,7 @@ import { workbook } from '../python/workbook.test-helper';
 import {
   countOn,
   findAt,
+  findShown,
   getColumnAxis,
   getFrozen,
   getRowAxis,
@@ -349,6 +350,10 @@ test('the layout finds, names and steps over cells', () => {
   assert.equal(step(axis, 2, -1), 0);
   assert.equal(step(axis, 3, 1), 3);
   assert.equal(getFrozen(axis, 2, 100), 2);
+  const hidden = Float64Array.from([0, 0, 0, 10, 20, 20]);
+  assert.deepEqual([findShown(hidden, 0, 1), findShown(hidden, 4, -1)], [2, 3]);
+  assert.equal(findShown(hidden, 3, 1), 3);
+  assert.equal(findShown(Float64Array.from([0, 0, 0]), 0, 1), 0);
 });
 
 test('a tint makes a color lighter or darker', () => {
