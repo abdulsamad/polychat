@@ -44,3 +44,8 @@ export const fetchDemoFile = async (fileId: string) => {
   if ((await hashFile(blob)) !== fileId) throw new DemoFileError();
   return blob;
 };
+
+/**
+ * The example's clip is a file of this site: it plays without a key and never expires.
+ */
+export const isHostedClip = (url: string) => url.startsWith('/demo/');
