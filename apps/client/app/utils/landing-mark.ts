@@ -9,7 +9,7 @@ const TOTAL_MS = HOLD_MS + FADE_STEP_MS * HIGHLIGHTS.length;
 /** Text and messages get a tint. What has a background of its own would cover it. */
 const TINTED = '[data-message-id], p, li, h1, h2, h3, .katex';
 
-const canHighlight = () => typeof Highlight === 'function' && Boolean(CSS.highlights);
+export const canHighlight = () => typeof Highlight === 'function' && Boolean(CSS.highlights);
 
 const tint = (element: HTMLElement, startedAt: number, isReduced: boolean, stays: boolean) => {
   const primary = 'var(--primary)';

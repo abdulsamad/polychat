@@ -1,5 +1,6 @@
 import { Outlet } from 'react-router';
 
+import CommandPalette from '@/components/CommandPalette';
 import FileViewer from '@/components/FileViewer';
 import Nav from '@/components/Nav';
 import ProjectForm from '@/components/Projects/ProjectForm';
@@ -23,6 +24,7 @@ const Home = () => {
       </main>
       <FileViewer />
       <ProjectForm />
+      <CommandPalette />
     </SidebarProvider>
   );
 };
