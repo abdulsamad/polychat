@@ -27,8 +27,10 @@ import { useFullScreen } from '@/hooks/useFullScreen';
 import { cn, downloadBlob } from '@/utils';
 import {
   buildHtmlPreviewDocument,
-  isBlockedImagesMessage,
+  describePreviewBlocks,
+  readPreviewBlocks,
   readPreviewHeight,
+  type PreviewBlock,
   type PreviewKind,
 } from '@/utils/code-preview';
 import {
@@ -69,15 +71,15 @@ const initialHtmlHeight = 360;
 const PreviewFrame = ({
   srcDoc,
   fitContent = false,
-  onBlockedImages,
+  onBlocked,
   restartHint,
   className,
 }: {
   srcDoc: string;
   /** Grow with the page, within bounds, instead of filling the parent. */
   fitContent?: boolean;
-  /** The page has images from other sites that its policy blocked. */
-  onBlockedImages?: () => void;
+  /** What the page has tried so far that the preview blocks. */
+  onBlocked: (blocks: PreviewBlock[]) => void;
   /** How to run the page again from where the frame is, once it stopped. */
   restartHint: string;
   className?: string;
@@ -88,13 +90,14 @@ const PreviewFrame = ({
   const [hasLeft, setHasLeft] = useState(false);
 
   // A layout effect, so the listener is in place before the frame starts loading its page: a page
-  // can report blocked images while it is still being read.
+  // can report what was blocked while it is still being read.
   useLayoutEffect(() => {
     const onMessage = (event: MessageEvent) => {
       // Every sandboxed frame's origin is "null", so trust only this frame's window.
       if (!frameRef.current || event.source !== frameRef.current.contentWindow) return;
-      if (isBlockedImagesMessage(event.data)) {
-        onBlockedImages?.();
+      const blocks = readPreviewBlocks(event.data);
+      if (blocks.length) {
+        onBlocked(blocks);
         return;
       }
       const nextHeight = fitContent ? readPreviewHeight(event.data) : undefined;
@@ -103,7 +106,7 @@ const PreviewFrame = ({
 
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [fitContent, onBlockedImages]);
+  }, [fitContent, onBlocked]);
 
   // The page itself loads once. Another load means it navigated away, and the new page sits outside
   // the preview's policy, shown inline with no address bar: stop it rather than show it.
@@ -115,7 +118,7 @@ const PreviewFrame = ({
           'flex min-h-40 items-center justify-center bg-code p-4 text-center text-sm text-code-foreground/80',
           className
         )}>
-        The page tried to open another site, so the preview stopped. {restartHint}
+        The page tried to open another page, so the preview stopped. {restartHint}
       </div>
     );
   }
@@ -151,19 +154,43 @@ const BlockedImagesBar = ({ onLoad }: { onLoad: () => void }) => (
   </Toolbar>
 );
 
+/** Says why parts of the page may not work here. */
+const BlockedActionsBar = ({ children }: { children: string }) => (
+  <Toolbar>
+    <p role="status" className="mr-auto min-w-0 py-1 text-xs text-code-foreground/70">
+      {children}
+    </p>
+  </Toolbar>
+);
+
 const HtmlPreview = ({ code }: { code: string }) => {
   const [run, setRun] = useState(0);
   const fullScreen = useFullScreen();
   const backDismissRef = useBackDismissRef<HTMLDivElement>();
   const [remoteImages, setRemoteImages] = useState(false);
-  const [hasBlockedImages, setHasBlockedImages] = useState(false);
+  const [blocks, setBlocks] = useState<PreviewBlock[]>([]);
   const srcDoc = useMemo(
     () => buildHtmlPreviewDocument(code, { remoteImages }),
     [code, remoteImages]
   );
-  const onBlockedImages = useCallback(() => setHasBlockedImages(true), []);
-  const blockedImagesBar = hasBlockedImages && !remoteImages && (
-    <BlockedImagesBar onLoad={() => setRemoteImages(true)} />
+  // The page repeats its list with every height report, and full screen runs a page of its own.
+  const onBlocked = useCallback(
+    (next: PreviewBlock[]) =>
+      setBlocks((current) =>
+        next.every((block) => current.includes(block))
+          ? current
+          : [...new Set([...current, ...next])]
+      ),
+    []
+  );
+  const blockedActions = describePreviewBlocks(blocks);
+  const blockedBars = (
+    <>
+      {blockedActions && <BlockedActionsBar>{blockedActions}</BlockedActionsBar>}
+      {blocks.includes('images') && !remoteImages && (
+        <BlockedImagesBar onLoad={() => setRemoteImages(true)} />
+      )}
+    </>
   );
   // A new document in the same frame counts as the page navigating away, so each policy gets its
   // own frame.
@@ -177,10 +204,10 @@ const HtmlPreview = ({ code }: { code: string }) => {
         key={frameKey}
         srcDoc={srcDoc}
         fitContent
-        onBlockedImages={onBlockedImages}
+        onBlocked={onBlocked}
         restartHint="Restart to run it again."
       />
-      {blockedImagesBar}
+      {blockedBars}
       <Toolbar>
         <p className="mr-auto min-w-0 truncate text-xs text-code-foreground/70">
           Runs in a sandbox, cut off from {POLYCHAT_APP_NAME} and your keys.
@@ -191,7 +218,11 @@ const HtmlPreview = ({ code }: { code: string }) => {
             <span className="hidden sm:inline">Full screen</span>
           </ToolbarButton>
         </DialogTrigger>
-        <ToolbarButton onClick={() => setRun((count) => count + 1)}>
+        <ToolbarButton
+          onClick={() => {
+            setBlocks([]);
+            setRun((count) => count + 1);
+          }}>
           <RotateCcwIcon className="size-3.5" />
           Restart
         </ToolbarButton>
@@ -213,11 +244,11 @@ const HtmlPreview = ({ code }: { code: string }) => {
           <PreviewFrame
             key={frameKey}
             srcDoc={srcDoc}
-            onBlockedImages={onBlockedImages}
+            onBlocked={onBlocked}
             restartHint="Close full screen and open it again to restart."
             className="min-h-0 flex-1"
           />
-          {blockedImagesBar}
+          {blockedBars}
           {/* Always there: Escape does not reach the app while the page has the focus, and the
                 page cannot draw over it. Its own colors, to show on any page. */}
           <DialogClose asChild>
