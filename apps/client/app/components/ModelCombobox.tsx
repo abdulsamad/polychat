@@ -194,7 +194,7 @@ const filterModels: typeof defaultFilter = (value, search, keywords) => {
   return isPlainMatch ? score / 2 : 0;
 };
 
-const getKeyOffers = (
+export const getKeyOffers = (
   tab: ModelTab,
   getStatus: (provider: ByokProvider) => ProviderKeyStatus
 ) =>
@@ -338,7 +338,7 @@ const getGroups = (models: readonly ModelOption[]) =>
     });
   });
 
-const ModelRow = ({
+export const ModelRow = ({
   model,
   showType,
   isFree,
@@ -425,6 +425,15 @@ const CheckboxMark = ({ checked }: { checked: boolean }) => (
   </span>
 );
 
+/**
+ * A hosted model runs on the user's own key once they add that provider's, so it is only free, and
+ * limited, without one.
+ */
+export const isFreeModel = (
+  model: ModelOption,
+  getKeyStatus: (provider: ByokProvider) => ProviderKeyStatus
+) => !model.isDiscovered && getKeyStatus(model.provider) !== 'ready';
+
 const ModelOptionContent = ({
   models,
   onSelect,
@@ -442,11 +451,6 @@ const ModelOptionContent = ({
   showType?: boolean;
 }) => {
   const getKeyStatus = useProviderKeyStatus();
-  // A hosted model runs on the user's own key once they add that provider's, so it is only
-  // free, and limited, without one.
-  const isFree = (model: ModelOption) =>
-    !model.isDiscovered && getKeyStatus(model.provider) !== 'ready';
-
   return getGroups(models).map(({ label, provider, maker, models: groupedModels }) =>
     command ? (
       <CommandGroup
@@ -467,7 +471,7 @@ const ModelOptionContent = ({
             ) : (
               <Check className={cn('opacity-0', model.name === selectedValue && 'opacity-100')} />
             )}
-            <ModelRow model={model} showType={showType} isFree={isFree(model)} />
+            <ModelRow model={model} showType={showType} isFree={isFreeModel(model, getKeyStatus)} />
           </CommandItem>
         ))}
       </CommandGroup>
@@ -482,7 +486,7 @@ const ModelOptionContent = ({
             value={model.name}
             disabled={model.disabled}
             className="min-w-0">
-            <ModelRow model={model} showType={showType} isFree={isFree(model)} />
+            <ModelRow model={model} showType={showType} isFree={isFreeModel(model, getKeyStatus)} />
           </SelectItem>
         ))}
       </SelectGroup>
@@ -578,7 +582,7 @@ const EmptyModelTab = ({ tab }: { tab: ModelTabOption }) => {
  * One row per provider not connected yet. It reads like a model row, quieter, and opens Settings
  * at that provider's key, so the next step is pasting it.
  */
-const KeyOfferGroup = ({
+export const KeyOfferGroup = ({
   offers,
   tab,
   heading,
@@ -690,7 +694,9 @@ const ModelPickerPanel = ({
                   offers={offers}
                   tab={tab}
                   heading={
-                    tabModels.length > 0 ? 'More with your own key' : `Add a key for ${activeTab.noun}`
+                    tabModels.length > 0
+                      ? 'More with your own key'
+                      : `Add a key for ${activeTab.noun}`
                   }
                   onAddProviderKey={onAddProviderKey}
                 />
@@ -730,7 +736,7 @@ interface PickerShellProps {
  * A key row's action: a saved key that is locked unlocks in place, and a missing one goes to
  * `onAddProviderKey`. Closes the picker first either way.
  */
-const useKeyOfferSelect = (
+export const useKeyOfferSelect = (
   onAddProviderKey: ((provider: ByokProvider) => void) | undefined,
   close: () => void
 ) => {
