@@ -1,13 +1,16 @@
+import { formatUserText } from '@/utils/user-formatting';
+
 const PROMPT_NAME_LENGTH = 48;
 
-/** A line without its Markdown, which a list of chats shows as text. Names such as `__init__` stay. */
+/** A line without its Markdown, which a list of chats shows as text. It keeps what its bubble does. */
 const withoutMarkdown = (line: string) =>
-  line
-    .replace(/^(?:\s*(?:#{1,6}|>|[-*+]|\d+\.)\s+)+(?=\S)/, '')
-    .replace(/\[([^\]]+)\]\([^()\s]+\)/g, '$1')
-    .replace(/(\*\*|~~)(?=\S)(.*?\S)\1/g, '$2')
-    .replace(/(^|[^\w*])\*(?=[^\s*])([^*]*[^\s*])\*(?![\w*])/g, '$1$2')
-    .replace(/(`+)(?!`)(.+?)(?<!`)\1(?!`)/g, '$2');
+  formatUserText(
+    line
+      .replace(/^(?:\s*(?:#{1,6}|>|[-*+]|\d+\.)\s+)+(?=\S)/, '')
+      .replace(/\[([^\]]+)\]\([^()\s]+\)/g, '$1')
+  )
+    .flatMap((block) => (block.type === 'text' ? block.parts.map(({ text }) => text) : block.code))
+    .join('');
 
 /**
  * A prompt's first line, as a chat name: spaces collapsed, cut to fit the list. Null if blank. Of a

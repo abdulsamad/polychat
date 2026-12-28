@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { getSchema, type JSONContent } from '@tiptap/core';
 
-import { composerKit, composerRules, findStars } from '@/utils/composer-extensions';
+import { composerKit, composerRules, starRules } from '@/utils/composer-extensions';
 import { toMarkdown } from '@/utils/composer-markdown';
 import { getPromptName } from '@/utils/prompt-name';
+import { formatUserText } from '@/utils/user-formatting';
 
 const schema = getSchema([composerKit]);
 const send = (...content: JSONContent[]) =>
@@ -86,18 +87,12 @@ test('lists and quotes nest, and text after them is not part of them', () => {
 });
 
 /** The star rules that typing this sets off. */
-const getTyped = (text: string) => ['bold', 'italic'].filter((name) => findStars(name, text));
+const getTyped = (text: string) =>
+  Object.keys(starRules).filter((name) => starRules[name].test(text));
 
 test('stars at the words make bold and italic, and nothing else does', () => {
   assert.deepEqual(getTyped('so **very bold**'), ['bold']);
   assert.deepEqual(getTyped('*a*'), ['italic']);
-  assert.deepEqual(getTyped('("**a**'), ['bold']);
-  // The bracket stays: only what is matched is replaced.
-  assert.deepEqual(findStars('italic', 'so (*yes*'), {
-    index: 4,
-    text: '*yes*',
-    replaceWith: 'yes',
-  });
   for (const text of [
     '2 * 3 *',
     '2 ** 3 **',
@@ -110,6 +105,9 @@ test('stars at the words make bold and italic, and nothing else does', () => {
     '# ',
     '> ',
     '```js ',
+    'count(*), sum(*',
+    'f(*args) and g(*',
+    '"*.ts", "*',
   ]) {
     assert.deepEqual(getTyped(text), [], text);
   }
@@ -120,6 +118,43 @@ test('nothing else changes as it is typed or pasted', () => {
   assert.deepEqual(composerRules.enablePasteRules, ['link']);
 });
 
+test('the bubble draws what the message box showed', () => {
+  const draw = (...content: JSONContent[]) =>
+    formatUserText(send(p(...content))).flatMap((block) =>
+      block.type === 'text' ? block.parts.map(({ text, marks }) => [text, ...marks]) : []
+    );
+  for (const text of [
+    '.gitignore',
+    '5" pipe',
+    '/etc/hosts',
+    'C:\\',
+    ', and',
+    'a\nb',
+    'https://a.b/c',
+  ]) {
+    assert.deepEqual(draw(t('so '), t(text, 'bold'), t(' it is')), [
+      ['so '],
+      [text, 'bold'],
+      [' it is'],
+    ]);
+  }
+  assert.deepEqual(draw(t('and', 'bold'), t('/'), t('or', 'bold')), [
+    ['and', 'bold'],
+    ['/'],
+    ['or', 'bold'],
+  ]);
+  assert.deepEqual(draw(t('all ', 'bold'), t('of', 'bold', 'italic'), t(' it', 'bold')), [
+    ['all ', 'bold'],
+    ['of', 'bold', 'italic'],
+    [' it', 'bold'],
+  ]);
+  assert.deepEqual(draw(t('a`b', 'code'), t(' '), t('gone', 'strike')), [
+    ['a`b', 'code'],
+    [' '],
+    ['gone', 'strike'],
+  ]);
+});
+
 test('a chat is named without the marks', () => {
   assert.equal(getPromptName('## Plan a **weekend** in *Lisbon*'), 'Plan a weekend in Lisbon');
   assert.equal(getPromptName('- Fix `x = 1` and [docs](https://a.b)'), 'Fix x = 1 and docs');
@@ -128,6 +163,7 @@ test('a chat is named without the marks', () => {
     'What does __init__ do',
     '2*3*4 = 24',
     'a * b * c',
+    'SELECT count(*), sum(*) FROM t',
     'C# or #tag',
     '-5 degrees',
     '**',
