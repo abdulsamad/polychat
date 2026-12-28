@@ -272,7 +272,8 @@ const writeDate = (value: number, parts: readonly Part[], is1904: boolean) => {
     86_400 * scale - 1,
     Math.max(0, Math.round((value - day) * 86_400 * scale))
   );
-  const elapsed = Math.round(value * 86_400);
+  // From the same ticks as the parts after it, or the two could round to different minutes.
+  const elapsed = day * 86_400 + Math.floor(ticks / scale);
   const epoch = is1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, 30);
   const date = new Date(epoch + (day * 86_400 + Math.floor(ticks / scale)) * 1000);
   const hour = date.getUTCHours();

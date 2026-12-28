@@ -8,6 +8,8 @@ export const MAX_SHEETS_XML_CHARS = 3_000_000;
 /** For the data check and the sheet view, whose workers hold up nothing. */
 export const MAX_CHECKED_XML_CHARS = 10_000_000;
 const MAX_SHARED_CHARS = 10_000_000;
+/** Much copied workbooks gather styles, and the ones that cells use come near the end. */
+const MAX_STYLES_CHARS = 10_000_000;
 const MAX_COLUMNS = 16_384;
 const MAX_LISTED_SHEETS = 50;
 const MIN_SHEET_CHARS = 300;
@@ -291,7 +293,8 @@ export const openWorkbook = async (bytes: Uint8Array<ArrayBuffer>) => {
 
   const relations = await readRelations(workbookPath);
   const stylesPath = findPath(relations, 'styles');
-  const stylesXml = (stylesPath && (await read(stylesPath))?.text) || '';
+  const stylesPart = stylesPath ? await read(stylesPath, MAX_STYLES_CHARS) : undefined;
+  const stylesXml = stylesPart?.text ?? '';
   const kinds = readStyles(stylesXml);
 
   return {
@@ -302,6 +305,8 @@ export const openWorkbook = async (bytes: Uint8Array<ArrayBuffer>) => {
     /** The place of the sheet that was open when the file was saved. */
     active,
     stylesXml,
+    /** Cut before the end of the styles that cells use, so dates may show as numbers. */
+    isMissingStyles: stylesPart?.isWhole === false && !/<\/(?:[\w.-]+:)?cellXfs>/.test(stylesXml),
     readTheme: async () => {
       const path = findPath(relations, 'theme');
       return (path && (await read(path))?.text) || '';

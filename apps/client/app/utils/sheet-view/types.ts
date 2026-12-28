@@ -49,6 +49,8 @@ export interface SheetData {
   hasDrawings: boolean;
   /** Colors that Excel works out by itself, from rules or for a table. */
   hasRuleColors: boolean;
+  /** The file has more styles than are read, so dates may show as plain numbers. */
+  isMissingStyles?: boolean;
   /** What may be wrong with how a CSV file was read. The check says more. */
   doubts?: {
     hasCutCells: boolean;
