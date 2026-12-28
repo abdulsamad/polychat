@@ -70,6 +70,7 @@ Detailed rules live in the files below. Read every one that covers what you are 
 | Backup, restore, HTML export, chat import, browser storage keys | [docs/agents/backup-export.md](docs/agents/backup-export.md) |
 | Compare mode | [docs/agents/compare.md](docs/agents/compare.md) |
 | Video jobs, saved videos, Movie Maker writes | [docs/agents/media.md](docs/agents/media.md) |
+| The service worker, what browsers keep of the app, `public/_headers` | [docs/agents/offline.md](docs/agents/offline.md) |
 | `apps/serverless` | [apps/serverless/AGENTS.md](apps/serverless/AGENTS.md) |
 
 Add a new rule to the file for its area, not here. This file is only for rules that every task needs.

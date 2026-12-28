@@ -12,3 +12,7 @@ https://:version.:project.pages.dev/*
 # The Python runtime sits under its version, so a new one gets a new folder.
 /python/*
 	Cache-Control: public, max-age=31536000, immutable
+
+# Decides what browsers keep of the app, so a new one must never be held back by a cache.
+/sw.js
+	Cache-Control: no-cache
