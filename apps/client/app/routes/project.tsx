@@ -23,7 +23,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import useCompareWorkspace from '@/hooks/useCompareWorkspace';
 import { useProjects } from '@/hooks/useProjects';
 import { useStoredThreads } from '@/hooks/useThreadForks';
-import Loading from '@/loading';
+import WorkspaceLoading from '@/components/WorkspaceLoading';
 import { projectFormAtom, projectsAtom } from '@/store/projects';
 import { withUnsavedChats } from '@/store';
 import { findProject, sortProjectChats } from '@/utils/projects';
@@ -80,7 +80,7 @@ const Project = ({ params: { projectId } }: Route.ComponentProps) => {
     );
   }
 
-  if (!isReady) return <Loading className="h-full" />;
+  if (!isReady) return <WorkspaceLoading className="h-full" />;
 
   if (!project) {
     return (

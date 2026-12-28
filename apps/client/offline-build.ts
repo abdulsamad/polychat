@@ -56,6 +56,9 @@ export const offlineOptions: Partial<VitePWAOptions> = {
     globPatterns: [
       'index.html',
       '144x144.png',
+      'polychat-navbar.png',
+      'feeling_blue.svg',
+      'user.svg',
       'favicon.ico',
       'fonts/inter-v20/latin.woff2',
       'assets/*.{js,css}',

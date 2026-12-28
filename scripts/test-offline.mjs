@@ -116,6 +116,33 @@ const checks = {
     }
   },
 
+  'offline it says so, and reloads once when the connection is back': async (context) => {
+    const first = await open(context);
+    await hasWorker(first);
+    await first.close();
+    site.isDown = true;
+    await context.setOffline(true);
+    const page = await open(context);
+    await showsApp(page, "You're offline.");
+    const broken = await page.evaluate(() =>
+      [...document.images].filter(({ naturalWidth }) => !naturalWidth).map(({ src }) => src)
+    );
+    assert.deepEqual(broken, []);
+    // A page change just as the connection comes back is not undone.
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await page.goto(`${origin}/privacy`);
+    await page.waitForTimeout(2000);
+    assert.equal(new URL(page.url()).pathname, '/privacy');
+    await page.goto(origin);
+    await showsApp(page, "You're offline.");
+    page.loads = 1;
+    site.isDown = false;
+    await context.setOffline(false);
+    await page.waitForTimeout(3000);
+    assert.equal(page.loads, 2);
+    assert.equal(await page.getByText("You're offline.").count(), 0);
+  },
+
   'online, the newest version opens at once': async (context) => {
     const first = await open(context);
     await hasWorker(first);
