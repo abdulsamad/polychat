@@ -7,10 +7,13 @@ import {
   GlobeIcon,
   HatGlassesIcon,
   ListRestartIcon,
+  LogInIcon,
+  LogOutIcon,
   MessageSquareIcon,
   PlusIcon,
   SettingsIcon,
   TerminalIcon,
+  UserRoundPenIcon,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -22,6 +25,7 @@ import { startsWords } from '@/utils/match-words';
 import { getMessageLink } from '@/utils/message-link';
 import { findProject } from '@/utils/projects';
 import type { ThreadSearchResult } from '@/utils/thread-search';
+import { useAccountActions } from '@/hooks/useAccountActions';
 import { useChatSearch } from '@/hooks/useChatSearch';
 import {
   composerAtom,
@@ -182,6 +186,41 @@ const useActions = (): Action[] => {
   ];
 };
 
+const useAccountRows = (): Action[] => {
+  const { canSignIn, canLogOut, signIn, openProfile, askToLogOut } = useAccountActions();
+  return [
+    ...(canLogOut
+      ? [
+          {
+            id: 'profile',
+            label: 'My profile',
+            keywords: 'account',
+            icon: UserRoundPenIcon,
+            run: openProfile,
+          },
+          {
+            id: 'log-out',
+            label: 'Log out',
+            keywords: 'logout sign signout account',
+            icon: LogOutIcon,
+            run: askToLogOut,
+          },
+        ]
+      : []),
+    ...(canSignIn
+      ? [
+          {
+            id: 'sign-in',
+            label: 'Sign in',
+            keywords: 'log login account profile',
+            icon: LogInIcon,
+            run: signIn,
+          },
+        ]
+      : []),
+  ];
+};
+
 const useOpenChat = () => {
   const openId = useAtomValue(threadAtom)?.id;
   const isChatRoute = Boolean(useMatch('/:threadId'));
@@ -224,6 +263,9 @@ const PaletteContent = ({ value, onValueChange, onRun }: PaletteContentProps) =>
     ({ label, keywords }) =>
       query.trim() && startsWords(`${label} ${keywords ?? ''} settings`, query)
   );
+  const account = useAccountRows().filter(
+    ({ label, keywords }) => query.trim() && startsWords(`${label} ${keywords}`, query)
+  );
   // Found only by a keyword, an action is the lesser match.
   const isNamed = ({ label }: Action) => startsWords(label, query);
   const areActionsFirst = actions.some(isNamed);
@@ -245,7 +287,7 @@ const PaletteContent = ({ value, onValueChange, onRun }: PaletteContentProps) =>
         .map((thread) => ({ id: thread.id, thread }));
   const isSimilarOnly = Boolean(results[0]?.isSimilar);
   const hidden = (searchResults?.length ?? 0) - results.length;
-  const count = actions.length + settings.length + results.length;
+  const count = actions.length + settings.length + account.length + results.length;
 
   const getRows = () =>
     Array.from(
@@ -255,7 +297,7 @@ const PaletteContent = ({ value, onValueChange, onRun }: PaletteContentProps) =>
   // The best match is highlighted for each search. cmdk picks one too, but chats come a moment
   // after the letter typed, and it can pick one that is just leaving.
   const settledQuery = useRef<string>(undefined);
-  const rowKey = [...actions, ...settings, ...results].map(({ id }) => id).join(' ');
+  const rowKey = [...actions, ...settings, ...account, ...results].map(({ id }) => id).join(' ');
   useLayoutEffect(() => {
     const rows = getRows().filter((row) => row.getAttribute('aria-disabled') !== 'true');
     // As older chats load, the row someone moved to stays.
@@ -358,6 +400,8 @@ const PaletteContent = ({ value, onValueChange, onRun }: PaletteContentProps) =>
         {chatGroup}
         {!areActionsFirst && actionGroup}
         {!areSettingsFirst && settingsGroup}
+        {/* Always last, or a search for a chat about logs would highlight Log out. */}
+        {toGroup('Account', account)}
       </CommandList>
       {/* Below the list, where it is seen without scrolling to the end. */}
       {(hidden > 0 || (searchResults && areChatsLoading && count > 0)) && (

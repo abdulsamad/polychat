@@ -2,6 +2,7 @@ import { Outlet } from 'react-router';
 
 import CommandPalette from '@/components/CommandPalette';
 import FileViewer from '@/components/FileViewer';
+import LogOutAlert from '@/components/LogOutAlert';
 import Nav from '@/components/Nav';
 import ProjectForm from '@/components/Projects/ProjectForm';
 import { SidebarProvider } from '@/components/ui/sidebar';
@@ -26,6 +27,7 @@ const Home = () => {
       </main>
       <FileViewer />
       <ProjectForm />
+      <LogOutAlert />
       <CommandPalette />
     </SidebarProvider>
   );
