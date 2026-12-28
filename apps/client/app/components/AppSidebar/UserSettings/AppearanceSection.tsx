@@ -1,3 +1,4 @@
+import type { Ref } from 'react';
 import { MoonIcon, SunIcon } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { toast } from 'sonner';
@@ -10,11 +11,14 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 
-const AppearanceSection = () => {
+const AppearanceSection = ({ sectionRef }: { sectionRef: Ref<HTMLElement> }) => {
   const { theme, resolvedTheme, setTheme } = useTheme();
 
   return (
-    <section className="rounded-xl border border-border/60 bg-muted/20 p-4">
+    <section
+      ref={sectionRef}
+      tabIndex={-1}
+      className="outline-none rounded-xl border border-border/60 bg-muted/20 p-4">
       <div className="mb-4 flex items-start gap-3">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
           {/* On System, the icon shows the look the device picked. */}

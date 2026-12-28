@@ -1,15 +1,20 @@
+import type { Ref } from 'react';
 import { Trash2Icon } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import type { DangerAction } from '@/components/AppSidebar/UserSettings/shared';
 
 interface DangerZoneSectionProps {
+  sectionRef: Ref<HTMLElement>;
   isPending: boolean;
   onRequestAction: (action: DangerAction) => void;
 }
 
-const DangerZoneSection = ({ isPending, onRequestAction }: DangerZoneSectionProps) => (
-  <section className="rounded-xl border border-destructive/25 bg-destructive/[0.035] p-4">
+const DangerZoneSection = ({ sectionRef, isPending, onRequestAction }: DangerZoneSectionProps) => (
+  <section
+    ref={sectionRef}
+    tabIndex={-1}
+    className="outline-none rounded-xl border border-destructive/25 bg-destructive/[0.035] p-4">
     <div className="mb-4 flex items-start gap-3">
       <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-destructive/10 text-destructive">
         <Trash2Icon className="size-4" />

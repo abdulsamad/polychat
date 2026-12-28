@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { useAtomValue } from 'jotai';
 
 import { workspaceReadyAtom } from '@/store';
@@ -35,14 +35,25 @@ const ConfirmActionDialog = ({
   getFallbackFocus,
 }: ConfirmActionDialogProps) => {
   const returnFocus = useReturnFocus(getFallbackFocus);
-  const { dangerAction, providerToRemove, isPending } = confirm;
+  const { isPending } = confirm;
+  const isOpen = confirm.dangerAction !== null || confirm.providerToRemove !== null;
+  // What it asks stays while it closes, or its last frames would ask about something else.
+  const [asked, setAsked] = useState(confirm);
+  if (
+    isOpen &&
+    (asked.dangerAction !== confirm.dangerAction ||
+      asked.providerToRemove !== confirm.providerToRemove)
+  ) {
+    setAsked(confirm);
+  }
+  const { dangerAction, providerToRemove } = asked;
   const isReady = useAtomValue(workspaceReadyAtom);
   const wantsBackup = useRef(false);
   const deletesChats = dangerAction === 'delete-chats' || dangerAction === 'reset-data';
 
   return (
     <AlertDialog
-      open={dangerAction !== null || providerToRemove !== null}
+      open={isOpen}
       onOpenChange={(open) => {
         if (!open && !isPending) {
           confirm.setDangerAction(null);
@@ -119,7 +130,11 @@ const ConfirmActionDialog = ({
                   ? 'Remove'
                   : providerToRemove
                     ? 'Remove key'
-                    : 'Continue'}
+                    : dangerAction === 'remove-keys'
+                      ? 'Remove saved keys'
+                      : dangerAction === 'delete-chats'
+                        ? 'Delete all chats'
+                        : 'Delete everything'}
             </Button>
           </AlertDialogAction>
         </AlertDialogFooter>
