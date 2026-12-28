@@ -1,6 +1,7 @@
 import { useId, type ReactNode } from 'react';
 
 import { useAtomValue } from 'jotai';
+import { InfoIcon } from 'lucide-react';
 
 import type { enabledModelsType, profilesType } from 'utils';
 import { getHostedReasoning, getProfileSampling, imageSizes, profileGroups, profiles } from 'utils';
@@ -52,6 +53,7 @@ import type { useByokModelAvailability } from '@/hooks/useByokModelAvailability'
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
   Select,
   SelectContent,
@@ -291,6 +293,35 @@ const ThreadSettingsFields = ({
   // Inside the tinted defaults card, fields keep a solid fill so they read as fields.
   const fieldClassName = isDefaults ? 'bg-background/70' : undefined;
   const card = 'rounded-xl border border-border/60 bg-muted/30';
+  // Detail that would make a row's line long sits behind an icon beside its title.
+  const infoBox = (label: string, rows: [term: string, text: string][]) => (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label={label}
+          className="-my-2 size-6 text-muted-foreground pointer-coarse:-my-3.5 pointer-coarse:size-11">
+          <InfoIcon aria-hidden="true" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        collisionPadding={12}
+        aria-label={label}
+        className="w-72 max-w-[calc(100vw-1.5rem)] p-3 text-xs">
+        <dl className="grid gap-2.5 [&_dd]:text-muted-foreground [&_dt]:font-medium">
+          {rows.map(([term, text]) => (
+            <div key={term}>
+              <dt>{term}</dt>
+              <dd>{text}</dd>
+            </div>
+          ))}
+        </dl>
+      </PopoverContent>
+    </Popover>
+  );
   // The whole row toggles the switch; the title names it and the line below describes it.
   const toggleRow = (
     name: string,
@@ -298,7 +329,8 @@ const ThreadSettingsFields = ({
     description: string,
     checked: boolean,
     onCheckedChange: (checked: boolean) => void,
-    checkboxDisabled = false
+    checkboxDisabled = false,
+    more?: ReactNode
   ) => (
     <label
       htmlFor={id(name)}
@@ -307,8 +339,11 @@ const ThreadSettingsFields = ({
         checkboxDisabled ? 'cursor-not-allowed' : 'cursor-pointer'
       )}>
       <span className="grid gap-1">
-        <span id={id(`${name}-title`)} className="text-sm font-medium leading-none">
-          {title}
+        <span className="flex items-center gap-1">
+          <span id={id(`${name}-title`)} className="text-sm font-medium leading-none">
+            {title}
+          </span>
+          {more}
         </span>
         <span id={id(`${name}-description`)} className="text-xs text-muted-foreground">
           {description}
@@ -779,10 +814,19 @@ const ThreadSettingsFields = ({
                 'Run Python',
                 pythonUnavailable
                   ? pythonUnavailableText[pythonUnavailable]
-                  : 'Works out numbers, reads CSV, Excel, JSON, Parquet, Word, PowerPoint and PDF files, and makes charts and documents. The code runs in your browser, with no internet access. The first use downloads about 21 MB.',
+                  : 'Works out numbers, reads your files and makes charts and documents, in your browser.',
                 !pythonUnavailable && modelConfig.pythonTool !== false,
                 (checked) => updateModelConfig(toPythonChange(checked)),
-                Boolean(pythonUnavailable)
+                Boolean(pythonUnavailable),
+                !pythonUnavailable &&
+                  infoBox('What Python can do', [
+                    ['Files it reads', 'CSV, Excel, JSON, Parquet, Word, PowerPoint and PDF'],
+                    ['Libraries', 'NumPy, pandas, SciPy, scikit-learn, statsmodels and SymPy'],
+                    [
+                      'Where it runs',
+                      'In your browser, with no internet access. The first use downloads about 21 MB.',
+                    ],
+                  ])
               )}
               {!pythonUnavailable && webAccess.replacesImageTool && (
                 <p className="mt-2 text-xs text-muted-foreground">
@@ -798,11 +842,20 @@ const ThreadSettingsFields = ({
             <div className={cn('px-3 py-2.5', card)}>
               {toggleRow(
                 'preserve-context',
-                'Preserve Context',
-                'Sends recent messages, and on your own key your latest document, so replies follow the chat. Uses more tokens.',
+                'Remember the chat',
+                'Replies remember the earlier messages of the chat.',
                 conversationContextMode === 'multi-turn',
                 (checked) =>
-                  onChange({ conversationContextMode: checked ? 'multi-turn' : 'single-turn' })
+                  onChange({ conversationContextMode: checked ? 'multi-turn' : 'single-turn' }),
+                false,
+                infoBox('What remembering the chat does', [
+                  [
+                    'What is sent',
+                    'The recent messages with each new one, and on your own key your latest document too.',
+                  ],
+                  ['Cost', 'Each message uses more tokens.'],
+                  ['When off', 'Every message is answered alone.'],
+                ])
               )}
               <ContextLength
                 open={conversationContextMode === 'multi-turn'}
