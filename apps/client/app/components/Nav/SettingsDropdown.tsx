@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, useRef } from 'react';
 import { useAtom, useAtomValue, useSetAtom, useStore } from 'jotai';
-import { SlidersHorizontal } from 'lucide-react';
+import { Settings2Icon } from 'lucide-react';
 import { toast } from 'sonner';
 
 import {
@@ -80,14 +80,14 @@ const SettingsDropdown = () => {
 
   const trigger = (
     <Button variant="ghost" size="icon" data-chat-settings>
-      <SlidersHorizontal className="size-[18px]" />
+      <Settings2Icon className="size-[18px]" />
       <span className="sr-only">Open chat settings</span>
     </Button>
   );
   const settingsHeader = (
     <div className="flex items-center gap-3 border-b border-border/60 px-4 py-3.5">
       <span className="flex size-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
-        <SlidersHorizontal className="size-[18px]" />
+        <Settings2Icon className="size-[18px]" />
       </span>
       <div className="min-w-0">
         <p className="text-sm font-semibold">Chat settings</p>
