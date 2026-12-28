@@ -10,6 +10,7 @@ import {
 
 import { isToolKey, type ByokProvider } from '@/utils/byok-vault';
 import { DEFAULT_OLLAMA_URL, getOllamaOriginsCommand } from '@/utils/ollama';
+import { useSettingsPanel } from '@/hooks/useUrlPanel';
 import { BrandLogo } from '@/components/BrandLogo';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -330,6 +331,8 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
     handleRemoveSavedKeys,
     handleLock,
   } = byok;
+  // Opened at another section, Settings must not jump to the passphrase here.
+  const { section: settingsSection } = useSettingsPanel();
   const isOllama = provider === 'ollama';
   const ollamaOriginsCommand = isOllama ? getOllamaOriginsCommand() : undefined;
   // An HTTPS page may call http://localhost, but browsers block plain HTTP to other machines.
@@ -348,7 +351,8 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
   return (
     <section
       ref={sectionRef}
-      className="rounded-xl border border-amber-500/30 bg-amber-500/[0.04] p-4">
+      tabIndex={-1}
+      className="outline-none rounded-xl border border-amber-500/30 bg-amber-500/[0.04] p-4">
       <div className="mb-4 flex items-start gap-3">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-amber-500/10 text-amber-700 dark:text-amber-300">
           <KeyRoundIcon className="size-4" />
@@ -424,7 +428,7 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
             <LockKeyholeIcon aria-hidden="true" className="size-3.5" />
             Your saved keys are locked
           </p>
-          <VaultUnlockPanel accountId={accountId} />
+          <VaultUnlockPanel accountId={accountId} autoFocus={settingsSection === 'byok'} />
         </div>
       ) : null}
 

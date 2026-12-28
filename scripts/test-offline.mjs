@@ -473,6 +473,7 @@ const checks = {
     await page.goto(origin);
     await page.getByText('Name user_1').first().click();
     await page.getByRole('menuitem', { name: 'Log out' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Log out' }).click();
     await until(page, () => localStorage.getItem('last-account') === 'signed-out');
     await until(standIn, () => !document.body.innerText.includes('Secret plan'));
     site.isDown = true;

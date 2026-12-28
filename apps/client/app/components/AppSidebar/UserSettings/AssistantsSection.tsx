@@ -124,8 +124,9 @@ const AssistantsSection = ({
   return (
     <section
       ref={sectionRef}
+      tabIndex={-1}
       // Holds the hidden status line, which would otherwise stretch the dialog around the scroller.
-      className="relative rounded-xl border border-primary/20 bg-primary/[0.035] p-4">
+      className="outline-none relative rounded-xl border border-primary/20 bg-primary/[0.035] p-4">
       <div className="mb-4 flex items-start gap-3">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
           <BotIcon className="size-4" />
