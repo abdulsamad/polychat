@@ -302,7 +302,7 @@ const ThreadSettingsFields = ({
           variant="ghost"
           size="icon"
           aria-label={label}
-          className="-my-2 size-6 text-muted-foreground pointer-coarse:-my-3.5 pointer-coarse:size-11">
+          className="relative -my-2 size-6 text-muted-foreground pointer-coarse:-my-3.5 pointer-coarse:size-11">
           <InfoIcon aria-hidden="true" />
         </Button>
       </PopoverTrigger>
@@ -824,7 +824,7 @@ const ThreadSettingsFields = ({
                     ['Libraries', 'NumPy, pandas, SciPy, scikit-learn, statsmodels and SymPy'],
                     [
                       'Where it runs',
-                      'In your browser, with no internet access. The first use downloads about 21 MB.',
+                      'In your browser, with no internet access. The first use downloads about 21 MB, and some libraries add more when first used.',
                     ],
                   ])
               )}
@@ -851,10 +851,10 @@ const ThreadSettingsFields = ({
                 infoBox('What remembering the chat does', [
                   [
                     'What is sent',
-                    'The recent messages with each new one, and on your own key your latest document too.',
+                    'Earlier messages, up to the number chosen below, and on your own key your latest document too.',
                   ],
                   ['Cost', 'Each message uses more tokens.'],
-                  ['When off', 'Every message is answered alone.'],
+                  ['When off', 'Each message is answered without the earlier ones.'],
                 ])
               )}
               <ContextLength
