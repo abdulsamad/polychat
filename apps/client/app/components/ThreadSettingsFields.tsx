@@ -831,7 +831,7 @@ const ThreadSettingsFields = ({
             {toggleRow(
               'usage',
               'Detailed usage',
-              'Show tokens, prices, reply times and Firecrawl credits in messages and the chat',
+              "Show what the chat used in a bar above it. Press the bar or a reply's token count for prices and times",
               showDetailedUsage,
               (checked) => onChange({ showDetailedUsage: checked })
             )}

@@ -338,6 +338,17 @@ export const earlierFilesAtom = selectAtom(
   (a, b) => a.length === b.length && a.every(({ id }, at) => id === b[at].id)
 );
 
+/** Without a reply that waits or still streams, so what adds them up isn't run on every token. */
+export const settledMessagesAtom = selectAtom(
+  messagesAtom,
+  (messages) =>
+    messages.filter(
+      ({ role, metadata: { requestState } }) =>
+        requestState !== 'streaming' && (role === 'user' || requestState !== 'queued')
+    ),
+  (a, b) => a.length === b.length && a.every((message, at) => message === b[at])
+);
+
 /** The open chat's message whose document goes along with the next prompt, waiting ones included. */
 export const documentMessageAtom = selectAtom(messagesAtom, findDocumentMessage<IMessage>);
 
