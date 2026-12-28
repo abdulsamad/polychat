@@ -99,7 +99,8 @@ import {
   ATTACHED_DOCUMENT_NOTE,
   ATTACHED_PDF_NOTE,
   AVAILABLE_PYTHON,
-  findPythonNotes,
+  DOCUMENT_NOTE,
+  NAME_MATCHING_NOTE,
   SHOW_CHART_NOTE,
 } from './python/libraries';
 import {
@@ -190,12 +191,11 @@ const describeRunsLeft = (left: number, canAskForMore: boolean) => {
 // added. The new prompt names them instead (see toModelMessage).
 const PYTHON_TOOL_DESCRIPTION = [
   "Run Python in the user's browser and get back what it prints. Use it whenever an answer needs calculation (unit conversions, payment schedules and equations too), data analysis, or a chart or file made from data, instead of working numbers out yourself. Do not use it for code the user only wants to read, or to make something the user will operate, such as a calculator, form or game, unless they ask for Python or for a file such as Excel or Word: code here takes no input, so write that as an HTML page in your reply. You may run Python first for the numbers the page shows.",
-  `Available: ${AVAILABLE_PYTHON}. No internet and no other package, matplotlib included.`,
-  'Rules for Word, PowerPoint and PDF files, statsmodels and matching names that are written differently come with the result of the first run that imports docx, pptx, fpdf, statsmodels or difflib: import it in an early run, before the code that needs them.',
+  `Available: ${AVAILABLE_PYTHON}. ${NAME_MATCHING_NOTE} No internet and no other package, matplotlib included.`,
   `Print what you need to see, at most ${MAX_MODEL_OUTPUT_CHARS.toLocaleString('en')} characters a run: the middle of a longer output is left out.`,
   `A reply can run Python ${MAX_PYTHON_RUNS} times, failed runs included. Variables last between runs but not into the next reply, so finish a file the user asked for in this reply: look at the data in a few runs, write the file, then improve it if runs are left.`,
   `To show a chart, ${SHOW_CHART_NOTE} Charts appear in the reply on their own.`,
-  'To give the user a file, save it in /output: it appears in the reply as a download.',
+  `To give the user a file, save it in /output: it appears in the reply as a download. ${DOCUMENT_NOTE}`,
   'The user sees the code, its output, the charts and the files, so answer in words with what they mean, and never repeat the code or link to files or images.',
   'Data files from the chat are in the current folder under the names the messages give. Read them with code: what you see of them in the chat may be only the start.',
 ].join(' ');
@@ -856,8 +856,6 @@ export const streamByokText = async ({
   let pythonRuns = 0;
   let pythonLimit = MAX_PYTHON_RUNS;
   let wereMoreRefused = false;
-  /** Once a reply: later runs have the first one's result before them. */
-  const sentNotes = new Set<string>();
   /** Shown until it is answered, whatever another call of the same step reports meanwhile. */
   let question: PythonProgress | undefined;
   let asking: Promise<boolean> | undefined;
@@ -925,12 +923,7 @@ export const streamByokText = async ({
               ...(files.length && { files: files.map(({ name: fileName }) => fileName) }),
             });
             for (const file of files) sendPythonPart?.({ type: 'file', file, fromPython: true });
-            const notes = findPythonNotes(code).filter((note) => !sentNotes.has(note));
-            for (const note of notes) sentNotes.add(note);
-            const rules = notes.length
-              ? `\n\nRules here, for the rest of this reply: ${notes.join(' ')}`
-              : '';
-            return `${describeResult(result)}${rules}${describeRunsLeft(pythonLimit - pythonRuns, canAskForMore())}`;
+            return `${describeResult(result)}${describeRunsLeft(pythonLimit - pythonRuns, canAskForMore())}`;
           } catch (error) {
             if (signal?.aborted) throw error;
             const message = error instanceof Error ? error.message : 'Python could not run.';
