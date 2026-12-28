@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
+import { useAtomValue } from 'jotai';
 import { WifiOffIcon } from 'lucide-react';
 
+import { compareHasOllamaAtom, threadAtom } from '@/store';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { useAuth, useSignInRetry } from '@/hooks/useAccount';
@@ -20,6 +22,9 @@ const NOTICES = {
   },
 };
 type Problem = keyof typeof NOTICES;
+/** Ollama runs on this device, so someone who picked it can go on. */
+const OLLAMA_OFFLINE_TEXT =
+  "Ollama still works on this device. Online models can't reply until you're back.";
 
 /** Stays under the navbar for as long as models can't be reached, over chats that can still be read. */
 const ConnectionNotice = () => {
@@ -27,6 +32,8 @@ const ConnectionNotice = () => {
   const { isLoaded } = useAuth();
   const isOffline = useIsOffline();
   const { hasFailed, isRetrying, isStuck, retry } = useSignInRetry();
+  const isOllamaChat = useAtomValue(threadAtom)?.settings.modelProvider === 'ollama';
+  const hasOllama = useAtomValue(compareHasOllamaAtom) ?? isOllamaChat;
   const [wasPressed, setWasPressed] = useState(false);
   const [hasRetried, setHasRetried] = useState(false);
   const [isShown, setIsShown] = useState(false);
@@ -86,6 +93,7 @@ const ConnectionNotice = () => {
 
   const shown = kind && {
     ...NOTICES[kind],
+    ...(kind === 'offline' && hasOllama && { text: OLLAMA_OFFLINE_TEXT }),
     ...(kind === 'unreachable' &&
       (hasRetried || isStuck) && { title: "Sign-in still can't be reached" }),
   };
