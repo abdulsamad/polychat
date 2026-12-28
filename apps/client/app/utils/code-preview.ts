@@ -183,5 +183,5 @@ export const describePreviewBlocks = (blocks: readonly PreviewBlock[]) => {
   const actions = blocks.flatMap((block) => (block === 'images' ? [] : [blockedActions[block]]));
   if (!actions.length) return undefined;
   const list = new Intl.ListFormat('en-US').format(actions);
-  return `This page tried to ${list}. Previews can't do that. Download it to try it in your browser.`;
+  return `This page tried to ${list}. Previews block that.`;
 };
