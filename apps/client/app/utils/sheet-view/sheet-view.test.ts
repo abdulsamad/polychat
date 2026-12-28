@@ -331,6 +331,23 @@ test('a gradient is filled with its first color', async () => {
   assert.equal(looks[rows[0].looks[0]].fill, '#203864');
 });
 
+test('panes frozen on a scrolled sheet count from where it was scrolled to', async () => {
+  const frozen = async (view: string, split: string) => {
+    const { readSheet } = await open([
+      {
+        name: 'a',
+        before: `<sheetViews><sheetView ${view}><pane ${split} state="frozen"/></sheetView></sheetViews>`,
+        data: '<row><c><v>1</v></c></row>',
+      },
+    ]);
+    const { frozenRows, frozenColumns } = await readSheet(0, false);
+    return [frozenRows, frozenColumns];
+  };
+  assert.deepEqual(await frozen('topLeftCell="A4"', 'ySplit="1"'), [4, 0]);
+  assert.deepEqual(await frozen('topLeftCell="C4"', 'xSplit="1"'), [0, 3]);
+  assert.deepEqual(await frozen('', 'xSplit="1" ySplit="2"'), [2, 1]);
+});
+
 test('the layout finds, names and steps over cells', () => {
   assert.deepEqual([0, 25, 26, 701, 702, 16_383].map(nameColumn), [
     'A',
