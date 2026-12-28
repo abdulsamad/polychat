@@ -318,6 +318,18 @@ test('text in a hidden column makes no row higher', async () => {
   assert.equal((await readSheet(1, false)).rowHeights.get(1), undefined);
 });
 
+test('a gradient is filled with its first color', async () => {
+  const { readSheet } = await open(
+    [{ name: 'a', data: '<row><c s="1" t="inlineStr"><is><t>Title</t></is></c></row>' }],
+    {
+      styles:
+        '<fills><fill/><fill><gradientFill degree="90"><stop position="0"><color rgb="FF203864"/></stop><stop position="1"><color rgb="FFFFFFFF"/></stop></gradientFill></fill></fills><cellXfs><xf numFmtId="0"/><xf numFmtId="0" fillId="1"/></cellXfs>',
+    }
+  );
+  const { rows, looks } = await readSheet(0, false);
+  assert.equal(looks[rows[0].looks[0]].fill, '#203864');
+});
+
 test('the layout finds, names and steps over cells', () => {
   assert.deepEqual([0, 25, 26, 701, 702, 16_383].map(nameColumn), [
     'A',

@@ -165,6 +165,9 @@ export const readSheetStyles = (xml: string, themeXml: string): SheetStyle[] => 
       if (tag === 'fill') fills.push({ pattern: 'none' });
       else if (!fill) return;
       else if (tag === 'patternFill') fill.pattern = get('patternType') ?? 'none';
+      // Drawn as its first color, or white text on it would be white on white.
+      else if (tag === 'gradientFill') fill.pattern = 'solid';
+      else if (tag === 'color') fill.front ??= readColor(get);
       else if (tag === 'fgColor') fill.front = readColor(get);
       else if (tag === 'bgColor') fill.back = readColor(get);
     } else if (section === 'borders') {
