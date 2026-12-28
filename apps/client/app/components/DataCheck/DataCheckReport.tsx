@@ -212,7 +212,7 @@ const TablePicker = ({
 interface DataCheckReportProps {
   attachment: ImageAttachment;
   table?: number;
-  onTableChange: (table: number) => void;
+  onTableChange: (table: number, isHidden?: boolean) => void;
   onAsk?: (text: string) => void;
   isFromRun?: boolean;
 }
@@ -255,7 +255,7 @@ const DataCheckReport = ({
           tables={firstCheck.tables}
           value={table ?? firstCheck.table}
           isSheet={isSheet}
-          onChange={onTableChange}
+          onChange={(at) => onTableChange(at, firstCheck.tables[at]?.isHidden)}
         />
       )}
       {!result && (
