@@ -148,7 +148,12 @@ const CropFrame = ({ rect, area, aspect, onChange, onCommit }: CropFrameProps) =
             )}
             // Moves and lifts bubble to the frame, which follows them.
             onPointerDown={onPointerDown(handle)}>
-            <span className={cn('block border-white', markShape[handle])} />
+            <span
+              className={cn(
+                'block border-white drop-shadow-[0_0_1px_rgb(0_0_0/0.9)]',
+                markShape[handle]
+              )}
+            />
           </div>
         ))}
       </div>

@@ -8,20 +8,22 @@ import {
   type RefObject,
 } from 'react';
 import {
+  CheckIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   CopyIcon,
   CropIcon,
   DownloadIcon,
   ExternalLinkIcon,
-  FlipHorizontal2Icon,
-  FlipVertical2Icon,
   ImageIcon,
   ImageOffIcon,
   LinkIcon,
-  RotateCcwIcon,
-  RotateCwIcon,
+  InfoIcon,
+  RotateCwSquareIcon,
   ShareIcon,
+  SlidersHorizontalIcon,
+  // Lucide's FlipHorizontal draws a flip from top to bottom, so it goes by its real name.
+  TrianglesCenterlineDashedVerticalIcon,
   WandSparklesIcon,
   XIcon,
   ZoomInIcon,
@@ -32,21 +34,18 @@ import { imageDimensions } from 'utils';
 
 import { Button } from '@/components/ui/button';
 import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from '@/components/ui/accordion';
-import {
   Dialog,
   DialogClose,
   DialogContent,
   DialogDescription,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover';
 import { Slider } from '@/components/ui/slider';
 import { Separator } from '@/components/ui/separator';
 import { Spinner } from '@/components/ui/spinner';
+import { TooltipProvider } from '@/components/ui/tooltip';
+import { Tip } from '@/components/Tip';
 import { cn } from '@/utils';
 import { useFileUrl } from '@/hooks/useFileUrl';
 import { resolutionOf, type ViewerImage } from '@/utils/chat-images';
@@ -59,26 +58,31 @@ import {
   fitCropAspect,
   isFullCrop,
   quarterTurns,
+  reshapeCrop,
   type CropRect,
 } from '@/utils/crop-rect';
+import {
+  NO_EDITS,
+  adjustPixels,
+  flipAsShown,
+  isEdited,
+  nearestTurn,
+  type PictureEdits,
+} from '@/utils/picture-edits';
+import { canShareFile } from '@/utils/share-message';
 import { hostOf } from '@/components/Message/Sources';
 import CropFrame from '@/components/Message/CropFrame';
 import ZoomableImage from '@/components/Message/ZoomableImage';
 
-interface RenderOptions {
-  rotation?: number;
-  flipX?: boolean;
-  flipY?: boolean;
-  filter?: string;
-  /** The part of the source image to keep, as fractions of its sides. */
-  crop?: CropRect;
-}
+const colorFilter = ({ brightness, contrast }: PictureEdits) =>
+  `brightness(${brightness}%) contrast(${contrast}%)`;
 
 /** Draws the image with any edits applied, for download, copy and share. */
 export const renderImageBlob = async (
   { url, size }: { url: string; size?: string },
-  { rotation = 0, flipX = false, flipY = false, filter = 'none', crop }: RenderOptions = {}
+  edits: PictureEdits = NO_EDITS
 ) => {
+  const { rotation, flipX, flipY, crop } = edits;
   const [width, height] = size ? imageDimensions(size) : [0, 0];
   const source = new window.Image();
   source.crossOrigin = 'anonymous';
@@ -104,7 +108,10 @@ export const renderImageBlob = async (
   const context = canvas.getContext('2d');
   if (!context) throw new Error('Canvas is not available');
 
-  context.filter = filter;
+  const isAdjusted = edits.brightness !== 100 || edits.contrast !== 100;
+  // Safari has no canvas filters.
+  const hasFilters = typeof context.filter === 'string';
+  if (isAdjusted && hasFilters) context.filter = colorFilter(edits);
   context.translate(canvas.width / 2, canvas.height / 2);
   context.rotate((quarterTurns(rotation) * Math.PI) / 2);
   context.scale(flipX ? -1 : 1, flipY ? -1 : 1);
@@ -119,6 +126,11 @@ export const renderImageBlob = async (
     keptWidth,
     keptHeight
   );
+  if (isAdjusted && !hasFilters) {
+    const drawn = context.getImageData(0, 0, canvas.width, canvas.height);
+    adjustPixels(drawn.data, edits);
+    context.putImageData(drawn, 0, 0);
+  }
 
   return new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((value) => {
@@ -196,8 +208,24 @@ export const ImageMetadata = ({
   );
 };
 
-const imageActionClassName =
-  'transition-[translate,scale,background-color,border-color,color] duration-150 ease-[var(--ease-out)] hover:-translate-y-0.5 active:scale-[0.95] motion-reduce:hover:translate-y-0 motion-reduce:active:scale-100';
+const EDITS_NOTE =
+  'Edits go into the copy you download, copy or share. The picture in the chat stays the same.';
+
+const canCopyImage = () =>
+  typeof ClipboardItem !== 'undefined' && typeof navigator.clipboard?.write === 'function';
+
+/** A button under the picture: its icon beside its name, or above it on a phone. */
+const ToolButton = ({ className, ...props }: ComponentProps<typeof Button>) => (
+  <Button
+    type="button"
+    variant="ghost"
+    className={cn(
+      'h-14 min-w-11 grow flex-col gap-1.5 px-1 text-[0.6875rem] aria-disabled:opacity-50 sm:h-9 sm:grow-0 sm:flex-row sm:gap-2 sm:px-3 sm:text-sm sm:pointer-coarse:h-11 [&_svg]:size-5 sm:[&_svg]:size-4',
+      className
+    )}
+    {...props}
+  />
+);
 
 /** Glass over the black stage, the same in both themes. */
 const stageGlass =
@@ -216,6 +244,9 @@ const StageButton = ({ className, ...props }: ComponentProps<typeof Button>) => 
     {...props}
   />
 );
+
+// Padded in pixels on a phone, so all three fit when its text is set to twice the size.
+const editBarButton = 'pointer-events-auto min-w-0 px-[10px] sm:px-4';
 
 /** Fitted images keep this much free under (and while cropping, above) them, for the bars. */
 const STAGE_BAR_SPACE = 64;
@@ -245,7 +276,7 @@ interface ImageEditorProps {
   /** The side this image slid in from, and what takes focus, after moving between images. */
   enterFrom?: 'left' | 'right';
   enterFocus?: EnterFocus;
-  /** Set while cropping: Escape cancels the crop instead of closing. */
+  /** Set while editing: Escape cancels the edits instead of closing. */
   escapeRef: RefObject<(() => void) | undefined>;
   onImageError?: () => void;
   onEditWithAI?: () => void;
@@ -271,34 +302,32 @@ const ImageEditor = ({
   // Another site's picture can be shown but not read, so edits and export would fail.
   const viewOnly = isPreview || Boolean(pageUrl);
   const label = alt || (pageUrl ? 'Image from the web' : 'Generated image');
-  const [rotation, setRotation] = useState(0);
-  const [flipX, setFlipX] = useState(false);
-  const [flipY, setFlipY] = useState(false);
-  const [brightness, setBrightness] = useState(100);
-  const [contrast, setContrast] = useState(100);
-  const [blur, setBlur] = useState(0);
-  // The kept part of the source image, and the frame being drawn on the shown image.
-  const [crop, setCrop] = useState<CropRect>();
-  const [cropDraft, setCropDraft] = useState<CropRect>();
+  const [edits, setEdits] = useState(NO_EDITS);
+  // The edits as they were when Edit was pressed, for Cancel. Set only while editing.
+  const [editsBefore, setEditsBefore] = useState<PictureEdits>();
   const [cropShape, setCropShape] = useState<CropShape>('free');
   const [naturalDimensions, setNaturalDimensions] = useState<[number, number]>([0, 0]);
   const [couldNotLoad, setCouldNotLoad] = useState(false);
   const hasFailed = couldNotLoad || isMissing;
   const [isDownloading, setIsDownloading] = useState(false);
+  const [isCopied, setIsCopied] = useState(false);
+  const copiedTimer = useRef<number>(undefined);
+  const [canShare] = useState(() => canShareFile('image.png', 'image/png'));
   const previousRef = useRef<HTMLButtonElement>(null);
   const nextRef = useRef<HTMLButtonElement>(null);
-  const cropButtonRef = useRef<HTMLButtonElement>(null);
-  const wasCropping = useRef(false);
+  const editButtonRef = useRef<HTMLButtonElement>(null);
+  const doneButtonRef = useRef<HTMLButtonElement>(null);
+  const frameRef = useRef<HTMLDivElement>(null);
+  const wasEditing = useRef(false);
+  const finishedAt = useRef(-Infinity);
 
-  const isCropping = Boolean(cropDraft);
+  const isEditing = Boolean(editsBefore);
+  const hasEdits = isEdited(edits);
   const hasMany = total > 1;
-  const filter = `brightness(${brightness}%) contrast(${contrast}%) blur(${blur}px)`;
-  const orientation = { rotation, flipX, flipY };
-  const shownCrop = crop && cropToDisplay(crop, orientation);
-  const isQuarterTurn = quarterTurns(rotation) % 2 === 1;
-  const [shownWidth, shownHeight] = isQuarterTurn
-    ? [naturalDimensions[1], naturalDimensions[0]]
-    : naturalDimensions;
+  const { rotation, flipX, flipY } = edits;
+  const shownCrop = edits.crop && cropToDisplay(edits.crop, edits);
+
+  useEffect(() => () => window.clearTimeout(copiedTimer.current), []);
 
   // After the previous or next button, focus stays on it for the next press.
   useEffect(() => {
@@ -309,56 +338,90 @@ const ImageEditor = ({
     // Only on mount, once the new image is in.
   }, []);
 
-  /** Width over height in fractions of the shown image, for a locked shape. */
-  const shapeAspect = (shape: CropShape) => {
-    if (shape === 'free' || !shownWidth || !shownHeight) return undefined;
+  /** Width over height in fractions of the image as turned, for a locked shape. */
+  const shapeAspect = (shape: CropShape, turnedBy = rotation) => {
+    const [width, height] =
+      quarterTurns(turnedBy) % 2 ? [...naturalDimensions].reverse() : naturalDimensions;
+    if (shape === 'free' || !width || !height) return undefined;
     if (shape === 'original') return 1;
     const ratio = cropShapes.find((option) => option.shape === shape)?.ratio ?? 1;
-    return (ratio * shownHeight) / shownWidth;
+    return (ratio * height) / width;
   };
 
-  const startCrop = () => {
+  /** The edits with the crop frame drawn at `rect`, on the image as they show it. */
+  const withFrame = (next: PictureEdits, rect: CropRect): PictureEdits => ({
+    ...next,
+    crop: isFullCrop(rect) ? undefined : cropToSource(rect, next),
+  });
+
+  /** The frame is placed at once while the picture eases, so it comes back once they meet. */
+  const hideFrameWhileMoving = () => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    frameRef.current?.animate([{ opacity: 0 }, { opacity: 0, offset: 0.65 }, { opacity: 1 }], 320);
+  };
+  // The picture makes room for the tools as editing starts.
+  useLayoutEffect(() => {
+    if (isEditing) hideFrameWhileMoving();
+  }, [isEditing]);
+
+  const startEditing = () => {
     setCropShape('free');
-    setCropDraft(shownCrop ?? FULL_CROP);
+    setEditsBefore(edits);
+  };
+  const finishEditing = () => {
+    finishedAt.current = performance.now();
+    setEditsBefore(undefined);
+  };
+  const cancelEditing = () => {
+    if (editsBefore) {
+      setEdits({ ...editsBefore, rotation: nearestTurn(rotation, editsBefore.rotation) });
+    }
+    setEditsBefore(undefined);
+  };
+  const resetEdits = () => {
+    const upright = nearestTurn(rotation, 0);
+    if (upright !== rotation || flipX || flipY) hideFrameWhileMoving();
+    setEdits({ ...NO_EDITS, rotation: upright });
+    setCropShape('free');
+    // Reset goes away with the edits, so its focus moves on.
+    doneButtonRef.current?.focus();
   };
   const pickCropShape = (shape: CropShape) => {
     setCropShape(shape);
     const aspect = shapeAspect(shape);
-    if (aspect) setCropDraft((draft) => draft && fitCropAspect(draft, aspect));
+    if (aspect) setEdits(withFrame(edits, fitCropAspect(shownCrop ?? FULL_CROP, aspect)));
   };
-  const finishCrop = () => {
-    if (cropDraft)
-      setCrop(isFullCrop(cropDraft) ? undefined : cropToSource(cropDraft, orientation));
-    setCropDraft(undefined);
-  };
-  const cancelCrop = () => setCropDraft(undefined);
 
-  // Done, Cancel and Escape hand focus back to the Crop button.
+  const rotateImage = () => {
+    const next = { ...edits, rotation: rotation + 90 };
+    const frame = cropToDisplay(edits.crop ?? FULL_CROP, next);
+    const aspect = shapeAspect(cropShape, next.rotation);
+    // A turned 4:3 is 3:4, so the chosen shape is fitted again.
+    const keepsShape = !aspect || Math.abs(frame.width / frame.height - aspect) < 0.001;
+    setEdits(withFrame(next, keepsShape ? frame : reshapeCrop(frame, aspect)));
+    hideFrameWhileMoving();
+  };
+  const flipImage = () => {
+    setEdits(flipAsShown(edits));
+    hideFrameWhileMoving();
+  };
+
+  // Done, Cancel and Escape hand focus back to the Edit button.
   useEffect(() => {
-    if (wasCropping.current && !isCropping) cropButtonRef.current?.focus({ preventScroll: true });
-    wasCropping.current = isCropping;
-  }, [isCropping]);
+    if (wasEditing.current && !isEditing) editButtonRef.current?.focus({ preventScroll: true });
+    wasEditing.current = isEditing;
+  }, [isEditing]);
 
+  const latestCancel = useRef(cancelEditing);
+  latestCancel.current = cancelEditing;
   useLayoutEffect(() => {
-    escapeRef.current = isCropping ? cancelCrop : undefined;
+    escapeRef.current = isEditing ? () => latestCancel.current() : undefined;
     return () => {
       escapeRef.current = undefined;
     };
-  }, [escapeRef, isCropping]);
+  }, [escapeRef, isEditing]);
 
-  const resetTransformations = () => {
-    // Back to upright by the nearest way round, so the turn eases without spinning in circles.
-    setRotation((value) => Math.round(value / 360) * 360);
-    setFlipX(false);
-    setFlipY(false);
-    setBrightness(100);
-    setContrast(100);
-    setBlur(0);
-    setCrop(undefined);
-  };
-
-  const renderEditedBlob = () =>
-    renderImageBlob({ ...image, url }, { rotation, flipX, flipY, filter, crop });
+  const renderEditedBlob = () => renderImageBlob({ ...image, url }, edits);
 
   const downloadImage = async () => {
     if (isDownloading) return;
@@ -375,13 +438,16 @@ const ImageEditor = ({
   };
 
   const copyImage = async () => {
+    setIsCopied(false);
+    // Given the promise, not the picture: Safari refuses a copy that starts after a wait.
+    const picture = renderEditedBlob();
+    // The write below reports it, or fails first and leaves this one unheard.
+    picture.catch(() => {});
     try {
-      if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') {
-        throw new Error('Image clipboard is not supported');
-      }
-      const blob = await renderEditedBlob();
-      await navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })]);
-      toast.success('Image copied');
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': picture })]);
+      setIsCopied(true);
+      window.clearTimeout(copiedTimer.current);
+      copiedTimer.current = window.setTimeout(() => setIsCopied(false), 1400);
     } catch (error) {
       console.error('Failed to copy image:', error);
       toast.error("Couldn't copy the image");
@@ -390,12 +456,8 @@ const ImageEditor = ({
 
   const shareImage = async () => {
     try {
-      if (!navigator.share) throw new Error('Image sharing is not supported');
       const blob = await renderEditedBlob();
       const file = new File([blob], exportFileName(image), { type: blob.type });
-      if (navigator.canShare && !navigator.canShare({ files: [file] })) {
-        throw new Error('Image sharing is not supported');
-      }
       await navigator.share({ files: [file], title: alt || 'Generated image' });
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') return;
@@ -403,11 +465,6 @@ const ImageEditor = ({
       toast.error("Couldn't share the image");
     }
   };
-
-  // Kept unwrapped so each turn eases forward; rendering normalizes it.
-  const rotateImage = () => setRotation((value) => value + 90);
-  const flipImageX = () => setFlipX((value) => !value);
-  const flipImageY = () => setFlipY((value) => !value);
 
   const copyPageLink = async (link: string) => {
     try {
@@ -419,70 +476,23 @@ const ImageEditor = ({
     }
   };
 
-  const isEditLocked = isCropping || hasFailed || !url;
-  const actions = [
-    {
-      label: 'Download image',
-      icon: <DownloadIcon />,
-      onClick: () => void downloadImage(),
-      // While cropping they would save the last crop, not the frame on screen.
-      disabled: isDownloading || isEditLocked,
-    },
-    {
-      label: 'Copy image',
-      icon: <CopyIcon />,
-      onClick: () => void copyImage(),
-      disabled: isEditLocked,
-    },
-    {
-      label: 'Share image',
-      icon: <ShareIcon />,
-      onClick: () => void shareImage(),
-      disabled: isEditLocked,
-    },
-    {
-      label: 'Crop image',
-      icon: <CropIcon />,
-      onClick: startCrop,
-      disabled: isEditLocked || !shownWidth,
-      pressed: Boolean(crop),
-    },
-    { label: 'Rotate image', icon: <RotateCwIcon />, onClick: rotateImage, disabled: isEditLocked },
-    {
-      label: 'Flip image horizontally',
-      icon: <FlipHorizontal2Icon />,
-      onClick: flipImageX,
-      disabled: isEditLocked,
-    },
-    {
-      label: 'Flip image vertically',
-      icon: <FlipVertical2Icon />,
-      onClick: flipImageY,
-      disabled: isEditLocked,
-    },
-    {
-      label: 'Reset image transformations',
-      icon: <RotateCcwIcon />,
-      onClick: resetTransformations,
-      disabled: isEditLocked,
-    },
-  ];
-
+  // Stays in place while a picture loads or fails, so the stage keeps its size between pictures.
+  const isLocked = hasFailed || !url || !naturalDimensions[0];
+  const copyName = hasEdits ? 'edited image' : 'image';
   const sliders = [
-    { label: 'Brightness', value: brightness, set: setBrightness, min: 50, max: 150, unit: '%' },
-    { label: 'Contrast', value: contrast, set: setContrast, min: 50, max: 150, unit: '%' },
-    { label: 'Blur', value: blur, set: setBlur, min: 0, max: 20, unit: 'px' },
-  ];
+    { label: 'Brightness', key: 'brightness' },
+    { label: 'Contrast', key: 'contrast' },
+  ] as const;
 
   return (
-    <>
+    <TooltipProvider delayDuration={500} disableHoverableContent>
       <DialogTitle className="sr-only">{label}</DialogTitle>
       <DialogDescription className="sr-only">
         {pageUrl
           ? 'Image from the web. Zoom and pan only, with links to its page and the original image.'
           : viewOnly
             ? 'Preview of an attached image, not sent yet. Zoom and pan only.'
-            : 'Fullscreen image viewer with zoom, crop, image editing, download, copy, and share controls.'}{' '}
+            : 'Fullscreen image viewer with zoom, editing, copy, share and download.'}{' '}
         Drag or use the arrow keys to move. Pinch, Ctrl and scroll, or the plus and minus keys zoom;
         double-click zooms in and back, 0 fits the image to the screen and 1 shows it at 100%.
         {hasMany &&
@@ -494,18 +504,18 @@ const ImageEditor = ({
         rotation={rotation}
         flipX={flipX}
         flipY={flipY}
-        filter={filter}
-        crop={isCropping ? undefined : shownCrop}
-        locked={isCropping}
+        filter={colorFilter(edits)}
+        crop={isEditing ? undefined : shownCrop}
+        locked={isEditing}
         padding={12}
-        insetTop={isCropping ? STAGE_BAR_SPACE : 0}
+        insetTop={isEditing ? STAGE_BAR_SPACE : 0}
         insetBottom={STAGE_BAR_SPACE}
         bounds="edges"
         autoFocus={Boolean(enterFocus)}
-        onSwipe={hasMany && !isCropping ? (direction) => go(direction, 'viewport') : undefined}
+        onSwipe={hasMany && !isEditing ? (direction) => go(direction, 'viewport') : undefined}
         canSwipe={(direction) => index + direction >= 0 && index + direction < total}
         label="Image. Arrow keys move it; plus, minus and 0 zoom."
-        className="overflow-hidden rounded-xl bg-black/95"
+        className="min-w-0 overflow-hidden rounded-xl bg-black/95"
         // White in both themes: dark logos and diagrams often have a clear background.
         imageClassName={pageUrl ? 'bg-white' : undefined}
         viewportClassName={cn(
@@ -549,88 +559,140 @@ const ImageEditor = ({
               )}
             </div>
 
-            {isCropping && cropDraft && zoom.contentRect && (
-              <CropFrame
-                rect={cropDraft}
-                area={zoom.contentRect}
-                aspect={shapeAspect(cropShape)}
-                onChange={setCropDraft}
-                onCommit={finishCrop}
-              />
+            {isEditing && zoom.contentRect && (
+              <div ref={frameRef}>
+                <CropFrame
+                  rect={shownCrop ?? FULL_CROP}
+                  area={zoom.contentRect}
+                  aspect={shapeAspect(cropShape)}
+                  onChange={(rect) => setEdits(withFrame(edits, rect))}
+                  onCommit={finishEditing}
+                />
+              </div>
             )}
 
-            {isCropping ? (
-              <>
-                <StageButton
-                  onClick={cancelCrop}
-                  className={cn('absolute top-3 left-3 px-4', stageGlass)}>
+            {isEditing ? (
+              <div className="pointer-events-none absolute inset-x-[12px] top-3 flex justify-between gap-[6px]">
+                <StageButton onClick={cancelEditing} className={cn(editBarButton, stageGlass)}>
                   Cancel
                 </StageButton>
+                {hasEdits && (
+                  <StageButton onClick={resetEdits} className={cn(editBarButton, stageGlass)}>
+                    Reset
+                  </StageButton>
+                )}
                 <StageButton
-                  onClick={finishCrop}
-                  className="absolute top-3 right-3 bg-white px-4 font-semibold text-black shadow-lg hover:bg-white/85 hover:text-black">
+                  ref={doneButtonRef}
+                  onClick={finishEditing}
+                  className={cn(
+                    editBarButton,
+                    'bg-white font-semibold text-black shadow-lg hover:bg-white/85 hover:text-black'
+                  )}>
                   Done
                 </StageButton>
-              </>
+              </div>
             ) : (
-              <>
-                {hasMany && (
-                  <p
-                    className={cn(
-                      'absolute top-3 left-3 flex h-11 items-center rounded-full px-3 text-xs text-white/90 tabular-nums pointer-fine:h-8',
-                      stageGlass
-                    )}>
-                    <span className="sr-only">Image </span>
-                    {index + 1}
-                    <span aria-hidden="true">&nbsp;/&nbsp;</span>
-                    <span className="sr-only"> of </span>
-                    {total}
-                  </p>
-                )}
-                <DialogClose asChild>
-                  <StageButton
-                    aria-label="Close"
-                    title="Close"
-                    className={cn('absolute top-3 right-3 px-0', stageGlass)}>
-                    <XIcon />
-                  </StageButton>
-                </DialogClose>
-              </>
+              <div className="pointer-events-none absolute inset-x-3 top-3 flex justify-between gap-2">
+                <div className="flex min-w-0 gap-2">
+                  {hasMany && (
+                    <p
+                      className={cn(
+                        'flex h-11 shrink-0 items-center rounded-full px-3 text-xs text-white/90 tabular-nums pointer-fine:h-8',
+                        stageGlass
+                      )}>
+                      <span className="sr-only">Image </span>
+                      {index + 1}
+                      <span aria-hidden="true">&nbsp;/&nbsp;</span>
+                      <span className="sr-only"> of </span>
+                      {total}
+                    </p>
+                  )}
+                  {hasEdits && (
+                    <p
+                      className={cn(
+                        'flex h-11 min-w-0 items-center rounded-full px-3 text-xs text-white/90 pointer-fine:h-8',
+                        stageGlass
+                      )}>
+                      <span className="truncate">Edited copy</span>
+                    </p>
+                  )}
+                </div>
+                <div className="pointer-events-auto flex shrink-0 gap-2">
+                  {!viewOnly && (
+                    <Popover>
+                      <Tip text="Image details" side="bottom">
+                        <PopoverTrigger asChild>
+                          <StageButton
+                            aria-label="Image details"
+                            className={cn('px-0', stageGlass)}>
+                            <InfoIcon />
+                          </StageButton>
+                        </PopoverTrigger>
+                      </Tip>
+                      <PopoverContent align="end" className="max-w-[calc(100vw-2rem)]">
+                        <PopoverTitle className="mb-2 text-sm font-medium">
+                          Image details
+                        </PopoverTitle>
+                        <ImageMetadata
+                          image={image}
+                          file={file}
+                          naturalDimensions={naturalDimensions}
+                        />
+                      </PopoverContent>
+                    </Popover>
+                  )}
+                  <Tip text="Close" side="bottom">
+                    <DialogClose asChild>
+                      <StageButton
+                        aria-label="Close"
+                        // It comes up where Done was: a double tap there would lose the edits.
+                        onClick={(event) => {
+                          if (performance.now() - finishedAt.current < 400) event.preventDefault();
+                        }}
+                        className={cn('px-0', stageGlass)}>
+                        <XIcon />
+                      </StageButton>
+                    </DialogClose>
+                  </Tip>
+                </div>
+              </div>
             )}
 
             {/* Swiping does this on touch screens; the buttons are for a mouse. */}
-            {hasMany && !isCropping && (
+            {hasMany && !isEditing && (
               <>
-                <StageButton
-                  ref={previousRef}
-                  onClick={() => go(-1, 'previous')}
-                  // At an end the button is hidden, not left there disabled.
-                  disabled={index === 0}
-                  aria-label="Previous image"
-                  title="Previous image"
-                  className={cn(
-                    'absolute top-1/2 left-3 hidden -translate-y-1/2 px-0 pointer-fine:inline-flex pointer-fine:size-10 disabled:invisible',
-                    stageGlass
-                  )}>
-                  <ChevronLeftIcon />
-                </StageButton>
-                <StageButton
-                  ref={nextRef}
-                  onClick={() => go(1, 'next')}
-                  disabled={index === total - 1}
-                  aria-label="Next image"
-                  title="Next image"
-                  className={cn(
-                    'absolute top-1/2 right-3 hidden -translate-y-1/2 px-0 pointer-fine:inline-flex pointer-fine:size-10 disabled:invisible',
-                    stageGlass
-                  )}>
-                  <ChevronRightIcon />
-                </StageButton>
+                <Tip text="Previous image" side="right">
+                  <StageButton
+                    ref={previousRef}
+                    onClick={() => go(-1, 'previous')}
+                    // At an end the button is hidden, not left there disabled.
+                    disabled={index === 0}
+                    aria-label="Previous image"
+                    className={cn(
+                      'absolute top-1/2 left-3 hidden -translate-y-1/2 px-0 pointer-fine:inline-flex pointer-fine:size-10 disabled:invisible',
+                      stageGlass
+                    )}>
+                    <ChevronLeftIcon />
+                  </StageButton>
+                </Tip>
+                <Tip text="Next image" side="left">
+                  <StageButton
+                    ref={nextRef}
+                    onClick={() => go(1, 'next')}
+                    disabled={index === total - 1}
+                    aria-label="Next image"
+                    className={cn(
+                      'absolute top-1/2 right-3 hidden -translate-y-1/2 px-0 pointer-fine:inline-flex pointer-fine:size-10 disabled:invisible',
+                      stageGlass
+                    )}>
+                    <ChevronRightIcon />
+                  </StageButton>
+                </Tip>
               </>
             )}
 
             <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center px-3">
-              {isCropping ? (
+              {isEditing ? (
                 <div
                   role="group"
                   aria-label="Crop shape"
@@ -638,6 +700,10 @@ const ImageEditor = ({
                     'pointer-events-auto flex max-w-full items-center gap-0.5 overflow-x-auto rounded-full p-1',
                     stageGlass
                   )}>
+                  <CropIcon
+                    aria-hidden="true"
+                    className="mx-2 hidden size-4 shrink-0 text-white/60 min-[360px]:block"
+                  />
                   {cropShapes.map(({ shape, label }) => (
                     <StageButton
                       key={shape}
@@ -659,43 +725,48 @@ const ImageEditor = ({
                     'pointer-events-auto flex items-center gap-0.5 rounded-full p-1',
                     stageGlass
                   )}>
-                  <StageButton
-                    onClick={zoom.zoomOut}
-                    disabled={!zoom.canZoomOut}
-                    aria-label="Zoom out"
-                    title="Zoom out">
-                    <ZoomOutIcon />
-                  </StageButton>
-                  <StageButton
-                    onClick={zoom.actualSize}
-                    disabled={!zoom.isReady}
-                    aria-label={`Zoom ${zoom.percent}%. Show at 100%`}
-                    title="Show at 100%"
-                    className="w-14 justify-center font-mono tabular-nums [font-variant-ligatures:none]">
-                    {zoom.percent}%
-                  </StageButton>
-                  <StageButton
-                    onClick={zoom.zoomIn}
-                    disabled={!zoom.canZoomIn}
-                    aria-label="Zoom in"
-                    title="Zoom in">
-                    <ZoomInIcon />
-                  </StageButton>
+                  <Tip text="Zoom out">
+                    <StageButton
+                      onClick={zoom.zoomOut}
+                      disabled={!zoom.canZoomOut}
+                      aria-label="Zoom out">
+                      <ZoomOutIcon />
+                    </StageButton>
+                  </Tip>
+                  <Tip text="Show at 100%">
+                    <StageButton
+                      onClick={zoom.actualSize}
+                      disabled={!zoom.isReady}
+                      aria-label={`Zoom ${zoom.percent}%. Show at 100%`}
+                      className="w-14 justify-center font-mono tabular-nums [font-variant-ligatures:none]">
+                      {zoom.percent}%
+                    </StageButton>
+                  </Tip>
+                  <Tip text="Zoom in">
+                    <StageButton
+                      onClick={zoom.zoomIn}
+                      disabled={!zoom.canZoomIn}
+                      aria-label="Zoom in">
+                      <ZoomInIcon />
+                    </StageButton>
+                  </Tip>
                   <Separator orientation="vertical" className="mx-0.5 h-4 bg-white/20" />
-                  <StageButton
-                    onClick={zoom.fit}
-                    disabled={!zoom.isReady}
-                    aria-label="Fit to screen"
-                    title="Fit the whole image">
-                    Fit
-                  </StageButton>
-                  <StageButton
-                    onClick={zoom.fill}
-                    disabled={!zoom.isReady}
-                    aria-label="Fill the screen"
-                    title="Fill the screen, cropping the edges">
-                    Fill
-                  </StageButton>
+                  <Tip text="Fit the whole image">
+                    <StageButton
+                      onClick={zoom.fit}
+                      disabled={!zoom.isReady}
+                      aria-label="Fit to screen">
+                      Fit
+                    </StageButton>
+                  </Tip>
+                  <Tip text="Fill the screen, cropping the edges">
+                    <StageButton
+                      onClick={zoom.fill}
+                      disabled={!zoom.isReady}
+                      aria-label="Fill the screen">
+                      Fill
+                    </StageButton>
+                  </Tip>
                 </div>
               )}
             </div>
@@ -733,88 +804,153 @@ const ImageEditor = ({
                 Open original
               </a>
             </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              title="Copy the link to this image's page"
-              className="pointer-coarse:min-h-11"
-              onClick={() => void copyPageLink(pageUrl)}>
-              <LinkIcon aria-hidden="true" />
-              Copy link
-            </Button>
+            <Tip text="Copy the link to this image's page">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="pointer-coarse:min-h-11"
+                onClick={() => void copyPageLink(pageUrl)}>
+                <LinkIcon aria-hidden="true" />
+                Copy link
+              </Button>
+            </Tip>
           </div>
         </>
       )}
-      {/* While cropping these are locked, so the stage takes their room. A preview has none. */}
       {!viewOnly && (
-        <Accordion
-          type="single"
-          className={cn('mx-auto mt-3 w-full max-w-2xl', isCropping && 'hidden')}
-          collapsible>
-          <AccordionItem value="adjustments">
-            <AccordionTrigger>Adjustments</AccordionTrigger>
-            <AccordionContent>
-              <div className="grid gap-3 sm:grid-cols-3">
-                {sliders.map(({ label, value, set, min, max, unit }) => (
-                  <label key={label} className="grid gap-1.5 text-xs">
-                    <span className="flex justify-between gap-2">
-                      <span>{label}</span>
-                      <span className="text-muted-foreground">
-                        {value}
-                        {unit}
-                      </span>
+        // Beside the picture on a phone held sideways, where under it would leave no room to crop.
+        <div
+          data-picture-edit={isEditing || undefined}
+          className={cn(
+            'shrink-0',
+            isEditing && 'short:landscape:w-60 short:landscape:self-center short:landscape:pl-3'
+          )}>
+          {/* Hidden, not removed, while editing: the Edit button gets the focus back after. */}
+          <div
+            className={cn(
+              'flex shrink-0 items-center justify-center pt-2 sm:gap-1 sm:pt-3',
+              isEditing && 'hidden'
+            )}>
+            <div role="group" aria-label="Change" className="flex grow sm:grow-0 sm:gap-1">
+              {onEditWithAI && !hasFailed && (
+                <ToolButton onClick={onEditWithAI}>
+                  <WandSparklesIcon aria-hidden="true" />
+                  Edit with AI
+                </ToolButton>
+              )}
+              <ToolButton
+                ref={editButtonRef}
+                aria-label="Edit image"
+                disabled={isLocked}
+                onClick={startEditing}>
+                <SlidersHorizontalIcon aria-hidden="true" />
+                Edit
+              </ToolButton>
+            </div>
+            <Separator orientation="vertical" className="mx-1 h-6 sm:mx-2" />
+            <div role="group" aria-label="Save and share" className="flex grow sm:grow-0 sm:gap-1">
+              {canCopyImage() && (
+                <ToolButton
+                  aria-label={`Copy ${copyName}`}
+                  disabled={isLocked}
+                  onClick={() => void copyImage()}>
+                  {isCopied ? <CheckIcon aria-hidden="true" /> : <CopyIcon aria-hidden="true" />}
+                  {/* Both words hold the width, so the row doesn't shift. */}
+                  <span
+                    className="grid justify-items-center sm:justify-items-start"
+                    aria-hidden="true">
+                    <span className={cn('col-start-1 row-start-1', isCopied && 'invisible')}>
+                      Copy
                     </span>
-                    <Slider
-                      min={min}
-                      max={max}
-                      step={1}
-                      value={[value]}
-                      onValueChange={([next]) => set(next ?? (label === 'Blur' ? 0 : 100))}
-                      aria-label={label}
-                    />
-                  </label>
-                ))}
-              </div>
-            </AccordionContent>
-          </AccordionItem>
-          <AccordionItem value="metadata">
-            <AccordionTrigger>Image details</AccordionTrigger>
-            <AccordionContent>
-              <ImageMetadata image={image} file={file} naturalDimensions={naturalDimensions} />
-            </AccordionContent>
-          </AccordionItem>
-        </Accordion>
-      )}
-      {/* Hidden, not removed, while cropping: the Crop button gets the focus back after. */}
-      {!viewOnly && (
-        <div className={cn('flex shrink-0 justify-center pt-3', isCropping && 'hidden')}>
-          <div className="flex max-w-full flex-wrap items-center justify-center gap-1">
-            {onEditWithAI && !hasFailed && (
-              <Button type="button" variant="outline" onClick={onEditWithAI}>
-                <WandSparklesIcon aria-hidden="true" />
-                Edit with AI
-              </Button>
-            )}
-            {actions.map(({ label, icon, onClick, disabled, pressed }) => (
-              <Button
-                key={label}
-                ref={label === 'Crop image' ? cropButtonRef : undefined}
-                variant="outline"
-                size="icon"
-                className={cn(imageActionClassName, pressed && 'border-primary text-primary')}
-                disabled={disabled}
-                onClick={onClick}
-                title={label}
-                aria-label={label}
-                aria-pressed={pressed}>
-                {icon}
-              </Button>
-            ))}
+                    <span className={cn('col-start-1 row-start-1', !isCopied && 'invisible')}>
+                      Copied
+                    </span>
+                  </span>
+                </ToolButton>
+              )}
+              {canShare && (
+                <ToolButton
+                  aria-label={`Share ${copyName}`}
+                  disabled={isLocked}
+                  onClick={() => void shareImage()}>
+                  <ShareIcon aria-hidden="true" />
+                  Share
+                </ToolButton>
+              )}
+              <ToolButton
+                aria-label={`Download ${copyName}`}
+                disabled={isLocked}
+                // Not disabled while it works, which would drop its focus.
+                aria-disabled={isDownloading || undefined}
+                aria-busy={isDownloading || undefined}
+                onClick={() => void downloadImage()}>
+                {isDownloading ? (
+                  <Spinner aria-hidden="true" />
+                ) : (
+                  <DownloadIcon aria-hidden="true" />
+                )}
+                Download
+              </ToolButton>
+            </div>
           </div>
+          {isEditing && (
+            <div
+              role="group"
+              aria-label="Edit"
+              className="grid shrink-0 animate-in grid-cols-2 items-center gap-x-2 pt-3 duration-150 fade-in-0 sm:flex sm:justify-center sm:gap-x-4 short:landscape:grid short:landscape:gap-x-2 short:landscape:pt-0">
+              <Button
+                type="button"
+                variant="outline"
+                aria-label="Rotate right"
+                className="h-11 sm:pointer-fine:h-9"
+                onClick={rotateImage}>
+                <RotateCwSquareIcon aria-hidden="true" />
+                Rotate
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                aria-label="Flip left to right"
+                className="h-11 sm:pointer-fine:h-9"
+                onClick={flipImage}>
+                <TrianglesCenterlineDashedVerticalIcon aria-hidden="true" />
+                Flip
+              </Button>
+              {sliders.map(({ label, key }) => (
+                <div
+                  key={key}
+                  className="col-span-2 flex items-center gap-3 text-xs sm:max-w-64 sm:flex-1 short:landscape:max-w-none">
+                  <span className="w-16 shrink-0 sm:w-auto short:landscape:w-16">{label}</span>
+                  <Slider
+                    min={50}
+                    max={150}
+                    step={1}
+                    value={[edits[key]]}
+                    onValueChange={([next = 100]) => setEdits({ ...edits, [key]: next })}
+                    aria-label={label}
+                    className="h-11 sm:pointer-fine:h-9"
+                  />
+                  <span className="w-9 shrink-0 text-right text-muted-foreground tabular-nums">
+                    {edits[key]}%
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+          {/* Always mounted, so what it comes to say is announced. */}
+          <p
+            role="status"
+            className={
+              isEditing
+                ? 'shrink-0 pt-1 text-center text-xs text-balance text-muted-foreground'
+                : 'sr-only'
+            }>
+            {isEditing ? EDITS_NOTE : isCopied ? 'Image copied' : ''}
+          </p>
         </div>
       )}
-    </>
+    </TooltipProvider>
   );
 };
 
@@ -885,7 +1021,7 @@ const ImageEditorDialog = ({
     <Dialog open={Boolean(live)} onOpenChange={onOpenChange}>
       {/* The built-in close button is hidden for one that shows on the black stage. */}
       <DialogContent
-        className="flex h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] max-w-none flex-col gap-0 overflow-hidden border-border/70 bg-background p-3 text-foreground sm:h-[calc(100dvh-2rem)] sm:w-[calc(100vw-2rem)] sm:p-5 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pl-[max(1.25rem,env(safe-area-inset-left))] sm:pr-[max(1.25rem,env(safe-area-inset-right))] sm:pb-[max(1.25rem,env(safe-area-inset-bottom))] [&>button:last-child]:hidden"
+        className="flex h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] max-w-none flex-col short:landscape:has-[[data-picture-edit]]:flex-row gap-0 overflow-hidden border-border/70 bg-background p-3 text-foreground sm:h-[calc(100dvh-2rem)] sm:w-[calc(100vw-2rem)] sm:p-5 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pl-[max(1.25rem,env(safe-area-inset-left))] sm:pr-[max(1.25rem,env(safe-area-inset-right))] sm:pb-[max(1.25rem,env(safe-area-inset-bottom))] [&>button:last-child]:hidden"
         onCloseAutoFocus={(event) => {
           const runAfter = afterClose.current;
           afterClose.current = undefined;

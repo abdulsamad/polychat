@@ -584,7 +584,8 @@ const ZoomableImage = ({
       {/* The first stop for focus when the viewer opens, so the keys work at once. */}
       <div
         ref={viewportRef}
-        tabIndex={0}
+        // Locked, its keys do nothing.
+        tabIndex={locked ? -1 : 0}
         role="group"
         aria-label={label}
         // On the viewport only, so arrow keys on the zoom buttons stay theirs.

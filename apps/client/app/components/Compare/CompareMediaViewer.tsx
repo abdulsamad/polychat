@@ -13,8 +13,8 @@ import {
   Columns2Icon,
   FilmIcon,
   ImageOffIcon,
+  Maximize2Icon,
   RectangleHorizontalIcon,
-  SlidersHorizontalIcon,
   TrophyIcon,
   XIcon,
 } from 'lucide-react';
@@ -144,7 +144,7 @@ const CompareMediaViewer = ({
       .forEach((video) => video.pause());
   }, [scroller, isGrid, activeIndex]);
 
-  // Arrow keys need focus back inside the viewer. The editor returns focus to its Edit button
+  // Arrow keys need focus back inside the viewer. The editor returns focus to its Open button
   // itself, but when the image failed that button is gone, and this is where focus lands.
   useEffect(() => {
     if (!editingColumnId && wasEditingRef.current) contentRef.current?.focus();
@@ -362,10 +362,10 @@ const CompareMediaViewer = ({
                             variant="outline"
                             size="icon"
                             className="absolute top-2 right-2 size-9 bg-background/85 shadow-sm backdrop-blur-sm"
-                            title="Edit image"
-                            aria-label={`Edit image from ${label}`}
+                            title="Open image"
+                            aria-label={`Open image from ${label}`}
                             onClick={() => setEditingColumnId(id)}>
-                            <SlidersHorizontalIcon />
+                            <Maximize2Icon />
                           </Button>
                         </>
                       ) : video && playbackUrl && video.status !== 'expired' ? (
