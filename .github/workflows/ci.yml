@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push to a pull request stops the run of the one before.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Typecheck, test and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # Takes the version from packageManager in package.json.
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          # The backup tests don't finish on Node 22.
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Typecheck client
+        run: pnpm --filter client run typecheck
+      - name: Typecheck serverless
+        run: apps/serverless/node_modules/.bin/tsc -p apps/serverless/tsconfig.json --noEmit
+      - name: Typecheck utils
+        run: packages/utils/node_modules/.bin/tsc -p packages/utils/tsconfig.json --noEmit
+      - name: Unit tests
+        run: pnpm test
+      - name: Build
+        run: pnpm build
