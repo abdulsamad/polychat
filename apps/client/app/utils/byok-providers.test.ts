@@ -3638,3 +3638,126 @@ test('a new picture is drawn as before, and only a chat with pictures gets the l
   // The same tools with and without pictures, or caches miss.
   assert.deepEqual(plain.chats[0].tools, withList.tools);
 });
+
+const claudeReply = (blocks: object[], stop: string) =>
+  anthropicSse([
+    {
+      type: 'message_start',
+      message: {
+        id: 'msg_1',
+        type: 'message',
+        role: 'assistant',
+        model: 'claude-opus-5-6',
+        content: [],
+        stop_reason: null,
+        usage: { input_tokens: 10, output_tokens: 0 },
+      },
+    },
+    ...blocks,
+    { type: 'content_block_stop', index: 0 },
+    {
+      type: 'message_delta',
+      delta: { stop_reason: stop, stop_sequence: null },
+      usage: { output_tokens: 5 },
+    },
+    { type: 'message_stop' },
+  ]);
+const claudePythonCall = (id: string) =>
+  claudeReply(
+    [
+      {
+        type: 'content_block_start',
+        index: 0,
+        content_block: { type: 'tool_use', id, name: 'run_python', input: {} },
+      },
+      {
+        type: 'content_block_delta',
+        index: 0,
+        delta: { type: 'input_json_delta', partial_json: '{"code":"print(1)"}' },
+      },
+    ],
+    'tool_use'
+  );
+const claudeText = (text: string) =>
+  claudeReply(
+    [
+      { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } },
+    ],
+    'end_turn'
+  );
+
+test("Claude keeps a reply's steps: the newest tool result is marked, and only that one", async () => {
+  const marksIn = (value: unknown) => JSON.stringify(value).match(/"cache_control"/g)?.length ?? 0;
+  const messages = buildContextMessages(
+    [
+      { role: 'user', content: 'Hello' },
+      { role: 'assistant', content: 'Hi' },
+    ],
+    'Total sales?',
+    undefined,
+    { hosted: false }
+  );
+  const send = async (
+    provider: 'anthropic' | 'openrouter' | 'openai',
+    model: string,
+    respond: (index: number) => Response
+  ) => {
+    const calls = stubFetch((_call, index) => respond(index));
+    const parts = await readAll(
+      await pythonChat(async () => ({ output: '1' }), {
+        provider,
+        model,
+        prompt: undefined,
+        imageAttachments: undefined,
+        messages,
+        getProjectText: async () => 'The rent is 900.',
+      })
+    );
+    assert.equal(
+      parts.find((part) => part.type === 'error'),
+      undefined,
+      provider
+    );
+    assert.equal(calls.length, 3, provider);
+    return calls.map(({ body }) => body);
+  };
+
+  const claude = await send('anthropic', 'claude-opus-5-6', (index) =>
+    index < 2 ? claudePythonCall(`toolu_${index}`) : claudeText('Two.')
+  );
+  // The project's text and the last answer.
+  assert.equal(marksIn(claude[0]), 2);
+  for (const body of claude.slice(1)) {
+    const results = body.messages
+      .flatMap(({ content }: { content: unknown }) => (Array.isArray(content) ? content : []))
+      .filter(({ type }: { type: string }) => type === 'tool_result');
+    assert.deepEqual(
+      results.map((result: object) => marksIn(result)),
+      [...results.slice(1).map(() => 0), 1]
+    );
+    // Claude takes four.
+    assert.equal(marksIn(body), 3);
+    // What came before is sent as it was, or the copy is never found.
+    assert.deepEqual(body.messages.slice(0, claude[0].messages.length), claude[0].messages);
+    assert.deepEqual([body.system, body.tools], [claude[0].system, claude[0].tools]);
+  }
+
+  const viaOpenRouter = await send('openrouter', 'anthropic/claude-opus-5.6', (index) =>
+    index < 2 ? pythonCall('print(1)', `call_${index}`) : textReply('Two.')
+  );
+  assert.deepEqual(
+    viaOpenRouter.map((body) =>
+      body.messages
+        .filter(({ role }: { role: string }) => role === 'tool')
+        .map((message: object) => marksIn(message))
+    ),
+    [[], [1], [0, 1]]
+  );
+
+  // The others keep copies by themselves.
+  const gpt = await send('openai', 'gpt-test', (index) =>
+    index < 2 ? pythonCall('print(1)', `call_${index}`) : textReply('Two.')
+  );
+  assert.equal(marksIn(gpt), 0);
+});
