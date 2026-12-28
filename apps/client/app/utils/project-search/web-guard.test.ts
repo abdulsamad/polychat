@@ -363,7 +363,7 @@ for (const [provider, model, reply] of kinds) {
     const { calls, text } = await run(provider, model, [() => reply(['Hello [S1].'], [])]);
     assert.equal(
       JSON.stringify(calls[0].body)
-        .replace(/When the user asks you.*December 26, 2026\./, 'INSTRUCTIONS')
+        .replace(/When the user asks to find.*December 26, 2026\./, 'INSTRUCTIONS')
         .replace('What does https://example.com/post say about our refunds?', 'PROMPT'),
       REQUESTS[provider]
     );
