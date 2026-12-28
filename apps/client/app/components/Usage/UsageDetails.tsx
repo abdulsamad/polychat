@@ -1,17 +1,22 @@
 import {
+  memo,
+  useCallback,
   useLayoutEffect,
   useRef,
+  useState,
   type ComponentProps,
   type ElementType,
   type ReactNode,
 } from 'react';
 import { useAtomValue, type ExtractAtomValue } from 'jotai';
 import { ChevronLeftIcon, ChevronRightIcon, XIcon } from 'lucide-react';
+import { motion, useTransform, type MotionValue } from 'motion/react';
 
 import { Button } from '@/components/ui/button';
 import CopyButton from '@/components/Message/CopyButton';
+import { useBackDismiss } from '@/hooks/useBackDismiss';
+import usePageStack from '@/hooks/usePageStack';
 import useSentContext from '@/hooks/useSentContext';
-import useViewSlide from '@/hooks/useViewSlide';
 import { threadAtom } from '@/store';
 import { chatUsageAtom } from '@/store/chat-usage';
 import { cn } from '@/utils';
@@ -354,7 +359,8 @@ const getChatMore = ({ stats, replies, replyCount }: ChatUsage, hasPrice: boolea
   return { label, listed, notes };
 };
 
-const ChatMore = ({
+/** Kept, as every page is drawn again when one opens and a long chat has hundreds of rows. */
+const ChatMore = memo(function ChatMore({
   usage,
   hasPrice,
   seen,
@@ -364,7 +370,7 @@ const ChatMore = ({
   hasPrice: boolean;
   seen: Seen;
   onShow: (id: string, row: string) => void;
-}) => {
+}) {
   const { stats, replyCount } = usage;
   const { averageTokensPerSecond, medianTtftMs } = stats;
   const { listed, notes } = getChatMore(usage, hasPrice, seen);
@@ -382,7 +388,7 @@ const ChatMore = ({
                 onClick={() => onShow(reply.id, reply.id)}
                 className={cn(
                   PRESSABLE,
-                  'grid min-h-9 scroll-mt-16 grid-cols-[1.75rem_minmax(0,1fr)_auto_auto] items-center gap-x-2 @max-[18rem]:grid-cols-[minmax(0,1fr)_auto_auto]'
+                  'grid min-h-9 grid-cols-[1.75rem_minmax(0,1fr)_auto_auto] items-center gap-x-2 @max-[18rem]:grid-cols-[minmax(0,1fr)_auto_auto]'
                 )}>
                 <span className="text-xs text-muted-foreground tabular-nums @max-[18rem]:sr-only">
                   {reply.position}
@@ -414,7 +420,7 @@ const ChatMore = ({
       <Notes notes={notes} />
     </>
   );
-};
+});
 
 const ChatDetails = ({
   usage,
@@ -502,11 +508,61 @@ const ChatDetails = ({
 export interface UsagePage {
   replyId?: string;
   isMore?: boolean;
-  /** The row pressed on it and how far it was scrolled, once another page is open over it. */
-  left?: { row: string; scrollTop: number };
+  /** The row pressed on it, once another page is open over it. */
+  row?: string;
 }
 
-/** What the open chat used, or one of its replies, in pages that slide over each other. */
+const getPageKey = ({ replyId, isMore }: UsagePage, index: number) =>
+  `${index} ${replyId ?? 'chat'} ${isMore ? 'more' : ''}`;
+
+const PageView = ({
+  position,
+  index,
+  isOpen,
+  children,
+}: {
+  position: MotionValue<number>;
+  index: number;
+  isOpen: boolean;
+  children: ReactNode;
+}) => {
+  const x = useTransform(position, (at) => `${(index - at) * 100}%`);
+  return (
+    <motion.div
+      style={{ x }}
+      inert={!isOpen}
+      className={cn(
+        'max-h-[calc(var(--usage-room)-var(--usage-header,3.25rem))] w-full touch-pan-y overflow-x-hidden overflow-y-auto overscroll-contain px-4 pt-1 pb-[max(1rem,env(safe-area-inset-bottom))]',
+        isOpen ? 'relative' : 'absolute top-0 left-0'
+      )}>
+      {children}
+    </motion.div>
+  );
+};
+
+/** A line of the header. It fades into the next page's, unless that says the same. */
+const HeaderLine = ({
+  position,
+  index,
+  lines,
+  children,
+}: {
+  position: MotionValue<number>;
+  index: number;
+  /** This line on every page. */
+  lines: string[];
+  children: ReactNode;
+}) => {
+  const opacity = useTransform(position, (at) => {
+    const away = Math.abs(index - at);
+    if (lines[index] === lines[index + Math.sign(at - index)]) return away <= 0.5 ? 1 : 0;
+    // Readable for most of a slow swipe, and never both in full.
+    return Math.min(1, Math.max(0, 3 - 5.5 * away));
+  });
+  return <motion.div style={{ opacity }}>{children}</motion.div>;
+};
+
+/** What the open chat used, or one of its replies, in pages that lie beside each other. */
 const UsageDetails = ({
   pages,
   onPagesChange,
@@ -529,88 +585,131 @@ const UsageDetails = ({
   // The example chats were not the person's own run, so they have no price.
   const hasPrice = !useAtomValue(threadAtom)?.metadata.isDemo;
   const rootRef = useRef<HTMLDivElement>(null);
-  const bodyRef = useRef<HTMLDivElement>(null);
-  const aboutRef = useRef<HTMLParagraphElement>(null);
-  const saidRef = useRef<(string | null | undefined)[]>([]);
+  const headerRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const shownRef = useRef(pages);
-  const { capture, play } = useViewSlide(rootRef, bodyRef);
-  const page = pages[pages.length - 1];
-  const under = pages.at(-2);
-  const findReply = ({ replyId }: UsagePage) => usage.replies.find(({ id }) => id === replyId);
-  const reply = findReply(page);
-  // A reply that is gone, as while it is written again, leaves the chat.
-  const isMore = page.isMore && (reply || !page.replyId);
+  /** Closed pages that are still on their way out. */
+  const [leaving, setLeaving] = useState<UsagePage[]>([]);
+  const depth = pages.length - 1;
 
-  const change = (next: UsagePage[]) => {
-    capture();
-    saidRef.current = [titleRef, aboutRef].map(({ current }) => current?.textContent);
-    onPagesChange(next);
+  const open = (next: UsagePage, row: string) => {
+    setLeaving([]);
+    onPagesChange([...pages.slice(0, -1), { ...pages[depth], row }, next]);
   };
-  const open = (next: UsagePage, row: string) =>
-    change([
-      ...pages.slice(0, -1),
-      { ...page, left: { row, scrollTop: rootRef.current?.scrollTop ?? 0 } },
-      next,
-    ]);
-  const openReply = (replyId: string, row: string) => open({ replyId }, row);
-  const openMore = () => open({ replyId: reply?.id, isMore: true }, MORE_ROW);
+  const goBack = () => {
+    if (!depth) return;
+    setLeaving([pages[depth], ...leaving]);
+    onPagesChange(pages.slice(0, -1));
+  };
+  const { boxRef, position, swipeHandlers } = usePageStack({
+    depth,
+    onBack: goBack,
+    onSettle: () => setLeaving([]),
+  });
+  // One opened on a reply closes from there: nobody has been on the chat's page under it.
+  useBackDismiss(goBack, depth > (pages[0].row ? 0 : 1));
 
   // The pressed button goes with the page it was on.
   useLayoutEffect(() => {
     const before = shownRef.current;
     shownRef.current = pages;
     if (before === pages) return;
-    const isBack = pages.length < before.length;
-    const left = isBack ? pages[pages.length - 1].left : undefined;
-    const root = rootRef.current;
-    root?.scrollTo(0, left?.scrollTop ?? 0);
-    const row = left && root?.querySelector<HTMLElement>(`[${ROW_ID}="${CSS.escape(left.row)}"]`);
-    // Safari would center the row, though it is in view.
-    (row ?? titleRef.current)?.focus({ preventScroll: true });
-    row?.scrollIntoView({ block: 'nearest' });
-    play(isBack ? 'back' : 'forward');
-    [titleRef, aboutRef].forEach(({ current: line }, at) => {
-      if (line?.textContent === saidRef.current[at]) return;
-      line?.animate({ opacity: [0, 1] }, { duration: 150, easing: 'ease-out' });
-    });
-  }, [pages, play]);
+    const id = pages.length < before.length ? pages[pages.length - 1].row : undefined;
+    const view = boxRef.current?.children[pages.length - 1];
+    const row = id && view?.querySelector<HTMLElement>(`[${ROW_ID}="${CSS.escape(id)}"]`);
+    (row || titleRef.current)?.focus({ preventScroll: true });
+    if (!row || !view) return;
+    // Out of view only when the page was drawn again. scrollIntoView would move the box sideways.
+    const [{ top, bottom }, box] = [row.getBoundingClientRect(), view.getBoundingClientRect()];
+    if (top < box.top || bottom > box.bottom) view.scrollTop += top - box.top;
+  }, [pages, boxRef]);
 
-  const about = reply ? 'This reply' : 'This chat';
-  const more = isMore
-    ? reply
-      ? getReplyMore(reply).label
-      : getChatMore(usage, hasPrice, seen).label
-    : undefined;
+  useLayoutEffect(() => {
+    const header = headerRef.current;
+    if (!header) return;
+    const observer = new ResizeObserver(() =>
+      rootRef.current?.style.setProperty('--usage-header', `${header.offsetHeight}px`)
+    );
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, []);
+
+  const views = [...pages, ...leaving].map((page, index) => {
+    const reply = usage.replies.find(({ id }) => id === page.replyId);
+    // A reply that is gone, as while it is written again, leaves the chat.
+    const isMore = Boolean(page.isMore && (reply || !page.replyId));
+    const about = reply ? 'This reply' : 'This chat';
+    const more =
+      isMore && (reply ? getReplyMore(reply).label : getChatMore(usage, hasPrice, seen).label);
+    return {
+      key: getPageKey(page, index),
+      reply,
+      isMore,
+      title: more || about,
+      about: reply ? reply.question : more ? about : count(usage.replyCount, 'reply', 'replies'),
+      backLabel: isMore ? 'every reply' : about.toLowerCase(),
+    };
+  });
+  const titles = views.map(({ title }) => title);
+  const abouts = views.map(({ about }) => about);
+  const backOpacity = useTransform(position, [0, 1], [0, 1]);
+  const openRef = useRef(open);
+  useLayoutEffect(() => {
+    openRef.current = open;
+  });
+  const openReply = useCallback(
+    (replyId: string, row: string) => openRef.current({ replyId }, row),
+    []
+  );
+  const openMore = () => open({ replyId: views[depth].reply?.id, isMore: true }, MORE_ROW);
+
   return (
     <div
       ref={rootRef}
-      className="@container relative min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain px-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-[0.8125rem] leading-5 contrast-more:[&_.text-muted-foreground]:text-foreground">
-      <div className="sticky top-0 z-10 -mx-4 mb-1 flex items-center gap-1 bg-popover px-4 py-2.5">
-        {under && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="-ml-2 size-8 shrink-0 pointer-coarse:size-11"
-            onClick={() => change(pages.slice(0, -1))}>
-            <ChevronLeftIcon className="size-4" />
-            <span className="sr-only">
-              Back to {under.isMore ? 'every reply' : findReply(under) ? 'this reply' : 'this chat'}
-            </span>
-          </Button>
+      {...swipeHandlers}
+      className="@container flex touch-pan-y min-h-0 flex-col text-[0.8125rem] leading-5 contrast-more:[&_.text-muted-foreground]:text-foreground">
+      <div ref={headerRef} className="relative flex shrink-0 items-center gap-1 px-4 py-2.5">
+        {views.length > 1 && (
+          <motion.div
+            style={{ opacity: backOpacity }}
+            inert={!depth}
+            className="absolute top-1/2 left-2 z-10 -translate-y-1/2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-8 pointer-coarse:size-11"
+              onClick={goBack}>
+              <ChevronLeftIcon className="size-4" />
+              <span className="sr-only">Back to {views[Math.max(0, depth - 1)].backLabel}</span>
+            </Button>
+          </motion.div>
         )}
-        <div className="min-w-0 flex-1">
-          <Title
-            ref={titleRef}
-            tabIndex={-1}
-            data-usage-title
-            className="text-sm leading-5 font-semibold tracking-normal outline-none">
-            {more || about}
-          </Title>
-          <p ref={aboutRef} className="truncate text-xs text-muted-foreground">
-            {reply ? reply.question : more ? about : count(usage.replyCount, 'reply', 'replies')}
-          </p>
+        <div className="relative min-w-0 flex-1">
+          {views.map(({ key, title, about }, index) => {
+            const isOpen = index === depth;
+            const Heading = isOpen ? Title : 'p';
+            return (
+              <div
+                key={key}
+                aria-hidden={!isOpen || undefined}
+                className={cn(
+                  index > 0 && 'pl-7 pointer-coarse:pl-10',
+                  !isOpen && 'pointer-events-none absolute inset-x-0 top-0'
+                )}>
+                <HeaderLine position={position} index={index} lines={titles}>
+                  <Heading
+                    {...(isOpen && { ref: titleRef, tabIndex: -1, 'data-usage-title': true })}
+                    className="text-sm leading-5 font-semibold tracking-normal outline-none">
+                    {title}
+                  </Heading>
+                </HeaderLine>
+                <HeaderLine position={position} index={index} lines={abouts}>
+                  <p className="truncate text-xs text-muted-foreground">{about}</p>
+                </HeaderLine>
+              </div>
+            );
+          })}
         </div>
         <Button
           type="button"
@@ -622,29 +721,33 @@ const UsageDetails = ({
           <span className="sr-only">Close</span>
         </Button>
       </div>
-      <div ref={bodyRef}>
-        {reply ? (
-          isMore ? (
-            <ReplyMore reply={reply} />
-          ) : (
-            <ReplyDetails
-              reply={reply}
-              hasPrice={hasPrice}
-              onJump={reply.id === openedOnId ? undefined : () => onJump(reply.id)}
-              onMore={openMore}
-            />
-          )
-        ) : isMore ? (
-          <ChatMore usage={usage} hasPrice={hasPrice} seen={seen} onShow={openReply} />
-        ) : (
-          <ChatDetails
-            usage={usage}
-            hasPrice={hasPrice}
-            seen={seen}
-            onShow={openReply}
-            onMore={openMore}
-          />
-        )}
+      <div ref={boxRef} className="relative overflow-clip">
+        {views.map(({ key, reply, isMore }, index) => (
+          <PageView key={key} position={position} index={index} isOpen={index === depth}>
+            {reply ? (
+              isMore ? (
+                <ReplyMore reply={reply} />
+              ) : (
+                <ReplyDetails
+                  reply={reply}
+                  hasPrice={hasPrice}
+                  onJump={reply.id === openedOnId ? undefined : () => onJump(reply.id)}
+                  onMore={openMore}
+                />
+              )
+            ) : isMore ? (
+              <ChatMore usage={usage} hasPrice={hasPrice} seen={seen} onShow={openReply} />
+            ) : (
+              <ChatDetails
+                usage={usage}
+                hasPrice={hasPrice}
+                seen={seen}
+                onShow={openReply}
+                onMore={openMore}
+              />
+            )}
+          </PageView>
+        ))}
       </div>
     </div>
   );
