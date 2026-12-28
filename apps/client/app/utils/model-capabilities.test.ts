@@ -20,6 +20,7 @@ import {
   getThinkingLevels,
   getThinkingUnavailable,
   hasOpenAIVisionModelId,
+  takesPictures,
   hasReasoningModelId,
 } from './model-capabilities';
 
@@ -375,4 +376,17 @@ test('web search says why it is unavailable, and only then', () => {
     reason('openrouter', 'perplexity/sonar', { supportsTools: false }),
     'always-searches'
   );
+});
+
+test('knows which image models of OpenAI and Google take pictures', () => {
+  for (const [provider, id, takes] of [
+    ['openai', 'gpt-image-2', true],
+    ['openai', 'chatgpt-image-latest', true],
+    ['openai', 'dall-e-3', false],
+    ['google', 'gemini-2.5-flash-image', true],
+    ['google', 'imagen-4.0-generate-001', false],
+    ['openrouter', 'google/gemini-nano-banana-3', false],
+  ] as const) {
+    assert.equal(takesPictures(provider, id), takes, id);
+  }
 });

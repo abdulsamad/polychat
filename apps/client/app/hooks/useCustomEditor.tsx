@@ -35,13 +35,16 @@ import { putBackDraft } from '@/utils/editor-html';
 import { getActiveWorkspaceAccount, getAnonymousWorkspaceAccount } from '@/utils/storage';
 import { isReadingFile } from '@/utils/chat-context';
 import { canModelReadFiles } from '@/utils/message-actions';
+import { getWebAccess } from '@/utils/model-capabilities';
 import { readLinkedMessage } from '@/utils/message-link';
 import { getOpenedSource } from '@/utils/opened-sources';
 import { describeLargePdfs, describePdfPages, getLargePdfs } from '@/utils/pdf';
 import { countPromptChars, describeSharesForPerson } from '@/utils/project-files';
 import { fitInProject } from '@/utils/projects';
 import { DATA_FILE_ACCEPT, DOCUMENT_ACCEPT, isPdf, isPythonFile } from '@/utils/python/chat-files';
+import { MAX_EDITED_PICTURES, toPictureToEdit } from '@/utils/chat-pictures';
 import {
+  attachAgain,
   describeUnsupportedFiles,
   fitInChat,
   getUploadBytes,
@@ -63,9 +66,10 @@ import useFileDrop, {
 } from './useFileDrop';
 
 import useSubmitMessage from './useSubmitMessage';
+import { useWebSearch } from './useWebSearch';
 
 // The placeholder reads this on every repaint: who answers, and that a prompt waits for a reply.
-const placeholderState = { isReplying: false, assistantName: '' };
+const placeholderState = { isReplying: false, isEditingPicture: false, assistantName: '' };
 
 const extensions = [
   composerKit,
@@ -73,9 +77,11 @@ const extensions = [
     placeholder: () =>
       placeholderState.isReplying
         ? 'Add a follow-up - it sends after this reply'
-        : placeholderState.assistantName
-          ? `Message ${placeholderState.assistantName}...`
-          : 'Ask anything...',
+        : placeholderState.isEditingPicture
+          ? 'Describe the change...'
+          : placeholderState.assistantName
+            ? `Message ${placeholderState.assistantName}...`
+            : 'Ask anything...',
   }),
 ];
 
@@ -292,6 +298,7 @@ const useCustomEditor = () => {
     onDrop: (files) => void addImageFiles(files),
   });
 
+  const isEditingPicture = imageAttachments.some(({ editOf }) => editOf);
   const removeImageAttachment = useCallback((id: string) => {
     setImageAttachments((current) => current.filter((attachment) => attachment.id !== id));
   }, []);
@@ -438,9 +445,61 @@ const useCustomEditor = () => {
   useEffect(() => {
     placeholderState.isReplying = isChatLoading;
     placeholderState.assistantName = assistantName;
+    placeholderState.isEditingPicture = isEditingPicture;
     // An empty transaction repaints the placeholder; nothing in the document changes.
     if (editor && !editor.isDestroyed) editor.view.dispatch(editor.state.tr);
-  }, [assistantName, editor, isChatLoading]);
+  }, [assistantName, editor, isChatLoading, isEditingPicture]);
+
+  // Gemini before 3 drops the image tool while it searches.
+  const webSearch = useWebSearch(selectedModel);
+  const isToolReplaced = Boolean(
+    webSearch?.isOn &&
+    webSearch.service !== 'firecrawl' &&
+    selectedModel?.provider &&
+    getWebAccess(selectedModel.provider, selectedModel.name, selectedModel.supportsTools)
+      .replacesImageTool
+  );
+  /** Whether a picture sent with the next message can be changed, by the chat's model or its tool. */
+  const canEditPictures =
+    isByok &&
+    canAttachImages &&
+    (selectedModel?.type === 'image' ||
+      (selectedModel?.type === 'text' &&
+        selectedModel.supportsTools !== false &&
+        thread?.settings.profile !== 'grammar-corrector' &&
+        !isToolReplaced &&
+        models.some(
+          ({ type, provider, disabled, supportsImageReferences }) =>
+            type === 'image' &&
+            provider === selectedModel.provider &&
+            !disabled &&
+            supportsImageReferences
+        )));
+  /** The originals of the copies still being read. */
+  const readingCopies = useRef(new Set<string>());
+  const editPicture = useCallback(
+    async (picture: ImageAttachment) => {
+      editor?.commands.focus('end');
+      const copy = toPictureToEdit(picture);
+      const original = copy.editOf ?? copy.id;
+      const originals = new Set([
+        ...store.get(composerAttachmentsAtom).flatMap(({ editOf }) => editOf ?? []),
+        ...readingCopies.current,
+      ]);
+      if (originals.has(original)) return;
+      if (originals.size >= MAX_EDITED_PICTURES) {
+        toast.error(`You can edit up to ${MAX_EDITED_PICTURES} pictures at once.`);
+        return;
+      }
+      readingCopies.current.add(original);
+      try {
+        await addImageFiles([attachAgain(copy)]);
+      } finally {
+        readingCopies.current.delete(original);
+      }
+    },
+    [addImageFiles, editor, store]
+  );
 
   // On a desktop, the composer is ready to type in when the page loads and when a chat opens. Not
   // on touch screens, where focusing it would open the keyboard over the chat.
@@ -632,6 +691,7 @@ const useCustomEditor = () => {
       ...(canAttachDocuments ? [...DOCUMENT_ACCEPT, ...OLD_OFFICE_ACCEPT] : []),
     ].join(','),
     addImageFiles,
+    editPicture: canEditPictures ? editPicture : undefined,
     removeImageAttachment,
     dropTargetRef,
     fileDrop: fileDrag && getDropState(fileDrag),

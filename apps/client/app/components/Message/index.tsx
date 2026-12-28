@@ -1,4 +1,5 @@
 import {
+  Fragment,
   memo,
   useEffect,
   useRef,
@@ -66,6 +67,9 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import ImageGenerating from '@/components/Thread/ImageGenerating';
+import { composerAtom } from '@/hooks/useChatTools';
+import { getMadePicture, isEditablePicture } from '@/utils/chat-pictures';
+import { PictureQuestion, SourcePictures } from './ChatPictures';
 import FoundImages from './FoundImages';
 import SaveReportButton from '@/components/SavedReports/SaveReportButton';
 import {
@@ -189,6 +193,7 @@ const MessageContent = ({
   imageAttachments,
   fileAttachments,
   pendingImages = 0,
+  editedPictures,
   pythonRuns,
   pythonProgress,
   sources,
@@ -280,6 +285,12 @@ const MessageContent = ({
       ? () => openChatImage(chatImageId(id, attachment.id))
       : undefined;
   const isUser = role === 'user';
+  const editPicture = useAtomValue(composerAtom)?.editPicture;
+  const getEdit = (picture: ImageAttachmentData) =>
+    editPicture && !isSelectionMode && isEditablePicture(picture)
+      ? () => editPicture(picture)
+      : undefined;
+  const mainPicture = isImage && getMadePicture({ id, type, image_url: image });
   // Demo replies are examples, not a run the visitor made. A demo captured with an API key says
   // so, since a free model can't search or make images.
   const displayModel = thread?.metadata.isDemo
@@ -729,6 +740,7 @@ const MessageContent = ({
                     image={image}
                     model={displayModel}
                     onOpen={() => openChatImage?.(chatImageId(id))}
+                    onEdit={mainPicture ? getEdit(mainPicture) : undefined}
                     viewerId={chatImageId(id)}
                   />
                 ) : isVideo && video ? (
@@ -839,30 +851,45 @@ const MessageContent = ({
                         key={attachment.id}
                         attachment={attachment}
                         compact
+                        onEdit={getEdit(attachment)}
                         onOpen={openAttachment(attachment)}
                         onCheck={openDataCheck && (() => openDataCheck(attachment))}
                         viewerId={chatImageId(id, attachment.id)}
                       />
                     ))}
                     {fileAttachments?.map((attachment) => (
-                      <ImageAttachment
-                        key={attachment.id}
-                        attachment={attachment}
-                        onOpen={openAttachment(attachment)}
-                        onCheck={openDataCheck && (() => openDataCheck(attachment))}
-                        viewerId={chatImageId(id, attachment.id)}
-                        // Pictures the assistant made are the answer, so show them full size.
-                        compact={isUser || !isDrawableImage(attachment)}
-                      />
+                      <Fragment key={attachment.id}>
+                        <ImageAttachment
+                          attachment={attachment}
+                          onEdit={getEdit(attachment)}
+                          onOpen={openAttachment(attachment)}
+                          onCheck={openDataCheck && (() => openDataCheck(attachment))}
+                          viewerId={chatImageId(id, attachment.id)}
+                          // Pictures the assistant made are the answer, so show them full size.
+                          compact={isUser || !isDrawableImage(attachment)}
+                        />
+                        {attachment.madeFrom && (
+                          <SourcePictures ids={attachment.madeFrom} label="Made from" />
+                        )}
+                      </Fragment>
                     ))}
                     {!isUser && pythonRuns?.length && requestState !== 'streaming' ? (
                       <SaveReportButton runs={pythonRuns} messageId={id} />
                     ) : null}
                     {/* Holds the place of each picture the reply's image tool is still making. */}
                     {requestState === 'streaming' &&
-                      Array.from({ length: pendingImages }, (_, index) => (
-                        <ImageGenerating key={index} />
-                      ))}
+                      Array.from({ length: pendingImages }, (_, index) => {
+                        const edited = editedPictures?.[index];
+                        return edited ? (
+                          <Fragment key={index}>
+                            <SourcePictures ids={edited} label="Working from" />
+                            <ImageGenerating label="Editing image..." />
+                          </Fragment>
+                        ) : (
+                          <ImageGenerating key={index} />
+                        );
+                      })}
+                    {!isUser && requestState === 'streaming' && <PictureQuestion />}
                     {!isUser && (
                       <Sources
                         sources={sources}

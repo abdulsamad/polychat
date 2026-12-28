@@ -158,6 +158,12 @@ export type ImageAttachment = NonNullable<
   /** Of a picture kept apart, in pixels, so the page can hold its place until it is read. */
   width?: number;
   height?: number;
+  /** Of a picture a reply made: what it was asked to show. */
+  description?: string;
+  /** Of one a reply made from others of its chat: their ids. */
+  madeFrom?: string[];
+  /** Attached with Edit with AI: the id of the chat's picture it is a copy of. */
+  editOf?: string;
 };
 export type ImageReference = z.infer<typeof referenceImageSchema>;
 export type VideoReference = z.infer<typeof referenceMediaSchema>;

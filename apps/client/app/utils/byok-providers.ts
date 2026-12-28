@@ -50,6 +50,12 @@ import type { ByokProvider } from './byok-vault';
 import type { IBaseModelConfig } from '@/store';
 import { describeFilesNotSent, isReadingFile, type ContextMessage } from './chat-context';
 import {
+  describeChatPictures,
+  MAX_PICTURE_DESCRIPTION,
+  pickPictures,
+  type ChatPicture,
+} from './chat-pictures';
+import {
   getIgnoredSampling,
   getMaxOutputTokens,
   getThinkingUnavailable,
@@ -458,9 +464,34 @@ const describeProviderError = (
 /** An image model from the chat model's own provider, offered to it as a generate_image tool. */
 export interface ImageToolOptions {
   model: availableModelsType;
-  /** The user's attached images, sent only when the image model accepts references. */
+  /** The provider's image model that also takes pictures, if it has one. */
+  editModel?: availableModelsType;
+  /** The user's attached images, which a call that names no picture goes by. */
   referenceImages?: ImageAttachment[];
+  /** Those of the chat that a call can change. */
+  pictures?: readonly ChatPicture[];
+  /** The picture with its content, or null when this browser no longer has it. */
+  readPicture?: (file: ImageAttachment) => Promise<ImageAttachment | null>;
+  /** Asks the person which pictures to change. Nothing means none. */
+  askAboutPictures?: (question: {
+    prompt: string;
+    suggested: readonly ChatPicture[];
+  }) => Promise<readonly ChatPicture[] | undefined>;
 }
+
+type MadePicture =
+  | {
+      base64: string;
+      mediaType: string;
+      usage?: ChatResponseMetadata['usage'];
+      model: availableModelsType;
+      description: string;
+      madeFrom: string[];
+      /** What the model is told of it. */
+      text: string;
+    }
+  /** Nothing was made or paid for. One that named no picture there is may be tried once more. */
+  | { problem: string; isMisnamed?: true };
 
 export interface PythonToolOptions extends PythonFiles {
   /** Runs one piece of code. It rejects only when Python itself could not run, or on Stop. */
@@ -671,30 +702,125 @@ export const streamByokText = async ({
   /** Else it is the provider's own web tool. */
   const isFirecrawlTool = (toolName: string) =>
     Boolean(firecrawlTools && toolName in firecrawlTools);
+  let sendPictureProgress: (() => void) | undefined;
+  /** By tool call. */
+  const editedPictures = new Map<string, string[]>();
+  /** Calls that wait for the person are not making anything yet. */
+  let heldPictures = 0;
+  let wasEditRefused = false;
+  let lastPictureQuestion: Promise<unknown> = Promise.resolve();
+  /** One at a time, since calls of a step run side by side. A no counts for the rest of the reply. */
+  const askAboutPictures = async (prompt: string, suggested: readonly ChatPicture[]) => {
+    heldPictures += 1;
+    sendPictureProgress?.();
+    const asking = lastPictureQuestion.then(async () => {
+      if (wasEditRefused || signal?.aborted) return undefined;
+      const answer = await imageTool?.askAboutPictures?.({ prompt, suggested });
+      if (!answer?.length) wasEditRefused = true;
+      return answer;
+    });
+    lastPictureQuestion = asking.catch(() => undefined);
+    try {
+      return await asking;
+    } finally {
+      heldPictures -= 1;
+      sendPictureProgress?.();
+    }
+  };
+  const makePicture = async (
+    prompt: string,
+    labels: readonly string[],
+    toolCallId: string
+  ): Promise<MadePicture> => {
+    if (!imageTool) throw new Error('No image model.');
+    const { model, editModel, referenceImages = [], pictures = [], readPicture } = imageTool;
+    const picked = pickPictures(pictures, labels);
+    if ('problem' in picked) return { ...picked, isMisnamed: true };
+    const isEdit = picked.pictures.length > 0;
+    if (isEdit && !editModel) {
+      return {
+        problem:
+          "Nothing was made: none of this provider's image models can change a picture. Tell the user, and don't make a new one in its place.",
+      };
+    }
+    let chosen: readonly ChatPicture[] = picked.pictures;
+    if (picked.mustAsk) {
+      const answer = await askAboutPictures(prompt, chosen);
+      signal?.throwIfAborted();
+      if (!answer?.length) {
+        return {
+          problem:
+            "Nothing was changed: the user didn't confirm which picture to change. Don't try again. Ask them which one they mean.",
+        };
+      }
+      chosen = answer;
+    }
+    const files: ImageAttachment[] = [];
+    for (const { label, file } of chosen) {
+      const read = await readPicture?.(file);
+      if (!read) {
+        return {
+          problem: `Nothing was made: ${label} is no longer in this browser. Ask the user to attach it again.`,
+        };
+      }
+      files.push(read);
+    }
+    signal?.throwIfAborted();
+    const sent = isEdit ? files : editModel ? referenceImages : [];
+    const usedModel = sent.length && editModel ? editModel : model;
+    const madeFrom = isEdit
+      ? [...new Set(chosen.map(({ id, file }) => file.editOf ?? id))]
+      : sent.map(({ id }) => id);
+    if (isEdit) {
+      editedPictures.set(toolCallId, madeFrom);
+      sendPictureProgress?.();
+    }
+    const image = await generateByokImage({
+      model: usedModel,
+      provider: providerName,
+      apiKey,
+      prompt,
+      referenceImages: sent,
+      quality: 'standard',
+      style: 'vivid',
+      sessionId,
+      signal,
+    });
+    const names = chosen.map(({ label }) => label).join(' and ');
+    return {
+      base64: image.b64_json,
+      mediaType: image.mediaType,
+      usage: image.usage,
+      model: usedModel,
+      description: prompt.slice(0, MAX_PICTURE_DESCRIPTION),
+      madeFrom,
+      text: isEdit
+        ? `${picked.mustAsk ? `The user chose ${names}. ` : ''}A new picture was made from ${names} and is already shown to the user. The original is unchanged.`
+        : 'The image was generated and is already shown to the user.',
+    };
+  };
   const imageTools = imageTool && {
     generate_image: tool({
-      description: `Generate an image from a text description. Use it only when the user asks for an image, drawing or picture. The image is shown to the user automatically, so do not repeat it as a link, SVG or base64.${picturesKey ? ' To show existing photos of real things, use image_search instead.' : usesBuiltInSearch || firecrawlKey ? ' When the user wants existing photos of real things, search the web instead.' : ''}`,
+      description: `Generate an image from a text description, or change pictures that are already in this chat. Use it only when the user asks for an image, drawing or picture, or for a change to one. To change a picture or combine several, name them in "pictures" by their labels in the app's note, never for a picture that should be new. If the request could mean more than one picture, ask the user which one before you call this. The image is shown to the user automatically, so do not repeat it as a link, SVG or base64.${picturesKey ? ' To show existing photos of real things, use image_search instead.' : usesBuiltInSearch || firecrawlKey ? ' When the user wants existing photos of real things, search the web instead.' : ''}`,
       inputSchema: z.object({
-        prompt: z.string().describe('A detailed description of the image to generate.'),
+        prompt: z
+          .string()
+          .describe(
+            'A detailed description of the image to generate, or of what to change and what to keep.'
+          ),
+        pictures: z
+          .array(z.string())
+          .optional()
+          .describe(
+            'Labels of up to 4 pictures of this chat to change or combine, such as "Picture 2". Leave it out for a new image.'
+          ),
       }),
-      execute: async ({ prompt: imagePrompt }) => {
-        const image = await generateByokImage({
-          model: imageTool.model,
-          provider: providerName,
-          apiKey,
-          prompt: imagePrompt,
-          referenceImages: imageTool.referenceImages,
-          quality: 'standard',
-          style: 'vivid',
-          sessionId,
-          signal,
-        });
-        return { base64: image.b64_json, mediaType: image.mediaType, usage: image.usage };
-      },
+      execute: ({ prompt: imagePrompt, pictures = [] }, { toolCallId }) =>
+        makePicture(imagePrompt, pictures, toolCallId),
       // The picture goes to the user, not back into the model's context.
-      toModelOutput: () => ({
+      toModelOutput: ({ output }) => ({
         type: 'text',
-        value: 'The image was generated and is already shown to the user.',
+        value: 'problem' in output ? output.problem : output.text,
       }),
     }),
   };
@@ -815,10 +941,21 @@ export const streamByokText = async ({
     (project ? MAX_PROJECT_SEARCHES + MAX_PASSAGE_READS : 0);
   type Steps = {
     toolCalls: ({ toolName: string } & ProviderCall)[];
+    toolResults?: { toolName: string; output: unknown }[];
     rawFinishReason?: string;
   }[];
-  const madeImage = (steps: Steps) =>
-    steps.some(({ toolCalls }) => toolCalls.some(({ toolName }) => toolName === 'generate_image'));
+  const madeImage = (steps: Steps) => {
+    const rounds = steps
+      .map(({ toolCalls, toolResults = [] }) => ({
+        calls: toolCalls.filter(({ toolName }) => toolName === 'generate_image').length,
+        misnamed: toolResults.filter(
+          ({ toolName, output }) =>
+            toolName === 'generate_image' && (output as { isMisnamed?: true })?.isMisnamed
+        ).length,
+      }))
+      .filter(({ calls }) => calls > 0);
+    return rounds.length > 1 || rounds.some(({ calls, misnamed }) => calls > misnamed);
+  };
   // First, so the person's own instructions and the reply language still have the last word. The
   // translator returns only the revised text, so a request for photos is text to translate there.
   const toInstructions = (withSearch: boolean, findsPictures: boolean) =>
@@ -829,6 +966,7 @@ export const streamByokText = async ({
     { role: 'user', content: prompt || '', imageAttachments },
   ];
   requireContent(sentMessages.flatMap(({ imageAttachments: files = [] }) => files));
+  const picturesNote = describeChatPictures(imageTool?.pictures ?? []);
   const isNew = ({ id }: ImageAttachment) => !idsWithoutPictures?.has(id);
   const newFiles = sentMessages.flatMap(({ imageAttachments: files = [] }) => files).filter(isNew);
   const readPdfs = readsPdfs ? newFiles.filter(isPdf) : [];
@@ -880,6 +1018,11 @@ export const streamByokText = async ({
     // The page reader is there only while the prompt has a link, and a cache belongs to its tools.
     const canCache = !(webTools && 'web_fetch' in webTools);
     const canRunCode = Boolean(withOwnTools && pythonTools);
+    // Not for the translator, nor where Gemini before 3 drops our tools for its own.
+    const canChangePictures =
+      withOwnTools &&
+      profile !== 'grammar-corrector' &&
+      !(webTools && webAccess?.replacesImageTool);
     const cacheMark = getFileCacheMark(providerName, model);
     const modelMessages = await Promise.all(
       sentMessages.map((message, index) =>
@@ -892,6 +1035,7 @@ export const streamByokText = async ({
           readsPictures: Boolean(readPictures),
           readsPdfs,
           sentPdfs: withPages ? readPdfs.filter((file) => !largePdfs.includes(file)) : [],
+          picturesNote: canChangePictures && index === sentMessages.length - 1 ? picturesNote : '',
         })
       )
     );
@@ -1119,7 +1263,16 @@ export const streamByokText = async ({
       let pendingImages = 0;
       const setPendingImages = (count: number) => {
         pendingImages = count;
-        controller.enqueue({ type: 'image-progress', pending: count });
+        const edited = [...editedPictures.values()];
+        controller.enqueue({
+          type: 'image-progress',
+          // A call can start to wait before the stream tells of it.
+          pending: Math.max(0, count - heldPictures),
+          ...(edited.length && { edited }),
+        });
+      };
+      sendPictureProgress = () => {
+        if (isOpen && !signal?.aborted) setPendingImages(pendingImages);
       };
       // Tokens the image model reported, added to the chat model's own totals at the end.
       const imageUsage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
@@ -1233,19 +1386,18 @@ export const streamByokText = async ({
           } else if (part.type === 'tool-call' && part.toolName === 'generate_image') {
             setPendingImages(pendingImages + 1);
           } else if (part.type === 'tool-error' && part.toolName === 'generate_image') {
+            editedPictures.delete(part.toolCallId);
             setPendingImages(pendingImages - 1);
           } else if (part.type === 'tool-result' && part.toolName === 'generate_image') {
-            const image = part.output as {
-              base64: string;
-              mediaType: string;
-              usage?: ChatResponseMetadata['usage'];
-            };
+            const image = part.output as MadePicture;
+            editedPictures.delete(part.toolCallId);
             setPendingImages(pendingImages - 1);
+            if ('problem' in image) continue;
             hasUnpricedPicture = true;
             const { inputTokens, outputTokens, totalTokens } = image.usage ?? {};
             stepPictures.push({
               actions: ['picture'],
-              model: imageTool?.model,
+              model: image.model,
               inputTokens,
               outputTokens,
             });
@@ -1261,13 +1413,15 @@ export const streamByokText = async ({
               imageUsage.totalTokens += imageTotal;
             }
             // Named after the image model so the user can see what made (and billed) it.
-            const fileName = String(imageTool?.model).replace(/[^\w.-]+/g, '-');
+            const fileName = String(image.model).replace(/[^\w.-]+/g, '-');
             send({
               type: 'file',
               file: {
                 base64: image.base64,
                 mediaType: image.mediaType,
                 name: `${fileName}.${image.mediaType.split('/')[1] || 'png'}`,
+                description: image.description,
+                ...(image.madeFrom.length && { madeFrom: image.madeFrom }),
               },
             });
           } else if (part.type === 'source' && part.sourceType === 'url') {
@@ -1315,6 +1469,7 @@ export const streamByokText = async ({
           } else if (part.type === 'finish-step') {
             // A step's tool results arrive before its end, so anything still pending never ran
             // (the SDK skips tools when a step stops for another reason, such as the length limit).
+            editedPictures.clear();
             if (pendingImages) setPendingImages(0);
             if (pythonTools) sendPythonPart?.({ type: 'python-progress' });
             sendHeldText();
@@ -1643,6 +1798,7 @@ const toModelMessage = async (
     readsPictures,
     readsPdfs,
     sentPdfs,
+    picturesNote,
   }: {
     canCache: boolean;
     cacheMark: ReturnType<typeof getFileCacheMark>;
@@ -1650,6 +1806,8 @@ const toModelMessage = async (
     readsPictures: boolean;
     readsPdfs: boolean;
     sentPdfs: readonly ImageAttachment[];
+    /** Says which pictures of the chat can be changed. */
+    picturesNote: string;
     seen?: ReadonlyMap<string, SeenDocument>;
   }
 ) => {
@@ -1703,6 +1861,7 @@ const toModelMessage = async (
     otherFiles.length > 0 &&
       `[From earlier in the chat, there for Python to open: ${otherFiles.map(({ name }) => JSON.stringify(name)).join(', ')}]`,
     canRunCode && namesFiles && notes.length > 0 && `[Note from the app: ${notes.join(' ')}]`,
+    picturesNote,
     content,
     // Only here is it known whether the request has Python after all.
     earlierDataFiles.length > 0 &&
@@ -1817,7 +1976,15 @@ export const generateByokImage = async ({
     size: isAspectRatio ? undefined : (size as `${number}x${number}` | undefined),
     aspectRatio: isAspectRatio ? (size as `${number}:${number}`) : undefined,
     abortSignal: signal,
-    providerOptions: providerName === 'openai' ? { openai: { style, quality } } : undefined,
+    // GPT Image models take no style, and have other names for the quality.
+    providerOptions:
+      providerName !== 'openai'
+        ? undefined
+        : /dall-e/i.test(model)
+          ? { openai: { style, quality } }
+          : quality === 'hd'
+            ? { openai: { quality: 'high' } }
+            : undefined,
   });
   const providerMetadata = result.providerMetadata as
     { openai?: { images?: Array<{ revisedPrompt?: unknown }> } } | undefined;

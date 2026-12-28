@@ -1,5 +1,6 @@
 import { atom, useAtomValue, useSetAtom } from 'jotai';
 import { toast } from 'sonner';
+import type { ImageAttachment } from 'utils';
 
 import {
   assistantsAtom,
@@ -25,7 +26,11 @@ import { useVaultUnlock } from '@/hooks/useVaultUnlock';
 import { useWebSearch } from '@/hooks/useWebSearch';
 
 /** The composer on the page and its chat's model, or null where the page has none. */
-export const composerAtom = atom<{ model?: ModelOption } | null>(null);
+export const composerAtom = atom<{
+  model?: ModelOption;
+  /** Attaches a picture of the chat for the next message to change. Unset where nothing can. */
+  editPicture?: (picture: ImageAttachment) => void;
+} | null>(null);
 
 /** Whether the composer's model picker is open, so that more than its button can open it. */
 export const modelPickerOpenAtom = atom(false);

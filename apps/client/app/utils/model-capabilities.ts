@@ -554,6 +554,11 @@ export const getPythonUnavailable = ({
     : undefined;
 };
 
+/** Image models that also take pictures, on providers whose model lists don't say so. */
+export const takesPictures = (provider: string, modelId: string) =>
+  (provider === 'openai' && /gpt-image|chatgpt-image/i.test(modelId)) ||
+  (provider === 'google' && /^gemini-/i.test(modelId));
+
 /** The settings that let a chat's replies find pictures, or stop them. On is the default. */
 export const toImageSearchChange = (isOn: boolean): { imageSearch: false | undefined } => ({
   imageSearch: isOn ? undefined : false,

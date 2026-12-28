@@ -14,6 +14,7 @@ import {
   messageSaveEffect,
   giveUpChatAtom,
   moreRunsQuestionsAtom,
+  pictureQuestionsAtom,
   pauseChatQueueAtom,
   pausedChatQueuesAtom,
   queuedChatJobsAtom,
@@ -48,16 +49,18 @@ import {
   registerActiveStream,
 } from '@/utils/chat-stream-registry';
 import { setPythonChat } from '@/utils/python';
-import { MORE_RUNS_WAIT_MS, type MoreRunsQuestion } from '@/utils/python/more-runs';
+import { REPLY_QUESTION_WAIT_MS } from '@/utils/reply-question';
 import useHandleChatResponse from '@/hooks/useHandleChatResponse';
 import useScreenWakeLock, { REPLY_AWAKE_LIMIT_MS } from '@/hooks/useScreenWakeLock';
 
 /** The question is in its chat, where someone reading another chat or page wouldn't see it. */
-const MoreRunsToast = ({
+const QuestionToast = ({
   question,
+  text,
   chatName,
 }: {
-  question: MoreRunsQuestion;
+  question: { threadId: string };
+  text: string;
   chatName?: string;
 }) => {
   const navigate = useNavigate();
@@ -69,15 +72,15 @@ const MoreRunsToast = ({
   const isOpen = useLocation().pathname === `/${threadId}`;
   useEffect(() => {
     if (isOpen) return;
-    const id = toast.info('A reply needs your OK to keep running Python', {
+    const id = toast.info(text, {
       description: chatName,
-      duration: MORE_RUNS_WAIT_MS,
+      duration: REPLY_QUESTION_WAIT_MS,
       action: { label: 'Open', onClick: () => navigateRef.current(`/${threadId}`) },
     });
     return () => {
       toast.dismiss(id);
     };
-  }, [chatName, isOpen, question, threadId]);
+  }, [chatName, isOpen, question, text, threadId]);
   return null;
 };
 
@@ -87,9 +90,20 @@ const getChatName = (job: ChatJob) => job.rename?.to ?? job.thread.metadata.name
 const ChatQueueProvider = () => {
   const activeJobs = useAtomValue(activeChatJobsAtom);
   const moreRunsQuestions = useAtomValue(moreRunsQuestionsAtom);
+  const pictureQuestions = useAtomValue(pictureQuestionsAtom);
+  const questions = [
+    ...moreRunsQuestions.map((question) => ({
+      question,
+      text: 'A reply needs your OK to keep running Python',
+    })),
+    ...pictureQuestions.map((question) => ({
+      question,
+      text: 'A reply asks which picture to edit',
+    })),
+  ];
   // A phone that locks would suspend the page and cut the reply off.
   useScreenWakeLock(
-    activeJobs.some((job) => !moreRunsQuestions.some(({ threadId }) => threadId === job.threadId)),
+    activeJobs.some((job) => !questions.some(({ question }) => question.threadId === job.threadId)),
     REPLY_AWAKE_LIMIT_MS,
     activeJobs.at(-1)?.id
   );
@@ -283,12 +297,13 @@ const ChatQueueProvider = () => {
     [resetChatQueue]
   );
 
-  return moreRunsQuestions.map((question) => {
+  return questions.map(({ question, text }) => {
     const job = activeJobs.find(({ threadId }) => threadId === question.threadId);
     return (
-      <MoreRunsToast
-        key={question.threadId}
+      <QuestionToast
+        key={`${question.threadId} ${text}`}
         question={question}
+        text={text}
         chatName={job && getChatName(job)}
       />
     );
