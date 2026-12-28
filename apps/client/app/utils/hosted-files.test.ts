@@ -6,30 +6,14 @@ import { beforeEach, test } from 'node:test';
 
 import { readFile, writeFile } from './db';
 import { createHostedFiles, dropKeptFiles, type HostedFile } from './hosted-files';
+import { fakeCaches, getCacheSize, resetCaches, stores } from './caches.test-helper';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const origin = 'https://polychat.test';
-let stores = new Map<string, Map<string, Response>>();
 let space: { usage: number; quota: number } | undefined;
 /** What the host has, by address, and what it was asked for. */
 let hosted: Record<string, string> = {};
 let asked: string[] = [];
 
-const toUrl = (key: string | Request) =>
-  new URL(typeof key === 'string' ? key : key.url, origin).href;
-const fakeCaches = {
-  open: async (name: string) => {
-    const store = stores.get(name) ?? new Map<string, Response>();
-    stores.set(name, store);
-    return {
-      match: async (key: string | Request) => store.get(toUrl(key))?.clone(),
-      put: async (key: string, response: Response) => void store.set(toUrl(key), response),
-      delete: async (key: string | Request) => store.delete(toUrl(key)),
-      keys: async () => [...store.keys()].map((url) => new Request(url)),
-    };
-  },
-  delete: async (name: string) => stores.delete(name),
-};
 Object.defineProperty(navigator, 'storage', {
   value: { estimate: async () => space ?? {} },
   configurable: true,
@@ -68,11 +52,10 @@ const takeAsked = () => asked.splice(0);
 
 beforeEach(async () => {
   await resetStorage();
-  stores = new Map();
+  resetCaches();
   space = undefined;
   hosted = { '/v1/numpy': 'one', '/v1/font': 'letters' };
   asked = [];
-  Object.assign(globalThis, { caches: fakeCaches });
 });
 
 test('a file is downloaded once, and then comes from this browser', async () => {
@@ -206,10 +189,45 @@ test('a browser without this storage only downloads', async () => {
 test('with no space left they make room, and what a person has is saved', async () => {
   await read(openPage([numpy]), numpy);
   const full = () => new DOMException('Full', 'QuotaExceededError');
-  failWrites('fileData', () => (stores.size ? full() : undefined));
-  assert.equal(await writeFile('me', 'file', new Blob(['mine'])), true);
-  assert.equal(await (await readFile('me', 'file'))?.text(), 'mine');
+  failWrites('fileData', () => (getCacheSize() ? full() : undefined));
+  const saved = await Promise.all(
+    ['one', 'two', 'three'].map((id) => writeFile('me', id, new Blob([id])))
+  );
+  assert.deepEqual(saved, [true, true, true]);
+  assert.equal(await (await readFile('me', 'three'))?.text(), 'three');
   assert.equal(stores.size, 0);
+});
+
+test('files that are to go are not put back by a download that still runs', async () => {
+  const realFetch = globalThis.fetch;
+  let answer = () => {};
+  globalThis.fetch = async (...given) => {
+    await new Promise<void>((resolve) => (answer = resolve));
+    return realFetch(...given);
+  };
+  const files = openPage([numpy]).get([numpy]);
+  await settle();
+  await dropKeptFiles();
+  answer();
+  assert.equal(new TextDecoder().decode((await files).numpy), 'one');
+  await settle();
+  globalThis.fetch = realFetch;
+  assert.equal(getCacheSize(), 0);
+});
+
+test('storage that never answers holds nothing up', async () => {
+  const never = () => new Promise<never>(() => {});
+  Object.assign(globalThis, { caches: { ...fakeCaches, open: never } });
+  const stopped = new AbortController();
+  const page = openPage([numpy], { stallMs: 30 });
+  const ended = page.get([numpy], { signals: [stopped.signal] });
+  stopped.abort();
+  await assert.rejects(ended, { name: 'AbortError' });
+  assert.equal(await read(page, numpy), 'one');
+  // Given up for this page, so the next one doesn't wait again.
+  const startedAt = performance.now();
+  await page.get([numpy]);
+  assert.ok(performance.now() - startedAt < 25);
 });
 
 test('with nothing left to give, a full browser is still said to be full', async () => {

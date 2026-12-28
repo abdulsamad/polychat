@@ -594,6 +594,8 @@ export const addCompareRuns = async (runs: readonly ICompareRun[], fileIds?: Ite
     limit: MAX_COMPARE_RUNS,
     timeOf: ({ timestamp }) => timestamp,
     prepare: (added, stored) => {
+      // It may run twice (`withRoom` in `db.ts`).
+      withoutMedia = 0;
       let mediaRuns = stored.filter(hasMedia).length;
       return added.map((run) => {
         if (!hasMedia(run)) return run;

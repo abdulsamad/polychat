@@ -20,9 +20,10 @@ A service worker keeps the app's own files, so the app opens offline and later v
 `utils/hosted-files.ts` downloads large files once something needs them, checks each against its size and SHA-256, and keeps it in Cache Storage. Python's are the first (`utils/python/runner.ts`). For another kind, name its cache in `storedCaches` (`utils/storage-keys.ts`) and call `createHostedFiles` with its address, its list of files and, if the defaults don't fit, its share of the space, how long unused files stay, and when a download counts as stalled.
 
 - Files are kept under their hash, not their address, so a new version downloads only those that changed. A kept file is checked each time, like a download.
-- Chats come first. Nothing is kept past half of the browser's space, and a write in `utils/db.ts` that finds no room deletes all these files and runs once more (`withRoom`). So put every new write that adds data in it, and let its callbacks run twice.
+- Chats come first. A write in `utils/db.ts` that finds no room deletes all these files and runs once more (`withRoom`). Delete their entries, not only the cache: Chromium keeps a deleted cache's space for up to half a minute while a page has it open. Nothing is kept past half of the browser's space either, but don't rely on that, as Chromium's `estimate` names more space than there is. So put every new write that adds data in it, and let its callbacks run twice.
+- Nothing may wait for Cache Storage without end: Python waits in line behind it.
 - Progress is only that of a real download, and of what is missing: with everything kept, nothing may say "Downloading".
-- Files that the app no longer lists go when that kind is next used, but only a day after they were kept, or a tab still open with another version would delete the new one's.
+- Files that the app no longer lists go when that kind is next used, but only a day after they were kept, as a tab still open with another version would delete the new one's.
 
 Run `utils/hosted-files.test.ts` after changing it.
 
