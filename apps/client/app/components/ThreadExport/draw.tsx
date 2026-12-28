@@ -346,7 +346,7 @@ const HAS_DIAGRAM = /(?:`{3}|~{3})[^\n]*(?:mermaid|mmd|svg)/i;
 /** The code blocks to draw, asked for by the message itself, so each is found as it is shown. */
 const findDiagrams = (message: IMessage) => {
   const found: { kind: DiagramKind; code: string }[] = [];
-  if (message.role === 'user' || !HAS_DIAGRAM.test(message.content)) return found;
+  if (!HAS_DIAGRAM.test(message.content)) return found;
   const drawings: Drawings = {
     getChart: () => undefined,
     getDiagram: (kind, code) => {
@@ -357,7 +357,7 @@ const findDiagrams = (message: IMessage) => {
   renderToStaticMarkup(
     <StaticExportContext value={{ drawings }}>
       <Text
-        isUser={false}
+        isUser={message.role === 'user'}
         messageClassNames=""
         message={message.content}
         sources={message.sources}

@@ -749,7 +749,7 @@ const MessageContent = ({
                       'flex min-w-0 flex-col gap-2',
                       isUser ? 'items-end' : 'items-start',
                       isUser && imageAttachments?.length
-                        ? 'w-fit max-w-full rounded-2xl bg-muted/30 p-1.5'
+                        ? 'w-fit max-w-full rounded-2xl bg-muted/30 p-1.5 has-[.message_figure]:w-full'
                         : 'w-full'
                     )}>
                     {!isUser && (
