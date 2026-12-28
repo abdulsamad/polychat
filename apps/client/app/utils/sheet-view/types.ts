@@ -49,6 +49,15 @@ export interface SheetData {
   hasDrawings: boolean;
   /** Colors that Excel works out by itself, from rules or for a table. */
   hasRuleColors: boolean;
+  /** What may be wrong with how a CSV file was read. The check says more. */
+  doubts?: {
+    hasCutCells: boolean;
+    isUnsureEncoding: boolean;
+    /** The row of a quote that never closes. */
+    openQuote?: number;
+    /** Rows with more cells than there are headings. */
+    longRows: number;
+  };
 }
 
 export interface BookData {
@@ -63,11 +72,14 @@ export interface SheetRequest {
   id: number;
   /** Only with the first request. */
   file?: Blob | string;
+  isCsv?: boolean;
+  /** Of the whole file, as a CSV file may be sent only in part. */
+  size?: number;
   at?: number;
   isTouch: boolean;
 }
 
-export type SheetProblem = Exclude<FileTextProblem, 'locked'>;
+export type SheetProblem = Exclude<FileTextProblem, 'locked'> | 'not-csv';
 
 export type SheetAnswer =
   { book: BookData; at: number; sheet: SheetData } | { problem: SheetProblem };

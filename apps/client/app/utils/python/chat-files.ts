@@ -41,6 +41,9 @@ export const DATA_FILE_ACCEPT = [...DATA_FILE_TYPES, '.csv', '.json', '.xlsx', '
 export const DOCUMENT_TYPES = [DOCX_MEDIA_TYPE, PPTX_MEDIA_TYPE] as const;
 export const DOCUMENT_ACCEPT = [...DOCUMENT_TYPES, '.docx', '.pptx'];
 
+export const isCsv = ({ mediaType }: Pick<ImageAttachment, 'mediaType'>) =>
+  mediaType === 'text/csv';
+
 export const isSpreadsheet = ({ mediaType }: Pick<ImageAttachment, 'mediaType'>) =>
   mediaType === XLSX_MEDIA_TYPE;
 
