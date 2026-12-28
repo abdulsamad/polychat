@@ -9,44 +9,94 @@ import { cn } from '@/utils';
 
 const ModelView = lazy(() => import('./ModelView'));
 
-interface FileViewsProps {
-  attachment: ImageAttachment;
-  /** What the file's own view is called. */
+export interface FileView {
   label: string;
-  children: ReactNode;
+  /** Said under the file's name while it is open. */
+  description: string;
 }
 
-/** A file's own view, and beside it what the chat's model sees of a file that goes to it. */
-const FileViews = ({ attachment, label, children }: FileViewsProps) => {
+const MODEL = 'model';
+
+/** Which view of a file is open. Each file starts on its first. */
+export const useFileViews = (
+  attachment: ImageAttachment | undefined,
+  views: readonly FileView[]
+) => {
   const reader = useFileReader(attachment);
-  const [wantsModel, setWantsModel] = useState(false);
-  const showsModel = wantsModel && Boolean(reader);
+  const [chosen, setChosen] = useState<{ id?: string; opened: string[] }>({ opened: [] });
+  // Closed, so the next one starts on its first view, even if it is the same file.
+  if (!attachment && chosen.opened.length) setChosen({ opened: [] });
+  // Those opened so far, the open one last.
+  const opened = chosen.id === attachment?.id ? chosen.opened : [];
+  const wanted = opened.at(-1);
+  const view =
+    wanted === MODEL && reader
+      ? MODEL
+      : (views.find(({ label }) => label === wanted) ?? views[0]).label;
+  return {
+    views,
+    view,
+    /** Whether it was open at any time. */
+    wasOpened: (label: string) => label === views[0].label || opened.includes(label),
+    reader,
+    open: (next: string) =>
+      setChosen({
+        id: attachment?.id,
+        opened: [...opened.filter((label) => label !== next), next],
+      }),
+    description:
+      view === MODEL
+        ? 'What goes to the model of this chat.'
+        : (views.find(({ label }) => label === view)?.description ?? ''),
+  };
+};
+
+interface FileViewsProps {
+  attachment: ImageAttachment;
+  state: ReturnType<typeof useFileViews>;
+  children: (label: string) => ReactNode;
+}
+
+/** A file's own views, and beside them what the chat's model sees of a file that goes to it. */
+const FileViews = ({ attachment, state, children }: FileViewsProps) => {
+  const { views, view, wasOpened, reader, open } = state;
+  const labels = [
+    ...views.map(({ label }) => ({ id: label, label })),
+    ...(reader ? [{ id: MODEL, label: 'What the model sees' }] : []),
+  ];
 
   return (
     <>
-      {reader && (
-        <div className="shrink-0 border-b px-3 py-2">
+      {labels.length > 1 && (
+        <div className="shrink-0 overflow-x-auto border-b px-3 py-2 short:py-1">
           <div role="group" aria-label="View" className="flex w-fit gap-1 rounded-lg bg-muted p-1">
-            {[false, true].map((isModel) => (
+            {labels.map(({ id, label }) => (
               <Button
-                key={label + isModel}
+                key={id}
                 type="button"
                 variant="ghost"
-                aria-pressed={showsModel === isModel}
-                className="h-7 px-3 aria-pressed:bg-background aria-pressed:shadow-sm pointer-coarse:h-10"
-                onClick={() => setWantsModel(isModel)}>
-                {isModel ? 'What the model sees' : label}
+                aria-pressed={view === id}
+                className="h-7 px-3 aria-pressed:bg-background aria-pressed:shadow-sm pointer-coarse:h-10 short:h-8"
+                onClick={() => open(id)}>
+                {label}
               </Button>
             ))}
           </div>
         </div>
       )}
-      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-        {/* Only out of sight, so it keeps its place in the file. */}
-        <div className={cn('flex min-h-0 min-w-0 flex-1 flex-col', showsModel && 'invisible')}>
-          {children}
-        </div>
-        {showsModel && reader && (
+      <div className="relative min-h-0 min-w-0 flex-1">
+        {views.map(
+          ({ label }) =>
+            wasOpened(label) && (
+              // Only out of sight, so it keeps its place in the file.
+              <div
+                key={label}
+                className={cn('absolute inset-0 flex flex-col', view !== label && 'invisible')}>
+                {children(label)}
+              </div>
+            )
+        )}
+        {view === MODEL && reader && (
           <div className="absolute inset-0 flex flex-col">
             <ErrorBoundary
               fallback={

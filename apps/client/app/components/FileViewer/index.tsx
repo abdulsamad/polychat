@@ -10,7 +10,7 @@ import { cn } from '@/utils';
 import { cleanText } from '@/utils/data-check/values';
 import { isTextFile } from '@/utils/python/chat-files';
 import type { SearchSnippet } from '@/utils/thread-search';
-import FileViews from './FileViews';
+import FileViews, { useFileViews } from './FileViews';
 import type { PdfReading } from './PdfPreview';
 
 const FileText = lazy(() => import('./FileText'));
@@ -63,18 +63,23 @@ const DocumentViewer = ({ file, onClose }: { file?: OpenFile; onClose: () => voi
 
   const attachment = shown?.attachment;
   const name = cleanText(attachment?.name ?? '', 200);
+  const views = useFileViews(attachment, [
+    isPdf
+      ? { label: 'Preview', description: 'The pages as they look.' }
+      : {
+          label: 'Text',
+          description:
+            attachment && isTextFile(attachment)
+              ? 'The plain text in this file.'
+              : 'Text only. Download the file to see its layout.',
+        },
+  ]);
   return (
     <FileSheet
       open={Boolean(file)}
       onClose={onClose}
       title={name}
-      description={
-        attachment && isTextFile(attachment)
-          ? 'The plain text in this file.'
-          : isPdf
-            ? 'The pages as they look.'
-            : 'Text only. Download the file to see its layout.'
-      }
+      description={views.description}
       onOpenAutoFocus={(event) => {
         // The file, so it can be scrolled with the keyboard at once.
         event.preventDefault();
@@ -86,37 +91,39 @@ const DocumentViewer = ({ file, onClose }: { file?: OpenFile; onClose: () => voi
         shown?.button.focus({ preventScroll: true });
       }}>
       {attachment && (
-        <FileViews key={attachment.id} attachment={attachment} label={isPdf ? 'Preview' : 'Text'}>
-          <div
-            ref={box}
-            {...(isPdf
-              ? { tabIndex: -1 }
-              : { tabIndex: 0, role: 'region', 'aria-label': `Text of ${name}` })}
-            className={cn(
-              'flex min-h-0 min-w-0 flex-1 flex-col focus-visible:outline-none',
-              !isPdf &&
-                'overflow-x-hidden overflow-y-auto overscroll-contain rounded-b-2xl p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] select-text focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:p-5'
-            )}>
-            <ErrorBoundary
-              fallback={
-                <p className="p-5 text-sm text-muted-foreground">
-                  The file couldn&apos;t be shown. Reload the page and try again.
-                </p>
-              }>
-              <Suspense fallback={<Spinner className="m-auto size-4 text-muted-foreground" />}>
-                {isPdf ? (
-                  <PdfPreview
-                    key={attachment.id}
-                    attachment={attachment}
-                    name={name}
-                    reading={reading}
-                  />
-                ) : (
-                  <FileText key={attachment.id} attachment={attachment} find={shown.find} />
-                )}
-              </Suspense>
-            </ErrorBoundary>
-          </div>
+        <FileViews key={attachment.id} attachment={attachment} state={views}>
+          {() => (
+            <div
+              ref={box}
+              {...(isPdf
+                ? { tabIndex: -1 }
+                : { tabIndex: 0, role: 'region', 'aria-label': `Text of ${name}` })}
+              className={cn(
+                'flex min-h-0 min-w-0 flex-1 flex-col focus-visible:outline-none',
+                !isPdf &&
+                  'overflow-x-hidden overflow-y-auto overscroll-contain rounded-b-2xl p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] select-text focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:p-5'
+              )}>
+              <ErrorBoundary
+                fallback={
+                  <p className="p-5 text-sm text-muted-foreground">
+                    The file couldn&apos;t be shown. Reload the page and try again.
+                  </p>
+                }>
+                <Suspense fallback={<Spinner className="m-auto size-4 text-muted-foreground" />}>
+                  {isPdf ? (
+                    <PdfPreview
+                      key={attachment.id}
+                      attachment={attachment}
+                      name={name}
+                      reading={reading}
+                    />
+                  ) : (
+                    <FileText key={attachment.id} attachment={attachment} find={shown.find} />
+                  )}
+                </Suspense>
+              </ErrorBoundary>
+            </div>
+          )}
         </FileViews>
       )}
     </FileSheet>

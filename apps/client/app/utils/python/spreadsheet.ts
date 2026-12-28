@@ -4,9 +4,9 @@ import { createXmlReader, findPath, openOfficeFile, walkXml } from './office-fil
 
 const MIN_SHEET_XML_CHARS = 100_000;
 /** Over all sheets, since reading them holds up the page. */
-const MAX_SHEETS_XML_CHARS = 3_000_000;
-/** For the data check, whose worker holds up nothing. */
-const MAX_CHECKED_XML_CHARS = 10_000_000;
+export const MAX_SHEETS_XML_CHARS = 3_000_000;
+/** For the data check and the sheet view, whose workers hold up nothing. */
+export const MAX_CHECKED_XML_CHARS = 10_000_000;
 const MAX_SHARED_CHARS = 10_000_000;
 const MAX_COLUMNS = 16_384;
 const MAX_LISTED_SHEETS = 50;
@@ -75,11 +75,26 @@ export const formatNumber = (raw: string, kind: NumberKind, is1904: boolean) => 
 };
 
 /** A cell's text, or the shared text it points to. */
-type Cell = string | { shared: number };
+export type Cell = string | { shared: number };
 
 export type SheetCellType = NumberKind | 'text' | 'boolean' | 'error' | 'formula';
 
 const cellTypes: Record<string, SheetCellType> = { b: 'boolean', e: 'error', d: 'date' };
+
+/** Takes the cells instead, empty ones too, with what only a drawing of the sheet needs. */
+export interface SheetObserver {
+  open: (tag: string, get: (name: string) => string | undefined) => void;
+  cell: (cell: {
+    row: number;
+    column: number;
+    /** Its place in the workbook's list of styles. */
+    style: number;
+    cell: Cell;
+    type: SheetCellType;
+    /** What a number is stored as. */
+    raw: string;
+  }) => void;
+}
 
 interface SheetRows {
   /** By row number. Empty rows are left out. */
@@ -98,7 +113,8 @@ const readRows = (
   xml: { text: string; isWhole: boolean },
   kinds: NumberKind[],
   is1904: boolean,
-  maxChars: number
+  maxChars: number,
+  observer?: SheetObserver
 ): SheetRows => {
   const rows: SheetRows['rows'] = [];
   let range: string | undefined;
@@ -107,6 +123,7 @@ const readRows = (
   let types: SheetCellType[] = [];
   let column = -1;
   let type = 'n';
+  let style = 0;
   let kind: NumberKind = 'number';
   let parts = { v: '', f: '', t: '' };
   let hasValue = false;
@@ -128,7 +145,8 @@ const readRows = (
       } else if (tag === 'c') {
         column = getColumn(get('r')) ?? column + 1;
         type = get('t') ?? 'n';
-        kind = kinds[Number(get('s') ?? 0)] ?? 'number';
+        style = Number(get('s') ?? 0);
+        kind = kinds[style] ?? 'number';
         parts = { v: '', f: '', t: '' };
         hasValue = false;
       } else if (tag === 'rPh') phonetic = true;
@@ -136,6 +154,7 @@ const readRows = (
         inside = tag;
         if (tag === 'v') hasValue = true;
       }
+      observer?.open(tag, get);
     },
     text: (text) => {
       if (inside && !phonetic) parts[inside] += text;
@@ -154,21 +173,24 @@ const readRows = (
         else if (type === 'b') cell = v === '1' ? 'TRUE' : 'FALSE';
         else if (type === 'n') cell = formatNumber(v, kind, is1904);
         else cell = unescapeText(v);
-        if (cell !== '') {
+        const cellType =
+          type !== 'inlineStr' && !v
+            ? 'formula'
+            : type === 'n'
+              ? kind
+              : (cellTypes[type] ?? 'text');
+        if (observer) observer.cell({ row: number, column, style, cell, type: cellType, raw: v });
+        else if (cell !== '') {
           cells[column] = cell;
-          types[column] =
-            type !== 'inlineStr' && !v
-              ? 'formula'
-              : type === 'n'
-                ? kind
-                : (cellTypes[type] ?? 'text');
+          types[column] = cellType;
           chars += typeof cell === 'string' ? cell.length + 1 : 2;
         }
       } else if (tag === 'row') {
         if (cells.length) rows.push({ number, cells, types });
         isCut = chars > maxChars;
         return isCut;
-      } else if (tag === 'sheetData') return true;
+        // Merged cells and the like come after the rows.
+      } else if (tag === 'sheetData') return !observer;
     },
   });
   return { rows, range, isWhole: xml.isWhole && !isCut };
@@ -244,16 +266,18 @@ const writeRows = ({ rows }: SheetRows, shared: ReadonlyMap<number, string>, max
 };
 
 /** Throws if it can't be opened. */
-const openWorkbook = async (bytes: Uint8Array<ArrayBuffer>) => {
+export const openWorkbook = async (bytes: Uint8Array<ArrayBuffer>) => {
   const { read, getSize, readRelations } = openOfficeFile(bytes);
   const workbookPath = findPath(await readRelations(''), 'officeDocument') ?? 'xl/workbook.xml';
   const workbook = await read(workbookPath);
   if (!workbook) throw new Error('No workbook');
   const sheets: { name: string; id: string; isHidden: boolean }[] = [];
   let is1904 = false;
+  let active = 0;
   walkXml(workbook.text, {
     open: (tag, get) => {
       if (tag === 'workbookPr') is1904 = /^(?:1|true)$/.test(get('date1904') ?? '');
+      else if (tag === 'workbookView') active = Number(get('activeTab') ?? 0);
       else if (tag === 'sheet') {
         sheets.push({
           name: (get('name') ?? '').slice(0, 100),
@@ -267,16 +291,29 @@ const openWorkbook = async (bytes: Uint8Array<ArrayBuffer>) => {
 
   const relations = await readRelations(workbookPath);
   const stylesPath = findPath(relations, 'styles');
-  const kinds = readStyles((stylesPath && (await read(stylesPath))?.text) || '');
+  const stylesXml = (stylesPath && (await read(stylesPath))?.text) || '';
+  const kinds = readStyles(stylesXml);
 
   return {
     sheets,
     read,
     getSize,
+    is1904,
+    /** The place of the sheet that was open when the file was saved. */
+    active,
+    stylesXml,
+    readTheme: async () => {
+      const path = findPath(relations, 'theme');
+      return (path && (await read(path))?.text) || '';
+    },
     getSheetPath: (id: string) => relations.get(id)?.path,
-    readRows: (xml: { text: string; isWhole: boolean }, maxChars: number) =>
-      readRows(xml, kinds, is1904, maxChars),
-    readShared: async (pages: readonly SheetRows[]) => {
+    isChart: (id: string) => relations.get(id)?.type === 'chartsheet',
+    readRows: (
+      xml: { text: string; isWhole: boolean },
+      maxChars: number,
+      observer?: SheetObserver
+    ) => readRows(xml, kinds, is1904, maxChars, observer),
+    readShared: async (pages: readonly { rows: readonly { cells: Cell[] }[] }[]) => {
       const needed = new Set<number>();
       for (const { rows } of pages) {
         for (const { cells } of rows) {
