@@ -20,11 +20,17 @@ interface Options {
   getUrl: (file: HostedFile) => string;
   /** Every file this version of the app may ask for. Kept ones that aren't among them go. */
   files: readonly HostedFile[];
-  /** No file is kept once the app uses this share of the browser's space. */
+  /**
+   * No file is kept once the app uses this share of the browser's space. As far as the browser says:
+   * Chromium names a larger space than it gives, so `dropKeptFiles` is what chats rely on.
+   */
   maxSpaceShare?: number;
-  /** Long enough that a tab with another version, still open, deletes nothing that is in use. */
+  /**
+   * How long after it was kept an unlisted file goes. A tab of an older version, still open, may
+   * delete a newer one's files after that, which are then downloaded again.
+   */
   unusedKeptMs?: number;
-  /** A download ends when nothing arrives for this long. */
+  /** A download ends when nothing arrives for this long, and a kept file that doesn't is given up. */
   stallMs?: number;
 }
 
@@ -46,6 +52,9 @@ const toHex = (bytes: ArrayBuffer) =>
 const isWhole = async (bytes: BufferSource, { size, sha256 }: HostedFile) =>
   bytes.byteLength === size && toHex(await crypto.subtle.digest('SHA-256', bytes)) === sha256;
 
+/** Goes up when kept files are to go, so that a download still running doesn't put any back. */
+let generation = 0;
+
 /** Where files are kept. Any step may fail, as in some private windows: then they only download. */
 const createKeeper = ({
   cacheName,
@@ -58,6 +67,7 @@ const createKeeper = ({
   /** Being written, which something else may ask for already. */
   const writing = new Map<string, Promise<void>>();
   let hasCleanedUp = false;
+  let hasGivenUp = false;
 
   const hasRoomFor = async (size: number) => {
     const { usage = 0, quota } = (await navigator.storage?.estimate?.()) ?? {};
@@ -67,6 +77,7 @@ const createKeeper = ({
 
   /** Undefined when it isn't here, or is damaged. */
   const read = async (file: HostedFile) => {
+    if (hasGivenUp) return undefined;
     try {
       await writing.get(file.sha256);
       const response = await (await caches.open(cacheName)).match(toKey(file));
@@ -77,14 +88,19 @@ const createKeeper = ({
     }
   };
 
-  /** Copies the bytes at once, so they can be handed on right after the call. */
-  const keep = (file: HostedFile, bytes: Uint8Array<ArrayBuffer>) => {
-    const response = new Response(bytes, { headers: { [KEPT_AT]: String(Date.now()) } });
+  /**
+   * Copies the bytes at once, so they can be handed on right after the call. `since` is the generation
+   * its download began in.
+   */
+  const keep = (file: HostedFile, bytes: Uint8Array<ArrayBuffer>, since: number) => {
+    if (hasGivenUp || since !== generation) return;
     const write = async () => {
       try {
-        if (await hasRoomFor(file.size)) {
-          await (await caches.open(cacheName)).put(toKey(file), response);
-        }
+        const response = new Response(bytes, { headers: { [KEPT_AT]: String(Date.now()) } });
+        if (!(await hasRoomFor(file.size)) || since !== generation) return;
+        const cache = await caches.open(cacheName);
+        await cache.put(toKey(file), response);
+        if (since !== generation) await cache.delete(toKey(file));
       } catch {
         // It is downloaded again next time.
       }
@@ -110,7 +126,12 @@ const createKeeper = ({
     }
   };
 
-  return { read, keep, cleanUp };
+  /** For storage that never answers: this page only downloads from here on. */
+  const giveUp = () => {
+    hasGivenUp = true;
+  };
+
+  return { read, keep, cleanUp, giveUp };
 };
 
 export const createHostedFiles = (options: Options) => {
@@ -127,6 +148,7 @@ export const createHostedFiles = (options: Options) => {
   ): Promise<Record<string, ArrayBuffer>> => {
     // Ends every download on Stop, a stall or a failure (AbortSignal.any is too new to rely on).
     const downloads = new AbortController();
+    const since = generation;
     const stop = () => downloads.abort();
     signals.forEach((signal) => signal?.addEventListener('abort', stop, { once: true }));
     if (signals.some((signal) => signal?.aborted)) stop();
@@ -164,7 +186,7 @@ export const createHostedFiles = (options: Options) => {
         report(value.length);
       }
       if (received === size && (await isWhole(bytes, file))) {
-        keeper.keep(file, bytes);
+        keeper.keep(file, bytes, since);
         return bytes.buffer;
       }
       if (cache === 'reload') throw new Error(`${name} does not match its hash`);
@@ -174,9 +196,28 @@ export const createHostedFiles = (options: Options) => {
       return download(file, 'reload');
     };
 
+    /** Ends with the downloads, and doesn't wait for storage that never answers. */
+    const readKept = (file: HostedFile) =>
+      new Promise<ArrayBuffer | undefined>((resolve, reject) => {
+        const end = () => reject(downloads.signal.reason);
+        if (downloads.signal.aborted) return end();
+        const timer = setTimeout(() => {
+          keeper.giveUp();
+          resolve(undefined);
+        }, stallMs);
+        downloads.signal.addEventListener('abort', end, { once: true });
+        void keeper
+          .read(file)
+          .then(resolve)
+          .finally(() => {
+            clearTimeout(timer);
+            downloads.signal.removeEventListener('abort', end);
+          });
+      });
+
     try {
       const kept = new Map(
-        await Promise.all(list.map(async (file) => [file, await keeper.read(file)] as const))
+        await Promise.all(list.map(async (file) => [file, await readKept(file)] as const))
       );
       downloads.signal.throwIfAborted();
       total = list.reduce((sum, file) => sum + (kept.get(file) ? 0 : file.size), 0);
@@ -206,12 +247,33 @@ export const createHostedFiles = (options: Options) => {
   return { get };
 };
 
-/** Gives back the space of all kept files, of every kind. False when there were none. */
-export const dropKeptFiles = async () => {
+let drops = 0;
+let dropping: Promise<boolean> | undefined;
+
+/** How often kept files gave their space back. */
+export const getDropCount = () => drops;
+
+const drop = async () => {
+  generation += 1;
+  let hadFiles = false;
   try {
-    const names = Object.keys(storedCaches) as CacheName[];
-    return (await Promise.all(names.map((name) => caches.delete(name)))).includes(true);
+    for (const name of Object.keys(storedCaches) as CacheName[]) {
+      const cache = await caches.open(name);
+      const keys = await cache.keys();
+      // One by one: Chromium keeps the space of a deleted cache while any page still has it open.
+      const deleted = await Promise.all(keys.map((key) => cache.delete(key)));
+      await caches.delete(name);
+      hadFiles ||= deleted.includes(true);
+    }
   } catch {
-    return false;
+    // Nothing to give back, or not all of it.
   }
+  if (hadFiles) drops += 1;
+  return hadFiles;
 };
+
+/** Gives back the space of all kept files, of every kind. False when there were none. */
+export const dropKeptFiles = () =>
+  (dropping ??= drop().finally(() => {
+    dropping = undefined;
+  }));
