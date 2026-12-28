@@ -14,13 +14,22 @@ import { ErrorBoundary } from 'react-error-boundary';
 import type { ImageAttachment } from 'utils';
 
 import FileSheet from '@/components/FileSheet';
-import FileViews from '@/components/FileViewer/FileViews';
+import FileViews, { useFileViews, type FileView } from '@/components/FileViewer/FileViews';
+import type { SheetReading } from '@/components/FileViewer/SheetView';
 import { Spinner } from '@/components/ui/spinner';
 import { waitForDataCheck } from '@/utils/data-check';
 import { cleanText } from '@/utils/data-check/values';
+import { isSpreadsheet } from '@/utils/python/chat-files';
 import { DATA_FILE_ATTRIBUTE } from './DataFileButton';
 
 const DataCheckReport = lazy(() => import('./DataCheckReport'));
+const SheetView = lazy(() => import('@/components/FileViewer/SheetView'));
+
+const CHECK: FileView = {
+  label: 'Check',
+  description: "This check runs in your browser. It sends nothing and doesn't change your file.",
+};
+const SHEET: FileView = { label: 'Sheet', description: 'Close to how Excel shows it.' };
 
 /** The file whose check is open, until it leaves the chat or the composer it is in. */
 export const useCheckedFile = (isThere: (file: ImageAttachment) => boolean) => {
@@ -51,9 +60,14 @@ const DataCheck = ({ attachment, onClose, onAsk, isFromRun }: DataCheckProps) =>
   if (attachment && attachment !== last) setLast(attachment);
   const shown = attachment ?? last;
 
+  const hasSheets = Boolean(shown && isSpreadsheet(shown));
+  const views = useFileViews(shown, hasSheets ? [SHEET, CHECK] : [CHECK]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- Anew for each opening.
+  const reading = useMemo(() => ({ places: new Map() }) as SheetReading, [shown]);
+  const isChecking = views.wasOpened(CHECK.label);
   useEffect(() => {
-    if (attachment) return waitForDataCheck({ attachment, table }, true);
-  }, [attachment, table]);
+    if (attachment && isChecking) return waitForDataCheck({ attachment, table }, true);
+  }, [attachment, isChecking, table]);
 
   // Never changes, so the report isn't drawn again with every word of a reply behind it.
   const latest = useRef(onClose);
@@ -90,32 +104,41 @@ const DataCheck = ({ attachment, onClose, onAsk, isFromRun }: DataCheckProps) =>
       open={Boolean(attachment)}
       onClose={onClose}
       title={cleanText(shown?.name ?? '', 200)}
-      description="This check runs in your browser. It sends nothing and doesn't change your file."
+      description={views.description}
+      isWide={hasSheets}
       onCloseAutoFocus={onCloseAutoFocus}>
       {shown && (
-        <FileViews key={shown.id} attachment={shown} label="Check">
-          <ErrorBoundary
-            fallback={
-              <p className="p-5 text-sm text-muted-foreground">
-                The check couldn&apos;t start. Reload the page and try again.
-              </p>
-            }>
-            <Suspense
+        <FileViews key={shown.id} attachment={shown} state={views}>
+          {(label) => (
+            <ErrorBoundary
               fallback={
-                <div className="flex flex-1 items-center justify-center">
-                  <Spinner className="size-4 text-muted-foreground" />
-                </div>
+                <p className="p-5 text-sm text-muted-foreground">
+                  {label === SHEET.label
+                    ? "The sheet couldn't be shown. Reload the page and try again."
+                    : "The check couldn't start. Reload the page and try again."}
+                </p>
               }>
-              <DataCheckReport
-                key={shown.id}
-                attachment={shown}
-                table={table}
-                onTableChange={setTable}
-                onAsk={onAsk && ask}
-                isFromRun={isFromRun}
-              />
-            </Suspense>
-          </ErrorBoundary>
+              <Suspense
+                fallback={
+                  <div className="flex flex-1 items-center justify-center">
+                    <Spinner className="size-4 text-muted-foreground" />
+                  </div>
+                }>
+                {label === SHEET.label ? (
+                  <SheetView key={shown.id} attachment={shown} reading={reading} />
+                ) : (
+                  <DataCheckReport
+                    key={shown.id}
+                    attachment={shown}
+                    table={table}
+                    onTableChange={setTable}
+                    onAsk={onAsk && ask}
+                    isFromRun={isFromRun}
+                  />
+                )}
+              </Suspense>
+            </ErrorBoundary>
+          )}
         </FileViews>
       )}
     </FileSheet>

@@ -40,8 +40,8 @@ export const wordFile = (paragraphs: readonly string[], more = '') =>
 
 /** A workbook as Excel lays one out, from the XML inside each sheet's `sheetData`. */
 export const workbook = (
-  sheets: { name: string; data: string; state?: string }[],
-  { shared = '', styles = '', settings = '' } = {}
+  sheets: { name: string; data: string; state?: string; before?: string; after?: string }[],
+  { shared = '', styles = '', settings = '', theme = '' } = {}
 ) =>
   zip({
     '_rels/.rels': relations([['rId1', 'officeDocument', 'xl/workbook.xml']]),
@@ -54,13 +54,15 @@ export const workbook = (
       ]),
       ['a', 'sharedStrings', 'sharedStrings.xml'],
       ['b', 'styles', 'styles.xml'],
+      ['c', 'theme', 'theme1.xml'],
     ]),
     'xl/sharedStrings.xml': `<sst>${shared}</sst>`,
+    'xl/theme1.xml': `<a:theme>${theme}</a:theme>`,
     'xl/styles.xml': `<styleSheet>${styles}</styleSheet>`,
     ...Object.fromEntries(
-      sheets.map(({ data }, at) => [
+      sheets.map(({ data, before = '', after = '' }, at) => [
         `xl/worksheets/sheet${at}.xml`,
-        `<worksheet><dimension ref="A1:C9"/><sheetData>${data}</sheetData></worksheet>`,
+        `<worksheet><dimension ref="A1:C9"/>${before}<sheetData>${data}</sheetData>${after}</worksheet>`,
       ])
     ),
   });
