@@ -10,14 +10,14 @@ import {
 import { useUser } from '@/hooks/useAccount';
 import { useSetAtom } from 'jotai';
 import { toast } from 'sonner';
-import { fetchVideoApi, VideoApiError } from 'utils';
+import { fetchVideoApi, VideoApiError, type VideoJob } from 'utils';
 
 import type { IVideoMessage } from '@/store';
 import { byokProviderRequestAtom } from '@/store';
 import { getAnonymousWorkspaceAccount, getSavedVideo, saveVideo } from '@/utils/storage';
 import { getProviderKey, subscribeVault } from '@/utils/byok-vault';
 import { canShareFile, shareWithFiles } from '@/utils/share-message';
-import { finishVideoJob, isVideoJobActive } from '@/utils/video-jobs';
+import { createVideoTimer, finishVideoJob, isVideoJobActive } from '@/utils/video-jobs';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Spinner } from '@/components/ui/spinner';
@@ -34,8 +34,11 @@ interface VideoProps {
   id: string;
   video: IVideoMessage['video_url'];
   model: string;
-  /** Persists a status change (resumed, expired, failed) wherever the video is stored. */
-  onChange: (next: IVideoMessage['video_url']) => void;
+  /**
+   * Persists a status change (resumed, expired, failed) wherever the video is stored. `totalMs` is
+   * how long it took to make, when that is known.
+   */
+  onChange: (next: IVideoMessage['video_url'], totalMs?: number) => void;
   /** Reports the playable blob URL, so a second player can reuse it instead of downloading again. */
   onPlaybackUrlChange?: (url: string | undefined) => void;
   /** Pauses this player while another one takes over, such as the compare viewer. */
@@ -194,12 +197,10 @@ const Video = ({
     setChecking(true);
     setError(undefined);
     try {
-      const result = await finishVideoJob(
-        { id: video.jobId, status: 'pending' },
-        apiKey,
-        controller.signal
-      );
-      save({ ...result, startedAt: video.startedAt });
+      const savedJob: VideoJob = { id: video.jobId, status: 'pending' };
+      const timer = video.startedAt ? createVideoTimer(video.startedAt, savedJob) : undefined;
+      const result = await finishVideoJob(savedJob, apiKey, controller.signal, timer?.note);
+      save({ ...result, startedAt: video.startedAt }, timer?.getTotalMs());
     } catch (error) {
       if (!controller.signal.aborted) {
         const message = error instanceof Error ? error.message : 'Could not check the video.';

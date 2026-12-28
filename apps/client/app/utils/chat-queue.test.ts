@@ -584,8 +584,11 @@ test("a video's card settles its own prompt, and fails it once the provider give
     threadId: 'chat',
     id: 'a-reply',
     video: { ...video, status: 'ready' },
+    totalMs: 90_000,
   });
   assert.deepEqual(states(), [undefined, undefined, 'unsent']);
+  const timing = () => store.get(threadMessagesAtom).chat[1].metadata.timing;
+  assert.deepEqual(timing(), { totalMs: 90_000 });
 
   store.set(updateVideoReplyAtom, {
     threadId: 'chat',
@@ -593,6 +596,7 @@ test("a video's card settles its own prompt, and fails it once the provider give
     video: { ...video, status: 'failed', terminal: true },
   });
   assert.deepEqual(states(), ['failed', undefined, 'unsent']);
+  assert.deepEqual(timing(), { totalMs: 90_000 });
 });
 
 const activeIds = (store: ReturnType<typeof createStore>) =>

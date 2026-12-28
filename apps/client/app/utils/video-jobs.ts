@@ -147,6 +147,35 @@ const createVideoThumbnail = async (blob: Blob) => {
   }
 };
 
+/** Checks are at most 30 seconds apart, plus the time an answer takes. */
+const SEEN_ENDING_MS = 60_000;
+
+/**
+ * Times a video, for as long as its checks saw it end. One that was done before they asked, or
+ * while the device slept or was offline, finished at a time nobody knows. `initialJob` is one put
+ * together here, not the provider's answer.
+ */
+export const createVideoTimer = (startedAt: number, initialJob?: VideoJob) => {
+  let lastJob = initialJob;
+  let seenMakingAt: number | undefined;
+  let totalMs: number | undefined;
+  return {
+    note: (job: VideoJob, isDone: boolean) => {
+      const now = Date.now();
+      if (isDone) {
+        if (seenMakingAt !== undefined && now - seenMakingAt <= SEEN_ENDING_MS) {
+          totalMs = Math.max(0, now - startedAt);
+        }
+      } else if (job !== lastJob) {
+        // A check that failed passes the same job again, which says nothing new.
+        lastJob = job;
+        seenMakingAt = now;
+      }
+    },
+    getTotalMs: () => totalMs,
+  };
+};
+
 export const finishVideoJob = async (
   initialJob: VideoJob,
   apiKey: string,

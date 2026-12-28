@@ -826,19 +826,17 @@ const ThreadSettingsFields = ({
             </div>
           </li>
         )}
-        {isTextModelSelected && (
-          <li>
-            <div className={cn('h-full px-3 py-2.5', card)}>
-              {toggleRow(
-                'usage',
-                'Detailed usage',
-                'Show tokens, prices and Firecrawl credits in messages and the chat',
-                showDetailedUsage,
-                (checked) => onChange({ showDetailedUsage: checked })
-              )}
-            </div>
-          </li>
-        )}
+        <li>
+          <div className={cn('h-full px-3 py-2.5', card)}>
+            {toggleRow(
+              'usage',
+              'Detailed usage',
+              'Show tokens, prices, reply times and Firecrawl credits in messages and the chat',
+              showDetailedUsage,
+              (checked) => onChange({ showDetailedUsage: checked })
+            )}
+          </div>
+        </li>
       </ul>
     </div>
   );

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { finishVideoJob, isVideoJobActive, submitVideoJob } from './video-jobs';
+import { createVideoTimer, finishVideoJob, isVideoJobActive, submitVideoJob } from './video-jobs';
 import {
   getVideoDuration,
   getVideoPrice,
@@ -324,4 +324,44 @@ test('a refused request is not sent again, and one never answered says it may be
   await withSubmits([lost, lost, lost], async () => {
     await assert.rejects(submitVideoJob({}, 'key'), /may still make and charge/);
   });
+});
+
+test('a video is timed only when its checks saw it end', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const making = () => ({ id: 'job', status: 'in_progress' as const });
+  const done = { id: 'job', status: 'completed' as const };
+
+  const watched = createVideoTimer(Date.now());
+  watched.note(making(), false);
+  t.mock.timers.tick(30_000);
+  watched.note(making(), false);
+  t.mock.timers.tick(30_000);
+  watched.note(done, true);
+  // The download after it isn't part of making it.
+  t.mock.timers.tick(5000);
+  assert.equal(watched.getTotalMs(), 60_000);
+
+  const asleep = createVideoTimer(Date.now());
+  asleep.note(making(), false);
+  t.mock.timers.tick(3_600_000);
+  asleep.note(done, true);
+  assert.equal(asleep.getTotalMs(), undefined);
+
+  // Offline, each failed check passes the job it already had.
+  const offline = createVideoTimer(Date.now());
+  const same = making();
+  for (let check = 0; check < 5; check++) {
+    offline.note(same, false);
+    t.mock.timers.tick(30_000);
+  }
+  offline.note(done, true);
+  assert.equal(offline.getTotalMs(), undefined);
+
+  // After a reload, the job is only what was saved.
+  const saved = making();
+  const reopened = createVideoTimer(Date.now() - 600_000, saved);
+  reopened.note(saved, false);
+  t.mock.timers.tick(3000);
+  reopened.note(done, true);
+  assert.equal(reopened.getTotalMs(), undefined);
 });
