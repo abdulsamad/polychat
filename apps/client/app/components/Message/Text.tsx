@@ -25,14 +25,16 @@ import MathFormula from '@/components/Message/MathFormula';
 import MessageImage from '@/components/Message/MessageImage';
 import { normalizeMath } from '@/utils/markdown-math';
 import { hasClosingFence } from '@/utils/code-preview';
-import { splitWebLinks } from '@/utils/web-links';
+import { formatUserText } from '@/utils/user-formatting';
 import { placeCitationMarks, remarkCitations, type CitationTarget } from '@/utils/citations';
 import { rehypeStreamFade } from '@/utils/stream-fade';
 import type { PythonBlock } from '@/hooks/useCodeRun';
 import useStreamFade from '@/hooks/useStreamFade';
 import { numberProjectSources, ProjectCitationMarker } from './ProjectSources';
 import { CitationMarker, describeSources } from './Sources';
+import MessageLink from './MessageLink';
 import { useIsStaticExport } from './static-export';
+import UserText from './UserText';
 
 interface IText {
   isUser: boolean;
@@ -329,35 +331,6 @@ const getRemarkPlugins = (isStreaming: boolean): NonNullable<Options['remarkPlug
 const settledPlugins = getRemarkPlugins(false);
 const streamingPlugins = getRemarkPlugins(true);
 
-/**
- * A link in a message, opened in a new tab: the reply's markdown links and the user's own. The
- * user's bubble is the primary color, so links there keep the bubble's text color and stand out by
- * their underline instead.
- */
-const MessageLink = ({
-  href,
-  inBubble = false,
-  children,
-}: {
-  href?: string;
-  inBubble?: boolean;
-  children: ReactNode;
-}) => (
-  <a
-    href={href}
-    target="_blank"
-    rel="noreferrer noopener"
-    className={clsx(
-      // Long press shows the link's own preview and menu on iOS, which links elsewhere skip.
-      'font-medium underline underline-offset-4 [overflow-wrap:anywhere] [-webkit-touch-callout:default]',
-      inBubble
-        ? 'text-current decoration-current/60 hover:decoration-current'
-        : 'text-primary decoration-primary/40 hover:decoration-primary'
-    )}>
-    {children}
-  </a>
-);
-
 const Text = ({
   isUser,
   messageClassNames,
@@ -414,29 +387,25 @@ const Text = ({
     () => (fade ? [[rehypeStreamFade, fade]] : []),
     [fade]
   );
-  // The user's text is shown as typed, never as markdown; only its web links become links.
-  const userParts = useMemo(() => (isUser ? splitWebLinks(message || '') : []), [isUser, message]);
+  // The user's text is shown as typed, never as markdown: only the marks the composer makes, code
+  // blocks and web links are drawn.
+  const userBlocks = useMemo(
+    () => (isUser ? formatUserText(message || '') : []),
+    [isUser, message]
+  );
+  // Code scrolls in its block and gives the bubble no width of its own.
+  const isFullWidth = !isUser || userBlocks.some(({ type }) => type === 'code');
 
   return (
     <Card
       className={clsx(
         'message min-w-0 max-w-full overflow-clip rounded-2xl px-3 py-2.5 [overflow-wrap:anywhere] sm:px-4 sm:py-3',
         isSelectable ? 'select-text' : 'select-none pointer-fine:select-text',
-        isUser ? 'w-fit' : 'w-full',
+        isFullWidth ? 'w-full' : 'w-fit',
         messageClassNames
       )}>
       {isUser ? (
-        <p className="whitespace-pre-wrap text-[0.9375rem] leading-6 [overflow-wrap:anywhere]">
-          {userParts.map(({ text, href }, index) =>
-            href ? (
-              <MessageLink key={index} href={href} inBubble>
-                {text}
-              </MessageLink>
-            ) : (
-              text
-            )
-          )}
-        </p>
+        <UserText blocks={userBlocks} />
       ) : (
         <ErrorBoundary fallbackRender={fallbackRender}>
           <Markdown
