@@ -18,6 +18,7 @@ import {
 } from '@/store';
 import { toAssistantSettings, type Assistant } from '@/utils/assistants';
 import { useAssistantPicker } from '@/hooks/useAssistantPicker';
+import { useReturnFocus } from '@/hooks/useReturnFocus';
 import { getAnonymousWorkspaceAccount } from '@/utils/storage';
 import type { ByokProvider, VaultKeyId } from '@/utils/byok-vault';
 import {
@@ -195,6 +196,11 @@ const UserSettingsDialog = ({
     afterClose.current = null;
     pending?.run();
   };
+  const returnFocus = useReturnFocus(
+    () =>
+      document.querySelector<HTMLElement>('.composer-editor') ??
+      document.querySelector<HTMLElement>('[data-sidebar="trigger"]')
+  );
   const handleContentUnmount = () => {
     onContentUnmount?.();
     if (returnsToChat.current && !isOpenRef.current) {
@@ -396,7 +402,13 @@ const UserSettingsDialog = ({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         className="flex max-h-[min(46rem,calc(100dvh-2rem))] max-w-2xl flex-col gap-0 overflow-hidden rounded-2xl border-border/70 p-0"
-        onCloseAutoFocus={handleContentUnmount}>
+        onOpenAutoFocus={returnFocus.onOpenAutoFocus}
+        onCloseAutoFocus={(event) => {
+          // Still open, it is being swapped for the drawer.
+          if (!isOpenRef.current) returnFocus.onCloseAutoFocus(event);
+          // After it, as a chat that opened the assistant form has its own place for the focus.
+          handleContentUnmount();
+        }}>
         {/* Room for the dialog's own close button, top right. */}
         {settingsHeader(<span className="size-6 shrink-0" aria-hidden="true" />)}
         <div className="relative min-h-0 flex-1 overflow-y-auto">{settingsSections}</div>

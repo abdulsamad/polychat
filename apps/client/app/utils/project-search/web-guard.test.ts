@@ -310,6 +310,7 @@ const run = async (
 
 const search: ToolCall = ['search_project', { queries: ['refund'] }];
 
+const WHY_OFF = /it is off for this reply because you read their project/;
 const offered = (names: string[]) => names.filter(isWebTool).sort();
 const holiday: ToolCall = ['search_project', { queries: ['holiday'] }];
 
@@ -340,6 +341,9 @@ for (const [provider, model, reply, webTools] of kinds) {
       assert.notEqual(calls[at].body.tool_choice, 'none');
     }
     assert.doesNotMatch(JSON.stringify(calls), /all other tools are off/);
+    // The model is told why, once it is so.
+    assert.doesNotMatch(JSON.stringify(calls[1].body), WHY_OFF);
+    assert.match(JSON.stringify(calls[2].body), WHY_OFF);
     assert.equal(text, 'Thirty days.');
     assert.deepEqual(citations, [{ mark: 'S1', at: 11 }]);
   });
@@ -407,6 +411,7 @@ test('Claude: once it has a passage its tools stay the same, and it can use none
     signature: 'signed-thinking',
   });
   assert.match(JSON.stringify(answered), /all other tools are off for the rest of this reply/);
+  assert.match(JSON.stringify(answered), WHY_OFF);
   // A search that found nothing closes nothing.
   assert.doesNotMatch(JSON.stringify(bodies[1].messages), /all other tools are off/);
   assert.doesNotMatch(JSON.stringify(bodies[0].tools), /all other tools are off/);
@@ -748,6 +753,22 @@ test('a reply that never stops searching has eight more steps, and then has to a
   });
   assert.equal(calls.length, 18);
   assert.equal(calls.at(-1)?.body.tool_choice, 'none');
+});
+
+test('a reply is told that the web went off only where it had the web', async () => {
+  const ask = async (options: Partial<Options>) => {
+    const { calls } = await run(
+      'ollama',
+      'llama3.2',
+      [() => viaChatApi([], [search]), () => viaChatApi(['30'], [])],
+      { projectSearch: projectSearch(), ...options }
+    );
+    return JSON.stringify(calls[1].body);
+  };
+  const withoutWeb = await ask({ webAccess: undefined });
+  assert.match(withoutWeb, /Refunds take 30 days/);
+  assert.doesNotMatch(withoutWeb, WHY_OFF);
+  assert.match(await ask(firecrawl), WHY_OFF);
 });
 
 test('the tools read the same whatever the project has', async () => {
