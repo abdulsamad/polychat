@@ -94,6 +94,7 @@ import {
 import { discardThreadStream } from '@/utils/chat-stream-registry';
 import { fileStore, isPointer, storeAttachment, storeFiles } from '@/utils/stored-files';
 import { getRetryRun } from '@/utils/retry-run';
+import type { PictureQuestion } from '@/utils/chat-pictures';
 import type { MoreRunsQuestion } from '@/utils/python/more-runs';
 import type { ChatChange } from '@/utils/db';
 import { onStorageOutdated } from '@/utils/db';
@@ -153,6 +154,8 @@ export interface IMessageCommons {
   fileAttachments?: ImageAttachment[];
   /** Pictures the reply is still generating. Only set while it streams. */
   pendingImages?: number;
+  /** Those of them that change pictures of the chat, by the ids of what they change. */
+  editedPictures?: string[][];
   pythonRuns?: PythonRun[];
   /** What Python is doing right now. Only set while the reply streams. */
   pythonProgress?: PythonProgress;
@@ -1018,6 +1021,8 @@ const arePlacesTaken = (activeJobs: ChatJob[]) =>
   activeJobs.filter((job) => !isVideoJob(job)).length >= MAX_ACTIVE_CHATS;
 /** Replies waiting for the person to allow more Python runs, one per chat at most. */
 export const moreRunsQuestionsAtom = atom<MoreRunsQuestion[]>([]);
+/** Replies waiting for the person to say which picture to change, one per chat at most. */
+export const pictureQuestionsAtom = atom<PictureQuestion[]>([]);
 /** Chats whose reply ended while another chat or page was open, until they are opened. */
 export const unseenRepliesAtom = atom<Partial<Record<ThreadId, 'ready' | 'failed'>>>({});
 /** The page has brought back the prompts its tab had waiting (or found none to bring back). */

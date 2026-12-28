@@ -88,15 +88,19 @@ const Text = () => {
     acceptedTypes,
     addImageFiles,
     removeImageAttachment,
+    editPicture,
     dropTargetRef,
     fileDrop,
   } = useCustomTiptapEditor();
   const setComposer = useSetAtom(composerAtom);
   useEffect(() => {
-    const composer = { model: selectedModel };
+    const composer = {
+      model: selectedModel,
+      editPicture: editPicture && ((picture: ImageAttachmentData) => void editPicture(picture)),
+    };
     setComposer(composer);
     return () => setComposer((current) => (current === composer ? null : current));
-  }, [selectedModel, setComposer]);
+  }, [editPicture, selectedModel, setComposer]);
   const slashSendRef = useRef<SlashSend>({ isOpen: false, run: () => false });
   const fileInputRef = useRef<HTMLInputElement>(null);
   const attachButtonRef = useRef<HTMLButtonElement>(null);

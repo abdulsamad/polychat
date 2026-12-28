@@ -318,6 +318,11 @@ export const readAttachments = async (
         size: content.size,
         // The type goes in first: changing it in the data URL would copy a large file.
         dataUrl: await readFileAsDataUrl(content.slice(0, content.size, mediaType)),
+        ...('attached' in file &&
+          file.attached.editOf && {
+            editOf: file.attached.editOf,
+            description: file.attached.description,
+          }),
       };
       const canOpen = isPdf(attachment)
         ? hasPdfMark(new Uint8Array(await content.slice(0, PDF_MARK_WITHIN).arrayBuffer()))
