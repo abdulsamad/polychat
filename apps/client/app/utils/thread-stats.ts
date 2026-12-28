@@ -26,6 +26,8 @@ export interface StatsMessage {
   /** A video reply's price, as OpenRouter reports it. */
   video_url?: { cost?: number; status?: 'generating' | 'ready' | 'expired' | 'failed' };
   pythonRuns?: readonly unknown[];
+  searchQueries?: readonly unknown[];
+  sources?: readonly unknown[];
 }
 
 export interface ThreadStats {
@@ -76,14 +78,12 @@ export const getReplyMs = ({
  * A reply's answer tokens and the time it took to write them. Only for one that a single request
  * wrote without tools: their time isn't writing. Replies from before requests were saved count.
  */
-export const getWriting = ({
-  metadata,
-  pythonRuns,
-}: Pick<StatsMessage, 'metadata' | 'pythonRuns'>) => {
+export const getWriting = ({ metadata, pythonRuns, searchQueries, sources }: StatsMessage) => {
   const { usage, timing, requests = [] } = metadata;
   const totalMs = getReplyMs(metadata);
   if (totalMs === undefined || timing?.ttftMs === undefined) return undefined;
-  if (requests.length > 1 || pythonRuns?.length) return undefined;
+  if (requests.length > 1) return undefined;
+  if (pythonRuns?.length || searchQueries?.length || sources?.length) return undefined;
   if (requests.some(({ actions }) => actions.some((action) => action !== 'answer')))
     return undefined;
   const tokens = (usage?.outputTokens ?? 0) - (usage?.reasoningTokens ?? 0);

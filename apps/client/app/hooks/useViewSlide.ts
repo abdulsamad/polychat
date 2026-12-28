@@ -33,6 +33,8 @@ const useViewSlide = (
     const boxRect = box.getBoundingClientRect();
     const rect = view.getBoundingClientRect();
     const picture = view.cloneNode(true) as HTMLElement;
+    // Still growing, it would be too short for the next view to scroll to its place.
+    growthRef.current?.cancel();
     for (const animation of view.getAnimations()) animation.cancel();
     const restLeft = view.getBoundingClientRect().left;
     Object.assign(picture.style, {
@@ -44,8 +46,7 @@ const useViewSlide = (
     const layer = document.createElement('div');
     layer.inert = true;
     layer.setAttribute('aria-hidden', 'true');
-    // A copied section would open again.
-    layer.className = 'pointer-events-none absolute inset-x-0 overflow-hidden [&_*]:animate-none!';
+    layer.className = 'pointer-events-none absolute inset-x-0 overflow-hidden';
     layer.append(picture);
     leavingRef.current = { layer, x: rect.left - restLeft, height: boxRect.height };
   }, [boxRef, viewRef]);
@@ -66,7 +67,6 @@ const useViewSlide = (
       }
 
       const { layer, x, height } = leaving;
-      growthRef.current?.cancel();
       const { offsetHeight } = box;
       const heights = { height: [`${height}px`, `${offsetHeight}px`] };
       if (Math.abs(offsetHeight - height) > 1) {

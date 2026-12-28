@@ -150,6 +150,8 @@ export const describeReplyUsage = (
 
 export interface ListedReply extends ReplyUsage {
   id: string;
+  /** Its place among all the chat's replies, those that nothing is known of included. */
+  position: number;
   /** The first line of what was asked, or the name of a file sent without words. */
   question: string;
   isPictureUncounted: boolean;
@@ -166,13 +168,16 @@ type ListedMessage = StatsMessage & {
 /** Every reply that used something, in the chat's order, by the question it answers. */
 export const listReplyUsage = (messages: readonly ListedMessage[]): ListedReply[] => {
   let asked: ListedMessage | undefined;
+  let position = 0;
   return messages.flatMap((message) => {
     if (message.role === 'user') asked = message;
+    else position += 1;
     const usage = getReplyUsage(message);
     if (!usage) return [];
     return {
       ...usage,
       id: message.id,
+      position,
       question:
         getPromptName(asked?.content ?? '') ?? asked?.imageAttachments?.[0]?.name ?? 'Reply',
       isPictureUncounted: Boolean(message.metadata.imageUsageUnreported),
@@ -207,7 +212,10 @@ export const holdReplacedReplies = <Message extends Pick<ListedMessage, 'id' | '
   const getReplyIds = (from: readonly Message[]) =>
     new Set(from.flatMap(({ id, role }) => (role === 'assistant' ? id : [])));
   const [now, before] = [getReplyIds(messages), getReplyIds(counted.messages)];
-  const isGone = [...before].some((id) => !now.has(id));
+  // Asking again takes replies off the end. One gone from between others was deleted.
+  const ids = [...before];
+  const firstGone = ids.findIndex((id) => !now.has(id));
+  const isReplaced = firstGone >= 0 && !ids.slice(firstGone).some((id) => now.has(id));
   const isNew = [...now].some((id) => !before.has(id));
-  return isGone && !isNew ? counted : { threadId, messages };
+  return isReplaced && !isNew ? counted : { threadId, messages };
 };

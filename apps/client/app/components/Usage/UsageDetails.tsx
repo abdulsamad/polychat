@@ -1,4 +1,10 @@
-import { useLayoutEffect, useRef, type ElementType, type ReactNode } from 'react';
+import {
+  useLayoutEffect,
+  useRef,
+  type ComponentProps,
+  type ElementType,
+  type ReactNode,
+} from 'react';
 import { useAtomValue, type ExtractAtomValue } from 'jotai';
 import { ChevronLeftIcon, ChevronRightIcon, XIcon } from 'lucide-react';
 
@@ -133,7 +139,7 @@ const Notes = ({ notes }: { notes: (string | false | undefined)[] }) => {
   const said = notes.filter(Boolean);
   if (!said.length) return null;
   return (
-    <p className="border-t border-border/70 pt-2.5 text-xs leading-5 text-muted-foreground">
+    <p className="border-t border-border/70 py-2.5 text-xs leading-5 text-muted-foreground">
       {said.join(' ')}
     </p>
   );
@@ -142,19 +148,26 @@ const Notes = ({ notes }: { notes: (string | false | undefined)[] }) => {
 const describeThinkingApart = (tokens: number) =>
   `${formatExactTokens(tokens)} thinking tokens were reported, more than the output they'd be part of, so they aren't shown there.`;
 
-const ROW_BUTTON =
-  'flex min-h-10 w-full items-center gap-x-4 border-t border-border/70 text-left outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:min-h-11';
+/** Wider than the text in it, so that neither its color nor the focus ring touches a letter. */
+const PRESSABLE =
+  '-mx-2 w-[calc(100%+1rem)] rounded-sm px-2 text-left outline-none hover:bg-muted/60 active:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:min-h-11';
+
+const RowButton = ({ className, ...props }: ComponentProps<'button'>) => (
+  <div className="border-t border-border/70">
+    <button
+      type="button"
+      className={cn(PRESSABLE, 'flex min-h-10 items-center gap-x-4', className)}
+      {...props}
+    />
+  </div>
+);
 
 const MoreRow = ({ label, onOpen }: { label: string; onOpen: () => void }) =>
   label && (
-    <button
-      type="button"
-      {...{ [ROW_ID]: MORE_ROW }}
-      onClick={onOpen}
-      className={cn(ROW_BUTTON, 'font-medium text-primary')}>
+    <RowButton {...{ [ROW_ID]: MORE_ROW }} onClick={onOpen} className="font-medium text-primary">
       {label}
       <ChevronRightIcon aria-hidden="true" className="ml-auto size-3.5 shrink-0" />
-    </button>
+    </RowButton>
   );
 
 /** Prices in a chat that has any, and tokens otherwise. */
@@ -168,24 +181,18 @@ const describeListed = ({ price, tokens, ms, isUncounted }: ListedReply, isPaid:
 type ChatUsage = ExtractAtomValue<typeof chatUsageAtom>;
 
 /** What the page behind a reply's own has, and what it is called. */
-const getReplyMore = (reply: ListedReply, hasPrice: boolean) => {
-  const { tokens, firstWordMs, tokensPerSecond, credits, requests } = reply;
+const getReplyMore = (reply: ListedReply) => {
+  const { tokens, tokensPerSecond, credits, requests } = reply;
   // Of a single request the reply says all but the ID, unless it ended before it could.
   const requestId = tokens && requests.length === 1 ? requests[0].id : undefined;
   const listed = tokens && requests.length === 1 ? [] : requests;
-  const notes = [
-    hasPrice && reply.price?.cost?.isEstimate && ESTIMATE_NOTE,
-    firstWordMs !== undefined && FIRST_WORD_NOTE,
-    tokens?.thinkingApart !== undefined && describeThinkingApart(tokens.thinkingApart),
-  ];
   const label = nameParts([
     listed.length > 0 && count(listed.length, 'request'),
     tokensPerSecond !== undefined && 'speed',
     tokens && credits !== undefined && 'credits',
     requestId && 'request ID',
-    notes.some(Boolean) && 'notes',
   ]);
-  return { label, listed, requestId, notes };
+  return { label, listed, requestId };
 };
 
 const ReplyCredits = ({ credits }: Pick<ListedReply, 'credits'>) =>
@@ -193,9 +200,9 @@ const ReplyCredits = ({ credits }: Pick<ListedReply, 'credits'>) =>
     <CreditsRow credits={credits} note="For searches and page reads, as Firecrawl reports it" />
   );
 
-const ReplyMore = ({ reply, hasPrice }: { reply: ListedReply; hasPrice: boolean }) => {
+const ReplyMore = ({ reply }: { reply: ListedReply }) => {
   const { tokens, tokensPerSecond, credits } = reply;
-  const { listed, requestId, notes } = getReplyMore(reply, hasPrice);
+  const { listed, requestId } = getReplyMore(reply);
   return (
     <>
       <dl>
@@ -218,7 +225,6 @@ const ReplyMore = ({ reply, hasPrice }: { reply: ListedReply; hasPrice: boolean 
           </Row>
         )}
       </dl>
-      <Notes notes={notes} />
       {listed.length > 0 && <RequestList requests={listed} />}
     </>
   );
@@ -237,7 +243,7 @@ const ReplyDetails = ({
   onMore: () => void;
 }) => {
   const { tokens, ms, firstWordMs, credits, requests } = reply;
-  const { label, listed } = getReplyMore(reply, hasPrice);
+  const { label, listed } = getReplyMore(reply);
   const price = hasPrice ? reply.price : undefined;
   const cost = price?.cost;
   const priceNote = !cost
@@ -305,11 +311,18 @@ const ReplyDetails = ({
         )}
         {!tokens && <ReplyCredits credits={credits} />}
       </dl>
+      <Notes
+        notes={[
+          cost?.isEstimate && ESTIMATE_NOTE,
+          firstWordMs !== undefined && FIRST_WORD_NOTE,
+          tokens?.thinkingApart !== undefined && describeThinkingApart(tokens.thinkingApart),
+        ]}
+      />
       {onJump && (
-        <button type="button" onClick={onJump} className={ROW_BUTTON}>
+        <RowButton onClick={onJump}>
           Show in chat
           <ChevronRightIcon aria-hidden="true" className="ml-auto size-3.5 shrink-0" />
-        </button>
+        </RowButton>
       )}
       <MoreRow label={label} onOpen={onMore} />
     </>
@@ -361,15 +374,18 @@ const ChatMore = ({
     <>
       {listed.length > 0 && (
         <ol className="pb-2">
-          {listed.map((reply, index) => (
+          {listed.map((reply) => (
             <li key={reply.id} className="border-t border-border/70">
               <button
                 type="button"
                 {...{ [ROW_ID]: reply.id }}
                 onClick={() => onShow(reply.id, reply.id)}
-                className="grid min-h-9 w-full scroll-mt-16 grid-cols-[1.75rem_minmax(0,1fr)_auto_auto] @max-[18rem]:grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 rounded-sm text-left outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:min-h-11">
+                className={cn(
+                  PRESSABLE,
+                  'grid min-h-9 scroll-mt-16 grid-cols-[1.75rem_minmax(0,1fr)_auto_auto] items-center gap-x-2 @max-[18rem]:grid-cols-[minmax(0,1fr)_auto_auto]'
+                )}>
                 <span className="text-xs text-muted-foreground tabular-nums @max-[18rem]:sr-only">
-                  {index + 1}
+                  {reply.position}
                 </span>
                 <span className="truncate">{reply.question}</span>
                 <span className="tabular-nums">{describeListed(reply, isPaid)}</span>
@@ -417,7 +433,8 @@ const ChatDetails = ({
   const { unpricedReplies, estimatedReplies, timedReplies, medianReplyMs, uncountedReplies } =
     stats;
   const tokens = stats.totalTokens ? getChatTokens(stats) : undefined;
-  const top = hasPrice ? findMostExpensive(replies) : undefined;
+  // One that ended early may have cost the most, for all that is known.
+  const top = hasPrice && !uncountedReplies ? findMostExpensive(replies) : undefined;
   const cost = formatChatCost(stats);
   const isOnly = replyCount === 1;
   const priceNotes = [
@@ -464,18 +481,17 @@ const ChatDetails = ({
         )}
       </dl>
       {top?.price && (
-        <button
-          type="button"
+        <RowButton
           {...{ [ROW_ID]: TOP_ROW }}
           onClick={() => onShow(top.id, TOP_ROW)}
-          className={cn(ROW_BUTTON, 'flex-wrap')}>
+          className="flex-wrap">
           <span className="text-muted-foreground">Most expensive reply</span>
           <span className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-1.5">
             <span className="min-w-0 truncate @max-[21rem]:sr-only">{top.question}</span>
             <span className="shrink-0 font-medium tabular-nums">{formatReplyPrice(top.price)}</span>
             <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0" />
           </span>
-        </button>
+        </RowButton>
       )}
       <MoreRow label={getChatMore(usage, hasPrice, seen).label} onOpen={onMore} />
     </>
@@ -514,17 +530,21 @@ const UsageDetails = ({
   const hasPrice = !useAtomValue(threadAtom)?.metadata.isDemo;
   const rootRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
-  const nameRef = useRef<HTMLDivElement>(null);
+  const aboutRef = useRef<HTMLParagraphElement>(null);
+  const saidRef = useRef<(string | null | undefined)[]>([]);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const shownRef = useRef(pages);
   const { capture, play } = useViewSlide(rootRef, bodyRef);
   const page = pages[pages.length - 1];
-  const reply = usage.replies.find(({ id }) => id === page.replyId);
+  const under = pages.at(-2);
+  const findReply = ({ replyId }: UsagePage) => usage.replies.find(({ id }) => id === replyId);
+  const reply = findReply(page);
   // A reply that is gone, as while it is written again, leaves the chat.
   const isMore = page.isMore && (reply || !page.replyId);
 
   const change = (next: UsagePage[]) => {
     capture();
+    saidRef.current = [titleRef, aboutRef].map(({ current }) => current?.textContent);
     onPagesChange(next);
   };
   const open = (next: UsagePage, row: string) =>
@@ -534,7 +554,7 @@ const UsageDetails = ({
       next,
     ]);
   const openReply = (replyId: string, row: string) => open({ replyId }, row);
-  const openMore = () => open({ replyId: page.replyId, isMore: true }, MORE_ROW);
+  const openMore = () => open({ replyId: reply?.id, isMore: true }, MORE_ROW);
 
   // The pressed button goes with the page it was on.
   useLayoutEffect(() => {
@@ -550,13 +570,16 @@ const UsageDetails = ({
     (row ?? titleRef.current)?.focus({ preventScroll: true });
     row?.scrollIntoView({ block: 'nearest' });
     play(isBack ? 'back' : 'forward');
-    nameRef.current?.animate({ opacity: [0, 1] }, { duration: 200, easing: 'ease-out' });
+    [titleRef, aboutRef].forEach(({ current: line }, at) => {
+      if (line?.textContent === saidRef.current[at]) return;
+      line?.animate({ opacity: [0, 1] }, { duration: 150, easing: 'ease-out' });
+    });
   }, [pages, play]);
 
   const about = reply ? 'This reply' : 'This chat';
   const more = isMore
     ? reply
-      ? getReplyMore(reply, hasPrice).label
+      ? getReplyMore(reply).label
       : getChatMore(usage, hasPrice, seen).label
     : undefined;
   return (
@@ -564,7 +587,7 @@ const UsageDetails = ({
       ref={rootRef}
       className="@container relative min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain px-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-[0.8125rem] leading-5 contrast-more:[&_.text-muted-foreground]:text-foreground">
       <div className="sticky top-0 z-10 -mx-4 mb-1 flex items-center gap-1 bg-popover px-4 py-2.5">
-        {pages.length > 1 && (
+        {under && (
           <Button
             type="button"
             variant="ghost"
@@ -572,10 +595,12 @@ const UsageDetails = ({
             className="-ml-2 size-8 shrink-0 pointer-coarse:size-11"
             onClick={() => change(pages.slice(0, -1))}>
             <ChevronLeftIcon className="size-4" />
-            <span className="sr-only">Back</span>
+            <span className="sr-only">
+              Back to {under.isMore ? 'every reply' : findReply(under) ? 'this reply' : 'this chat'}
+            </span>
           </Button>
         )}
-        <div ref={nameRef} className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1">
           <Title
             ref={titleRef}
             tabIndex={-1}
@@ -583,7 +608,7 @@ const UsageDetails = ({
             className="text-sm leading-5 font-semibold tracking-normal outline-none">
             {more || about}
           </Title>
-          <p className="truncate text-xs text-muted-foreground">
+          <p ref={aboutRef} className="truncate text-xs text-muted-foreground">
             {reply ? reply.question : more ? about : count(usage.replyCount, 'reply', 'replies')}
           </p>
         </div>
@@ -600,7 +625,7 @@ const UsageDetails = ({
       <div ref={bodyRef}>
         {reply ? (
           isMore ? (
-            <ReplyMore reply={reply} hasPrice={hasPrice} />
+            <ReplyMore reply={reply} />
           ) : (
             <ReplyDetails
               reply={reply}

@@ -144,6 +144,27 @@ test('replies are listed by their question, and the most expensive one is found'
   assert.equal(findMostExpensive(listReplyUsage([answer('a', 0), answer('b', 0)])), undefined);
 });
 
+test('replies keep their number in the chat when one that nothing is known of is left out', () => {
+  const message = (id: string, metadata: StatsMessage['metadata']) => ({
+    ...reply(metadata),
+    id,
+    content: '',
+  });
+  const usage = { totalTokens: 10 };
+  const replies = listReplyUsage([
+    message('a', { usage }),
+    message('b', { cancelled: true }),
+    message('c', { usage }),
+  ]);
+  assert.deepEqual(
+    replies.map(({ id, position }) => [id, position]),
+    [
+      ['a', 1],
+      ['c', 3],
+    ]
+  );
+});
+
 test('no reply passes for the most expensive while the price of another is unknown', () => {
   const answer = (id: string, metadata: StatsMessage['metadata'], rest = {}) => ({
     ...reply(metadata, rest),
@@ -175,6 +196,9 @@ test('a reply asked for again counts until the next one is there', () => {
   // Done, though a queued prompt is running by now.
   const next = [...waiting, answered('c'), user('4')];
   assert.equal(hold(next), next);
+  // Deleted from between others while a new reply is written.
+  const without = before.messages.slice(2);
+  assert.equal(hold(without), without);
   // Stopped, deleted, or simply another prompt.
   assert.equal(hold(waiting, false), waiting);
   const asked = [...before.messages, user('3')];
