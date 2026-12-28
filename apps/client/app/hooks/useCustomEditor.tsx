@@ -104,11 +104,13 @@ const useCustomEditor = () => {
   const thread = useAtomValue(threadAtom);
   const { user } = useUser();
   const accountId = user?.id ?? getAnonymousWorkspaceAccount();
-  const { models, findModel } = useByokModelAvailability();
+  const { models, findModel, isListing, isListIncomplete } = useByokModelAvailability();
   const [imageAttachments, setImageAttachments] = useAtom(composerAttachmentsAtom);
   const setWaitingFiles = useSetAtom(waitingFilesAtom);
   const setPromptChars = useSetAtom(promptCharsAtom);
   const isUnlocking = useRef(false);
+  /** Slash commands get a key first. */
+  const handleKeyRef = useRef<(event: KeyboardEvent) => boolean>(() => false);
   const store = useStore();
   const { readingFiles, readFiles, cancelReading } = useReadFiles(readingFilesAtom);
   const { isChatLoading, submitMessage, unlockThreadKey, stopChat } = useSubmitMessage();
@@ -321,6 +323,7 @@ const useCustomEditor = () => {
           return true;
         },
         keydown: (_view, event) => {
+          if (handleKeyRef.current(event)) return true;
           const shouldSubmit =
             event.key === 'Enter' &&
             !event.shiftKey &&
@@ -590,8 +593,11 @@ const useCustomEditor = () => {
 
   return {
     editor,
+    handleKeyRef,
     // The composer's model picker reads these, so the page runs one fewer model discovery.
     models,
+    isListing,
+    isListIncomplete,
     selectedModel,
     isFreeModel,
     handleSubmit,

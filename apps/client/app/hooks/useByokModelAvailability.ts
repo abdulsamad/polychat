@@ -475,11 +475,16 @@ const catalogOptions: ModelOption[] = supportedModels.map((model) => ({
   disabled: false,
 }));
 
+/** A provider that hasn't answered by then no longer holds up what waits for the list. */
+const LISTING_WAIT_MS = 8000;
+
 export const useByokModelAvailability = () => {
   const { user } = useUser();
   const accountId = user?.id ?? getAnonymousWorkspaceAccount();
   const [vaultVersion, setVaultVersion] = useState(0);
   const [discoveredModels, setDiscoveredModels] = useState<ModelOption[]>([]);
+  const [isListing, setIsListing] = useState(false);
+  const [isListIncomplete, setIsListIncomplete] = useState(false);
 
   useEffect(() => subscribeVault(() => setVaultVersion((version) => version + 1)), []);
 
@@ -487,19 +492,44 @@ export const useByokModelAvailability = () => {
     const controller = new AbortController();
     const providers = getVaultSnapshot(accountId).providers;
 
-    setDiscoveredModels([]);
-    void Promise.all(
-      providers.flatMap((provider) => {
-        const apiKey = getProviderKey(accountId, provider);
-        return apiKey
-          ? fetchProviderModels(provider, apiKey, controller.signal).catch(() => [])
-          : [];
-      })
-    ).then((results) => {
-      if (!controller.signal.aborted) setDiscoveredModels(results.flat());
+    const keys = providers.flatMap((provider) => {
+      const apiKey = getProviderKey(accountId, provider);
+      return apiKey ? [{ provider, apiKey }] : [];
     });
 
-    return () => controller.abort();
+    setDiscoveredModels([]);
+    setIsListing(keys.length > 0);
+    setIsListIncomplete(false);
+    const giveUp = () => {
+      setIsListing(false);
+      setIsListIncomplete(true);
+    };
+    const timer = setTimeout(giveUp, LISTING_WAIT_MS);
+    if (!keys.length) clearTimeout(timer);
+
+    // Each as it arrives, in the providers' order: one that hangs must not hide the others.
+    const found: ModelOption[][] = keys.map(() => []);
+    void Promise.all(
+      keys.map(async ({ provider, apiKey }, index) => {
+        try {
+          found[index] = await fetchProviderModels(provider, apiKey, controller.signal);
+        } catch {
+          return false;
+        }
+        if (!controller.signal.aborted) setDiscoveredModels(found.flat());
+        return true;
+      })
+    ).then((arrived) => {
+      if (controller.signal.aborted) return;
+      clearTimeout(timer);
+      setIsListing(false);
+      setIsListIncomplete(arrived.includes(false));
+    });
+
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
   }, [accountId, vaultVersion]);
 
   const models = useMemo(() => {
@@ -546,6 +576,10 @@ export const useByokModelAvailability = () => {
     imageModels: models.filter(({ type }) => type === 'image'),
     videoModels: models.filter(({ type }) => type === 'video'),
     findModel,
+    /** The models of the person's own keys are still on their way. */
+    isListing,
+    /** A provider's list failed, or is taking too long. */
+    isListIncomplete,
     isModelAvailable,
     isProviderAvailable,
   };
