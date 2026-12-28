@@ -115,15 +115,20 @@ interface Records {
 }
 
 /** As pandas reads them: blank lines are skipped, and a quote only counts at a cell's start. */
-const readRecords = (text: string, separator: string, maxRows: number, start = 0): Records => {
+const readRecords = (
+  text: string,
+  separator: string,
+  maxRows: number,
+  maxCells = MAX_CELLS
+): Records => {
   const mark = separator.charCodeAt(0);
   const rows: string[][] = [];
   const numbers: number[] = [];
   let row: string[] = [];
   let number = 1;
   let cells = 0;
-  let at = start;
-  let end = start;
+  let at = 0;
+  let end = 0;
   let openQuote: number | undefined;
   while (at <= text.length) {
     let cell: string;
@@ -168,7 +173,7 @@ const readRecords = (text: string, separator: string, maxRows: number, start = 0
     number += 1;
     at += code === 13 && text.charCodeAt(at + 1) === 10 ? 2 : 1;
     end = Math.min(at, text.length);
-    if (rows.length >= maxRows || cells >= MAX_CELLS) break;
+    if (rows.length >= maxRows || cells >= maxCells) break;
   }
   return { rows, numbers, end, openQuote };
 };
@@ -440,34 +445,53 @@ const isOtherFile = (bytes: Uint8Array, text: string) =>
   // Text never holds one of these.
   text.slice(0, 4_000).includes('\u0000');
 
-/** `share` is how much of the file `bytes` holds. */
-export const readCsv = (bytes: Uint8Array, share = 1): Table => {
+/** The rows as written, before any of them is taken for a heading. */
+export const readCsvRows = (bytes: Uint8Array, share: number, maxCells?: number) => {
   const { text: decoded, encoding } = decodeText(bytes, share < 1);
   if (isOtherFile(bytes, decoded)) throw new NotCsvError();
   // Excel writes the separator on a line of its own when asked to.
   const [stated, separatorStated] = /^sep=(.)\r?\n/.exec(decoded) ?? [''];
   const text = decoded.slice(stated.length);
   const separator = separatorStated ?? findSeparator(text);
-  const { rows, numbers, end, openQuote } = readRecords(text, separator, MAX_ROWS);
+  const { rows, numbers, end, openQuote } = readRecords(text, separator, MAX_ROWS, maxCells);
   const isCut = share < 1;
   // Its last row stopped in the middle.
   if (isCut && end >= text.length && rows.length > 1) rows.pop();
   const read = share * (text.length ? end / text.length : 1);
-  const shift = stated ? 1 : 0;
-  const table = toTable(
-    {
-      rows: rows.map((row) => row.map(fromText)),
-      numbers: shift ? numbers.map((number) => number + shift) : numbers,
-    },
-    false
-  );
+  return {
+    rows,
+    numbers: stated ? numbers.map((number) => number + 1) : numbers,
+    separator,
+    encoding,
+    openQuote,
+    share: read < 1 ? read : undefined,
+  };
+};
+
+/** The number of the row that ends the headings, or 0 without any. */
+export const findHeadingRow = (written: readonly string[][], numbers: readonly number[]) => {
+  const cells = written.slice(0, 200).map((row) => row.map(fromText));
+  const above = countLinesAbove(cells, numbers);
+  const rows = cells.slice(above);
+  if (!rows.length) return 0;
+  const { mode } = findMode((rows.length > 1 ? rows.slice(1) : rows).map(({ length }) => length));
+  const width = Math.min(MAX_COLUMNS, Math.max(rows[0].length, mode));
+  if (shiftHeadings(rows)) return numbers[above];
+  if (!hasHeadings(rows, width)) return 0;
+  return numbers[above + (hasSecondHeadings(rows, width) ? 1 : 0)];
+};
+
+/** `share` is how much of the file `bytes` holds. */
+export const readCsv = (bytes: Uint8Array, share = 1): Table => {
+  const { rows, numbers, separator, encoding, openQuote, share: read } = readCsvRows(bytes, share);
+  const table = toTable({ rows: rows.map((row) => row.map(fromText)), numbers }, false);
   return {
     ...table,
     tables: [{ name: '' }],
     table: 0,
     source: 'csv',
     separator,
-    share: read < 1 ? read : undefined,
+    share: read,
     layout: { ...table.layout, encoding, openQuote },
   };
 };

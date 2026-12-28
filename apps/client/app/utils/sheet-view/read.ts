@@ -7,13 +7,10 @@ import {
   type SheetCellType,
 } from '../python/spreadsheet';
 import { PIXELS_PER_POINT, readSheetStyles, type SheetStyle } from './styles';
+import { createTexts, MAX_CELL_CHARS } from './texts';
 import type { BookData, Merge, SheetData, ViewLook, ViewRow } from './types';
 
 const MAX_MERGES = 10_000;
-/** What Excel lets a cell hold. */
-const MAX_CELL_CHARS = 32_767;
-/** Of all different texts on a sheet, which formats can make far longer than the file. */
-const MAX_TEXT_CHARS = 24_000_000;
 const MAX_ROW = 1_048_576;
 const MAX_COLUMN = 16_384;
 const LINE_HEIGHT = 1.36;
@@ -190,30 +187,19 @@ const createReader = async (bytes: Uint8Array<ArrayBuffer>) => {
 
     const strings = await workbook.readShared([{ rows: raw }]);
     const { looks, getPlace } = createLooks();
-    const allTexts = [''];
-    const textPlaces = new Map([['', 0]]);
-    let charsLeft = MAX_TEXT_CHARS;
-    const keep = (text: string) => {
-      let place = textPlaces.get(text);
-      if (place === undefined) {
-        place = allTexts.push(text) - 1;
-        textPlaces.set(text, place);
-        charsLeft -= text.length;
-      }
-      return place;
-    };
+    const { texts: allTexts, keep, isFull } = createTexts();
     let lastRow = 0;
     let lastColumn = 0;
     const rows: ViewRow[] = [];
     for (const { number, columns, cells, styles: places, types, raws } of raw) {
-      if (charsLeft < 0) {
+      if (isFull()) {
         isWhole = false;
         break;
       }
       const next: ViewRow = { number, columns: [], texts: [], looks: [] };
       for (const [index, cell] of cells.entries()) {
         // At each cell, since one row can hold thousands that a format makes long.
-        if (charsLeft < 0) {
+        if (isFull()) {
           isWhole = false;
           break;
         }

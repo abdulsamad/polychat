@@ -2,10 +2,11 @@ import { Button } from '@/components/ui/button';
 import { DEMO_FILE_PROBLEM } from '@/utils/demo-files';
 import type { FileTextProblem } from '@/utils/file-text/read';
 import type { PdfViewProblem } from '@/utils/pdf-view';
+import type { SheetProblem } from '@/utils/sheet-view';
 import { FILE_MISSING_TEXT } from '@/utils/stored-files';
 
 export const problems: Record<
-  FileTextProblem | PdfViewProblem,
+  FileTextProblem | PdfViewProblem | SheetProblem,
   { title: string; detail: string }
 > = {
   missing: { title: FILE_MISSING_TEXT, detail: 'Attach it again to read it.' },
@@ -17,6 +18,10 @@ export const problems: Record<
   damaged: {
     title: "This file can't be read",
     detail: 'It may be damaged or locked with a password. You can still download it.',
+  },
+  'not-csv': {
+    title: "This isn't a CSV file",
+    detail: 'It may be another kind of file under this name. You can still download it.',
   },
   'too-slow': {
     title: 'This took too long, so it was stopped',
