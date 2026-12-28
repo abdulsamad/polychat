@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { useBackDismiss } from '@/hooks/useBackDismiss';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import { useSlashInput } from '@/hooks/useSlashInput';
+import { readFirstLine } from '@/utils/typed-slash';
 
 const SlashMenu = lazy(() => import('./SlashMenu'));
 
@@ -64,6 +65,22 @@ const SlashCommands = ({
   const isOpen = isCommand && isFocused;
   useBackDismiss(dismiss, isOpen);
 
+  // The color and the menu go, which a screen reader wouldn't know.
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    const hasClosed = wasOpen.current && !isOpen;
+    wasOpen.current = isOpen;
+    if (!hasClosed) {
+      // The same words are only announced again if they had gone.
+      setStatus('');
+      return;
+    }
+    const line = editor && !editor.isDestroyed && readFirstLine(editor.state.doc)?.line;
+    setStatus(isFocused && line && line.startsWith('/') ? 'This is text now. Enter sends it.' : '');
+    const timer = setTimeout(() => setStatus(''), 5000);
+    return () => clearTimeout(timer);
+  }, [isOpen]);
+
   useEffect(() => {
     // Still loading, it waits: the command must not go out as a message.
     const run = () => {
@@ -101,7 +118,7 @@ const SlashCommands = ({
     <>
       {/* Always mounted, so what it says is announced. */}
       <p role="status" className="sr-only">
-        {isOpen && status}
+        {status}
       </p>
       {isOpen && input && editor && (
         <ErrorBoundary fallback={<MenuFailed onFail={fail} />}>
