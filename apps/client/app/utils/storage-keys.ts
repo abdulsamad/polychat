@@ -93,6 +93,16 @@ export const storedTables = {
   movieBlobs: { schema: '[account+id]', section: 'movies' },
 } as const satisfies Record<string, BackupDecision & { schema: string }>;
 
+/**
+ * Cache Storage of `hosted-files.ts`, one for each kind of file. The service worker has its own
+ * (`offline-build.ts`).
+ */
+export const storedCaches = {
+  'polychat-python': {
+    leftOut: 'Files of Python that code has used, downloaded again when missing.',
+  },
+} as const satisfies Record<string, BackupDecision>;
+
 export type StoredTableName = keyof typeof storedTables;
 
 export type StoredKeyName = keyof typeof storedKeys;

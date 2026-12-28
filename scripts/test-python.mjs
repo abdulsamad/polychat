@@ -2,7 +2,7 @@
 // code inside the sandbox can't reach the network, storage or the page. Playwright is not one of
 // this repo's dependencies, so point it at a copy whose browsers are installed:
 //   PLAYWRIGHT=/path/to/node_modules/playwright-core node scripts/test-python.mjs [browser...] [part...]
-// The parts are core, loading, fonts, saved-reports and the libraries (scipy, scikit-learn,
+// The parts are core, loading, kept, fonts, saved-reports and the libraries (scipy, scikit-learn,
 // statsmodels, sympy, python-docx, python-pptx, fpdf2, pypdf and pyarrow). Without any, all run, one
 // after another.
 import assert from 'node:assert/strict';
@@ -24,6 +24,7 @@ const browsers = chosen(['chromium', 'firefox', 'webkit']);
 const parts = chosen([
   'core',
   'loading',
+  'kept',
   'fonts',
   'saved-reports',
   'scipy',
@@ -1309,7 +1310,11 @@ import helpers.core`;
   const total = 4_616_552;
   assert.ok(linked.phases.includes(`downloading SymPy ${total}`), linked.phases.join());
   assert.equal(linked.phases.at(-1), 'running');
-  assert.deepEqual(getNew(), [...manifest.libraries.sympy].sort());
+  // The other file of SymPy arrived whole before, and was kept.
+  assert.deepEqual(
+    getNew(),
+    manifest.libraries.sympy.filter((name) => /sympy/.test(name))
+  );
 
   setStep('stopping a download');
   site.answer = (name) => /scipy/.test(name);
@@ -1375,6 +1380,71 @@ run_js("self.fetch = async () => new Response(null, { status: 500 }); 1")`,
   );
   assert.match(unstarted, /Python couldn't start in this browser/);
   await other.close();
+  return '';
+};
+
+/** Files stay under their hash, so only what is missing, changed or damaged is asked for again. */
+const checkKept = async ({ page, site, setStep }) => {
+  const context = await page.context().browser().newContext();
+  /** On a new page each time, as after closing the tab. */
+  const visit = async (code) => {
+    site.files.length = 0;
+    const other = await context.newPage();
+    await other.goto(site.origin);
+    const result = await other.evaluate(
+      (code) =>
+        window
+          .runPython({ replyId: 'reply', files: [], code, onProgress: () => {} })
+          .then(({ output, error }) => output ?? error, String),
+      code
+    );
+    // The last files may still be being written.
+    await other.waitForTimeout(1500);
+    return { result, asked: [...site.files].sort(), page: other };
+  };
+  const code = 'import openpyxl, pandas\nprint(pandas.Series([1, 2]).sum())';
+  const first = await visit(code);
+  assert.equal(first.result, '3\n');
+  const used = [...manifest.files.map(({ name }) => name), ...manifest.libraries.openpyxl].sort();
+  assert.deepEqual(first.asked, used);
+  await first.page.close();
+
+  setStep('kept files without the host');
+  site.answer = (name, file, response) => {
+    response.statusCode = 404;
+    response.end();
+    return true;
+  };
+  const again = await visit(code);
+  assert.deepEqual([again.result, again.asked], ['3\n', []]);
+  const other = await visit('import sympy');
+  assert.match(other.result, /SymPy couldn't be downloaded/);
+  await other.page.close();
+  site.answer = undefined;
+
+  setStep('damaged and old files');
+  const [damaged] = manifest.files;
+  const keys = await again.page.evaluate(async (sha256) => {
+    const cache = await caches.open('polychat-python');
+    const put = (key, days) =>
+      cache.put(
+        `/kept/polychat-python/${key}`,
+        new Response('no Python', { headers: { 'X-Kept-At': Date.now() - days * 86_400_000 } })
+      );
+    await Promise.all([put(sha256, 0), put('old', 2), put('new', 0)]);
+    return (await cache.keys()).length;
+  }, damaged.sha256);
+  assert.equal(keys, used.length + 2);
+  await again.page.close();
+  const mended = await visit(code);
+  assert.deepEqual([mended.result, mended.asked], ['3\n', [damaged.name]]);
+  const left = await mended.page.evaluate(async () => {
+    const cache = await caches.open('polychat-python');
+    return (await cache.keys()).map(({ url }) => url.split('/').pop());
+  });
+  assert.ok(left.includes('new') && !left.includes('old'));
+  assert.equal(left.length, used.length + 1);
+  await context.close();
   return '';
 };
 
@@ -1634,10 +1704,10 @@ pdf.cell(0, 8, '\u62a5\u544a')
     ['one', 'two'].map((replyId) => fresh.run(`${start}${korean}\nprint(1)`, { replyId }))
   );
   for (const { output, note } of both) assert.deepEqual([output, note], ['1\n', undefined]);
-  // Playwright's WebKit keeps nothing in its cache.
+  // Playwright's WebKit may keep nothing.
   const keepsFiles = page.context().browser().browserType().name() !== 'webkit';
   const asked = site.files.filter((name) => /KR/.test(name)).length;
-  assert.equal(asked, keepsFiles ? 1 : 2, 'once for both');
+  assert.ok(asked === 1 || (!keepsFiles && asked === 2), 'once for both');
 
   setStep('a run that ends before its font is there');
   await fresh.end('one');
@@ -1873,6 +1943,7 @@ for _ in range(5):
 const checks = {
   core: checkCore,
   loading: checkLoading,
+  kept: checkKept,
   fonts: checkFonts,
   'saved-reports': checkSavedReports,
   ...Object.fromEntries(Object.keys(libraryChecks).map((name) => [name, checkLibrary(name)])),

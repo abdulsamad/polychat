@@ -8,6 +8,7 @@ import {
   XLSX_MEDIA_TYPE,
 } from '@/utils';
 import { decodeDataUrl } from '@/utils/data-url';
+import { createHostedFiles, type HostedFile } from '@/utils/hosted-files';
 import { withFile } from '@/utils/stored-files';
 import manifest from './files.json';
 import { getTextBeside, safeName, type PythonFile } from './chat-files';
@@ -32,7 +33,6 @@ export const RUN_LIMIT_MS = 60_000;
 /** Starting Python and importing pandas. Firefox needs most of a minute on a busy machine. */
 const START_LIMIT_MS = 4 * 60_000;
 const IDLE_LIMIT_MS = 10 * 60_000;
-const DOWNLOAD_STALL_MS = 30_000;
 /** Files the browser already has load sooner than this, and aren't called a download. */
 const CACHED_LOAD_MS = 400;
 /** The same for files this page already got, unless the browser has dropped them since. */
@@ -55,81 +55,27 @@ export interface PythonRequest {
 
 export class PythonUnavailableError extends Error {}
 
-type HostedFile = Pick<(typeof manifest.files)[number], 'name' | 'size' | 'sha256'>;
+const pythonFiles = createHostedFiles({
+  cacheName: 'polychat-python',
+  getUrl: ({ name }) => `/python/${manifest.version}/${name}`,
+  files: [...manifest.files, ...manifest.libraryFiles],
+});
 
-const toHex = (bytes: ArrayBuffer) =>
-  Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, '0')).join('');
-
-/**
- * Downloads Python's files, or reads them from the browser's cache, and checks each against its
- * hash: the host answers a missing file with the app's own page, which must not be run or kept.
- */
 const downloadPython = async (
   list: readonly HostedFile[],
   signals: readonly (AbortSignal | undefined)[],
   onProgress: PythonRequest['onProgress']
-): Promise<Record<string, ArrayBuffer>> => {
-  const totalBytes = list.reduce((total, { size }) => total + size, 0);
-  // Ends every download on Stop, a stall or a failure (AbortSignal.any is too new to rely on).
-  const downloads = new AbortController();
-  const stop = () => downloads.abort();
-  signals.forEach((signal) => signal?.addEventListener('abort', stop, { once: true }));
-  let stallTimer: ReturnType<typeof setTimeout> | undefined;
-  let loaded = 0;
-  let reportedAt = 0;
-  const report = (bytes: number) => {
-    loaded += bytes;
-    clearTimeout(stallTimer);
-    stallTimer = setTimeout(stop, DOWNLOAD_STALL_MS);
-    const now = performance.now();
-    if (now - reportedAt < 100) return;
-    reportedAt = now;
-    onProgress({ phase: 'downloading', loaded: Math.min(loaded, totalBytes), total: totalBytes });
-  };
-
-  const download = async (
-    { name, size, sha256 }: HostedFile,
-    cache: RequestCache = 'default'
-  ): Promise<ArrayBuffer> => {
-    const response = await fetch(`/python/${manifest.version}/${name}`, {
-      cache,
-      signal: downloads.signal,
-    });
-    if (!response.ok || !response.body) throw new Error(`${name}: ${response.status}`);
-    const bytes = new Uint8Array(size);
-    let received = 0;
-    const reader = response.body.getReader();
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (received + value.length <= size) bytes.set(value, received);
-      received += value.length;
-      report(value.length);
-    }
-    if (received === size && toHex(await crypto.subtle.digest('SHA-256', bytes)) === sha256) {
-      return bytes.buffer;
-    }
-    if (cache === 'reload') throw new Error(`${name} does not match its hash`);
-    // A wrong copy may sit in the cache for as long as a right one would, so ask past it once.
-    loaded -= received;
-    return download({ name, size, sha256 }, 'reload');
-  };
-
+) => {
   try {
-    report(0);
-    const files = await Promise.all(
-      list.map(async (file) => [file.name, await download(file)] as const)
-    );
-    return Object.fromEntries(files);
+    return await pythonFiles.get(list, {
+      signals,
+      onProgress: (loaded, total) => onProgress({ phase: 'downloading', loaded, total }),
+    });
   } catch (error) {
-    stop();
     if (signals.some((signal) => signal?.aborted)) throw error;
     throw new PythonUnavailableError(
       "Python couldn't be downloaded. Check your connection, or reload the page, and try again."
     );
-  } finally {
-    clearTimeout(stallTimer);
-    signals.forEach((signal) => signal?.removeEventListener('abort', stop));
   }
 };
 
@@ -244,12 +190,12 @@ const toFailure = ({ library }: Session, { step, message }: { step: string; mess
     : new PythonUnavailableError(CANNOT_START);
 };
 
-const openSession = (pythonFiles: Record<string, ArrayBuffer>) => {
+const openSession = (downloaded: Record<string, ArrayBuffer>) => {
   const opened: Session = {
     createdBytes: 0,
     libraryFiles: new Set(),
     closing: new AbortController(),
-    sandbox: openPythonSandbox(pythonFiles, (data) => {
+    sandbox: openPythonSandbox(downloaded, (data) => {
       if (opened.onMessage) opened.onMessage(data);
       // Between runs it has nothing to say, so it either broke or runs code it shouldn't.
       else {
@@ -295,7 +241,7 @@ const createLine = () => {
 const openings = createLine();
 /** Apart from the openings: these are large, and most code needs none. */
 const libraryDownloads = createLine();
-/** Got by this page already, so getting them again only reads the browser's cache. */
+/** Got by this page already, so getting them again only reads what the browser has. */
 const cachedFiles = new Set<string>();
 
 const getMissingFiles = ({ libraryFiles }: Session, names: readonly PythonLibrary[]) => {
@@ -402,9 +348,9 @@ const prepare = (threadId: string, usedPackage?: string) => {
   void openings
     .join(async () => {
       if (spare || places.size || openThread !== threadId) return;
-      const pythonFiles = await downloadPython(manifest.files, [], () => undefined);
+      const downloaded = await downloadPython(manifest.files, [], () => undefined);
       if (openThread !== threadId) return;
-      spare = openSession(pythonFiles);
+      spare = openSession(downloaded);
       if (usedPackage) spare.sandbox.post({ type: 'warm', name: usedPackage });
       clearTimeout(idleTimer);
       idleTimer = setTimeout(() => spare && closeSession(spare), IDLE_LIMIT_MS);
@@ -448,9 +394,9 @@ const getSession = async (place: Place, { files, signal, onProgress }: PythonReq
     checkHeld(place, signal);
     let session = spare;
     if (!session) {
-      const pythonFiles = await downloadPython(manifest.files, [signal], onProgress);
+      const downloaded = await downloadPython(manifest.files, [signal], onProgress);
       checkHeld(place, signal);
-      session = openSession(pythonFiles);
+      session = openSession(downloaded);
     }
     spare = undefined;
     clearTimeout(idleTimer);
