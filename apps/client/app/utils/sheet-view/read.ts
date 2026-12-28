@@ -269,7 +269,9 @@ const createReader = async (bytes: Uint8Array<ArrayBuffer>) => {
         const text = allTexts[textAt];
         const { size, wrap, isNumber } = looks[places[index]];
         if (!text || (size <= 15 && !wrap) || merged.has(`${number} ${columns[index]}`)) continue;
-        const room = Math.max(size, getWidth(columns[index]) - CELL_PADDING);
+        const width = getWidth(columns[index]);
+        if (!width) continue;
+        const room = Math.max(size, width - CELL_PADDING);
         const count =
           wrap && !isNumber
             ? text
