@@ -7,14 +7,15 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   buildHtmlPreviewDocument,
+  describePreviewBlocks,
   getPreviewKind,
   hasClosingFence,
   getHtmlPreviewPolicy,
-  isBlockedImagesMessage,
   maxPreviewHeight,
   minPreviewHeight,
-  previewBlockedImagesMessage,
+  previewBlockedMessage,
   previewHeightMessage,
+  readPreviewBlocks,
   readPreviewHeight,
 } from './code-preview';
 
@@ -94,11 +95,22 @@ test('loading images allows https images and nothing else', () => {
   );
 });
 
-test('a blocked image is reported only through the expected message', () => {
-  assert.equal(isBlockedImagesMessage({ type: previewBlockedImagesMessage }), true);
-  assert.equal(isBlockedImagesMessage({ type: previewHeightMessage, height: 300 }), false);
-  assert.equal(isBlockedImagesMessage(previewBlockedImagesMessage), false);
-  assert.equal(isBlockedImagesMessage(null), false);
+test('blocks are read only from the expected message, and only known ones', () => {
+  const read = (blocks: unknown) => readPreviewBlocks({ type: previewBlockedMessage, blocks });
+  assert.deepEqual(read(['form', 'images']), ['images', 'form']);
+  assert.deepEqual(read(['Visit evil.example', 'toString', 'form', 'form']), ['form']);
+  assert.deepEqual(read('form'), []);
+  assert.deepEqual(readPreviewBlocks({ type: previewHeightMessage, blocks: ['form'] }), []);
+  assert.deepEqual(readPreviewBlocks(null), []);
+});
+
+test('the notice names what was blocked, and leaves images to their own bar', () => {
+  assert.equal(describePreviewBlocks([]), undefined);
+  assert.equal(describePreviewBlocks(['images']), undefined);
+  assert.equal(
+    describePreviewBlocks(['images', 'form', 'storage']),
+    "This page tried to send a form and use browser storage. Previews can't do that. Download it to try it in your browser."
+  );
 });
 
 test('preview heights are read only from the expected message and kept in bounds', () => {
