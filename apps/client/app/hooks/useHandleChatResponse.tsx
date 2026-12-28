@@ -72,6 +72,7 @@ import { endUnsentRequest, isDiscardedStream } from '@/utils/chat-stream-registr
 import { readDocumentPictures } from '@/utils/document-pictures';
 import { getReplyAnswer } from '@/utils/reply-steps';
 import { endPythonRuns, toFileAttachment, upsertPythonRun } from '@/utils/reply-parts';
+import { createVideoTimer } from '@/utils/video-jobs';
 import { getReplyCost, loadReplyPrice, type ReplyCost } from '@/utils/reply-cost';
 import { toSavedRequest } from '@/utils/reply-requests';
 import { readReplyPart, REPLY_IDLE_MESSAGE } from '@/utils/reply-stream';
@@ -180,6 +181,8 @@ const useHandleChatResponse = () => {
     const isVideoModel = thread.settings.modelType === 'video';
     let videoJob: VideoJob | undefined;
     const videoStartedAt = Date.now();
+    // Sent again under its earlier key, a prompt may get a video begun back then, at a time not kept.
+    const videoMakingSince = job.videoKey === job.id ? videoStartedAt : undefined;
     let python: ReturnType<typeof startPythonReply> | undefined;
 
     try {
@@ -228,6 +231,7 @@ const useHandleChatResponse = () => {
           modelConfig,
           findModel(thread.settings.model)?.videoCapabilities
         );
+        const videoTimer = createVideoTimer(videoMakingSince);
         const videoResponse = await getGeneratedVideo({
           prompt,
           model: thread.settings.model,
@@ -239,6 +243,7 @@ const useHandleChatResponse = () => {
           },
           inputReferences,
           onJob: (providerJob, downloading) => {
+            videoTimer.note(providerJob, downloading);
             if (isDiscardedStream(signal)) return;
             videoJob = providerJob;
             upsertThreadMessage({
@@ -255,7 +260,7 @@ const useHandleChatResponse = () => {
                   status: 'generating',
                   jobId: providerJob.id,
                   ...getVideoShape(videoSettings.aspectRatio),
-                  startedAt: videoStartedAt,
+                  startedAt: videoMakingSince,
                   jobStatus: downloading
                     ? 'completed'
                     : providerJob.status === 'pending'
@@ -280,6 +285,7 @@ const useHandleChatResponse = () => {
           throw Object.assign(new Error(videoResponse.err), { status: videoResponse.status });
         }
         if (signal?.aborted) return { status: 'cancelled' as const };
+        const videoMs = videoTimer.getTotalMs();
         // Saved here too, not only by its card: the chat may not be open.
         const { jobId, url } = videoResponse;
         if (jobId && !thread.metadata.incognito) {
@@ -302,6 +308,7 @@ const useHandleChatResponse = () => {
                 profile: thread.settings.profile,
                 timestamp: getTime(new Date()),
                 requestId: job.id,
+                ...(videoMs !== undefined && { timing: { totalMs: videoMs } }),
               },
             },
           });
@@ -314,6 +321,7 @@ const useHandleChatResponse = () => {
           imageAttachments.filter((attachment) => attachment.mediaType.startsWith('image/'))
         );
         if (signal?.aborted) return endUnsentRequest(job, signal, removeThreadMessage);
+        const imageStartedAt = performance.now();
         const imageResponse = await getGeneratedImage({
           prompt,
           model: thread.settings.model,
@@ -333,6 +341,7 @@ const useHandleChatResponse = () => {
         }
         if (signal?.aborted) return { status: 'cancelled' as const };
 
+        const imageMs = Math.round(performance.now() - imageStartedAt);
         const { b64_json, revisedPrompt } = imageResponse;
         const imageUsage = imageResponse.usage;
         const hasImageUsage = Boolean(
@@ -361,6 +370,7 @@ const useHandleChatResponse = () => {
                 timestamp: getTime(new Date()),
                 requestId: job.id,
                 ...(hasImageUsage ? { usage: imageUsage } : {}),
+                timing: { totalMs: imageMs },
               },
             },
           });
@@ -1058,7 +1068,7 @@ const useHandleChatResponse = () => {
               size: 0,
               status: 'failed',
               jobId: videoJob.id,
-              startedAt: videoStartedAt,
+              startedAt: videoMakingSince,
               error:
                 !isStopped && err instanceof Error
                   ? err.message
@@ -1102,7 +1112,7 @@ const useHandleChatResponse = () => {
               size: 0,
               status: 'failed',
               jobId: videoJob?.id,
-              startedAt: videoStartedAt,
+              startedAt: videoMakingSince,
               error: err instanceof Error ? err.message : 'Video generation failed.',
               terminal: err instanceof VideoApiError && err.terminal,
             },
