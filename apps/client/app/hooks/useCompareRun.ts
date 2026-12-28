@@ -819,18 +819,32 @@ const useCompareRun = ({
     [accountId, config.language, flush, getToken, scheduleFlush]
   );
 
+  /** Says why a request to one of these providers can't go now. Ask before anything changes for it. */
+  const isRefused = useCallback(
+    (providers: readonly CompareColumnState['provider'][]) => {
+      const problem = providers
+        .map((provider) =>
+          getRequestProblem(provider, getProviderKeyStatus(accountId, provider) !== 'missing')
+        )
+        .find(Boolean);
+      if (problem) toast.info(problem, { id: 'request-refused' });
+      return Boolean(problem);
+    },
+    [accountId]
+  );
+
   /**
    * Unlocks the saved keys a new run of these entries needs, or without entries, a follow-up on
    * the shown run. False if they stay locked.
    */
   const unlockKeysFor = useCallback(
-    (entries?: readonly CompareEntry[]) =>
-      unlockProviders(
-        entries
-          ? entries.map(({ model }) => providerForModel(model.name, model.provider))
-          : (runRef.current?.columns ?? []).map(({ provider }) => provider)
-      ),
-    [unlockProviders]
+    async (entries?: readonly CompareEntry[]) => {
+      const providers = entries
+        ? entries.map(({ model }) => providerForModel(model.name, model.provider))
+        : (runRef.current?.columns ?? []).map(({ provider }) => provider);
+      return !isRefused(providers) && unlockProviders(providers);
+    },
+    [isRefused, unlockProviders]
   );
 
   /** Returns false when the run could not start, so the caller can keep the prompt. */
@@ -873,15 +887,7 @@ const useCompareRun = ({
         })
       );
 
-      const problem = columns
-        .map(({ provider }) =>
-          getRequestProblem(provider, getProviderKeyStatus(accountId, provider) !== 'missing')
-        )
-        .find(Boolean);
-      if (problem) {
-        toast.info(problem, { id: 'request-refused' });
-        return false;
-      }
+      if (isRefused(columns.map(({ provider }) => provider))) return false;
 
       // A saved key that is still locked: this press opens the unlock prompt instead. Send and
       // suites unlock first (unlockKeysFor), so this covers reruns. A suite's later prompts start
@@ -960,7 +966,7 @@ const useCompareRun = ({
       });
       return true;
     },
-    [abortAll, accountId, isSignedIn, requestUnlock, runColumn]
+    [abortAll, accountId, isRefused, isSignedIn, requestUnlock, runColumn]
   );
 
   /**
@@ -1062,6 +1068,8 @@ const useCompareRun = ({
       const canRetryAnswer =
         column.status === 'done' && didPythonFailToStart(column) && !current.winner;
       if (column.status !== 'failed' && !canRetryAnswer) return;
+      // Before anything goes: what it answered so far is replaced.
+      if (isRefused([column.provider])) return;
       if (savedVoteRef.current?.runId === runId) staleVoteRunRef.current = runId;
 
       const { id, model, modelLabel, provider, settings, sample, slotId, history } = column;
@@ -1084,7 +1092,7 @@ const useCompareRun = ({
       flush();
       void runColumn(runId, index, current.prompt, controller.signal, imagesRef.current);
     },
-    [flush, runColumn]
+    [flush, isRefused, runColumn]
   );
 
   /**
@@ -1271,6 +1279,7 @@ const useCompareRun = ({
     start,
     followUp,
     unlockKeysFor,
+    isRefused,
     stop: abortAll,
     stopColumn,
     retryColumn,

@@ -5,11 +5,14 @@ import { toast } from 'sonner';
 import { useIsOffline } from '@/hooks/useIsOffline';
 import {
   endOfflineAccount,
+  followSignOut,
   getOfflineAccount,
   isSignInRetrying,
+  isSignInStuck,
   onOfflineAccountChange,
   rememberAccount,
   setSignInRetrying,
+  setSignInStuck,
   startOfflineAccount,
 } from '@/utils/offline-account';
 
@@ -65,7 +68,7 @@ export const useSignIn = () => {
   const clerk = useClerk();
   return useCallback(() => {
     if (!clerk.loaded) {
-      toast.info("Sign-in can't be reached right now. Try again when you're back online.", {
+      toast.info("Sign-in can't be reached right now. Try again in a moment.", {
         id: 'sign-in-unreachable',
       });
       return;
@@ -74,14 +77,22 @@ export const useSignIn = () => {
   }, [clerk]);
 };
 
+/** Clerk stops waiting for its code after 15 seconds, but not for the answer to who is here. */
+const RETRY_LIMIT_MS = 25_000;
+
 /** Asks Clerk to load again. It never does by itself once it has given up. */
 const askAgain = async (clerk: unknown) => {
   const { getEntryChunks } = clerk as { getEntryChunks?: () => Promise<void> };
   if (!getEntryChunks || isSignInRetrying()) return;
   setSignInRetrying(true);
+  const limit = setTimeout(() => {
+    setSignInStuck();
+    setSignInRetrying(false);
+  }, RETRY_LIMIT_MS);
   try {
     await getEntryChunks.call(clerk);
   } finally {
+    clearTimeout(limit);
     setSignInRetrying(false);
   }
 };
@@ -91,10 +102,15 @@ export const useSignInRetry = () => {
   const clerk = useClerk();
   const offline = useOfflineAccount();
   const isRetrying = useSyncExternalStore(onOfflineAccountChange, isSignInRetrying, getFalse);
-  const retry = useCallback(() => void askAgain(clerk), [clerk]);
+  const isStuck = useSyncExternalStore(onOfflineAccountChange, isSignInStuck, getFalse);
+  const retry = useCallback(async () => {
+    if (isSignInStuck()) window.location.reload();
+    else return askAgain(clerk);
+  }, [clerk]);
   return {
     hasFailed: Boolean(offline) && !clerk.loaded && clerk.status === 'error',
     isRetrying,
+    isStuck,
     retry,
   };
 };
@@ -104,11 +120,14 @@ export const useAccountKeeper = () => {
   const clerk = useClerk();
   const { isLoaded, userId } = useClerkAuth();
   const isOffline = useIsOffline();
-  const { hasFailed, retry } = useSignInRetry();
+  const { hasFailed, isRetrying, isStuck, retry } = useSignInRetry();
   const isUnreachable = !clerk.loaded && (isOffline || clerk.status === 'error');
 
   useEffect(() => {
     if (!isLoaded) return;
+    if (getOfflineAccount()?.userId && !userId) {
+      toast.info("You've been signed out. Sign in to see your chats.", { id: 'signed-out' });
+    }
     rememberAccount(userId ?? null);
     endOfflineAccount();
   }, [isLoaded, userId]);
@@ -117,14 +136,17 @@ export const useAccountKeeper = () => {
     if (isUnreachable) startOfflineAccount();
   }, [isUnreachable]);
 
-  // Once for each time the connection comes back. After that it takes a press.
+  useEffect(followSignOut, []);
+
+  // Once for each time the connection comes back. During an earlier attempt, as soon as that ends.
+  // After that it takes a press.
   const isBackRef = useRef(false);
   useEffect(() => {
     if (isOffline) {
       isBackRef.current = true;
-    } else if (hasFailed && isBackRef.current) {
+    } else if (hasFailed && !isRetrying && !isStuck && isBackRef.current) {
       isBackRef.current = false;
-      retry();
+      void retry();
     }
-  }, [hasFailed, isOffline, retry]);
+  }, [hasFailed, isOffline, isRetrying, isStuck, retry]);
 };

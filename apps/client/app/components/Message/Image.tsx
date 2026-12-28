@@ -12,6 +12,7 @@ import {
   AccordionTrigger,
 } from '@/components/ui/accordion';
 import { useFileUrl } from '@/hooks/useFileUrl';
+import { useIsOffline } from '@/hooks/useIsOffline';
 import { PICTURE_MISSING_TEXT, pictureAsAttachment } from '@/utils/stored-files';
 import {
   VIEWER_IMAGE_ATTRIBUTE,
@@ -37,10 +38,12 @@ const Image = ({ image, model, onOpen, onEdit, viewerId }: ImageProps) => {
   const [naturalDimensions, setNaturalDimensions] = useState<[number, number]>([0, 0]);
   const [isDownloading, setIsDownloading] = useState(false);
   const [imageError, setImageError] = useState(false);
+  const isOffline = useIsOffline();
 
+  // Also tries again once the connection is back.
   useEffect(() => {
     setImageError(false);
-  }, [url]);
+  }, [url, isOffline]);
 
   const [width, height] = useMemo(() => imageDimensions(size), [size]);
   const imageUnavailable = isMissing || isDamaged || imageError || !(url || image.fileId);
@@ -69,7 +72,13 @@ const Image = ({ image, model, onOpen, onEdit, viewerId }: ImageProps) => {
   const aspectRatio = `${image.width ?? width} / ${image.height ?? height}`;
 
   if (imageUnavailable) {
-    const reason = isMissing ? PICTURE_MISSING_TEXT : 'The generated image is no longer available.';
+    // One of the site's own, as in the examples: those aren't kept in the browser.
+    const isWaiting = isOffline && imageError && !isDamaged && url?.startsWith('/');
+    const reason = isMissing
+      ? PICTURE_MISSING_TEXT
+      : isWaiting
+        ? "This picture will show when you're back online."
+        : 'The generated image is no longer available.';
     return (
       <div
         className="flex w-full max-w-[400px] items-center justify-center rounded-2xl border border-border/70 bg-muted/60 text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"

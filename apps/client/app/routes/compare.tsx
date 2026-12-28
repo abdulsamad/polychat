@@ -215,6 +215,7 @@ const Compare = () => {
     start,
     followUp,
     unlockKeysFor,
+    isRefused,
     stop,
     stopColumn,
     retryColumn,
@@ -568,6 +569,9 @@ const Compare = () => {
   // panes take its models. If it cannot run, the saved run is shown instead, so its unavailable
   // models stay on their panes for the user to replace.
   const rerun = (stored: ICompareRun) => {
+    if (isRefused(stored.columns.map(({ model, provider }) => providerForModel(model, provider)))) {
+      return;
+    }
     stopSuite();
     setIsFollowUpMode(false);
     setFiles([]);
