@@ -105,8 +105,9 @@ export const dragCrop = (
       Math.abs(widthChange) >= Math.abs(heightChange) ? proposedWidth : proposedHeight * aspect;
     const roomX = west ? anchorX : 1 - anchorX;
     const roomY = north ? anchorY : 1 - anchorY;
-    width = Math.min(width, roomX, roomY * aspect);
     width = Math.max(width, min.width, min.height * aspect);
+    // Last, as a turn can shrink a crop below the smallest side with no room to grow.
+    width = Math.min(width, roomX, roomY * aspect);
     const height = width / aspect;
     return {
       x: west ? anchorX - width : anchorX,
@@ -120,17 +121,15 @@ export const dragCrop = (
   let top = rect.y;
   let right = rect.x + rect.width;
   let bottom = rect.y + rect.height;
-  if (west) left = clamp(left + dx, 0, right - min.width);
-  if (east) right = clamp(right + dx, left + min.width, 1);
-  if (north) top = clamp(top + dy, 0, bottom - min.height);
-  if (south) bottom = clamp(bottom + dy, top + min.height, 1);
+  if (west) left = clamp(left + dx, 0, Math.max(0, right - min.width));
+  if (east) right = clamp(right + dx, Math.min(1, left + min.width), 1);
+  if (north) top = clamp(top + dy, 0, Math.max(0, bottom - min.height));
+  if (south) bottom = clamp(bottom + dy, Math.min(1, top + min.height), 1);
   return { x: left, y: top, width: right - left, height: bottom - top };
 };
 
-/** The biggest crop of the given shape that fits the image, centered where the crop was. */
-export const fitCropAspect = (rect: CropRect, aspect: number): CropRect => {
-  const width = aspect >= 1 ? 1 : aspect;
-  const height = aspect >= 1 ? 1 / aspect : 1;
+/** A crop of the given size, centered where the crop was, or as near as the image allows. */
+const resizeCrop = (rect: CropRect, width: number, height: number): CropRect => {
   const centerX = rect.x + rect.width / 2;
   const centerY = rect.y + rect.height / 2;
   return {
@@ -139,4 +138,14 @@ export const fitCropAspect = (rect: CropRect, aspect: number): CropRect => {
     width,
     height,
   };
+};
+
+/** The biggest crop of the given shape that fits the image, centered where the crop was. */
+export const fitCropAspect = (rect: CropRect, aspect: number) =>
+  resizeCrop(rect, Math.min(1, aspect), Math.min(1, 1 / aspect));
+
+/** The crop in the given shape, covering as much of the image as before where that fits. */
+export const reshapeCrop = (rect: CropRect, aspect: number) => {
+  const width = Math.min(Math.sqrt(rect.width * rect.height * aspect), 1, aspect);
+  return resizeCrop(rect, width, width / aspect);
 };
