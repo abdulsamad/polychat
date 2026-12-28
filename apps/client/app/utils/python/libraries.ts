@@ -45,7 +45,7 @@ export const STATSMODELS_NOTE =
 
 /** Scores can't tell a typo from another company: "Acme North" and "Acme South" score 0.8. */
 export const NAME_MATCHING_NOTE =
-  'To match names that are written differently, or find near-duplicates, clean them first (case, punctuation, Ltd as Limited). Then shortlist the closest with scikit-learn, TfidfVectorizer(analyzer="char_wb", ngram_range=(2, 3)), and score only those with difflib, which is too slow for every pair. Only names that are the same once cleaned are sure: show the others with their scores, and never merge them silently.';
+  'To match names that are written differently, or find near-duplicates, clean them first (case, punctuation, Ltd as Limited), but keep legal forms and the letters of every language. Score pairs with difflib. For over 200 names, score only the closest by scikit-learn, TfidfVectorizer(analyzer="char_wb", ngram_range=(2, 3)), compared 500 rows at a time. Only names that are the same once cleaned, and not empty, are sure: never merge others silently. Print how many are sure, uncertain and without a match, then the uncertain pairs with spelling scores. For over 30, print some and save all as a CSV file in /output.';
 
 /** What models can't know about Word, PowerPoint and PDF files here. As constant as the note below. */
 export const DOCUMENT_NOTE = [
