@@ -22,7 +22,12 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { toast } from 'sonner';
 
 import { defaultModel, POLYCHAT_APP_NAME, type ImageAttachment } from 'utils';
-import { byokProviderRequestAtom, compareHasOllamaAtom, type ReadingFile } from '@/store';
+import {
+  byokProviderRequestAtom,
+  compareHasOllamaAtom,
+  isComparingAtom,
+  type ReadingFile,
+} from '@/store';
 import { getProviderKeyStatus, type ByokProvider } from '@/utils/byok-vault';
 import { getAnonymousWorkspaceAccount } from '@/utils/storage';
 import {
@@ -232,6 +237,11 @@ const Compare = () => {
     onRunSaved: history.refresh,
   });
   useScreenWakeLock(isRunning, REPLY_AWAKE_LIMIT_MS);
+  const setIsComparing = useSetAtom(isComparingAtom);
+  useEffect(() => {
+    setIsComparing(isRunning);
+    return () => setIsComparing(false);
+  }, [isRunning, setIsComparing]);
   const suites = useCompareSuites(isReady);
   /** The suite execution whose results sheet is open, by suiteRunId; in the address as `suite`. */
   const { value: suiteView, open: openSuiteView, close: closeSuiteView } = useUrlPanel('suite');
