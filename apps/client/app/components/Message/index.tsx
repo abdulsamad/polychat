@@ -96,6 +96,7 @@ import {
   readPicture,
 } from '@/utils/chat-images';
 import ReplyPrice from './ReplyPrice';
+import { formatDuration, getReplyMs } from '@/utils/thread-stats';
 import { getReplyAnswer, isBetweenRuns } from '@/utils/reply-steps';
 import { FILE_MISSING_TEXT } from '@/utils/stored-files';
 import MessageEditor from './MessageEditor';
@@ -308,6 +309,14 @@ const MessageContent = ({
       Firecrawl: {firecrawlCredits.toLocaleString()} {firecrawlCredits === 1 ? 'credit' : 'credits'}
     </span>
   ) : null;
+  const replyMs = isUser ? undefined : getReplyMs(metadata);
+  const timeChip = replyMs !== undefined && (
+    <span
+      title="From sending to the finished reply, without time spent waiting for you."
+      className="inline-flex items-center rounded-full border border-border/70 bg-background/70 px-2.5 py-1 font-medium shadow-sm">
+      Time: {formatDuration(replyMs)}
+    </span>
+  );
   const modelLabel = displayModel && (
     <span className="inline-flex min-w-0 max-w-full items-center gap-1">
       {/* Phones hide the name beside the reply. */}
@@ -751,8 +760,8 @@ const MessageContent = ({
                     isKept={Boolean(thread && !thread.metadata.incognito)}
                     isQueued={isWaitingTurn || requestState === 'unsent'}
                     checksOnOpen={!isBusyElsewhere}
-                    onChange={(next) =>
-                      updateVideoReply({ threadId: thread?.id || '', id, video: next })
+                    onChange={(next, totalMs) =>
+                      updateVideoReply({ threadId: thread?.id || '', id, video: next, totalMs })
                     }
                   />
                 ) : (
@@ -1012,6 +1021,7 @@ const MessageContent = ({
                         {usage.cachedInputTokens !== undefined && (
                           <span>Cached: {usage.cachedInputTokens.toLocaleString()}</span>
                         )}
+                        {timeChip}
                         {!thread?.metadata.isDemo && <ReplyPrice cost={cost} requests={requests} />}
                         {creditsChip}
                       </span>
@@ -1021,6 +1031,7 @@ const MessageContent = ({
                   ) : (
                     <span>Finish: {finishReason}</span>
                   ))}
+                {!isUser && showDetailedUsage && !usage && timeChip}
                 {!isUser && showDetailedUsage && !usage && creditsChip}
                 {!isUser && usage && imageUsageUnreported && (
                   <span title="The image model did not report its usage, so the total covers the text only.">

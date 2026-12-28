@@ -16,6 +16,8 @@ export interface StatsMessage {
     };
     timing?: { ttftMs?: number; totalMs: number };
     cancelled?: boolean;
+    finishReason?: string;
+    requestState?: string;
     firecrawlCredits?: number;
     cost?: ReplyCost;
     requests?: SavedReplyRequest[];
@@ -25,7 +27,7 @@ export interface StatsMessage {
 }
 
 export interface ThreadStats {
-  /** Replies that reported usage or used Firecrawl credits. */
+  /** Replies that reported usage or used Firecrawl credits, and pictures and videos that were made. */
   replies: number;
   /** As providers report it, or input plus output where they do not. */
   totalTokens: number;
@@ -37,6 +39,12 @@ export interface ThreadStats {
   averageTokensPerSecond?: number;
   /** The typical wait for a reply's first answer token. */
   medianTtftMs?: number;
+  /** Finished replies with a time, pictures and videos included. */
+  timedReplies: number;
+  /** The typical time from sending to the finished reply. */
+  medianReplyMs?: number;
+  /** Those times added up. */
+  totalReplyMs: number;
   /** Across every reply, stopped and failed ones included: their searches were billed too. */
   firecrawlCredits: number;
   /** What is known of the prices of its replies and videos. Undefined when nothing is. */
@@ -48,6 +56,15 @@ export interface ThreadStats {
 /** A picture or video that was made, which costs money even when nothing says how much. */
 const isMadeMedia = ({ type, video_url }: StatsMessage) =>
   type === 'image_url' || video_url?.status === 'ready' || video_url?.status === 'expired';
+
+/** How long a finished reply took. A stopped or failed one says nothing about how long they take. */
+export const getReplyMs = ({
+  timing,
+  cancelled,
+  finishReason,
+  requestState,
+}: StatsMessage['metadata']) =>
+  cancelled || finishReason === 'error' || requestState ? undefined : timing?.totalMs;
 
 /** Totals for a chat's replies. */
 export const getThreadStats = (messages: StatsMessage[]): ThreadStats => {
@@ -71,6 +88,10 @@ export const getThreadStats = (messages: StatsMessage[]): ThreadStats => {
     }
   }
 
+  const replyTimes = messages.flatMap(({ role, metadata }) =>
+    role === 'assistant' ? (getReplyMs(metadata) ?? []) : []
+  );
+
   const costs = messages.flatMap(({ role, metadata, video_url }): ReplyCost[] => {
     if (role !== 'assistant') return [];
     if (video_url?.cost !== undefined) return [{ usd: video_url.cost }];
@@ -93,7 +114,9 @@ export const getThreadStats = (messages: StatsMessage[]): ThreadStats => {
       return usage || requests?.length || isMadeMedia(message);
     }).length,
     replies: messages.filter(
-      ({ role, metadata }) => role === 'assistant' && (metadata.usage || metadata.firecrawlCredits)
+      (message) =>
+        message.role === 'assistant' &&
+        (message.metadata.usage || message.metadata.firecrawlCredits || isMadeMedia(message))
     ).length,
     totalTokens: sum(
       ({ totalTokens, inputTokens, outputTokens }) =>
@@ -105,6 +128,9 @@ export const getThreadStats = (messages: StatsMessage[]): ThreadStats => {
     reasoningTokens: sum(({ reasoningTokens }) => reasoningTokens),
     averageTokensPerSecond: streamingMs > 0 ? answerTokens / (streamingMs / 1000) : undefined,
     medianTtftMs: median(ttfts),
+    timedReplies: replyTimes.length,
+    medianReplyMs: median(replyTimes),
+    totalReplyMs: replyTimes.reduce((total, ms) => total + ms, 0),
     firecrawlCredits: messages.reduce(
       (total, { metadata }) => total + (metadata.firecrawlCredits ?? 0),
       0
@@ -119,14 +145,18 @@ const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFra
 export const formatTokens = (tokens: number) =>
   tokens < 10_000 ? exact.format(tokens) : compact.format(tokens);
 
-/** A chat's tokens, or its credits when its replies were all stopped before using any tokens. */
+/** A chat's tokens. Without any, its credits, or its time when it only made pictures or videos. */
 export const formatUsageTotal = ({
   totalTokens,
   firecrawlCredits,
-}: Pick<ThreadStats, 'totalTokens' | 'firecrawlCredits'>) =>
-  totalTokens > 0 || !firecrawlCredits
-    ? `${formatTokens(totalTokens)} tokens`
-    : `${formatTokens(firecrawlCredits)} Firecrawl ${firecrawlCredits === 1 ? 'credit' : 'credits'}`;
+  totalReplyMs,
+}: Pick<ThreadStats, 'totalTokens' | 'firecrawlCredits' | 'totalReplyMs'>) => {
+  if (!totalTokens && firecrawlCredits) {
+    return `${formatTokens(firecrawlCredits)} Firecrawl ${firecrawlCredits === 1 ? 'credit' : 'credits'}`;
+  }
+  if (totalTokens) return `${formatTokens(totalTokens)} tokens`;
+  return totalReplyMs ? `${formatDuration(totalReplyMs)} total` : undefined;
+};
 
 /** A chat's price, with a plus when some of its replies have none: ~$0.08, or ~$0.08+. */
 export const formatChatCost = ({
@@ -143,6 +173,13 @@ export const formatChatCost = ({
 export const formatSpeed = (tokensPerSecond: number) =>
   `${tokensPerSecond < 10 ? tokensPerSecond.toFixed(1) : Math.round(tokensPerSecond)} tok/s`;
 
-/** Seconds with one decimal, milliseconds under a second: 850ms, 1.2s. */
-export const formatDuration = (ms: number) =>
-  ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(1)}s`;
+/** 850ms, 1.2s, 3m 15s, 1h 4m. */
+export const formatDuration = (ms: number) => {
+  if (ms < 1000) return `${Math.round(ms)}ms`;
+  // From here on, one decimal would round up to 60.0s.
+  if (ms < 59_950) return `${(ms / 1000).toFixed(1)}s`;
+  const seconds = Math.round(ms / 1000);
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+  const minutes = Math.round(seconds / 60);
+  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+};

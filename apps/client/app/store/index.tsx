@@ -246,7 +246,8 @@ export interface IMessageCommons {
     reasoningComplete?: boolean;
     /**
      * When the reply's answer started and how long it took in all, in ms from the request. Speed
-     * stats come from these; replies saved before they were recorded have none.
+     * and time stats come from these; replies saved before they were recorded have none. Pictures
+     * and videos have only the total, and a video none if it ended unseen.
      */
     timing?: { ttftMs?: number; totalMs: number };
   };
@@ -1482,7 +1483,16 @@ const settleVideoPrompts = (threadMessages: IMessage[]) => {
  */
 export const updateVideoReplyAtom = atom(
   null,
-  (get, set, update: { threadId: ThreadId; id: string; video: IVideoMessage['video_url'] }) => {
+  (
+    get,
+    set,
+    update: {
+      threadId: ThreadId;
+      id: string;
+      video: IVideoMessage['video_url'];
+      totalMs?: number;
+    }
+  ) => {
     const messages = get(threadMessagesAtom)[update.threadId] || [];
     const reply = messages.find(({ id }) => id === update.id);
     // The tab using the chat saves it, and this result would come back over its replies.
@@ -1495,7 +1505,11 @@ export const updateVideoReplyAtom = atom(
           return {
             ...reply,
             video_url: update.video,
-            metadata: { ...reply.metadata, requestState: undefined },
+            metadata: {
+              ...reply.metadata,
+              requestState: undefined,
+              ...(update.totalMs !== undefined && { timing: { totalMs: update.totalMs } }),
+            },
           };
         }
         if (!requestId || message.role !== 'user' || message.metadata.requestId !== requestId) {

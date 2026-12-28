@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { finishVideoJob, isVideoJobActive, submitVideoJob } from './video-jobs';
+import { createVideoTimer, finishVideoJob, isVideoJobActive, submitVideoJob } from './video-jobs';
 import {
   getVideoDuration,
   getVideoPrice,
@@ -324,4 +324,66 @@ test('a refused request is not sent again, and one never answered says it may be
   await withSubmits([lost, lost, lost], async () => {
     await assert.rejects(submitVideoJob({}, 'key'), /may still make and charge/);
   });
+});
+
+/** Runs the real checks against `answers`, with a clock on which only the waits take time. */
+const timeVideo = async (
+  answers: Parameters<typeof withAnswers>[0],
+  { startedAgo = 0, isKnownStart = true, isReopened = false, wait = 30_000 } = {}
+) => {
+  const realNow = Date.now;
+  let now = 1_000_000;
+  Date.now = () => now;
+  let totalMs: number | undefined;
+  try {
+    await withAnswers(
+      answers.map((answer) => () => {
+        now += wait;
+        return answer();
+      }),
+      async () => {
+        const job = { id: 'job', status: 'pending' as const };
+        const timer = createVideoTimer(
+          isKnownStart ? now - startedAgo : undefined,
+          isReopened ? job : undefined
+        );
+        const { url } = await finishVideoJob(job, 'user-key', undefined, timer.note);
+        URL.revokeObjectURL(url);
+        totalMs = timer.getTotalMs();
+      }
+    );
+  } finally {
+    Date.now = realNow;
+  }
+  return totalMs;
+};
+
+test('a video is timed up to its end, without the download, when its checks saw it end', async () => {
+  const making = status('in_progress');
+  const done = status('completed');
+  assert.equal(await timeVideo([making, making, done, clip]), 90_000);
+  // One failed check is no gap to speak of.
+  assert.equal(await timeVideo([making, dropped, done, clip]), 90_000);
+  // Still being made when the chat was opened again.
+  assert.equal(
+    await timeVideo([making, done, clip], { startedAgo: 600_000, isReopened: true }),
+    660_000
+  );
+});
+
+test('a video has no time when nobody saw it end or its start is not known', async () => {
+  const making = status('in_progress');
+  const done = status('completed');
+  // Offline, or asleep, while it was being made.
+  assert.equal(await timeVideo([making, dropped, dropped, dropped, done, clip]), undefined);
+  assert.equal(await timeVideo([making, done, clip], { wait: 300_000 }), undefined);
+  // Done before the chat was opened again.
+  assert.equal(await timeVideo([done, clip], { startedAgo: 600_000, isReopened: true }), undefined);
+  // Sent again under its earlier key.
+  assert.equal(await timeVideo([making, done, clip], { isKnownStart: false }), undefined);
+
+  const answeredAtOnce = createVideoTimer(1);
+  answeredAtOnce.note({ id: 'job', status: 'completed' }, false);
+  answeredAtOnce.note({ id: 'job', status: 'completed' }, true);
+  assert.equal(answeredAtOnce.getTotalMs(), undefined);
 });

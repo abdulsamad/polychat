@@ -30,7 +30,7 @@ const themes = [
 
 /** What a chat's settings and the defaults for new ones both hold. */
 const CHAT_KEYWORDS =
-  'model assistant temperature top p context memory speak results aloud detailed usage tokens prices';
+  'model assistant temperature top p context memory speak results aloud detailed usage tokens prices time speed';
 
 /** The parts of Settings. All but the theme only open their place there. */
 export const useSettingsActions = (): Action[] => {
