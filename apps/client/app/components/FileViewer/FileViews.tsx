@@ -69,14 +69,14 @@ const FileViews = ({ attachment, state, children }: FileViewsProps) => {
     <>
       {labels.length > 1 && (
         <div className="shrink-0 overflow-x-auto border-b px-3 py-2 short:py-1">
-          <div role="group" aria-label="View" className="flex w-fit gap-1 rounded-lg bg-muted p-1">
+          <div role="group" aria-label="View" className="flex w-fit gap-1">
             {labels.map(({ id, label }) => (
               <Button
                 key={id}
                 type="button"
                 variant="ghost"
                 aria-pressed={view === id}
-                className="h-7 px-3 aria-pressed:bg-background aria-pressed:shadow-sm pointer-coarse:h-10 short:h-8"
+                className="h-8 px-3 aria-pressed:bg-accent aria-pressed:text-accent-foreground pointer-coarse:h-11 short:h-9"
                 onClick={() => open(id)}>
                 {label}
               </Button>
