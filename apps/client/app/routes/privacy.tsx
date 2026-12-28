@@ -116,8 +116,9 @@ const Privacy = () => (
       <LegalList>
         <li>
           Web search built into a model is run by its provider. If you add a Firecrawl key, searches
-          and the pages to read go from your browser to{' '}
-          <ExternalLink href="https://www.firecrawl.dev/privacy-policy">Firecrawl</ExternalLink>.
+          for pictures go from your browser to{' '}
+          <ExternalLink href="https://www.firecrawl.dev/privacy-policy">Firecrawl</ExternalLink>. So
+          do web searches and the pages to read, in chats that search with it.
         </li>
         <li>
           Pictures found by a search load from the sites they are on. If you preview a web page a

@@ -27,7 +27,7 @@ import { projectWithFilesAtom } from '@/store/projects';
 import clsx from 'clsx';
 import { appendToDraft, textToEditorHtml } from '@/utils/editor-html';
 import { getAnonymousWorkspaceAccount } from '@/utils/storage';
-import { getRequestKeys } from '@/utils/request-keys';
+import { getShownKeys } from '@/utils/request-keys';
 import { hasWebLink } from '@/utils/web-links';
 import { composerAtom } from '@/hooks/useChatTools';
 import { useWebNotice } from '@/hooks/useWebSearch';
@@ -304,7 +304,7 @@ const Text = () => {
           )}
           {thread && (
             <VaultLockedChip
-              providers={getRequestKeys(
+              providers={getShownKeys(
                 accountId,
                 thread.settings,
                 selectedModel?.supportsTools,

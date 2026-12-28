@@ -275,7 +275,7 @@ export const createFirecrawlTools = ({
     }),
     image_search: tool({
       description:
-        'Find existing pictures on the web and show them to the user. Use it only when the user asks to see images or photos of something, once per subject. The pictures appear with the reply automatically, so never write image links or Markdown images yourself.',
+        'Find existing pictures on the web and show them to the user in this chat. Use it when the user asks to see, add, put or attach images or photos of something, once per subject, rather than saying that you cannot show images. Do not use it otherwise. The pictures appear with the reply automatically, each with a link to its page, so never write image links or Markdown images yourself.',
       inputSchema: z.object({
         query: z.string().min(1).describe('What the pictures should show.'),
       }),

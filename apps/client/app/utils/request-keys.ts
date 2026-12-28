@@ -6,10 +6,12 @@ import { getProviderKeyStatus, type VaultKeyId } from './byok-vault';
 import type { CompareSlotSettings } from './storage';
 import {
   getAllowedWebAccess,
+  getImageSearchUnavailable,
   getProjectSearchUnavailable,
   getPythonUnavailable,
   getWebAccess,
   getWebSearchService,
+  isWebHeldBack,
   isWebSearchOn,
 } from './model-capabilities';
 import { getProjectWithFiles } from './projects';
@@ -73,9 +75,35 @@ export const canRunPython = (...args: ToolArgs) =>
   args[1].modelConfig.pythonTool !== false &&
   !getPythonUnavailable(getToolFacts(...args));
 
+/**
+ * Whether the chat's replies can find pictures. Its Firecrawl key is not among `getRequestKeys`: a
+ * locked one only leaves pictures out, so a message that needs none never waits for an unlock.
+ */
+export const canFindImages = (...args: ToolArgs) => {
+  const [accountId, { modelConfig, profile }, , projectWithFiles] = args;
+  return (
+    isTextChat(args[1]) &&
+    modelConfig.imageSearch !== false &&
+    !getImageSearchUnavailable({
+      ...getToolFacts(...args),
+      hasFirecrawlKey: getProviderKeyStatus(accountId, 'firecrawl') !== 'missing',
+      isHeldBack: isWebHeldBack(modelConfig, profile, projectWithFiles),
+    })
+  );
+};
+
 /** Whether the chat's model can search its project, where that is on and has something to find. */
 export const canSearchProject = (...args: ToolArgs) =>
   isTextChat(args[1]) && !getProjectSearchUnavailable(getToolFacts(...args));
+
+/**
+ * The keys whose lock the composer shows: those of the next request, and Firecrawl's where replies
+ * can find pictures, which a lock would leave out without a word.
+ */
+export const getShownKeys = (...args: ToolArgs): VaultKeyId[] => [
+  ...getRequestKeys(...args),
+  ...(canFindImages(...args) ? (['firecrawl'] as const) : []),
+];
 
 /** What a queued prompt's request may use, by the files it was queued with. */
 export const getJobTools = (
@@ -95,6 +123,7 @@ export const getJobTools = (
   return {
     searchesWithFirecrawl,
     runsPython: canRunPython(accountId, settings, supportsTools, projectWithFiles),
+    findsImages: canFindImages(accountId, settings, supportsTools, projectWithFiles),
     searchesProject: canSearchProject(accountId, settings, supportsTools, projectWithFiles),
     webSearch: isWebSearchOn(modelConfig, webAccess, profile, projectWithFiles),
     webAccess: {
