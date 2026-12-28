@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { IMessage } from '@/store/index';
-import { getChatImages, isViewableAttachment } from './chat-images';
+import { getChatImages, isViewableAttachment, resolutionOf } from './chat-images';
 
 const attachment = (id: string, mediaType = 'image/png') => ({
   id,
@@ -92,4 +92,11 @@ test('pictures kept apart from their messages are listed the same, by their file
     },
   ]);
   assert.equal(isViewableAttachment({ ...kept, fileId: undefined }), false);
+});
+
+test('a found picture shows its size, except an SVG or one whose size is unknown', () => {
+  assert.equal(resolutionOf('https://a.example/cat.jpg', 1920, 1080), '1920 x 1080');
+  assert.equal(resolutionOf('https://a.example/cat.jpg', 0, 0), undefined);
+  assert.equal(resolutionOf('https://a.example/logo.SVG?v=2', 300, 150), undefined);
+  assert.equal(resolutionOf('https://a.example/logo.svg.png', 300, 150), '300 x 150');
 });

@@ -27,6 +27,10 @@ export const chatImageId = (messageId: string, attachmentId?: string) =>
 export const foundImageId = (messageId: string, index: number) =>
   chatImageId(messageId, `found-${index}`);
 
+/** A found picture's size in pixels, as text. An SVG has none: it is as sharp at any size. */
+export const resolutionOf = (url: string, width: number, height: number) =>
+  width && height && !/\.svg(?:[?#]|$)/i.test(url) ? `${width} x ${height}` : undefined;
+
 export const isViewableAttachment = (attachment: ImageAttachment) =>
   (Boolean(attachment.dataUrl) || isPointer(attachment)) && isDrawableImage(attachment);
 
