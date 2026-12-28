@@ -2,7 +2,7 @@
 // code inside the sandbox can't reach the network, storage or the page. Playwright is not one of
 // this repo's dependencies, so point it at a copy whose browsers are installed:
 //   PLAYWRIGHT=/path/to/node_modules/playwright-core node scripts/test-python.mjs [browser...] [part...]
-// The parts are core, loading, fonts, saved-reports and the libraries (scipy, scikit-learn,
+// The parts are core, loading, fonts, saved-reports, name-matching and the libraries (scipy, scikit-learn,
 // statsmodels, sympy, python-docx, python-pptx, fpdf2, pypdf and pyarrow). Without any, all run, one
 // after another.
 import assert from 'node:assert/strict';
@@ -26,6 +26,7 @@ const parts = chosen([
   'loading',
   'fonts',
   'saved-reports',
+  'name-matching',
   'scipy',
   'scikit-learn',
   'statsmodels',
@@ -1870,11 +1871,73 @@ for _ in range(5):
   return `200,000 rows took ${await time(false)} ms, and ${await time(true)} ms while watched.`;
 };
 
+// What NAME_MATCHING_NOTE in libraries.ts tells the models to do.
+const checkNameMatching = async ({ site, end, run }) => {
+  const csv = (name, names) => ({
+    name,
+    dataUrl: `data:text/csv;base64,${Buffer.from(`Name\n${names.join('\n')}\n`).toString('base64')}`,
+  });
+  const files = [
+    csv('customers.csv', ['Acme Ltd', 'Acme North', 'Globex Corporation', 'Umbrella Foods Inc']),
+    csv('invoices.csv', [
+      'ACME Limited',
+      'Acme South',
+      'Globex Corporaton',
+      '"UMBRELLA FOODS, INC."',
+      'Umbrella Foods Inc',
+      'Zenith Optics',
+    ]),
+  ];
+  site.files.splice(0);
+  const { error, output, ms } = await run(
+    `import difflib, re
+import pandas as pd
+from sklearn.feature_extraction.text import TfidfVectorizer
+SAME = {'ltd': 'limited', 'inc': 'incorporated', 'corp': 'corporation'}
+def clean(name):
+    return ' '.join(SAME.get(word, word) for word in re.sub(r'[^a-z0-9 ]', '', name.lower()).split())
+def closest(names, others, itself=False):
+    a, b = [clean(name) for name in names], [clean(name) for name in others]
+    words = TfidfVectorizer(analyzer='char_wb', ngram_range=(2, 3)).fit(a + b)
+    near = (words.transform(a) @ words.transform(b).T).toarray()
+    for at, row in enumerate(near):
+        short = [to for to in row.argsort()[::-1][:4] if not (itself and to <= at)]
+        for score, to in sorted(((difflib.SequenceMatcher(None, a[at], b[to]).ratio(), to) for to in short), reverse=True)[:1]:
+            if score >= 0.7:
+                print(names[at], '|', others[to], '|', 'sure' if a[at] == b[to] else f'check {score:.2f}')
+customers = pd.read_csv('customers.csv')['Name'].tolist()
+invoices = pd.read_csv('invoices.csv')['Name'].tolist()
+closest(invoices, customers)
+print('near-duplicates')
+closest(invoices, invoices, itself=True)`,
+    { files }
+  );
+  assert.equal(error, undefined);
+  assert.equal(
+    output,
+    `ACME Limited | Acme Ltd | sure
+Acme South | Acme North | check 0.80
+Globex Corporaton | Globex Corporation | check 0.97
+UMBRELLA FOODS, INC. | Umbrella Foods Inc | sure
+Umbrella Foods Inc | Umbrella Foods Inc | sure
+near-duplicates
+UMBRELLA FOODS, INC. | Umbrella Foods Inc | sure
+`
+  );
+  assert.deepEqual(
+    [...new Set(site.files.filter((file) => libraryFiles.has(file)))].sort(),
+    [...manifest.libraries['scikit-learn']].sort()
+  );
+  await end('reply');
+  return `Took ${ms} ms.`;
+};
+
 const checks = {
   core: checkCore,
   loading: checkLoading,
   fonts: checkFonts,
   'saved-reports': checkSavedReports,
+  'name-matching': checkNameMatching,
   ...Object.fromEntries(Object.keys(libraryChecks).map((name) => [name, checkLibrary(name)])),
 };
 
