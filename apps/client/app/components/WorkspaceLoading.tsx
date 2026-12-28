@@ -6,6 +6,7 @@ import Loading from '@/loading';
 
 /** A short drop-out isn't worth a message. */
 const SHOW_AFTER_MS = 1000;
+/** The connection may go again, and a reload would undo a page change under way. */
 const RELOAD_AFTER_MS = 1000;
 
 const onConnectionChange = (listener: () => void) => {
@@ -17,62 +18,58 @@ const onConnectionChange = (listener: () => void) => {
   };
 };
 
+/** Whether this screen was offline since the page loaded. Kept here, as each page has its own screen. */
+let wasOffline = false;
+
 /** Shown until sign-in has loaded and the chats have been read. Says so when sign-in can't load. */
-const WorkspaceLoading = ({ className }: { className?: string }) => {
+const WorkspaceLoading = () => {
   const clerk = useClerk();
   const isOffline = useSyncExternalStore(
     onConnectionChange,
     () => !navigator.onLine,
     () => false
   );
-  const [isOfflineShown, setIsOfflineShown] = useState(false);
+  const hasFailed = !clerk.loaded && clerk.status === 'error';
+  // At once when Clerk has given up, as after a change of page.
+  const [isOfflineShown, setIsOfflineShown] = useState(isOffline && hasFailed);
 
   useEffect(() => {
-    if (!isOffline) return;
-    const timer = setTimeout(() => setIsOfflineShown(true), SHOW_AFTER_MS);
-    return () => {
-      clearTimeout(timer);
-      setIsOfflineShown(false);
-    };
-  }, [isOffline]);
-
-  useEffect(() => {
+    if (isOffline) {
+      wasOffline = true;
+      const timer = setTimeout(() => setIsOfflineShown(true), SHOW_AFTER_MS);
+      return () => {
+        clearTimeout(timer);
+        setIsOfflineShown(false);
+      };
+    }
+    if (!wasOffline) return;
     // Clerk tries for a few seconds and then never again. No chat is open yet, so nothing is lost.
-    // Not at once: the connection may go again, and a reload would undo a page change under way.
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const reloadSoon = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        if (navigator.onLine && !clerk.loaded) window.location.reload();
-      }, RELOAD_AFTER_MS);
-    };
-    window.addEventListener('online', reloadSoon);
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener('online', reloadSoon);
-    };
-  }, [clerk]);
+    const timer = setTimeout(() => {
+      if (!clerk.loaded) window.location.reload();
+    }, RELOAD_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [clerk, isOffline]);
 
-  if (!clerk.loaded && isOfflineShown) {
+  if (!clerk.loaded && isOffline && isOfflineShown) {
     return (
       <Loading
-        className={className}
-        notice="You're offline. Your chats are still in this browser and will open when you're back online."
+        className="h-full"
+        notice="You're offline. PolyChat will open when you're back online. Anything saved in this browser is still here."
       />
     );
   }
   // Only a press reloads here: doing it unasked would go on for as long as Clerk can't be reached.
-  if (!clerk.loaded && !isOffline && clerk.status === 'error') {
+  if (hasFailed && !isOffline && !wasOffline) {
     return (
       <Loading
-        className={className}
+        className="h-full"
         notice="PolyChat can't connect right now. Check your connection, then try again."
         action={
           <Button
             type="button"
             variant="outline"
             size="sm"
-            className="rounded-full pointer-coarse:h-11"
+            className="shrink-0 rounded-full pointer-coarse:h-11"
             onClick={() => window.location.reload()}>
             Try again
           </Button>
@@ -80,7 +77,7 @@ const WorkspaceLoading = ({ className }: { className?: string }) => {
       />
     );
   }
-  return <Loading className={className} />;
+  return <Loading className="h-full" />;
 };
 
 export default WorkspaceLoading;

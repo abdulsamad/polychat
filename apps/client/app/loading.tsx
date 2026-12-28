@@ -23,8 +23,8 @@ const Loading = ({ className, notice, action }: LoadingProps) => {
   return (
     <div
       className={clsx(
-        'flex h-[calc(100svh)] w-full flex-col items-center justify-center gap-5',
-        className
+        'flex w-full flex-col items-center justify-center-safe gap-5 overflow-y-auto',
+        className ?? 'h-[calc(100svh)]'
       )}
       role="status">
       <img
@@ -32,7 +32,7 @@ const Loading = ({ className, notice, action }: LoadingProps) => {
         alt=""
         width={56}
         height={56}
-        className={clsx('size-14', !message && 'animate-brand-pulse')}
+        className={clsx('size-14 shrink-0', !message && 'animate-brand-pulse')}
         aria-hidden="true"
       />
       {message ? (
