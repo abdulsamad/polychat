@@ -184,10 +184,35 @@ const NOT_HERE =
 // Without the reason, a model says that it has no web search while the person sees it switched on.
 const TELL_WHY =
   'If the user also needs something from the web, say that it is off for this reply because you read their project, and that they can ask for it in their next message.';
-const ENDS = {
-  web: `The web is now off for the rest of this reply. ${TELL_WHY}`,
-  tools: `The web and all other tools are off for the rest of this reply, so answer with what you have. ${TELL_WHY}`,
-};
+
+/** What reading the project ends in a reply that had some of the web. */
+export interface ProjectReadEnds {
+  /** Python, pictures and the project's own tools end with it. */
+  allTools: boolean;
+  search: boolean;
+  /** The page the person linked could be opened, which takes a link in the new message. */
+  link: boolean;
+  pictures: boolean;
+}
+
+/** Without search, the next message has none either, so only what this one had is offered again. */
+const describeEnds = ({ allTools, search, link, pictures }: ProjectReadEnds) =>
+  [
+    allTools
+      ? 'The web and all other tools are off for the rest of this reply, so answer with what you have.'
+      : 'The web is now off for the rest of this reply.',
+    ...(search
+      ? [TELL_WHY]
+      : [
+          'This reply had no web search, so do not offer to search the web in the next message.',
+          link &&
+            'If the user still needs the page they linked, say that you cannot open it in this reply because you read their project, and that they can send the link again in their next message.',
+          pictures &&
+            'If the user wants pictures from the web, say that you cannot find them in this reply because you read their project, and that they can ask for them in their next message.',
+        ]),
+  ]
+    .filter(Boolean)
+    .join(' ');
 
 /**
  * The tools with which one reply looks things up in its project. `onRead` is called before anything
@@ -204,7 +229,7 @@ export const createProjectTools = (
     signal?: AbortSignal;
     onRead: () => void;
     /** What reading the project ends in this reply, which the model is told. Nothing without the web. */
-    getEnds?: () => keyof typeof ENDS | undefined;
+    getEnds?: () => ProjectReadEnds | undefined;
     send: (part: ProjectSearchPart) => void;
   }
 ) => {
@@ -214,7 +239,7 @@ export const createProjectTools = (
   let running = 0;
   const describeEnd = () => {
     const ends = getEnds?.();
-    return ends ? ` ${ENDS[ends]}` : '';
+    return ends ? ` ${describeEnds(ends)}` : '';
   };
 
   /** Says that it runs and how it failed. Stop ends the reply, which is no failure. */
@@ -302,7 +327,7 @@ export const createProjectTools = (
             if (isPartial(contents)) send({ type: 'project-problem', problem: 'partial' });
             if (gaps || found.length) onRead();
             if (!found.length) {
-              const next = gaps && getEnds?.() === 'tools' ? 'Tell' : 'Try others, or tell';
+              const next = gaps && getEnds?.()?.allTools ? 'Tell' : 'Try others, or tell';
               return `Nothing in the project has these words. ${next} the user that you didn't find it.${gaps && ` ${gaps}${describeEnd()}`}`;
             }
             const passages: string[] = [];
