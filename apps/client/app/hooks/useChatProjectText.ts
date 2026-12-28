@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useUser } from '@clerk/react-router';
 import { useAtomValue } from 'jotai';
-import { isHostedModel, usesProjectInstructions, type ImageAttachment } from 'utils';
+import { isHostedModel, usesProjectInstructions } from 'utils';
 
 import {
   assistantsAtom,
@@ -20,17 +20,11 @@ import {
   withProjectFiles,
 } from '@/utils/project-files';
 import { getProjectFiles } from '@/utils/projects';
-import { getNoteOnRun } from '@/utils/python/chat-files';
+import { asLoaded, getNoteOnRun } from '@/utils/python/chat-files';
 import { canRunPython } from '@/utils/request-keys';
 import { getAnonymousWorkspaceAccount } from '@/utils/storage';
 import type { ModelOption } from './useByokModelAvailability';
 import useProjectText from './useProjectText';
-
-/** As if it were loaded: only its name, type and size count here. */
-const asLoaded = (file: ImageAttachment) => ({
-  ...file,
-  dataUrl: file.dataUrl || `data:${file.mediaType},${file.fileId}`,
-});
 
 /** What the open chat's model gets of its project's files. No text while they are being read. */
 const useChatProjectText = (model: ModelOption | undefined) => {

@@ -1,4 +1,9 @@
-import { MAX_CHAT_CONTENT_CHARS, MAX_CHAT_MESSAGE_CHARS, type ImageAttachment } from 'utils';
+import {
+  MAX_CHAT_CONTENT_CHARS,
+  MAX_CHAT_MESSAGE_CHARS,
+  type ImageAttachment,
+  type modelProviderType,
+} from 'utils';
 
 import {
   DOCX_MEDIA_TYPE,
@@ -62,6 +67,17 @@ export const isOfficeFile = (file: Pick<ImageAttachment, 'mediaType'>) =>
 /** Files that reach a model as text. A PDF goes as it is, to the models that read those. */
 export const isDataOrDocument = (file: Pick<ImageAttachment, 'mediaType'>) =>
   isDataFile(file) || isDocument(file);
+
+/**
+ * Whether a request on an own key carries this file as text, rather than the file. Only Gemini takes
+ * text and CSV as files; the other SDKs refuse them. None take an Office file.
+ */
+export const isSentAsText = (
+  file: Pick<ImageAttachment, 'mediaType'>,
+  { provider, hasPython }: { provider: modelProviderType; hasPython: boolean }
+) =>
+  (hasPython || provider !== 'google' ? isDataOrDocument(file) : isOfficeFile(file)) ||
+  (provider !== 'google' && isTextFile(file));
 
 /** Files that code can open, for a model that runs Python or a person who presses Run. */
 export const isPythonFile = (file: Pick<ImageAttachment, 'mediaType'>) =>
@@ -148,8 +164,14 @@ export const collectPythonFiles = (
   return { files, names, missing };
 };
 
+/** As if it were loaded: for `collectPythonFiles`, only its name, type and size count. */
+export const asLoaded = (file: ImageAttachment) => ({
+  ...file,
+  dataUrl: file.dataUrl || `data:${file.mediaType},${file.fileId}`,
+});
+
 /** Bytes that hold more than `chars` characters: three each at most, a BOM and one cut in half. */
-const getBytesToRead = (chars: number) => chars * 3 + 8;
+export const getBytesToRead = (chars: number) => chars * 3 + 8;
 
 export const readContent = async (
   { dataUrl, mediaType }: Pick<ImageAttachment, 'dataUrl' | 'mediaType'>,
@@ -421,17 +443,41 @@ export const describeDataFile = async (
   seen?: SeenDocument
 ) => {
   try {
+    const limit = maxChars ?? getSentChars(file, Boolean(pythonName));
     if (isDocument(file)) {
-      const limit = maxChars ?? getDocumentChars(Boolean(pythonName));
       return describeDocument(file, pythonName, seen ?? (await readDocumentFile(file, limit)));
     }
-    const limit = maxChars ?? (pythonName ? PREVIEW_CHARS : MAX_FULL_TEXT_CHARS);
     if (isParquet(file)) {
       return describeParquet(file, pythonName, await readParquetPreview(file.dataUrl, limit));
     }
     return describeContent(file, pythonName, await readContent(file, limit), limit);
   } catch {
     return `Attached file: ${file.name}. It is damaged and can't be read.`;
+  }
+};
+
+/** The characters `describeDataFile` gives of a file at most. */
+export const getSentChars = (file: Pick<ImageAttachment, 'mediaType'>, runsPython: boolean) =>
+  isDocument(file)
+    ? getDocumentChars(runsPython)
+    : runsPython
+      ? PREVIEW_CHARS
+      : MAX_FULL_TEXT_CHARS;
+
+/** Whether all of a file fits in this many characters. One that can't be read has no more to give. */
+export const isWholeWithin = async (
+  file: Pick<ImageAttachment, 'dataUrl' | 'mediaType'>,
+  limit: number
+) => {
+  try {
+    const read = isDocument(file)
+      ? readDocumentFile(file, limit)
+      : isParquet(file)
+        ? readParquetStart(file.dataUrl, limit)
+        : readContent(file, limit);
+    return (await read).isWhole;
+  } catch {
+    return true;
   }
 };
 

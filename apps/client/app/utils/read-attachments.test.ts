@@ -236,6 +236,43 @@ test('a document is checked when it is attached, and a closed one is named', asy
   );
 });
 
+test('an old Office file under a new name is told from one with a password', async () => {
+  const entry = (name: string) => Buffer.from(name.padEnd(32, '\0'), 'utf16le');
+  const old = (name: string, ...parts: string[]) =>
+    new File(
+      [
+        Buffer.concat([
+          Buffer.from('d0cf11e0a1b11ae1', 'hex'),
+          Buffer.alloc(504),
+          ...parts.map(entry),
+        ]),
+      ],
+      name
+    );
+  const describe = async (...files: File[]) => (await attach(...files)).problem;
+
+  assert.equal(
+    await describe(old('deck.pptx', 'PowerPoint Document')),
+    'deck.pptx is an old PowerPoint file, only named .pptx. Open it in PowerPoint, save it as .pptx, then attach that.'
+  );
+  // The app is the one that made it, not the one its name says.
+  assert.equal(
+    await describe(old('deck.pptx', 'WordDocument')),
+    'deck.pptx is an old Word file, only named .pptx. Open it in Word, save it as .docx, then attach that.'
+  );
+  // An old Word file with a workbook inside it.
+  assert.match((await describe(old('a.docx', 'Workbook', 'WordDocument')))!, /old Word file/);
+  assert.match((await describe(old('a.xlsx', 'Book')))!, /old Excel file/);
+  assert.equal(
+    await describe(old('a.xlsx', 'Workbook'), old('b.xlsx', 'Workbook')),
+    'a.xlsx and 1 more are old Excel files, only named like new ones. Open them in Excel, save them as .xlsx, then attach those.'
+  );
+  assert.equal(
+    await describe(old('deck.pptx', 'EncryptionInfo', 'EncryptedPackage')),
+    "Couldn't open deck.pptx. Remove its password, or save a new copy in PowerPoint."
+  );
+});
+
 test('files in older and other formats are refused with what to do about each', () => {
   const describe = (...names: string[]) =>
     describeUnsupportedFiles(

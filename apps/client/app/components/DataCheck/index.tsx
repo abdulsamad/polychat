@@ -14,6 +14,7 @@ import { ErrorBoundary } from 'react-error-boundary';
 import type { ImageAttachment } from 'utils';
 
 import FileSheet from '@/components/FileSheet';
+import FileViews from '@/components/FileViewer/FileViews';
 import { Spinner } from '@/components/ui/spinner';
 import { waitForDataCheck } from '@/utils/data-check';
 import { cleanText } from '@/utils/data-check/values';
@@ -91,30 +92,32 @@ const DataCheck = ({ attachment, onClose, onAsk, isFromRun }: DataCheckProps) =>
       title={cleanText(shown?.name ?? '', 200)}
       description="This check runs in your browser. It sends nothing and doesn't change your file."
       onCloseAutoFocus={onCloseAutoFocus}>
-      <ErrorBoundary
-        fallback={
-          <p className="p-5 text-sm text-muted-foreground">
-            The check couldn&apos;t start. Reload the page and try again.
-          </p>
-        }>
-        <Suspense
-          fallback={
-            <div className="flex flex-1 items-center justify-center">
-              <Spinner className="size-4 text-muted-foreground" />
-            </div>
-          }>
-          {shown && (
-            <DataCheckReport
-              key={shown.id}
-              attachment={shown}
-              table={table}
-              onTableChange={setTable}
-              onAsk={onAsk && ask}
-              isFromRun={isFromRun}
-            />
-          )}
-        </Suspense>
-      </ErrorBoundary>
+      {shown && (
+        <FileViews key={shown.id} attachment={shown} label="Check">
+          <ErrorBoundary
+            fallback={
+              <p className="p-5 text-sm text-muted-foreground">
+                The check couldn&apos;t start. Reload the page and try again.
+              </p>
+            }>
+            <Suspense
+              fallback={
+                <div className="flex flex-1 items-center justify-center">
+                  <Spinner className="size-4 text-muted-foreground" />
+                </div>
+              }>
+              <DataCheckReport
+                key={shown.id}
+                attachment={shown}
+                table={table}
+                onTableChange={setTable}
+                onAsk={onAsk && ask}
+                isFromRun={isFromRun}
+              />
+            </Suspense>
+          </ErrorBoundary>
+        </FileViews>
+      )}
     </FileSheet>
   );
 };
