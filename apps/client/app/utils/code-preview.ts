@@ -62,8 +62,11 @@ const blockedActions = {
   form: 'send a form',
   storage: 'use browser storage',
   dialog: 'open a browser dialog',
+  print: 'print',
+  download: 'download a file',
   tab: 'open a new tab',
-  files: 'load files from a site that previews block',
+  files: 'load files from a site that is not allowed',
+  separate: 'load separate files of its own',
 } as const;
 
 /** Images are apart from the others, since the person can allow them. */
@@ -77,10 +80,13 @@ export type PreviewBlock = keyof typeof blockedActions | 'images';
  * so all are repeated with every report, including the one when the page finishes loading.
  */
 const previewReporter = `<script>(() => {
+  // Kept now, as the page's own code may use these names for something else.
+  const app = parent;
+  const { URL, Element } = window;
   const blocked = new Set();
   const report = () => {
-    parent.postMessage({ type: '${previewHeightMessage}', height: document.documentElement.scrollHeight }, '*');
-    if (blocked.size) parent.postMessage({ type: '${previewBlockedMessage}', blocks: [...blocked] }, '*');
+    app.postMessage({ type: '${previewHeightMessage}', height: document.documentElement.scrollHeight }, '*');
+    if (blocked.size) app.postMessage({ type: '${previewBlockedMessage}', blocks: [...blocked] }, '*');
   };
   const note = (block) => {
     if (blocked.has(block)) return;
@@ -106,10 +112,12 @@ const previewReporter = `<script>(() => {
   };
   noteCalls(window, 'fetch', 'network');
   noteCalls(XMLHttpRequest.prototype, 'open', 'network');
+  noteCalls(IDBFactory.prototype, 'open', 'storage');
   noteCalls(window, 'open', 'tab');
+  noteCalls(window, 'print', 'print');
   for (const name of ['alert', 'confirm', 'prompt']) noteCalls(window, name, 'dialog');
 
-  const noteReads = (owner, name) => {
+  const noteUses = (owner, name) => {
     const property = Object.getOwnPropertyDescriptor(owner, name);
     if (!property?.get || !property.configurable) return;
     Object.defineProperty(owner, name, {
@@ -118,11 +126,39 @@ const previewReporter = `<script>(() => {
         note('storage');
         return property.get.call(this);
       },
+      set: property.set && function (value) {
+        note('storage');
+        property.set.call(this, value);
+      },
     });
   };
-  noteReads(window, 'localStorage');
-  noteReads(window, 'sessionStorage');
-  noteReads(Document.prototype, 'cookie');
+  noteUses(window, 'localStorage');
+  noteUses(window, 'sessionStorage');
+  noteUses(Document.prototype, 'cookie');
+
+  // An address in the page's own folder is invalid here, so it fails without an event.
+  addEventListener('load', () => {
+    for (const element of document.querySelectorAll('script[src], img[src], link[rel~="stylesheet" i][href]')) {
+      const address = element.getAttribute('src') ?? element.getAttribute('href');
+      if (address && !URL.canParse(address, document.baseURI)) note('separate');
+    }
+  });
+
+  const getLinkBlock = (link) => {
+    if (!link?.hasAttribute('href')) return;
+    if (link.hasAttribute('download')) return 'download';
+    const target = link.getAttribute('target') ?? document.querySelector('base[target]')?.getAttribute('target');
+    const staysHere = !target || target.toLowerCase() === '_self' ||
+      [...document.querySelectorAll('iframe')].some(({ name }) => name === target);
+    return staysHere ? undefined : 'tab';
+  };
+  // A link that is not in the page, as scripts make for a download, sends its click nowhere else.
+  const click = HTMLElement.prototype.click;
+  HTMLElement.prototype.click = function () {
+    const block = !this.isConnected && this.localName === 'a' && getLinkBlock(this);
+    if (block) note(block);
+    return click.call(this);
+  };
 
   // Only once the page's own handlers have run is it known whether they took over.
   const noteUnhandled = (type, getBlock) =>
@@ -130,10 +166,11 @@ const previewReporter = `<script>(() => {
       const block = getBlock(event);
       if (block) setTimeout(() => event.defaultPrevented || note(block));
     }, true);
-  noteUnhandled('submit', ({ target, submitter }) =>
-    (submitter?.getAttribute('formmethod') ?? target.getAttribute('method'))?.toLowerCase() !== 'dialog' && 'form');
+  // A submit event that the page made itself never sends the form.
+  noteUnhandled('submit', ({ isTrusted, target, submitter }) =>
+    isTrusted && (submitter?.getAttribute('formmethod') ?? target.getAttribute('method'))?.toLowerCase() !== 'dialog' && 'form');
   noteUnhandled('click', ({ target }) =>
-    target instanceof Element && target.closest('a[href][target="_blank" i]') && 'tab');
+    target instanceof Element && getLinkBlock(target.closest('a[href]')));
 })();</script>`;
 
 /**
