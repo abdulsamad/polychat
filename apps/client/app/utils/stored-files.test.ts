@@ -306,8 +306,8 @@ test('a crash after the file and before its message leaves only a file, which go
   });
   store.set(threadMessagesAtom, { chat: [message('a', attach('a'))] });
   await quietly(save);
-  // The file first, so there is no moment with a message that lacks it.
-  assert.deepEqual(order, ['file', 'message']);
+  // The file first, so there is no moment with a message that lacks it. A full browser is asked twice.
+  assert.deepEqual(order, ['file', 'message', 'message']);
   assert.deepEqual(await getMessages(), {});
   assert.equal((await getChatFileIds()).length, 1);
   await removeUnusedFiles(() => []);

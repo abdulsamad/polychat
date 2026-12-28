@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import type { enabledModelsType } from 'utils';
 
 import {
+  enqueuePersistence,
   getSettingsForModel,
   type AssistantNotice,
   type IThreadSettings,
@@ -69,7 +70,8 @@ const ThreadDefaultsSection = ({
     latestSettings.current = nextSettings;
     setThreadSettings(nextSettings);
     try {
-      await setUserSettings(nextSettings);
+      // In turn, so an older change that had to make room can't be written over a newer one.
+      await enqueuePersistence(() => setUserSettings(nextSettings));
       flashSaved();
     } catch (error) {
       console.error('Failed to save user settings', error);
