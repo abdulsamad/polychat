@@ -395,6 +395,36 @@ const withoutToolUse = (model: Parameters<typeof wrapLanguageModel>[0]['model'])
     },
   });
 
+/**
+ * Has Claude keep a reply's steps: each later step sends all earlier ones again, and Claude bills
+ * them in full unless a request marks where a copy ends. The newest result of our own tools gets
+ * the one mark that a chat leaves free, on the request only, so marks never add up over steps.
+ */
+const withStepCache = (
+  model: Parameters<typeof wrapLanguageModel>[0]['model'],
+  provider: 'anthropic' | 'openrouter'
+) =>
+  wrapLanguageModel({
+    model,
+    middleware: {
+      specificationVersion: 'v4',
+      transformParams: async ({ params }) => {
+        const at = params.prompt.findLastIndex(({ role }) => role === 'tool');
+        const message = params.prompt[at];
+        if (message?.role !== 'tool') return params;
+        const prompt = [...params.prompt];
+        prompt[at] = {
+          ...message,
+          providerOptions: {
+            ...message.providerOptions,
+            [provider]: { cacheControl: { type: 'ephemeral' } },
+          },
+        };
+        return { ...params, prompt };
+      },
+    },
+  });
+
 const LATE_WEB_CALL =
   'This reply was stopped. The model went back to the web after reading this project, and what it looks up could give away what it read. Retry, or turn web search off.';
 
@@ -1059,7 +1089,11 @@ export const streamByokText = async ({
       !firecrawlTools &&
       !project &&
       !webTools;
-    const textModel = languageModel(providerName, model, client, useResponsesApi);
+    const plainModel = languageModel(providerName, model, client, useResponsesApi);
+    const textModel =
+      withOwnTools && ownTools && isClaude(providerName, model)
+        ? withStepCache(plainModel, providerName)
+        : plainModel;
     return streamText({
       model: textModel,
       instructions: toInstructions(withSearch, withOwnTools && Boolean(picturesKey)),
@@ -1771,6 +1805,12 @@ const toFileParts = (
  * How a service is told to cache a request up to a part of it. Claude caches only when asked, and
  * GPT-5.6 and later look for a copy only where one was asked for or at the end of a message.
  */
+const isClaude = (
+  provider: modelProviderType,
+  model: string
+): provider is 'anthropic' | 'openrouter' =>
+  provider === 'anthropic' || (provider === 'openrouter' && /^~?anthropic\//.test(model));
+
 const getFileCacheMark = (provider: modelProviderType, model: string) => {
   const cacheControl = { type: 'ephemeral' as const };
   if (provider === 'anthropic') return { anthropic: { cacheControl } };
