@@ -20,6 +20,8 @@ interface UsageFigures {
   reasoningTokens?: number;
   tokensPerSecond?: number;
   ttftMs?: number;
+  replyMs?: number;
+  totalReplyMs?: number;
 }
 
 const Cell = ({
@@ -47,21 +49,32 @@ const Cell = ({
 );
 
 /**
- * Input with its cached share, output with thinking, speed and the wait for a first token, in a
- * two-by-two grid.
+ * Input with its cached share, output with thinking, speed, the wait for a first token and how long
+ * replies took, two to a row.
  */
 const UsageGrid = ({
   figures,
   speedNote,
   ttftNote,
+  totalNote,
 }: {
   figures: UsageFigures;
   /** What the speed is: one reply's, or the chat's average. */
   speedNote: string;
   ttftNote: string;
+  /** How many replies the total time covers. */
+  totalNote: string;
 }) => {
-  const { inputTokens, cachedInputTokens, outputTokens, reasoningTokens, tokensPerSecond, ttftMs } =
-    figures;
+  const {
+    inputTokens,
+    cachedInputTokens,
+    outputTokens,
+    reasoningTokens,
+    tokensPerSecond,
+    ttftMs,
+    replyMs,
+    totalReplyMs,
+  } = figures;
   const cachedShare =
     inputTokens && cachedInputTokens ? Math.round((cachedInputTokens / inputTokens) * 100) : 0;
 
@@ -90,6 +103,18 @@ const UsageGrid = ({
         note={ttftMs !== undefined ? ttftNote : 'From new replies on'}
         className="border-t border-l border-border/70"
       />
+      <Cell
+        label="Reply time"
+        value={replyMs !== undefined ? formatDuration(replyMs) : undefined}
+        note={replyMs !== undefined ? 'Typical' : 'From new replies on'}
+        className="border-t border-border/70"
+      />
+      <Cell
+        label="Total time"
+        value={totalReplyMs !== undefined ? formatDuration(totalReplyMs) : undefined}
+        note={totalReplyMs !== undefined ? totalNote : 'From new replies on'}
+        className="border-t border-l border-border/70"
+      />
     </dl>
   );
 };
@@ -98,13 +123,12 @@ const UsageGrid = ({
  * The chat's usage while detailed usage is on: a quiet summary at the end of the thread, and the
  * breakdown one tap away. Nothing counts up or slides: these are numbers to read, not decoration.
  */
-const UsageStatus = () => {
+const ChatUsage = () => {
   const messages = useAtomValue(messagesAtom);
-  const showDetailedUsage = useAtomValue(threadAtom)?.settings.showDetailedUsage ?? false;
   const stats = useMemo(() => getThreadStats(messages), [messages]);
 
   // From the second reply on: with one, it would only repeat that reply's own numbers.
-  if (!showDetailedUsage || stats.replies < 2) return null;
+  if (stats.replies < 2) return null;
 
   const speed = stats.averageTokensPerSecond;
   const cost = formatChatCost(stats);
@@ -134,7 +158,10 @@ const UsageStatus = () => {
             </>
           )}
         </PopoverTrigger>
-        <PopoverContent side="top" className="w-72 overflow-hidden p-0">
+        <PopoverContent
+          side="top"
+          collisionPadding={8}
+          className="max-h-(--radix-popover-content-available-height) w-72 overflow-x-hidden overflow-y-auto p-0">
           <div className="flex items-baseline justify-between border-b border-border/70 px-4 pt-3 pb-2">
             <h2 className="text-sm font-medium">Chat usage</h2>
             <span className="text-xs text-muted-foreground tabular-nums">
@@ -142,9 +169,16 @@ const UsageStatus = () => {
             </span>
           </div>
           <UsageGrid
-            figures={{ ...stats, tokensPerSecond: speed, ttftMs: stats.medianTtftMs }}
+            figures={{
+              ...stats,
+              tokensPerSecond: speed,
+              ttftMs: stats.medianTtftMs,
+              replyMs: stats.medianReplyMs,
+              totalReplyMs: stats.timedReplies ? stats.totalReplyMs : undefined,
+            }}
             speedNote="Average"
             ttftNote="Typical wait"
+            totalNote={stats.timedReplies === 1 ? '1 reply' : `${stats.timedReplies} replies`}
           />
           <div className="grid gap-0.5 border-t border-border/70 px-4 py-3 text-xs text-muted-foreground">
             <p className="flex items-baseline justify-between gap-3">
@@ -176,6 +210,12 @@ const UsageStatus = () => {
       </Popover>
     </aside>
   );
+};
+
+/** Adds nothing up while detailed usage is off: messages change many times a second in a reply. */
+const UsageStatus = () => {
+  const showDetailedUsage = useAtomValue(threadAtom)?.settings.showDetailedUsage ?? false;
+  return showDetailedUsage ? <ChatUsage /> : null;
 };
 
 export default UsageStatus;
