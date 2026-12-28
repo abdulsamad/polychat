@@ -288,6 +288,19 @@ test('text that repeats is kept once, and what formats make of it has a limit', 
   assert.deepEqual([texts.length, looks.length], [columns.length, columns.length]);
 });
 
+test('dates stay dates in a workbook full of leftover styles, or it says so', async () => {
+  const openWith = (leftover: number) =>
+    open([{ name: 'a', data: '<row><c s="1"><v>46027</v></c></row>' }], {
+      styles: `<cellStyleXfs>${'<xf numFmtId="0" fontId="0" fillId="0" borderId="0" applyFont="0"/>'.repeat(leftover)}</cellStyleXfs><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/></cellXfs>`,
+    });
+  const read = await (await openWith(40_000)).readSheet(0, false);
+  assert.notEqual(read.texts[read.rows[0].texts[0]], '46027');
+  assert.equal(read.isMissingStyles, false);
+  const cut = await (await openWith(160_000)).readSheet(0, false);
+  assert.equal(cut.texts[cut.rows[0].texts[0]], '46027');
+  assert.equal(cut.isMissingStyles, true);
+});
+
 test('the layout finds, names and steps over cells', () => {
   assert.deepEqual([0, 25, 26, 701, 702, 16_383].map(nameColumn), [
     'A',

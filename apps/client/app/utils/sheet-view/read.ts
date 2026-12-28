@@ -87,8 +87,18 @@ interface RawRow {
 }
 
 const createReader = async (bytes: Uint8Array<ArrayBuffer>) => {
-  const { sheets, read, getSheetPath, isChart, active, is1904, stylesXml, readTheme, ...workbook } =
-    await openWorkbook(bytes);
+  const {
+    sheets,
+    read,
+    getSheetPath,
+    isChart,
+    active,
+    is1904,
+    stylesXml,
+    isMissingStyles,
+    readTheme,
+    ...workbook
+  } = await openWorkbook(bytes);
   const styles = readSheetStyles(stylesXml, await readTheme());
   const visible = sheets.flatMap(({ name, id, isHidden }, at) =>
     isHidden ? [] : [{ name, at, isChart: isChart(id) }]
@@ -291,6 +301,7 @@ const createReader = async (bytes: Uint8Array<ArrayBuffer>) => {
       isWhole,
       hasDrawings,
       hasRuleColors,
+      isMissingStyles,
     };
   };
   return { book, readSheet };

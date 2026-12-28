@@ -51,6 +51,8 @@ const describeMissing = (sheet: SheetData) => {
     shownColumns <= sheet.lastColumn &&
       `Only the first ${shownColumns.toLocaleString()} columns are shown here.`,
     ...describeDoubts(sheet.doubts),
+    sheet.isMissingStyles &&
+      'This file has too many styles to read, so dates and percentages may show as plain numbers.',
     sheet.hasDrawings && "Charts and pictures aren't shown.",
     sheet.hasRuleColors && "Colors from rules and table styles aren't shown.",
   ]
