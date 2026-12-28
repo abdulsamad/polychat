@@ -222,6 +222,7 @@ const SheetView = ({ attachment, reading }: SheetViewProps) => {
                   ref={each.at === current ? showTab : undefined}
                   className="h-8 max-w-56 px-3 aria-pressed:bg-accent aria-pressed:text-accent-foreground pointer-coarse:h-11 short:h-9"
                   onClick={() => {
+                    if (each.at === current) return;
                     reading.at = each.at;
                     setAt(each.at);
                   }}>
