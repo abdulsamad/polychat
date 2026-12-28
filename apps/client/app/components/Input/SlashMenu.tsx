@@ -62,6 +62,9 @@ const WAITING = 'Loading your models...';
 const NO_MODEL = 'No model by that name. Enter sends this as text.';
 const NOT_LOADED = "Some of your models couldn't be loaded. Enter sends this as text.";
 
+/** Said once typing pauses, or a screen reader would count the rows of every letter. */
+const SAY_AFTER_MS = 600;
+
 const COMMAND_HIGHLIGHT = 'slash-command';
 
 /**
@@ -281,18 +284,22 @@ const SlashMenu = ({
     if (id) editor.view.dom.setAttribute('aria-activedescendant', id);
     else editor.view.dom.removeAttribute('aria-activedescendant');
   }, [editor, rowKey, value]);
-  const [firstRowKey] = useState(rowKey);
+  const hasExplained = useRef(false);
   useEffect(() => {
-    if (isWaiting || hasNoModel) {
-      onStatus(isWaiting ? WAITING : noModel);
-      return;
-    }
-    const count = getRows().length;
-    const choices = `${count} ${count === 1 ? 'choice' : 'choices'}.`;
-    // The keys are said as the menu opens, not with every letter typed.
-    const keys =
-      rowKey === firstRowKey ? ' Up and down arrows move, Enter chooses, Escape closes.' : '';
-    onStatus(`${unavailable ? `${unavailable} ` : ''}${choices}${keys}`);
+    const timer = setTimeout(() => {
+      if (isWaiting || hasNoModel) {
+        onStatus(isWaiting ? WAITING : noModel);
+        return;
+      }
+      const count = getRows().length;
+      const choices = `${count} ${count === 1 ? 'choice' : 'choices'}.`;
+      const keys = hasExplained.current
+        ? ''
+        : ' Up and down arrows move, Enter chooses, Escape closes.';
+      hasExplained.current = true;
+      onStatus(`${unavailable ? `${unavailable} ` : ''}${choices}${keys}`);
+    }, SAY_AFTER_MS);
+    return () => clearTimeout(timer);
   }, [hasNoModel, isWaiting, noModel, onStatus, rowKey, unavailable]);
 
   return (
