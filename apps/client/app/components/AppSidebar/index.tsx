@@ -13,15 +13,12 @@ import {
   SettingsIcon,
   ListRestartIcon,
 } from 'lucide-react';
-import { useClerk } from '@clerk/react-router';
-import { useAuth, useOfflineAccount, useSignIn, useUser } from '@/hooks/useAccount';
-import { rememberAccount } from '@/utils/offline-account';
+import { useAuth, useUser } from '@/hooks/useAccount';
+import { useAccountActions } from '@/hooks/useAccountActions';
 
-import { resetChatQueueAtom, threadSettingsOpenAtom, waitForPersistence } from '@/store';
+import { threadSettingsOpenAtom } from '@/store';
 import { openSavedReportsAtom, savedReportsAtom } from '@/store/saved-reports';
 import { cn, getName } from '@/utils';
-import { setActiveAccount } from '@/utils/byok-vault';
-import { abortAllStreams } from '@/utils/chat-stream-registry';
 import { features } from '@/utils/features';
 import useFileDrop, { describeFiles, type FileDrag, type FileDropState } from '@/hooks/useFileDrop';
 import { useNewChat } from '@/hooks/useNewChat';
@@ -91,17 +88,14 @@ const AppSidebar = () => {
     openSettings: openSettingsAt,
     closeSettings,
   } = useSettingsPanel();
-  const resetChatQueue = useSetAtom(resetChatQueueAtom);
   const setThreadSettingsOpen = useSetAtom(threadSettingsOpenAtom);
   const hasSavedReports = Boolean(useAtomValue(savedReportsAtom)?.length) && features.savedReports;
   const showSavedReports = useSetAtom(openSavedReportsAtom);
   const { isInNewChat, openNewChat } = useNewChat();
 
-  const clerk = useClerk();
-  const signIn = useSignIn();
-  const isAccountOffline = Boolean(useOfflineAccount());
   const { user } = useUser();
-  const { isLoaded, isSignedIn, signOut } = useAuth();
+  const { isLoaded } = useAuth();
+  const { canSignIn, canLogOut, signIn, openProfile, askToLogOut } = useAccountActions();
   const { setOpenMobile, isMobile } = useSidebar();
   const isCompareRoute = Boolean(useMatch('/compare'));
 
@@ -241,7 +235,7 @@ const AppSidebar = () => {
             {/* Signed out there is no account to show, so its two actions sit in plain view.
                 Nothing until Clerk knows which, so a signed-in visitor never sees "Sign in". While an
                 account stands in for sign-in, its name isn't known and neither action works. */}
-            {!isLoaded ? null : isSignedIn && !isAccountOffline ? (
+            {!isLoaded ? null : canLogOut ? (
               <SidebarMenuItem>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
@@ -274,9 +268,7 @@ const AppSidebar = () => {
                         <SettingsIcon className="size-4" />
                         Settings
                       </DropdownMenuItem>
-                      <DropdownMenuItem
-                        className="cursor-pointer"
-                        onClick={clerk.redirectToUserProfile}>
+                      <DropdownMenuItem className="cursor-pointer" onClick={openProfile}>
                         <UserRoundPenIcon className="size-4" />
                         My Profile
                         <ArrowUpRightIcon className="size-4 ml-auto mr-1" />
@@ -284,18 +276,9 @@ const AppSidebar = () => {
                     </DropdownMenuGroup>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
-                      onClick={async () => {
-                        abortAllStreams();
-                        resetChatQueue();
-                        try {
-                          await waitForPersistence();
-                        } catch (error) {
-                          console.error('Failed to finish saving before logout', error);
-                        }
-                        setActiveAccount(null);
-                        // Before leaving the page, or these chats could still open offline.
-                        rememberAccount(null);
-                        await signOut({ redirectUrl: window.location.origin });
+                      onClick={() => {
+                        setOpenMobile(false);
+                        askToLogOut();
                       }}>
                       <LogOutIcon />
                       Log out
@@ -311,7 +294,7 @@ const AppSidebar = () => {
                     <span>Settings</span>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
-                {!isAccountOffline && (
+                {canSignIn && (
                   <SidebarMenuItem>
                     <SidebarMenuButton className={PANEL_ROW} onClick={signIn}>
                       <LogInIcon />

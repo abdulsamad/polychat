@@ -19,6 +19,7 @@ import {
 import { toAssistantSettings, type Assistant } from '@/utils/assistants';
 import { useAssistantPicker } from '@/hooks/useAssistantPicker';
 import { useReturnFocus } from '@/hooks/useReturnFocus';
+import { scrollToSection } from '@/utils/scroll-to-section';
 import { getAnonymousWorkspaceAccount } from '@/utils/storage';
 import type { ByokProvider, VaultKeyId } from '@/utils/byok-vault';
 import {
@@ -91,11 +92,15 @@ const UserSettingsDialog = ({
   const { user } = useUser();
   const accountId = user?.id ?? getAnonymousWorkspaceAccount();
   const isMobile = useIsMobile();
+  const appearanceRef = useRef<HTMLElement>(null);
   const assistantsRef = useRef<HTMLElement>(null);
   const byokRef = useRef<HTMLElement>(null);
   const toolsRef = useRef<HTMLElement>(null);
+  const languageRef = useRef<HTMLElement>(null);
   const defaultsRef = useRef<HTMLElement>(null);
+  const chatsRef = useRef<HTMLElement>(null);
   const backupRef = useRef<HTMLElement>(null);
+  const dangerRef = useRef<HTMLElement>(null);
   const [isBackingUp, setIsBackingUp] = useState(false);
   const store = useStore();
   const [dangerAction, setDangerAction] = useState<DangerAction | null>(null);
@@ -148,16 +153,19 @@ const UserSettingsDialog = ({
 
     const frame = requestAnimationFrame(() => {
       const target = {
+        appearance: appearanceRef,
         assistants: assistantsRef,
         byok: byokRef,
         tools: toolsRef,
+        language: languageRef,
         defaults: defaultsRef,
+        chats: chatsRef,
         backup: backupRef,
-      }[scrollTarget];
-      target.current?.scrollIntoView({
-        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
-        block: 'start',
-      });
+        danger: dangerRef,
+      }[scrollTarget].current;
+      if (target) scrollToSection(target);
+      // Tab goes on from here, not from the top. A field that has the focus already keeps it.
+      if (!target?.contains(document.activeElement)) target?.focus({ preventScroll: true });
       // Only links about the Firecrawl key lead here.
       if (scrollTarget === 'tools') focusFirecrawlRef.current();
       setScrollTarget(null);
@@ -317,7 +325,7 @@ const UserSettingsDialog = ({
     <div className="grid grid-cols-[minmax(0,1fr)] gap-5 p-6">
       {/* Signed out, keys are the way to start chatting, so they come first. */}
       {user ? null : keysSection}
-      <AppearanceSection />
+      <AppearanceSection sectionRef={appearanceRef} />
       <AssistantsSection
         sectionRef={assistantsRef}
         textModels={availability.textModels}
@@ -326,7 +334,7 @@ const UserSettingsDialog = ({
         onSavedFromChat={handleSavedFromChat}
       />
       {user ? keysSection : null}
-      <LanguageSection />
+      <LanguageSection sectionRef={languageRef} />
       <ThreadDefaultsSection
         sectionRef={defaultsRef}
         threadSettings={threadSettings}
@@ -341,13 +349,17 @@ const UserSettingsDialog = ({
         onOpenSettings={setScrollTarget}
         onAddProviderKey={addProviderKey}
       />
-      <ChatsSection onImport={onImportChats} />
+      <ChatsSection sectionRef={chatsRef} onImport={onImportChats} />
       <BackupSection
         sectionRef={backupRef}
         isBackingUp={isBackingUp}
         onBackingUpChange={setIsBackingUp}
       />
-      <DangerZoneSection isPending={isDangerActionPending} onRequestAction={setDangerAction} />
+      <DangerZoneSection
+        sectionRef={dangerRef}
+        isPending={isDangerActionPending}
+        onRequestAction={setDangerAction}
+      />
       <ConfirmActionDialog
         confirm={confirm}
         onConfirm={handleConfirmAction}

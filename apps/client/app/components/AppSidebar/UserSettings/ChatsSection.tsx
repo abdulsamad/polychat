@@ -1,18 +1,22 @@
-import { useId } from 'react';
+import { useId, type Ref } from 'react';
 import { ImportIcon, MessagesSquareIcon } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 
 interface ChatsSectionProps {
+  sectionRef: Ref<HTMLElement>;
   /** Opens the file picker; the import itself runs in the sidebar, which also takes dropped files. */
   onImport: () => void;
 }
 
-const ChatsSection = ({ onImport }: ChatsSectionProps) => {
+const ChatsSection = ({ sectionRef, onImport }: ChatsSectionProps) => {
   const descriptionId = useId();
 
   return (
-    <section className="rounded-xl border border-border/60 bg-muted/20 p-4">
+    <section
+      ref={sectionRef}
+      tabIndex={-1}
+      className="outline-none rounded-xl border border-border/60 bg-muted/20 p-4">
       <div className="mb-4 flex items-start gap-3">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
           <MessagesSquareIcon className="size-4" />

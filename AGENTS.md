@@ -62,7 +62,7 @@ Detailed rules live in the files below. Read every one that covers what you are 
 | Before changing | Read |
 | --- | --- |
 | Threads, messages, forks, incognito, the chat queue, saving, regenerate, example chats | [docs/agents/chats.md](docs/agents/chats.md) |
-| Layout, composer, sidebar, scrolling, code blocks, images, file cards, drag and drop, back button, URL panels, theming | [docs/agents/ui.md](docs/agents/ui.md) |
+| Any new feature, setting or action a person can start (it may need a command palette row too), layout, composer, sidebar, scrolling, code blocks, images, file cards, drag and drop, back button, URL panels, theming | [docs/agents/ui.md](docs/agents/ui.md) |
 | Attachments, size limits, stored files, Word, PowerPoint and PDF reading, the data check | [docs/agents/files.md](docs/agents/files.md) |
 | `utils/python`, documents and fonts Python writes, the Run button, saved reports | [docs/agents/python.md](docs/agents/python.md) |
 | Charts | [docs/agents/charts.md](docs/agents/charts.md) |

@@ -1,3 +1,4 @@
+import type { Ref } from 'react';
 import { useAtom } from 'jotai';
 import { LanguagesIcon } from 'lucide-react';
 import { toast } from 'sonner';
@@ -13,11 +14,14 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 
-const LanguageSection = () => {
+const LanguageSection = ({ sectionRef }: { sectionRef: Ref<HTMLElement> }) => {
   const [config, setConfig] = useAtom(configAtom);
 
   return (
-    <section className="rounded-xl border border-border/60 bg-muted/20 p-4">
+    <section
+      ref={sectionRef}
+      tabIndex={-1}
+      className="outline-none rounded-xl border border-border/60 bg-muted/20 p-4">
       <div className="mb-4 flex items-start gap-3">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
           <LanguagesIcon className="size-4" />
