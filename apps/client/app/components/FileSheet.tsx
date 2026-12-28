@@ -18,6 +18,7 @@ import {
   DrawerTitle,
 } from '@/components/ui/drawer';
 import { useIsMobile } from '@/hooks/use-mobile';
+import { cn } from '@/utils';
 
 interface FileSheetProps extends Pick<
   ComponentProps<typeof DialogContent>,
@@ -27,6 +28,8 @@ interface FileSheetProps extends Pick<
   onClose: () => void;
   title: string;
   description: string;
+  /** For what needs the width, such as a sheet of many columns. */
+  isWide?: boolean;
   /** Takes the height that is left, and scrolls by itself. */
   children: ReactNode;
 }
@@ -40,6 +43,7 @@ const FileSheet = ({
   onClose,
   title,
   description,
+  isWide,
   children,
   ...focusHandlers
 }: FileSheetProps) => {
@@ -75,11 +79,15 @@ const FileSheet = ({
   return (
     <Dialog open={open} onOpenChange={change}>
       <DialogContent
-        className="flex h-[min(85dvh,52rem)] max-w-3xl flex-col gap-0 overflow-hidden rounded-2xl p-0"
+        className={cn(
+          'flex h-[min(85dvh,52rem)] max-w-3xl flex-col gap-0 overflow-hidden rounded-2xl p-0',
+          isWide && 'h-[90dvh] w-[calc(100vw-3rem)] max-w-7xl',
+          'short:h-[calc(100dvh-1rem)]'
+        )}
         {...focusHandlers}>
-        <DialogHeader className="border-b py-4 pr-12 pl-5">
+        <DialogHeader className="border-b py-4 pr-12 pl-5 short:py-2">
           <DialogTitle className="leading-snug [overflow-wrap:anywhere]">{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
+          <DialogDescription className="short:sr-only">{description}</DialogDescription>
         </DialogHeader>
         {children}
       </DialogContent>

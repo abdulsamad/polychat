@@ -334,6 +334,8 @@
   --color-sidebar-ring: hsl(var(--sidebar-ring));
 }
 
+/* A phone on its side. */
+@custom-variant short (@media (max-height: 30rem));
 @custom-variant dark (&:is(.dark *));
 
 .chat-message-entry {
