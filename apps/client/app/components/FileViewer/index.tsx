@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { atom, useAtom, useSetAtom } from 'jotai';
 import { ErrorBoundary } from 'react-error-boundary';
 import type { ImageAttachment } from 'utils';
@@ -6,20 +6,25 @@ import type { ImageAttachment } from 'utils';
 import FileSheet from '@/components/FileSheet';
 import AttachmentViewer from '@/components/Message/AttachmentViewer';
 import { Spinner } from '@/components/ui/spinner';
+import { cn } from '@/utils';
 import { cleanText } from '@/utils/data-check/values';
 import { isTextFile } from '@/utils/python/chat-files';
 import type { SearchSnippet } from '@/utils/thread-search';
+import type { PdfReading } from './PdfPreview';
 
 const FileText = lazy(() => import('./FileText'));
+const PdfPreview = lazy(() => import('./PdfPreview'));
 
 interface OpenFile {
   attachment: ImageAttachment;
-  view: 'picture' | 'text';
+  view: 'picture' | 'text' | 'pdf';
   /** The card it was opened from. */
   card: string;
   button: HTMLElement;
   /** Words to open the text at. */
   find?: SearchSnippet;
+  /** Page to open a PDF at, from 1. */
+  page?: number;
 }
 
 const openFileAtom = atom<OpenFile | undefined>(undefined);
@@ -37,18 +42,23 @@ export const useOpenFile = () => {
       attachment: ImageAttachment,
       view: OpenFile['view'],
       button: HTMLElement,
-      find?: SearchSnippet
-    ) => setFile({ attachment, view, card, button, find }),
+      at?: Pick<OpenFile, 'find' | 'page'>
+    ) => setFile({ attachment, view, card, button, ...at }),
     [card, setFile]
   );
 };
 
-const TextViewer = ({ file, onClose }: { file?: OpenFile; onClose: () => void }) => {
+const DocumentViewer = ({ file, onClose }: { file?: OpenFile; onClose: () => void }) => {
   // Keeps the content in place while it animates out.
   const [last, setLast] = useState(file);
   if (file && file !== last) setLast(file);
   const shown = file ?? last;
-  const region = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const isPdf = shown?.view === 'pdf';
+  const reading = useMemo<PdfReading>(
+    () => ({ place: { page: (shown?.page ?? 1) - 1, part: 0 }, zoomAt: 0 }),
+    [shown]
+  );
 
   const attachment = shown?.attachment;
   const name = cleanText(attachment?.name ?? '', 200);
@@ -60,12 +70,14 @@ const TextViewer = ({ file, onClose }: { file?: OpenFile; onClose: () => void })
       description={
         attachment && isTextFile(attachment)
           ? 'The plain text in this file.'
-          : 'Text only. Download the file to see its layout.'
+          : isPdf
+            ? 'The pages as they look.'
+            : 'Text only. Download the file to see its layout.'
       }
       onOpenAutoFocus={(event) => {
-        // The text, so it can be scrolled with the keyboard at once.
+        // The file, so it can be scrolled with the keyboard at once.
         event.preventDefault();
-        region.current?.focus({ preventScroll: true });
+        box.current?.focus({ preventScroll: true });
       }}
       onCloseAutoFocus={(event) => {
         event.preventDefault();
@@ -73,21 +85,33 @@ const TextViewer = ({ file, onClose }: { file?: OpenFile; onClose: () => void })
         shown?.button.focus({ preventScroll: true });
       }}>
       <div
-        ref={region}
-        tabIndex={0}
-        role="region"
-        aria-label={`Text of ${name}`}
-        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain rounded-b-2xl p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] select-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:p-5">
+        ref={box}
+        {...(isPdf
+          ? { tabIndex: -1 }
+          : { tabIndex: 0, role: 'region', 'aria-label': `Text of ${name}` })}
+        className={cn(
+          'flex min-h-0 min-w-0 flex-1 flex-col focus-visible:outline-none',
+          !isPdf &&
+            'overflow-x-hidden overflow-y-auto overscroll-contain rounded-b-2xl p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] select-text focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:p-5'
+        )}>
         <ErrorBoundary
           fallback={
-            <p className="text-sm text-muted-foreground">
+            <p className="p-5 text-sm text-muted-foreground">
               The file couldn&apos;t be shown. Reload the page and try again.
             </p>
           }>
           <Suspense fallback={<Spinner className="m-auto size-4 text-muted-foreground" />}>
-            {attachment && (
-              <FileText key={attachment.id} attachment={attachment} find={shown.find} />
-            )}
+            {attachment &&
+              (isPdf ? (
+                <PdfPreview
+                  key={attachment.id}
+                  attachment={attachment}
+                  name={name}
+                  reading={reading}
+                />
+              ) : (
+                <FileText key={attachment.id} attachment={attachment} find={shown.find} />
+              ))}
           </Suspense>
         </ErrorBoundary>
       </div>
@@ -106,7 +130,7 @@ const FileViewer = () => {
         attachment={file?.view === 'picture' ? file.attachment : undefined}
         onClose={close}
       />
-      <TextViewer file={file?.view === 'text' ? file : undefined} onClose={close} />
+      <DocumentViewer file={file?.view === 'picture' ? undefined : file} onClose={close} />
     </>
   );
 };
