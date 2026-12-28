@@ -30,8 +30,10 @@ interface Options {
 
 interface GetOptions {
   signals?: readonly (AbortSignal | undefined)[];
-  /** Kept files count as loaded at once. */
+  /** Only of what is downloaded. Never called when all files are kept here. */
   onProgress?: (loaded: number, total: number) => void;
+  /** Says nothing of a download until it has taken this long: the browser's own cache may have it. */
+  quietMs?: number;
 }
 
 const KEPT_AT = 'X-Kept-At';
@@ -121,23 +123,25 @@ export const createHostedFiles = (options: Options) => {
    */
   const get = async (
     list: readonly HostedFile[],
-    { signals = [], onProgress }: GetOptions = {}
+    { signals = [], onProgress, quietMs = 0 }: GetOptions = {}
   ): Promise<Record<string, ArrayBuffer>> => {
-    const total = list.reduce((sum, { size }) => sum + size, 0);
     // Ends every download on Stop, a stall or a failure (AbortSignal.any is too new to rely on).
     const downloads = new AbortController();
     const stop = () => downloads.abort();
     signals.forEach((signal) => signal?.addEventListener('abort', stop, { once: true }));
     if (signals.some((signal) => signal?.aborted)) stop();
     let stallTimer: ReturnType<typeof setTimeout> | undefined;
+    let quietTimer: ReturnType<typeof setTimeout> | undefined;
+    let isQuiet = quietMs > 0;
+    let total = 0;
     let loaded = 0;
-    let reportedAt = 0;
+    let reportedAt = -Infinity;
     const report = (bytes: number) => {
       loaded += bytes;
       clearTimeout(stallTimer);
       stallTimer = setTimeout(stop, stallMs);
       const now = performance.now();
-      if (now - reportedAt < PROGRESS_EVERY_MS) return;
+      if (isQuiet || now - reportedAt < PROGRESS_EVERY_MS) return;
       reportedAt = now;
       onProgress?.(Math.min(loaded, total), total);
     };
@@ -170,18 +174,22 @@ export const createHostedFiles = (options: Options) => {
       return download(file, 'reload');
     };
 
-    const getFile = async (file: HostedFile) => {
-      const kept = await keeper.read(file);
-      if (!kept) return download(file);
-      downloads.signal.throwIfAborted();
-      report(file.size);
-      return kept;
-    };
-
     try {
-      report(0);
+      const kept = new Map(
+        await Promise.all(list.map(async (file) => [file, await keeper.read(file)] as const))
+      );
+      downloads.signal.throwIfAborted();
+      total = list.reduce((sum, file) => sum + (kept.get(file) ? 0 : file.size), 0);
+      if (total) {
+        report(0);
+        // Also when nothing has arrived by then.
+        quietTimer = setTimeout(() => {
+          isQuiet = false;
+          report(0);
+        }, quietMs);
+      }
       const files = await Promise.all(
-        list.map(async (file) => [file.name, await getFile(file)] as const)
+        list.map(async (file) => [file.name, kept.get(file) ?? (await download(file))] as const)
       );
       void keeper.cleanUp();
       return Object.fromEntries(files);
@@ -190,6 +198,7 @@ export const createHostedFiles = (options: Options) => {
       throw error;
     } finally {
       clearTimeout(stallTimer);
+      clearTimeout(quietTimer);
       signals.forEach((signal) => signal?.removeEventListener('abort', stop));
     }
   };

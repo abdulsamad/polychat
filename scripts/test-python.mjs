@@ -1307,10 +1307,10 @@ import helpers.core`;
     earlier: ['import sympy\nx = sympy.symbols("x")', 'print(1 / 0)'],
   });
   assert.deepEqual([linked.output, linked.earlier], ['[-2, 2]\n', 2]);
-  const total = 4_616_552;
+  // Without mpmath, which arrived whole before and was kept.
+  const total = 4_185_567;
   assert.ok(linked.phases.includes(`downloading SymPy ${total}`), linked.phases.join());
   assert.equal(linked.phases.at(-1), 'running');
-  // The other file of SymPy arrived whole before, and was kept.
   assert.deepEqual(
     getNew(),
     manifest.libraries.sympy.filter((name) => /sympy/.test(name))

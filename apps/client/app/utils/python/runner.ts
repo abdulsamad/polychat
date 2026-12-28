@@ -18,6 +18,7 @@ import {
   pythonFonts,
   type PythonLibrary,
 } from './libraries';
+import { describeLoadError } from './load-errors';
 import {
   CLEARED_NOTE,
   MAX_CREATED_BYTES,
@@ -64,17 +65,21 @@ const pythonFiles = createHostedFiles({
 const downloadPython = async (
   list: readonly HostedFile[],
   signals: readonly (AbortSignal | undefined)[],
-  onProgress: PythonRequest['onProgress']
+  onProgress?: (progress: Extract<PythonProgress, { phase: 'downloading' }>) => void
 ) => {
   try {
     return await pythonFiles.get(list, {
       signals,
-      onProgress: (loaded, total) => onProgress({ phase: 'downloading', loaded, total }),
+      quietMs: list.every(({ name }) => cachedFiles.has(name)) ? REFETCH_MS : CACHED_LOAD_MS,
+      onProgress: (loaded, total) => onProgress?.({ phase: 'downloading', loaded, total }),
     });
   } catch (error) {
     if (signals.some((signal) => signal?.aborted)) throw error;
     throw new PythonUnavailableError(
-      "Python couldn't be downloaded. Check your connection, or reload the page, and try again."
+      describeLoadError(
+        'Python',
+        "Python couldn't be downloaded. Check your connection, or reload the page, and try again."
+      )
     );
   }
 };
@@ -249,10 +254,6 @@ const getMissingFiles = ({ libraryFiles }: Session, names: readonly PythonLibrar
   return manifest.libraryFiles.filter(({ name }) => wanted.has(name) && !libraryFiles.has(name));
 };
 
-/** Until this has passed, files the browser already has are not called a download. */
-const getQuietMs = (list: readonly HostedFile[]) =>
-  list.every(({ name }) => cachedFiles.has(name)) ? REFETCH_MS : CACHED_LOAD_MS;
-
 const addLibraries = async (
   session: Session,
   names: readonly PythonLibrary[],
@@ -266,18 +267,19 @@ const addLibraries = async (
   );
   const isLarge = missing.reduce((total, { size }) => total + size, 0) > LARGE_LIBRARY_BYTES;
   const shownLibrary = isLarge ? library : undefined;
-  const quietMs = getQuietMs(missing);
-  const startedAt = performance.now();
-  const signals = [signal, session.closing.signal];
-  const packages = await downloadPython(missing, signals, (progress) => {
-    const isShown =
-      isLarge && progress.phase === 'downloading' && performance.now() - startedAt > quietMs;
-    onProgress(isShown ? { ...progress, library } : { phase: 'starting', library: shownLibrary });
-  }).catch((error) => {
+  onProgress({ phase: 'starting', library: shownLibrary });
+  const packages = await downloadPython(
+    missing,
+    [signal, session.closing.signal],
+    (progress) => isLarge && onProgress({ ...progress, library })
+  ).catch((error) => {
     if (session.isClosed) return undefined;
     if (signal?.aborted) throw error;
     throw new PythonLibraryError(
-      `${library} couldn't be downloaded, so the code didn't run. Check your connection, or reload the page, and try again.`
+      describeLoadError(
+        library,
+        `${library} couldn't be downloaded, so the code didn't run. Check your connection, or reload the page, and try again.`
+      )
     );
   });
   if (!packages || session.isClosed) return undefined;
@@ -299,13 +301,9 @@ const addFont = async (
 ) => {
   if (session.isClosed || signal?.aborted) return;
   const list = manifest.libraryFiles.filter((file) => file.name === name);
-  const quietMs = getQuietMs(list);
-  const startedAt = performance.now();
-  const files = await downloadPython(list, [signal, session.closing.signal], (progress) => {
-    if (progress.phase === 'downloading' && performance.now() - startedAt > quietMs) {
-      onProgress({ ...progress, library: `${pythonFonts[name]} for the PDF` });
-    }
-  }).catch(() => undefined);
+  const files = await downloadPython(list, [signal, session.closing.signal], (progress) =>
+    onProgress({ ...progress, library: `${pythonFonts[name]} for the PDF` })
+  ).catch(() => undefined);
   if (session.isClosed || signal?.aborted) return;
   if (files) cachedFiles.add(name);
   const bytes = files?.[name];
@@ -348,7 +346,7 @@ const prepare = (threadId: string, usedPackage?: string) => {
   void openings
     .join(async () => {
       if (spare || places.size || openThread !== threadId) return;
-      const downloaded = await downloadPython(manifest.files, [], () => undefined);
+      const downloaded = await downloadPython(manifest.files, []);
       if (openThread !== threadId) return;
       spare = openSession(downloaded);
       if (usedPackage) spare.sandbox.post({ type: 'warm', name: usedPackage });
@@ -394,6 +392,7 @@ const getSession = async (place: Place, { files, signal, onProgress }: PythonReq
     checkHeld(place, signal);
     let session = spare;
     if (!session) {
+      onProgress({ phase: 'starting' });
       const downloaded = await downloadPython(manifest.files, [signal], onProgress);
       checkHeld(place, signal);
       session = openSession(downloaded);
