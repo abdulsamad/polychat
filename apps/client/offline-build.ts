@@ -1,0 +1,165 @@
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import type { Plugin, ResolvedConfig } from 'vite';
+import type { VitePWAOptions } from 'vite-plugin-pwa';
+
+import { isOfflineAppOn } from './app/utils/offline-app.ts';
+
+// Builds the service worker. Its rules are in docs/agents/offline.md.
+
+/** The address the page is kept under. The app never opens it, so no visit is answered from it. */
+const SAVED_PAGE = '/?saved-page';
+
+const pageFiles = new Set<string>();
+
+/**
+ * Finds the code that every page loads at once. All pages, as React Router reloads when a page's code
+ * is missing, which would go on without end while offline. The rest is kept once it has been used.
+ */
+export const findPageFiles = (): Plugin => ({
+  name: 'polychat:find-page-files',
+  apply: 'build',
+  generateBundle(_options, bundle) {
+    if (this.environment.name !== 'client') return;
+
+    const visit = (fileName: string) => {
+      const chunk = bundle[fileName];
+      if (chunk?.type !== 'chunk' || pageFiles.has(fileName)) return;
+      pageFiles.add(fileName);
+      chunk.imports.forEach(visit);
+      chunk.viteMetadata?.importedCss.forEach((css) => pageFiles.add(css));
+    };
+    for (const output of Object.values(bundle)) {
+      if (output.type === 'chunk' && output.isEntry) visit(output.fileName);
+    }
+  },
+});
+
+// The functions below are copied into the worker as text, so they can use nothing from this file.
+export const offlineOptions: Partial<VitePWAOptions> = {
+  outDir: 'build/client',
+  // The app registers it (utils/offline-app.ts). The plugin's own script reloads open tabs for an
+  // update, which would cut replies off and end incognito chats.
+  injectRegister: false,
+  registerType: 'prompt',
+  // The manifest is a prerendered route (app/routes/manifest.ts) built from the shared site constants.
+  manifest: false,
+  workbox: {
+    inlineWorkboxRuntime: true,
+    // The first visit's later files are kept too. A new version still waits for old tabs to close.
+    clientsClaim: true,
+    skipWaiting: false,
+    // By default a visit to / is answered with the kept page, so a new version would show late.
+    directoryIndex: null,
+    navigateFallback: null,
+    globPatterns: [
+      'index.html',
+      '144x144.png',
+      'favicon.ico',
+      'fonts/inter-v20/latin.woff2',
+      'assets/*.{js,css}',
+    ],
+    manifestTransforms: [
+      async (entries) => {
+        const page = entries.find(({ url }) => url === 'index.html');
+        const files = entries.filter(
+          ({ url }) =>
+            url !== 'index.html' &&
+            (!url.startsWith('assets/') || pageFiles.has(url) || /^assets\/manifest-/.test(url))
+        );
+        // Last: they are stored in this order, so a page that is there has all of its files.
+        return { manifest: page ? [...files, { ...page, url: SAVED_PAGE }] : files, warnings: [] };
+      },
+    ],
+    runtimeCaching: [
+      {
+        // The network decides which version opens. The kept page is for when it can't be reached.
+        urlPattern: ({ request, url, sameOrigin }) =>
+          sameOrigin && request.mode === 'navigate' && !/\.[^/]+$/.test(url.pathname),
+        handler: 'NetworkFirst',
+        options: {
+          cacheName: 'polychat-pages',
+          networkTimeoutSeconds: 3,
+          plugins: [
+            {
+              // Nothing else would tell which files such a page needs.
+              cacheWillUpdate: async () => null,
+              // The newest one, also while its worker still waits for old tabs to close.
+              cachedResponseWillBeUsed: async () => {
+                const names = (await caches.keys()).filter((name) => name.includes('-precache-'));
+                for (const name of names) {
+                  const cache = await caches.open(name);
+                  const pages = (await cache.keys()).filter(({ url }) =>
+                    new URL(url).searchParams.has('saved-page')
+                  );
+                  const newest = pages.at(-1);
+                  if (newest) return cache.match(newest);
+                }
+                return undefined;
+              },
+            },
+          ],
+        },
+      },
+      {
+        // Their names change with their content, so a kept one is never out of date.
+        urlPattern: ({ url, sameOrigin }) =>
+          sameOrigin && /^\/(?:assets|fonts)\//.test(url.pathname),
+        handler: 'CacheFirst',
+        options: {
+          cacheName: 'polychat-files',
+          expiration: {
+            maxEntries: 200,
+            maxAgeSeconds: 30 * 24 * 60 * 60,
+            purgeOnQuotaError: true,
+          },
+          plugins: [
+            {
+              // A page in place of a missing file must not be kept as that file.
+              cacheWillUpdate: async ({ response }) =>
+                response.status === 200 &&
+                !response.headers.get('Content-Type')?.startsWith('text/html')
+                  ? response
+                  : null,
+              // Also those of a version whose worker still waits.
+              cachedResponseWillBeUsed: async ({ cachedResponse, request }) =>
+                cachedResponse ?? caches.match(request.url, { ignoreVary: true }),
+            },
+          ],
+        },
+      },
+    ],
+  },
+};
+
+/** Takes the worker and what it kept out of a browser. Open tabs stay as they are. */
+const removal = `self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    (async () => {
+      await self.registration.unregister();
+      const names = await caches.keys();
+      await Promise.all(
+        names
+          .filter((name) => name.startsWith('workbox-') || name.startsWith('polychat-'))
+          .map((name) => caches.delete(name))
+      );
+    })()
+  );
+});
+`;
+
+/** Writes /sw.js. React Router writes index.html after the client's build, so the plugin is too early. */
+export const writeServiceWorker = async (viteConfig: ResolvedConfig) => {
+  const file = join(viteConfig.root, 'build/client/sw.js');
+  if (!isOfflineAppOn) {
+    await writeFile(file, removal);
+    return;
+  }
+  const plugin = viteConfig.plugins.find(({ name }) => name === 'vite-plugin-pwa');
+  await plugin?.api.generateSW();
+  if (!(await readFile(file, 'utf8')).includes(SAVED_PAGE)) {
+    throw new Error('The service worker lacks the page, so the app would not open offline');
+  }
+};
