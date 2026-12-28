@@ -771,9 +771,9 @@ test('a reply is told that the web went off only where it had the web', async ()
   assert.match(await ask(firecrawl), WHY_OFF);
 });
 
-const NO_SEARCH = /do not offer to search the web in the next message/;
-const LINK_AGAIN = /send the link again in their next message/;
-const PICTURES_AGAIN = /ask for them in their next message/;
+const NO_SEARCH = /do not promise one for the next message/;
+const LINK_AGAIN = /send the link again there, with only what they want to know from that page/;
+const PICTURES_AGAIN = /still needs [^.]*pictures from the web, say once/;
 
 test('with web search off, only the link or the pictures are offered for the next message', async () => {
   const pictures = { imageSearchKey: 'fc-not-a-real-key' };
@@ -806,13 +806,20 @@ test('with web search off, only the link or the pictures are offered for the nex
   assert.match(onlyPictures, NO_SEARCH);
   assert.doesNotMatch(onlyPictures, LINK_AGAIN);
   assert.doesNotMatch(onlyPictures, WHY_OFF);
-  // With search on, the next message has the web again.
-  const searching = await ask(0, { ...pictures, modelConfig: { webSearch: true } });
-  assert.match(searching, WHY_OFF);
-  for (const each of [NO_SEARCH, LINK_AGAIN, PICTURES_AGAIN]) assert.doesNotMatch(searching, each);
+  // With search on, the next message has the web again, but opens only links of its own.
+  const searchOn = { ...pictures, modelConfig: { webSearch: true } };
+  for (const at of [0, 1]) {
+    const searching = await ask(at, searchOn);
+    assert.match(searching, WHY_OFF);
+    assert.match(searching, LINK_AGAIN);
+    for (const each of [NO_SEARCH, PICTURES_AGAIN]) assert.doesNotMatch(searching, each);
+    const noLink = await ask(at, { ...searchOn, prompt: 'What are our refunds?' });
+    assert.match(noLink, WHY_OFF);
+    assert.doesNotMatch(noLink, LINK_AGAIN);
+  }
 });
 
-test('after a refused search, the next message is not said to have one', async () => {
+test('after a refused search, the next message is not promised one', async () => {
   const { calls } = await run(
     'google',
     'gemini-3.8-flash',
