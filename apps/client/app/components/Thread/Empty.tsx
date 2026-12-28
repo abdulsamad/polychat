@@ -200,7 +200,7 @@ const Empty = ({ name, showHints }: IEmpty) => {
         </section>
       )}
       {showHints && (
-        <p className="mx-auto mt-10 hidden max-w-2xl border-t border-border/60 px-4 pt-4 text-center text-xs leading-5 text-muted-foreground/80 sm:block sm:text-sm">
+        <p className="mx-auto mt-10 hidden max-w-2xl border-t border-border/60 px-4 pt-4 text-center text-xs leading-5 text-muted-foreground sm:block sm:text-sm">
           Tip: {tip.before}
           {tip.link && (
             <Button
