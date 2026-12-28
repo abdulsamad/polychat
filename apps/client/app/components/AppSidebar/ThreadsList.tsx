@@ -3,6 +3,7 @@ import {
   type ReactNode,
   useState,
   useEffect,
+  useId,
   useCallback,
   useTransition,
   useRef,
@@ -78,12 +79,12 @@ import {
   exportThreadJson,
   exportThreadMarkdown,
   formatThreadForSharing,
+  getJsonExportNote,
   hasMediaToSave,
 } from '@/utils/thread-export';
 import { isTouchDevice } from '@/utils';
 import { getMessageLink } from '@/utils/message-link';
 import { getDeviceStorage, type StoredKeyName } from '@/utils/storage-keys';
-import { MAX_IMPORT_MB } from '@/utils/thread-import';
 import {
   getListedForkName,
   groupThreadsByRoot,
@@ -157,6 +158,34 @@ const dropdownMenuParts = {
   SubTrigger: DropdownMenuSubTrigger,
 };
 type MenuParts = typeof contextMenuParts | typeof dropdownMenuParts;
+
+/** A format, and below it what it is good for. */
+const ExportItem = ({
+  Menu,
+  format,
+  children,
+  onSelect,
+}: {
+  Menu: MenuParts;
+  format: string;
+  children: ReactNode;
+  onSelect: () => void;
+}) => {
+  const id = useId();
+
+  return (
+    <Menu.Item
+      className="flex-col items-start gap-0.5"
+      aria-labelledby={`${id}-format`}
+      aria-describedby={`${id}-use`}
+      onSelect={onSelect}>
+      <span id={`${id}-format`}>{format}</span>
+      <span id={`${id}-use`} className="text-xs text-muted-foreground">
+        {children}
+      </span>
+    </Menu.Item>
+  );
+};
 
 const MoreMenu = ({ name, children }: { name: string; children: ReactNode }) => {
   const [isOpen, setIsOpen] = useState(false);
@@ -236,9 +265,9 @@ const FoldedMarks = ({ isReplying, result, place }: FoldedState & { place: strin
 /** A search can't find what is in them yet. */
 const STILL_LOADING = 'Still loading older chats';
 
+const SUBMENU_WIDTH = 'max-w-[min(16rem,var(--radix-popper-available-width))]';
 /** A long list of projects scrolls, and their names are cut to the room beside the menu. */
-const PROJECT_MENU =
-  'max-h-[60dvh] max-w-[min(16rem,var(--radix-popper-available-width))] overflow-y-auto';
+const PROJECT_MENU = `max-h-[60dvh] overflow-y-auto ${SUBMENU_WIDTH}`;
 /**
  * A phone has too little room beside the menu, so there it covers part of it. Never with a mouse: it
  * would open under the pointer, which closes it again.
@@ -272,24 +301,10 @@ const readProjectsFolded = () => {
   }
 };
 
-/** An export has only the name of a file this browser no longer has. */
-const describeJsonExport = ({
-  missingFiles,
-  canImport,
-}: Awaited<ReturnType<typeof exportThreadJson>>) => {
-  if (missingFiles) {
-    toast.warning(
-      missingFiles === 1
-        ? "1 file is no longer in this browser, so it isn't in the export"
-        : `${missingFiles} files are no longer in this browser, so they aren't in the export`
-    );
-  }
-  if (!canImport) {
-    toast.warning('This export is too large to import again', {
-      description: `On a computer, imports take up to ${MAX_IMPORT_MB} MB. To move this chat, use Settings > Backup.`,
-      duration: 10_000,
-    });
-  }
+const showExportNote = (note: ReturnType<typeof getJsonExportNote>) => {
+  if (!note) return;
+  const { title, description, isWarning } = note;
+  (isWarning ? toast.warning : toast.info)(title, { description, duration: 10_000 });
 };
 
 const ThreadsList = () => {
@@ -795,6 +810,7 @@ const ThreadsList = () => {
     // A numbered fork's name already says so.
     const forkOf = isListedFork && root && !isNumberedForkName(name) ? root.metadata.name : null;
     const project = findProject(projects, item.metadata);
+    const isBackedUp = !incognito && !isDemo;
 
     const renderMenuItems = (Menu: MenuParts) => (
       <>
@@ -873,41 +889,13 @@ const ThreadsList = () => {
             <DownloadIcon className="size-3.5" />
             Export
           </Menu.SubTrigger>
-          <Menu.SubContent>
-            <Menu.Item
-              onSelect={() => {
-                returnFocusIdRef.current = id;
-                void withMessages(id, (messages) =>
-                  hasMediaToSave(messages)
-                    ? setMarkdownExport({ name: displayName, messages })
-                    : exportThreadMarkdown(displayName, messages)
-                );
-              }}>
-              Markdown
-            </Menu.Item>
-            <Menu.Item
-              onSelect={() =>
-                // The open chat's own record: the list does not reload on settings changes.
-                void withMessages(id, (messages) =>
-                  exportThreadJson(displayName, thread?.id === id ? thread : item, messages)
-                    .then(describeJsonExport)
-                    .catch((error: unknown) => {
-                      console.error('Failed to export the chat as JSON:', error);
-                      toast.error("Couldn't export this chat", {
-                        // Text can only be so long, and every file is in it.
-                        description:
-                          error instanceof RangeError
-                            ? 'Its files are too large for one JSON file. Settings > Backup can save them.'
-                            : error instanceof DemoFileError
-                              ? error.message
-                              : undefined,
-                      });
-                    })
-                )
-              }>
-              JSON (full chat)
-            </Menu.Item>
-            <Menu.Item
+          <Menu.SubContent
+            className={SUBMENU_WIDTH}
+            collisionPadding={8}
+            sideOffset={isMobile && isTouchDevice() ? TOUCH_SUBMENU_OFFSET : undefined}>
+            <ExportItem
+              Menu={Menu}
+              format="HTML"
               onSelect={() => {
                 returnFocusIdRef.current = id;
                 void withMessages(id, (messages) =>
@@ -918,8 +906,45 @@ const ThreadsList = () => {
                   })
                 );
               }}>
-              HTML (readable page)
-            </Menu.Item>
+              A page anyone can open
+            </ExportItem>
+            <ExportItem
+              Menu={Menu}
+              format="Markdown"
+              onSelect={() => {
+                returnFocusIdRef.current = id;
+                void withMessages(id, (messages) =>
+                  hasMediaToSave(messages)
+                    ? setMarkdownExport({ name: displayName, messages })
+                    : exportThreadMarkdown(displayName, messages)
+                );
+              }}>
+              Text for notes and documents
+            </ExportItem>
+            <ExportItem
+              Menu={Menu}
+              format="JSON"
+              onSelect={() =>
+                // The open chat's own record: the list does not reload on settings changes.
+                void withMessages(id, (messages) =>
+                  exportThreadJson(displayName, thread?.id === id ? thread : item, messages)
+                    .then((result) => showExportNote(getJsonExportNote(result, isBackedUp)))
+                    .catch((error: unknown) => {
+                      console.error('Failed to export the chat as JSON:', error);
+                      toast.error("Couldn't export this chat", {
+                        // Text can only be so long, and every file is in it.
+                        description:
+                          error instanceof RangeError
+                            ? `Its files are too large for one JSON file.${isBackedUp ? ' Settings > Backup can save them.' : ''}`
+                            : error instanceof DemoFileError
+                              ? error.message
+                              : undefined,
+                      });
+                    })
+                )
+              }>
+              A copy you can import later
+            </ExportItem>
           </Menu.SubContent>
         </Menu.Sub>
         <Menu.Separator />
