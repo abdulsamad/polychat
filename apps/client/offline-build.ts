@@ -11,7 +11,14 @@ import { isOfflineAppOn } from './app/utils/offline-app.ts';
 /** The address the page is kept under. The app never opens it, so no visit is answered from it. */
 const SAVED_PAGE = '/?saved-page';
 
+interface KeptFile {
+  url: string;
+  revision: string | null;
+}
+
 const pageFiles = new Set<string>();
+/** What the worker keeps from the start, the page last. */
+const kept: { files: KeptFile[] } = { files: [] };
 
 /**
  * Finds the code that every page loads at once. All pages, as React Router reloads when a page's code
@@ -19,6 +26,8 @@ const pageFiles = new Set<string>();
  */
 export const findPageFiles = (): Plugin => ({
   name: 'polychat:find-page-files',
+  // For `writeServiceWorker`, which runs in another copy of this file.
+  api: kept,
   apply: 'build',
   generateBundle(_options, bundle) {
     if (this.environment.name !== 'client') return;
@@ -71,8 +80,10 @@ export const offlineOptions: Partial<VitePWAOptions> = {
             url !== 'index.html' &&
             (!url.startsWith('assets/') || pageFiles.has(url) || /^assets\/manifest-/.test(url))
         );
-        // Last: they are stored in this order, so a page that is there has all of its files.
-        return { manifest: page ? [...files, { ...page, url: SAVED_PAGE }] : files, warnings: [] };
+        // Last: they are stored in this order, so a download cut short has no page.
+        const manifest = page ? [...files, { ...page, url: SAVED_PAGE }] : files;
+        kept.files = manifest.map(({ url, revision }) => ({ url, revision }));
+        return { manifest, warnings: [] };
       },
     ],
     runtimeCaching: [
@@ -86,20 +97,36 @@ export const offlineOptions: Partial<VitePWAOptions> = {
           networkTimeoutSeconds: 3,
           plugins: [
             {
-              // Nothing else would tell which files such a page needs.
-              cacheWillUpdate: async () => null,
-              // The newest one, also while its worker still waits for old tabs to close.
-              cachedResponseWillBeUsed: async () => {
-                const names = (await caches.keys()).filter((name) => name.includes('-precache-'));
-                for (const name of names) {
-                  const cache = await caches.open(name);
-                  const pages = (await cache.keys()).filter(({ url }) =>
-                    new URL(url).searchParams.has('saved-page')
-                  );
-                  const newest = pages.at(-1);
-                  if (newest) return cache.match(newest);
+              // Keeps only which version is live, as nothing would keep this page's files with it.
+              cacheWillUpdate: async ({ response }) => {
+                const version = (await response.text()).match(/\/assets\/manifest-\w+\.js/)?.[0];
+                if (version) {
+                  const cache = await caches.open('polychat-pages');
+                  await cache.put('/?live-version', new Response(version));
                 }
-                return undefined;
+                return null;
+              },
+              // The version last seen live, which a rollback makes an older one, or else the newest.
+              // Also one whose worker still waits for old tabs to close. Never one that lacks files.
+              cachedResponseWillBeUsed: async () => {
+                const live = await (await caches.match('/?live-version'))?.text();
+                const name = (await caches.keys()).find((key) => key.includes('-precache-'));
+                if (!name) return undefined;
+                const cache = await caches.open(name);
+                let newest: Response | undefined;
+                for (const key of [...(await cache.keys())].reverse()) {
+                  if (!new URL(key.url).searchParams.has('saved-page')) continue;
+                  const page = await cache.match(key);
+                  const html = (await page?.clone().text()) ?? '';
+                  const files: string[] = html.match(/\/assets\/[\w.-]+\.(?:js|css)/g) ?? [];
+                  const found = await Promise.all(
+                    files.map((file) => caches.match(file, { ignoreVary: true }))
+                  );
+                  if (!files.length || found.includes(undefined)) continue;
+                  if (live && files.includes(live)) return page;
+                  newest ??= page;
+                }
+                return newest;
               },
             },
           ],
@@ -136,7 +163,47 @@ export const offlineOptions: Partial<VitePWAOptions> = {
   },
 };
 
-/** Takes the worker and what it kept out of a browser. Open tabs stay as they are. */
+/**
+ * Runs in the worker, copied there as text. Gets what is missing of its version at each visit: Workbox
+ * deletes the files of a version still downloading when another takes over meanwhile, and never looks
+ * again.
+ */
+const keepWhole = (files: KeptFile[]) => {
+  const mend = async () => {
+    const name = (await caches.keys()).find((key) => key.includes('-precache-'));
+    if (!name) return;
+    const cache = await caches.open(name);
+    const stored = new Set((await cache.keys()).map(({ url }) => url));
+    for (const { url, revision } of files) {
+      // As Workbox names them.
+      const key = new URL(url, location.href);
+      if (revision) key.searchParams.set('__WB_REVISION__', revision);
+      if (stored.has(key.href)) continue;
+      const response = await fetch(url, { cache: revision ? 'reload' : 'default' });
+      const isPage = Boolean(response.headers.get('Content-Type')?.startsWith('text/html'));
+      // Gone from the server, so this version stays as it is until the next one is here.
+      if (!response.ok || isPage !== url.startsWith('/?')) return;
+      await cache.put(key.href, response);
+    }
+  };
+  self.addEventListener('fetch', (event) => {
+    const { request, waitUntil } = event as Event & {
+      request: Request;
+      waitUntil: (work: Promise<unknown>) => void;
+    };
+    // Offline, or no space left: the next visit tries again.
+    if (request.mode === 'navigate')
+      waitUntil.call(
+        event,
+        mend().catch(() => {})
+      );
+  });
+};
+
+/**
+ * Takes the worker and what it kept out of a browser. Open tabs aren't reloaded, but from then on get
+ * code they hadn't used from the server, which may no longer have it.
+ */
 const removal = `self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) => {
   event.waitUntil(
@@ -160,9 +227,13 @@ export const writeServiceWorker = async (viteConfig: ResolvedConfig) => {
     await writeFile(file, removal);
     return;
   }
-  const plugin = viteConfig.plugins.find(({ name }) => name === 'vite-plugin-pwa');
-  await plugin?.api.generateSW();
-  if (!(await readFile(file, 'utf8')).includes(SAVED_PAGE)) {
+  const getApi = (plugin: string) => viteConfig.plugins.find(({ name }) => name === plugin)?.api;
+  await getApi('vite-plugin-pwa').generateSW();
+  const { files }: typeof kept = getApi('polychat:find-page-files');
+  const worker = await readFile(file, 'utf8');
+  if (files.at(-1)?.url !== SAVED_PAGE || !worker.includes(SAVED_PAGE)) {
     throw new Error('The service worker lacks the page, so the app would not open offline');
   }
+  // First, as a browser asks no other listener once Workbox has answered a visit.
+  await writeFile(file, `(${keepWhole})(${JSON.stringify(files)});\n${worker}`);
 };

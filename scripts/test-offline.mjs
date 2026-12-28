@@ -26,13 +26,27 @@ const types = {
 };
 
 /** The site: which version is deployed, and how the connection is. */
-const site = { version: 'older', isDown: false, missing: '', pageDelay: 0, requests: [] };
+const site = {};
+const resetSite = () =>
+  Object.assign(site, {
+    version: 'older',
+    /** Deployed the moment a worker asks for the page to keep. */
+    versionAtSavedPage: '',
+    isDown: false,
+    missing: '',
+    pageDelay: 0,
+    requests: [],
+  });
+resetSite();
 
 const server = createServer(async (request, response) => {
-  const { pathname } = new URL(request.url, 'http://localhost');
+  const { pathname, searchParams } = new URL(request.url, 'http://localhost');
   if (site.isDown) return request.socket.destroy();
   site.requests.push(pathname);
   if (pathname === site.missing) return request.socket.destroy();
+  if (searchParams.has('saved-page') && site.versionAtSavedPage) {
+    site.version = site.versionAtSavedPage;
+  }
   const root = versions[site.version];
   // Nothing may come from the browser's own cache, which would hide what the worker lacks.
   response.setHeader('Cache-Control', 'no-store');
@@ -62,6 +76,12 @@ const names = {
   off: await getVersionName('off'),
 };
 assert.notEqual(names.older, names.newer, 'The two versions are the same');
+const getKeptFiles = async (version) =>
+  [
+    ...(await readFile(join(versions[version], 'sw.js'), 'utf8')).matchAll(
+      /"?url"?:"(assets\/[^"]+)"/g
+    ),
+  ].map(([, url]) => `/${url}`);
 
 /** Unlike Playwright's `waitForFunction`, waits for what an async function gives. */
 const until = async (page, check, limit = 20_000) => {
@@ -94,6 +114,16 @@ const hasWorker = (page) =>
   });
 const hasWaitingWorker = (page) =>
   until(page, async () => Boolean((await navigator.serviceWorker.getRegistration())?.waiting));
+
+const getStored = (page) =>
+  page.evaluate(async () => {
+    const urls = [];
+    for (const name of await caches.keys()) {
+      if (!name.includes('-precache-')) continue;
+      for (const { url } of await (await caches.open(name)).keys()) urls.push(url);
+    }
+    return urls;
+  });
 
 const checks = {
   'every page opens offline, once': async (context) => {
@@ -141,6 +171,89 @@ const checks = {
     await page.waitForTimeout(3000);
     assert.equal(page.loads, 2);
     assert.equal(await page.getByText("You're offline.").count(), 0);
+  },
+
+  'back online, nothing else flashes, and a change of page keeps the reload': async (context) => {
+    const first = await open(context);
+    await hasWorker(first);
+    await first.close();
+    site.isDown = true;
+    await context.setOffline(true);
+    const page = await open(context);
+    // Until Clerk has given up.
+    await page.waitForTimeout(18_000);
+    await page.evaluate(() => {
+      window.hasFlashed = false;
+      new MutationObserver(() => {
+        window.hasFlashed ||= document.body.innerText.includes("can't connect");
+      }).observe(document.body, { childList: true, subtree: true, characterData: true });
+    });
+    site.isDown = false;
+    await context.setOffline(false);
+    await page.waitForTimeout(300);
+    await page.getByRole('link', { name: 'Compare models' }).click();
+    await page.waitForTimeout(500);
+    assert.equal(await page.evaluate(() => window.hasFlashed), false);
+    assert.equal(page.loads, 1);
+    await page.waitForTimeout(2500);
+    assert.equal(page.loads, 2);
+    assert.equal(new URL(page.url()).pathname, '/compare');
+  },
+
+  'after a rollback, offline opens the older version': async (context) => {
+    const old = await open(context);
+    await hasWorker(old);
+    site.version = 'newer';
+    const page = await open(context);
+    await hasWaitingWorker(page);
+    await page.close();
+    site.version = 'older';
+    const back = await open(context);
+    await back.waitForTimeout(2000);
+    await back.close();
+    site.isDown = true;
+    const offline = await open(context);
+    assert.equal(await openedVersion(offline), 'older');
+  },
+
+  'files that went missing come back at the next visit': async (context) => {
+    const first = await open(context);
+    await hasWorker(first);
+    const count = (await getStored(first)).length;
+    await first.evaluate(async () => {
+      for (const name of await caches.keys()) {
+        const cache = await caches.open(name);
+        for (const key of (await cache.keys()).filter((_, at) => at % 3 === 0)) {
+          await cache.delete(key);
+        }
+      }
+    });
+    assert((await getStored(first)).length < count);
+    await first.close();
+    const visit = await open(context);
+    await visit.waitForTimeout(3000);
+    assert.equal((await getStored(visit)).length, count);
+    await visit.close();
+    site.isDown = true;
+    const offline = await open(context, '/compare');
+    await showsApp(offline);
+    await offline.waitForTimeout(1500);
+    assert.equal(offline.loads, 1);
+  },
+
+  'a page of another version than its files is not opened': async (context) => {
+    const first = await open(context);
+    await hasWorker(first);
+    await first.close();
+    // The newer version downloads, and another deploy lands just before its page.
+    site.version = 'newer';
+    site.versionAtSavedPage = 'off';
+    const page = await open(context);
+    await hasWaitingWorker(page);
+    site.isDown = true;
+    const offline = await open(context);
+    await showsApp(offline);
+    assert.equal(await openedVersion(offline), 'older');
   },
 
   'online, the newest version opens at once': async (context) => {
@@ -237,7 +350,12 @@ const checks = {
     site.missing = `/assets/manifest-${names.newer}.js`;
     const page = await open(context);
     await page.waitForTimeout(4000);
-    assert(site.requests.includes(site.missing));
+    // The download did begin, and ended without the page.
+    const older = new Set(await getKeptFiles('older'));
+    const added = (await getKeptFiles('newer')).filter((file) => !older.has(file));
+    const stored = await getStored(page);
+    assert(added.some((file) => stored.includes(`${origin}${file}`)));
+    assert.equal(stored.filter((url) => url.includes('saved-page')).length, 1);
     await page.close();
     site.isDown = true;
     const offline = await open(context);
@@ -272,13 +390,7 @@ let failures = 0;
 for (const name of browsers) {
   const browser = await playwright[name].launch();
   for (const [title, check] of Object.entries(checks)) {
-    Object.assign(site, {
-      version: 'older',
-      isDown: false,
-      missing: '',
-      pageDelay: 0,
-      requests: [],
-    });
+    resetSite();
     const context = await browser.newContext();
     context.setDefaultTimeout(20_000);
     // No `context.route` here: with it, Playwright's requests go past the worker.

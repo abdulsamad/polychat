@@ -80,7 +80,7 @@ const Project = ({ params: { projectId } }: Route.ComponentProps) => {
     );
   }
 
-  if (!isReady) return <WorkspaceLoading className="h-full" />;
+  if (!isReady) return <WorkspaceLoading />;
 
   if (!project) {
     return (
