@@ -77,7 +77,9 @@ const CellBar = ({ name, value }: { name: string; value: string }) => {
 
   return (
     <>
-      <span className="min-w-10 shrink-0 text-sm font-medium tabular-nums">{name}</span>
+      <span className="min-w-10 shrink-0 py-1 text-sm leading-5 font-medium tabular-nums">
+        {name}
+      </span>
       <p
         ref={text}
         aria-label="What the cell holds"
@@ -183,7 +185,7 @@ const SheetView = ({ attachment, reading, picked, onPick }: SheetViewProps) => {
         {problem ? problems[problem].title : result ? '' : 'Opening the sheet'}
       </p>
       {(book || problem) && isThere && (
-        <div className="flex max-h-12 min-h-12 shrink-0 items-center gap-3 border-b pr-2 pl-4 has-aria-expanded:max-h-[40%] short:max-h-10 short:min-h-10 short:has-aria-expanded:max-h-[60%]">
+        <div className="flex max-h-12 min-h-12 shrink-0 items-center gap-3 border-b pr-2 pl-4 has-aria-expanded:max-h-[40%] has-aria-expanded:items-start short:max-h-10 short:min-h-10 short:has-aria-expanded:max-h-[60%]">
           {hasGrid && <CellBar name={cell.name} value={cell.value} />}
           <Button
             type="button"
