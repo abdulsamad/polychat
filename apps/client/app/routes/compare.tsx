@@ -22,7 +22,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { toast } from 'sonner';
 
 import { defaultModel, POLYCHAT_APP_NAME, type ImageAttachment } from 'utils';
-import { byokProviderRequestAtom, type ReadingFile } from '@/store';
+import { byokProviderRequestAtom, compareHasOllamaAtom, type ReadingFile } from '@/store';
 import { getProviderKeyStatus, type ByokProvider } from '@/utils/byok-vault';
 import { getAnonymousWorkspaceAccount } from '@/utils/storage';
 import {
@@ -314,6 +314,12 @@ const Compare = () => {
       isFollowingUp && run ? buildPanes(slots, run.columns, { includeNewSlots: false }) : allPanes,
     [allPanes, isFollowingUp, run, slots]
   );
+  const hasOllama = panes.some(({ slot }) => findModel(slot.model)?.provider === 'ollama');
+  const setCompareHasOllama = useSetAtom(compareHasOllamaAtom);
+  useEffect(() => {
+    setCompareHasOllama(hasOllama);
+    return () => setCompareHasOllama(null);
+  }, [hasOllama, setCompareHasOllama]);
   // Columns run in the order the panes show them; samples are numbered only when there are several.
   const entries = useMemo(
     () =>
