@@ -6,13 +6,12 @@ import {
   useCallback,
   useTransition,
   useRef,
-  useDeferredValue,
   useLayoutEffect,
   useMemo,
 } from 'react';
 import { flushSync } from 'react-dom';
 import { NavLink, useNavigate, useParams } from 'react-router';
-import { atom, useAtom, useAtomValue, useSetAtom, useStore } from 'jotai';
+import { useAtom, useAtomValue, useSetAtom, useStore } from 'jotai';
 import clsx from 'clsx';
 import {
   AlertCircleIcon,
@@ -50,14 +49,12 @@ import type { Route } from '@/react-router/types/root';
 import {
   IThreads,
   type IMessage,
-  areChatsLoadingAtom,
   chatSearchAtom,
   chatsBusyElsewhereAtom,
   clearThreadChatErrorAtom,
   hasMessagesAtom,
   incognitoThreadsAtom,
   loadChatAtom,
-  loadOtherChatsAtom,
   NO_CHAT_SEARCH,
   refreshThreadsAtom,
   removeThreadMessagesAtom,
@@ -66,7 +63,6 @@ import {
   threadChatErrorsAtom,
   unseenRepliesAtom,
   threadChatStateAtom,
-  threadMessagesAtom,
   threadsRefreshAtom,
   waitForPersistence,
   noteStoredChat,
@@ -77,12 +73,7 @@ import {
 } from '@/store';
 import { deleteStoredChatsAtom } from '@/store/delete-chats';
 import { movedChatAtom, projectFormAtom, projectsAtom } from '@/store/projects';
-import {
-  searchThreads,
-  splitByTerms,
-  toSearchTerms,
-  type ThreadSearchResult,
-} from '@/utils/thread-search';
+import { splitByTerms, type ThreadSearchResult } from '@/utils/thread-search';
 import {
   exportThreadJson,
   exportThreadMarkdown,
@@ -100,6 +91,7 @@ import {
   type ThreadGroup,
 } from '@/utils/thread-forks';
 import { useBackDismiss } from '@/hooks/useBackDismiss';
+import { useChatSearch } from '@/hooks/useChatSearch';
 import { useProjects } from '@/hooks/useProjects';
 import { useThreadForks } from '@/hooks/useThreadForks';
 import { getActiveWorkspaceAccount } from '@/utils/storage';
@@ -279,8 +271,6 @@ const readProjectsFolded = () => {
   }
 };
 
-const noMessagesAtom = atom<Record<string, IMessage[]>>({});
-
 /** An export has only the name of a file this browser no longer has. */
 const describeJsonExport = ({
   missingFiles,
@@ -381,9 +371,11 @@ const ThreadsList = () => {
     else setOpenMobile(false);
   };
 
-  // Search across chat titles and messages, all stored in this browser.
   const [{ isOpen: isSearchOpen, query }, setSearch] = useAtom(chatSearchAtom);
-  const deferredQuery = useDeferredValue(query);
+  const { deferredQuery, searchTerms, isSearching, areChatsLoading, searchResults } = useChatSearch(
+    threads,
+    query
+  );
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchToggleRef = useRef<HTMLButtonElement>(null);
   const [isSearchInstant, setIsSearchInstant] = useState(false);
@@ -392,25 +384,9 @@ const ThreadsList = () => {
   useLayoutEffect(() => {
     if (hasLoaded && !canSearch) setSearch(NO_CHAT_SEARCH);
   }, [canSearch, hasLoaded, setSearch]);
-  const searchTerms = useMemo(() => toSearchTerms(deferredQuery), [deferredQuery]);
-  const isSearching = searchTerms.length > 0;
   // On phones back closes the search before it closes the sidebar. The desktop sidebar is part of
   // the page, where a layer would let an Escape pressed anywhere close it.
   useBackDismiss(() => closeSearch(), isMobile && isSearchOpen);
-  // Every chat's messages are already in memory, but they change on each streamed token, so
-  // the list follows them only while a search needs them.
-  const messagesByThread = useAtomValue(isSearching ? threadMessagesAtom : noMessagesAtom);
-  // Until then only their titles are searched.
-  const areChatsLoading = useAtomValue(areChatsLoadingAtom);
-  useEffect(() => {
-    // The list may have chats another tab made since, which memory lacks.
-    if (isSearching) {
-      void store.set(
-        loadOtherChatsAtom,
-        storedThreads.map(({ id }) => id)
-      );
-    }
-  }, [isSearching, store, storedThreads]);
 
   const fetchThreads = useCallback(() => {
     const accountId = getActiveWorkspaceAccount();
@@ -451,19 +427,6 @@ const ThreadsList = () => {
     workspaceReady,
   ]);
 
-  const searchResults = useMemo(() => {
-    if (!isSearching || !canSearch) return null;
-    return searchThreads(
-      threads.map(({ id, metadata }) => ({
-        id,
-        name: metadata.name || '',
-        project: findProject(projects, metadata)?.name,
-        copiedUpTo: metadata.fork?.messageId,
-      })),
-      messagesByThread,
-      deferredQuery
-    );
-  }, [canSearch, deferredQuery, isSearching, messagesByThread, projects, threads]);
   const isSimilarOnly = Boolean(searchResults?.[0]?.isSimilar);
   // Search lists matches on their own; otherwise forks sit under the chat they came from, and the
   // example chats wait in their own group below the person's chats.

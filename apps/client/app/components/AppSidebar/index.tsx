@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { flushSync } from 'react-dom';
-import { Link, NavLink, useLocation, useMatch, useNavigate, useNavigationType } from 'react-router';
-import { useAtom, useAtomValue, useSetAtom } from 'jotai';
+import { Link, NavLink, useLocation, useMatch, useNavigationType } from 'react-router';
+import { useAtomValue, useSetAtom } from 'jotai';
 import {
   LogInIcon,
   LogOutIcon,
@@ -15,20 +15,14 @@ import {
 } from 'lucide-react';
 import { useClerk, useAuth, useUser } from '@clerk/react-router';
 
-import {
-  hasMessagesAtom,
-  resetChatQueueAtom,
-  threadAtom,
-  threadSettingsOpenAtom,
-  waitForPersistence,
-} from '@/store';
-import { threadProjectAtom } from '@/store/projects';
+import { resetChatQueueAtom, threadSettingsOpenAtom, waitForPersistence } from '@/store';
 import { openSavedReportsAtom, savedReportsAtom } from '@/store/saved-reports';
 import { cn, getName } from '@/utils';
 import { setActiveAccount } from '@/utils/byok-vault';
 import { abortAllStreams } from '@/utils/chat-stream-registry';
 import { features } from '@/utils/features';
 import useFileDrop, { describeFiles, type FileDrag, type FileDropState } from '@/hooks/useFileDrop';
+import { useNewChat } from '@/hooks/useNewChat';
 import { useThreadImport } from '@/hooks/useThreadImport';
 import {
   Sidebar,
@@ -90,7 +84,6 @@ const getImportDropState = ({ mediaTypes }: FileDrag): FileDropState => {
 };
 
 const AppSidebar = () => {
-  const hasMessages = useAtomValue(hasMessagesAtom);
   const {
     isOpen: isUserSettingsOpen,
     openSettings: openSettingsAt,
@@ -100,17 +93,13 @@ const AppSidebar = () => {
   const setThreadSettingsOpen = useSetAtom(threadSettingsOpenAtom);
   const hasSavedReports = Boolean(useAtomValue(savedReportsAtom)?.length) && features.savedReports;
   const showSavedReports = useSetAtom(openSavedReportsAtom);
-  const isIncognito = Boolean(useAtomValue(threadAtom)?.metadata.incognito);
-  const isInProject = Boolean(useAtomValue(threadProjectAtom));
+  const { isInNewChat, openNewChat } = useNewChat();
 
-  const navigate = useNavigate();
   const clerk = useClerk();
   const { user } = useUser();
   const { isLoaded, isSignedIn, signOut } = useAuth();
   const { setOpenMobile, isMobile } = useSidebar();
   const isCompareRoute = Boolean(useMatch('/compare'));
-  const isMovieRoute = Boolean(useMatch('/movie/*'));
-  const isProjectRoute = Boolean(useMatch('/project/:projectId'));
 
   // Back or forward (iPhone's edge swipe) changes the page under an open phone sidebar or chat
   // settings: show it.
@@ -121,28 +110,6 @@ const AppSidebar = () => {
     setOpenMobile(false);
     setThreadSettingsOpen(false);
   }, [locationKey, navigationType, setOpenMobile, setThreadSettingsOpen]);
-
-  // Already in a new chat: it isn't listed until its first message, so New Chat stands for it.
-  // One in a project isn't what it opens.
-  const isInNewChat =
-    !hasMessages &&
-    !isIncognito &&
-    !isInProject &&
-    !isCompareRoute &&
-    !isMovieRoute &&
-    !isProjectRoute;
-
-  const addNewChat = useCallback(() => {
-    setOpenMobile(false);
-
-    if (isInNewChat) {
-      // Nothing to open: go straight to typing. Phones skip it, so the keyboard doesn't jump up.
-      if (!isMobile) document.querySelector<HTMLElement>('.composer-editor')?.focus();
-      return;
-    }
-
-    navigate('/');
-  }, [isInNewChat, isMobile, navigate, setOpenMobile]);
 
   // The sheet closes first on phones, so the toast after an import can be read and pressed.
   const importThreads = useThreadImport({ onDone: () => setOpenMobile(false) });
@@ -215,7 +182,7 @@ const AppSidebar = () => {
                 isActive={isInNewChat}
                 className={cn(PANEL_ROW, 'h-9 font-medium')}
                 aria-current={isInNewChat ? 'page' : undefined}
-                onClick={addNewChat}>
+                onClick={openNewChat}>
                 <span className="-my-1 -ml-1 grid size-6 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground">
                   <PlusIcon className="size-4" />
                 </span>
