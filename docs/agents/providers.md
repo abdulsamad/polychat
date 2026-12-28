@@ -29,6 +29,7 @@ Part of the [agent guide](../../AGENTS.md). Paths are relative to `apps/client/a
     - A web search or page read that Claude wrote before the passages may finish. One it begins later (`isLateWebCall`) ends the reply with an error, and nothing is sent after it.
     - Other providers' own web tools are taken out with `activeTools`.
     - Firecrawl's tools stay in the list and refuse in code (`isClosed`), on every provider.
+    - The result that closes it says so and why (`getEnds`), only where the reply had the web: otherwise the model tells the person that it has no web search, beside a switch that is on.
   - Passages, titles and names are outside input: `keepInBlock`, `toFileBlock`, `safeName` and `withoutMarks` keep them from ending their block or writing a mark.
   - What one call gives is capped as a whole, its labels included, and names are cut (`MAX_TITLE_CHARS`): an imported chat's name can be of any length.
   - The model cites with marks such as `[S1]`, `[S1, page 3]` or `**[S1]**`. `createMarkReader` takes those that this reply was given out of the text as it streams, also when split between parts. Any other stays as text, as "S3" is also a service, and so do marks in code and in links. They become `ProjectCitation` positions in the text without marks; provider citations are moved to match (`toClean`).

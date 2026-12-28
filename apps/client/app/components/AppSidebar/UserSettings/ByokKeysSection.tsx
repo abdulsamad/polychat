@@ -455,7 +455,7 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
 
       <div className="grid gap-3 sm:grid-cols-[11rem_1fr]">
         <Select value={provider} onValueChange={(value) => pickProvider(value as ByokProvider)}>
-          <SelectTrigger className="bg-background/70">
+          <SelectTrigger aria-label="Key provider" className="bg-background/70">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

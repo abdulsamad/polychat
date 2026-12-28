@@ -597,6 +597,11 @@
   @apply rounded-none border-0 bg-transparent p-0 text-[length:inherit];
 }
 
+/* The name of a slash command, while Enter would run it (`components/Input/SlashMenu.tsx`). */
+::highlight(slash-command) {
+  color: hsl(var(--primary-text));
+}
+
 /* Radix wraps scroll content in a display: table div that grows to its widest line, so a long
    chat title or search snippet would push the sidebar list past its edge instead of truncating. */
 .threads-scroll [data-slot='scroll-area-viewport'] > div {
