@@ -4,7 +4,7 @@ import type { FoundImage } from 'utils';
 
 import { Button } from '@/components/ui/button';
 import { cn } from '@/utils';
-import { foundImageId } from '@/utils/chat-images';
+import { foundImageId, resolutionOf } from '@/utils/chat-images';
 import { useOpenChatImage } from '@/components/Thread/ChatImageViewer';
 import { VIEWER_IMAGE_ATTRIBUTE } from '@/components/Message/ImageEditorDialog';
 import { hostOf } from './Sources';
@@ -15,7 +15,7 @@ export const unavailableImages = new Set<string>();
 
 type NumberedImage = FoundImage & { index: number };
 
-const PageLink = ({ image }: { image: FoundImage }) => (
+const PageLink = ({ image, resolution }: { image: FoundImage; resolution?: string }) => (
   <a
     href={image.pageUrl}
     target="_blank"
@@ -24,7 +24,13 @@ const PageLink = ({ image }: { image: FoundImage }) => (
     title={image.title}
     className="flex min-w-0 flex-col justify-center rounded-md px-1 py-1 text-xs leading-4 hover:bg-accent/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:min-h-11">
     {image.title ? <span className="truncate">{image.title}</span> : null}
-    <span className="truncate text-muted-foreground">{hostOf(image.pageUrl)}</span>
+    <span className="flex justify-between gap-2 text-muted-foreground">
+      <span className="truncate">{hostOf(image.pageUrl)}</span>
+      {/* The site matters more, so a narrow tile keeps all its room for that. */}
+      {resolution && (
+        <span className="hidden shrink-0 tabular-nums @[10rem]:block">{resolution}</span>
+      )}
+    </span>
   </a>
 );
 
@@ -46,14 +52,20 @@ const ImageTile = ({
   const openChatImage = useOpenChatImage();
   const imageRef = useRef<HTMLImageElement>(null);
   const [isLoaded, setIsLoaded] = useState(false);
+  const [resolution, setResolution] = useState<string>();
+
+  const showLoaded = ({ naturalWidth, naturalHeight }: HTMLImageElement) => {
+    setIsLoaded(true);
+    setResolution(resolutionOf(image.url, naturalWidth, naturalHeight));
+  };
 
   // A cached picture can be there before React listens for it, and should not fade in again.
   useLayoutEffect(() => {
-    if (imageRef.current?.complete && imageRef.current.naturalWidth) setIsLoaded(true);
+    if (imageRef.current?.complete && imageRef.current.naturalWidth) showLoaded(imageRef.current);
   }, []);
 
   return (
-    <li className="min-w-0">
+    <li className="@container min-w-0">
       <button
         type="button"
         aria-label={`Open image: ${image.title || hostOf(image.pageUrl)}`}
@@ -70,9 +82,9 @@ const ImageTile = ({
           loading={eager ? 'eager' : 'lazy'}
           decoding="async"
           referrerPolicy="no-referrer"
-          onLoad={() => {
+          onLoad={({ currentTarget }) => {
             unavailableImages.delete(image.url);
-            setIsLoaded(true);
+            showLoaded(currentTarget);
           }}
           onError={() => onFail(image.url)}
           className={cn(
@@ -83,7 +95,7 @@ const ImageTile = ({
           )}
         />
       </button>
-      <PageLink image={image} />
+      <PageLink image={image} resolution={resolution} />
     </li>
   );
 };
