@@ -53,7 +53,7 @@ packages/utils/node_modules/.bin/tsc -p packages/utils/tsconfig.json --noEmit
 
 The client `typecheck` script runs React Router type generation before TypeScript. TypeScript 7 removed `baseUrl`, so keep path substitutions explicitly relative (`./app/*`, `./.react-router/*`) and do not reintroduce `baseUrl`.
 
-There is no reliable test suite configured in the individual packages currently. For code changes, run the relevant typecheck and build command, then run `git diff --check`.
+`pnpm test` bundles and runs every `*.test.ts` (`scripts/test-unit.mjs`); add part of a path to run only matching files, such as `pnpm test chat-queue`. For code changes, run the relevant typecheck, tests and build command, then run `git diff --check`. CI (`.github/workflows/ci.yml`) runs the typechecks, `pnpm test` and `pnpm build` on every pull request and on `main`. The browser scripts in `scripts/` are not part of it. A test must not wait a fixed time or number of ticks for a result: wait for the result itself, as CI machines are slower.
 
 ## Read before changing
 
