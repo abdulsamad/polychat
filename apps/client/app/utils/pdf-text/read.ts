@@ -53,7 +53,7 @@ export const cleanPage = (text: string) =>
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 
-const toProblem = (error: unknown): PdfTextError => {
+export const toPdfError = (error: unknown): PdfTextError => {
   if (error instanceof PdfTextError) return error;
   return new PdfTextError(
     (error as Error | undefined)?.name === 'PasswordException' ? 'locked' : 'damaged'
@@ -144,7 +144,7 @@ export const readPdf = async (
     return { pageCount, pages, isWhole: pages.length === pageCount && chars < limits.chars };
   } catch (error) {
     if (isOutOfTime && pages.length) return { pageCount, pages, isWhole: false };
-    throw toProblem(error);
+    throw toPdfError(error);
   } finally {
     clearTimeout(timer);
     void task.destroy().catch(() => {});
