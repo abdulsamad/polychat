@@ -2,11 +2,12 @@
 
 Part of the [agent guide](../../AGENTS.md). Paths are relative to `apps/client` or the repository root unless the rule says otherwise.
 
-A service worker keeps the app's own files, so the app opens offline and later visits download little. `offline-build.ts` builds `/sw.js` with `vite-plugin-pwa` (Workbox), and `app/utils/offline-app.ts` registers it, in production only. It never touches chats, sign-in or `/api`. Without a connection the chats themselves still wait for Clerk.
+A service worker keeps the app's own files, so the app opens offline and later visits download little. `offline-build.ts` builds `/sw.js` with `vite-plugin-pwa` (Workbox), and `app/utils/offline-app.ts` registers it, in production only. It never touches chats, sign-in or `/api`. Without a connection the chats themselves still wait for Clerk, and `components/WorkspaceLoading.tsx` says so. Clerk never tries again by itself, so that screen reloads the page once the connection is back, which is safe only because no chat is open yet.
 
 - Nobody may ever need to clear site data to get a new version. The network decides which version opens: the kept page is only for when it fails, or takes over 3 seconds. Never answer a visit from the kept page first. Workbox does that by default for `/` (`directoryIndex`), so the page is kept as `/?saved-page`.
 - An update never reloads a tab, which would cut replies off and end incognito chats, and never takes the files of an open tab. So no `skipWaiting`, and none of the plugin's own registration. The new worker takes over once all tabs have closed. Until then the old one gives the newest page and files kept, by looking in every cache.
 - The page is stored after all of its files, so a page that is there is complete. Keep it last in `manifestTransforms`.
+- A picture from `public` that the app's own screens show goes in `globPatterns`, or it is broken offline.
 - The code of every page is kept from the start, not only that of the chats: when a page's code is missing React Router reloads, without end while offline. Code loaded on demand (Mermaid, pdf.js, Python's runner) is kept once it has been used. Python itself isn't: it is 21 MB.
 - Only files whose name changes with their content may be answered from the cache (`/assets`, `/fonts`). A new font version gets a new folder.
 - `/sw.js` must stay `no-cache` in `public/_headers`.

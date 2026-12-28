@@ -124,7 +124,7 @@ import SuiteReportPanel from '@/components/Compare/SuiteReport/SuiteReportPanel'
 import CompareTally from '@/components/Compare/CompareTally';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import Loading from '@/loading';
+import WorkspaceLoading from '@/components/WorkspaceLoading';
 import { useSettingsPanel, useUrlPanel } from '@/hooks/useUrlPanel';
 
 import type { Route } from './+types/compare';
@@ -966,7 +966,7 @@ const Compare = () => {
     );
   }
 
-  if (!isReady) return <Loading />;
+  if (!isReady) return <WorkspaceLoading />;
 
   const answeredColumns = run
     ? run.columns.filter((column) => column.status === 'done' && hasOutput(column))
