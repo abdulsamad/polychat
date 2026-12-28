@@ -12,6 +12,25 @@ export type { PdfView } from './open';
 
 export type PdfViewProblem = PdfProblem | 'missing' | 'not-loaded';
 
+const PIECE_BYTES = 4_000_000;
+
+/** Whether it needs a password. Only a protected one is opened to find out, as that takes a worker. */
+export const isPdfLocked = async (attachment: ImageAttachment, signal: AbortSignal) => {
+  const file = await toFile(attachment);
+  const mark = '/Encrypt';
+  let isProtected = false;
+  for (let at = 0; file && at < file.size && !isProtected; at += PIECE_BYTES) {
+    const piece = await file.slice(at, at + PIECE_BYTES + mark.length).arrayBuffer();
+    signal.throwIfAborted();
+    isProtected = new TextDecoder('latin1').decode(piece).includes(mark);
+  }
+  if (!isProtected) return false;
+  const opened = await openPdfFile(attachment, signal);
+  if ('problem' in opened) return opened.problem === 'locked';
+  opened.close();
+  return false;
+};
+
 /** Opens a PDF to be drawn, or says why it can't be. Close what it gives. */
 export const openPdfFile = async (
   attachment: ImageAttachment,

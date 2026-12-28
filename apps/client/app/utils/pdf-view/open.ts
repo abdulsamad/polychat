@@ -4,7 +4,7 @@
  */
 import type * as PdfJs from 'pdfjs-dist';
 
-import { PDF_LIMITS, PdfTextError, toPdfError } from '@/utils/pdf-text/read';
+import { PDF_LIMITS, PdfTextError, readPage, toPdfError } from '@/utils/pdf-text/read';
 import { getDrawScale, type PageSize } from './layout';
 
 export interface PdfView {
@@ -24,6 +24,8 @@ export interface PdfView {
       onSize: (size: PageSize) => void;
     }
   ) => Promise<void>;
+  /** A page's text, for screen readers. Nothing when it can't be read or the signal ends it. */
+  readText: (page: number, signal: AbortSignal) => Promise<string | undefined>;
   /** Ends the worker too. */
   close: () => void;
 }
@@ -38,6 +40,8 @@ interface PdfDrawer {
 }
 
 const DRAW_LIMIT_MS = 20_000;
+const TEXT_LIMIT_MS = 5_000;
+const MAX_PAGE_CHARS = 50_000;
 const CLOSE_LIMIT_MS = 1_000;
 
 /** pdf.js removes a file's fonts from the page only once its worker answers, which a stuck one never does. */
@@ -151,6 +155,21 @@ export const openPdfView = async (
         clearTimeout(timer);
       }
     };
+    const readText: PdfView['readText'] = async (number, signal) => {
+      if (signal.aborted || isClosed) return undefined;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const limit = new Promise<undefined>((resolve) => {
+        timer = setTimeout(() => resolve(undefined), TEXT_LIMIT_MS);
+        signal.addEventListener('abort', () => resolve(undefined));
+      });
+      const read = async () => {
+        const page = await pdf.getPage(number);
+        return readPage(page, MAX_PAGE_CHARS).finally(() => page.cleanup());
+      };
+      return Promise.race([read().catch(() => undefined), limit]).finally(() =>
+        clearTimeout(timer)
+      );
+    };
     let last: Promise<unknown> = Promise.resolve();
     return {
       pageCount: pdf.numPages,
@@ -161,6 +180,11 @@ export const openPdfView = async (
         const drawing = last.then(() => drawInTime(...page));
         last = drawing.catch(() => {});
         return drawing;
+      },
+      readText: (...page) => {
+        const reading = last.then(() => readText(...page));
+        last = reading;
+        return reading;
       },
       close,
     };

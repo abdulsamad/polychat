@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { DownloadIcon } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDownIcon, DownloadIcon } from 'lucide-react';
 import type { ImageAttachment } from 'utils';
 
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
+import { cn } from '@/utils';
 import { cleanText } from '@/utils/data-check/values';
 import { downloadAttachment } from '@/utils/download-attachment';
 import { isCsv } from '@/utils/python/chat-files';
@@ -18,9 +19,8 @@ import { countOn, getColumnAxis, getRowAxis } from '@/utils/sheet-view/layout';
 import FileProblem, { problems } from './FileProblem';
 import SheetGrid, { type SheetPlace } from './SheetGrid';
 
-/** Which sheet is open, and where in each. Kept outside, as the view starts anew on a phone's turn. */
+/** Where each sheet is being looked at. Kept outside, as the view starts anew on a phone's turn. */
 export interface SheetReading {
-  at?: number;
   places: Map<number, SheetPlace>;
   hadFocus?: boolean;
 }
@@ -60,15 +60,71 @@ const describeMissing = (sheet: SheetData) => {
     .join(' ');
 };
 
+/** What the selected cell holds, in two lines until it is opened. */
+const CellBar = ({ name, value }: { name: string; value: string }) => {
+  const text = useRef<HTMLParagraphElement>(null);
+  const [isOpen, setIsOpen] = useState(false);
+  const [isCut, setIsCut] = useState(false);
+  useLayoutEffect(() => {
+    const element = text.current;
+    if (!element || isOpen) return;
+    const measure = () => setIsCut(element.scrollHeight > element.clientHeight + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [value, isOpen]);
+
+  return (
+    <>
+      <span className="min-w-10 shrink-0 py-1 text-sm leading-5 font-medium tabular-nums">
+        {name}
+      </span>
+      <p
+        ref={text}
+        aria-label="What the cell holds"
+        className={cn(
+          'min-w-0 flex-1 py-1 text-sm leading-5 [overflow-wrap:anywhere] whitespace-pre-wrap text-muted-foreground select-text',
+          isOpen ? 'self-stretch overflow-y-auto overscroll-contain' : 'max-h-full overflow-hidden'
+        )}
+        data-vaul-no-drag={isOpen || undefined}>
+        {value}
+      </p>
+      {(isCut || isOpen) && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="-mr-2 size-8 shrink-0 pointer-coarse:size-11 short:size-9"
+          aria-expanded={isOpen}
+          aria-label="Show all of the cell"
+          title={isOpen ? 'Show less' : 'Show all of the cell'}
+          onClick={() => setIsOpen(!isOpen)}>
+          <ChevronDownIcon
+            aria-hidden="true"
+            className={cn(
+              'transition-transform motion-reduce:transition-none',
+              isOpen && 'rotate-180'
+            )}
+          />
+        </Button>
+      )}
+    </>
+  );
+};
+
 interface SheetViewProps {
   attachment: ImageAttachment;
   /** Kept up to date. */
   reading: SheetReading;
+  /** The sheet picked here or in the check, once one was. */
+  picked?: number;
+  onPick: (at: number) => void;
 }
 
 /** An Excel file's sheets as they look, or a CSV file as one sheet. */
-const SheetView = ({ attachment, reading }: SheetViewProps) => {
-  const [at, setAt] = useState(reading.at);
+const SheetView = ({ attachment, reading, picked, onPick }: SheetViewProps) => {
+  const [at, setAt] = useState(picked);
   const [attempt, setAttempt] = useState(0);
   const [book, setBook] = useState<BookData>();
   const [answer, setAnswer] = useState<{ asked?: number; result: SheetAnswer }>();
@@ -113,12 +169,14 @@ const SheetView = ({ attachment, reading }: SheetViewProps) => {
 
   const getPlace = (sheetAt: number) => {
     let place = reading.places.get(sheetAt);
-    if (!place) reading.places.set(sheetAt, (place = { x: 0, y: 0, row: 1, column: 0 }));
+    if (!place) reading.places.set(sheetAt, (place = { x: 0, y: 0, row: 1, column: 0, zoom: 1 }));
     return place;
   };
   // It lays out every row, which is too much for each press of an arrow key.
   const missing = useMemo(() => (sheet ? describeMissing(sheet) : ''), [sheet]);
   const current = opened?.at ?? at;
+  // The one it opened on by itself is not read again.
+  if (picked !== undefined && picked !== current) setAt(picked);
   const isThere = problem !== 'missing' && problem !== 'not-loaded';
 
   return (
@@ -127,19 +185,8 @@ const SheetView = ({ attachment, reading }: SheetViewProps) => {
         {problem ? problems[problem].title : result ? '' : 'Opening the sheet'}
       </p>
       {(book || problem) && isThere && (
-        <div className="flex h-12 shrink-0 items-center short:h-10 gap-3 border-b pr-2 pl-4">
-          {hasGrid && (
-            <>
-              <span className="min-w-10 shrink-0 text-sm font-medium tabular-nums">
-                {cell.name}
-              </span>
-              <p
-                aria-label="What the cell holds"
-                className="max-h-full min-w-0 flex-1 overflow-y-auto py-1 text-sm leading-5 [overflow-wrap:anywhere] whitespace-pre-wrap text-muted-foreground select-text">
-                {cell.value}
-              </p>
-            </>
-          )}
+        <div className="flex max-h-12 min-h-12 shrink-0 items-center gap-3 border-b pr-2 pl-4 has-aria-expanded:max-h-[40%] has-aria-expanded:items-start short:max-h-10 short:min-h-10 short:has-aria-expanded:max-h-[60%]">
+          {hasGrid && <CellBar name={cell.name} value={cell.value} />}
           <Button
             type="button"
             variant="ghost"
@@ -222,11 +269,7 @@ const SheetView = ({ attachment, reading }: SheetViewProps) => {
                   aria-pressed={each.at === current}
                   ref={each.at === current ? showTab : undefined}
                   className="h-8 max-w-56 px-3 aria-pressed:bg-accent aria-pressed:text-accent-foreground pointer-coarse:h-11 short:h-9"
-                  onClick={() => {
-                    if (each.at === current) return;
-                    reading.at = each.at;
-                    setAt(each.at);
-                  }}>
+                  onClick={() => onPick(each.at)}>
                   <span className="truncate">{cleanText(each.name, 100) || 'Sheet'}</span>
                 </Button>
               ))}

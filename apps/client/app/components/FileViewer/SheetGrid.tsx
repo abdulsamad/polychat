@@ -1,6 +1,7 @@
 import {
   memo,
   useCallback,
+  useEffect,
   useId,
   useLayoutEffect,
   useMemo,
@@ -12,18 +13,23 @@ import {
 } from 'react';
 
 import type { Merge, SheetData, ViewLook, ViewRow } from '@/utils/sheet-view';
+import { usePinch } from '@/hooks/usePinch';
 import {
   countOn,
   findAt,
   findShown,
+  fromSpot,
   getColumnAxis,
   getFrozen,
+  getMaxZoom,
   getRowAxis,
   HEADER_HEIGHT,
   isIn,
   nameCell,
   nameColumn,
   step,
+  toSpot,
+  zoomSheet,
   type Axis,
 } from '@/utils/sheet-view/layout';
 
@@ -33,6 +39,7 @@ export interface SheetPlace {
   y: number;
   row: number;
   column: number;
+  zoom: number;
 }
 
 const FONT = 'Calibri, Carlito, "Helvetica Neue", Arial, sans-serif';
@@ -47,6 +54,9 @@ const MAX_WRAPPED_CHARS = 5_000;
 const MAX_RUN = 30;
 /** Less than this and a number is no longer readable. */
 const MIN_SQUEEZE = 0.7;
+const MIN_ZOOM = 0.5;
+/** Zoomed in steps, since each one measures the text on screen anew. */
+const ZOOM_STEP = 0.05;
 const GRID_COLOR = '#e1e1e1';
 
 let ruler: CanvasRenderingContext2D | null | undefined;
@@ -370,7 +380,13 @@ interface SheetGridProps {
 }
 
 /** One sheet. Only what is near the screen is drawn. */
-const SheetGrid = ({ data, name, place, onSelect }: SheetGridProps) => {
+const SheetGrid = ({ data: unzoomed, name, place, onSelect }: SheetGridProps) => {
+  const [zoom, setZoom] = useState(place.zoom);
+  const data = useMemo(() => zoomSheet(unzoomed, zoom), [unzoomed, zoom]);
+  const maxZoom = useMemo(
+    () => getMaxZoom(getRowAxis(unzoomed), getColumnAxis(unzoomed)),
+    [unzoomed]
+  );
   const region = useRef<HTMLDivElement>(null);
   const cellId = useId();
   const sheet = useMemo<Sheet>(
@@ -430,6 +446,52 @@ const SheetGrid = ({ data, name, place, onSelect }: SheetGridProps) => {
     return () => observer.disconnect();
   }, []);
 
+  // What a pinch holds: a spot of the sheet, and where in the view it has to be.
+  const held = useRef<{
+    column: ReturnType<typeof toSpot>;
+    row: ReturnType<typeof toSpot>;
+    x: number;
+    y: number;
+  }>(undefined);
+  const pinchedFrom = useRef(zoom);
+  const putHeld = useCallback(() => {
+    const element = region.current;
+    if (!element || !held.current) return;
+    const { column, row, x, y } = held.current;
+    element.scrollTo(
+      fromSpot(columnAxis, column) - x + headerWidth,
+      fromSpot(rowAxis, row) - y + HEADER_HEIGHT
+    );
+  }, [columnAxis, rowAxis, headerWidth]);
+  usePinch(region, {
+    onStart: ({ x, y }) => {
+      const element = region.current;
+      if (!element) return;
+      pinchedFrom.current = zoom;
+      held.current = {
+        column: toSpot(columnAxis, element.scrollLeft + x - headerWidth),
+        row: toSpot(rowAxis, element.scrollTop + y - HEADER_HEIGHT),
+        x,
+        y,
+      };
+    },
+    onPinch: (ratio, { x, y }) => {
+      if (!held.current) return;
+      held.current = { ...held.current, x, y };
+      const wanted = Math.round((pinchedFrom.current * ratio) / ZOOM_STEP) * ZOOM_STEP;
+      const next = Math.min(maxZoom, Math.max(MIN_ZOOM, wanted));
+      if (next === zoom) putHeld();
+      else setZoom(next);
+    },
+  });
+  const lastZoom = useRef(zoom);
+  useLayoutEffect(() => {
+    if (lastZoom.current === zoom) return;
+    lastZoom.current = zoom;
+    place.zoom = zoom;
+    putHeld();
+  }, [zoom, place, putHeld]);
+
   const isPlaced = useRef(false);
   useLayoutEffect(() => {
     const element = region.current;
@@ -452,6 +514,19 @@ const SheetGrid = ({ data, name, place, onSelect }: SheetGridProps) => {
   const cellName = nameCell(selected.top, selected.left);
   const value = cell?.value ?? '';
   useLayoutEffect(() => onSelect({ name: cellName, value }), [cellName, onSelect, value]);
+
+  // On the document, where Safari and Firefox say it when no text is selected.
+  const shownText = cell?.text;
+  useEffect(() => {
+    const copy = (event: ClipboardEvent) => {
+      if (document.activeElement !== region.current || !shownText) return;
+      if (window.getSelection()?.toString()) return;
+      event.preventDefault();
+      event.clipboardData?.setData('text/plain', shownText);
+    };
+    document.addEventListener('copy', copy);
+    return () => document.removeEventListener('copy', copy);
+  }, [shownText]);
 
   const select = (row: number, column: number) => {
     place.row = row;
@@ -505,12 +580,16 @@ const SheetGrid = ({ data, name, place, onSelect }: SheetGridProps) => {
     show(row, column);
   };
 
+  // Where the press began, as a drag must not select the cell it ends on.
+  const pressed = useRef<{ x: number; y: number }>(undefined);
   const onClick = (event: MouseEvent) => {
     const element = region.current;
     if (!element) return;
     const { left, top } = element.getBoundingClientRect();
-    const x = event.clientX - left - headerWidth;
-    const y = event.clientY - top - HEADER_HEIGHT;
+    const from = pressed.current ?? { x: event.clientX, y: event.clientY };
+    pressed.current = undefined;
+    const x = from.x - left - headerWidth;
+    const y = from.y - top - HEADER_HEIGHT;
     if (x < 0 || y < 0 || x > box.width - headerWidth || y > box.height - HEADER_HEIGHT) return;
     const column = findAt(columnAxis, x < frozenWidth ? x : x + element.scrollLeft);
     const row = findAt(rowAxis, y < frozenHeight ? y : y + element.scrollTop) + 1;
@@ -620,13 +699,9 @@ const SheetGrid = ({ data, name, place, onSelect }: SheetGridProps) => {
         data-vaul-no-drag
         onScroll={follow}
         onKeyDown={onKeyDown}
+        onMouseDown={({ clientX, clientY }) => (pressed.current = { x: clientX, y: clientY })}
         onClick={onClick}
-        onCopy={(event) => {
-          if (window.getSelection()?.toString() || !cell) return;
-          event.preventDefault();
-          event.clipboardData.setData('text/plain', cell.text);
-        }}
-        className="peer min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain bg-white text-black outline-none select-text [color-scheme:light] [overflow-anchor:none]"
+        className="peer min-h-0 min-w-0 flex-1 touch-pan-x touch-pan-y overflow-auto overscroll-contain bg-white text-black outline-none select-none [color-scheme:light] [overflow-anchor:none]"
         style={{ fontFamily: FONT }}>
         <div
           className="relative"
