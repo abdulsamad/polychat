@@ -47,13 +47,16 @@ export const STATSMODELS_NOTE =
 export const NAME_MATCHING_NOTE =
   'To match names that are written differently, or find near-duplicates, clean them first (case, punctuation, Ltd as Limited), but keep legal forms and the letters of every language. Score pairs with difflib. For over 200 names, score only the closest by scikit-learn, TfidfVectorizer(analyzer="char_wb", ngram_range=(2, 3)), compared 500 rows at a time. Only names that are the same once cleaned, and not empty, are sure: never merge others silently. Print how many are sure, uncertain and without a match, then the uncertain pairs with spelling scores. For over 30, print some and save all as a CSV file in /output.';
 
-/** What models can't know about Word, PowerPoint and PDF files here. As constant as the note below. */
-export const DOCUMENT_NOTE = [
-  'For a chart in a Word or PDF file, chart_image takes what show_chart does, but only the kinds bar, barh, stacked, stacked100, line, area, scatter, histogram and pie, and returns a PNG for doc.add_picture(png) or pdf.image(png, w=pdf.epw).',
-  'In PowerPoint use its own charts, which stay editable.',
+const DOCUMENT_CHART_NOTE =
+  'For a chart in a Word or PDF file, chart_image takes what show_chart does, but only the kinds bar, barh, stacked, stacked100, line, area, scatter, histogram and pie, and returns a PNG for doc.add_picture(png) or pdf.image(png, w=pdf.epw).';
+const POWERPOINT_NOTE = 'In PowerPoint use its own charts, which stay editable.';
+const PDF_NOTE = [
   'In a PDF keep to Helvetica, without add_font: here it has European languages, Hindi, Arabic, Chinese, Japanese and Korean, symbols such as \u2713, \u2192 and \u2265, and emoji without color. Arabic starts on the left unless each cell, table cell and paragraph has align="R". For other scripts make a Word file.',
   'Before a PDF heading with a chart, write: if pdf.will_page_break(130): pdf.add_page()',
 ].join(' ');
+
+/** What models can't know about Word, PowerPoint and PDF files here. */
+export const DOCUMENT_NOTE = [DOCUMENT_CHART_NOTE, POWERPOINT_NOTE, PDF_NOTE].join(' ');
 
 /** Only for a chat that has one, so the tool's description stays the same and short in the others. */
 export const ATTACHED_DOCUMENT_NOTE =
@@ -105,6 +108,33 @@ export const findPythonLibraries = (code: string): PythonLibrary[] => {
         (name === 'pyarrow' && /parquet/i.test(code))
     )
     .map(({ name }) => name);
+};
+
+/** Models reach for these to match names. None is here, and the error alone doesn't say what is. */
+const NAME_MATCHING_MODULES = [
+  'difflib',
+  'rapidfuzz',
+  'thefuzz',
+  'fuzzywuzzy',
+  'Levenshtein',
+  'jellyfish',
+];
+
+/**
+ * The rules that only some replies need. A run gets them back with its result when its code first
+ * uses what they are about, so they are not in every request. Code the model never sees the result
+ * of (the Run button) is told all of them at the start instead.
+ */
+export const findPythonNotes = (code: string): string[] => {
+  const imported = getImportedModules(code);
+  const uses = (...modules: string[]) => modules.some((module) => imported.has(module));
+  return [
+    uses('docx', 'fpdf') && DOCUMENT_CHART_NOTE,
+    uses('pptx') && POWERPOINT_NOTE,
+    uses('fpdf') && PDF_NOTE,
+    uses('statsmodels') && STATSMODELS_NOTE,
+    (uses(...NAME_MATCHING_MODULES) || /TfidfVectorizer/.test(code)) && NAME_MATCHING_NOTE,
+  ].filter((note) => typeof note === 'string');
 };
 
 export const describeLibraries = (names: readonly PythonLibrary[]) =>

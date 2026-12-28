@@ -3,7 +3,16 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import manifest from './files.json';
-import { describeLibraries, findPythonLibraries, pythonFonts, pythonLibraries } from './libraries';
+import {
+  describeLibraries,
+  DOCUMENT_NOTE,
+  findPythonLibraries,
+  findPythonNotes,
+  NAME_MATCHING_NOTE,
+  pythonFonts,
+  pythonLibraries,
+  STATSMODELS_NOTE,
+} from './libraries';
 
 test('libraries are found by their imports', () => {
   const cases: [string, string[]][] = [
@@ -109,5 +118,30 @@ test('every font a PDF can ask for is hosted and has a name, and English needs n
   }
   for (const [name] of documents.matchAll(/(?<=")[\w-]+\.ttf(?=")/g)) {
     assert.ok(named.includes(name) || brought.includes(name), name);
+  }
+});
+
+test('a run gets the rules for what its code uses, and no others', () => {
+  const said = (code: string) => findPythonNotes(code).join(' ');
+  assert.deepEqual(
+    findPythonNotes('import pandas as pd\nprint(pd.read_csv("a.csv").describe())'),
+    []
+  );
+  assert.deepEqual(findPythonNotes('# import docx\nprint("from fpdf import FPDF")'), []);
+
+  assert.match(said('from docx import Document'), /^For a chart in a Word or PDF file[^]*epw\)\.$/);
+  assert.match(said('from pptx import Presentation'), /^In PowerPoint use its own charts/);
+  assert.match(said('from fpdf import FPDF'), /chart_image[^]*Helvetica[^]*will_page_break/);
+  assert.doesNotMatch(said('from fpdf import FPDF'), /PowerPoint/);
+  // Together they are what code that the model never sees the result of is told at the start.
+  assert.equal(said('import docx, pptx, fpdf'), DOCUMENT_NOTE);
+
+  assert.equal(said('import statsmodels.api as sm'), STATSMODELS_NOTE);
+  for (const code of [
+    'import difflib',
+    'from rapidfuzz import fuzz',
+    'from sklearn.feature_extraction.text import TfidfVectorizer',
+  ]) {
+    assert.equal(said(code), NAME_MATCHING_NOTE, code);
   }
 });

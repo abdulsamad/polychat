@@ -1879,6 +1879,21 @@ test('a reply runs Python a few times, then has to answer', async () => {
   assert.match(results[9], /last Python run/);
 });
 
+test('rules for a library come once, with the first run that imports it', async () => {
+  const codes = ['print(1)', 'from fpdf import FPDF', 'from fpdf import FPDF\nimport docx'];
+  const calls = stubFetch((_call, index) =>
+    index < codes.length ? pythonCall(codes[index], `call_${index}`) : textReply('Here it is.')
+  );
+  await readAll(await pythonChat(async () => ({ output: 'ok' })));
+  const results = calls.slice(1).map(({ body }) => body.messages.at(-1).content as string);
+  assert.doesNotMatch(JSON.stringify(calls[0].body.tools), /Helvetica|Ltd as Limited|X-13/);
+  assert.match(JSON.stringify(calls[0].body.tools), /come with the result of the first run/);
+  assert.doesNotMatch(results[0], /Rules here/);
+  assert.match(results[1], /^Output:\nok\n\nRules here[^]*chart_image[^]*Helvetica/);
+  // Word shares the chart rule with PDF, and has no other.
+  assert.doesNotMatch(results[2], /Rules here/);
+});
+
 test('Python that could not start is shown, and the model is told to go without', async () => {
   const calls = stubFetch((_call, index) =>
     index === 0 ? pythonCall('1') : textReply('I could not check.')
