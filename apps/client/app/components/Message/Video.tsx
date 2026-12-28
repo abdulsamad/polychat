@@ -198,9 +198,9 @@ const Video = ({
     setError(undefined);
     try {
       const savedJob: VideoJob = { id: video.jobId, status: 'pending' };
-      const timer = video.startedAt ? createVideoTimer(video.startedAt, savedJob) : undefined;
-      const result = await finishVideoJob(savedJob, apiKey, controller.signal, timer?.note);
-      save({ ...result, startedAt: video.startedAt }, timer?.getTotalMs());
+      const timer = createVideoTimer(video.startedAt, savedJob);
+      const result = await finishVideoJob(savedJob, apiKey, controller.signal, timer.note);
+      save({ ...result, startedAt: video.startedAt }, timer.getTotalMs());
     } catch (error) {
       if (!controller.signal.aborted) {
         const message = error instanceof Error ? error.message : 'Could not check the video.';

@@ -181,6 +181,8 @@ const useHandleChatResponse = () => {
     const isVideoModel = thread.settings.modelType === 'video';
     let videoJob: VideoJob | undefined;
     const videoStartedAt = Date.now();
+    // Sent again under its earlier key, a prompt may get a video begun back then, at a time not kept.
+    const videoMakingSince = job.videoKey === job.id ? videoStartedAt : undefined;
     let python: ReturnType<typeof startPythonReply> | undefined;
 
     try {
@@ -229,7 +231,7 @@ const useHandleChatResponse = () => {
           modelConfig,
           findModel(thread.settings.model)?.videoCapabilities
         );
-        const videoTimer = createVideoTimer(videoStartedAt);
+        const videoTimer = createVideoTimer(videoMakingSince);
         const videoResponse = await getGeneratedVideo({
           prompt,
           model: thread.settings.model,
@@ -258,7 +260,7 @@ const useHandleChatResponse = () => {
                   status: 'generating',
                   jobId: providerJob.id,
                   ...getVideoShape(videoSettings.aspectRatio),
-                  startedAt: videoStartedAt,
+                  startedAt: videoMakingSince,
                   jobStatus: downloading
                     ? 'completed'
                     : providerJob.status === 'pending'
@@ -1066,7 +1068,7 @@ const useHandleChatResponse = () => {
               size: 0,
               status: 'failed',
               jobId: videoJob.id,
-              startedAt: videoStartedAt,
+              startedAt: videoMakingSince,
               error:
                 !isStopped && err instanceof Error
                   ? err.message
@@ -1110,7 +1112,7 @@ const useHandleChatResponse = () => {
               size: 0,
               status: 'failed',
               jobId: videoJob?.id,
-              startedAt: videoStartedAt,
+              startedAt: videoMakingSince,
               error: err instanceof Error ? err.message : 'Video generation failed.',
               terminal: err instanceof VideoApiError && err.terminal,
             },

@@ -326,42 +326,64 @@ test('a refused request is not sent again, and one never answered says it may be
   });
 });
 
-test('a video is timed only when its checks saw it end', (t) => {
-  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
-  const making = () => ({ id: 'job', status: 'in_progress' as const });
-  const done = { id: 'job', status: 'completed' as const };
-
-  const watched = createVideoTimer(Date.now());
-  watched.note(making(), false);
-  t.mock.timers.tick(30_000);
-  watched.note(making(), false);
-  t.mock.timers.tick(30_000);
-  watched.note(done, true);
-  // The download after it isn't part of making it.
-  t.mock.timers.tick(5000);
-  assert.equal(watched.getTotalMs(), 60_000);
-
-  const asleep = createVideoTimer(Date.now());
-  asleep.note(making(), false);
-  t.mock.timers.tick(3_600_000);
-  asleep.note(done, true);
-  assert.equal(asleep.getTotalMs(), undefined);
-
-  // Offline, each failed check passes the job it already had.
-  const offline = createVideoTimer(Date.now());
-  const same = making();
-  for (let check = 0; check < 5; check++) {
-    offline.note(same, false);
-    t.mock.timers.tick(30_000);
+/** Runs the real checks against `answers`, with a clock on which only the waits take time. */
+const timeVideo = async (
+  answers: Parameters<typeof withAnswers>[0],
+  { startedAgo = 0, isKnownStart = true, isReopened = false, wait = 30_000 } = {}
+) => {
+  const realNow = Date.now;
+  let now = 1_000_000;
+  Date.now = () => now;
+  let totalMs: number | undefined;
+  try {
+    await withAnswers(
+      answers.map((answer) => () => {
+        now += wait;
+        return answer();
+      }),
+      async () => {
+        const job = { id: 'job', status: 'pending' as const };
+        const timer = createVideoTimer(
+          isKnownStart ? now - startedAgo : undefined,
+          isReopened ? job : undefined
+        );
+        const { url } = await finishVideoJob(job, 'user-key', undefined, timer.note);
+        URL.revokeObjectURL(url);
+        totalMs = timer.getTotalMs();
+      }
+    );
+  } finally {
+    Date.now = realNow;
   }
-  offline.note(done, true);
-  assert.equal(offline.getTotalMs(), undefined);
+  return totalMs;
+};
 
-  // After a reload, the job is only what was saved.
-  const saved = making();
-  const reopened = createVideoTimer(Date.now() - 600_000, saved);
-  reopened.note(saved, false);
-  t.mock.timers.tick(3000);
-  reopened.note(done, true);
-  assert.equal(reopened.getTotalMs(), undefined);
+test('a video is timed up to its end, without the download, when its checks saw it end', async () => {
+  const making = status('in_progress');
+  const done = status('completed');
+  assert.equal(await timeVideo([making, making, done, clip]), 90_000);
+  // One failed check is no gap to speak of.
+  assert.equal(await timeVideo([making, dropped, done, clip]), 90_000);
+  // Still being made when the chat was opened again.
+  assert.equal(
+    await timeVideo([making, done, clip], { startedAgo: 600_000, isReopened: true }),
+    660_000
+  );
+});
+
+test('a video has no time when nobody saw it end or its start is not known', async () => {
+  const making = status('in_progress');
+  const done = status('completed');
+  // Offline, or asleep, while it was being made.
+  assert.equal(await timeVideo([making, dropped, dropped, dropped, done, clip]), undefined);
+  assert.equal(await timeVideo([making, done, clip], { wait: 300_000 }), undefined);
+  // Done before the chat was opened again.
+  assert.equal(await timeVideo([done, clip], { startedAgo: 600_000, isReopened: true }), undefined);
+  // Sent again under its earlier key.
+  assert.equal(await timeVideo([making, done, clip], { isKnownStart: false }), undefined);
+
+  const answeredAtOnce = createVideoTimer(1);
+  answeredAtOnce.note({ id: 'job', status: 'completed' }, false);
+  answeredAtOnce.note({ id: 'job', status: 'completed' }, true);
+  assert.equal(answeredAtOnce.getTotalMs(), undefined);
 });
