@@ -82,6 +82,8 @@ const createKeeper = ({
       await writing.get(file.sha256);
       const response = await (await caches.open(cacheName)).match(toKey(file));
       const bytes = await response?.arrayBuffer();
+      // It answers after all, such as once a device wakes up.
+      hasGivenUp = false;
       return bytes && (await isWhole(bytes, file)) ? bytes : undefined;
     } catch {
       return undefined;
@@ -126,7 +128,7 @@ const createKeeper = ({
     }
   };
 
-  /** For storage that never answers: this page only downloads from here on. */
+  /** For storage that doesn't answer: this page only downloads until it does. */
   const giveUp = () => {
     hasGivenUp = true;
   };
@@ -199,12 +201,15 @@ export const createHostedFiles = (options: Options) => {
     /** Ends with the downloads, and doesn't wait for storage that never answers. */
     const readKept = (file: HostedFile) =>
       new Promise<ArrayBuffer | undefined>((resolve, reject) => {
-        const end = () => reject(downloads.signal.reason);
-        if (downloads.signal.aborted) return end();
+        if (downloads.signal.aborted) return reject(downloads.signal.reason);
         const timer = setTimeout(() => {
           keeper.giveUp();
           resolve(undefined);
         }, stallMs);
+        const end = () => {
+          clearTimeout(timer);
+          reject(downloads.signal.reason);
+        };
         downloads.signal.addEventListener('abort', end, { once: true });
         void keeper
           .read(file)
@@ -249,11 +254,7 @@ export const createHostedFiles = (options: Options) => {
 
 /** Saves wait for this in line, so it must end even if the storage never answers. */
 const DROP_LIMIT_MS = 5_000;
-let drops = 0;
 let dropping: Promise<boolean> | undefined;
-
-/** How often kept files gave their space back. */
-export const getDropCount = () => drops;
 
 const drop = async () => {
   generation += 1;
@@ -270,7 +271,6 @@ const drop = async () => {
   } catch {
     // Nothing to give back, or not all of it.
   }
-  if (hadFiles) drops += 1;
   return hadFiles;
 };
 
