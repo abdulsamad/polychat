@@ -505,12 +505,16 @@ const SheetGrid = ({ data, name, place, onSelect }: SheetGridProps) => {
     show(row, column);
   };
 
+  // Where the press began, as a drag must not select the cell it ends on.
+  const pressed = useRef<{ x: number; y: number }>(undefined);
   const onClick = (event: MouseEvent) => {
     const element = region.current;
     if (!element) return;
     const { left, top } = element.getBoundingClientRect();
-    const x = event.clientX - left - headerWidth;
-    const y = event.clientY - top - HEADER_HEIGHT;
+    const from = pressed.current ?? { x: event.clientX, y: event.clientY };
+    pressed.current = undefined;
+    const x = from.x - left - headerWidth;
+    const y = from.y - top - HEADER_HEIGHT;
     if (x < 0 || y < 0 || x > box.width - headerWidth || y > box.height - HEADER_HEIGHT) return;
     const column = findAt(columnAxis, x < frozenWidth ? x : x + element.scrollLeft);
     const row = findAt(rowAxis, y < frozenHeight ? y : y + element.scrollTop) + 1;
@@ -620,13 +624,14 @@ const SheetGrid = ({ data, name, place, onSelect }: SheetGridProps) => {
         data-vaul-no-drag
         onScroll={follow}
         onKeyDown={onKeyDown}
+        onMouseDown={({ clientX, clientY }) => (pressed.current = { x: clientX, y: clientY })}
         onClick={onClick}
         onCopy={(event) => {
           if (window.getSelection()?.toString() || !cell) return;
           event.preventDefault();
           event.clipboardData.setData('text/plain', cell.text);
         }}
-        className="peer min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain bg-white text-black outline-none select-text [color-scheme:light] [overflow-anchor:none]"
+        className="peer min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain bg-white text-black outline-none select-none [color-scheme:light] [overflow-anchor:none]"
         style={{ fontFamily: FONT }}>
         <div
           className="relative"
