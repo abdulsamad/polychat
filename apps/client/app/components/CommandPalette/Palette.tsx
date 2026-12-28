@@ -46,13 +46,14 @@ import {
   commandReasonRow,
 } from '@/components/ui/command';
 import { useSidebar } from '@/components/ui/sidebar';
+import { useSettingsActions } from './useSettingsActions';
 
 const RECENT_CHATS = 6;
 const MAX_CHATS = 30;
 /** Said once typing pauses, or a screen reader would count the results of every letter. */
 const SAY_AFTER_MS = 600;
 
-interface Action {
+export interface Action {
   id: string;
   label: string;
   /** Other words people look for it by. */
@@ -174,7 +175,7 @@ const useActions = (): Action[] => {
     {
       id: 'settings',
       label: 'Settings',
-      keywords: 'keys preferences theme backup',
+      keywords: 'preferences',
       icon: SettingsIcon,
       run: () => openSettings(),
     },
@@ -218,8 +219,15 @@ const PaletteContent = ({ value, onValueChange, onRun }: PaletteContentProps) =>
   const actions = useActions().filter(({ label, keywords }) =>
     startsWords(`${label} ${keywords ?? ''}`, query)
   );
+  // Only once something is typed, or they would push the recent chats out of sight.
+  const settings = useSettingsActions().filter(
+    ({ label, keywords }) =>
+      query.trim() && startsWords(`${label} ${keywords ?? ''} settings`, query)
+  );
   // Found only by a keyword, an action is the lesser match.
-  const areChatsFirst = !actions.some(({ label }) => startsWords(label, query));
+  const isNamed = ({ label }: Action) => startsWords(label, query);
+  const areActionsFirst = actions.some(isNamed);
+  const areSettingsFirst = settings.some(isNamed) || /^\s*settings\s*$/i.test(query);
   const threads = useAllThreads();
   const projects = useAtomValue(projectsAtom);
   const { deferredQuery, areChatsLoading, searchResults } = useChatSearch(threads, query);
@@ -237,7 +245,7 @@ const PaletteContent = ({ value, onValueChange, onRun }: PaletteContentProps) =>
         .map((thread) => ({ id: thread.id, thread }));
   const isSimilarOnly = Boolean(results[0]?.isSimilar);
   const hidden = (searchResults?.length ?? 0) - results.length;
-  const count = actions.length + results.length;
+  const count = actions.length + settings.length + results.length;
 
   const getRows = () =>
     Array.from(
@@ -247,7 +255,7 @@ const PaletteContent = ({ value, onValueChange, onRun }: PaletteContentProps) =>
   // The best match is highlighted for each search. cmdk picks one too, but chats come a moment
   // after the letter typed, and it can pick one that is just leaving.
   const settledQuery = useRef<string>(undefined);
-  const rowKey = [...actions, ...results].map(({ id }) => id).join(' ');
+  const rowKey = [...actions, ...settings, ...results].map(({ id }) => id).join(' ');
   useLayoutEffect(() => {
     const rows = getRows().filter((row) => row.getAttribute('aria-disabled') !== 'true');
     // As older chats load, the row someone moved to stays.
@@ -279,20 +287,23 @@ const PaletteContent = ({ value, onValueChange, onRun }: PaletteContentProps) =>
     return () => clearTimeout(timer);
   }, [status]);
 
-  const actionGroup = actions.length > 0 && (
-    <CommandGroup key="actions" heading="Actions">
-      {actions.map(({ id, icon, label, detail, disabled, run }) => (
-        <CommandItem
-          key={id}
-          value={`action:${id}`}
-          disabled={disabled}
-          className={commandReasonRow}
-          onSelect={() => onRun(run)}>
-          <Row icon={icon} label={label} detail={detail} />
-        </CommandItem>
-      ))}
-    </CommandGroup>
-  );
+  const toGroup = (heading: string, rows: Action[]) =>
+    rows.length > 0 && (
+      <CommandGroup key={heading} heading={heading}>
+        {rows.map(({ id, icon, label, detail, disabled, run }) => (
+          <CommandItem
+            key={id}
+            value={`action:${id}`}
+            disabled={disabled}
+            className={commandReasonRow}
+            onSelect={() => onRun(run)}>
+            <Row icon={icon} label={label} detail={detail} />
+          </CommandItem>
+        ))}
+      </CommandGroup>
+    );
+  const actionGroup = toGroup('Actions', actions);
+  const settingsGroup = toGroup('Settings', settings);
   const chatGroup = results.length > 0 && (
     <CommandGroup
       key="chats"
@@ -333,14 +344,20 @@ const PaletteContent = ({ value, onValueChange, onRun }: PaletteContentProps) =>
         ref={inputRef}
         value={query}
         onValueChange={setQuery}
-        placeholder="Search chats and actions..."
+        placeholder="Search chats, actions and settings..."
         className="pr-8"
       />
       <CommandList className="max-h-none min-h-0 flex-1 overscroll-contain" label="Results">
         <CommandEmpty>
-          {areChatsLoading ? 'Still loading older chats...' : 'No chats or actions found.'}
+          {areChatsLoading
+            ? 'Still loading older chats...'
+            : 'No chats, actions or settings found.'}
         </CommandEmpty>
-        {areChatsFirst ? [chatGroup, actionGroup] : [actionGroup, chatGroup]}
+        {areActionsFirst && actionGroup}
+        {areSettingsFirst && settingsGroup}
+        {chatGroup}
+        {!areActionsFirst && actionGroup}
+        {!areSettingsFirst && settingsGroup}
       </CommandList>
       {/* Below the list, where it is seen without scrolling to the end. */}
       {(hidden > 0 || (searchResults && areChatsLoading && count > 0)) && (
@@ -367,10 +384,10 @@ const Palette = ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) 
       open={isOpen}
       onOpenChange={(open) => !open && onClose()}
       title="Commands"
-      description="Search your chats and actions. Use the arrow keys to move and Enter to choose."
+      description="Search your chats, actions and settings. Use the arrow keys to move and Enter to choose."
       // What is found is already filtered, and Ctrl+K closes the palette instead of moving up.
       commandProps={{
-        label: 'Search chats and actions',
+        label: 'Search chats, actions and settings',
         value,
         onValueChange: setValue,
         shouldFilter: false,
