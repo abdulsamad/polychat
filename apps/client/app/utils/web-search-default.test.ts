@@ -17,7 +17,7 @@ import {
   type IMessage,
   type IThreads,
 } from '@/store';
-import { setSessionProviderKey } from '@/utils/byok-vault';
+import { forgetSessionProviderKey, setSessionProviderKey } from '@/utils/byok-vault';
 import {
   getThreads,
   getUserSettings,
@@ -44,7 +44,13 @@ import {
 } from '@/utils/queued-prompts-session';
 import { createFork } from '@/utils/thread-forks';
 import { parseThreadExport } from '@/utils/thread-import';
-import { canRunPython, getJobTools, getRequestKeys } from '@/utils/request-keys';
+import {
+  canFindImages,
+  canRunPython,
+  getJobTools,
+  getRequestKeys,
+  getShownKeys,
+} from '@/utils/request-keys';
 
 beforeEach(() => setActiveWorkspaceAccount('account'));
 
@@ -485,6 +491,38 @@ test('a request gets the web tools and keys that its own files leave it', () => 
   // Gemini 2 runs Python only while it doesn't search.
   assert.equal(toolsOf('google', 'gemini-2.5-flash', {}).runsPython, false);
   assert.equal(toolsOf('google', 'gemini-2.5-flash', {}, [file]).runsPython, true);
+});
+
+test('pictures need the Firecrawl key, are on unless turned off, and wait beside project files', () => {
+  setSessionProviderKey('account', 'anthropic', 'test-not-a-real-key');
+  setSessionProviderKey('account', 'google', 'test-not-a-real-key');
+  const finds = (modelConfig = {}, files?: string, model = ['anthropic', 'claude-opus-5-5']) =>
+    canFindImages('account', settingsOf(model[0], model[1], modelConfig), true, files);
+  forgetSessionProviderKey('account', 'firecrawl');
+  assert.equal(finds(), false);
+  setSessionProviderKey('account', 'firecrawl', 'fc-not-a-real-key');
+  assert.equal(finds(), true);
+  assert.equal(finds({ webSearch: false }), true);
+  assert.equal(finds({ imageSearch: false }), false);
+  assert.equal(finds({}, inP1), false);
+  assert.equal(finds(toWebSearchChange(true, 'normal', inP1), inP1), true);
+  assert.equal(finds({}, undefined, ['google', 'gemini-2.5-flash']), false);
+  assert.equal(finds({ webSearch: false }, undefined, ['google', 'gemini-2.5-flash']), true);
+  // Without a key of its own, the model runs on the server's.
+  forgetSessionProviderKey('account', 'mistral');
+  assert.equal(finds({}, undefined, ['mistral', 'mistral-large-latest']), false);
+  const opus = settingsOf('anthropic', 'claude-opus-5-5', { imageSearch: false });
+  assert.equal(getSettingsForModel(opus, 'gpt-5.2').modelConfig.imageSearch, false);
+  // Finding pictures is no reason to ask for the key before every message.
+  assert.deepEqual(
+    getRequestKeys('account', settingsOf('anthropic', 'claude-opus-5-5'), true, undefined),
+    ['anthropic']
+  );
+  // The composer still shows when it is locked.
+  const shown = (config = {}) =>
+    getShownKeys('account', settingsOf('anthropic', 'claude-opus-5-5', config), true, undefined);
+  assert.deepEqual(shown(), ['anthropic', 'firecrawl']);
+  assert.deepEqual(shown({ imageSearch: false }), ['anthropic']);
 });
 
 test('waiting prompts moved to another model keep to their own files', () => {

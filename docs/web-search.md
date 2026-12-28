@@ -41,16 +41,19 @@ writes and the addresses of the pages it opens, not the rest of your chat.
 
 ### Images from the web
 
-In a chat that searches with Firecrawl, ask to see photos of something and the reply shows a grid
-of pictures, each with a link to its page. Select one to view it full screen, open the
+With a Firecrawl key, ask to see photos of something, or to put some in the chat, and the reply
+shows a grid of pictures, each with a link to its page. This works on your own key with any model
+that can call tools, whoever does its web search and also with web search off. Only the picture
+searches go to Firecrawl. **Find pictures** in chat settings turns it off. Select one to view it full screen, open the
 original image or copy the link to its page. Explicit results are filtered out.
 
 The pictures load from the sites they are on, so those sites can see your IP address, as when you
 visit them. They aren't copied into the chat: one that its site blocks or removes is skipped, and
 exported or shared chats list links to the pages instead.
 
-Built-in search gives the model pages but no pictures, so there it's asked to reply with
-links to pages likely to have them.
+Built-in search gives the model pages but no pictures, so without a Firecrawl key it's asked to
+reply with links to pages likely to have them. So are Gemini 2 models while their own search is on.
+In a project with files, finding pictures waits until web search is turned on.
 
 ### Protection from untrusted pages
 

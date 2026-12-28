@@ -595,7 +595,11 @@ test('names of files and pages that were not searched close the web too', async 
   }
 });
 
-const firecrawl = { firecrawlKey: 'fc-not-a-real-key', webAccess: undefined };
+const firecrawl = {
+  firecrawlKey: 'fc-not-a-real-key',
+  imageSearchKey: 'fc-not-a-real-key',
+  webAccess: undefined,
+};
 
 test('Firecrawl refuses in code once there is a passage, also when a model calls it anyway', async () => {
   const { names, web, errors } = await run(
@@ -638,6 +642,22 @@ test('Firecrawl calls of the step that searched were written before it, and none
     ['refund law']
   );
   assert.deepEqual(names[1], names[0]);
+});
+
+test("a picture search beside the provider's own search sends nothing of a passage either", async () => {
+  const { names, web, errors } = await run(
+    'openrouter',
+    'some/model',
+    [
+      () => viaChatApi([], [search]),
+      () => viaChatApi([], [['image_search', { query: 'thirty days secret' }]]),
+      () => viaChatApi(['Done.'], []),
+    ],
+    { imageSearchKey: 'fc-not-a-real-key', projectSearch: projectSearch() }
+  );
+  assert.ok(names[0].includes('image_search'));
+  assert.deepEqual(web, []);
+  assert.deepEqual(errors, []);
 });
 
 test('the Firecrawl tools refuse by themselves, whatever the request offered', async () => {

@@ -86,6 +86,8 @@ interface IGetGeneratedTextBase {
   webAccess?: WebAccess;
   /** Searches and reads links with Firecrawl instead of the provider's own web tools. */
   firecrawlKey?: string;
+  /** Finds pictures with Firecrawl, whoever searches the web. */
+  imageSearchKey?: string;
   language?: string;
   getToken: (options?: GetTokenOptions) => Promise<string | null>;
   apiKey?: string;
@@ -137,6 +139,7 @@ export const getGeneratedText = async ({
   maxOutputTokens,
   webAccess,
   firecrawlKey,
+  imageSearchKey,
   maxRetries,
   sessionId,
   signal,
@@ -215,6 +218,7 @@ export const getGeneratedText = async ({
         maxOutputTokens,
         webAccess,
         firecrawlKey,
+        imageSearchKey,
         maxRetries,
         today: requestPayload.today,
         sessionId,

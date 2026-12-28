@@ -174,6 +174,8 @@ export interface IMessageCommons {
   unreadLinks?: string[];
   /** The service that searched, when it was not the model's own provider. */
   searchService?: 'firecrawl';
+  /** Picture searches Firecrawl ran in a reply that didn't search the web with it. */
+  firecrawlQueries?: string[];
   /** Why the reply may lack web results: its search service failed. */
   webProblem?: WebProblem;
   /** The pictures inside an attached document couldn't be sent, so the reply uses only its text. */
@@ -781,6 +783,8 @@ export interface IBaseModelConfig {
   searchAllowedIn?: string;
   /** False keeps the model from running Python. Unset lets it, where it can. */
   pythonTool?: false;
+  /** False keeps the model from finding pictures with Firecrawl. Unset lets it, where it can. */
+  imageSearch?: false;
   duration?: number;
   resolution?: string;
   aspectRatio?: string;
@@ -1678,6 +1682,7 @@ export const getSettingsForModel = (
       }),
       // Turned off, these stay off: they are choices about the chat, not settings of the model.
       ...(settings.modelConfig.pythonTool === false && { pythonTool: false }),
+      ...(settings.modelConfig.imageSearch === false && { imageSearch: false }),
       ...(settings.modelConfig.webSearch === false && { webSearch: false }),
       // Who searches, too: the next model's own search would send the queries to someone else.
       ...(settings.modelConfig.searchWith && { searchWith: settings.modelConfig.searchWith }),
