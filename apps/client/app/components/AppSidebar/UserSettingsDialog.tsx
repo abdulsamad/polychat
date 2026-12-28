@@ -19,6 +19,7 @@ import {
 import { toAssistantSettings, type Assistant } from '@/utils/assistants';
 import { useAssistantPicker } from '@/hooks/useAssistantPicker';
 import { useReturnFocus } from '@/hooks/useReturnFocus';
+import { scrollToSection } from '@/utils/scroll-to-section';
 import { getAnonymousWorkspaceAccount } from '@/utils/storage';
 import type { ByokProvider, VaultKeyId } from '@/utils/byok-vault';
 import {
@@ -162,10 +163,7 @@ const UserSettingsDialog = ({
         backup: backupRef,
         danger: dangerRef,
       }[scrollTarget].current;
-      target?.scrollIntoView({
-        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
-        block: 'start',
-      });
+      if (target) scrollToSection(target);
       // Tab goes on from here, not from the top. A field that has the focus already keeps it.
       if (!target?.contains(document.activeElement)) target?.focus({ preventScroll: true });
       // Only links about the Firecrawl key lead here.

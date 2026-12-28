@@ -25,6 +25,8 @@ interface VaultUnlockPanelProps {
   onUnlocked?: () => void;
   /** Shown when the keys cannot be unlocked here, so they can be removed and added again. */
   onOpenSettings?: () => void;
+  /** Whether the passphrase field takes the focus unasked. Asked for, it always does. */
+  autoFocus?: boolean;
   className?: string;
 }
 
@@ -81,6 +83,7 @@ const VaultUnlockPanel = ({
   initialError,
   onUnlocked,
   onOpenSettings,
+  autoFocus = true,
   className,
 }: VaultUnlockPanelProps) => {
   const [methods, setMethods] = useState<VaultUnlockMethods | null>(null);
@@ -108,7 +111,8 @@ const VaultUnlockPanel = ({
   const isStuck = methods !== null && !hasPassphrase && (!hasPasskey || passkeyDead);
 
   useEffect(() => {
-    if (showPassphraseField) return focusOnceOpen(passphraseRef.current);
+    if (showPassphraseField && (autoFocus || choosePassphrase || passkeyDead))
+      return focusOnceOpen(passphraseRef.current);
   }, [showPassphraseField]);
 
   const finish = (afterPasskeyFailure: boolean) => {
