@@ -51,6 +51,35 @@ export const findAt = (axis: Axis, offset: number) => {
   return Math.max(0, low);
 };
 
+/** A spot that stays the same when rows or columns change size: which one, and how far along it. */
+export const toSpot = (axis: Axis, offset: number) => {
+  const at = findAt(axis, offset);
+  const size = axis[at + 1] - axis[at];
+  return { at, part: size > 0 ? (offset - axis[at]) / size : 0 };
+};
+
+export const fromSpot = (axis: Axis, { at, part }: ReturnType<typeof toSpot>) =>
+  axis[at] + part * (axis[at + 1] - axis[at]);
+
+/** The sheet with everything in it larger or smaller. Its rows and texts are the same ones. */
+export const zoomSheet = (data: SheetData, zoom: number): SheetData => {
+  if (zoom === 1) return data;
+  // Whole pixels, or the lines between cells blur.
+  const scale = (size: number) => (size > 0 ? Math.max(1, Math.round(size * zoom)) : 0);
+  return {
+    ...data,
+    rowHeight: scale(data.rowHeight),
+    columnWidth: scale(data.columnWidth),
+    rowHeights: new Map([...data.rowHeights].map(([row, height]) => [row, scale(height)])),
+    columnWidths: data.columnWidths.map((each) => ({ ...each, width: scale(each.width) })),
+    looks: data.looks.map((look) => ({ ...look, size: look.size * zoom })),
+  };
+};
+
+/** How far a sheet can be zoomed in before its last rows are past what browsers can scroll to. */
+export const getMaxZoom = (rowAxis: Axis, columnAxis: Axis) =>
+  Math.max(1, Math.min(3, (MAX_PIXELS * 0.95) / Math.max(rowAxis.at(-1)!, columnAxis.at(-1)!)));
+
 export const nameColumn = (column: number) => {
   let name = '';
   for (let left = column + 1; left > 0; left = Math.floor((left - 1) / 26))

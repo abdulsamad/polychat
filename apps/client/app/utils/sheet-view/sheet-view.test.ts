@@ -7,12 +7,16 @@ import {
   countOn,
   findAt,
   findShown,
+  fromSpot,
+  getMaxZoom,
   getColumnAxis,
   getFrozen,
   getRowAxis,
   nameCell,
   nameColumn,
   step,
+  toSpot,
+  zoomSheet,
 } from './layout';
 import { readFormat } from './number-format';
 import createReader from './read';
@@ -371,6 +375,26 @@ test('the layout finds, names and steps over cells', () => {
   assert.deepEqual([findShown(hidden, 0, 1), findShown(hidden, 4, -1)], [2, 3]);
   assert.equal(findShown(hidden, 3, 1), 3);
   assert.equal(findShown(Float64Array.from([0, 0, 0]), 0, 1), 0);
+});
+
+test('a zoomed sheet keeps its cells, hidden rows and the spot being looked at', async () => {
+  const { readSheet } = await open([
+    {
+      name: 'a',
+      data: '<row r="1" ht="30"/><row r="2" hidden="1"/><row r="3"><c><v>1</v></c></row>',
+    },
+  ]);
+  const sheet = await readSheet(0, false);
+  const twice = zoomSheet(sheet, 2);
+  assert.equal(zoomSheet(sheet, 1), sheet);
+  assert.equal(twice.rows, sheet.rows);
+  assert.deepEqual([...getRowAxis(twice).slice(0, 4)], [0, 80, 80, 120]);
+  assert.equal(twice.looks[0].size, sheet.looks[0].size * 2);
+  const spot = toSpot(getRowAxis(sheet), 50);
+  assert.deepEqual(spot, { at: 2, part: 0.5 });
+  assert.equal(fromSpot(getRowAxis(twice), spot), 100);
+  assert.equal(getMaxZoom(getRowAxis(sheet), getColumnAxis(sheet)), 3);
+  assert.equal(getMaxZoom(Float64Array.from([0, 15_000_000]), Float64Array.from([0, 10])), 1);
 });
 
 test('a tint makes a color lighter or darker', () => {

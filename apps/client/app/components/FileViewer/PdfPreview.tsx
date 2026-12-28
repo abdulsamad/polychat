@@ -19,9 +19,14 @@ import {
   type PdfPlace,
 } from '@/utils/pdf-view/layout';
 import FileProblem, { problems } from './FileProblem';
+import { usePinch } from '@/hooks/usePinch';
 import { showPdf } from './show-pdf';
 
 const ZOOMS = [1, 1.5, 2, 3];
+const MAX_ZOOM = ZOOMS[ZOOMS.length - 1];
+const DOUBLE_TAP_ZOOM = 2;
+/** Narrower than this, a zoomed page keeps the start of its lines in view, not their middle. */
+const NARROW = 640;
 const SIDE_GAP = 12;
 /** Pages passed by while scrolling fast are never drawn. */
 const DRAW_AFTER_MS = 80;
@@ -29,7 +34,7 @@ const DRAW_AFTER_MS = 80;
 /** Where a PDF is being read. Kept outside the view, which starts anew when a phone is turned. */
 export interface PdfReading {
   place: PdfPlace;
-  zoomAt: number;
+  zoom: number;
 }
 
 /** Changes with the browser's zoom, and on a screen with another sharpness. */
@@ -144,12 +149,14 @@ const Pages = ({
   zoom,
   name,
   onPage,
+  onZoom,
 }: {
   view: PdfView;
   reading: PdfReading;
   zoom: number;
   name: string;
   onPage: (page: number) => void;
+  onZoom: (zoom: number) => void;
 }) => {
   const region = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ width: 0, height: 0 });
@@ -191,27 +198,70 @@ const Pages = ({
     return () => observer.disconnect();
   }, []);
 
+  // What a pinch or a double tap holds: a spot of a page, and where in the view it has to be.
+  const held = useRef<{ place: PdfPlace; across: number; x: number; y: number }>(undefined);
+  const pinchedFrom = useRef(zoom);
+  // Whether the zoom that comes next is a gesture's, not a button's.
+  const isGesture = useRef(false);
+  const hold = (x: number, y: number) => {
+    const element = region.current;
+    if (!element) return;
+    const across = (element.scrollLeft + x - SIDE_GAP) / width;
+    held.current = { place: toPlace(tops, element.scrollTop + y), across, x, y };
+  };
+  const putHeld = (element: HTMLElement) => {
+    if (!held.current) return false;
+    const { place, across, x, y } = held.current;
+    element.scrollTop = toOffset(tops, place) - y;
+    element.scrollLeft = SIDE_GAP + across * width - x;
+    return true;
+  };
+  usePinch(region, {
+    onStart: ({ x, y }) => {
+      pinchedFrom.current = zoom;
+      hold(x, y);
+    },
+    onPinch: (ratio, { x, y }) => {
+      if (!held.current) return;
+      held.current = { ...held.current, x, y };
+      const next = Math.min(MAX_ZOOM, Math.max(1, pinchedFrom.current * ratio));
+      if (next !== zoom) {
+        isGesture.current = true;
+        onZoom(next);
+      } else if (region.current) putHeld(region.current);
+    },
+    onDoubleTap: ({ x, y }) => {
+      hold(x, y);
+      isGesture.current = true;
+      onZoom(zoom > 1 ? 1 : DOUBLE_TAP_ZOOM);
+    },
+  });
+
   // Pages above get their real size only once they are drawn, and nothing being read may move.
+  const lastWidth = useRef(width);
   useLayoutEffect(() => {
     const element = region.current;
     if (!element || !box.width) return;
+    const before = lastWidth.current;
+    lastWidth.current = width;
+    const wasGesture = isGesture.current;
+    isGesture.current = false;
+    if (before !== width && wasGesture && putHeld(element)) {
+      follow();
+      return;
+    }
+    if (before !== width && before > 1) {
+      const kept = box.width < NARROW ? 0 : element.clientWidth / 2;
+      element.scrollLeft = ((element.scrollLeft + kept) * width) / before - kept;
+    }
     const { place } = reading;
     const y = toOffset(tops, place) - (place.part === 0 ? PAGE_GAP : 0);
     if (Math.abs(element.scrollTop - y) > 1) element.scrollTop = y;
     follow();
     // Reading it back would move the place a little each time.
     reading.place = place;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `tops` changes with the width.
   }, [tops, box, follow, reading]);
-
-  const lastWidth = useRef(width);
-  useLayoutEffect(() => {
-    const element = region.current;
-    if (element && lastWidth.current > 1) {
-      const middle = element.scrollLeft + element.clientWidth / 2;
-      element.scrollLeft = (middle * width) / lastWidth.current - element.clientWidth / 2;
-    }
-    lastWidth.current = width;
-  }, [width]);
 
   const keepSize = useCallback(
     (number: number, size: PageSize) =>
@@ -232,7 +282,7 @@ const Pages = ({
       role="region"
       aria-label={`Pages of ${name}`}
       onScroll={follow}
-      className="min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain rounded-b-2xl bg-muted/60 [overflow-anchor:none] [scrollbar-gutter:stable] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
+      className="min-h-0 min-w-0 flex-1 touch-pan-x touch-pan-y overflow-auto overscroll-contain rounded-b-2xl bg-muted/60 [overflow-anchor:none] [scrollbar-gutter:stable] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
       <div className="relative" style={{ width: width + SIDE_GAP * 2, height: tops.at(-1) }}>
         {box.width > 0 &&
           shown.map((at) => (
@@ -264,10 +314,10 @@ const PdfPreview = ({ attachment, name, reading }: PdfPreviewProps) => {
   const [result, setResult] = useState<PdfView | { problem: PdfViewProblem }>();
   const [attempt, setAttempt] = useState(0);
   const [current, setCurrent] = useState(reading.place.page + 1);
-  const [zoomAt, setZoomAt] = useState(reading.zoomAt);
+  const [zoom, setZoom] = useState(reading.zoom);
   useEffect(() => {
-    reading.zoomAt = zoomAt;
-  }, [reading, zoomAt]);
+    reading.zoom = zoom;
+  }, [reading, zoom]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -314,9 +364,9 @@ const PdfPreview = ({ attachment, name, reading }: PdfPreviewProps) => {
                 className={iconButton}
                 aria-label="Zoom out"
                 title="Zoom out"
-                aria-disabled={zoomAt === 0}
-                onClick={() => setZoomAt((at) => Math.max(0, at - 1))}>
-                <ZoomOutIcon aria-hidden="true" className={zoomAt === 0 ? 'opacity-40' : ''} />
+                aria-disabled={zoom <= 1}
+                onClick={() => setZoom((from) => ZOOMS.findLast((each) => each < from) ?? 1)}>
+                <ZoomOutIcon aria-hidden="true" className={zoom <= 1 ? 'opacity-40' : ''} />
               </Button>
               <Button
                 type="button"
@@ -325,12 +375,9 @@ const PdfPreview = ({ attachment, name, reading }: PdfPreviewProps) => {
                 className={iconButton}
                 aria-label="Zoom in"
                 title="Zoom in"
-                aria-disabled={zoomAt === ZOOMS.length - 1}
-                onClick={() => setZoomAt((at) => Math.min(ZOOMS.length - 1, at + 1))}>
-                <ZoomInIcon
-                  aria-hidden="true"
-                  className={zoomAt === ZOOMS.length - 1 ? 'opacity-40' : ''}
-                />
+                aria-disabled={zoom >= MAX_ZOOM}
+                onClick={() => setZoom((from) => ZOOMS.find((each) => each > from) ?? MAX_ZOOM)}>
+                <ZoomInIcon aria-hidden="true" className={zoom >= MAX_ZOOM ? 'opacity-40' : ''} />
               </Button>
             </>
           )}
@@ -390,9 +437,10 @@ const PdfPreview = ({ attachment, name, reading }: PdfPreviewProps) => {
           <Pages
             view={view}
             reading={reading}
-            zoom={ZOOMS[zoomAt]}
+            zoom={zoom}
             name={name}
             onPage={setCurrent}
+            onZoom={setZoom}
           />
         </>
       )}
