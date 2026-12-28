@@ -49,7 +49,7 @@ import { Separator } from '@/components/ui/separator';
 import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/utils';
 import { useFileUrl } from '@/hooks/useFileUrl';
-import type { ViewerImage } from '@/utils/chat-images';
+import { resolutionOf, type ViewerImage } from '@/utils/chat-images';
 import type { FileUrl } from '@/utils/file-urls';
 import { PICTURE_MISSING_TEXT, pictureAsAttachment } from '@/utils/stored-files';
 import {
@@ -712,7 +712,13 @@ const ImageEditor = ({
             className="mx-auto mt-3 flex min-h-11 max-w-full items-center gap-2 rounded-md px-3 py-1 text-sm hover:bg-accent/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <span className="flex min-w-0 flex-col">
               <span className="truncate">{label}</span>
-              <span className="truncate text-xs text-muted-foreground">{hostOf(pageUrl)}</span>
+              <span className="flex gap-3 text-xs text-muted-foreground">
+                <span className="truncate">{hostOf(pageUrl)}</span>
+                {/* Holds its place, so the centered link doesn't shift once the picture loads. */}
+                <span className="min-w-[7em] shrink-0 tabular-nums">
+                  {resolutionOf(url, ...naturalDimensions)}
+                </span>
+              </span>
             </span>
             <ExternalLinkIcon
               aria-hidden="true"
