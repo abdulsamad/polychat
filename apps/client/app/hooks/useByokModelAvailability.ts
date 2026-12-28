@@ -475,11 +475,15 @@ const catalogOptions: ModelOption[] = supportedModels.map((model) => ({
   disabled: false,
 }));
 
+/** A provider that hasn't answered by then no longer holds up what waits for the list. */
+const LISTING_WAIT_MS = 8000;
+
 export const useByokModelAvailability = () => {
   const { user } = useUser();
   const accountId = user?.id ?? getAnonymousWorkspaceAccount();
   const [vaultVersion, setVaultVersion] = useState(0);
   const [discoveredModels, setDiscoveredModels] = useState<ModelOption[]>([]);
+  const [isListing, setIsListing] = useState(false);
 
   useEffect(() => subscribeVault(() => setVaultVersion((version) => version + 1)), []);
 
@@ -488,6 +492,8 @@ export const useByokModelAvailability = () => {
     const providers = getVaultSnapshot(accountId).providers;
 
     setDiscoveredModels([]);
+    setIsListing(providers.some((provider) => getProviderKey(accountId, provider)));
+    const timer = setTimeout(() => setIsListing(false), LISTING_WAIT_MS);
     void Promise.all(
       providers.flatMap((provider) => {
         const apiKey = getProviderKey(accountId, provider);
@@ -496,10 +502,15 @@ export const useByokModelAvailability = () => {
           : [];
       })
     ).then((results) => {
-      if (!controller.signal.aborted) setDiscoveredModels(results.flat());
+      if (controller.signal.aborted) return;
+      setDiscoveredModels(results.flat());
+      setIsListing(false);
     });
 
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
   }, [accountId, vaultVersion]);
 
   const models = useMemo(() => {
@@ -546,6 +557,8 @@ export const useByokModelAvailability = () => {
     imageModels: models.filter(({ type }) => type === 'image'),
     videoModels: models.filter(({ type }) => type === 'video'),
     findModel,
+    /** The models of the person's own keys are still on their way. */
+    isListing,
     isModelAvailable,
     isProviderAvailable,
   };

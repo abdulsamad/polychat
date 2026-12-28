@@ -30,6 +30,13 @@ export const webSearchQuestionAtom = atom(false);
 const confirm = (tool: string, isOn: boolean) =>
   toast.success(`${tool} is ${isOn ? 'on' : 'off'} for this chat`);
 
+/** What its row offers to do about a tool that can't be used. */
+export const fixLabels: Record<ToolFix | 'unlock', string> = {
+  byok: 'Add a key',
+  tools: 'Add a key',
+  unlock: 'Unlock',
+};
+
 export interface ChatTool {
   isOn: boolean;
   /** Why it can't be used in this chat, in words for the person. */

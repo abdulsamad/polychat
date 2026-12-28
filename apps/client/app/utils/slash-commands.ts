@@ -1,6 +1,5 @@
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
-import { matchesWords } from '@/utils/match-words';
-import { fold } from '@/utils/thread-search';
+import { matchesWords, startsWords } from '@/utils/match-words';
 
 export type SlashCommandId = 'model' | 'search' | 'python' | 'new';
 
@@ -12,7 +11,7 @@ export interface SlashCommand {
 export const slashCommands: readonly SlashCommand[] = [
   { id: 'model', description: 'Switch model, like /model sonnet' },
   { id: 'search', description: 'Turn web search on or off' },
-  { id: 'python', description: 'Let the AI run Python, or not' },
+  { id: 'python', description: 'Turn Python on or off' },
   { id: 'new', description: 'Start a new chat' },
 ];
 
@@ -60,17 +59,13 @@ type MatchedModel = Pick<ModelOption, 'name' | 'text' | 'disabled'>;
 export const matchModels = <T extends MatchedModel>(
   models: readonly T[],
   query: string,
-  getProvider: (model: T) => string
+  /** Other words the model goes by, such as its provider. */
+  getKeywords: (model: T) => string
 ): T[] => {
-  const words = fold(query).split(/\s+/).filter(Boolean);
-  const startsWords = ({ text }: T) => {
-    const parts = fold(text).split(/[^\p{L}\p{N}.]+/u);
-    return words.every((word) => parts.some((part) => part.startsWith(word)));
-  };
   const found = models.filter(
     (model) =>
-      !model.disabled && matchesWords(`${getProvider(model)} ${model.text} ${model.name}`, query)
+      !model.disabled && matchesWords(`${getKeywords(model)} ${model.text} ${model.name}`, query)
   );
-  if (!words.length) return found;
-  return [...found.filter(startsWords), ...found.filter((model) => !startsWords(model))];
+  const isStart = ({ text }: T) => startsWords(text, query);
+  return [...found.filter(isStart), ...found.filter((model) => !isStart(model))];
 };
