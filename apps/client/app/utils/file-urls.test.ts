@@ -61,7 +61,10 @@ const recordReads = (reads: string[]) => {
   });
   return finish;
 };
-const settle = async () => {
+/** Waits for `done`, however slow the machine is, then a little more for what should not happen. */
+const settle = async (done: () => boolean) => {
+  const end = Date.now() + 10_000;
+  while (!done() && Date.now() < end) await new Promise(setImmediate);
   for (let at = 0; at < 60; at += 1) await new Promise(setImmediate);
 };
 
@@ -70,7 +73,7 @@ test('all that show a picture share one address, revoked 30 seconds after the la
   let told = 0;
   const releases = [1, 2, 3].map(() => hold(file, () => (told += 1)));
   assert.equal(peek(file), undefined);
-  await settle();
+  await settle(() => told === 3);
   assert.equal(told, 3);
   assert.deepEqual(peek(file), {
     url: 'blob:1',
@@ -105,14 +108,14 @@ test('a picture that is no longer shown is not read, and leaves no address', asy
   const reads: string[] = [];
   const finish = recordReads(reads);
   const releases = [hold(first), hold(second), hold(third)];
-  await settle();
+  await settle(() => reads.length === 1);
   // One at a time, the last first: a chat opens at its end.
   assert.deepEqual(reads, [third.fileId]);
   releases[1]();
   releases[2]();
   mock.timers.tick(30_000);
   finish();
-  await settle();
+  await settle(() => Boolean(peek(first)));
   assert.deepEqual(reads, [third.fileId, first.fileId]);
   assert.deepEqual([...live], [peek(first)?.url]);
   releases[0]();
@@ -125,11 +128,11 @@ test('a picture asked for again while it waits is read before the others', async
   const reads: string[] = [];
   const finish = recordReads(reads);
   const releases = files.map((file) => hold(file));
-  await settle();
+  await settle(() => reads.length === 1);
   // The last one is being read. The first is now shown in a second place.
   releases.push(hold(files[0]), hold(files[3]));
   finish();
-  await settle();
+  await settle(() => made === 4);
   assert.deepEqual(
     reads,
     [3, 0, 2, 1].map((at) => files[at].fileId)
@@ -142,13 +145,13 @@ test('a missing picture says so, and is looked for again the next time', async (
   const file = await keep('a');
   const gone = { ...file, fileId: await hashFile(new Blob(['b'])) };
   const release = hold(gone);
-  await settle();
+  await settle(() => peek(gone) === null);
   assert.equal(peek(gone), null);
   release();
   assert.equal(peek(gone), undefined);
   await keep('b');
   const again = hold(gone);
-  await settle();
+  await settle(() => Boolean(peek(gone)));
   assert.ok(peek(gone));
   again();
 });
@@ -158,7 +161,7 @@ test('a picture keeps its own type, whatever it holds or was first kept as', asy
   const file = await keep(svg, 'image/svg+xml');
   const asPng = { ...file, mediaType: 'image/png' as const };
   const releases = [hold(file), hold(asPng)];
-  await settle();
+  await settle(() => Boolean(peek(asPng)) && peek(file) === null);
   assert.equal(peek(asPng)?.type, 'image/png');
   // An SVG is a download only.
   assert.equal(peek(file), null);
@@ -169,7 +172,7 @@ test('a picture keeps its own type, whatever it holds or was first kept as', asy
 test('another account does not see the pictures of this one', async () => {
   const file = await keep('a');
   const release = hold(file);
-  await settle();
+  await settle(() => Boolean(peek(file)));
   assert.ok(peek(file));
   setActiveWorkspaceAccount('someone-else');
   assert.equal(peek(file), undefined);
