@@ -89,11 +89,9 @@ import {
   hasDocument,
   hasPdf,
   hasPicturesInside,
-  isDataOrDocument,
   isDocument,
-  isOfficeFile,
   isPdf,
-  isTextFile,
+  isSentAsText,
   labelPicture,
   type PythonFiles,
 } from './python/chat-files';
@@ -1821,11 +1819,8 @@ const toModelMessage = async (
     seen?: ReadonlyMap<string, SeenDocument>;
   }
 ) => {
-  // Only Gemini takes text and CSV as files; the other SDKs refuse them. None take an Office file.
-  const dataFiles = imageAttachments.filter(
-    (file) =>
-      (python || provider !== 'google' ? isDataOrDocument(file) : isOfficeFile(file)) ||
-      (provider !== 'google' && isTextFile(file))
+  const dataFiles = imageAttachments.filter((file) =>
+    isSentAsText(file, { provider, hasPython: Boolean(python) })
   );
   const pdfs = imageAttachments.filter(isPdf);
   const isSent = (file: ImageAttachment) =>
