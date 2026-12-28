@@ -1,7 +1,7 @@
 import { MetaFunction, Outlet } from 'react-router';
 import { useEffect } from 'react';
 import { Provider } from 'jotai';
-import { ClerkProvider, useUser } from '@clerk/react-router';
+import { ClerkProvider } from '@clerk/react-router';
 
 import { POLYCHAT_APP_DESCRIPTION, POLYCHAT_APP_NAME } from 'utils';
 
@@ -12,6 +12,7 @@ import Loading from './loading';
 
 import './fonts.css';
 import './app.css';
+import { useAccountKeeper, useUser } from '@/hooks/useAccount';
 import { setActiveAccount } from '@/utils/byok-vault';
 import VaultUnlockDialog from '@/components/Vault/VaultUnlockDialog';
 import { keepAppFiles } from '@/utils/offline-app';
@@ -61,6 +62,7 @@ const App = ({}: Route.ComponentProps) => {
 };
 
 const VaultLifecycle = () => {
+  useAccountKeeper();
   const { user } = useUser();
   const accountId = user?.id ?? getAnonymousWorkspaceAccount();
 

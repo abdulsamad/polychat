@@ -1,6 +1,6 @@
 import { useRef, type FocusEvent } from 'react';
 import { useAtomValue, useSetAtom } from 'jotai';
-import { useUser } from '@clerk/react-router';
+import { useUser } from '@/hooks/useAccount';
 import { ChevronDownIcon, ReplaceIcon } from 'lucide-react';
 import { toast } from 'sonner';
 

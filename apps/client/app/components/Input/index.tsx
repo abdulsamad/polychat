@@ -10,7 +10,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { useAtomValue, useSetAtom, useStore } from 'jotai';
-import { useUser } from '@clerk/react-router';
+import { useUser } from '@/hooks/useAccount';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 
 import useCustomTiptapEditor from '@/hooks/useCustomEditor';

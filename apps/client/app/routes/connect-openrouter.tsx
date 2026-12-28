@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { useUser } from '@clerk/react-router';
+import { useUser } from '@/hooks/useAccount';
 import { useSetAtom } from 'jotai';
 import { toast } from 'sonner';
 

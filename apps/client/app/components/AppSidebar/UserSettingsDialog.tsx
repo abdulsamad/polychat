@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useAtom, useSetAtom, useStore } from 'jotai';
 import { SlidersHorizontalIcon, XIcon } from 'lucide-react';
-import { useUser } from '@clerk/react-router';
+import { useUser } from '@/hooks/useAccount';
 import { toast } from 'sonner';
 
 import {

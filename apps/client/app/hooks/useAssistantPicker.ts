@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { useSetAtom, useStore } from 'jotai';
-import { useUser } from '@clerk/react-router';
+import { useUser } from '@/hooks/useAccount';
 
 import { supportedModels, type profilesType } from 'utils';
 

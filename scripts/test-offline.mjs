@@ -125,6 +125,62 @@ const getStored = (page) =>
     return urls;
   });
 
+/** Leaves a chat of this account here, as if Clerk had last named it. Sign-in never loads in these builds. */
+const useAccount = async (context, account) => {
+  const page = await open(context);
+  await hasWorker(page);
+  await page.evaluate((id) => localStorage.setItem('last-account', id), account);
+  await page.reload();
+  // The app makes the database, and gives the account its examples.
+  await showsApp(page, 'Examples');
+  await page.evaluate(
+    (id) =>
+      new Promise((resolve, reject) => {
+        const request = indexedDB.open('polychat-db');
+        request.onerror = reject;
+        request.onsuccess = () => {
+          const change = request.result.transaction(['chats', 'messages'], 'readwrite');
+          const at = Date.now();
+          const dated = { account: id, createdAt: at, updatedAt: at };
+          const example = change.objectStore('chats').getAll();
+          example.onsuccess = () => {
+            const { settings } = example.result.find((row) => row.account === id).chat;
+            change.objectStore('chats').put({
+              ...dated,
+              id: 'secret',
+              listedAt: at,
+              chat: {
+                id: 'secret',
+                settings,
+                metadata: { name: 'Secret plan', nameSource: 'custom', timestamp: at, version: 5 },
+              },
+            });
+          };
+          change.objectStore('messages').put({
+            ...dated,
+            chatId: 'secret',
+            id: 'one',
+            order: 1,
+            message: {
+              id: 'one',
+              role: 'user',
+              type: 'text',
+              content: 'The words of the plan',
+              metadata: { timestamp: at },
+            },
+          });
+          change.oncomplete = () => {
+            request.result.close();
+            resolve();
+          };
+          change.onerror = reject;
+        };
+      }),
+    account
+  );
+  await page.close();
+};
+
 const checks = {
   'every page opens offline, once': async (context) => {
     const first = await open(context);
@@ -289,6 +345,39 @@ const checks = {
     const offline = await open(context);
     await showsApp(offline);
     assert.equal(await openedVersion(offline), 'older');
+  },
+
+  "the last account's chats open offline, and what can't be sent stays": async (context) => {
+    await useAccount(context, 'user_1');
+    site.isDown = true;
+    await context.setOffline(true);
+    const page = await open(context);
+    await showsApp(page, 'Secret plan');
+    await showsApp(page, "You're offline");
+    assert.equal(await page.getByText('Sign in', { exact: true }).count(), 0);
+    await page.getByText('Secret plan').first().click();
+    await showsApp(page, 'The words of the plan');
+
+    await page.getByRole('button', { name: 'New chat', exact: true }).first().click();
+    await page.locator('.composer-editor').click();
+    await page.keyboard.type('Do not lose me');
+    await page.keyboard.press('Enter');
+    await showsApp(page, "You're offline. Try again when you're back online.");
+    assert.equal(await page.locator('.composer-editor').innerText(), 'Do not lose me');
+    assert.equal(page.loads, 1);
+  },
+
+  "after signing out, that account's chats never open offline": async (context) => {
+    await useAccount(context, 'user_1');
+    const page = await open(context);
+    await page.evaluate(() => localStorage.setItem('last-account', 'signed-out'));
+    await page.close();
+    site.isDown = true;
+    await context.setOffline(true);
+    const offline = await open(context);
+    // The examples, as for anyone signed out.
+    await showsApp(offline, 'Examples');
+    assert.equal(await offline.getByText('Secret plan').count(), 0);
   },
 
   'online, the newest version opens at once': async (context) => {

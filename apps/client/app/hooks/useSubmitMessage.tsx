@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { getTime } from 'date-fns';
 import { useAtomValue, useSetAtom, useStore } from 'jotai';
-import { useUser } from '@clerk/react-router';
+import { useUser } from '@/hooks/useAccount';
 import { toast } from 'sonner';
 import { getVideoSettings } from '@/utils/video-settings';
 import { BUSY_ELSEWHERE_REFUSAL } from '@/utils/chat-tab-locks';
@@ -35,7 +35,9 @@ import type { ChatJob, IMessage, IThreadSettings } from '@/store';
 import { loadProjectsAtom, projectWithFilesAtom, threadProjectAtom } from '@/store/projects';
 import type { enabledModelsType, ImageAttachment } from 'utils';
 import { abortThreadStream } from '@/utils/chat-stream-registry';
-import { getProviderKey } from '@/utils/byok-vault';
+import { getProviderKey, getProviderKeyStatus } from '@/utils/byok-vault';
+import { providerForModel } from '@/utils/byok-providers';
+import { getRequestProblem } from '@/utils/offline-account';
 import { canRunPython, getRequestKeys, hasLockedRequestKey } from '@/utils/request-keys';
 import { findAssistant, getActiveProfile } from '@/utils/assistants';
 import { getProjectInstructions, getProjectWithFiles, isProjectSearchOn } from '@/utils/projects';
@@ -85,6 +87,21 @@ const useSubmitMessage = () => {
   const { unlockProviders } = useVaultUnlock();
   // Nothing is offered again while another tab is sending: what it left is its own to send.
   const { retryableMessage, unsentAfter } = useAtomValue(retryRunAtom);
+
+  /** Says why a request can't go now, before anything in the chat changes for it. */
+  const isRefused = useCallback(
+    ({
+      model,
+      modelProvider,
+    }: Pick<IThreadSettings<enabledModelsType>, 'model' | 'modelProvider'>) => {
+      const provider = providerForModel(model, modelProvider);
+      const hasKey = getProviderKeyStatus(accountId, provider) !== 'missing';
+      const problem = getRequestProblem(provider, hasKey);
+      if (problem) toast.info(problem, { id: 'request-refused' });
+      return Boolean(problem);
+    },
+    [accountId]
+  );
 
   // What sends reads the chat from the store: a press before it may have changed the chat since
   // this was last drawn.
@@ -272,20 +289,18 @@ const useSubmitMessage = () => {
   );
 
   /** Unlocks the saved keys the thread's request uses when locked; false if they stay locked. */
-  const unlockThreadKey = useCallback(
-    () =>
-      thread
-        ? unlockProviders(
-            getRequestKeys(
-              accountId,
-              thread.settings,
-              findModel(thread.settings.model)?.supportsTools,
-              store.get(projectWithFilesAtom)
-            )
-          )
-        : Promise.resolve(true),
-    [accountId, findModel, store, thread, unlockProviders]
-  );
+  const unlockThreadKey = useCallback(async () => {
+    if (!thread) return true;
+    if (isRefused(thread.settings)) return false;
+    return unlockProviders(
+      getRequestKeys(
+        accountId,
+        thread.settings,
+        findModel(thread.settings.model)?.supportsTools,
+        store.get(projectWithFilesAtom)
+      )
+    );
+  }, [accountId, findModel, isRefused, store, thread, unlockProviders]);
 
   /**
    * Sends a user message again, as written or with `content` in its place, with the thread's
@@ -499,8 +514,10 @@ const useSubmitMessage = () => {
         onMissing,
       }: { switchTo?: ModelSwitch; onWait?: () => void; onMissing?: () => void } = {}
     ) => {
-      const chatId = store.get(threadAtom)?.id;
+      const open = store.get(threadAtom);
+      const chatId = open?.id;
       if (!chatId) return send();
+      if (isRefused(switchTo?.settings ?? open.settings)) return false;
       let hasWaited = isTurnTaken(chatId);
       if (hasWaited) onWait?.();
       const isOpen = () =>
@@ -550,7 +567,7 @@ const useSubmitMessage = () => {
         return isOpen() && send();
       });
     },
-    [accountId, findModel, store]
+    [accountId, findModel, isRefused, store]
   );
 
   const findMessage = useCallback(
@@ -632,6 +649,7 @@ const useSubmitMessage = () => {
         option.supportsTools,
         store.get(projectWithFilesAtom)
       );
+      if (isRefused(settingsFor(thread.settings))) return false;
       if (!(await unlockProviders(keys))) return false;
       // Another page, chat or account may have opened meanwhile; the request was not for it.
       const open = store.get(threadAtom);
@@ -639,7 +657,7 @@ const useSubmitMessage = () => {
       if (getActiveWorkspaceAccount() !== accountId) return false;
       return send({ option, settings: settingsFor(open.settings) });
     },
-    [accountId, isBusyElsewhere, store, thread, unlockProviders]
+    [accountId, isBusyElsewhere, isRefused, store, thread, unlockProviders]
   );
 
   /** Asks another model for a reply. */
@@ -735,6 +753,7 @@ const useSubmitMessage = () => {
     // Lock button, say) asks to unlock from this press, rather than
     // failing once sent.
     const { settings } = next.thread;
+    if (isRefused(settings)) return;
     const request = [
       accountId,
       settings,
@@ -752,7 +771,7 @@ const useSubmitMessage = () => {
       return;
     }
     resumeChatQueue(thread.id);
-  }, [accountId, findModel, queuedJobs, resumeChatQueue, thread, unlockProviders]);
+  }, [accountId, findModel, isRefused, queuedJobs, resumeChatQueue, thread, unlockProviders]);
 
   return {
     isChatLoading,

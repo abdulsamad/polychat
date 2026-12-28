@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, Suspense } from 'react';
 import { useAtomValue, useSetAtom, useStore } from 'jotai';
-import { useAuth, useClerk, useUser } from '@clerk/react-router';
+import { useAuth, useSignIn, useUser } from '@/hooks/useAccount';
 import { useLocation, useNavigate } from 'react-router';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 
@@ -133,7 +133,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
 
   const { isLoaded } = useAuth();
   const { user } = useUser();
-  const clerk = useClerk();
+  const signIn = useSignIn();
   const workspaceAccountId = user?.id ?? getAnonymousWorkspaceAccount();
   const { requestUnlock } = useVaultUnlock();
   // Adding or removing a key in Settings decides whether the composer is unlocked.
@@ -758,10 +758,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
                           Add your key
                         </Button>
                       ) : (
-                        <Button
-                          type="button"
-                          className="shrink-0"
-                          onClick={() => void clerk.redirectToSignIn()}>
+                        <Button type="button" className="shrink-0" onClick={signIn}>
                           Try now
                           <ArrowRightIcon className="ml-2 size-4" />
                         </Button>
@@ -786,7 +783,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
                           <button
                             type="button"
                             className="rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            onClick={() => void clerk.redirectToSignIn()}>
+                            onClick={signIn}>
                             sign in to chat free
                           </button>
                           , without web search, images or videos.
