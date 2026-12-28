@@ -16,6 +16,7 @@ import type { ICompareRun, ICompareRunColumn } from '@/utils/storage';
 import ModelRanking from '@/components/Compare/SuiteReport/ModelRanking';
 import PromptMatrix from '@/components/Compare/SuiteReport/PromptMatrix';
 import { formatDuration } from '@/components/Compare/CompareColumn';
+import ExportItem from '@/components/ExportItem';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -161,12 +162,18 @@ const SuiteReport = ({
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start">
-                <DropdownMenuItem onSelect={() => exportRunsCsv(execution.runs, getColumnCost)}>
-                  CSV (one row per answer)
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => void exportRunsJson(execution.runs)}>
-                  JSON (full runs)
-                </DropdownMenuItem>
+                <ExportItem
+                  Item={DropdownMenuItem}
+                  format="CSV"
+                  onSelect={() => exportRunsCsv(execution.runs, getColumnCost)}>
+                  Speed, cost and votes for a spreadsheet
+                </ExportItem>
+                <ExportItem
+                  Item={DropdownMenuItem}
+                  format="JSON"
+                  onSelect={() => void exportRunsJson(execution.runs)}>
+                  Prompts and full answers for other tools
+                </ExportItem>
               </DropdownMenuContent>
             </DropdownMenu>
             <Button
