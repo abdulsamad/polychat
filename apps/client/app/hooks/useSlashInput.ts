@@ -25,13 +25,19 @@ export const useSlashInput = (editor: Editor | null) => {
   const input = useEditorState({
     editor,
     selector: ({ editor: current }): SlashInput | null => {
-      if (!isTyped || !current || current.isDestroyed || !current.isFocused) return null;
+      if (!isTyped || !current || current.isDestroyed) return null;
       const first = readFirstLine(current.state.doc);
       return first && readSlashInput(first.line, first.isWhole);
     },
   });
 
+  const isFocused = useEditorState({
+    editor,
+    selector: ({ editor: current }) =>
+      Boolean(current && !current.isDestroyed && current.isFocused),
+  });
+
   /** Leaves what is typed as text, until another slash starts a command. */
   const dismiss = useCallback(() => setIsTyped(false), []);
-  return { input: input ?? null, dismiss };
+  return { input: input ?? null, isFocused: Boolean(isFocused), dismiss };
 };

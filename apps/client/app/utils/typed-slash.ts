@@ -20,7 +20,8 @@ const readStartChange = ({ mapping }: Transaction) => {
   for (const map of mapping.maps) {
     map.forEach((oldStart, oldEnd, newStart, newEnd) => {
       if (oldStart > 1) return;
-      if (newEnd > newStart) isInserted = true;
+      // Up to 1 is the start of the block, which a change of its type replaces.
+      if (newEnd > 1 && newEnd > newStart) isInserted = true;
       if (oldEnd > 1) isRemoved = true;
     });
   }

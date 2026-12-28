@@ -8,8 +8,9 @@ import { isSlashTyped, readFirstLine } from '@/utils/typed-slash';
 
 const schema = new Schema({
   nodes: {
-    doc: { content: 'paragraph+' },
+    doc: { content: '(paragraph | heading)+' },
     paragraph: { content: '(text | hardBreak)*' },
+    heading: { content: 'text*' },
     text: {},
     hardBreak: { inline: true, leafText: () => '\n' },
   },
@@ -49,6 +50,11 @@ const compose = () => {
       change((tr) => tr.delete(from, to));
       return message;
     },
+    /** Makes the block a heading, or a paragraph again. */
+    setBlock: (type: 'heading' | 'paragraph') => {
+      change((tr) => tr.setBlockType(1, end(), schema.nodes[type]));
+      return message;
+    },
     isTyped: () => isTyped,
   };
   return message;
@@ -70,6 +76,11 @@ test('one that was pasted or put there does not, and typing on does not change t
   assert.equal(compose().type('/foo').paste('/model opus', 1, 5).isTyped(), false);
   // Pasted after it, the command is still the one typed.
   assert.equal(compose().type('/model ').paste('opus').isTyped(), true);
+});
+
+test('a change of block type types nothing', () => {
+  const pasted = compose().paste('/search cats').setBlock('heading').setBlock('paragraph');
+  assert.equal(pasted.isTyped(), false);
 });
 
 test('one left at the start as the text before it goes does not', () => {

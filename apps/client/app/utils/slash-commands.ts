@@ -31,10 +31,11 @@ export const readSlashInput = (line: string, isWhole: boolean): SlashInput | nul
   const name = typed.toLowerCase();
 
   if (name === 'search' || name === 'python') {
-    const isOff = isWhole && /^off\s*$/i.test(rest);
+    const [, choice] = (isWhole && /^(on|off)\s*$/i.exec(rest)) || [];
+    const isOff = choice?.toLowerCase() === 'off';
     // With a message after it, the command goes and the message stays.
-    const length = isOff ? line.length : line.length - rest.length;
-    const hasMessage = !isWhole || (rest !== '' && !isOff);
+    const length = choice ? line.length : line.length - rest.length;
+    const hasMessage = !isWhole || rest !== '';
     return {
       type: 'tool',
       id: name,

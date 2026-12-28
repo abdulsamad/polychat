@@ -586,11 +586,13 @@ export const KeyOfferGroup = ({
   offers,
   tab,
   heading,
+  rowClassName,
   onAddProviderKey,
 }: {
   offers: ReturnType<typeof getKeyOffers>;
   tab: ModelTab;
   heading: string;
+  rowClassName?: string;
   onAddProviderKey: (provider: ByokProvider) => void;
 }) => (
   <CommandGroup
@@ -604,7 +606,7 @@ export const KeyOfferGroup = ({
           key={provider}
           value={keyOfferValue(provider)}
           keywords={[label, ...keywords]}
-          className="group/offer min-w-0"
+          className={cn('group/offer min-w-0', rowClassName)}
           onSelect={() => onAddProviderKey(provider)}>
           <BrandLogo brand={provider} />
           <span className="flex min-w-0 flex-1 items-baseline gap-2">
