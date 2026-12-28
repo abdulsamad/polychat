@@ -69,9 +69,12 @@ export const assistantsSection = defineSection<Assistant>({
           copyId: await deriveId(item.id, item.name, item.instructions, item.model?.name ?? ''),
         }))
       );
-      const outcome = { added: 0, copied: 0, kept: 0, different: 0, failed: 0, note: '' };
+      const none = { added: 0, copied: 0, kept: 0, different: 0, failed: 0, note: '' };
+      let outcome = none;
       await write(() =>
         updateAssistants((stored) => {
+          // It may run twice (`withRoom` in `db.ts`).
+          outcome = { ...none };
           let assistants = stored;
           for (const { item, copyId } of withCopyIds) {
             const existing = assistants.find(({ id }) => id === item.id);

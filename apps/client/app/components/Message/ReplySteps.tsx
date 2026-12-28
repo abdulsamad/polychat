@@ -449,29 +449,32 @@ export const RunResults = ({
   runs: PythonRun[];
   /** Only as it happens: a chat opened later has the warnings to read. */
   isAnnounced?: boolean;
-}) => (
-  <>
-    {runs.map((run) => {
-      const loadError = run.status === 'unavailable' && run.error;
-      if (!loadError && !run.note && !run.charts?.length) return null;
-      return (
-        <div
-          key={run.id}
-          className={cn('flex w-full min-w-0 flex-col gap-2', isAnnounced && 'step-entry')}>
-          {loadError && <p className="text-xs text-destructive">{loadError}</p>}
-          {run.note && <RunNote>{run.note}</RunNote>}
-          {run.charts?.map((chart, at) => (
-            <ChartFigure key={at} chart={chart} />
-          ))}
-        </div>
-      );
-    })}
-    {isAnnounced && (
-      <span role="status" className="sr-only">
-        {runs.at(-1)?.note}
-      </span>
-    )}
-  </>
-);
+}) => {
+  const last = runs.at(-1);
+  return (
+    <>
+      {runs.map((run) => {
+        const loadError = run.status === 'unavailable' && run.error;
+        if (!loadError && !run.note && !run.charts?.length) return null;
+        return (
+          <div
+            key={run.id}
+            className={cn('flex w-full min-w-0 flex-col gap-2', isAnnounced && 'step-entry')}>
+            {loadError && <p className="text-xs text-destructive">{loadError}</p>}
+            {run.note && <RunNote>{run.note}</RunNote>}
+            {run.charts?.map((chart, at) => (
+              <ChartFigure key={at} chart={chart} />
+            ))}
+          </div>
+        );
+      })}
+      {isAnnounced && (
+        <span role="status" className="sr-only">
+          {last?.status === 'unavailable' ? last.error : last?.note}
+        </span>
+      )}
+    </>
+  );
+};
 
 export default ReplySteps;

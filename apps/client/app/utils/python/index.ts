@@ -1,3 +1,4 @@
+import { describeLoadError } from './load-errors';
 import type { PythonResult } from './results';
 import type { PythonRequest } from './runner';
 
@@ -21,7 +22,12 @@ export const startPythonReply = (request: Pick<PythonRequest, 'threadId' | 'file
       const loaded = await runner.catch(() => {
         // Tried again next time. An app updated since this tab opened no longer has the old file.
         runner = undefined;
-        throw new Error("Python couldn't be loaded. Reload the page and try again.");
+        throw new Error(
+          describeLoadError(
+            'Python',
+            "Python couldn't be loaded. Check your connection, or reload the page, and try again."
+          )
+        );
       });
       if (isEnded) throw new Error('Python was closed.');
       loaded.setPythonChat(openThread);

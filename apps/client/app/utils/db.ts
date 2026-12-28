@@ -19,8 +19,10 @@ import {
   type FileUse,
   type RunWithPictures,
 } from '@/utils/file-uses';
+import { dropKeptFiles, getDropCount } from '@/utils/hosted-files';
 import { assignListedAt, assignOrders, moveListed, withOthers } from '@/utils/message-order';
 import type { Project } from '@/utils/projects';
+import { isStorageFull } from '@/utils/save-status';
 import { storedTables, type StoredTableName } from '@/utils/storage-keys';
 import { upgradeThread } from '@/utils/thread-version';
 
@@ -143,6 +145,23 @@ db.on('blocked', () => {
 });
 db.on('ready', () => setBlocked(false), true);
 
+/**
+ * Every write that adds data goes through this. With no space left, the files kept by
+ * `hosted-files.ts` go first, since they can be downloaded again, and `write` runs once more.
+ */
+const withRoom = async <T>(write: () => PromiseLike<T>): Promise<T> => {
+  const drops = getDropCount();
+  try {
+    return await write();
+  } catch (error) {
+    if (!isStorageFull(error)) throw error;
+    await dropKeptFiles();
+    // Another write may have made the room since this one began.
+    if (getDropCount() === drops) throw error;
+    return write();
+  }
+};
+
 /** Every row whose key starts with these. */
 const startingWith = <Name extends StoredTableName>(table: Name, ...start: string[]) =>
   (db[table] as Table<Rows[Name], string[]>)
@@ -205,13 +224,15 @@ export const updateChats = (
   change: (chats: IThreads) => IThreads,
   now = Date.now()
 ): Promise<IThreads> =>
-  db.transaction('rw', db.chats, async () => {
-    const rows = await readRows(account);
-    const stored: IThreads = rows.map(({ chat }) => upgradeThread(chat));
-    const next = change(stored);
-    await writeChats(account, { rows, stored }, next, now);
-    return next;
-  });
+  withRoom(() =>
+    db.transaction('rw', db.chats, async () => {
+      const rows = await readRows(account);
+      const stored: IThreads = rows.map(({ chat }) => upgradeThread(chat));
+      const next = change(stored);
+      await writeChats(account, { rows, stored }, next, now);
+      return next;
+    })
+  );
 
 // Messages
 
@@ -343,16 +364,18 @@ export const saveMessages = (
   getChanges: () => MessageChanges,
   { fileIds, now = Date.now() }: { fileIds?: Iterable<string>; now?: number } = {}
 ) =>
-  db.transaction('rw', [db.messages, db.fileUses, db.fileData], async () => {
-    const { chats, removed } = getChanges();
-    await checkFiles(account, fileIds);
-    for (const chatId of removed) await deleteChatMessages(account, chatId);
-    const gone: string[] = [];
-    for (const [chatId, change] of Object.entries(chats)) {
-      if (!(await writeMessages(account, chatId, change, now))) gone.push(chatId);
-    }
-    return gone;
-  });
+  withRoom(() =>
+    db.transaction('rw', [db.messages, db.fileUses, db.fileData], async () => {
+      const { chats, removed } = getChanges();
+      await checkFiles(account, fileIds);
+      for (const chatId of removed) await deleteChatMessages(account, chatId);
+      const gone: string[] = [];
+      for (const [chatId, change] of Object.entries(chats)) {
+        if (!(await writeMessages(account, chatId, change, now))) gone.push(chatId);
+      }
+      return gone;
+    })
+  );
 
 /** The messages of a chat, in place of any it has. */
 const replaceMessages = async (
@@ -396,16 +419,18 @@ export const updateChatsWithMessages = (
     now = Date.now(),
   }: { read?: readonly string[]; fileIds?: Iterable<string>; now?: number } = {}
 ) =>
-  db.transaction('rw', [db.chats, db.messages, db.fileUses, db.fileData], async () => {
-    const rows = await readRows(account);
-    const stored: IThreads = rows.map(({ chat }) => upgradeThread(chat));
-    const next = change({ chats: stored, messages: await readMessages(account, read) });
-    await checkFiles(account, fileIds);
-    await writeChats(account, { rows, stored }, next.chats, now);
-    for (const [chatId, messages] of Object.entries(next.messages)) {
-      await replaceMessages(account, chatId, messages, now);
-    }
-  });
+  withRoom(() =>
+    db.transaction('rw', [db.chats, db.messages, db.fileUses, db.fileData], async () => {
+      const rows = await readRows(account);
+      const stored: IThreads = rows.map(({ chat }) => upgradeThread(chat));
+      const next = change({ chats: stored, messages: await readMessages(account, read) });
+      await checkFiles(account, fileIds);
+      await writeChats(account, { rows, stored }, next.chats, now);
+      for (const [chatId, messages] of Object.entries(next.messages)) {
+        await replaceMessages(account, chatId, messages, now);
+      }
+    })
+  );
 
 /** Removes the chats `choose` names, with their messages. Gives what is left, and what went. */
 export const removeChats = (account: string, choose: (chats: IThreads) => readonly string[]) =>
@@ -442,19 +467,21 @@ export const deleteFiles = (account: string, ids: readonly string[]) => {
 export const writeFile = async (account: string, id: string, blob: Blob) => {
   const now = Date.now();
   let isNew = false;
-  await db.transaction('rw', [db.files, db.fileData], async () => {
-    const before = await db.files.get([account, id]);
-    isNew = !before;
-    await db.files.put({
-      account,
-      id,
-      size: blob.size,
-      mediaType: blob.type,
-      createdAt: before?.createdAt ?? now,
-      updatedAt: now,
-    });
-    await db.fileData.put({ account, id, blob });
-  });
+  await withRoom(() =>
+    db.transaction('rw', [db.files, db.fileData], async () => {
+      const before = await db.files.get([account, id]);
+      isNew = !before;
+      await db.files.put({
+        account,
+        id,
+        size: blob.size,
+        mediaType: blob.type,
+        createdAt: before?.createdAt ?? now,
+        updatedAt: now,
+      });
+      await db.fileData.put({ account, id, blob });
+    })
+  );
   const isWhole = await readsBackWhole(blob, () => readFile(account, id));
   // A damaged one is never removed: other chats may use it, and be able to read it.
   if (!isWhole && isNew) await deleteFiles(account, [id]);
@@ -518,7 +545,7 @@ export const readValue = async <T>(account: string, table: ValueTable, id: strin
   ((await db[table].get([account, id])) as ValueRow<T> | undefined)?.value ?? null;
 
 export const writeValue = async (account: string, table: ValueTable, id: string, value: unknown) =>
-  void (await db[table].put({ account, id, value }));
+  void (await withRoom(() => db[table].put({ account, id, value })));
 
 export const readList = async <T>(account: string, table: ListTable) =>
   ((await startingWith(table, account).toArray()) as ValueRow<T>[]).sort(
@@ -559,35 +586,37 @@ export const updateList = <T extends { id: string }>(
   change: (items: T[]) => T[],
   fileIds?: Iterable<string>
 ): Promise<T[]> =>
-  db.transaction('rw', [db[table], db.fileUses, db.fileData], async () => {
-    const rows = await readList<T>(account, table);
-    const next = change(rows.map(({ value }) => value));
-    await checkFiles(account, fileIds);
-    const known = new Map(rows.map((row) => [row.id, row]));
-    const ids = new Set(next.map(({ id }) => id));
-    const removed = rows.filter(({ id }) => !ids.has(id));
-    const written = next
-      .map((value, index) => ({
-        account,
-        id: value.id,
-        position: getPosition(table, value, index),
-        value,
-      }))
-      .filter(({ id, position, value }) => {
-        const before = known.get(id);
-        const isKept = before && (before.value === value || isSame(before.value, value));
-        return !isKept || before.position !== position;
-      });
-    await db[table].bulkDelete(removed.map(({ id }) => [account, id]));
-    await db[table].bulkPut(written);
-    const holder = fileHolders[table];
-    if (!holder) return next;
-    for (const { id } of [...removed, ...written]) {
-      await startingWith('fileUses', account, holder.getOwner(id)).delete();
-    }
-    await db.fileUses.bulkPut(written.flatMap(({ value }) => holder.toUses(account, value)));
-    return next;
-  });
+  withRoom(() =>
+    db.transaction('rw', [db[table], db.fileUses, db.fileData], async () => {
+      const rows = await readList<T>(account, table);
+      const next = change(rows.map(({ value }) => value));
+      await checkFiles(account, fileIds);
+      const known = new Map(rows.map((row) => [row.id, row]));
+      const ids = new Set(next.map(({ id }) => id));
+      const removed = rows.filter(({ id }) => !ids.has(id));
+      const written = next
+        .map((value, index) => ({
+          account,
+          id: value.id,
+          position: getPosition(table, value, index),
+          value,
+        }))
+        .filter(({ id, position, value }) => {
+          const before = known.get(id);
+          const isKept = before && (before.value === value || isSame(before.value, value));
+          return !isKept || before.position !== position;
+        });
+      await db[table].bulkDelete(removed.map(({ id }) => [account, id]));
+      await db[table].bulkPut(written);
+      const holder = fileHolders[table];
+      if (!holder) return next;
+      for (const { id } of [...removed, ...written]) {
+        await startingWith('fileUses', account, holder.getOwner(id)).delete();
+      }
+      await db.fileUses.bulkPut(written.flatMap(({ value }) => holder.toUses(account, value)));
+      return next;
+    })
+  );
 
 export const deleteValues = (account: string, table: ValueTable | BlobTable, ids: string[]) =>
   db[table].bulkDelete(ids.map((id) => [account, id]));
@@ -598,7 +627,7 @@ export const readBlob = async (account: string, table: BlobTable, id: string) =>
   (await db[table].get([account, id]))?.blob ?? null;
 
 export const writeMovieBlob = async (account: string, id: string, blob: Blob) =>
-  void (await db.movieBlobs.put({ account, id, blob }));
+  void (await withRoom(() => db.movieBlobs.put({ account, id, blob })));
 
 export const readVideoSizes = async (account: string) =>
   new Map((await startingWith('videos', account).toArray()).map(({ id, size }) => [id, size]));
@@ -610,14 +639,16 @@ export const writeVideo = (
   blob: Blob,
   isRefused: (sizes: ReadonlyMap<string, number>) => boolean
 ): Promise<'written' | 'here' | 'refused'> =>
-  db.transaction('rw', [db.videos, db.videoData], async () => {
-    const sizes = await readVideoSizes(account);
-    if (sizes.has(id)) return 'here';
-    if (isRefused(sizes)) return 'refused';
-    await db.videos.put({ account, id, size: blob.size });
-    await db.videoData.put({ account, id, blob });
-    return 'written';
-  });
+  withRoom(() =>
+    db.transaction('rw', [db.videos, db.videoData], async () => {
+      const sizes = await readVideoSizes(account);
+      if (sizes.has(id)) return 'here';
+      if (isRefused(sizes)) return 'refused';
+      await db.videos.put({ account, id, size: blob.size });
+      await db.videoData.put({ account, id, blob });
+      return 'written';
+    })
+  );
 
 export const deleteVideo = (account: string, id: string) =>
   db.transaction('rw', [db.videos, db.videoData], async () => {

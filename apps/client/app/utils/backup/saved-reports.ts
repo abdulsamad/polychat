@@ -40,9 +40,12 @@ export const savedReportsSection = defineSection<SavedReport>({
           copyId: await deriveId(item.id, describeReport(item)),
         }))
       );
-      const outcome = { added: 0, copied: 0, kept: 0, different: 0, failed: 0, note: '' };
+      const none = { added: 0, copied: 0, kept: 0, different: 0, failed: 0, note: '' };
+      let outcome = none;
       await write(() =>
         updateSavedReports((stored) => {
+          // It may run twice (`withRoom` in `db.ts`).
+          outcome = { ...none };
           const saved = [...stored];
           for (const { item, copyId } of withCopyIds) {
             const existing = saved.find(({ id }) => id === item.id);
