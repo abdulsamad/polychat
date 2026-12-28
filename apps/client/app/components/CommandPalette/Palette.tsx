@@ -49,6 +49,8 @@ import { useSidebar } from '@/components/ui/sidebar';
 
 const RECENT_CHATS = 6;
 const MAX_CHATS = 30;
+/** Said once typing pauses, or a screen reader would count the results of every letter. */
+const SAY_AFTER_MS = 600;
 
 interface Action {
   id: string;
@@ -262,6 +264,21 @@ const PaletteContent = ({ value, onValueChange, onRun }: PaletteContentProps) =>
     else inputRef.current?.removeAttribute('aria-activedescendant');
   });
 
+  const status = query.trim()
+    ? [
+        `${count + hidden} ${count + hidden === 1 ? 'result' : 'results'}`,
+        // The arrows skip these rows.
+        ...actions
+          .filter(({ disabled }) => disabled)
+          .map(({ label, detail }) => `${label}: ${detail}`),
+      ].join('. ')
+    : '';
+  const [said, setSaid] = useState('');
+  useEffect(() => {
+    const timer = setTimeout(() => setSaid(status), SAY_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [status]);
+
   const actionGroup = actions.length > 0 && (
     <CommandGroup key="actions" heading="Actions">
       {actions.map(({ id, icon, label, detail, disabled, run }) => (
@@ -334,14 +351,7 @@ const PaletteContent = ({ value, onValueChange, onRun }: PaletteContentProps) =>
         </p>
       )}
       <p role="status" className="sr-only">
-        {query.trim() &&
-          [
-            `${count + hidden} ${count + hidden === 1 ? 'result' : 'results'}`,
-            // The arrows skip these rows.
-            ...actions
-              .filter(({ disabled }) => disabled)
-              .map(({ label, detail }) => `${label}: ${detail}`),
-          ].join('. ')}
+        {said}
       </p>
     </>
   );
