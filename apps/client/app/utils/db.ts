@@ -19,7 +19,7 @@ import {
   type FileUse,
   type RunWithPictures,
 } from '@/utils/file-uses';
-import { dropKeptFiles, getDropCount } from '@/utils/hosted-files';
+import { dropKeptFiles } from '@/utils/hosted-files';
 import { assignListedAt, assignOrders, moveListed, withOthers } from '@/utils/message-order';
 import type { Project } from '@/utils/projects';
 import { isStorageFull } from '@/utils/save-status';
@@ -150,14 +150,12 @@ db.on('ready', () => setBlocked(false), true);
  * `hosted-files.ts` go first, since they can be downloaded again, and `write` runs once more.
  */
 const withRoom = async <T>(write: () => PromiseLike<T>): Promise<T> => {
-  const drops = getDropCount();
   try {
     return await write();
   } catch (error) {
     if (!isStorageFull(error)) throw error;
     await dropKeptFiles();
-    // Another write may have made the room since this one began.
-    if (getDropCount() === drops) throw error;
+    // Also when there was nothing to drop: another write or tab may have made the room meanwhile.
     return write();
   }
 };
