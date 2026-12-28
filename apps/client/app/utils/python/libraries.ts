@@ -43,6 +43,10 @@ export const SCIPY_NOTE =
 export const STATSMODELS_NOTE =
   "Draw statsmodels charts with show_chart, since its own .plot() needs matplotlib. Its online datasets (get_rdataset) and X-13 don't work here.";
 
+/** Scores can't tell a typo from another company: "Acme North" and "Acme South" score 0.8. */
+export const NAME_MATCHING_NOTE =
+  'To match names that are written differently, or find near-duplicates, clean them first (case, punctuation, Ltd as Limited), but keep legal forms and the letters of every language. Score pairs with difflib. For over 200 names, score only the closest by scikit-learn, TfidfVectorizer(analyzer="char_wb", ngram_range=(2, 3)), compared 500 rows at a time. Only names that are the same once cleaned, and not empty, are sure: never merge others silently. Print how many are sure, uncertain and without a match, then the uncertain pairs with spelling scores. For over 30, print some and save all as a CSV file in /output.';
+
 /** What models can't know about Word, PowerPoint and PDF files here. As constant as the note below. */
 export const DOCUMENT_NOTE = [
   'For a chart in a Word or PDF file, chart_image takes what show_chart does, but only the kinds bar, barh, stacked, stacked100, line, area, scatter, histogram and pie, and returns a PNG for doc.add_picture(png) or pdf.image(png, w=pdf.epw).',

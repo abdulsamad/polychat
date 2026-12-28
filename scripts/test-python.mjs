@@ -2,7 +2,7 @@
 // code inside the sandbox can't reach the network, storage or the page. Playwright is not one of
 // this repo's dependencies, so point it at a copy whose browsers are installed:
 //   PLAYWRIGHT=/path/to/node_modules/playwright-core node scripts/test-python.mjs [browser...] [part...]
-// The parts are core, loading, fonts, saved-reports and the libraries (scipy, scikit-learn,
+// The parts are core, loading, fonts, saved-reports, name-matching and the libraries (scipy, scikit-learn,
 // statsmodels, sympy, python-docx, python-pptx, fpdf2, pypdf and pyarrow). Without any, all run, one
 // after another.
 import assert from 'node:assert/strict';
@@ -26,6 +26,7 @@ const parts = chosen([
   'loading',
   'fonts',
   'saved-reports',
+  'name-matching',
   'scipy',
   'scikit-learn',
   'statsmodels',
@@ -1870,11 +1871,143 @@ for _ in range(5):
   return `200,000 rows took ${await time(false)} ms, and ${await time(true)} ms while watched.`;
 };
 
+// What NAME_MATCHING_NOTE in libraries.ts tells the models to do.
+const MATCH_NAMES = `import difflib, unicodedata
+import pandas as pd
+FORMS = {'ltd': 'limited', 'inc': 'incorporated', 'corp': 'corporation'}
+def clean(name):
+    text = unicodedata.normalize('NFC', name).lower().replace('.', '')
+    text = ''.join(c if unicodedata.category(c)[0] in 'LMN' else ' ' for c in text)
+    return ' '.join(FORMS.get(word, word) for word in text.split())
+def match(names, others, shortlist=None, itself=False):
+    a, b = [clean(name) for name in names], [clean(name) for name in others]
+    near = shortlist(a, b) if shortlist else [range(len(b))] * len(a)
+    rows = []
+    for at, name in enumerate(a):
+        pairs = [(difflib.SequenceMatcher(None, name, b[to]).ratio(), to)
+            for to in near[at] if name and b[to] and not (itself and to <= at)]
+        score, to = max(pairs, default=(0, None))
+        kind = 'none' if score < 0.7 else 'sure' if name == b[to] else 'check'
+        rows.append((kind, names[at], '' if kind == 'none' else others[to], round(score, 2)))
+    found = pd.DataFrame(rows, columns=['match', 'name', 'closest', 'spelling score'])
+    print({kind: int((found['match'] == kind).sum()) for kind in ['sure', 'check', 'none']})
+    return found
+`;
+
+const checkNameMatching = async ({ site, end, run }) => {
+  const csv = (name, names) => ({
+    name,
+    dataUrl: `data:text/csv;base64,${Buffer.from(`Name\n${names.join('\n')}\n`).toString('base64')}`,
+  });
+  const files = [
+    csv('customers.csv', [
+      'Acme Ltd',
+      'Acme North',
+      'Globex Corporation',
+      'Umbrella Foods Inc',
+      'Газпром',
+      'टाटा स्टील',
+      'Müller GmbH',
+      'Birch Paper Inc',
+    ]),
+    csv('invoices.csv', [
+      'ACME Limited',
+      'Acme South',
+      'Globex Corporaton',
+      '"UMBRELLA FOODS, INC."',
+      'Umbrella Foods Inc',
+      'Zenith Optics',
+      'Лукойл',
+      'ГАЗПРОМ',
+      'अमूल डेयरी',
+      'Møller GmbH',
+      'Birch Paper Ltd',
+      '---',
+    ]),
+  ];
+  const getLibraries = () => [
+    ...new Set(site.files.splice(0).filter((file) => libraryFiles.has(file))),
+  ];
+  getLibraries();
+  const short = await run(
+    `${MATCH_NAMES}
+customers = pd.read_csv('customers.csv')['Name'].tolist()
+invoices = pd.read_csv('invoices.csv')['Name'].tolist()
+for row in match(invoices, customers).itertuples(index=False):
+    print(*row, sep=' | ')
+print('near-duplicates')
+for row in match(invoices, invoices, itself=True).query("match != 'none'").itertuples(index=False):
+    print(*row, sep=' | ')`,
+    { files }
+  );
+  assert.equal(short.error, undefined);
+  assert.equal(
+    short.output,
+    `{'sure': 4, 'check': 4, 'none': 4}
+sure | ACME Limited | Acme Ltd | 1.0
+check | Acme South | Acme North | 0.8
+check | Globex Corporaton | Globex Corporation | 0.97
+sure | UMBRELLA FOODS, INC. | Umbrella Foods Inc | 1.0
+sure | Umbrella Foods Inc | Umbrella Foods Inc | 1.0
+none | Zenith Optics |  | 0.39
+none | Лукойл |  | 0.15
+sure | ГАЗПРОМ | Газпром | 1.0
+none | अमूल डेयरी |  | 0.1
+check | Møller GmbH | Müller GmbH | 0.91
+check | Birch Paper Ltd | Birch Paper Inc | 0.74
+none | --- |  | 0.0
+near-duplicates
+{'sure': 1, 'check': 0, 'none': 11}
+sure | UMBRELLA FOODS, INC. | Umbrella Foods Inc | 1.0
+`
+  );
+  assert.deepEqual(getLibraries(), [], 'short lists need no download');
+
+  const long = await run(`${MATCH_NAMES}
+import numpy as np
+from sklearn.feature_extraction.text import TfidfVectorizer
+def shortlist(a, b):
+    words = TfidfVectorizer(analyzer='char_wb', ngram_range=(2, 3)).fit(a + b)
+    left, right = words.transform(a), words.transform(b).T
+    near = []
+    for start in range(0, len(a), 500):
+        near += list(np.argpartition(-(left[start:start + 500] @ right).toarray(), 5, axis=1)[:, :5])
+    return near
+FIRST = 'Harbor Summit Cedar Falcon Granite Vertex Orchid Beacon Copper Ember Glacier Juniper'.split()
+SECOND = 'Foods Logistics Dental Motors Textiles Energy Robotics Printing Marine Capital'.split()
+THIRD = 'Oslo Lima Quebec Dakar Hanoi Turin Perth Cairo Bergen Kyoto'.split()
+customers = [f'{a} {b} {c} Ltd' for a in FIRST for b in SECOND for c in THIRD]
+invoices = [name.upper().replace('LTD', 'LIMITED') if at % 2 else name[:2] + name[3:] for at, name in enumerate(customers)]
+found = match(invoices + ['Acme South'], customers + ['Acme North'], shortlist)
+unsure = found[found['match'] == 'check'].sort_values('spelling score')
+print(unsure.head(20).to_string(index=False))
+unsure.to_csv('/output/matches.csv', index=False)
+sure = found[found['match'] == 'sure']
+print((sure['name'].str.replace('LIMITED', 'LTD') == sure['closest'].str.upper()).all())`);
+  assert.equal(long.error, undefined);
+  assert.match(long.output, /^\{'sure': 600, 'check': 601, 'none': 0\}\n/);
+  assert.match(long.output, /Acme South +Acme North +0\.8/);
+  assert.match(long.output, /\nTrue\n$/);
+  assert.ok(long.output.length < 8_000, 'a model reads all of it');
+  assert.deepEqual(
+    long.files.map(({ name }) => name),
+    ['matches.csv']
+  );
+  assert.equal(
+    Buffer.from(long.files[0].base64, 'base64').toString().trim().split('\n').length,
+    602
+  );
+  assert.deepEqual(getLibraries().sort(), [...manifest.libraries['scikit-learn']].sort());
+  await end('reply');
+  return `Short lists took ${short.ms} ms, 1,201 names ${long.ms} ms.`;
+};
+
 const checks = {
   core: checkCore,
   loading: checkLoading,
   fonts: checkFonts,
   'saved-reports': checkSavedReports,
+  'name-matching': checkNameMatching,
   ...Object.fromEntries(Object.keys(libraryChecks).map((name) => [name, checkLibrary(name)])),
 };
 
