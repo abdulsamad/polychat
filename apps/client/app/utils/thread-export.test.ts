@@ -19,6 +19,7 @@ import {
   exportThreadJson,
   formatThreadForSharing,
   getExportedThinking,
+  getJsonExportNote,
   hasMediaToSave,
   isExported,
   loadThreadPage,
@@ -32,6 +33,27 @@ test('a renderer that is gone after a deploy fails as a load, not as a page', as
   );
   assert.ok(error instanceof ExportLoadError);
   assert.equal(error.cause, cause);
+});
+
+test('a JSON export says in one note what it lacks', () => {
+  const whole = { missingFiles: 0, videos: 0, canImport: true };
+  assert.equal(getJsonExportNote(whole, true), undefined);
+  assert.deepEqual(getJsonExportNote({ ...whole, videos: 1 }, true), {
+    title: "1 video isn't in the export",
+    description:
+      'The file only has its link, which can expire. Settings > Backup includes videos saved in this browser.',
+    isWarning: false,
+  });
+  // The lost files come first, and nothing else hides them.
+  assert.deepEqual(getJsonExportNote({ missingFiles: 2, videos: 3, canImport: true }, false), {
+    title: "2 files are no longer in this browser, so they aren't in the export",
+    description: "3 videos aren't in the export. The file only has their links, which can expire.",
+    isWarning: true,
+  });
+  // A backup leaves out incognito and example chats.
+  const all = { missingFiles: 1, videos: 1, canImport: false };
+  assert.match(getJsonExportNote(all, true)?.description ?? '', /use Settings > Backup/);
+  assert.doesNotMatch(getJsonExportNote(all, false)?.description ?? '', /Backup/);
 });
 
 test('found pictures are listed as links to their pages, never as the pictures', () => {
@@ -168,10 +190,24 @@ test('a JSON export holds its files, counts what is missing, and imports elsewhe
     const large = [{ ...own[0], imageAttachments: [], content: 'x'.repeat(150 * 1024 * 1024) }];
     assert.deepEqual(await exportThreadJson('Chat', thread, large), {
       missingFiles: 0,
+      videos: 0,
       canImport: false,
     });
+    const video = (video_url: object) =>
+      ({ ...own[1], type: 'video_url', video_url }) as unknown as IMessage;
+    const url = 'https://provider.example/clip';
+    const clips = [
+      video({ url, status: 'ready' }),
+      video({ url }),
+      video({ url: '', status: 'generating' }),
+      video({ url: '', status: 'failed' }),
+      video({ url, status: 'expired' }),
+      video({ url: '/demo/clip.mp4', status: 'ready' }),
+    ];
+    assert.equal((await exportThreadJson('Chat', thread, clips)).videos, 2);
     assert.deepEqual(await exportThreadJson('Chat', thread, own), {
       missingFiles: 1,
+      videos: 0,
       canImport: true,
     });
   } finally {

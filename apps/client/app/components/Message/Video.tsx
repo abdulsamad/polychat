@@ -21,18 +21,13 @@ import { finishVideoJob, isVideoJobActive } from '@/utils/video-jobs';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Spinner } from '@/components/ui/spinner';
+import { isHostedClip } from '@/utils/demo-files';
 import { getPlayerStyle } from '@/utils/video-settings';
 import VideoWaiting from './VideoWaiting';
 import { useProviderKeyStatus } from '@/hooks/useProviderKeyStatus';
 import { useVaultUnlock } from '@/hooks/useVaultUnlock';
 import useScreenWakeLock, { REPLY_AWAKE_LIMIT_MS } from '@/hooks/useScreenWakeLock';
 import { useSettingsPanel } from '@/hooks/useUrlPanel';
-
-/**
- * The example's clip is a file of this site: it plays without a key and never expires. Only the
- * app writes such a path, as the importer takes web and data addresses only.
- */
-const isHostedClip = (url: string) => url.startsWith('/demo/');
 
 interface VideoProps {
   /** The message or compare column the video belongs to. */
