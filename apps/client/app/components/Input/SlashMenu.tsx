@@ -22,6 +22,7 @@ import { modelProviderLabels } from 'utils';
 
 import { byokProviderRequestAtom, selectThreadModelAtom, threadAtom } from '@/store';
 import { cn } from '@/utils';
+import { canHighlight } from '@/utils/landing-mark';
 import { matchesWords } from '@/utils/match-words';
 import { matchModels, type SlashCommandId, type SlashInput } from '@/utils/slash-commands';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
@@ -56,6 +57,37 @@ const toolNames = { search: 'Web search', python: 'Python' };
 const row = 'min-h-9 min-w-0 rounded-lg pointer-coarse:min-h-11';
 /** A row that can't be chosen still says why, in readable text. */
 const reasonRow = 'data-[disabled=true]:opacity-100 data-[disabled=true]:text-muted-foreground';
+
+const COMMAND_HIGHLIGHT = 'slash-command';
+
+/**
+ * Colors the command's name in the message while Enter would run it. Only painted, never put in the
+ * text, which would go into the draft and could disturb an input method.
+ */
+const useCommandColor = (editor: Editor, isCommand: boolean) => {
+  useLayoutEffect(() => {
+    if (!isCommand || !canHighlight()) return;
+    const paint = () => {
+      CSS.highlights.delete(COMMAND_HIGHLIGHT);
+      if (editor.isDestroyed) return;
+      const [name] = /^\/[a-z]*/i.exec(editor.state.doc.firstChild?.textContent ?? '') ?? [];
+      if (!name) return;
+      const start = editor.view.domAtPos(1);
+      const end = editor.view.domAtPos(1 + name.length);
+      const range = new Range();
+      range.setStart(start.node, start.offset);
+      range.setEnd(end.node, end.offset);
+      CSS.highlights.set(COMMAND_HIGHLIGHT, new Highlight(range));
+    };
+    paint();
+    // The editor can draw its text anew with any change.
+    editor.on('transaction', paint);
+    return () => {
+      editor.off('transaction', paint);
+      CSS.highlights.delete(COMMAND_HIGHLIGHT);
+    };
+  }, [editor, isCommand]);
+};
 
 interface SlashMenuProps {
   editor: Editor;
@@ -136,6 +168,7 @@ const SlashMenu = ({ editor, input, models, selectedModel, keysRef, onStatus }: 
         )
       : [];
   const hasNoModel = input.type === 'model' && !shownModels.length && !offers.length;
+  useCommandColor(editor, !hasNoModel);
 
   // The best match is highlighted again whenever what is typed changes.
   const typed = JSON.stringify(input);
