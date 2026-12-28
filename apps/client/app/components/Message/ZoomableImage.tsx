@@ -212,10 +212,10 @@ const ZoomableImage = ({
     return isPhoto ? (fitted(size)?.scale ?? MIN_ZOOM) : lowestZoom(box, fitArea(size), padding);
   };
 
-  /** Whether the whole width shows, so there is nothing to move sideways to. */
+  /** Whether there is nothing to move sideways to, as with an image that has not loaded. */
   const showsWholeWidth = () => {
     const current = viewRef.current;
-    return Boolean(box && current && box.width * current.scale <= viewportSize().width + 0.5);
+    return !box || !current || box.width * current.scale <= viewportSize().width + 0.5;
   };
 
   const toLocal = (clientX: number, clientY: number): Point => {
@@ -461,13 +461,21 @@ const ZoomableImage = ({
     });
   };
 
-  /** A photo pulled well past its side edge, or flicked past it, goes to the next one. */
-  const swipe = (time: number) => {
+  /** How far the photo was pulled past its edges. One that has not loaded has none to reach. */
+  const pulledPast = (start: Point | undefined, end: Point): Point | undefined => {
+    if (!viewRef.current) return start && { x: end.x - start.x, y: end.y - start.y };
     const raw = pulled.current;
-    if (!onSwipe || !raw || wasPinch.current) return;
+    if (!raw) return undefined;
     const held = clampFor(raw, viewportSize());
-    const overX = raw.x - held.x;
-    if (Math.abs(overX) <= Math.abs(raw.y - held.y)) return;
+    return { x: raw.x - held.x, y: raw.y - held.y };
+  };
+
+  /** A photo pulled well past its side edge, or flicked past it, goes to the next one. */
+  const swipe = (time: number, start: Point | undefined, end: Point) => {
+    if (!onSwipe || wasPinch.current) return;
+    const over = pulledPast(start, end);
+    if (!over || Math.abs(over.x) <= Math.abs(over.y)) return;
+    const overX = over.x;
     const last = motion.current;
     const speed = last && time - last.time < 100 ? last.speed : 0;
     const isFlick = Math.sign(speed) === Math.sign(overX) && Math.abs(speed) > FLICK_SPEED;
@@ -481,7 +489,7 @@ const ZoomableImage = ({
     const tap = press.current;
     press.current = undefined;
     if (pointers.current.size === 0) {
-      swipe(event.timeStamp);
+      swipe(event.timeStamp, tap?.start, toLocal(event.clientX, event.clientY));
       settle();
     }
     // A long press is not a tap, nor half of a double tap.
