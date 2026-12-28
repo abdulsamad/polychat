@@ -90,6 +90,7 @@ import {
   isNumberedForkName,
   type ThreadGroup,
 } from '@/utils/thread-forks';
+import { useConnectionProblem } from '@/hooks/useConnectionProblem';
 import { useBackDismiss } from '@/hooks/useBackDismiss';
 import { useChatSearch } from '@/hooks/useChatSearch';
 import { useProjects } from '@/hooks/useProjects';
@@ -359,6 +360,7 @@ const ThreadsList = () => {
   const busyElsewhere = useAtomValue(chatsBusyElsewhereAtom);
   const threadChatErrors = useAtomValue(threadChatErrorsAtom);
   const workspaceReady = useAtomValue(workspaceReadyAtom);
+  const { problem: connectionProblem } = useConnectionProblem();
   const clearThreadChatError = useSetAtom(clearThreadChatErrorAtom);
   const removeThreadMessages = useSetAtom(removeThreadMessagesAtom);
   const navigate = useNavigate();
@@ -1393,6 +1395,23 @@ const ThreadsList = () => {
       </p>
     </div>
   );
+
+  // Whose chats to list isn't known yet, so this may be someone without any.
+  if (connectionProblem) {
+    return (
+      <>
+        {header}
+        <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto">
+          {/* No status role: the page announces the problem itself. */}
+          <p className="px-6 py-2 text-center text-sm text-balance text-muted-foreground">
+            {connectionProblem === 'offline'
+              ? "Chats show here once you're back online."
+              : 'Chats show here once PolyChat can connect.'}
+          </p>
+        </div>
+      </>
+    );
+  }
 
   if (!isPending && !threads.length && !projects.length) {
     return (
