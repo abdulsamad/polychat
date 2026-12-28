@@ -109,7 +109,7 @@ test('the notice names what was blocked, and leaves images to their own bar', ()
   assert.equal(describePreviewBlocks(['images']), undefined);
   assert.equal(
     describePreviewBlocks(['images', 'form', 'storage']),
-    "This page tried to send a form and use browser storage. Previews can't do that. Download it to try it in your browser."
+    'This page tried to send a form and use browser storage. Previews block that.'
   );
 });
 
