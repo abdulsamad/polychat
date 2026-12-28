@@ -45,6 +45,7 @@ import VideoSettingsChip from '@/components/Input/VideoSettingsChip';
 import WebSearchNotice from '@/components/Input/WebSearchNotice';
 import WebSearchToggle from '@/components/Input/WebSearchToggle';
 import EarlierFilesNotice from '@/components/Input/EarlierFilesNotice';
+import SlashCommands from '@/components/Input/SlashCommands';
 import SentDocumentNotice from '@/components/Input/SentDocumentNotice';
 import ProjectFilesNotice from '@/components/Projects/ProjectFilesNotice';
 import FileDropOverlay from '@/components/Input/FileDropOverlay';
@@ -59,6 +60,7 @@ const Text = () => {
   const aimedJobRef = useRef<{ jobId?: string; at: number } | undefined>(undefined);
   const {
     editor,
+    handleKeyRef,
     models,
     selectedModel,
     isFreeModel,
@@ -186,6 +188,12 @@ const Text = () => {
           event.preventDefault();
           void handleSubmit();
         }}>
+        <SlashCommands
+          editor={editor}
+          models={models}
+          selectedModel={selectedModel}
+          handleKeyRef={handleKeyRef}
+        />
         <EditorContent editor={editor} className="min-w-0" />
         {(imageAttachments.length > 0 || isReading) && (
           <ul className="flex min-w-0 flex-wrap gap-2 px-1 pb-0.5" aria-label="Attached files">
@@ -402,7 +410,8 @@ const Text = () => {
         <p id="composer-help" className="sr-only">
           {isChatLoading
             ? 'Press Enter to send after this reply. Press Shift and Enter for a new line.'
-            : 'Press Enter to send. Press Shift and Enter for a new line.'}
+            : 'Press Enter to send. Press Shift and Enter for a new line.'}{' '}
+          Type a slash for commands.
         </p>
         <FileDropOverlay state={fileDrop} />
       </form>

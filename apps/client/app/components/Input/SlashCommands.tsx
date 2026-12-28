@@ -1,0 +1,96 @@
+import { lazy, Suspense, useEffect, useRef, useState, type RefObject } from 'react';
+import type { Editor } from '@tiptap/react';
+import { ErrorBoundary } from 'react-error-boundary';
+import { toast } from 'sonner';
+
+import { useBackDismiss } from '@/hooks/useBackDismiss';
+import type { ModelOption } from '@/hooks/useByokModelAvailability';
+import { useSlashInput } from '@/hooks/useSlashInput';
+
+const SlashMenu = lazy(() => import('./SlashMenu'));
+
+/** How the composer's keys work the open menu. */
+export interface SlashMenuKeys {
+  move: (step: 1 | -1) => boolean;
+  /** Runs the highlighted row. False where there is none, so the key does what it usually does. */
+  choose: () => boolean;
+}
+
+export type HandleKey = (event: KeyboardEvent) => boolean;
+
+const MenuFailed = ({ onFail }: { onFail: () => void }) => {
+  useEffect(() => {
+    onFail();
+    toast.error("Commands couldn't be shown", { description: 'Reload the page and try again.' });
+  }, [onFail]);
+  return null;
+};
+
+interface SlashCommandsProps {
+  editor: Editor | null;
+  models: readonly ModelOption[];
+  selectedModel?: ModelOption;
+  /** Gets the composer's keys before it does. True means the key was used. */
+  handleKeyRef: RefObject<HandleKey>;
+}
+
+/** The commands a slash at the start of the composer offers. Focus stays in the message. */
+const SlashCommands = ({ editor, models, selectedModel, handleKeyRef }: SlashCommandsProps) => {
+  const { input, dismiss } = useSlashInput(editor);
+  const [hasFailed, setHasFailed] = useState(false);
+  const [status, setStatus] = useState('');
+  const [fail] = useState(() => () => setHasFailed(true));
+  const keysRef = useRef<SlashMenuKeys | null>(null);
+  const isOpen = Boolean(input) && !hasFailed;
+  useBackDismiss(dismiss, isOpen);
+
+  useEffect(() => {
+    handleKeyRef.current = (event) => {
+      const { key, shiftKey, ctrlKey, altKey, metaKey, isComposing, keyCode } = event;
+      // 229 is a key an input method takes.
+      if (!isOpen || isComposing || keyCode === 229) return false;
+      if (shiftKey || ctrlKey || altKey || metaKey) return false;
+
+      const keys = keysRef.current;
+      const isUsed =
+        key === 'Escape'
+          ? (dismiss(), true)
+          : key === 'ArrowDown' || key === 'ArrowUp'
+            ? Boolean(keys?.move(key === 'ArrowDown' ? 1 : -1))
+            : key === 'Enter'
+              ? // Still loading, it waits: the command must not go out as a message.
+                (keys?.choose() ?? true)
+              : key === 'Tab' && Boolean(keys?.choose());
+      if (isUsed) event.preventDefault();
+      return isUsed;
+    };
+    return () => {
+      handleKeyRef.current = () => false;
+    };
+  }, [dismiss, handleKeyRef, isOpen]);
+
+  return (
+    <>
+      {/* Always mounted, so what it says is announced. */}
+      <p role="status" className="sr-only">
+        {isOpen && status}
+      </p>
+      {isOpen && input && editor && (
+        <ErrorBoundary fallback={<MenuFailed onFail={fail} />}>
+          <Suspense fallback={null}>
+            <SlashMenu
+              editor={editor}
+              input={input}
+              models={models}
+              selectedModel={selectedModel}
+              keysRef={keysRef}
+              onStatus={setStatus}
+            />
+          </Suspense>
+        </ErrorBoundary>
+      )}
+    </>
+  );
+};
+
+export default SlashCommands;
