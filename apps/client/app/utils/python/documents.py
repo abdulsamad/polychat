@@ -191,8 +191,8 @@ def pdf_note():
         why = f"this browser couldn't get {fonts} while Python ran. A newer version of it can."
     else:
         why = (
-            f"{fonts} couldn't be downloaded. To fix it, check your connection or reload the page, "
-            "then make the PDF again."
+            f"{fonts} couldn't be downloaded. To fix it, make the PDF again once you're online. "
+            "If that doesn't help, reload the page first."
         )
     return f"The PDF shows a {UNREAD} mark in place of {shown}, because {why}"
 

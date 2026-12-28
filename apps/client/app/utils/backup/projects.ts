@@ -105,9 +105,12 @@ export const projectsSection = defineSection<StoredMedia | ProjectItem>({
     return {
       add: async (items) => {
         const lost = await files.add(items.filter(isStoredMedia));
-        const outcome = { added: 0, kept: 0, different: 0, failed: 0 };
+        const none = { added: 0, kept: 0, different: 0, failed: 0 };
+        let outcome = none;
         await context.write(() =>
           updateProjects((stored) => {
+            // It may run twice (`withRoom` in `db.ts`).
+            outcome = { ...none };
             const here = new Map(stored.map((project) => [project.id, project]));
             for (const item of items) {
               if (isStoredMedia(item)) continue;

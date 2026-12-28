@@ -111,7 +111,7 @@ export const PythonStatus = ({
         className="h-1 w-full appearance-none overflow-hidden rounded-full bg-muted [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:bg-primary"
       />
     )}
-    {progress?.phase === 'downloading' && <p>Downloaded once, then kept in this browser.</p>}
+    {progress?.phase === 'downloading' && <p>Downloaded once, then it also works offline.</p>}
   </div>
 );
 

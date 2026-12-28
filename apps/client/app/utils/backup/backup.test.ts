@@ -15,6 +15,7 @@ import {
   slowWrites,
   updateMessages,
 } from '@/utils/storage.test-helper';
+import { fakeCaches, resetCaches } from '@/utils/caches.test-helper';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -704,6 +705,39 @@ test('restored pictures never push out the ones in the history here', async () =
   const runs = await getCompareRuns();
   assert.ok(runs.filter(({ timestamp }) => timestamp < 100).every((mine) => !mine.isMediaPruned));
   assert.equal(runs.filter(({ isMediaPruned }) => !isMediaPruned).length, 20);
+});
+
+test('a restore that had to make room counts each thing once', async () => {
+  const video = (index: number) => run(index, { outputType: 'video' });
+  await saveCompareRuns(Array.from({ length: 5 }, (_, index) => video(100 + index)));
+  await updateProjects(() => [trip]);
+  await setThreads([chat(1)]);
+  await setMessages({ [id(1)]: [message(1, 'Hello')] });
+  const file = await backUp();
+  const restore = async (isFull: boolean) => {
+    const store = openWorkspace(`room-${isFull}`);
+    await saveCompareRuns(Array.from({ length: 18 }, (_, index) => video(1 + index)));
+    resetCaches();
+    const tables = ['chats', 'compareRuns', 'projects'] as const;
+    for (const table of tables) {
+      let hasFailed = !isFull;
+      failWrites(table, () => {
+        if (hasFailed) return undefined;
+        hasFailed = true;
+        return new DOMException('Full', 'QuotaExceededError');
+      });
+    }
+    // Something to give back each time.
+    const keepSome = setInterval(() => {
+      void fakeCaches.open('polychat-python').then((cache) => cache.put('/x', new Response('x')));
+    }, 0);
+    const result = await restoreBackup(file, { store, replacing: new Set() });
+    clearInterval(keepSome);
+    for (const table of tables) failWrites(table, null);
+    Reflect.deleteProperty(globalThis, 'caches');
+    return [summaries(result), notesOf(result)];
+  };
+  assert.deepEqual(await restore(true), await restore(false));
 });
 
 const isVideoTake = ({ tier, mediaBlobKey, deletedAt }: MovieTake) =>
@@ -1930,6 +1964,7 @@ test('nothing stores data outside the keys in storage-keys.ts', () => {
     'apps/client/app/utils/storage-keys.ts': /localStorage/,
     'apps/client/app/utils/db.ts': /dexie/,
     'apps/client/app/utils/byok-vault.ts': /dexie/,
+    'apps/client/app/utils/hosted-files.ts': /caches\.open/,
     'apps/client/app/components/ui/sidebar.tsx': /document\.cookie/,
   };
   const direct =

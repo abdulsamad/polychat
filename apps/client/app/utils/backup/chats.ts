@@ -324,6 +324,9 @@ export const chatsSection = defineSection<Item>({
         );
         await updateThreadsWithMessages(
           (here) => {
+            // It may run twice (`withRoom` in `db.ts`).
+            added.clear();
+            kept = copied = different = 0;
             choose(new Set<string>(here.chats.map(({ id }) => id)), here.messages);
             const isKept = (id: string) => Boolean(here.messages[id]?.length);
             return {
