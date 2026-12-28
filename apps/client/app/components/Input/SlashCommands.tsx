@@ -37,6 +37,7 @@ interface SlashCommandsProps {
   editor: Editor | null;
   models: readonly ModelOption[];
   isListing: boolean;
+  isListIncomplete: boolean;
   selectedModel?: ModelOption;
   /** Gets the composer's keys before it does. True means the key was used. */
   handleKeyRef: RefObject<HandleKey>;
@@ -48,21 +49,29 @@ const SlashCommands = ({
   editor,
   models,
   isListing,
+  isListIncomplete,
   selectedModel,
   handleKeyRef,
   sendRef,
 }: SlashCommandsProps) => {
-  const { input, dismiss } = useSlashInput(editor);
+  const { input, isFocused, dismiss } = useSlashInput(editor);
   const [hasFailed, setHasFailed] = useState(false);
   const [status, setStatus] = useState('');
   const [fail] = useState(() => () => setHasFailed(true));
   const keysRef = useRef<SlashMenuKeys | null>(null);
-  const isOpen = Boolean(input) && !hasFailed;
+  const isCommand = Boolean(input) && !hasFailed;
+  // A press elsewhere closes the menu, and the command stays one.
+  const isOpen = isCommand && isFocused;
   useBackDismiss(dismiss, isOpen);
 
   useEffect(() => {
     // Still loading, it waits: the command must not go out as a message.
-    const run = () => isOpen && (keysRef.current?.choose() ?? true);
+    const run = () => {
+      if (isOpen) return keysRef.current?.choose() ?? true;
+      // Shows what it would do first, as nothing on the page says it is a command.
+      if (isCommand) editor?.commands.focus('end');
+      return isCommand;
+    };
     sendRef.current = { isOpen, run };
     handleKeyRef.current = (event) => {
       const { key, shiftKey, ctrlKey, altKey, metaKey, isComposing, keyCode } = event;
@@ -86,7 +95,7 @@ const SlashCommands = ({
       handleKeyRef.current = () => false;
       sendRef.current = { isOpen: false, run: () => false };
     };
-  }, [dismiss, handleKeyRef, isOpen, sendRef]);
+  }, [dismiss, editor, handleKeyRef, isCommand, isOpen, sendRef]);
 
   return (
     <>
@@ -102,6 +111,7 @@ const SlashCommands = ({
               input={input}
               models={models}
               isListing={isListing}
+              isListIncomplete={isListIncomplete}
               selectedModel={selectedModel}
               keysRef={keysRef}
               onStatus={setStatus}

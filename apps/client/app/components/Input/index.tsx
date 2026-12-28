@@ -63,6 +63,7 @@ const Text = () => {
     handleKeyRef,
     models,
     isListing,
+    isListIncomplete,
     selectedModel,
     isFreeModel,
     handleSubmit,
@@ -194,6 +195,7 @@ const Text = () => {
           editor={editor}
           models={models}
           isListing={isListing}
+          isListIncomplete={isListIncomplete}
           selectedModel={selectedModel}
           handleKeyRef={handleKeyRef}
           sendRef={slashSendRef}

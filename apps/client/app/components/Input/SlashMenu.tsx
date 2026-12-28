@@ -28,7 +28,7 @@ import { readFirstLine } from '@/utils/typed-slash';
 import { matchModels, type SlashCommandId, type SlashInput } from '@/utils/slash-commands';
 import type { ByokProvider } from '@/utils/byok-vault';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
-import { fixLabels, useChatTools } from '@/hooks/useChatTools';
+import { fixLabels, useChatTools, useToolFix } from '@/hooks/useChatTools';
 import { useNewChat } from '@/hooks/useNewChat';
 import { useProviderKeyStatus } from '@/hooks/useProviderKeyStatus';
 import { useSettingsPanel } from '@/hooks/useUrlPanel';
@@ -60,6 +60,7 @@ const row = 'min-h-9 min-w-0 rounded-lg pointer-coarse:min-h-11';
 
 const WAITING = 'Loading your models...';
 const NO_MODEL = 'No model by that name. Enter sends this as text.';
+const NOT_LOADED = "Some of your models couldn't be loaded. Enter sends this as text.";
 
 const COMMAND_HIGHLIGHT = 'slash-command';
 
@@ -98,6 +99,8 @@ interface SlashMenuProps {
   models: readonly ModelOption[];
   /** More models are on their way, so what isn't here yet may still come. */
   isListing: boolean;
+  /** Some never came. */
+  isListIncomplete: boolean;
   selectedModel?: ModelOption;
   keysRef: RefObject<SlashMenuKeys | null>;
   /** What a screen reader is told as the rows change. */
@@ -109,6 +112,7 @@ const SlashMenu = ({
   input,
   models,
   isListing,
+  isListIncomplete,
   selectedModel,
   keysRef,
   onStatus,
@@ -123,6 +127,7 @@ const SlashMenu = ({
   const { requestUnlock } = useVaultUnlock();
   const { openNewChat } = useNewChat();
   const tools = useChatTools(selectedModel);
+  const fixTool = useToolFix();
 
   /** Takes the command out of the message and leaves the rest. */
   const clearCommand = () => {
@@ -170,12 +175,9 @@ const SlashMenu = ({
   };
   const setTool = (id: 'search' | 'python', isOn: boolean) => {
     const { unavailable, fix, setOn } = tools[id];
-    if (fix === 'unlock') {
-      void requestUnlock();
-      return;
-    }
-    clearCommand();
-    if (fix) openSettings(fix);
+    // Unlocked, the command can do what was asked, so it stays.
+    if (fix !== 'unlock') clearCommand();
+    if (fix) fixTool(fix);
     else if (!unavailable) setOn(isOn);
   };
 
@@ -209,12 +211,15 @@ const SlashMenu = ({
     ? locked
     : allOffers.filter(
         ({ provider, keywords }) =>
+          // The model may well be one of theirs that didn't come.
+          !isListIncomplete &&
           input.type === 'model' &&
           input.query &&
           [modelProviderLabels[provider], ...keywords].some((name) =>
             matchesWords(name, input.query)
           )
       );
+  const noModel = isListIncomplete ? NOT_LOADED : NO_MODEL;
   const hasNoModel = input.type === 'model' && !isWaiting && !shownModels.length && !offers.length;
   useCommandColor(editor, !hasNoModel);
 
@@ -279,7 +284,7 @@ const SlashMenu = ({
   const [firstRowKey] = useState(rowKey);
   useEffect(() => {
     if (isWaiting || hasNoModel) {
-      onStatus(isWaiting ? WAITING : NO_MODEL);
+      onStatus(isWaiting ? WAITING : noModel);
       return;
     }
     const count = getRows().length;
@@ -288,7 +293,7 @@ const SlashMenu = ({
     const keys =
       rowKey === firstRowKey ? ' Up and down arrows move, Enter chooses, Escape closes.' : '';
     onStatus(`${unavailable ? `${unavailable} ` : ''}${choices}${keys}`);
-  }, [hasNoModel, isWaiting, onStatus, rowKey, unavailable]);
+  }, [hasNoModel, isWaiting, noModel, onStatus, rowKey, unavailable]);
 
   return (
     <Command
@@ -362,6 +367,7 @@ const SlashMenu = ({
             offers={locked}
             tab="all"
             heading="Locked keys"
+            rowClassName={row}
             onAddProviderKey={offerKey}
           />
         )}
@@ -401,14 +407,13 @@ const SlashMenu = ({
           <KeyOfferGroup
             offers={offers}
             tab="all"
-            heading="More with your own key"
+            heading="Add a key"
+            rowClassName={row}
             onAddProviderKey={offerKey}
           />
         )}
         {(isWaiting || hasNoModel) && (
-          <p className="px-3 py-3 text-sm text-muted-foreground">
-            {isWaiting ? WAITING : NO_MODEL}
-          </p>
+          <p className="px-3 py-3 text-sm text-muted-foreground">{isWaiting ? WAITING : noModel}</p>
         )}
       </CommandList>
     </Command>

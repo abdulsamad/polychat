@@ -104,7 +104,7 @@ const useCustomEditor = () => {
   const thread = useAtomValue(threadAtom);
   const { user } = useUser();
   const accountId = user?.id ?? getAnonymousWorkspaceAccount();
-  const { models, findModel, isListing } = useByokModelAvailability();
+  const { models, findModel, isListing, isListIncomplete } = useByokModelAvailability();
   const [imageAttachments, setImageAttachments] = useAtom(composerAttachmentsAtom);
   const setWaitingFiles = useSetAtom(waitingFilesAtom);
   const setPromptChars = useSetAtom(promptCharsAtom);
@@ -597,6 +597,7 @@ const useCustomEditor = () => {
     // The composer's model picker reads these, so the page runs one fewer model discovery.
     models,
     isListing,
+    isListIncomplete,
     selectedModel,
     isFreeModel,
     handleSubmit,

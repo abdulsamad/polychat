@@ -71,6 +71,18 @@ test('a tool offers on and off, or only what was asked for', () => {
   });
 });
 
+test('on is a choice as off is, and only by itself', () => {
+  assert.deepEqual(read('/search on'), { type: 'tool', id: 'search', choices: [true], length: 10 });
+  assert.deepEqual(read('/python ON '), {
+    type: 'tool',
+    id: 'python',
+    choices: [true],
+    length: 11,
+  });
+  assert.equal(read('/search on this day')?.length, 8);
+  assert.equal(read('/search on', false)?.length, 8);
+});
+
 test('a message after a tool stays, without the command', () => {
   const line = '/search latest news';
   const input = read(line);
