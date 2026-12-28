@@ -89,6 +89,11 @@ test('dates and times are written as Excel writes them', () => {
     [0.5, 'h:mm AM/PM', '12:00 PM'],
     [1.5, '[h]:mm', '36:00'],
     [0.75, '[mm]:ss', '1080:00'],
+    [59.7 / 86_400, '[m]:ss.00', '0:59.70'],
+    [119.8 / 86_400, '[mm]:ss.00', '01:59.80'],
+    [3599.7 / 86_400, '[h]:mm:ss.000', '0:59:59.700'],
+    [0.999999, '[h]:mm:ss', '23:59:59'],
+    [1.25 + 59.7 / 86_400, '[h]:mm:ss.0', '30:00:59.7'],
   ] as const)
     assert.equal(format(value, code), expected, `${value} as ${code}`);
   assert.equal(format(1, 'yyyy-mm-dd', true), '1904-01-02');
