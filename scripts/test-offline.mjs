@@ -424,6 +424,22 @@ const checks = {
     assert.equal(page.loads, 1);
   },
 
+  'the commands menu opens offline, though it was never used': async (context) => {
+    await useAccount(context, 'user_1');
+    site.isDown = true;
+    await context.setOffline(true);
+    const page = await open(context);
+    await showsApp(page, 'Secret plan');
+    await page.locator('.composer-editor').click();
+    await page.keyboard.type('/');
+    await page.getByRole('option', { name: /model/i }).first().waitFor();
+    assert.equal(await page.getByText("Commands couldn't be shown").count(), 0);
+    await page.keyboard.type('new');
+    await page.keyboard.press('Enter');
+    await until(page, () => !document.querySelector('.composer-editor').innerText.trim());
+    assert.equal(page.loads, 1);
+  },
+
   "after signing out, that account's chats never open offline": async (context) => {
     await useAccount(context, 'user_1');
     const page = await open(context);
