@@ -118,11 +118,16 @@ export const offlineOptions: Partial<VitePWAOptions> = {
                   if (!new URL(key.url).searchParams.has('saved-page')) continue;
                   const page = await cache.match(key);
                   const html = (await page?.clone().text()) ?? '';
-                  const files: string[] = html.match(/\/assets\/[\w.-]+\.(?:js|css)/g) ?? [];
+                  // The page names what it starts with, and its route manifest every page's code. One
+                  // missing there would have React Router reload without end.
+                  const manifest = html.match(/\/assets\/manifest-\w+\.js/)?.[0];
+                  const routes = manifest && (await caches.match(manifest, { ignoreVary: true }));
+                  const named = html + ((routes && (await routes.text())) || '');
+                  const files: string[] = named.match(/\/assets\/[\w.-]+\.(?:js|css)/g) ?? [];
                   const found = await Promise.all(
                     files.map((file) => caches.match(file, { ignoreVary: true }))
                   );
-                  if (!files.length || found.includes(undefined)) continue;
+                  if (!routes || found.includes(undefined)) continue;
                   if (live && files.includes(live)) return page;
                   newest ??= page;
                 }
@@ -169,6 +174,12 @@ export const offlineOptions: Partial<VitePWAOptions> = {
  * again.
  */
 const keepWhole = (files: KeptFile[]) => {
+  const names = new Set(files.map(({ url }) => `/${url}`));
+  /** A deploy at the wrong moment can answer with the page of another version. */
+  const isOwnPage = async (page: Response) =>
+    ((await page.text()).match(/\/assets\/[\w.-]+\.(?:js|css)/g) ?? []).every((file) =>
+      names.has(file)
+    );
   const mend = async () => {
     const name = (await caches.keys()).find((key) => key.includes('-precache-'));
     if (!name) return;
@@ -178,11 +189,16 @@ const keepWhole = (files: KeptFile[]) => {
       // As Workbox names them.
       const key = new URL(url, location.href);
       if (revision) key.searchParams.set('__WB_REVISION__', revision);
-      if (stored.has(key.href)) continue;
+      const isPage = url.startsWith('/?');
+      if (stored.has(key.href)) {
+        const page = isPage && (await cache.match(key.href));
+        if (!page || (await isOwnPage(page))) continue;
+      }
       const response = await fetch(url, { cache: revision ? 'reload' : 'default' });
-      const isPage = Boolean(response.headers.get('Content-Type')?.startsWith('text/html'));
+      const isHtml = Boolean(response.headers.get('Content-Type')?.startsWith('text/html'));
       // Gone from the server, so this version stays as it is until the next one is here.
-      if (!response.ok || isPage !== url.startsWith('/?')) return;
+      if (!response.ok || isHtml !== isPage) return;
+      if (isPage && !(await isOwnPage(response.clone()))) return;
       await cache.put(key.href, response);
     }
   };

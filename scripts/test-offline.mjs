@@ -242,6 +242,40 @@ const checks = {
     assert.equal(offline.loads, 1);
   },
 
+  "a version that lacks a page's code is not opened": async (context) => {
+    const first = await open(context);
+    await hasWorker(first);
+    // Named only in the route manifest. React Router would reload for it without end.
+    await first.evaluate(async () => {
+      for (const name of await caches.keys()) {
+        const cache = await caches.open(name);
+        for (const key of await cache.keys()) {
+          if (/\/messages-/.test(key.url)) await cache.delete(key);
+        }
+      }
+    });
+    await first.close();
+    site.isDown = true;
+    const page = await context.newPage();
+    await assert.rejects(page.goto(origin));
+  },
+
+  'a page kept from another version is replaced at the next visit': async (context) => {
+    site.versionAtSavedPage = 'newer';
+    const first = await open(context);
+    await hasWorker(first);
+    await first.close();
+    // That deploy is taken back.
+    site.versionAtSavedPage = '';
+    site.version = 'older';
+    const visit = await open(context);
+    await visit.waitForTimeout(3000);
+    await visit.close();
+    site.isDown = true;
+    const offline = await open(context);
+    assert.equal(await openedVersion(offline), 'older');
+  },
+
   'a page of another version than its files is not opened': async (context) => {
     const first = await open(context);
     await hasWorker(first);
