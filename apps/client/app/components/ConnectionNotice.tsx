@@ -10,6 +10,8 @@ import { useIsOffline } from '@/hooks/useIsOffline';
 
 /** A short drop-out isn't worth a notice, nor a short return worth taking it away: both move the chat. */
 const CHANGE_AFTER_MS = 1000;
+/** As the connection returns, sign-in seems out of reach until it is asked again, a moment later. */
+const SWAP_AFTER_MS = 100;
 
 const NOTICES = {
   offline: {
@@ -46,12 +48,16 @@ const ConnectionNotice = () => {
   // Asked again by itself as the connection comes back, sign-in may well load: nothing to say yet.
   else if (hasFailed && (!isRetrying || wasPressed)) problem = 'unreachable';
 
-  // One reason takes the place of another at once, in the same notice.
-  if (problem && problem !== lastProblem) {
-    setLastProblem(problem);
-    setWasPressed(false);
-    setHasRetried(false);
-  }
+  // One reason takes the place of another in the same notice.
+  useEffect(() => {
+    if (!problem) return;
+    const timer = setTimeout(() => {
+      setLastProblem(problem);
+      setWasPressed(false);
+      setHasRetried(false);
+    }, SWAP_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [problem]);
 
   const hasProblem = Boolean(problem);
   useEffect(() => {
@@ -73,7 +79,7 @@ const ConnectionNotice = () => {
     }
   }, [problem]);
 
-  const kind = isShown ? (problem ?? lastProblem) : undefined;
+  const kind = isShown ? lastProblem : undefined;
   const isVisible = Boolean(kind);
 
   // Toasts open below it, or they would cover its button.
@@ -119,7 +125,7 @@ const ConnectionNotice = () => {
               </AlertDescription>
             </div>
           </div>
-          {problem === 'unreachable' && (
+          {problem && kind === 'unreachable' && (
             <Button
               type="button"
               variant="outline"

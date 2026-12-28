@@ -1,6 +1,6 @@
 // Run: pnpm test offline-account
 import assert from 'node:assert/strict';
-import { beforeEach, test } from 'node:test';
+import { after, beforeEach, test } from 'node:test';
 
 const stored = new Map<string, string>();
 let isBlocked = false;
@@ -42,6 +42,9 @@ beforeEach(() => {
   canReachSite = false;
   setOnline(true);
 });
+
+// Ends the checks, which would keep this process open.
+after(() => setOnline(true));
 
 test('the account last here stands in, until sign-in answers', () => {
   rememberAccount('user_1');
@@ -95,23 +98,34 @@ test('online without sign-in, own keys work and free models wait', () => {
   assert.equal(getRequestProblem('google', true), undefined);
 });
 
-test('a sign-out in another tab closes the account that stands in here', () => {
-  rememberAccount('user_1');
-  startOfflineAccount();
-  const stop = followSignOut();
-  const say = (key: string, newValue: string) =>
-    page.dispatchEvent(Object.assign(new Event('storage'), { key, newValue }));
-  say('theme', 'signed-out');
-  say('last-account', 'user_2');
-  assert.deepEqual(getOfflineAccount(), { userId: 'user_1' });
-  say('last-account', 'signed-out');
-  assert.deepEqual(getOfflineAccount(), { userId: null });
-  stop();
+test('the account that stands in closes once it is no longer the one of this browser', () => {
+  for (const next of ['signed-out', 'user_2', null]) {
+    endOfflineAccount();
+    rememberAccount('user_1');
+    startOfflineAccount();
+    const stop = followSignOut();
+    page.dispatchEvent(new Event('storage'));
+    assert.deepEqual(getOfflineAccount(), { userId: 'user_1' });
+    if (next) stored.set('last-account', next);
+    else stored.clear();
+    page.dispatchEvent(new Event('storage'));
+    assert.deepEqual(getOfflineAccount(), { userId: null });
+    stop();
+  }
 });
 
-test('a browser that is wrong about being offline refuses nothing', async () => {
-  canReachSite = true;
+test('a browser that is wrong about being offline refuses nothing, and is checked again', async () => {
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
   setOnline(false);
-  await new Promise((resolve) => setImmediate(resolve));
+  await settle();
+  assert.match(getRequestProblem('openai', true) ?? '', /offline/);
+  canReachSite = true;
+  page.dispatchEvent(new Event('focus'));
+  await settle();
   assert.equal(getRequestProblem('openai', true), undefined);
+  // The connection does go, and such a browser has nothing new to say.
+  canReachSite = false;
+  page.dispatchEvent(new Event('focus'));
+  await settle();
+  assert.match(getRequestProblem('openai', true) ?? '', /offline/);
 });

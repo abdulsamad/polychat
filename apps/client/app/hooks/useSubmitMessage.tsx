@@ -518,9 +518,6 @@ const useSubmitMessage = () => {
       const chatId = open?.id;
       if (!chatId) return send();
       if (isRefused(switchTo?.settings ?? open.settings)) return false;
-      // Prompts on hold go out first, each to the model it was written for.
-      const onHold = store.get(threadQueuePausedAtom) && store.get(threadQueuedJobsAtom)[0];
-      if (onHold && isRefused(onHold.thread.settings)) return false;
       let hasWaited = isTurnTaken(chatId);
       if (hasWaited) onWait?.();
       const isOpen = () =>
@@ -580,13 +577,17 @@ const useSubmitMessage = () => {
 
   const submitMessage = useCallback(
     /** `onWait` is called if it can't go at once, when the person may go on typing. */
-    (rawPrompt: string, imageAttachments?: ImageAttachment[], onWait?: () => void) =>
-      sendWithFiles(
+    async (rawPrompt: string, imageAttachments?: ImageAttachment[], onWait?: () => void) => {
+      // Prompts on hold go out before a new one, each to the model it was written for.
+      const onHold = store.get(threadQueuePausedAtom) && store.get(threadQueuedJobsAtom)[0];
+      if (onHold && isRefused(onHold.thread.settings)) return false;
+      return sendWithFiles(
         () => store.get(retryRunAtom).unsentRun,
         () => submit(rawPrompt, imageAttachments),
         { onWait, onMissing: () => toast.info(EARLIER_PROMPT_WAITS) }
-      ),
-    [sendWithFiles, store, submit]
+      );
+    },
+    [isRefused, sendWithFiles, store, submit]
   );
 
   const editMessage = useCallback(

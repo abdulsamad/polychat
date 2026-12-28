@@ -39,8 +39,9 @@ export const setSignInRetrying = (next: boolean) => {
 
 /** Whether an attempt never ended. Another would wait for it, so only a reload helps. */
 export const isSignInStuck = () => isStuck;
-export const setSignInStuck = () => {
-  isStuck = true;
+export const setSignInStuck = (next: boolean) => {
+  if (isStuck === next) return;
+  isStuck = next;
   notify();
 };
 
@@ -67,15 +68,25 @@ export const startOfflineAccount = () => {
   notify();
 };
 
-/** Closes the account that stands in here once another tab signs it out. */
+/** Closes the account that stands in here once it is no longer the one of this browser. */
 export const followSignOut = () => {
-  const onStorage = ({ key, newValue }: StorageEvent) => {
-    if (key !== LAST_ACCOUNT_KEY || newValue !== SIGNED_OUT || !account?.userId) return;
+  const check = () => {
+    if (!account?.userId) return;
+    try {
+      if (getDeviceStorage().getItem(LAST_ACCOUNT_KEY) === account.userId) return;
+    } catch {
+      // It can't be told any more whose chats these are.
+    }
     account = { userId: null };
     notify();
   };
-  window.addEventListener('storage', onStorage);
-  return () => window.removeEventListener('storage', onStorage);
+  window.addEventListener('storage', check);
+  // A page that Back brings back was told nothing meanwhile.
+  window.addEventListener('pageshow', check);
+  return () => {
+    window.removeEventListener('storage', check);
+    window.removeEventListener('pageshow', check);
+  };
 };
 
 export const endOfflineAccount = () => {
