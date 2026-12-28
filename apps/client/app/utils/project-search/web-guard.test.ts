@@ -771,6 +771,65 @@ test('a reply is told that the web went off only where it had the web', async ()
   assert.match(await ask(firecrawl), WHY_OFF);
 });
 
+const NO_SEARCH = /do not offer to search the web in the next message/;
+const LINK_AGAIN = /send the link again in their next message/;
+const PICTURES_AGAIN = /ask for them in their next message/;
+
+test('with web search off, only the link or the pictures are offered for the next message', async () => {
+  const pictures = { imageSearchKey: 'fc-not-a-real-key' };
+  const ask = async (at: number, options: Partial<Options>) => {
+    const [provider, model, reply] = kinds[at];
+    const { calls, errors } = await run(
+      provider,
+      model,
+      [() => reply([], [search]), () => reply(['Thirty.'], [])],
+      { projectSearch: projectSearch(), modelConfig: { webSearch: false }, ...options }
+    );
+    assert.deepEqual(errors, []);
+    return JSON.stringify(calls[1].body);
+  };
+  // Claude and Gemini open a link with search off too.
+  for (const at of [0, 1]) {
+    const linked = await ask(at, {});
+    assert.match(linked, LINK_AGAIN);
+    assert.match(linked, NO_SEARCH);
+    assert.doesNotMatch(linked, WHY_OFF);
+    assert.doesNotMatch(linked, PICTURES_AGAIN);
+    const both = await ask(at, pictures);
+    assert.match(both, LINK_AGAIN);
+    assert.match(both, PICTURES_AGAIN);
+    // Without a link the reply had nothing of the web.
+    assert.doesNotMatch(await ask(at, { prompt: 'What are our refunds?' }), NO_SEARCH);
+  }
+  const onlyPictures = await ask(4, pictures);
+  assert.match(onlyPictures, PICTURES_AGAIN);
+  assert.match(onlyPictures, NO_SEARCH);
+  assert.doesNotMatch(onlyPictures, LINK_AGAIN);
+  assert.doesNotMatch(onlyPictures, WHY_OFF);
+  // With search on, the next message has the web again.
+  const searching = await ask(0, { ...pictures, modelConfig: { webSearch: true } });
+  assert.match(searching, WHY_OFF);
+  for (const each of [NO_SEARCH, LINK_AGAIN, PICTURES_AGAIN]) assert.doesNotMatch(searching, each);
+});
+
+test('after a refused search, the next message is not said to have one', async () => {
+  const { calls } = await run(
+    'google',
+    'gemini-3.8-flash',
+    [
+      () => Response.json({ error: { code: 429, message: 'Quota', status: 'X' } }, { status: 429 }),
+      () => viaGoogle([], [search]),
+      () => viaGoogle(['Thirty.'], []),
+    ],
+    { projectSearch: projectSearch() }
+  );
+  assert.equal(calls.length, 3);
+  const told = JSON.stringify(calls[2].body);
+  assert.match(told, LINK_AGAIN);
+  assert.match(told, NO_SEARCH);
+  assert.doesNotMatch(told, WHY_OFF);
+});
+
 test('the tools read the same whatever the project has', async () => {
   const send = async (text: string) => {
     const { calls } = await run('ollama', 'llama3.2', [() => viaChatApi(['Hi'], [])], {

@@ -638,7 +638,8 @@ export const streamByokText = async ({
   let firstClosedStep = Infinity;
   // Claude refuses a request whose tools differ from those its thinking or a waiting search had.
   let closesAllTools = false;
-  let hasWeb = false;
+  let hasSearch = false;
+  let hasLinkTool = false;
   const lateWebCall = new AbortController();
   const begunCalls = new Set<string>();
   /** Whether Claude began it after it read the project, which it was told it can't. */
@@ -793,7 +794,15 @@ export const streamByokText = async ({
           onRead: () => {
             isWebClosed = true;
           },
-          getEnds: () => (closesAllTools ? 'tools' : hasWeb ? 'web' : undefined),
+          getEnds: () =>
+            hasSearch || hasLinkTool || picturesKey
+              ? {
+                  allTools: closesAllTools,
+                  search: hasSearch,
+                  link: hasLinkTool,
+                  pictures: Boolean(picturesKey),
+                }
+              : undefined,
           send: (part) => sendProjectPart?.(part),
         })
       : undefined;
@@ -874,7 +883,8 @@ export const streamByokText = async ({
   ) => {
     const webTools = toWebTools(withSearch);
     closesAllTools = Boolean(webTools) && providerName === 'anthropic';
-    hasWeb = Boolean(webTools || firecrawlTools);
+    hasSearch = Boolean(firecrawlKey || (webTools && withSearch));
+    hasLinkTool = Boolean(webTools && ('web_fetch' in webTools || 'url_context' in webTools));
     const useResponsesApi =
       keepsThinkingWithTools || Boolean(webTools && webAccess?.searchUsesResponsesApi);
     // The page reader is there only while the prompt has a link, and a cache belongs to its tools.
