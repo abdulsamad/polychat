@@ -5,60 +5,19 @@ import type { ImageAttachment } from 'utils';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
-import { DEMO_FILE_PROBLEM, DemoFileError } from '@/utils/demo-files';
+import { DemoFileError } from '@/utils/demo-files';
 import { downloadAttachment } from '@/utils/download-attachment';
 import { readTextOfFile } from '@/utils/file-text';
-import type { FileText as Text, FileTextProblem, FileTextResult } from '@/utils/file-text/read';
+import type { FileText as Text, FileTextResult } from '@/utils/file-text/read';
 import { HOSTED_DOCUMENT_CHARS, isTextFile } from '@/utils/python/chat-files';
 import { markLanding } from '@/utils/landing-mark';
 import { findInText } from '@/utils/message-landing';
-import { FILE_MISSING_TEXT } from '@/utils/stored-files';
 import type { SearchSnippet } from '@/utils/thread-search';
+import FileProblem, { problems } from './FileProblem';
 import { FilePart, markClassNames } from './pieces';
-
-const problems: Record<FileTextProblem, { title: string; detail: string }> = {
-  missing: { title: FILE_MISSING_TEXT, detail: 'Attach it again to read it.' },
-  'not-loaded': DEMO_FILE_PROBLEM,
-  damaged: {
-    title: "This file can't be read",
-    detail: 'It may be damaged or locked with a password. You can still download it.',
-  },
-  'too-slow': {
-    title: 'This took too long, so it was stopped',
-    detail: 'You can still download the file.',
-  },
-  unavailable: {
-    title: "The file couldn't be opened here",
-    detail: 'Reload the page and try again, or download the file.',
-  },
-};
 
 const countPictures = (count: number, hasRepeats: boolean) =>
   count === 1 ? '1 picture' : `${count.toLocaleString()} ${hasRepeats ? 'different ' : ''}pictures`;
-
-const Problem = ({
-  title,
-  detail,
-  onRetry,
-}: {
-  title: string;
-  detail?: string;
-  onRetry?: () => void;
-}) => (
-  <div className="flex flex-1 flex-col items-center justify-center gap-1 px-4 text-center">
-    <h3 className="font-semibold">{title}</h3>
-    {detail && <p className="text-sm text-muted-foreground">{detail}</p>}
-    {onRetry && (
-      <Button
-        type="button"
-        variant="outline"
-        className="mt-3 pointer-coarse:h-11"
-        onClick={onRetry}>
-        Try again
-      </Button>
-    )}
-  </div>
-);
 
 /** What the text lacks, so nobody takes it for the whole file. */
 const Notes = ({ text }: { text: Text }) => {
@@ -201,7 +160,7 @@ const FileText = ({ attachment, find }: { attachment: ImageAttachment; find?: Se
         </div>
       )}
       {problem && (
-        <Problem
+        <FileProblem
           {...problems[problem]}
           onRetry={
             problem === 'not-loaded'
@@ -214,7 +173,7 @@ const FileText = ({ attachment, find }: { attachment: ImageAttachment; find?: Se
         />
       )}
       {isEmpty && (
-        <Problem
+        <FileProblem
           title={isPlain ? 'This file is empty' : 'There is no text in this file'}
           detail={
             text.pictures
