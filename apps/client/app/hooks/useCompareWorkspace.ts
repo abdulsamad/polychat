@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useAtomValue, useSetAtom } from 'jotai';
-import { useAuth, useUser } from '@clerk/react-router';
+import { useAuth, useUser } from '@/hooks/useAccount';
 import { toast } from 'sonner';
 
 import {

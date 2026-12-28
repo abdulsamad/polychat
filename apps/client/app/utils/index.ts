@@ -126,7 +126,13 @@ export const getName = (user: ReturnType<typeof useUser>['user']) => {
   // Signed-out visitors see their own messages labelled as theirs, not as a generic account.
   if (!user) return 'You';
 
-  return user?.fullName || user.firstName || user.emailAddresses[0].emailAddress.split('@')[0];
+  return (
+    user.fullName ||
+    user.firstName ||
+    // An account that stands in for sign-in has none.
+    user.emailAddresses[0]?.emailAddress.split('@')[0] ||
+    'You'
+  );
 };
 
 /** Saves a blob as a file through a temporary link. */

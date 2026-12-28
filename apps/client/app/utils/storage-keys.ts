@@ -39,6 +39,9 @@ export const storedKeys = {
   'anonymous-workspace-account': {
     leftOut: 'Names this browser. A second browser with the same name would be mistaken for it.',
   },
+  'last-account': {
+    leftOut: 'Whose chats this browser opens offline. Another browser has its own.',
+  },
   'has-seen-started-toast': { leftOut: 'Only says a welcome was shown in this browser.' },
   'polychat-web-search-notice-seen': {
     leftOut: 'Each browser says once that a search may cost money.',
