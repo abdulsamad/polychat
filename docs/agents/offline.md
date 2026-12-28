@@ -21,6 +21,7 @@ A service worker keeps the app's own files, so the app opens offline and later v
 
 - Files are kept under their hash, not their address, so a new version downloads only those that changed. A kept file is checked each time, like a download.
 - Chats come first. Nothing is kept past half of the browser's space, and a write in `utils/db.ts` that finds no room deletes all these files and runs once more (`withRoom`). So put every new write that adds data in it, and let its callbacks run twice.
+- Progress is only that of a real download, and of what is missing: with everything kept, nothing may say "Downloading".
 - Files that the app no longer lists go when that kind is next used, but only a day after they were kept, or a tab still open with another version would delete the new one's.
 
 Run `utils/hosted-files.test.ts` after changing it.

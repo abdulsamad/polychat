@@ -79,12 +79,35 @@ test('a file is downloaded once, and then comes from this browser', async () => 
   assert.equal(await read(openPage([numpy]), numpy), 'one');
   assert.deepEqual(takeAsked(), ['/v1/numpy']);
   hosted = {};
-  const progress: number[] = [];
-  const page = openPage([numpy]);
-  assert.equal(await read(page, numpy), 'one');
-  await page.get([numpy], { onProgress: (loaded, total) => progress.push(loaded, total) });
+  assert.equal(await read(openPage([numpy]), numpy), 'one');
   assert.deepEqual(takeAsked(), []);
-  assert.deepEqual(progress, [0, 3]);
+});
+
+test('progress is only that of a real download, and of what is missing', async () => {
+  const page = openPage([numpy, font]);
+  const progress: number[][] = [];
+  const onProgress = (...said: number[]) => progress.push(said);
+  await page.get([numpy], { onProgress });
+  assert.deepEqual(progress.splice(0), [[0, numpy.size]]);
+  await page.get([numpy], { onProgress });
+  assert.deepEqual(progress, []);
+  await page.get([numpy, font], { onProgress });
+  assert.deepEqual(progress.splice(0), [[0, font.size]]);
+});
+
+test('a quick answer is not called a download, and a slow one is, before anything arrives', async () => {
+  const progress: number[][] = [];
+  const onProgress = (...said: number[]) => progress.push(said);
+  await openPage([numpy]).get([numpy], { onProgress, quietMs: 200 });
+  assert.deepEqual(progress, []);
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (...given) => {
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    return realFetch(...given);
+  };
+  await openPage([font]).get([font], { onProgress, quietMs: 20 });
+  globalThis.fetch = realFetch;
+  assert.deepEqual(progress[0], [0, font.size]);
 });
 
 test('one still being written is waited for, though its bytes were handed on', async () => {
@@ -161,9 +184,14 @@ test('a stop and a stall end a download', async () => {
       init?.signal?.addEventListener('abort', end);
     });
   const page = openPage([numpy], { stallMs: 20 });
-  await assert.rejects(page.get([numpy], { signals: [undefined, stopped.signal] }), /Ended/);
-  await assert.rejects(page.get([numpy]), /Ended/);
+  const results = await Promise.allSettled([
+    page.get([numpy], { signals: [undefined, stopped.signal] }),
+    page.get([numpy]),
+  ]);
   globalThis.fetch = realFetch;
+  for (const result of results) {
+    assert.equal(result.status === 'rejected' && result.reason.name, 'AbortError');
+  }
 });
 
 test('a browser without this storage only downloads', async () => {

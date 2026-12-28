@@ -54,10 +54,11 @@ const Privacy = () => (
         reloading the tab doesn&apos;t lose it. In an incognito chat it isn&apos;t.
       </p>
       <p>
-        Your browser also keeps PolyChat&apos;s own code, fonts and icons, and the parts of Python
-        that code has used, so the app opens faster. Nothing you write is in them. Your browser also
-        remembers which account was last used here, so your chats open without a connection. Once
-        you log out in PolyChat on this browser, they don&apos;t.
+        Your browser also keeps PolyChat&apos;s own code, fonts and icons, so the app opens faster.
+        It keeps the parts of Python that code has used too, so code starts sooner and runs without
+        a connection. Nothing you write is in any of them. Your browser also remembers which account
+        was last used here, so your chats open without a connection. Once you log out in PolyChat on
+        this browser, they don&apos;t.
       </p>
       <p>
         API keys you save are encrypted and locked with your passkey or passphrase. A key you use
