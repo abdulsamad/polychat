@@ -146,6 +146,8 @@ test('Every profile but the translator is told what the HTML preview can do', ()
     const { prompt } = getAssistantConfig(code, 'en-US', 'Be brief.');
     assert.equal(prompt.includes('live preview'), code !== 'grammar-corrector', code);
   }
+  // A calculator was once written in Python, which takes no input here.
+  assert.match(getAssistantConfig('normal').prompt, /do not write or run Python for it/);
   // Before the person's own instructions, which have the last word.
   const { prompt } = getAssistantConfig('custom', 'en-US', 'Be brief.');
   assert.ok(prompt.indexOf('live preview') < prompt.indexOf("User's custom instructions"));
