@@ -27,6 +27,7 @@ import type {
 import { MAX_ASSISTANT_NAME, type AssistantRef } from '@/utils/assistants';
 import { exact, oneOf, text } from '@/utils/backup/section';
 import { CONTEXT_MESSAGE_LIMITS } from '@/utils/chat-context';
+import { MAX_EDITED_PICTURES, MAX_PICTURE_DESCRIPTION } from '@/utils/chat-pictures';
 import { pythonRunSchema } from '@/utils/python/results';
 import type { ReplyCost } from '@/utils/reply-cost';
 import type { SavedReplyRequest } from '@/utils/reply-requests';
@@ -121,6 +122,9 @@ const attachment = exact<ImageAttachment>({
   fileId: optional(z.string().refine(isFileId)),
   width: side,
   height: side,
+  description: optional(z.string().transform((text) => text.slice(0, MAX_PICTURE_DESCRIPTION))),
+  madeFrom: each(z.string().min(1).max(200), MAX_EDITED_PICTURES),
+  editOf: optional(z.string().min(1).max(200)),
 })
   // A backup has the file beside the chat. An export has it in the chat, unless it was gone.
   .refine((file) => file.dataUrl || file.fileId)
@@ -429,6 +433,24 @@ const withoutProjectSources = (message: IMessage): IMessage => {
   return { ...message, projectSearch };
 };
 
+/** A picture an image model answered with goes by its message's id, which is new here. */
+const withNewPictureIds = (message: IMessage, newIds: ReadonlyMap<unknown, string>): IMessage => {
+  const change = (file: ImageAttachment): ImageAttachment =>
+    file.editOf || file.madeFrom
+      ? {
+          ...file,
+          ...(file.editOf && { editOf: newIds.get(file.editOf) ?? file.editOf }),
+          ...(file.madeFrom && { madeFrom: file.madeFrom.map((id) => newIds.get(id) ?? id) }),
+        }
+      : file;
+  const { imageAttachments, fileAttachments } = message;
+  return {
+    ...message,
+    ...(imageAttachments && { imageAttachments: imageAttachments.map(change) }),
+    ...(fileAttachments && { fileAttachments: fileAttachments.map(change) }),
+  };
+};
+
 /** The chat in an exported file's text, or why it can't be imported. */
 export const parseThreadExport = (
   text: string,
@@ -444,6 +466,9 @@ export const parseThreadExport = (
   if (!parsed.success) return { ok: false, reason: "isn't a PolyChat chat export" };
   const { thread, messages } = parsed.data;
   if (!messages.length) return { ok: false, reason: 'has no messages' };
+  const read = messages.map((item) => withoutProjectSources(readMessage(item, newId)));
+  const { messages: exported } = json as { messages: { id?: unknown }[] };
+  const newIds = new Map(exported.map(({ id }, at) => [id, read[at].id]));
 
   return {
     ok: true,
@@ -452,7 +477,7 @@ export const parseThreadExport = (
       name: thread.metadata.name.replace(/\s*\(imported\)$/, '').trim() || 'Chat',
       settings: readSettings(thread.settings),
       version: thread.metadata.version,
-      messages: messages.map((item) => withoutProjectSources(readMessage(item, newId))),
+      messages: read.map((message) => withNewPictureIds(message, newIds)),
     },
   };
 };

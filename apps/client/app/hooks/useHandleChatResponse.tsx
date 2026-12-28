@@ -22,6 +22,7 @@ import {
   type ChatJob,
   type IMessage,
   moreRunsQuestionsAtom,
+  pictureQuestionsAtom,
   removeThreadMessageAtom,
   upsertThreadMessageAtom,
 } from '@/store';
@@ -42,7 +43,10 @@ import { getSentThinking } from '@/utils/model-capabilities';
 import { getJobTools } from '@/utils/request-keys';
 import { getVideoSettings, getVideoShape } from '@/utils/video-settings';
 import { startPythonReply } from '@/utils/python';
+import type { ImageToolOptions } from '@/utils/byok-providers';
+import { listChatPictures, type ChatPicture } from '@/utils/chat-pictures';
 import { askForMoreRuns } from '@/utils/python/more-runs';
+import { askInReply } from '@/utils/reply-question';
 import { getNoteOnRun, isDocument, isPythonFile } from '@/utils/python/chat-files';
 import {
   countPromptChars,
@@ -57,8 +61,10 @@ import {
 import {
   isKeptHere,
   MissingFileError,
+  isPointer,
   nameMissingFiles,
   readReferences,
+  withFile,
   withFiles,
 } from '@/utils/stored-files';
 import { DemoFileError } from '@/utils/demo-files';
@@ -130,6 +136,7 @@ const useHandleChatResponse = () => {
   const removeThreadMessage = useSetAtom(removeThreadMessageAtom);
   const setByokHint = useSetAtom(byokHintAtom);
   const setMoreRunsQuestions = useSetAtom(moreRunsQuestionsAtom);
+  const setPictureQuestions = useSetAtom(pictureQuestionsAtom);
   const store = useStore();
   const [isPending, startTransition] = useTransition();
 
@@ -381,10 +388,16 @@ const useHandleChatResponse = () => {
           apiKey && findModel(thread.settings.model)?.supportsTools !== false
             ? imageModels.filter((model) => model.provider === provider && !model.disabled)
             : [];
-        const imageToolModel =
-          providerImageModels.find(
-            (model) => !referenceImages.length || model.supportsImageReferences
-          ) ?? providerImageModels[0];
+        const [imageToolModel] = providerImageModels;
+        const editModel = providerImageModels.find((model) => model.supportsImageReferences);
+        // Without a model that can, one chosen to be changed is still listed, so it's said.
+        const canEdit = editModel || askedFiles.some(({ editOf }) => editOf);
+        const chatPictures = canEdit
+          ? listChatPictures(
+              thread.settings.conversationContextMode === 'multi-turn' ? messages : [],
+              { content: prompt, imageAttachments: askedFiles }
+            )
+          : [];
 
         const option = findModel(thread.settings.model);
         const {
@@ -508,20 +521,38 @@ const useHandleChatResponse = () => {
             now - requestStartedAt - pausedMs - (now - (pythonWaitStartedAt ?? now))
           );
         };
-        const askForMore = async () => {
+        const waitForAnswer = async <T,>(ask: () => Promise<T>) => {
           const askedAt = performance.now();
           navigator.vibrate?.(100);
           play();
-          const areAllowed = await askForMoreRuns(
-            (answer) =>
-              setMoreRunsQuestions((questions) => [
-                ...questions.filter(({ threadId }) => threadId !== thread.id),
-                ...(answer ? [{ threadId: thread.id, answer }] : []),
-              ]),
-            { signal }
-          );
+          const answer = await ask();
           pausedMs += performance.now() - askedAt;
-          return areAllowed;
+          return answer;
+        };
+        const askForMore = () =>
+          waitForAnswer(() =>
+            askForMoreRuns(
+              (answer) =>
+                setMoreRunsQuestions((questions) => [
+                  ...questions.filter(({ threadId }) => threadId !== thread.id),
+                  ...(answer ? [{ threadId: thread.id, answer }] : []),
+                ]),
+              { signal }
+            )
+          );
+        const askAboutPictures: ImageToolOptions['askAboutPictures'] = (asked) => {
+          const question = { ...asked, id: crypto.randomUUID(), threadId: thread.id };
+          return waitForAnswer(() =>
+            askInReply<readonly ChatPicture[] | undefined>(
+              (answer) =>
+                setPictureQuestions((questions) => [
+                  ...questions.filter(({ threadId }) => threadId !== thread.id),
+                  ...(answer ? [{ ...question, pictures: chatPictures, answer }] : []),
+                ]),
+              undefined,
+              { signal }
+            )
+          );
         };
         const stream = await getGeneratedText({
           ...(contextMessages
@@ -574,10 +605,14 @@ const useHandleChatResponse = () => {
           imageSearchKey: findsImages ? getProviderKey(accountId, 'firecrawl') : undefined,
           imageTool: imageToolModel && {
             model: imageToolModel.name,
-            referenceImages:
-              imageToolModel.supportsImageReferences && referenceImages.length
-                ? referenceImages
-                : undefined,
+            editModel: editModel?.name,
+            referenceImages,
+            pictures: chatPictures,
+            readPicture: async (file) => {
+              const read = await withFile(file);
+              return isPointer(read) ? null : read;
+            },
+            askAboutPictures,
           },
           python: pythonFiles &&
             python && { ...pythonFiles, projectNames, run: python.run, askForMore },
@@ -608,6 +643,7 @@ const useHandleChatResponse = () => {
         let reasoning = '';
         let fileAttachments: NonNullable<IMessage['fileAttachments']> = [];
         let pendingImages = 0;
+        let editedPictures: IMessage['editedPictures'];
         let pythonRuns: NonNullable<IMessage['pythonRuns']> = [];
         const pythonFileIds = new Set<string>();
         let pythonProgress: IMessage['pythonProgress'];
@@ -734,6 +770,7 @@ const useHandleChatResponse = () => {
                 ...(reasoning ? { reasoning } : {}),
                 ...(fileAttachments.length ? { fileAttachments } : {}),
                 ...(pendingImages ? { pendingImages } : {}),
+                ...(editedPictures ? { editedPictures } : {}),
                 ...(pythonRuns.length ? { pythonRuns } : {}),
                 ...(pythonProgress ? { pythonProgress } : {}),
                 ...(sources.length ? { sources } : {}),
@@ -876,6 +913,7 @@ const useHandleChatResponse = () => {
               scheduleMessageUpdate();
             } else if (part.type === 'image-progress') {
               pendingImages = part.pending;
+              editedPictures = part.edited;
               scheduleMessageUpdate();
             } else if (part.type === 'python-progress') {
               pythonProgress = part.progress;

@@ -1,5 +1,5 @@
 import { type SyntheticEvent, useEffect, useMemo, useState } from 'react';
-import { DownloadIcon, ImageOffIcon } from 'lucide-react';
+import { DownloadIcon, ImageOffIcon, WandSparklesIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { imageDimensions } from 'utils';
 
@@ -25,11 +25,13 @@ interface ImageProps {
   model: string;
   /** Opens the full screen viewer: the chat's, or the compare viewer. */
   onOpen: () => void;
+  /** Sends the picture along with the next message, to be changed. */
+  onEdit?: () => void;
   /** The picture's id in the viewer, so closing it can return focus here. */
   viewerId?: string;
 }
 
-const Image = ({ image, model, onOpen, viewerId }: ImageProps) => {
+const Image = ({ image, model, onOpen, onEdit, viewerId }: ImageProps) => {
   const { alt, size } = image;
   const { url, file, isMissing, isDamaged } = useFileUrl(pictureAsAttachment(image));
   const [naturalDimensions, setNaturalDimensions] = useState<[number, number]>([0, 0]);
@@ -120,6 +122,17 @@ const Image = ({ image, model, onOpen, viewerId }: ImageProps) => {
           aria-label="Download image">
           <DownloadIcon />
         </Button>
+        {onEdit && (
+          <Button
+            variant="outline"
+            size="icon"
+            className="absolute right-14 top-2 bg-background/85 shadow-sm backdrop-blur-sm"
+            onClick={onEdit}
+            title="Edit with AI"
+            aria-label="Edit with AI">
+            <WandSparklesIcon />
+          </Button>
+        )}
         <p className="mt-2 text-xs text-muted-foreground">Model: {model}</p>
         <Accordion type="single" className="w-full" collapsible>
           <AccordionItem value="prompt">

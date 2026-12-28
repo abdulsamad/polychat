@@ -98,6 +98,9 @@ const columnSchema = exact<ICompareRunColumn>({
         fileId: z.unknown().transform(() => undefined),
         width: z.unknown().transform(() => undefined),
         height: z.unknown().transform(() => undefined),
+        description: z.unknown().transform(() => undefined),
+        madeFrom: z.unknown().transform(() => undefined),
+        editOf: z.unknown().transform(() => undefined),
       })
     )
   ),

@@ -142,6 +142,11 @@ const Privacy = () => (
           reads from it.
         </li>
         <li>
+          When you ask for a picture to be changed with your own key, that picture goes to an image
+          model of the same provider. The chat&apos;s model gets short descriptions of the latest
+          pictures in the chat: their names and what was asked for.
+        </li>
+        <li>
           In a project, a model on your own key can search the project&apos;s files and its other
           chats while it replies, also chats you had with another provider. The search runs in your
           browser. The parts it finds go to that model&apos;s provider. After that, the reply

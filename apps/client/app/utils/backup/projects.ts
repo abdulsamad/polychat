@@ -36,6 +36,9 @@ const fileSchema = exact<ImageAttachment>({
   fileId: z.string().refine(isFileId),
   width: optional(z.undefined()),
   height: optional(z.undefined()),
+  description: optional(z.undefined()),
+  madeFrom: optional(z.undefined()),
+  editOf: optional(z.undefined()),
 });
 
 /** Each once, and no more than a project holds. */

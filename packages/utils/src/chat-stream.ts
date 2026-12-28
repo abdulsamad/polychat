@@ -71,6 +71,8 @@ export interface GeneratedFileAttachment {
   base64: string;
   mediaType: string;
   name?: string;
+  description?: string;
+  madeFrom?: string[];
 }
 
 /** A web page the reply drew on, from a web search or a link the model read. */
@@ -243,7 +245,12 @@ export type ChatStreamPart =
   | { type: 'reasoning-end' }
   | { type: 'file'; file: GeneratedFileAttachment; fromPython?: true }
   /** How many pictures the reply is still generating, sent whenever that number changes. */
-  | { type: 'image-progress'; pending: number }
+  | {
+      type: 'image-progress';
+      pending: number;
+      /** Of each that changes pictures of the chat: their ids. */
+      edited?: string[][];
+    }
   | { type: 'python-progress'; progress?: PythonProgress }
   /** A run of Python, sent when it starts and again, with the same id, when it ends. */
   | { type: 'python-run'; run: PythonRun }

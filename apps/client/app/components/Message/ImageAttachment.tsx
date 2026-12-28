@@ -1,4 +1,4 @@
-import { DownloadIcon, ImageOffIcon, XIcon } from 'lucide-react';
+import { DownloadIcon, ImageOffIcon, WandSparklesIcon, XIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import type { ImageAttachment as ImageAttachmentData } from 'utils';
@@ -24,6 +24,8 @@ interface ImageAttachmentProps {
   attachment: ImageAttachmentData;
   compact?: boolean;
   onRemove?: () => void;
+  /** Sends the picture along with the next message, to be changed. */
+  onEdit?: () => void;
   /** Opens the picture where it can move on to others. Without it, the picture opens by itself. */
   onOpen?: () => void;
   /** Shows what is in a data file. Other files ignore it. */
@@ -64,6 +66,7 @@ const ImageAttachment = ({
   attachment,
   compact = false,
   onRemove,
+  onEdit,
   onOpen,
   onCheck,
   viewerId,
@@ -247,9 +250,25 @@ const ImageAttachment = ({
                 ? missingText
                 : imageError
                   ? 'Image unavailable'
-                  : formatBytes(attachment.size)}
+                  : attachment.editOf
+                    ? 'To edit'
+                    : formatBytes(attachment.size)}
             </span>
           </span>
+        )}
+        {onEdit && isImage && !imageError && (
+          <Button
+            type="button"
+            variant="ghost"
+            className={cn(
+              ABOVE_CARD,
+              'size-7 shrink-0 rounded-md p-0 text-muted-foreground hover:text-foreground pointer-coarse:size-11'
+            )}
+            title="Edit with AI"
+            aria-label={`Edit ${attachment.name} with AI`}
+            onClick={onEdit}>
+            <WandSparklesIcon className="size-4" aria-hidden="true" />
+          </Button>
         )}
         {/* An exported picture is already in the page, so only a file gets the link there. */}
         {attachment.dataUrl && !savesByButton && !(isStaticExport && isImage) && (

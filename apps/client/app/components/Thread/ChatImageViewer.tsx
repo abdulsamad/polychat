@@ -1,7 +1,11 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 
+import { useAtomValue } from 'jotai';
+
 import type { IMessage } from '@/store/index';
-import { getChatImages } from '@/utils/chat-images';
+import { getChatImages, type ViewerImage } from '@/utils/chat-images';
+import { findViewedPicture, isEditablePicture } from '@/utils/chat-pictures';
+import { composerAtom } from '@/hooks/useChatTools';
 import { unavailableImages } from '@/components/Message/FoundImages';
 import ImageEditorDialog from '@/components/Message/ImageEditorDialog';
 
@@ -27,6 +31,11 @@ export const ChatImageViewer = ({ messages, children }: ChatImageViewerProps) =>
     ? getChatImages(messages).filter(({ id, url }) => id === openId || !unavailableImages.has(url))
     : [];
   const index = images.findIndex(({ id }) => id === openId);
+  const editPicture = useAtomValue(composerAtom)?.editPicture;
+  const getEditWithAI = ({ id }: ViewerImage) => {
+    const picture = editPicture && findViewedPicture(messages, id);
+    return picture && isEditablePicture(picture) ? () => editPicture(picture) : undefined;
+  };
 
   // A picture deleted while it is shown closes the viewer.
   useEffect(() => {
@@ -41,6 +50,7 @@ export const ChatImageViewer = ({ messages, children }: ChatImageViewerProps) =>
         index={Math.max(0, index)}
         onIndexChange={(next) => setOpenId(images[next]?.id)}
         open={index !== -1}
+        getEditWithAI={getEditWithAI}
         // A found picture the grid had not tried yet: left out from the next move on.
         onImageError={({ url, pageUrl }) => {
           if (pageUrl) unavailableImages.add(url);

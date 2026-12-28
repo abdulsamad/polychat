@@ -104,7 +104,8 @@ const keptSchema = z.object({
 // `thread-import.ts` don't read, which a restore would otherwise drop without a word.
 type KeysOfAny<T> = T extends unknown ? keyof T : never;
 type Unread<Stored, Read> = Exclude<KeysOfAny<Stored>, Read>;
-type OnlyWhileStreaming = 'pendingImages' | 'webActivity' | 'pythonProgress' | 'projectActivity';
+type OnlyWhileStreaming =
+  'pendingImages' | 'editedPictures' | 'webActivity' | 'pythonProgress' | 'projectActivity';
 const everyFieldIsRead: [
   Unread<IMessage, keyof z.infer<typeof messageSchema> | 'id' | OnlyWhileStreaming>,
   Unread<IMessageCommons['metadata'], keyof z.infer<typeof messageSchema>['metadata'] | 'videoKey'>,
