@@ -35,6 +35,7 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
+import ExportItem from '@/components/ExportItem';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import {
@@ -435,12 +436,18 @@ const CompareHistory = ({
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start">
-                  <DropdownMenuItem onSelect={() => exportRunsCsv(runs, getColumnCost)}>
-                    CSV (one row per answer)
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => void exportRunsJson(runs)}>
-                    JSON (full runs)
-                  </DropdownMenuItem>
+                  <ExportItem
+                    Item={DropdownMenuItem}
+                    format="CSV"
+                    onSelect={() => exportRunsCsv(runs, getColumnCost)}>
+                    Speed, cost and votes for a spreadsheet
+                  </ExportItem>
+                  <ExportItem
+                    Item={DropdownMenuItem}
+                    format="JSON"
+                    onSelect={() => void exportRunsJson(runs)}>
+                    Prompts and full answers for other tools
+                  </ExportItem>
                 </DropdownMenuContent>
               </DropdownMenu>
               <AlertDialog>
