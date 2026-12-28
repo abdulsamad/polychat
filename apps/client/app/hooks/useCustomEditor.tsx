@@ -330,7 +330,9 @@ const useCustomEditor = () => {
             !event.ctrlKey &&
             !event.altKey &&
             !event.metaKey &&
-            !event.isComposing;
+            !event.isComposing &&
+            // Safari's Enter that confirms an input method's text comes after it has composed.
+            event.keyCode !== 229;
 
           if (!shouldSubmit) return false;
 

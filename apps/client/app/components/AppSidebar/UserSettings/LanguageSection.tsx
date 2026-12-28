@@ -33,7 +33,7 @@ const LanguageSection = () => {
           setConfig({ ...config, language: language as typeof config.language });
           toast.success('Settings updated');
         }}>
-        <SelectTrigger className="bg-background/70">
+        <SelectTrigger aria-label="Language" className="bg-background/70">
           <SelectValue placeholder="Language" />
         </SelectTrigger>
         <SelectContent>
