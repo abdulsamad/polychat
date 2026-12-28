@@ -387,8 +387,14 @@ const useHandleChatResponse = () => {
           ) ?? providerImageModels[0];
 
         const option = findModel(thread.settings.model);
-        const { searchesWithFirecrawl, runsPython, searchesProject, webSearch, webAccess } =
-          getJobTools(accountId, job, option?.supportsTools);
+        const {
+          searchesWithFirecrawl,
+          findsImages,
+          runsPython,
+          searchesProject,
+          webSearch,
+          webAccess,
+        } = getJobTools(accountId, job, option?.supportsTools);
         const firecrawlKey = searchesWithFirecrawl
           ? getProviderKey(accountId, 'firecrawl')
           : undefined;
@@ -565,6 +571,7 @@ const useHandleChatResponse = () => {
           maxOutputTokens: findModel(thread.settings.model)?.maxOutputTokens,
           webAccess: apiKey ? webAccess : undefined,
           firecrawlKey,
+          imageSearchKey: findsImages ? getProviderKey(accountId, 'firecrawl') : undefined,
           imageTool: imageToolModel && {
             model: imageToolModel.name,
             referenceImages:
@@ -608,6 +615,7 @@ const useHandleChatResponse = () => {
         let firecrawlCredits = 0;
         let foundImages: NonNullable<IMessage['foundImages']> = [];
         let searchQueries: string[] = [];
+        let firecrawlQueries: string[] = [];
         let citations: NonNullable<IMessage['citations']> = [];
         let unreadLinks: string[] = [];
         let projectSearch: ReplyProjectSearch = { queries: [] };
@@ -665,6 +673,7 @@ const useHandleChatResponse = () => {
               ...(sources.length ? { sources } : {}),
               ...(foundImages.length ? { foundImages } : {}),
               ...(searchQueries.length ? { searchQueries } : {}),
+              ...(firecrawlQueries.length ? { firecrawlQueries } : {}),
               ...(citations.length ? { citations } : {}),
               ...(unreadLinks.length ? { unreadLinks } : {}),
               ...(searchService && searchQueries.length ? { searchService } : {}),
@@ -730,6 +739,7 @@ const useHandleChatResponse = () => {
                 ...(sources.length ? { sources } : {}),
                 ...(foundImages.length ? { foundImages } : {}),
                 ...(searchQueries.length ? { searchQueries } : {}),
+                ...(firecrawlQueries.length ? { firecrawlQueries } : {}),
                 ...(citations.length ? { citations } : {}),
                 ...(unreadLinks.length ? { unreadLinks } : {}),
                 ...(searchService && searchQueries.length ? { searchService } : {}),
@@ -901,7 +911,8 @@ const useHandleChatResponse = () => {
               webActivity = part.activity && { activity: part.activity, detail: part.detail };
               scheduleMessageUpdate();
             } else if (part.type === 'search-query') {
-              if (!searchQueries.includes(part.query))
+              if (part.service) firecrawlQueries = [...firecrawlQueries, part.query];
+              else if (!searchQueries.includes(part.query))
                 searchQueries = [...searchQueries, part.query];
               scheduleMessageUpdate();
             } else if (part.type === 'citation') {

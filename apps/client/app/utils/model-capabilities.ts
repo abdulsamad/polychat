@@ -554,6 +554,42 @@ export const getPythonUnavailable = ({
     : undefined;
 };
 
+/** The settings that let a chat's replies find pictures, or stop them. On is the default. */
+export const toImageSearchChange = (isOn: boolean): { imageSearch: false | undefined } => ({
+  imageSearch: isOn ? undefined : false,
+});
+
+export type ImageSearchUnavailable = PythonUnavailable | 'firecrawl-key' | 'project-files';
+
+export const imageSearchUnavailableText: Record<ImageSearchUnavailable, string> = {
+  'free-model': "Free models can't find pictures. Use your own key.",
+  'no-tools': "This model can't find pictures.",
+  profile: "This profile only returns revised text, so it doesn't find pictures.",
+  'web-search': "This model can't find pictures while its own web search is on.",
+  'firecrawl-key':
+    'Shows pictures from the web in replies when you ask for them. Needs your Firecrawl key.',
+  'project-files': 'This project has files, so finding pictures waits until web search is on.',
+};
+
+/**
+ * Whether a chat's replies can show pictures from the web. They come from Firecrawl whoever does
+ * the web search, as no provider's own search gives any, and only when the person asks for some.
+ * A project's files hold it back as they do search: the model writes the query.
+ */
+export const getImageSearchUnavailable = ({
+  hasFirecrawlKey,
+  isHeldBack,
+  ...options
+}: Parameters<typeof getPythonUnavailable>[0] & {
+  hasFirecrawlKey: boolean;
+  isHeldBack: boolean;
+}): ImageSearchUnavailable | undefined => {
+  const unavailable = getPythonUnavailable(options);
+  if (unavailable) return unavailable;
+  if (!hasFirecrawlKey) return 'firecrawl-key';
+  return isHeldBack ? 'project-files' : undefined;
+};
+
 export type ProjectSearchUnavailable = PythonUnavailable | 'always-searches';
 
 /**

@@ -229,6 +229,7 @@ export const messageSchema = z
     ),
     pythonRuns: each(pythonRunSchema, MAX_PYTHON_RUNS),
     searchQueries: each(z.string()),
+    firecrawlQueries: each(z.string()),
     citations: each(exact<ChatCitation>({ url: z.string(), start: z.number(), end: z.number() })),
     unreadLinks: each(z.string()),
     searchService: optional(

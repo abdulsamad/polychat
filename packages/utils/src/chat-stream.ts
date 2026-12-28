@@ -256,7 +256,12 @@ export type ChatStreamPart =
    */
   | { type: 'web-activity'; activity?: WebActivity; detail?: string }
   /** A web search the reply ran, sent once per query, so the reply can say what it searched. */
-  | { type: 'search-query'; query: string }
+  | {
+      type: 'search-query';
+      query: string;
+      /** Set when Firecrawl ran it in a reply whose web search, if any, is its provider's. */
+      service?: 'firecrawl';
+    }
   /** Where the reply cites a source, sent after the source and after the cited text. */
   | { type: 'citation'; citation: ChatCitation }
   /** A linked page the provider could not open, so the reply is not based on it. */

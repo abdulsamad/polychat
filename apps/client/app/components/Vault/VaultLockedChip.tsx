@@ -6,7 +6,7 @@ import { useProviderKeyStatus } from '@/hooks/useProviderKeyStatus';
 import { useVaultUnlock } from '@/hooks/useVaultUnlock';
 import { Button } from '@/components/ui/button';
 
-/** Shown in a composer while a model it will send to has a saved key that is still locked. */
+/** Shown in a composer while a key its replies can use is saved but still locked. */
 const VaultLockedChip = ({ providers }: { providers: readonly VaultKeyId[] }) => {
   const getKeyStatus = useProviderKeyStatus();
   const { requestUnlock } = useVaultUnlock();
