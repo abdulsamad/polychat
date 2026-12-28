@@ -7,6 +7,7 @@ import { useLocation } from 'react-router';
 import { toast } from 'sonner';
 
 import {
+  chatReaderAtom,
   composerAttachmentsAtom,
   earlierFilesAtom,
   editorAtom,
@@ -137,6 +138,11 @@ const useCustomEditor = () => {
   const canAttachFiles = Boolean(selectedModel?.type === 'text' && selectedModel.supportsFiles);
   const project = useChatProjectText(selectedModel);
   const { runsPython, isFree: isFreeModel } = project;
+  const setChatReader = useSetAtom(chatReaderAtom);
+  useEffect(() => {
+    setChatReader(selectedModel && { model: selectedModel, isFree: isFreeModel, runsPython });
+    return () => setChatReader(undefined);
+  }, [selectedModel, isFreeModel, runsPython, setChatReader]);
   const canAttachData = canAttachFiles || runsPython;
   const isByok = Boolean(
     selectedModel?.provider && getProviderKey(accountId, selectedModel.provider)
