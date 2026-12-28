@@ -3,6 +3,7 @@ import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import {
   activeChatJobsAtom,
   incognitoThreadsAtom,
+  isComparingAtom,
   queuedChatJobsAtom,
   resetChatQueueAtom,
   waitForPersistence,
@@ -31,7 +32,8 @@ const LogOutAlert = () => {
   const resetChatQueue = useSetAtom(resetChatQueueAtom);
   const activeJobs = useAtomValue(activeChatJobsAtom);
   const queuedJobs = useAtomValue(queuedChatJobsAtom);
-  const hasReplies = activeJobs.length + queuedJobs.length > 0;
+  const isComparing = useAtomValue(isComparingAtom);
+  const hasReplies = isComparing || activeJobs.length + queuedJobs.length > 0;
   const hasIncognito = useAtomValue(incognitoThreadsAtom).length > 0;
   const returnFocus = useReturnFocus(() => document.querySelector<HTMLElement>('.composer-editor'));
 
@@ -52,7 +54,7 @@ const LogOutAlert = () => {
   return (
     <AlertDialog open={isOpen} onOpenChange={setIsOpen}>
       <AlertDialogContent
-        className="max-w-sm gap-3 p-5"
+        className="w-[calc(100%-2rem)] max-w-sm gap-3 rounded-2xl p-5"
         onOpenAutoFocus={returnFocus.onOpenAutoFocus}
         onCloseAutoFocus={returnFocus.onCloseAutoFocus}>
         <AlertDialogHeader>
@@ -65,8 +67,10 @@ const LogOutAlert = () => {
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction onClick={() => void logOut()}>Log out</AlertDialogAction>
+          <AlertDialogCancel className="pointer-coarse:h-11">Cancel</AlertDialogCancel>
+          <AlertDialogAction className="pointer-coarse:h-11" onClick={() => void logOut()}>
+            Log out
+          </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
