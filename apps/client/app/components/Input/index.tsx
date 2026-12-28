@@ -45,7 +45,7 @@ import VideoSettingsChip from '@/components/Input/VideoSettingsChip';
 import WebSearchNotice from '@/components/Input/WebSearchNotice';
 import WebSearchToggle from '@/components/Input/WebSearchToggle';
 import EarlierFilesNotice from '@/components/Input/EarlierFilesNotice';
-import SlashCommands from '@/components/Input/SlashCommands';
+import SlashCommands, { type SlashSend } from '@/components/Input/SlashCommands';
 import SentDocumentNotice from '@/components/Input/SentDocumentNotice';
 import ProjectFilesNotice from '@/components/Projects/ProjectFilesNotice';
 import FileDropOverlay from '@/components/Input/FileDropOverlay';
@@ -62,6 +62,7 @@ const Text = () => {
     editor,
     handleKeyRef,
     models,
+    isListing,
     selectedModel,
     isFreeModel,
     handleSubmit,
@@ -95,6 +96,7 @@ const Text = () => {
     setComposer(composer);
     return () => setComposer((current) => (current === composer ? null : current));
   }, [selectedModel, setComposer]);
+  const slashSendRef = useRef<SlashSend>({ isOpen: false, run: () => false });
   const fileInputRef = useRef<HTMLInputElement>(null);
   const attachButtonRef = useRef<HTMLButtonElement>(null);
   const [previewAttachment, setPreviewAttachment] = useState<ImageAttachmentData>();
@@ -186,13 +188,15 @@ const Text = () => {
         className="composer-shell file-drop-target @container relative flex min-w-0 flex-col gap-1 rounded-[1.4rem] border border-input bg-card/95 p-1.5 shadow-[0_12px_36px_hsl(var(--foreground)/0.08)] focus-within:border-ring focus-within:shadow-[0_0_0_3px_hsl(var(--ring)/0.18)] sm:p-2"
         onSubmit={(event) => {
           event.preventDefault();
-          void handleSubmit();
+          if (!slashSendRef.current.run()) void handleSubmit();
         }}>
         <SlashCommands
           editor={editor}
           models={models}
+          isListing={isListing}
           selectedModel={selectedModel}
           handleKeyRef={handleKeyRef}
+          sendRef={slashSendRef}
         />
         <EditorContent editor={editor} className="min-w-0" />
         {(imageAttachments.length > 0 || isReading) && (
@@ -394,6 +398,8 @@ const Text = () => {
                   id="text-submit-btn"
                   type="submit"
                   title={sendLabel}
+                  // The message keeps the focus, or the commands would close before the press.
+                  onMouseDown={(event) => slashSendRef.current.isOpen && event.preventDefault()}
                   className={clsx(
                     'size-10 rounded-full bg-primary p-0 text-primary-foreground shadow-sm hover:bg-primary/90 hover:text-primary-foreground hover:shadow-lg sm:size-11',
                     // Looks unavailable but still presses, so the refusal can say why.

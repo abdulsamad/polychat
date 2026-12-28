@@ -14,6 +14,7 @@ import {
   threadSettingsOpenAtom,
 } from '@/store';
 import { getActiveProfile } from '@/utils/assistants';
+import { getPaletteShortcut } from '@/utils/palette-shortcut';
 import { Button } from '@/components/ui/button';
 import { useSettingsPanel } from '@/hooks/useUrlPanel';
 import DemoCards from './DemoCards';
@@ -23,7 +24,14 @@ interface IEmpty {
   showHints: boolean;
 }
 
-const emptyTips = [
+interface EmptyTip {
+  before: string;
+  link?: string;
+  after: string;
+  target?: 'thread' | 'byok';
+}
+
+const emptyTips: readonly EmptyTip[] = [
   {
     before: 'Open ',
     link: 'chat settings',
@@ -48,7 +56,10 @@ const emptyTips = [
     after: '.',
     target: 'byok',
   },
-] as const;
+  { before: 'Type / in the message box for commands, such as /model or /search.', after: '' },
+  // The tips aren't shown on phones, which have no such keys.
+  { before: `Press ${getPaletteShortcut()} to find a chat or an action.`, after: '' },
+];
 
 // The wave greets once per tab; new chats after that start still instead of waving every time.
 const WAVED_KEY = 'polychat-greeting-waved';
@@ -85,7 +96,7 @@ const Empty = ({ name, showHints }: IEmpty) => {
   );
   const description =
     assistant && isTextModel ? `Chatting with ${assistant.name}` : profileDescription;
-  const [tip, setTip] = useState<(typeof emptyTips)[number]>(emptyTips[0]);
+  const [tip, setTip] = useState(emptyTips[0]);
   const [shouldWave] = useState(() => !hasWaved());
 
   useEffect(() => {
@@ -191,22 +202,24 @@ const Empty = ({ name, showHints }: IEmpty) => {
       {showHints && (
         <p className="mx-auto mt-10 hidden max-w-2xl border-t border-border/60 px-4 pt-4 text-center text-xs leading-5 text-muted-foreground/80 sm:block sm:text-sm">
           Tip: {tip.before}
-          <Button
-            type="button"
-            variant="link"
-            className="h-auto p-0 text-inherit underline underline-offset-2"
-            onClick={() => {
-              if (tip.target === 'thread') {
-                setThreadSettingsOpen(true);
-                return;
-              }
+          {tip.link && (
+            <Button
+              type="button"
+              variant="link"
+              className="h-auto p-0 text-inherit underline underline-offset-2"
+              onClick={() => {
+                if (tip.target === 'thread') {
+                  setThreadSettingsOpen(true);
+                  return;
+                }
 
-              // The tip is about pasting a key, so Settings opens at the key field.
-              setByokProviderRequest('any');
-              openSettings('byok');
-            }}>
-            {tip.link}
-          </Button>
+                // The tip is about pasting a key, so Settings opens at the key field.
+                setByokProviderRequest('any');
+                openSettings('byok');
+              }}>
+              {tip.link}
+            </Button>
+          )}
           {tip.after}
         </p>
       )}

@@ -101,6 +101,14 @@ test('models match by plain words, those that start with them first', () => {
   assert.deepEqual(find('4.5 sonnet'), ['claude-sonnet-4-5']);
 });
 
+test('a model is found by its other words too, such as Free', () => {
+  const free = matchModels(models, 'free', ({ name }) => (name.includes('haiku') ? 'free' : ''));
+  assert.deepEqual(
+    free.map(({ name }) => name),
+    ['claude-haiku-4-5']
+  );
+});
+
 test('a loose match, or a model that cannot be picked, is not offered', () => {
   assert.deepEqual(find('cst'), []);
   assert.deepEqual(find('railway ideas'), []);

@@ -4,7 +4,8 @@ import { toast } from 'sonner';
 
 import { isPaletteShortcut } from '@/utils/palette-shortcut';
 
-const Palette = lazy(() => import('./Palette'));
+const loadPalette = () => import('./Palette');
+const Palette = lazy(loadPalette);
 
 interface PaletteFailedProps {
   isOpen: boolean;
@@ -25,12 +26,18 @@ const PaletteFailed = ({ isOpen, onClose }: PaletteFailedProps) => {
 const isPageCovered = () =>
   Boolean(document.querySelector('main')?.closest('[aria-hidden="true"], [inert]'));
 
-/** Cmd+K on a Mac and Ctrl+K elsewhere. What it opens loads the first time. */
+/** Cmd+K on a Mac and Ctrl+K elsewhere. What it opens loads once the page has settled. */
 const CommandPalette = () => {
   const [isOpen, setIsOpen] = useState(false);
   const wasOpen = useRef(false);
   if (isOpen) wasOpen.current = true;
   const [close] = useState(() => () => setIsOpen(false));
+
+  // Ahead of the first press: what is typed while it loads would go into the message.
+  useEffect(() => {
+    const timer = setTimeout(() => void loadPalette().catch(() => {}), 2000);
+    return () => clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

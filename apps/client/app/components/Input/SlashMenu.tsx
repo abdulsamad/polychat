@@ -24,9 +24,11 @@ import { byokProviderRequestAtom, selectThreadModelAtom, threadAtom } from '@/st
 import { cn } from '@/utils';
 import { canHighlight } from '@/utils/landing-mark';
 import { matchesWords } from '@/utils/match-words';
+import { readFirstLine } from '@/utils/typed-slash';
 import { matchModels, type SlashCommandId, type SlashInput } from '@/utils/slash-commands';
+import type { ByokProvider } from '@/utils/byok-vault';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
-import { useChatTools } from '@/hooks/useChatTools';
+import { fixLabels, useChatTools } from '@/hooks/useChatTools';
 import { useNewChat } from '@/hooks/useNewChat';
 import { useProviderKeyStatus } from '@/hooks/useProviderKeyStatus';
 import { useSettingsPanel } from '@/hooks/useUrlPanel';
@@ -55,8 +57,9 @@ const commandIcons: Record<SlashCommandId, LucideIcon> = {
 const toolNames = { search: 'Web search', python: 'Python' };
 
 const row = 'min-h-9 min-w-0 rounded-lg pointer-coarse:min-h-11';
-/** A row that can't be chosen still says why, in readable text. */
-const reasonRow = 'data-[disabled=true]:opacity-100 data-[disabled=true]:text-muted-foreground';
+
+const WAITING = 'Loading your models...';
+const NO_MODEL = 'No model by that name. Enter sends this as text.';
 
 const COMMAND_HIGHLIGHT = 'slash-command';
 
@@ -70,7 +73,7 @@ const useCommandColor = (editor: Editor, isCommand: boolean) => {
     const paint = () => {
       CSS.highlights.delete(COMMAND_HIGHLIGHT);
       if (editor.isDestroyed) return;
-      const [name] = /^\/[a-z]*/i.exec(editor.state.doc.firstChild?.textContent ?? '') ?? [];
+      const [name] = /^\/[a-z]*/i.exec(readFirstLine(editor.state.doc)?.line ?? '') ?? [];
       if (!name) return;
       const start = editor.view.domAtPos(1);
       const end = editor.view.domAtPos(1 + name.length);
@@ -93,13 +96,23 @@ interface SlashMenuProps {
   editor: Editor;
   input: SlashInput;
   models: readonly ModelOption[];
+  /** More models are on their way, so what isn't here yet may still come. */
+  isListing: boolean;
   selectedModel?: ModelOption;
   keysRef: RefObject<SlashMenuKeys | null>;
   /** What a screen reader is told as the rows change. */
   onStatus: (status: string) => void;
 }
 
-const SlashMenu = ({ editor, input, models, selectedModel, keysRef, onStatus }: SlashMenuProps) => {
+const SlashMenu = ({
+  editor,
+  input,
+  models,
+  isListing,
+  selectedModel,
+  keysRef,
+  onStatus,
+}: SlashMenuProps) => {
   const [value, setValue] = useState('');
   const listRef = useRef<HTMLDivElement>(null);
   const thread = useAtomValue(threadAtom);
@@ -112,16 +125,26 @@ const SlashMenu = ({ editor, input, models, selectedModel, keysRef, onStatus }: 
   const tools = useChatTools(selectedModel);
 
   /** Takes the command out of the message and leaves the rest. */
-  const clearCommand = () => editor.commands.deleteRange({ from: 1, to: 1 + input.length });
+  const clearCommand = () => {
+    const to = 1 + input.length;
+    // With the line break after it, or the message would start with an empty line.
+    const isBreakNext = editor.state.doc.resolve(to).nodeAfter?.type.name === 'hardBreak';
+    editor.commands.deleteRange({ from: 1, to: isBreakNext ? to + 1 : to });
+  };
   const complete = (id: SlashCommandId) =>
     editor.commands.command(({ tr }) => {
       tr.insertText(`/${id} `, 1, 1 + input.length);
       return true;
     });
-  const offerKey = useKeyOfferSelect((provider) => {
+  const addKey = useKeyOfferSelect((provider) => {
     setByokProviderRequest(provider);
     openSettings('byok');
   }, clearCommand);
+  // Unlocked, the command can do what was asked, so it stays.
+  const offerKey = (provider: ByokProvider) => {
+    if (getKeyStatus(provider) === 'locked') void requestUnlock();
+    else addKey?.(provider);
+  };
 
   const runCommand = (id: SlashCommandId) => {
     if (id !== 'new') {
@@ -131,26 +154,42 @@ const SlashMenu = ({ editor, input, models, selectedModel, keysRef, onStatus }: 
     clearCommand();
     openNewChat();
   };
+  /** Two providers can offer the same model, each on its own bill. */
+  const isNameShared = (model: ModelOption) =>
+    models.some(
+      (other) =>
+        other.provider !== model.provider &&
+        !other.disabled &&
+        getDisplayName(other) === getDisplayName(model)
+    );
   const pickModel = (model: ModelOption) => {
     clearCommand();
     selectThreadModel({ name: model.name, option: model });
-    toast.success(`Now using ${getDisplayName(model)}`);
+    const provider = isNameShared(model) ? ` from ${modelProviderLabels[model.provider]}` : '';
+    toast.success(`Now using ${getDisplayName(model)}${provider}`);
   };
   const setTool = (id: 'search' | 'python', isOn: boolean) => {
     const { unavailable, fix, setOn } = tools[id];
-    clearCommand();
-    if (unavailable) {
-      if (fix === 'unlock') void requestUnlock();
-      else if (fix) openSettings(fix);
+    if (fix === 'unlock') {
+      void requestUnlock();
       return;
     }
-    setOn(isOn);
+    clearCommand();
+    if (fix) openSettings(fix);
+    else if (!unavailable) setOn(isOn);
   };
 
   const currentName = thread?.settings.model;
+  // Enter waits meanwhile: the model may be on its way, and so may this chat's own.
+  const isWaiting =
+    isListing && (input.type === 'model' || (input.type === 'tool' && !selectedModel));
   const matches =
-    input.type === 'model'
-      ? matchModels(models, input.query, ({ provider }) => modelProviderLabels[provider])
+    input.type === 'model' && !isWaiting
+      ? matchModels(models, input.query, (model) =>
+          [modelProviderLabels[model.provider], isFreeModel(model, getKeyStatus) && 'free']
+            .filter(Boolean)
+            .join(' ')
+        )
       : [];
   // With nothing typed, the list starts at the model in use.
   const ordered =
@@ -159,15 +198,24 @@ const SlashMenu = ({ editor, input, models, selectedModel, keysRef, onStatus }: 
       : matches;
   const shownModels = ordered.slice(0, MAX_MODELS);
   // Only when it finds no model, or the one match someone typed for would not be the only row.
-  const offers =
-    input.type === 'model' && input.query && !matches.length
-      ? getKeyOffers('all', getKeyStatus).filter(({ provider, keywords }) =>
+  const isOffered =
+    input.type === 'model' &&
+    !isWaiting &&
+    (input.query ? !matches.length : !models.some(({ name }) => name === currentName));
+  const allOffers = isOffered ? getKeyOffers('all', getKeyStatus) : [];
+  // A locked key's models aren't known, so it could be any of them.
+  const locked = allOffers.filter(({ status }) => status === 'locked');
+  const offers = locked.length
+    ? locked
+    : allOffers.filter(
+        ({ provider, keywords }) =>
+          input.type === 'model' &&
+          input.query &&
           [modelProviderLabels[provider], ...keywords].some((name) =>
             matchesWords(name, input.query)
           )
-        )
-      : [];
-  const hasNoModel = input.type === 'model' && !shownModels.length && !offers.length;
+      );
+  const hasNoModel = input.type === 'model' && !isWaiting && !shownModels.length && !offers.length;
   useCommandColor(editor, !hasNoModel);
 
   // The best match is highlighted again whenever what is typed changes.
@@ -179,8 +227,8 @@ const SlashMenu = ({ editor, input, models, selectedModel, keysRef, onStatus }: 
     );
   // By its value: the list marks the row itself only after this component has drawn.
   const getHighlighted = () => getRows().find(({ dataset }) => dataset.value === value);
-  const unavailable = input.type === 'tool' ? tools[input.id].unavailable : undefined;
-  const rowKey = `${typed} ${shownModels.length} ${offers.length} ${unavailable}`;
+  const { unavailable, fix } = input.type === 'tool' && !isWaiting ? tools[input.id] : {};
+  const rowKey = `${typed} ${shownModels.length} ${offers.length} ${unavailable} ${isWaiting}`;
   useLayoutEffect(() => {
     setValue(getRows()[0]?.dataset.value ?? '');
     listRef.current?.scrollTo({ top: 0 });
@@ -197,10 +245,11 @@ const SlashMenu = ({ editor, input, models, selectedModel, keysRef, onStatus }: 
       return true;
     },
     choose: () => {
-      // Said below: without a model by that name it is a message.
-      if (hasNoModel) return false;
-      getHighlighted()?.click();
-      return true;
+      if (isWaiting) return true;
+      // None where no model has that name, as said below: then it is a message.
+      const chosen = getHighlighted();
+      chosen?.click();
+      return Boolean(chosen);
     },
   }));
 
@@ -227,14 +276,19 @@ const SlashMenu = ({ editor, input, models, selectedModel, keysRef, onStatus }: 
     if (id) editor.view.dom.setAttribute('aria-activedescendant', id);
     else editor.view.dom.removeAttribute('aria-activedescendant');
   }, [editor, rowKey, value]);
+  const [firstRowKey] = useState(rowKey);
   useEffect(() => {
+    if (isWaiting || hasNoModel) {
+      onStatus(isWaiting ? WAITING : NO_MODEL);
+      return;
+    }
     const count = getRows().length;
-    onStatus(
-      hasNoModel
-        ? 'No model by that name. Enter sends this as text.'
-        : `${count} ${count === 1 ? 'choice' : 'choices'}. Up and down arrows move, Enter chooses, Escape closes.`
-    );
-  }, [hasNoModel, onStatus, rowKey]);
+    const choices = `${count} ${count === 1 ? 'choice' : 'choices'}.`;
+    // The keys are said as the menu opens, not with every letter typed.
+    const keys =
+      rowKey === firstRowKey ? ' Up and down arrows move, Enter chooses, Escape closes.' : '';
+    onStatus(`${unavailable ? `${unavailable} ` : ''}${choices}${keys}`);
+  }, [hasNoModel, isWaiting, onStatus, rowKey, unavailable]);
 
   return (
     <Command
@@ -262,20 +316,18 @@ const SlashMenu = ({ editor, input, models, selectedModel, keysRef, onStatus }: 
             })}
           </CommandGroup>
         )}
-        {input.type === 'tool' && (
+        {input.type === 'tool' && !isWaiting && (
           <CommandGroup heading={toolNames[input.id]}>
             {tools[input.id].unavailable ? (
               <CommandItem
                 value="unavailable"
-                disabled={!tools[input.id].fix}
-                className={cn(row, reasonRow)}
+                className={row}
                 onSelect={() => setTool(input.id, true)}>
                 <span className="min-w-0 flex-1 text-pretty">{tools[input.id].unavailable}</span>
-                {tools[input.id].fix && (
-                  <span className="shrink-0 text-xs font-medium">
-                    {tools[input.id].fix === 'unlock' ? 'Unlock' : 'Add a key'}
-                  </span>
-                )}
+                {/* Without a fix it can still go, and leave the message after it. */}
+                <span className="shrink-0 text-xs font-medium">
+                  {fix ? fixLabels[fix] : 'Remove command'}
+                </span>
               </CommandItem>
             ) : (
               input.choices.map((isOn) => {
@@ -304,6 +356,15 @@ const SlashMenu = ({ editor, input, models, selectedModel, keysRef, onStatus }: 
             )}
           </CommandGroup>
         )}
+        {/* First, as the chat's own model or the one asked for may be behind it. */}
+        {locked.length > 0 && (
+          <KeyOfferGroup
+            offers={locked}
+            tab="all"
+            heading="Locked keys"
+            onAddProviderKey={offerKey}
+          />
+        )}
         {shownModels.length > 0 && (
           <CommandGroup heading="Models">
             {shownModels.map((model) => (
@@ -314,7 +375,11 @@ const SlashMenu = ({ editor, input, models, selectedModel, keysRef, onStatus }: 
                 onSelect={() => pickModel(model)}>
                 <ModelLogo model={model} />
                 <ModelRow model={model} showType isFree={isFreeModel(model, getKeyStatus)} />
-                <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">
+                <span
+                  className={cn(
+                    'shrink-0 text-xs text-muted-foreground',
+                    !isNameShared(model) && 'hidden sm:inline'
+                  )}>
                   {modelProviderLabels[model.provider]}
                 </span>
                 {model.name === currentName && (
@@ -332,7 +397,7 @@ const SlashMenu = ({ editor, input, models, selectedModel, keysRef, onStatus }: 
             {ordered.length - shownModels.length} more. Type more of the name to find one.
           </p>
         )}
-        {offers.length > 0 && offerKey && (
+        {offers.length > 0 && !locked.length && (
           <KeyOfferGroup
             offers={offers}
             tab="all"
@@ -340,9 +405,9 @@ const SlashMenu = ({ editor, input, models, selectedModel, keysRef, onStatus }: 
             onAddProviderKey={offerKey}
           />
         )}
-        {hasNoModel && (
+        {(isWaiting || hasNoModel) && (
           <p className="px-3 py-3 text-sm text-muted-foreground">
-            No model by that name. Enter sends this as text.
+            {isWaiting ? WAITING : NO_MODEL}
           </p>
         )}
       </CommandList>
