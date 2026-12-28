@@ -1,6 +1,7 @@
 import {
   memo,
   useCallback,
+  useEffect,
   useId,
   useLayoutEffect,
   useMemo,
@@ -514,6 +515,19 @@ const SheetGrid = ({ data: unzoomed, name, place, onSelect }: SheetGridProps) =>
   const value = cell?.value ?? '';
   useLayoutEffect(() => onSelect({ name: cellName, value }), [cellName, onSelect, value]);
 
+  // On the document, where Safari and Firefox say it when no text is selected.
+  const shownText = cell?.text;
+  useEffect(() => {
+    const copy = (event: ClipboardEvent) => {
+      if (document.activeElement !== region.current || !shownText) return;
+      if (window.getSelection()?.toString()) return;
+      event.preventDefault();
+      event.clipboardData?.setData('text/plain', shownText);
+    };
+    document.addEventListener('copy', copy);
+    return () => document.removeEventListener('copy', copy);
+  }, [shownText]);
+
   const select = (row: number, column: number) => {
     place.row = row;
     place.column = column;
@@ -687,11 +701,6 @@ const SheetGrid = ({ data: unzoomed, name, place, onSelect }: SheetGridProps) =>
         onKeyDown={onKeyDown}
         onMouseDown={({ clientX, clientY }) => (pressed.current = { x: clientX, y: clientY })}
         onClick={onClick}
-        onCopy={(event) => {
-          if (window.getSelection()?.toString() || !cell) return;
-          event.preventDefault();
-          event.clipboardData.setData('text/plain', cell.text);
-        }}
         className="peer min-h-0 min-w-0 flex-1 touch-pan-x touch-pan-y overflow-auto overscroll-contain bg-white text-black outline-none select-none [color-scheme:light] [overflow-anchor:none]"
         style={{ fontFamily: FONT }}>
         <div
