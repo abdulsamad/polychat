@@ -1,5 +1,5 @@
-import { useRef, useState, type ReactNode } from 'react';
-import { useMatch, useNavigate } from 'react-router';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useLocation, useMatch, useNavigate } from 'react-router';
 import { useAtomValue, useSetAtom } from 'jotai';
 import {
   BoxIcon,
@@ -13,19 +13,19 @@ import {
   TerminalIcon,
   type LucideIcon,
 } from 'lucide-react';
-import { toast } from 'sonner';
 
 import { clearThreadChatErrorAtom, threadAtom, unseenRepliesAtom, type IThreads } from '@/store';
 import { projectsAtom } from '@/store/projects';
 import { openSavedReportsAtom, savedReportsAtom } from '@/store/saved-reports';
 import { features } from '@/utils/features';
-import { matchesWords } from '@/utils/match-words';
+import { startsWords } from '@/utils/match-words';
 import { getMessageLink } from '@/utils/message-link';
 import { findProject } from '@/utils/projects';
 import type { ThreadSearchResult } from '@/utils/thread-search';
 import { useChatSearch } from '@/hooks/useChatSearch';
 import {
   composerAtom,
+  fixLabels,
   modelPickerOpenAtom,
   useChatTools,
   type ChatTool,
@@ -43,6 +43,7 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
+  commandReasonRow,
 } from '@/components/ui/command';
 import { useSidebar } from '@/components/ui/sidebar';
 
@@ -99,11 +100,15 @@ const useActions = (): Action[] => {
     { id, name, ...rest }: Pick<Action, 'id' | 'icon' | 'keywords'> & { name: string }
   ): Action => {
     const { isOn, unavailable, fix, setOn } = tool;
+    const reason =
+      unavailable && [unavailable, fix && `${fixLabels[fix]}.`].filter(Boolean).join(' ');
     return {
       ...rest,
       id,
-      label: unavailable ? name : `Turn ${isOn ? 'off' : 'on'} ${name}`,
-      detail: unavailable ?? (isOn ? 'On' : 'Off'),
+      label: unavailable
+        ? name.charAt(0).toUpperCase() + name.slice(1)
+        : `Turn ${isOn ? 'off' : 'on'} ${name}`,
+      detail: reason ?? (isOn ? 'On' : 'Off'),
       disabled: Boolean(unavailable) && !fix,
       run: () => {
         if (fix === 'unlock') void requestUnlock();
@@ -126,7 +131,7 @@ const useActions = (): Action[] => {
           {
             id: 'model',
             label: 'Switch model',
-            keywords: 'change',
+            keywords: `change ${composer.model?.text ?? ''}`,
             icon: BoxIcon,
             detail: composer.model ? getDisplayName(composer.model) : thread.settings.model,
             run: () => setModelPickerOpen(true),
@@ -198,16 +203,26 @@ const useOpenChat = () => {
   };
 };
 
-const PaletteContent = ({ onRun }: { onRun: (action: () => void) => void }) => {
+interface PaletteContentProps {
+  /** The highlighted row's value. */
+  value: string;
+  onRun: (action: () => void) => void;
+}
+
+const PaletteContent = ({ value, onRun }: PaletteContentProps) => {
   const [query, setQuery] = useState('');
-  const actions = useActions().filter(({ label, keywords, detail }) =>
-    matchesWords([label, keywords, detail].join(' '), query.trim())
+  const inputRef = useRef<HTMLInputElement>(null);
+  // From the start of a word, or "tin" would put Settings before the chat someone looks for.
+  const actions = useActions().filter(({ label, keywords }) =>
+    startsWords(`${label} ${keywords ?? ''}`, query)
   );
+  // Found only by a keyword, an action is the lesser match.
+  const areChatsFirst = !actions.some(({ label }) => startsWords(label, query));
   const threads = useAllThreads();
   const projects = useAtomValue(projectsAtom);
-  const openId = useAtomValue(threadAtom)?.id;
   const { deferredQuery, areChatsLoading, searchResults } = useChatSearch(threads, query);
   const openChat = useOpenChat();
+  const { pathname } = useLocation();
 
   const results: (ThreadSearchResult & { thread: IThreads[number] })[] = searchResults
     ? searchResults.slice(0, MAX_CHATS).flatMap((result) => {
@@ -215,16 +230,74 @@ const PaletteContent = ({ onRun }: { onRun: (action: () => void) => void }) => {
         return thread ? [{ ...result, thread }] : [];
       })
     : threads
-        .filter(({ id, metadata }) => id !== openId && !metadata.isDemo)
+        .filter(({ id, metadata }) => pathname !== `/${id}` && !metadata.isDemo)
         .slice(0, RECENT_CHATS)
         .map((thread) => ({ id: thread.id, thread }));
   const isSimilarOnly = Boolean(results[0]?.isSimilar);
   const hidden = (searchResults?.length ?? 0) - results.length;
   const count = actions.length + results.length;
 
+  // cmdk names the row it had before the results changed, or none.
+  useEffect(() => {
+    const row = Array.from(
+      inputRef.current?.closest('[cmdk-root]')?.querySelectorAll<HTMLElement>('[cmdk-item]') ?? []
+    ).find(({ dataset }) => dataset.value === value);
+    if (row) inputRef.current?.setAttribute('aria-activedescendant', row.id);
+    else inputRef.current?.removeAttribute('aria-activedescendant');
+  });
+
+  const actionGroup = actions.length > 0 && (
+    <CommandGroup key="actions" heading="Actions">
+      {actions.map(({ id, icon, label, detail, disabled, run }) => (
+        <CommandItem
+          key={id}
+          value={`action:${id}`}
+          disabled={disabled}
+          className={commandReasonRow}
+          onSelect={() => onRun(run)}>
+          <Row icon={icon} label={label} detail={detail} />
+        </CommandItem>
+      ))}
+    </CommandGroup>
+  );
+  const chatGroup = results.length > 0 && (
+    <CommandGroup
+      key="chats"
+      heading={isSimilarOnly ? 'Similar titles' : searchResults ? 'Chats' : 'Recent chats'}>
+      {results.map(({ id, thread: { metadata }, snippet, messageId }) => (
+        <CommandItem
+          key={id}
+          value={`chat:${id}`}
+          onSelect={() => onRun(() => openChat(id, { snippet, messageId }, deferredQuery.trim()))}>
+          <Row
+            icon={metadata.incognito ? HatGlassesIcon : MessageSquareIcon}
+            label={metadata.name || 'Untitled chat'}
+            detail={
+              [
+                metadata.incognito && 'Incognito',
+                metadata.isDemo && 'Example',
+                findProject(projects, metadata)?.name,
+              ]
+                .filter(Boolean)
+                .join(', ') || undefined
+            }>
+            {snippet && (
+              <span className="truncate text-xs text-muted-foreground">
+                {snippet.before}
+                <span className="font-medium text-foreground">{snippet.match}</span>
+                {snippet.after}
+              </span>
+            )}
+          </Row>
+        </CommandItem>
+      ))}
+    </CommandGroup>
+  );
+
   return (
     <>
       <CommandInput
+        ref={inputRef}
         value={query}
         onValueChange={setQuery}
         placeholder="Search chats and actions..."
@@ -234,63 +307,18 @@ const PaletteContent = ({ onRun }: { onRun: (action: () => void) => void }) => {
         <CommandEmpty>
           {areChatsLoading ? 'Still loading older chats...' : 'No chats or actions found.'}
         </CommandEmpty>
-        {actions.length > 0 && (
-          <CommandGroup heading="Actions">
-            {actions.map(({ id, icon, label, detail, disabled, run }) => (
-              <CommandItem
-                key={id}
-                value={`action:${id}`}
-                disabled={disabled}
-                onSelect={() => onRun(run)}>
-                <Row icon={icon} label={label} detail={detail} />
-              </CommandItem>
-            ))}
-          </CommandGroup>
-        )}
-        {results.length > 0 && (
-          <CommandGroup
-            heading={isSimilarOnly ? 'Similar titles' : searchResults ? 'Chats' : 'Recent chats'}>
-            {results.map(({ id, thread: { metadata }, snippet, messageId }) => (
-              <CommandItem
-                key={id}
-                value={`chat:${id}`}
-                onSelect={() =>
-                  onRun(() => openChat(id, { snippet, messageId }, deferredQuery.trim()))
-                }>
-                <Row
-                  icon={metadata.incognito ? HatGlassesIcon : MessageSquareIcon}
-                  label={metadata.name || 'Untitled chat'}
-                  detail={
-                    [
-                      metadata.incognito && 'Incognito',
-                      metadata.isDemo && 'Example',
-                      findProject(projects, metadata)?.name,
-                    ]
-                      .filter(Boolean)
-                      .join(', ') || undefined
-                  }>
-                  {snippet && (
-                    <span className="truncate text-xs text-muted-foreground">
-                      {snippet.before}
-                      <span className="font-medium text-foreground">{snippet.match}</span>
-                      {snippet.after}
-                    </span>
-                  )}
-                </Row>
-              </CommandItem>
-            ))}
-          </CommandGroup>
-        )}
-        {(hidden > 0 || (searchResults && areChatsLoading && count > 0)) && (
-          <p className="px-4 py-2 text-xs text-muted-foreground">
-            {areChatsLoading
-              ? 'Still loading older chats...'
-              : `${hidden} more ${hidden === 1 ? 'chat' : 'chats'}. Type more to narrow it down.`}
-          </p>
-        )}
+        {areChatsFirst ? [chatGroup, actionGroup] : [actionGroup, chatGroup]}
       </CommandList>
+      {/* Below the list, where it is seen without scrolling to the end. */}
+      {(hidden > 0 || (searchResults && areChatsLoading && count > 0)) && (
+        <p className="border-t px-4 py-2 text-xs text-muted-foreground">
+          {areChatsLoading
+            ? 'Still loading older chats...'
+            : `${hidden} more ${hidden === 1 ? 'chat' : 'chats'}. Type more to narrow it down.`}
+        </p>
+      )}
       <p role="status" className="sr-only">
-        {query.trim() && `${count} ${count === 1 ? 'result' : 'results'}`}
+        {query.trim() && `${count + hidden} ${count + hidden === 1 ? 'result' : 'results'}`}
       </p>
     </>
   );
@@ -298,6 +326,7 @@ const PaletteContent = ({ onRun }: { onRun: (action: () => void) => void }) => {
 
 const Palette = ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) => {
   const chosen = useRef<(() => void) | null>(null);
+  const [value, setValue] = useState('');
   const returnFocus = useReturnFocus(() => document.querySelector<HTMLElement>('.composer-editor'));
 
   return (
@@ -307,7 +336,14 @@ const Palette = ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) 
       title="Commands"
       description="Search your chats and actions. Use the arrow keys to move and Enter to choose."
       // What is found is already filtered, and Ctrl+K closes the palette instead of moving up.
-      commandProps={{ shouldFilter: false, vimBindings: false, loop: true }}
+      commandProps={{
+        label: 'Search chats and actions',
+        value,
+        onValueChange: setValue,
+        shouldFilter: false,
+        vimBindings: false,
+        loop: true,
+      }}
       onOpenAutoFocus={() => {
         chosen.current = null;
         returnFocus.onOpenAutoFocus();
@@ -320,6 +356,7 @@ const Palette = ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) 
         if (run) setTimeout(run);
       }}>
       <PaletteContent
+        value={value}
         onRun={(action) => {
           chosen.current = action;
           onClose();

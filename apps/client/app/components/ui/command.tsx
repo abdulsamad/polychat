@@ -144,6 +144,10 @@ const CommandSeparator = React.forwardRef<
 ))
 CommandSeparator.displayName = CommandPrimitive.Separator.displayName
 
+/** Keeps a row that can't be chosen readable, for one that says why. */
+const commandReasonRow =
+  "data-[disabled=true]:opacity-100 data-[disabled=true]:text-muted-foreground"
+
 const CommandItem = React.forwardRef<
   React.ElementRef<typeof CommandPrimitive.Item>,
   React.ComponentPropsWithoutRef<typeof CommandPrimitive.Item>
@@ -184,6 +188,7 @@ export {
   CommandEmpty,
   CommandGroup,
   CommandItem,
+  commandReasonRow,
   CommandShortcut,
   CommandSeparator,
 }

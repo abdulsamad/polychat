@@ -2,11 +2,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { matchesWords } from '@/utils/match-words';
+import { matchesWords, startsWords } from '@/utils/match-words';
 import { isPaletteShortcut } from '@/utils/palette-shortcut';
 
 const press = (keys: Partial<Parameters<typeof isPaletteShortcut>[0]>) => ({
   key: 'k',
+  code: 'KeyK',
   metaKey: false,
   ctrlKey: false,
   altKey: false,
@@ -36,6 +37,20 @@ test('a plain K, other modifiers and an input method are left alone', () => {
     assert.equal(isPaletteShortcut(press({ ...held, altKey: true }), isMac), false);
     assert.equal(isPaletteShortcut(press({ ...held, isComposing: true }), isMac), false);
   }
+});
+
+test('a layout without Latin letters goes by the place of the key, others by the letter', () => {
+  assert.equal(isPaletteShortcut(press({ key: '\u043b', ctrlKey: true }), false), true);
+  // Dvorak has T there, and K elsewhere.
+  assert.equal(isPaletteShortcut(press({ key: 't', ctrlKey: true }), false), false);
+  assert.equal(isPaletteShortcut(press({ code: 'KeyV', ctrlKey: true }), false), true);
+});
+
+test('an action is found from the start of its words', () => {
+  assert.equal(startsWords('Settings keys theme', 'set'), true);
+  assert.equal(startsWords('Settings keys theme', 'tin'), false);
+  assert.equal(startsWords('Turn off web search', 'web off'), true);
+  assert.equal(startsWords('Anything', ' '), true);
 });
 
 test('every word must be there, in any case and order', () => {
