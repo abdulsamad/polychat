@@ -74,16 +74,20 @@ const useModelReading = (file: ImageAttachment, { model, isFree, runsPython }: C
 
   useEffect(() => {
     let isCurrent = true;
+    const closed = new AbortController();
     const read = async (): Promise<ModelReading> => {
       const { getModelView, loadForModelView } = await import('@/utils/model-view');
       const loaded = await loadForModelView(file);
       if (!loaded) return { problem: 'missing' };
       const pythonName = runsPython && !isFree ? await getPythonName(file, store) : undefined;
-      return getModelView(loaded, { model, isFree, runsPython, pythonName, wasRefused });
+      const isLocked =
+        isPdf(file) && (await (await import('@/utils/pdf-view')).isPdfLocked(file, closed.signal));
+      return getModelView(loaded, { model, isFree, runsPython, pythonName, wasRefused, isLocked });
     };
     read().then(
       (result) => isCurrent && setReading({ key, result }),
       (error: unknown) => {
+        if (closed.signal.aborted) return;
         console.error('Failed to read a file as a model gets it:', error);
         const problem = error instanceof DemoFileError ? 'not-loaded' : 'unavailable';
         if (isCurrent) setReading({ key, result: { problem } });
@@ -91,6 +95,7 @@ const useModelReading = (file: ImageAttachment, { model, isFree, runsPython }: C
     );
     return () => {
       isCurrent = false;
+      closed.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` stands for the rest.
   }, [key]);

@@ -197,6 +197,16 @@ test('a PDF is said to go as pages only when it does', async () => {
   assert.match(byPython.line, /can't see the pages\. Python can read their text/);
   assert.match(byPython.text ?? '', /^Attached file: report\.pdf .*You can't see its pages now/);
 
+  const locked = await read(files.pdf, { isLocked: true });
+  assert.match(locked.line, /locked with a password, so the model probably can't read it/);
+  const lockedForPython = await read(
+    files.pdf,
+    { isLocked: true, runsPython: true, pythonName: 'report.pdf' },
+    blind
+  );
+  assert.match(lockedForPython.line, /the model and Python probably can't/);
+  assert.equal(lockedForPython.text, byPython.text);
+
   const large = { ...files.pdf, size: 95_000_000 };
   assert.match((await read(large, {})).line, /too large for/);
   assert.match(
