@@ -239,15 +239,24 @@ export const getToday = (now = new Date()) =>
 const getDateNote = (today: string) =>
   `Today is ${new Date(`${today}T00:00:00Z`).toLocaleDateString('en-US', { dateStyle: 'full', timeZone: 'UTC' })}.`;
 
+/**
+ * What an HTML code block can do in the app, so models write pages that run there. Keep it in step
+ * with `getHtmlPreviewPolicy` and the sandbox in the client. The words never change, or caches miss.
+ */
+const HTML_PREVIEW_NOTE =
+  "The app can run an ```html code block as a live preview. When the user wants a web page, game, calculator, interactive demo or similar to look at or use, write one complete HTML document in a single ```html block, with its CSS and JavaScript inside, never split across blocks. Do this even when they name no language, and do not make the page itself in Python: Python here cannot take input, so the user could not use the result. You may still run Python first, if you can, to read the user's files and work out the numbers that the page shows. Keep it compact, so the reply is not cut off. When they ask for a certain language such as Python, separate files, a framework, a snippet, or help with existing code, answer in that form instead. This does not apply to charts, diagrams, documents or data files, such as a calculator in Excel. The preview runs inline scripts, libraries from cdnjs, jsDelivr, unpkg and the Tailwind CDN, and Google Fonts. It blocks network requests, form posts (handle submit in JavaScript), localStorage and cookies (keep state in memory), alert, confirm and prompt (show messages in the page), printing, file downloads, separate files such as style.css, popups and links to other sites. Images from other sites stay hidden until the user allows them, so prefer inline SVG or CSS. If the request needs something blocked, build what works, with sample data only where the user gave none, and say in one line what needs a real browser or server.";
+
 const getProfileConfig = (
   profile: profilesType,
   language: supportedLanguagesType = 'en-US',
   customInstructions = '',
   today?: string
 ): SystemPromptConfig => {
-  // The translator would only be distracted by it.
-  const dateNote = today && profile !== 'grammar-corrector' ? ` ${getDateNote(today)}` : '';
-  const basePromptString = `Respond in ${language} unless the user explicitly requests another language. Be accurate, concise, and transparent about uncertainty. Do not invent facts, sources, or capabilities.${dateNote}`;
+  // The translator would only be distracted by them.
+  const isTranslator = profile === 'grammar-corrector';
+  const previewNote = isTranslator ? '' : ` ${HTML_PREVIEW_NOTE}`;
+  const dateNote = today && !isTranslator ? ` ${getDateNote(today)}` : '';
+  const basePromptString = `Respond in ${language} unless the user explicitly requests another language. Be accurate, concise, and transparent about uncertainty. Do not invent facts, sources, or capabilities.${previewNote}${dateNote}`;
 
   const defaultConfig: Omit<SystemPromptConfig, 'prompt'> = {
     temperature: 0.5,
