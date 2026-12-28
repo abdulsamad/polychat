@@ -93,6 +93,7 @@ import Input from '@/components/Input';
 import AssistantRow from '@/components/Input/AssistantRow';
 import MessageSelectionBar from '@/components/MessageSelectionBar';
 import Thread from '@/components/Thread';
+import WorkspaceLoading from '@/components/WorkspaceLoading';
 import Loading from '@/loading';
 import { Button } from '@/components/ui/button';
 import { canToggleIncognitoAtom, useThreadForks } from '@/hooks/useThreadForks';
@@ -618,11 +619,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
     workspaceAccountId,
   ]);
 
-  if (!isLoaded) {
-    return <Loading />;
-  }
-
-  if (!isWorkspaceLoaded) return <Loading />;
+  if (!isLoaded || !isWorkspaceLoaded) return <WorkspaceLoading />;
 
   // A demo captured with an API key shows what free models can't do, so its bar leads to a key.
   const demoKeyModel = thread?.metadata.isDemo ? thread.metadata.demoKeyModel : undefined;

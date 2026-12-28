@@ -14,6 +14,7 @@ import './fonts.css';
 import './app.css';
 import { setActiveAccount } from '@/utils/byok-vault';
 import VaultUnlockDialog from '@/components/Vault/VaultUnlockDialog';
+import { keepAppFiles } from '@/utils/offline-app';
 import { getAnonymousWorkspaceAccount } from '@/utils/storage';
 import { appStructuredData, pageMeta } from '@/utils/seo';
 
@@ -46,6 +47,8 @@ export const links: Route.LinksFunction = () => [
 export const HydrateFallback = Loading;
 
 const App = ({}: Route.ComponentProps) => {
+  useEffect(keepAppFiles, []);
+
   return (
     <ClerkProvider publishableKey={import.meta.env.VITE_CLERK_PUBLISHABLE_KEY}>
       <Provider>

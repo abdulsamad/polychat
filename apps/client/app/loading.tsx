@@ -1,24 +1,30 @@
-import { useSyncExternalStore } from 'react';
+import { useSyncExternalStore, type ReactNode } from 'react';
 import clsx from 'clsx';
 
 import { isDatabaseBlocked, onDatabaseBlockedChange } from '@/utils/db';
 
 interface LoadingProps {
   className?: React.HtmlHTMLAttributes<HTMLDivElement>['className'];
+  /** Why it isn't loading, and what to do about it. The mark then stays still. */
+  notice?: string;
+  action?: ReactNode;
 }
 
 // The PolyChat mark breathing softly. The 144px app icon keeps it sharp at 56px on 2x screens.
-const Loading = ({ className }: LoadingProps) => {
+const Loading = ({ className, notice, action }: LoadingProps) => {
   const isBlocked = useSyncExternalStore(
     onDatabaseBlockedChange,
     isDatabaseBlocked,
     isDatabaseBlocked
   );
+  const message = isBlocked
+    ? 'PolyChat is still open in another tab with an older version. Close or reload that tab to go on.'
+    : notice;
   return (
     <div
       className={clsx(
-        'flex h-[calc(100svh)] w-full flex-col items-center justify-center gap-5',
-        className
+        'flex w-full flex-col items-center justify-center-safe gap-5 overflow-y-auto',
+        className ?? 'h-[calc(100svh)]'
       )}
       role="status">
       <img
@@ -26,16 +32,15 @@ const Loading = ({ className }: LoadingProps) => {
         alt=""
         width={56}
         height={56}
-        className="size-14 animate-brand-pulse"
+        className={clsx('size-14 shrink-0', !message && 'animate-brand-pulse')}
         aria-hidden="true"
       />
-      <span className="sr-only">Loading PolyChat</span>
-      {isBlocked && (
-        <p className="max-w-sm px-6 text-center text-sm text-balance">
-          PolyChat is still open in another tab with an older version. Close or reload that tab to
-          go on.
-        </p>
+      {message ? (
+        <p className="max-w-sm px-6 text-center text-sm text-balance">{message}</p>
+      ) : (
+        <span className="sr-only">Loading PolyChat</span>
       )}
+      {!isBlocked && action}
     </div>
   );
 };
