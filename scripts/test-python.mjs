@@ -217,6 +217,9 @@ const checkCore = async ({ page, site, setStep, end, run: runIn, tryEscapes }) =
   let replyId = 'reply';
   const run = (code, options) => runIn(code, { replyId, ...options });
 
+  // Long enough to be called a download.
+  site.answer = (name) =>
+    /pandas/.test(name) && new Promise((resolve) => setTimeout(resolve, 1000, false));
   const first = await run(
     `import pandas as pd
 d = pd.read_csv('sales.csv')
@@ -229,7 +232,8 @@ totals`,
   );
   assert.equal(first.error, undefined);
   assert.match(first.output, /^12\.0\n/);
-  assert.deepEqual(first.phases, ['downloading 21420284', 'starting', 'running']);
+  site.answer = undefined;
+  assert.deepEqual(first.phases, ['starting', 'downloading 21420284', 'starting', 'running']);
   assert.deepEqual(first.charts, [
     {
       kind: 'bar',
