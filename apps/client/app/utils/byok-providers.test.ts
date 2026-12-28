@@ -7,7 +7,7 @@
 // The real OpenAI client runs against a stubbed fetch, so no API key or network is used.
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import type { ChatStreamPart } from 'utils';
+import type { ChatStreamPart, ImageAttachment } from 'utils';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import { DOCX_MEDIA_TYPE, PDF_MEDIA_TYPE } from '@/utils';
 import { PythonLibraryError } from './python/results';
@@ -21,6 +21,7 @@ import {
 } from './byok-providers';
 import { getGeneratedImage, getGeneratedText, getGeneratedVideo } from './api-calls';
 import { buildContextMessages } from './chat-context';
+import { listChatPictures, type ChatPicture } from './chat-pictures';
 import { collectPythonFiles, getRunnablePythonNote } from './python/chat-files';
 import { getAllowedWebAccess, getWebAccess, isWebSearchOn } from './model-capabilities';
 import { sortEarlierFiles } from './message-actions';
@@ -173,7 +174,12 @@ test('a text model draws through generate_image, then writes its reply', async (
   const file = parts.find((part) => part.type === 'file');
   assert.deepEqual(file, {
     type: 'file',
-    file: { base64: PNG_BASE64, mediaType: 'image/png', name: 'gpt-image-test.png' },
+    file: {
+      base64: PNG_BASE64,
+      mediaType: 'image/png',
+      name: 'gpt-image-test.png',
+      description: 'a red fox',
+    },
   });
   assert.equal(
     parts
@@ -3360,4 +3366,275 @@ test('free models get the project text inside the first message, within what the
   assert.equal(body.prompt, undefined);
   assert.equal(body.messages.length, 1);
   assert.match(body.messages[0].content, /^The rent is 900\.\n\nHow much is it\?/);
+});
+
+const editCall = (...calls: { prompt?: string; pictures?: string[] }[]) =>
+  sse([
+    chunk({
+      role: 'assistant',
+      tool_calls: calls.map((call, index) => ({
+        index,
+        id: `call_${index}`,
+        type: 'function',
+        function: {
+          name: 'generate_image',
+          arguments: JSON.stringify({ prompt: 'make it blue', ...call }),
+        },
+      })),
+    }),
+    chunk({}, 'tool_calls'),
+    usageChunk(10, 5),
+  ]);
+
+/** Edits go out as a form, unlike everything else. */
+const stubEdits = (...replies: (() => Response)[]) => {
+  const chats: Call['body'][] = [];
+  const images: { url: string; model: unknown; prompt: unknown; pictures: number }[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.includes('/images/')) {
+      const form = init?.body instanceof FormData ? init.body : undefined;
+      const body = form ? Object.fromEntries(form) : JSON.parse(String(init?.body));
+      images.push({
+        url,
+        model: body.model,
+        prompt: body.prompt,
+        pictures: form ? [...form.values()].filter((value) => value instanceof Blob).length : 0,
+      });
+      return imageReply();
+    }
+    chats.push(JSON.parse(String(init?.body)));
+    return replies[chats.length - 1]?.() ?? textReply('Done.');
+  }) as typeof fetch;
+  return { chats, images };
+};
+
+const chatPicture = (id: string, more: Partial<ImageAttachment> = {}): ImageAttachment => ({
+  id,
+  name: `${id}.png`,
+  mediaType: 'image/png',
+  size: 70,
+  dataUrl: `data:image/png;base64,${PNG_BASE64}`,
+  ...more,
+});
+
+const editTool = (
+  asked: ImageAttachment[] = [],
+  more: Partial<NonNullable<Parameters<typeof chat>[0]>> = {}
+) => ({
+  model: 'gpt-image-draw' as never,
+  editModel: 'gpt-image-edit' as never,
+  referenceImages: asked,
+  pictures: listChatPictures(
+    ['fox', 'dog'].map((id) => ({
+      id: `reply-${id}` as never,
+      role: 'assistant' as const,
+      content: '',
+      fileAttachments: [chatPicture(id)],
+    })),
+    { content: 'make it blue', imageAttachments: asked }
+  ),
+  readPicture: async (file: ImageAttachment) => file,
+  ...more,
+});
+
+const filesOf = (parts: ChatStreamPart[]) =>
+  parts.flatMap((part) => (part.type === 'file' ? [part.file] : []));
+
+test('the newest picture is edited at once, by a model that takes pictures', async () => {
+  const { chats, images } = stubEdits(() => editCall({ pictures: ['Picture 2'] }));
+  const parts = await readAll(
+    await chat(editTool([], { askAboutPictures: () => assert.fail('It asked.') }))
+  );
+  assert.equal(images.length, 1);
+  assert.match(images[0].url, /\/images\/edits$/);
+  assert.equal(images[0].model, 'gpt-image-edit');
+  assert.equal(images[0].pictures, 1);
+  const [file] = filesOf(parts);
+  assert.equal(file.name, 'gpt-image-edit.png');
+  assert.deepEqual(file.madeFrom, ['dog']);
+  assert.equal(file.description, 'make it blue');
+  // The page shows what is being changed.
+  assert.ok(
+    parts.some((part) => part.type === 'image-progress' && part.edited?.[0]?.[0] === 'dog')
+  );
+  const requests = parts.flatMap((part) => (part.type === 'request' ? [part.request] : []));
+  assert.equal(requests[1].model, 'gpt-image-edit');
+  // The list goes with the newest prompt only, never in the tool.
+  assert.match(JSON.stringify(chats[0].messages.at(-1)), /Picture 2 \(made in this chat\)/);
+  assert.ok(!JSON.stringify(chats[0].tools).includes('dog'));
+});
+
+test('an older picture waits for the person, who can choose another or none', async () => {
+  const order: string[] = [];
+  const ask = (answer: (tool: ReturnType<typeof editTool>) => ChatPicture[] | undefined) => {
+    const tool = editTool();
+    return {
+      ...tool,
+      askAboutPictures: async ({ suggested }: { suggested: readonly ChatPicture[] }) => {
+        order.push(`asked about ${suggested.map(({ id }) => id).join()}`);
+        return answer(tool);
+      },
+    };
+  };
+  const send = async (tool: ReturnType<typeof ask>) => {
+    const stub = stubEdits(() => editCall({ pictures: ['Picture 1'] }));
+    const parts = await readAll(await chat(tool));
+    return { ...stub, parts };
+  };
+
+  const yes = await send(ask(({ pictures }) => [pictures[0]]));
+  assert.deepEqual(filesOf(yes.parts)[0].madeFrom, ['fox']);
+
+  const other = await send(ask(({ pictures }) => [pictures[1]]));
+  assert.deepEqual(filesOf(other.parts)[0].madeFrom, ['dog']);
+  assert.match(JSON.stringify(other.chats[1].messages), /The user chose Picture 2/);
+
+  const no = await send(ask(() => undefined));
+  assert.equal(no.images.length, 0);
+  assert.equal(filesOf(no.parts).length, 0);
+  assert.equal(progressOf(no.parts).at(-1), 0);
+  assert.match(JSON.stringify(no.chats[1].messages), /didn't confirm which picture/);
+  assert.ok(!metadataOf(no.parts)?.hasUnpricedPicture);
+  assert.deepEqual(order, Array(3).fill('asked about fox'));
+});
+
+test('edits of one step ask one at a time, and a no counts for the rest', async () => {
+  const run = async (answers: boolean[]) => {
+    const { images } = stubEdits(() =>
+      editCall({ pictures: ['Picture 1'] }, { pictures: ['Picture 1', 'Picture 2'] })
+    );
+    let open = 0;
+    let asked = 0;
+    await readAll(
+      await chat(
+        editTool([], {
+          askAboutPictures: async ({ suggested }) => {
+            open += 1;
+            assert.equal(open, 1);
+            await new Promise((resolve) => setImmediate(resolve));
+            open -= 1;
+            return answers[asked++] ? suggested : undefined;
+          },
+        })
+      )
+    );
+    return { asked, made: images.length };
+  };
+  assert.deepEqual(await run([true, true]), { asked: 2, made: 2 });
+  assert.deepEqual(await run([false]), { asked: 1, made: 0 });
+});
+
+test('Stop while the question is open makes nothing', async () => {
+  const { images } = stubEdits(() => editCall({ pictures: ['Picture 1'] }));
+  const controller = new AbortController();
+  const stream = await streamByokText({
+    today: '2026-12-26',
+    readsPdfs: true,
+    model: 'gpt-test',
+    provider: 'openai',
+    apiKey: 'sk-test-not-a-real-key',
+    profile: 'normal',
+    language: 'en-US' as Parameters<typeof streamByokText>[0]['language'],
+    prompt: 'make it blue',
+    maxRetries: 0,
+    signal: controller.signal,
+    imageTool: editTool([], {
+      askAboutPictures: async ({ suggested }) => {
+        controller.abort();
+        return suggested;
+      },
+    }),
+  });
+  await readAll(stream).catch(() => undefined);
+  assert.equal(images.length, 0);
+});
+
+test('a picture chosen with Edit with AI is the one changed, whatever the model names', async () => {
+  const chosen = chatPicture('copy', { editOf: 'fox' });
+  for (const pictures of [undefined, ['Picture 1']]) {
+    stubEdits(() => editCall({ pictures }));
+    const parts = await readAll(
+      await chat(editTool([chosen], { askAboutPictures: () => assert.fail('It asked.') }))
+    );
+    assert.deepEqual(filesOf(parts)[0].madeFrom, ['fox']);
+  }
+});
+
+test('nothing is made when a picture is gone or no model can change one', async () => {
+  for (const [more, told] of [
+    [{ readPicture: async () => null }, /no longer in this browser/],
+    [{ editModel: undefined }, /can change a picture/],
+  ] as const) {
+    const { chats, images } = stubEdits(() => editCall({ pictures: ['Picture 2'] }));
+    const parts = await readAll(await chat(editTool([], more)));
+    assert.equal(images.length, 0);
+    assert.equal(filesOf(parts).length, 0);
+    assert.match(JSON.stringify(chats[1].messages), told);
+  }
+});
+
+test('a label that names nothing can be put right once more', async () => {
+  const { images } = stubEdits(
+    () => editCall({ pictures: ['Picture 9'] }),
+    () => editCall({ pictures: ['Picture 2'] })
+  );
+  const parts = await readAll(await chat(editTool()));
+  assert.equal(images.length, 1);
+  assert.deepEqual(filesOf(parts)[0].madeFrom, ['dog']);
+  assert.ok(parts.some((part) => part.type === 'text'));
+});
+
+test('wrong labels cannot keep a reply going, nor buy a second picture', async () => {
+  const wrong = () => editCall({ pictures: ['Picture 9'] });
+  const right = () => editCall({ pictures: ['Picture 2'] });
+  const always = stubEdits(...Array(12).fill(wrong));
+  await readAll(await chat(editTool()));
+  assert.equal(always.images.length, 0);
+  assert.ok(always.chats.length <= 3, `${always.chats.length} requests`);
+
+  const after = stubEdits(right, wrong, right);
+  await readAll(await chat(editTool()));
+  assert.equal(after.images.length, 1);
+});
+
+test('GPT Image models get no settings they refuse', async () => {
+  const send = async (model: string, quality: 'standard' | 'hd', isEdit = false) => {
+    let sent: Record<string, unknown> = {};
+    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      sent =
+        init?.body instanceof FormData
+          ? Object.fromEntries(init.body)
+          : JSON.parse(String(init?.body));
+      return imageReply();
+    }) as typeof fetch;
+    await generateByokImage({
+      model: model as never,
+      provider: 'openai',
+      apiKey: 'sk-test-not-a-real-key',
+      prompt: 'A fox',
+      quality,
+      style: 'vivid',
+      referenceImages: isEdit ? [chatPicture('fox')] : [],
+    });
+    return [sent.quality, sent.style];
+  };
+  assert.deepEqual(await send('gpt-image-2', 'standard'), [undefined, undefined]);
+  assert.deepEqual(await send('gpt-image-2', 'standard', true), [undefined, undefined]);
+  assert.deepEqual(await send('gpt-image-2', 'hd', true), ['high', undefined]);
+  assert.deepEqual(await send('dall-e-3', 'hd'), ['hd', 'vivid']);
+});
+
+test('a new picture is drawn as before, and only a chat with pictures gets the list', async () => {
+  const { chats, images } = stubEdits(() => editCall({}));
+  await readAll(await chat(editTool()));
+  assert.equal(images[0].model, 'gpt-image-draw');
+  assert.match(images[0].url, /generations$/);
+  const withList = chats[0];
+
+  const plain = stubEdits(() => textReply('Hi.'));
+  await readAll(await chat(editTool([], { pictures: [] })));
+  assert.equal(plain.chats[0].messages.at(-1).content, 'Draw a red fox');
+  // The same tools with and without pictures, or caches miss.
+  assert.deepEqual(plain.chats[0].tools, withList.tools);
 });

@@ -17,7 +17,11 @@ import {
   type ByokProvider,
 } from '@/utils/byok-vault';
 import { getAnonymousWorkspaceAccount } from '@/utils/storage';
-import { hasOpenAIVisionModelId, hasReasoningModelId } from '@/utils/model-capabilities';
+import {
+  hasOpenAIVisionModelId,
+  hasReasoningModelId,
+  takesPictures,
+} from '@/utils/model-capabilities';
 
 export type ModelOption = Omit<SupportedModel, 'name' | 'disabled'> & {
   name: string;
@@ -276,6 +280,7 @@ const parseModels = (provider: ByokProvider, response: ProviderModelResponse): M
             hasReasoningModelId(provider, modelId) || hasReasoningParameter(entry)
           ),
           type: isImage ? 'image' : 'text',
+          ...(isImage && { supportsImageReferences: takesPictures(provider, modelId) }),
           ...(positiveNumber(entry.outputTokenLimit) && {
             maxOutputTokens: positiveNumber(entry.outputTokenLimit),
           }),
@@ -320,7 +325,9 @@ const parseModels = (provider: ByokProvider, response: ProviderModelResponse): M
           hasReasoningModelId(provider, rawId) || hasReasoningParameter(entry)
         ),
         type: isImage ? 'image' : 'text',
-        ...(isImage ? { supportsImageReferences: hasImageInput(entry) } : {}),
+        ...(isImage
+          ? { supportsImageReferences: hasImageInput(entry) || takesPictures(provider, rawId) }
+          : {}),
         ...(provider === 'openrouter' && openRouterLimits(entry)),
         // OpenRouter rejects a request with tools when no endpoint for the model supports them.
         ...(provider === 'openrouter' &&

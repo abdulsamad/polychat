@@ -161,6 +161,51 @@ test('refuses media whose link could run script, and drops such attachments', ()
   assert.equal('imageAttachments' in withAttachment.chat.messages[0], false);
 });
 
+test('a picture keeps what it shows and where it is from, within limits', () => {
+  const picture = {
+    id: 'blue',
+    name: 'x.png',
+    mediaType: 'image/png',
+    size: 3,
+    dataUrl: 'data:image/png;base64,AAAA',
+  };
+  const read = (more: object) => {
+    const message = { ...reply, fileAttachments: [{ ...picture, ...more }] };
+    const result = parseThreadExport(exported({}, [prompt, message]), newId);
+    assert.ok(result.ok);
+    return result.chat.messages[1].fileAttachments?.[0];
+  };
+  const more = { description: 'a blue fox', madeFrom: ['fox'], editOf: 'fox' };
+  assert.deepEqual(read(more), { ...picture, ...more });
+  assert.deepEqual(read({}), picture);
+  const crafted = read({ description: 'x'.repeat(9000), madeFrom: [1, ...'abcdef'], editOf: {} });
+  assert.equal(crafted?.description?.length, 500);
+  assert.deepEqual(crafted?.madeFrom, [...'abcd']);
+  assert.equal(crafted?.editOf, undefined);
+});
+
+test('an edited picture still finds the one it was made from', () => {
+  const made = {
+    ...reply,
+    id: 'old-id',
+    type: 'image_url',
+    image_url: { url: 'data:image/png;base64,AAAA', alt: '', size: '1:1' },
+  };
+  const file = { name: 'x.png', mediaType: 'image/png', size: 3, dataUrl: made.image_url.url };
+  const asked = { ...prompt, imageAttachments: [{ ...file, id: 'copy', editOf: 'old-id' }] };
+  const edited = {
+    ...reply,
+    fileAttachments: [{ ...file, id: 'blue', madeFrom: ['old-id', 'another'] }],
+  };
+  let next = 0;
+  const result = parseThreadExport(exported({}, [made, asked, edited]), () => `new-${next++}`);
+  assert.ok(result.ok);
+  const { messages } = result.chat;
+  assert.equal(messages[0].id, 'new-0');
+  assert.equal(messages[1].imageAttachments?.[0].editOf, 'new-0');
+  assert.deepEqual(messages[2].fileAttachments?.[0].madeFrom, ['new-0', 'another']);
+});
+
 test('knows a JSON file by its type or name', () => {
   assert.equal(isJsonFile({ name: 'chat.json', type: '' }), true);
   assert.equal(isJsonFile({ name: 'chat', type: 'application/json' }), true);

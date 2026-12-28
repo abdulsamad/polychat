@@ -30,6 +30,7 @@ import {
   threadQueuePausedAtom,
   threadQueuePauseReasonAtom,
   type IMessage,
+  pictureQuestionsAtom,
 } from '@/store';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useSidebar } from '@/components/ui/sidebar';
@@ -453,6 +454,9 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
   const canTryAnotherModel = Boolean(tryAnotherModel);
   useEffect(() => () => setTryingId(null), [canTryAnotherModel, retryableMessageId]);
 
+  const isAskingAboutPicture = useAtomValue(pictureQuestionsAtom).some(
+    ({ threadId }) => threadId === thread?.id
+  );
   const requestStatus = (
     <>
       {(isChatResponseLoading || (isImageModel && Boolean(chatError))) &&
@@ -475,6 +479,7 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
           messages[statusAnchorIndex]?.webActivity ||
           messages[statusAnchorIndex]?.projectActivity ||
           messages[statusAnchorIndex]?.pythonProgress ||
+          isAskingAboutPicture ||
           messages[statusAnchorIndex]?.pythonRuns?.length ? null : (
           <Typing />
         ))}

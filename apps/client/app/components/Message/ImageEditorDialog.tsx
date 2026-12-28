@@ -22,6 +22,7 @@ import {
   RotateCcwIcon,
   RotateCwIcon,
   ShareIcon,
+  WandSparklesIcon,
   XIcon,
   ZoomInIcon,
   ZoomOutIcon,
@@ -247,6 +248,7 @@ interface ImageEditorProps {
   /** Set while cropping: Escape cancels the crop instead of closing. */
   escapeRef: RefObject<(() => void) | undefined>;
   onImageError?: () => void;
+  onEditWithAI?: () => void;
   /** Zoom and pan only: no edits, crop or export, as for a picture not sent yet. */
   viewOnly?: boolean;
 }
@@ -261,6 +263,7 @@ const ImageEditor = ({
   enterFocus,
   escapeRef,
   onImageError,
+  onEditWithAI,
   viewOnly: isPreview = false,
 }: ImageEditorProps) => {
   const { alt, pageUrl } = image;
@@ -781,6 +784,12 @@ const ImageEditor = ({
       {!viewOnly && (
         <div className={cn('flex shrink-0 justify-center pt-3', isCropping && 'hidden')}>
           <div className="flex max-w-full flex-wrap items-center justify-center gap-1">
+            {onEditWithAI && !hasFailed && (
+              <Button type="button" variant="outline" onClick={onEditWithAI}>
+                <WandSparklesIcon aria-hidden="true" />
+                Edit with AI
+              </Button>
+            )}
             {actions.map(({ label, icon, onClick, disabled, pressed }) => (
               <Button
                 key={label}
@@ -811,6 +820,8 @@ interface ImageEditorDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onImageError?: (image: ViewerImage) => void;
+  /** What Edit with AI does for a picture, where it can. It runs once the viewer has closed. */
+  getEditWithAI?: (image: ViewerImage) => (() => void) | undefined;
   /** Zoom and pan only, without the edit and export tools. */
   viewOnly?: boolean;
 }
@@ -826,6 +837,7 @@ const ImageEditorDialog = ({
   open,
   onOpenChange,
   onImageError,
+  getEditWithAI,
   viewOnly,
 }: ImageEditorDialogProps) => {
   const [entered, setEntered] = useState<{ from: 'left' | 'right'; focus: EnterFocus }>();
@@ -852,6 +864,9 @@ const ImageEditorDialog = ({
     }
   }, [isOpen]);
 
+  const afterClose = useRef<(() => void) | undefined>(undefined);
+  const editWithAI = image && getEditWithAI?.(image);
+
   const go = (direction: 1 | -1, focus: EnterFocus) => {
     const next = index + direction;
     if (!onIndexChange || next < 0 || next >= images.length) return false;
@@ -866,6 +881,14 @@ const ImageEditorDialog = ({
       <DialogContent
         className="flex h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] max-w-none flex-col gap-0 overflow-hidden border-border/70 bg-background p-3 text-foreground sm:h-[calc(100dvh-2rem)] sm:w-[calc(100vw-2rem)] sm:p-5 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pl-[max(1.25rem,env(safe-area-inset-left))] sm:pr-[max(1.25rem,env(safe-area-inset-right))] sm:pb-[max(1.25rem,env(safe-area-inset-bottom))] [&>button:last-child]:hidden"
         onCloseAutoFocus={(event) => {
+          const runAfter = afterClose.current;
+          afterClose.current = undefined;
+          if (runAfter) {
+            opener.current = null;
+            event.preventDefault();
+            runAfter();
+            return;
+          }
           // Back to the picture last shown, which a swipe may have moved to, else the opener.
           const shownPicture =
             image &&
@@ -896,6 +919,13 @@ const ImageEditorDialog = ({
             enterFocus={entered?.focus}
             escapeRef={escapeRef}
             onImageError={onImageError && (() => onImageError(image))}
+            onEditWithAI={
+              editWithAI &&
+              (() => {
+                afterClose.current = editWithAI;
+                onOpenChange(false);
+              })
+            }
             viewOnly={viewOnly}
           />
         )}

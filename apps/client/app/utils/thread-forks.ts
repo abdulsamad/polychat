@@ -109,6 +109,7 @@ export const createFork = (
     const {
       webActivity: _activity,
       pendingImages: _pending,
+      editedPictures: _edited,
       projectActivity: _projectActivity,
       ...copy
     } = structuredClone(message);

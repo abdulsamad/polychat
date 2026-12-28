@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 
 interface ImageGeneratingProps {
   size?: string;
+  label?: string;
   error?: string;
   onRetry?: () => void;
   canRetry?: boolean;
@@ -15,6 +16,7 @@ interface ImageGeneratingProps {
 
 const ImageGenerating = ({
   size = '1024x1024',
+  label = 'Generating image...',
   error,
   onRetry,
   canRetry = true,
@@ -43,11 +45,7 @@ const ImageGenerating = ({
                 ? 'flex size-20 items-center justify-center rounded-full bg-destructive/10 text-destructive/45'
                 : 'rounded-full border border-border/70 bg-background/75 px-4 py-2 text-sm text-muted-foreground shadow-sm'
             }>
-            {error ? (
-              <CircleAlertIcon className="size-10" aria-hidden="true" />
-            ) : (
-              'Generating image...'
-            )}
+            {error ? <CircleAlertIcon className="size-10" aria-hidden="true" /> : label}
           </div>
         </div>
       </div>
