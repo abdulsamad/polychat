@@ -57,7 +57,7 @@ const DocumentViewer = ({ file, onClose }: { file?: OpenFile; onClose: () => voi
   const box = useRef<HTMLDivElement>(null);
   const isPdf = shown?.view === 'pdf';
   const reading = useMemo<PdfReading>(
-    () => ({ place: { page: (shown?.page ?? 1) - 1, part: 0 }, zoomAt: 0 }),
+    () => ({ place: { page: (shown?.page ?? 1) - 1, part: 0 }, zoom: 1 }),
     [shown]
   );
 

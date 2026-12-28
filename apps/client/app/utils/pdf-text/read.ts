@@ -69,7 +69,8 @@ interface PdfReader {
   limits?: PdfLimits;
 }
 
-const readPage = async (page: PdfJs.PDFPageProxy, maxChars: number) => {
+/** The text of one page, up to `maxChars`. */
+export const readPage = async (page: PdfJs.PDFPageProxy, maxChars: number) => {
   const reader = page.streamTextContent().getReader();
   let text = '';
   for (;;) {

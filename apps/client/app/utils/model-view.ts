@@ -40,6 +40,8 @@ interface Reader extends ChatReader {
   pythonName?: string;
   /** Whether the provider refused this file's pages or pictures, which only follow-ups remember. */
   wasRefused?: boolean;
+  /** Whether a PDF needs a password. */
+  isLocked?: boolean;
 }
 
 const readForFreeModel = async (file: ImageAttachment): Promise<ModelView> => {
@@ -64,10 +66,16 @@ const describeRefusal = ({ model, wasRefused }: Reader, what: string) =>
     : '';
 
 const readPdf = (file: ImageAttachment, reader: Reader): ModelView => {
-  const { model, pythonName } = reader;
+  const { model, pythonName, isLocked } = reader;
   const isLarge = getLargePdfs([file], model.provider).length > 0;
   const isSent = Boolean(model.supportsFiles) && !isLarge;
   const text = pythonName || !isSent ? describePdf(file, pythonName, isSent) : undefined;
+  if (isLocked) {
+    return {
+      line: `This PDF is locked with a password, so the model${pythonName ? ' and Python' : ''} probably can't read it. Attach a copy without the password.`,
+      text,
+    };
+  }
   if (isSent) {
     const rest = pythonName ? ' Python can open the file too.' : '';
     return {
