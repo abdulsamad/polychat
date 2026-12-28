@@ -37,12 +37,28 @@ const spaceless =
   /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]/u;
 const isWord = (char: string) => /[\p{L}\p{N}_]/u.test(char) && !spaceless.test(char);
 
-// Narrower than Markdown, so that sums, file patterns and code keep their stars.
-const canStart = (before: string, after: string) =>
-  (!before || /[\s([{<"'`*~,;:!?-]/.test(before) || (before > '\x7f' && !isWord(before))) &&
-  /[^\s.,/)]/.test(after);
+// Narrower than Markdown, so that sums, file patterns and code keep their stars. One star alone is
+// often a pattern or a pointer, two seldom are.
+const canStart = (before: string, after: string, isSingle: boolean) =>
+  (!before ||
+    (isSingle ? /[\s([{<"'`*~,;:!?]/ : /[\s([{<"'`*~,;:!?/-]/).test(before) ||
+    (before > '\x7f' && !isWord(before))) &&
+  (isSingle ? /[^\s.,/)]/ : /\S/).test(after);
 const canEnd = (before: string, after: string) =>
-  /[^\s\\]/.test(before) && (!after || !(isWord(after) || /[\\/]/.test(after)));
+  /\S/.test(before) && (!after || !(isWord(after) || after === '\\'));
+
+/** Whether stars that could be a pair are part of a pattern or of code instead. */
+const isPattern = (outer: [string, string], inner: [string, string], isSingle: boolean) =>
+  // A comment, as in /**text**/, or folders, as in **/tests/**.
+  outer.every((char) => char === '/') ||
+  inner.every((char) => char === '/') ||
+  // As in *a*/b, \*a\* and glob("*a*").
+  (isSingle &&
+    (outer[1] === '/' || inner[1] === '\\' || (/["']/.test(outer[0]) && outer[0] === outer[1])));
+
+/** Lines that run a command. Those that are English words too need a flag, as in: find . -name *a* */
+const commandLine =
+  /^\s*(?:[$>%] +)?(?:sudo +)?(?:(?:cp|mv|rm|ls|ln|du|git|grep|rg|sed|awk|tar|zip|unzip|chmod|chown|scp|rsync|npm|npx|pnpm|yarn|docker|kubectl)\s|(?:find|cat|sort|head|tail|make|node|python3?|curl|wget)\s(?:.*\s)?--?[a-z])/;
 
 /** Where the code that starts at each run of backticks ends: the next run as long, on its line. */
 const pairTicks = (text: string) => {
@@ -73,11 +89,10 @@ const findMarks = (text: string) => {
     linkAt += part.length;
   }
 
-  // A command's stars are file patterns, as in: find . -name *test*
   const commands: { from: number; to: number }[] = [];
   let lineAt = 0;
   for (const line of text.split('\n')) {
-    if (/\s--?[a-z]/i.test(line)) commands.push({ from: lineAt, to: lineAt + line.length });
+    if (commandLine.test(line)) commands.push({ from: lineAt, to: lineAt + line.length });
     lineAt += line.length + 1;
   }
 
@@ -136,9 +151,15 @@ const findMarks = (text: string) => {
         break;
       }
       const opener = openers[index];
-      // Half a quote inside is code, as in print(*rows, sep="*").
-      if ((quotes - opener.quotes) % 2) break;
       const used = Math.min(2, left, opener.to - opener.from);
+      const isSingle = used === 1;
+      const first = text[opener.to] ?? '';
+      if (isPattern([text[opener.from - 1] ?? '', after], [first, before], isSingle)) {
+        openers.length = index;
+        break;
+      }
+      // Half a quote inside is code, as in print(*rows, sep="*").
+      if (isSingle && (quotes - opener.quotes) % 2) break;
       const mark = run[0] === '~' ? 'strike' : used === 2 ? 'bold' : 'italic';
       changes.push({ at: opener.to - used, to: opener.to, mark, isStart: true });
       changes.push({ at: from, to: from + used, mark, isStart: false });
@@ -147,7 +168,7 @@ const findMarks = (text: string) => {
       openers.length = opener.to > opener.from ? index + 1 : index;
       for (const [name, height] of searched) if (height > index) searched.set(name, index);
     }
-    if (from < end && !isInLink && canStart(before, after))
+    if (from < end && !isInLink && canStart(before, after, run === '*'))
       openers.push({ char: run[0], from, to: end, quotes });
   }
   return changes.sort((a, b) => a.at - b.at);
@@ -175,6 +196,10 @@ const formatText = (text: string): FormattedPart[] => {
   return parts;
 };
 
+/** A fence's language, with a file name at most. Anything more is text, which has to stay in view. */
+const fenceInfo =
+  /^\s*([\w+#.-]*)(\s+(?:(?:filename|file|title)\s*=\s*(?:"[^"]+"|'[^']+'|[^\s"']+)|[\w@./\\-]+\.[a-z0-9]{1,12}))?\s*$/i;
+
 /**
  * A person's message as their bubble shows it: the bold, italic, strikethrough and code that the
  * composer sends (`composer-markdown.ts`), and everything else as it was typed. Lists, headings,
@@ -182,7 +207,7 @@ const formatText = (text: string): FormattedPart[] => {
  */
 export const formatUserText = (message: string): FormattedBlock[] => {
   const blocks: FormattedBlock[] = [];
-  const lines = message.split('\n');
+  const lines = message.split(/\r\n?|\n/);
   let textFrom = 0;
   const pushText = (to: number, isLast: boolean) => {
     let text = lines.slice(textFrom, to).join('\n');
@@ -207,12 +232,13 @@ export const formatUserText = (message: string): FormattedBlock[] => {
       continue;
     }
     pushText(line, false);
-    const [, language, meta] = /^\s*(\S*)(.*)$/.exec(info) ?? [];
+    const named = fenceInfo.exec(info);
+    const code = lines.slice(line + 1, end);
     blocks.push({
       type: 'code',
-      code: lines.slice(line + 1, end).join('\n'),
-      language: language || 'text',
-      filename: getFenceFilename(meta),
+      code: (named ? code : [info, ...code]).join('\n'),
+      language: named?.[1] || 'text',
+      filename: getFenceFilename(named?.[2]),
     });
     textFrom = end + 1;
     line = end;

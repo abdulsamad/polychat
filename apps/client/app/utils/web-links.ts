@@ -26,14 +26,19 @@ const parses = (link: string) => {
  * comma or other punctuation, and a closing bracket the link never opened.
  */
 const trimLinkEnd = (link: string) => {
-  let trimmed = link;
-  for (;;) {
-    const last = trimmed.at(-1) ?? '';
+  // Closing brackets without an opening one, counted once: a long row of them would take seconds.
+  const extra: Record<string, number> = {};
+  let end = link.length;
+  for (; end > 0; end -= 1) {
+    const last = link[end - 1];
     const opening = brackets[last];
-    if (/[.,;:!?]/.test(last) || (opening && count(trimmed, opening) < count(trimmed, last)))
-      trimmed = trimmed.slice(0, -1);
-    else return trimmed;
+    if (opening) {
+      extra[last] ??= count(link, last) - count(link, opening);
+      if (extra[last] <= 0) break;
+      extra[last] -= 1;
+    } else if (!/[.,;:!?]/.test(last)) break;
   }
+  return link.slice(0, end);
 };
 
 export interface TextPart {

@@ -36,9 +36,11 @@ test('what the composer formats is shown formatted', () => {
   assert.equal(show('*a **b***'), '{i a }{b {i b}}');
   assert.equal(show('**see `x` now**'), '{b see }{b {c x}}{b  now}');
   assert.equal(
-    show('**Hello.** (**yes**) "*no*" **great :)**'),
-    '{b Hello.} ({b yes}) "{i no}" {b great :)}'
+    show('**Hello.** (**yes**) "**no**" (*maybe*) **great :)**'),
+    '{b Hello.} ({b yes}) "{b no}" ({i maybe}) {b great :)}'
   );
+  assert.equal(show('**and**/**or** both'), '{b and}/{b or} both');
+  assert.equal(show('It was *really* bad -- see --help'), 'It was {i really} bad -- see --help');
   assert.equal(show('**over\ntwo lines**'), '{b over\ntwo lines}');
   assert.equal(show('- **two** eggs'), '- {b two} eggs');
 });
@@ -56,6 +58,14 @@ test('sums, names, patterns and code keep their characters', () => {
     '.*foo.*',
     'find . -name *test* -o -name *spec*',
     'ls --ignore *.md *old*',
+    'cp *old* backup',
+    '$ git add *test*',
+    'glob("*test*") or LIKE \'*x*\'',
+    '# -*- coding: utf-8 -*-',
+    '*a*/*b*',
+    '**/tests/** and /**doc**/',
+    '(*p)->x + (*q)->y',
+    '{**a,**b}',
     '~5 to ~6, ~~~x~~~',
     '\\*not this\\*',
     '****',
@@ -103,6 +113,57 @@ test('a closed code block is one, and its text is left alone', () => {
   assert.equal(show('```js\na\n```\n```\nnot closed'), '[js|a]```\nnot closed');
 });
 
+test('text on the line of a fence stays in view', () => {
+  assert.equal(show('```const a = 1;\nconst b = 2;\n```'), '[text|const a = 1;\nconst b = 2;]');
+  assert.equal(show('```js {1,3}\nx\n```'), '[text|js {1,3}\nx]');
+  assert.equal(show('~~~ here is my long note\nx\n~~~'), '[text| here is my long note\nx]');
+});
+
+test('Windows line ends are line ends', () => {
+  assert.equal(show('**a\r\n\r\nb**'), '**a\n\nb**');
+  assert.equal(show('```js\r\na\r\nb\r\n```'), '[js|a\nb]');
+});
+
+test('only marks ever leave the text, whatever it is', () => {
+  const pieces = [
+    '*',
+    '**',
+    '***',
+    '`',
+    '``',
+    '~~',
+    ' ',
+    '\n',
+    'a',
+    'b.',
+    '"',
+    '/',
+    '(',
+    ')',
+    '\\',
+    '重',
+    '-',
+    '_',
+    'https://a.b/c',
+    '\n\n',
+  ];
+  let seed = 7;
+  const next = () => (seed = (seed * 48271) % 2147483647);
+  const strip = (text: string) => text.replace(/[*`~ ]/g, '');
+  for (let round = 0; round < 20_000; round += 1) {
+    const text = Array.from(
+      { length: 1 + (next() % 14) },
+      () => pieces[next() % pieces.length]
+    ).join('');
+    const shown = formatUserText(text)
+      .map((block) =>
+        block.type === 'text' ? block.parts.map((part) => part.text).join('') : '```'
+      )
+      .join('');
+    if (!/^ {0,3}```/m.test(text)) assert.equal(strip(shown), strip(text), JSON.stringify(text));
+  }
+});
+
 test('a command keeps its patterns, and the lines around it their marks', () => {
   assert.equal(
     show('run *this*:\nls -la *test*\n**now** - *ok*'),
@@ -135,5 +196,7 @@ test('long text made to be slow is not', () => {
   ]) {
     formatUserText(piece.repeat(40_000));
   }
-  assert.ok(performance.now() - started < 15_000);
+  for (const end of [')', '**', ')]}', '.)']) formatUserText(`https://a.b/${end.repeat(40_000)}`);
+  // Under a second here; what this guards against takes minutes.
+  assert.ok(performance.now() - started < 5_000);
 });

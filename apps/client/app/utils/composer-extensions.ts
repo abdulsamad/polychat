@@ -1,37 +1,26 @@
-import { markInputRule, type InputRuleMatch } from '@tiptap/core';
+import { markInputRule } from '@tiptap/core';
 import { Fragment, Slice, type ResolvedPos } from '@tiptap/pm/model';
 import type { EditorView } from '@tiptap/pm/view';
 import StarterKit from '@tiptap/starter-kit';
 
 /**
  * Bold and italic as Markdown has them: stars right at the words. So "2 * 3 * 4" stays a sum, and
- * underscores, which TipTap takes too, stay part of names such as `__init__`. A bracket or quote can
- * come before them, as the bubble allows (`user-formatting.ts`).
+ * underscores, which TipTap takes too, stay part of names such as `__init__`.
  */
-const starPatterns: Record<string, RegExp> = {
-  bold: /(?:^|[\s([{"'])(\*\*([^\s*](?:[^*]*[^\s*])?)\*\*)$/,
-  italic: /(?:^|[\s([{"'])(\*([^\s*](?:[^*]*[^\s*])?)\*)$/,
-};
-
-/** What typing sets a mark on. Without the character before it, which the editor would remove. */
-export const findStars = (name: string, text: string): InputRuleMatch | null => {
-  const match = starPatterns[name]?.exec(text);
-  if (!match) return null;
-  const [whole, marked, inner] = match;
-  const index = match.index + whole.length - marked.length;
-  return { index, text: marked, replaceWith: inner };
+export const starRules: Record<string, RegExp> = {
+  bold: /(?:^|\s)(\*\*([^\s*](?:[^*]*[^\s*])?)\*\*)$/,
+  italic: /(?:^|\s)(\*([^\s*](?:[^*]*[^\s*])?)\*)$/,
 };
 
 /** What the message box can hold, pasted or by a keyboard shortcut too. */
 export const composerKit = StarterKit.extend({
   addExtensions() {
     return (this.parent?.() ?? []).map((extension) => {
-      const { name } = extension;
-      return name in starPatterns && extension.type === 'mark'
+      const find = starRules[extension.name];
+      return find && extension.type === 'mark'
         ? extension.extend({
             addInputRules() {
-              const find = (text: string) => findStars(name, text);
-              return [markInputRule({ find, type: this.editor.schema.marks[name] })];
+              return [markInputRule({ find, type: this.editor.schema.marks[extension.name] })];
             },
           })
         : extension;
