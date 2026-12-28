@@ -3701,7 +3701,8 @@ test("Claude keeps a reply's steps: the newest tool result is marked, and only t
   const send = async (
     provider: 'anthropic' | 'openrouter' | 'openai',
     model: string,
-    respond: (index: number) => Response
+    respond: (index: number) => Response,
+    requests = 3
   ) => {
     const calls = stubFetch((_call, index) => respond(index));
     const parts = await readAll(
@@ -3719,7 +3720,7 @@ test("Claude keeps a reply's steps: the newest tool result is marked, and only t
       undefined,
       provider
     );
-    assert.equal(calls.length, 3, provider);
+    assert.equal(calls.length, requests, provider);
     return calls.map(({ body }) => body);
   };
 
@@ -3753,6 +3754,33 @@ test("Claude keeps a reply's steps: the newest tool result is marked, and only t
         .map((message: object) => marksIn(message))
     ),
     [[], [1], [0, 1]]
+  );
+
+  // Runs asked for together come back as a message each there: one mark, on the last.
+  const twoCalls = sse([
+    chunk({
+      role: 'assistant',
+      tool_calls: [0, 1].map((index) => ({
+        index,
+        id: `call_both_${index}`,
+        type: 'function',
+        function: { name: 'run_python', arguments: JSON.stringify({ code: 'print(1)' }) },
+      })),
+    }),
+    chunk({}, 'tool_calls'),
+    usageChunk(10, 5),
+  ]);
+  const together = await send(
+    'openrouter',
+    'anthropic/claude-opus-5.6',
+    (index) => (index < 1 ? twoCalls : textReply('Two.')),
+    2
+  );
+  assert.deepEqual(
+    together[1].messages
+      .filter(({ role }: { role: string }) => role === 'tool')
+      .map((message: object) => marksIn(message)),
+    [0, 1]
   );
 
   // The others keep copies by themselves.

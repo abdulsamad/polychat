@@ -211,7 +211,7 @@ const getPhotoSearchNote = (listsSources: boolean) =>
     'When the user asks to find or see existing photos or images of something, and not for a new image, search the web for pages likely to have them.',
     // The name comes before the link: a citation covering the whole link becomes a numbered marker.
     'Say in one short sentence that the photos open on those pages, then list a few, and never answer with only a refusal. For each, write the page or site name as plain text, then what the page is about, then its link. You have not seen the photos, so do not describe them.',
-    'Use only exact addresses that a search gave you: never guess one or write a Markdown image, and without one give the page and site name alone.',
+    'Use only exact addresses that a search gave you: never guess one or write a Markdown image, and without an exact address give the page and site name alone.',
     listsSources &&
       'Pages you cite are also listed as links under your reply, so add no separate list of sources.',
   ]
@@ -399,6 +399,7 @@ const withoutToolUse = (model: Parameters<typeof wrapLanguageModel>[0]['model'])
  * Has Claude keep a reply's steps: each later step sends all earlier ones again, and Claude bills
  * them in full unless a request marks where a copy ends. The newest result of our own tools gets
  * the one mark that a chat leaves free, on the request only, so marks never add up over steps.
+ * OpenRouter copies a message's mark to every result in it, so there the last result holds it.
  */
 const withStepCache = (
   model: Parameters<typeof wrapLanguageModel>[0]['model'],
@@ -412,14 +413,25 @@ const withStepCache = (
         const at = params.prompt.findLastIndex(({ role }) => role === 'tool');
         const message = params.prompt[at];
         if (message?.role !== 'tool') return params;
-        const prompt = [...params.prompt];
-        prompt[at] = {
-          ...message,
+        const mark = <T extends { providerOptions?: (typeof message)['providerOptions'] }>(
+          marked: T
+        ): T => ({
+          ...marked,
           providerOptions: {
-            ...message.providerOptions,
+            ...marked.providerOptions,
             [provider]: { cacheControl: { type: 'ephemeral' } },
           },
-        };
+        });
+        const prompt = [...params.prompt];
+        prompt[at] =
+          provider === 'anthropic'
+            ? mark(message)
+            : {
+                ...message,
+                content: message.content.map((part, index) =>
+                  index === message.content.length - 1 ? mark(part) : part
+                ),
+              };
         return { ...params, prompt };
       },
     },
@@ -1091,7 +1103,8 @@ export const streamByokText = async ({
       !webTools;
     const plainModel = languageModel(providerName, model, client, useResponsesApi);
     const textModel =
-      withOwnTools && ownTools && isClaude(providerName, model)
+      // Not for the image tools alone: their replies end after one round, so nothing would be read.
+      withOwnTools && (pythonTools || project || firecrawlTools) && isClaude(providerName, model)
         ? withStepCache(plainModel, providerName)
         : plainModel;
     return streamText({
@@ -1801,16 +1814,16 @@ const toFileParts = (
   ]),
 ];
 
-/**
- * How a service is told to cache a request up to a part of it. Claude caches only when asked, and
- * GPT-5.6 and later look for a copy only where one was asked for or at the end of a message.
- */
 const isClaude = (
   provider: modelProviderType,
   model: string
 ): provider is 'anthropic' | 'openrouter' =>
   provider === 'anthropic' || (provider === 'openrouter' && /^~?anthropic\//.test(model));
 
+/**
+ * How a service is told to cache a request up to a part of it. Claude caches only when asked, and
+ * GPT-5.6 and later look for a copy only where one was asked for or at the end of a message.
+ */
 const getFileCacheMark = (provider: modelProviderType, model: string) => {
   const cacheControl = { type: 'ephemeral' as const };
   if (provider === 'anthropic') return { anthropic: { cacheControl } };
