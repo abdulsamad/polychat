@@ -147,8 +147,8 @@ test('a chat with only Firecrawl credits names them instead of 0 tokens', () => 
   assert.equal(total(1240, 4), '1,240 tokens');
   assert.equal(total(0, 4), '4 Firecrawl credits');
   assert.equal(total(0, 1), '1 Firecrawl credit');
-  assert.equal(total(0, 0), '0 tokens');
-  assert.equal(total(0, 0, 72_000), '1m 12s');
+  assert.equal(total(0, 0), undefined);
+  assert.equal(total(0, 0, 72_000), '1m 12s total');
   assert.equal(total(1240, 0, 72_000), '1,240 tokens');
 });
 
@@ -159,15 +159,18 @@ test('reply times cover pictures and videos, and leave out stopped, failed and o
     question,
     timed(2000, { usage: { totalTokens: 10 } }),
     { ...timed(8000), type: 'image_url' },
-    { ...timed(180_000), type: 'video_url' },
+    { ...timed(180_000), type: 'video_url', video_url: { status: 'ready' } },
+    // Made while nothing watched: a reply all the same.
+    { ...reply({}), type: 'video_url', video_url: { status: 'ready', cost: 1 } },
     timed(1, { cancelled: true }),
-    timed(1, { finishReason: 'error', requestState: 'failed' }),
+    timed(1, { finishReason: 'error' }),
+    timed(1, { requestState: 'interrupted' }),
     reply({ usage: { totalTokens: 10 } }),
   ]);
   // The typical time isn't pulled up by the video, as a mean would be.
   assert.deepEqual(
     [stats.timedReplies, stats.medianReplyMs, stats.totalReplyMs, stats.replies],
-    [3, 8000, 190_000, 4]
+    [3, 8000, 190_000, 5]
   );
   const untimed = getThreadStats([reply({ usage: { totalTokens: 10 } })]);
   assert.deepEqual([untimed.timedReplies, untimed.medianReplyMs], [0, undefined]);

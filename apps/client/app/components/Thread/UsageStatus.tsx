@@ -50,15 +50,17 @@ const Cell = ({
 
 /**
  * Input with its cached share, output with thinking, speed, the wait for a first token and how long
- * replies took, two to a row.
+ * replies took, two to a row. A chat of only pictures or videos has just the times.
  */
 const UsageGrid = ({
   figures,
+  hasTokens,
   speedNote,
   ttftNote,
   totalNote,
 }: {
   figures: UsageFigures;
+  hasTokens: boolean;
   /** What the speed is: one reply's, or the chat's average. */
   speedNote: string;
   ttftNote: string;
@@ -79,30 +81,34 @@ const UsageGrid = ({
     inputTokens && cachedInputTokens ? Math.round((cachedInputTokens / inputTokens) * 100) : 0;
 
   return (
-    <dl className="grid grid-cols-2">
-      <Cell
-        label="Input"
-        value={inputTokens !== undefined ? formatTokens(inputTokens) : undefined}
-        note={cachedShare ? `${cachedShare}% cached` : 'None cached'}
-      />
-      <Cell
-        label="Output"
-        value={outputTokens !== undefined ? formatTokens(outputTokens) : undefined}
-        note={reasoningTokens ? `${formatTokens(reasoningTokens)} thinking` : undefined}
-        className="border-l border-border/70"
-      />
-      <Cell
-        label="Speed"
-        value={tokensPerSecond !== undefined ? formatSpeed(tokensPerSecond) : undefined}
-        note={tokensPerSecond !== undefined ? speedNote : 'From new replies on'}
-        className="border-t border-border/70"
-      />
-      <Cell
-        label="First token"
-        value={ttftMs !== undefined ? formatDuration(ttftMs) : undefined}
-        note={ttftMs !== undefined ? ttftNote : 'From new replies on'}
-        className="border-t border-l border-border/70"
-      />
+    <dl className="grid grid-cols-2 [&>:nth-child(-n+2)]:border-t-0">
+      {hasTokens && (
+        <>
+          <Cell
+            label="Input"
+            value={inputTokens !== undefined ? formatTokens(inputTokens) : undefined}
+            note={cachedShare ? `${cachedShare}% cached` : 'None cached'}
+          />
+          <Cell
+            label="Output"
+            value={outputTokens !== undefined ? formatTokens(outputTokens) : undefined}
+            note={reasoningTokens ? `${formatTokens(reasoningTokens)} thinking` : undefined}
+            className="border-l border-border/70"
+          />
+          <Cell
+            label="Speed"
+            value={tokensPerSecond !== undefined ? formatSpeed(tokensPerSecond) : undefined}
+            note={tokensPerSecond !== undefined ? speedNote : 'From new replies on'}
+            className="border-t border-border/70"
+          />
+          <Cell
+            label="First token"
+            value={ttftMs !== undefined ? formatDuration(ttftMs) : undefined}
+            note={ttftMs !== undefined ? ttftNote : 'From new replies on'}
+            className="border-t border-l border-border/70"
+          />
+        </>
+      )}
       <Cell
         label="Reply time"
         value={replyMs !== undefined ? formatDuration(replyMs) : undefined}
@@ -132,14 +138,19 @@ const ChatUsage = () => {
 
   const speed = stats.averageTokensPerSecond;
   const cost = formatChatCost(stats);
+  const total = formatUsageTotal(stats);
 
   return (
     <aside className="mx-auto mb-2 flex w-full max-w-5xl justify-center px-3 sm:px-5 lg:px-8">
       <Popover>
         <PopoverTrigger className="inline-flex max-w-full items-center gap-2 rounded-full border border-border/70 bg-muted/40 px-3 py-1.5 text-xs whitespace-nowrap text-muted-foreground shadow-sm transition-[scale,background-color] duration-150 ease-[var(--ease-out)] hover:bg-muted active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:active:scale-100 data-[state=open]:bg-muted">
           <span className="font-semibold text-foreground">Chat usage</span>
-          <span aria-hidden="true">·</span>
-          <span className="font-mono tabular-nums">{formatUsageTotal(stats)}</span>
+          {total && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono tabular-nums">{total}</span>
+            </>
+          )}
           {cost && (
             <>
               <span aria-hidden="true">·</span>
@@ -176,6 +187,7 @@ const ChatUsage = () => {
               replyMs: stats.medianReplyMs,
               totalReplyMs: stats.timedReplies ? stats.totalReplyMs : undefined,
             }}
+            hasTokens={stats.totalTokens > 0}
             speedNote="Average"
             ttftNote="Typical wait"
             totalNote={stats.timedReplies === 1 ? '1 reply' : `${stats.timedReplies} replies`}

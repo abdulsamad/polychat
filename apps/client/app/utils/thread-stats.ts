@@ -27,7 +27,7 @@ export interface StatsMessage {
 }
 
 export interface ThreadStats {
-  /** Replies that reported usage, used Firecrawl credits or have a time. */
+  /** Replies that reported usage or used Firecrawl credits, and pictures and videos that were made. */
   replies: number;
   /** As providers report it, or input plus output where they do not. */
   totalTokens: number;
@@ -114,9 +114,9 @@ export const getThreadStats = (messages: StatsMessage[]): ThreadStats => {
       return usage || requests?.length || isMadeMedia(message);
     }).length,
     replies: messages.filter(
-      ({ role, metadata }) =>
-        role === 'assistant' &&
-        (metadata.usage || metadata.firecrawlCredits || getReplyMs(metadata) !== undefined)
+      (message) =>
+        message.role === 'assistant' &&
+        (message.metadata.usage || message.metadata.firecrawlCredits || isMadeMedia(message))
     ).length,
     totalTokens: sum(
       ({ totalTokens, inputTokens, outputTokens }) =>
@@ -154,9 +154,8 @@ export const formatUsageTotal = ({
   if (!totalTokens && firecrawlCredits) {
     return `${formatTokens(firecrawlCredits)} Firecrawl ${firecrawlCredits === 1 ? 'credit' : 'credits'}`;
   }
-  return !totalTokens && totalReplyMs
-    ? formatDuration(totalReplyMs)
-    : `${formatTokens(totalTokens)} tokens`;
+  if (totalTokens) return `${formatTokens(totalTokens)} tokens`;
+  return totalReplyMs ? `${formatDuration(totalReplyMs)} total` : undefined;
 };
 
 /** A chat's price, with a plus when some of its replies have none: ~$0.08, or ~$0.08+. */
