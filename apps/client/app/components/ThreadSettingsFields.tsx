@@ -26,6 +26,7 @@ import { getContextMessageLimit } from '@/utils/chat-context';
 import {
   describeWebHeldBack,
   getIgnoredSampling,
+  getImageSearchUnavailable,
   getMaxOutputTokens,
   getPythonUnavailable,
   getSearchUnavailable,
@@ -35,11 +36,13 @@ import {
   getThinkingUnavailable,
   getWebAccess,
   getWebSearchService,
+  imageSearchUnavailableText,
   isWebHeldBack,
   isWebSearchOn,
   pythonUnavailableText,
   searchUnavailableText,
   sendsProjectFiles,
+  toImageSearchChange,
   toPythonChange,
   toWebSearchChange,
 } from '@/utils/model-capabilities';
@@ -223,9 +226,6 @@ const ThreadSettingsFields = ({
     ? modelConfig.webSearch !== false
     : (canSearch || usesFirecrawl) &&
       isWebSearchOn(modelConfig, webAccess, profile, projectWithFiles);
-  const isLocked =
-    modelKeyStatus === 'locked' ||
-    (usesFirecrawl && isSearchOn && getKeyStatus('firecrawl') === 'locked');
   const setSearch = (webSearch: boolean) => {
     if (webSearch) forgetSearchRefusals();
     updateModelConfig(
@@ -253,6 +253,20 @@ const ThreadSettingsFields = ({
     webSearch: isSearchOn && !setsSearchForLater,
     searchWith: modelConfig.searchWith,
   });
+  const imageSearchUnavailable = getImageSearchUnavailable({
+    hasOwnKey: isByokModelAvailable,
+    webAccess,
+    supportsTools: selectedModel?.supportsTools,
+    profile,
+    webSearch: isSearchOn && !setsSearchForLater,
+    searchWith: modelConfig.searchWith,
+    hasFirecrawlKey,
+    isHeldBack,
+  });
+  const findsImages = !imageSearchUnavailable && modelConfig.imageSearch !== false;
+  const isLocked =
+    modelKeyStatus === 'locked' ||
+    (((usesFirecrawl && isSearchOn) || findsImages) && getKeyStatus('firecrawl') === 'locked');
   const maxOutputTokens = modelProvider
     ? getMaxOutputTokens(modelProvider, model, selectedModel?.maxOutputTokens)
     : undefined;
@@ -640,7 +654,7 @@ const ThreadSettingsFields = ({
                   : searchUnavailable
                     ? searchUnavailableText[searchUnavailable]
                     : usesFirecrawl
-                      ? 'Searches the web, finds images and opens links with Firecrawl, using your Firecrawl credits.'
+                      ? 'Searches the web and opens links with Firecrawl, using your Firecrawl credits.'
                       : webAccess.mayLackSources
                         ? 'Finds current information. The provider may charge for each search.'
                         : 'Finds current information and lists its sources. The provider may charge for each search.',
@@ -692,24 +706,6 @@ const ThreadSettingsFields = ({
                   </Select>
                 </div>
               )}
-              {isSearchOn &&
-                canSearch &&
-                !usesFirecrawl &&
-                selectedModel?.supportsTools !== false &&
-                (hasFirecrawlKey ? (
-                  <p className="text-xs text-muted-foreground">
-                    Built-in search finds pages, not photos. Choose Firecrawl to see photos in
-                    replies.
-                  </p>
-                ) : (
-                  <Button
-                    type="button"
-                    variant="link"
-                    className="h-auto justify-start p-0 text-left text-xs whitespace-normal pointer-coarse:min-h-11"
-                    onClick={() => onOpenSettings('tools')}>
-                    Add a Firecrawl key to see photos in replies
-                  </Button>
-                ))}
               {canSearch && isHeldBack && (
                 <p className="text-xs text-muted-foreground">
                   {describeWebHeldBack(webAccess, searchService)}
@@ -738,6 +734,37 @@ const ThreadSettingsFields = ({
                 <p className="text-xs text-muted-foreground">
                   On this model, replies that search the web or open a link can&apos;t make
                   pictures.
+                </p>
+              )}
+            </div>
+          </li>
+        )}
+
+        {isTextModelSelected && (
+          <li className="@md:col-span-2">
+            <div className={cn('grid gap-2 px-3 py-2.5', card)}>
+              {toggleRow(
+                'image-search',
+                'Find pictures',
+                imageSearchUnavailable
+                  ? imageSearchUnavailableText[imageSearchUnavailable]
+                  : 'Shows pictures from the web in replies when you ask for them, also with web search off. Uses your Firecrawl credits.',
+                findsImages,
+                (checked) => updateModelConfig(toImageSearchChange(checked)),
+                Boolean(imageSearchUnavailable)
+              )}
+              {imageSearchUnavailable === 'firecrawl-key' && (
+                <Button
+                  type="button"
+                  variant="link"
+                  className="h-auto justify-start p-0 text-xs pointer-coarse:min-h-11"
+                  onClick={() => onOpenSettings('tools')}>
+                  Add a Firecrawl key
+                </Button>
+              )}
+              {!imageSearchUnavailable && webAccess.replacesImageTool && (
+                <p className="text-xs text-muted-foreground">
+                  On this model, replies that open a link can&apos;t find pictures.
                 </p>
               )}
             </div>

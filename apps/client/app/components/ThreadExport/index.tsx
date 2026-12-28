@@ -220,6 +220,7 @@ const ExportMessage = ({ message, thread, anchor, files, includeThinking }: Expo
     foundImages,
     pythonRuns,
     searchQueries,
+    firecrawlQueries,
     citations,
     unreadLinks,
     searchService,
@@ -345,6 +346,7 @@ const ExportMessage = ({ message, thread, anchor, files, includeThinking }: Expo
                 <Sources
                   sources={sources}
                   queries={searchQueries}
+                  firecrawlQueries={firecrawlQueries}
                   service={searchService}
                   projectSearch={projectSearch}
                 />

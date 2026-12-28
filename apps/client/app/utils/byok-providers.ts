@@ -545,6 +545,7 @@ export const streamByokText = async ({
   maxOutputTokens,
   webAccess,
   firecrawlKey,
+  imageSearchKey,
   maxRetries,
   today,
   sessionId,
@@ -590,6 +591,8 @@ export const streamByokText = async ({
    * search and for links.
    */
   firecrawlKey?: string;
+  /** Set when replies can show pictures from the web: Firecrawl finds them, whoever searches. */
+  imageSearchKey?: string;
   /** Provider retries on transient errors; omitted keeps the AI SDK default. */
   maxRetries?: number;
   /** The person's date, as YYYY-MM-DD. */
@@ -647,10 +650,11 @@ export const streamByokText = async ({
     }
     return Boolean(closesAllTools && call.providerExecuted && !begunCalls.has(call.toolCallId));
   };
-  const firecrawlTools =
-    firecrawlKey &&
-    createFirecrawlTools({
-      apiKey: firecrawlKey,
+  // As with Python, not beside the web tools of Gemini before 3.
+  const picturesKey = webTools && webAccess?.replacesImageTool ? undefined : imageSearchKey;
+  const createWebTools = (firecrawl: string) => {
+    const { image_search, ...pageTools } = createFirecrawlTools({
+      apiKey: firecrawl,
       linkedUrls: (messages ?? [{ role: 'user', content: prompt || '' }])
         .filter(({ role }) => role === 'user')
         .flatMap(({ content }) => splitWebLinks(content).flatMap(({ href }) => href ?? [])),
@@ -660,9 +664,16 @@ export const streamByokText = async ({
       isClosed: () => isWebClosed,
       signal,
     });
+    return { ...(firecrawlKey && pageTools), ...(picturesKey && { image_search }) };
+  };
+  const anyFirecrawlKey = firecrawlKey ?? picturesKey;
+  const firecrawlTools = anyFirecrawlKey ? createWebTools(anyFirecrawlKey) : undefined;
+  /** Else it is the provider's own web tool. */
+  const isFirecrawlTool = (toolName: string) =>
+    Boolean(firecrawlTools && toolName in firecrawlTools);
   const imageTools = imageTool && {
     generate_image: tool({
-      description: `Generate an image from a text description. Use it only when the user asks for an image, drawing or picture. The image is shown to the user automatically, so do not repeat it as a link, SVG or base64.${firecrawlTools ? ' To show existing photos of real things, use image_search instead.' : usesBuiltInSearch ? ' When the user wants existing photos of real things, search the web instead.' : ''}`,
+      description: `Generate an image from a text description. Use it only when the user asks for an image, drawing or picture. The image is shown to the user automatically, so do not repeat it as a link, SVG or base64.${picturesKey ? ' To show existing photos of real things, use image_search instead.' : usesBuiltInSearch || firecrawlKey ? ' When the user wants existing photos of real things, search the web instead.' : ''}`,
       inputSchema: z.object({
         prompt: z.string().describe('A detailed description of the image to generate.'),
       }),
@@ -789,7 +800,9 @@ export const streamByokText = async ({
   // OpenAI's Chat API drops these models' thinking once a request has a tool. Chats accept that for
   // the image tool, but in Compare it would change the answers being judged.
   const keepsThinkingWithTools = Boolean(
-    (pythonTools || project) && !imageTools && getThinkingUnavailable(providerName, model)
+    (pythonTools || project || (picturesKey && !firecrawlKey)) &&
+    !imageTools &&
+    getThinkingUnavailable(providerName, model)
   );
   // Tools this app runs itself, unlike the provider's web tools.
   const ownTools =
@@ -808,8 +821,8 @@ export const streamByokText = async ({
     steps.some(({ toolCalls }) => toolCalls.some(({ toolName }) => toolName === 'generate_image'));
   // First, so the person's own instructions and the reply language still have the last word. The
   // translator returns only the revised text, so a request for photos is text to translate there.
-  const toInstructions = (withSearch: boolean) =>
-    withSearch && profile !== 'grammar-corrector'
+  const toInstructions = (withSearch: boolean, findsPictures: boolean) =>
+    withSearch && !findsPictures && profile !== 'grammar-corrector'
       ? `${getPhotoSearchNote(!webAccess?.mayLackSources)}\n\n${config.prompt}`
       : config.prompt;
   const sentMessages: Parameters<typeof toModelMessage>[0][] = messages ?? [
@@ -896,7 +909,7 @@ export const streamByokText = async ({
     const textModel = languageModel(providerName, model, client, useResponsesApi);
     return streamText({
       model: textModel,
-      instructions: toInstructions(withSearch),
+      instructions: toInstructions(withSearch, withOwnTools && Boolean(picturesKey)),
       messages: projectText
         ? startWithText(modelMessages, projectText, canCache ? cacheMark : undefined)
         : modelMessages,
@@ -1012,11 +1025,12 @@ export const streamByokText = async ({
       };
       // Like progress, a query is not output: a reply that only searched can still be retried.
       const sentQueries = new Set<string>();
-      const sendSearchQuery = (query?: string) => {
+      const sendSearchQuery = (query?: string, service?: 'firecrawl') => {
         const trimmed = query?.trim();
-        if (!trimmed || sentQueries.has(trimmed)) return;
-        sentQueries.add(trimmed);
-        controller.enqueue({ type: 'search-query', query: trimmed });
+        const key = `${service ?? ''}:${trimmed}`;
+        if (!trimmed || sentQueries.has(key)) return;
+        sentQueries.add(key);
+        controller.enqueue({ type: 'search-query', query: trimmed, ...(service && { service }) });
       };
       // Held until the reply ends, since the model can try a page again and get it.
       const unreadPages = new Set<string>();
@@ -1031,7 +1045,7 @@ export const streamByokText = async ({
         failedUrl,
       }: FirecrawlOutput) => {
         if (credits) controller.enqueue({ type: 'web-credits', credits });
-        sendSearchQuery(query);
+        sendSearchQuery(query, firecrawlKey ? undefined : 'firecrawl');
         for (const { url, title } of results ?? []) sendSource(url, title);
         if (images?.length) send({ type: 'found-images', images });
         if (page) {
@@ -1269,7 +1283,7 @@ export const streamByokText = async ({
             const detail = isSearch ? input.query : input.url;
             if (!isSearch && input.url) pageReads.set(part.toolCallId, input.url);
             // Firecrawl's is named once it has run: a call past the reply's limit never does.
-            if (isSearch && !firecrawlTools) sendSearchQuery(input.query);
+            if (isSearch && !isFirecrawlTool(part.toolName)) sendSearchQuery(input.query);
             controller.enqueue({
               type: 'web-activity',
               activity: part.toolName === 'image_search' ? 'images' : isSearch ? 'search' : 'read',
@@ -1280,7 +1294,7 @@ export const streamByokText = async ({
             (webSearchToolNames.has(part.toolName) || pageReadToolNames.has(part.toolName))
           ) {
             controller.enqueue({ type: 'web-activity' });
-            if (firecrawlTools) {
+            if (isFirecrawlTool(part.toolName)) {
               if (part.type === 'tool-result') sendFirecrawlOutput(part.output as FirecrawlOutput);
               continue;
             }
@@ -1445,7 +1459,7 @@ export const streamByokText = async ({
             // They were what it refused, so search may work after all.
             withSearch ||= wasRefused;
             wasRefused = false;
-            if (firecrawlTools) controller.enqueue({ type: 'web-problem', problem: 'no-tools' });
+            if (firecrawlKey) controller.enqueue({ type: 'web-problem', problem: 'no-tools' });
             continue;
           }
           sendHeldText();

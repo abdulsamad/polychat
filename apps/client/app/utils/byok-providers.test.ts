@@ -1190,6 +1190,7 @@ const firecrawlChat = async (
       provider: 'openai',
       apiKey: 'test-not-a-real-key',
       firecrawlKey: 'fc-not-a-real-key',
+      imageSearchKey: 'fc-not-a-real-key',
       profile: 'normal',
       language: 'en-US',
       prompt,
@@ -1442,6 +1443,7 @@ test("Firecrawl replaces Claude's own web tools rather than joining them", async
       provider: 'anthropic',
       apiKey: 'test-not-a-real-key',
       firecrawlKey: 'fc-not-a-real-key',
+      imageSearchKey: 'fc-not-a-real-key',
       profile: 'normal',
       language: 'en-US',
       prompt: 'Read https://example.com/post',
@@ -1453,7 +1455,7 @@ test("Firecrawl replaces Claude's own web tools rather than joining them", async
   const tools = calls[0].body.tools as { name: string; input_schema?: object }[];
   assert.deepEqual(
     tools.map(({ name }) => name),
-    ['web_search', 'image_search', 'web_fetch']
+    ['web_search', 'web_fetch', 'image_search']
   );
   assert.ok(tools.every(({ input_schema }) => input_schema));
 });
@@ -1613,6 +1615,100 @@ test('built-in search tells the model to link pages when asked for photos', asyn
   });
   assert.match(searchOff, /generate_image/);
   assert.doesNotMatch(searchOff, /search the web instead/);
+});
+
+test('pictures come from Firecrawl while the provider searches the web, and only when it can', async () => {
+  const pictureChat = async (
+    provider: Parameters<typeof webChat>[0],
+    model: string,
+    options: Partial<Parameters<typeof webChat>[2]> = {}
+  ) => {
+    let step = 0;
+    const calls = stubFetch((call) => {
+      if (call.url.includes('firecrawl')) return pictures(picture('cat'));
+      if (provider !== 'openrouter') return new Response('{"error":{}}', { status: 401 });
+      return step++ ? textReply('Here.') : toolCalls([['image_search', { query: 'cat' }]]);
+    });
+    const parts = await readAll(
+      await webChat(provider, model, {
+        prompt: 'Put a cat photo in the chat',
+        webSearch: true,
+        webAccess: getWebAccess(provider, model),
+        imageSearchKey: 'fc-not-a-real-key',
+        ...options,
+      })
+    );
+    return { parts, calls, sent: JSON.stringify(calls[0].body) };
+  };
+  const note = /never answer with only a refusal/;
+
+  const { parts, calls, sent } = await pictureChat('openrouter', 'some/model');
+  assert.match(sent, /openrouter:web_search/);
+  assert.match(sent, /"image_search"/);
+  assert.doesNotMatch(sent, /"web_fetch"/);
+  assert.doesNotMatch(sent, note);
+  assert.deepEqual(
+    parts
+      .flatMap((part) => (part.type === 'found-images' ? part.images : []))
+      .map(({ url }) => url),
+    ['https://img.example/cat.jpg']
+  );
+  assert.deepEqual(
+    parts.filter((part) => part.type === 'search-query'),
+    [{ type: 'search-query', query: 'cat', service: 'firecrawl' }]
+  );
+  assert.deepEqual(
+    parts.flatMap((part) => (part.type === 'web-credits' ? [part.credits] : [])),
+    [2]
+  );
+  // The provider never gets the picture's address, as with Firecrawl's own search.
+  assert.doesNotMatch(JSON.stringify(calls.at(-1)!.body), /img\.example/);
+
+  const off = await pictureChat('openrouter', 'some/model', { webSearch: false });
+  assert.match(off.sent, /"image_search"/);
+  assert.doesNotMatch(off.sent, /openrouter:web_search/);
+
+  const claude = await pictureChat('anthropic', 'claude-sonnet-4-6');
+  assert.match(claude.sent, /"image_search"/);
+  assert.match(claude.sent, /web_search_2/);
+
+  // Gemini 2 takes no tools of ours beside its search, so it still links to pages.
+  const gemini = await pictureChat('google', 'gemini-2.5-flash');
+  assert.doesNotMatch(gemini.sent, /image_search/);
+  assert.match(gemini.sent, note);
+  const geminiOff = await pictureChat('google', 'gemini-2.5-flash', { webSearch: false });
+  assert.match(geminiOff.sent, /image_search/);
+});
+
+test('a model that refuses our tools still searches, and links to pages with photos', async () => {
+  const calls = stubFetch(({ body }) =>
+    JSON.stringify(body.tools ?? []).includes('image_search')
+      ? new Response('{"error":{"message":"tools are not supported"}}', { status: 400 })
+      : textReply('Pages.')
+  );
+  const parts = await readAll(
+    await webChat('openrouter', 'some/model', {
+      webSearch: true,
+      webAccess: getWebAccess('openrouter', 'some/model'),
+      imageSearchKey: 'fc-not-a-real-key',
+    })
+  );
+  assert.match(JSON.stringify(calls.at(-1)!.body), /never answer with only a refusal/);
+  assert.ok(parts.some((part) => part.type === 'text'));
+  assert.ok(!parts.some((part) => part.type === 'web-problem' && part.problem === 'no-tools'));
+});
+
+test('with pictures off, Firecrawl still searches and reads pages', async () => {
+  const { modelCalls } = await firecrawlChat(
+    'Show me a cat',
+    () => textReply('No.'),
+    () => found(),
+    { imageSearchKey: undefined }
+  );
+  assert.deepEqual(
+    modelCalls[0].body.tools.map((tool: { function: { name: string } }) => tool.function.name),
+    ['web_search', 'web_fetch']
+  );
 });
 
 test('Firecrawl chats are not told that photos cannot be shown', async () => {

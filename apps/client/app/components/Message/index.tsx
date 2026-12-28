@@ -194,6 +194,7 @@ const MessageContent = ({
   sources,
   foundImages,
   searchQueries,
+  firecrawlQueries,
   citations,
   unreadLinks,
   searchService,
@@ -866,6 +867,7 @@ const MessageContent = ({
                       <Sources
                         sources={sources}
                         queries={searchQueries}
+                        firecrawlQueries={firecrawlQueries}
                         service={searchService}
                         projectSearch={projectSearch}
                         isSearchingProject={projectActivity?.kind === 'search'}

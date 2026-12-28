@@ -157,12 +157,15 @@ const SearchedFor = ({ label, queries }: { label: string; queries: string[] }) =
 export const Sources = ({
   sources = [],
   queries = [],
+  firecrawlQueries = [],
   service,
   projectSearch,
   isSearchingProject = false,
 }: {
   sources?: ChatSource[];
   queries?: string[];
+  /** Those Firecrawl ran beside the provider's. */
+  firecrawlQueries?: string[];
   /** Named when the search ran somewhere other than the model's own provider. */
   service?: 'firecrawl';
   projectSearch?: ReplyProjectSearch;
@@ -200,7 +203,14 @@ export const Sources = ({
     )),
   ];
   const uncited = isCited ? [] : found;
-  if (!pills.length && !queries.length && !projectQueries.length && !uncited.length) return null;
+  if (
+    !pills.length &&
+    !queries.length &&
+    !firecrawlQueries.length &&
+    !projectQueries.length &&
+    !uncited.length
+  )
+    return null;
   // A button that would reveal a single source is not worth the click: show it instead.
   // An exported file has no script for the toggle, so it lists them all.
   const collapsible = !isStaticExport && pills.length > VISIBLE_SOURCES + 1;
@@ -216,6 +226,9 @@ export const Sources = ({
           label={service ? 'Searched with Firecrawl for' : 'Searched for'}
           queries={queries}
         />
+      )}
+      {firecrawlQueries.length > 0 && (
+        <SearchedFor label="Searched with Firecrawl for" queries={firecrawlQueries} />
       )}
       {projectQueries.length > 0 && (
         <SearchedFor
@@ -322,11 +335,12 @@ export const ProjectSearchNotice = ({ problem }: { problem: ProjectSearchProblem
   );
 
 const problemText: Record<WebProblem, string> = {
-  'no-credits': "Firecrawl is out of credits. This reply didn't finish searching the web.",
-  'key-rejected': "Firecrawl didn't accept your key. This reply may be missing web results.",
+  'no-credits': 'Firecrawl is out of credits. This reply may be missing web results or pictures.',
+  'key-rejected':
+    "Firecrawl didn't accept your key. This reply may be missing web results or pictures.",
   'rate-limited':
-    'Firecrawl is limiting requests. Wait a minute before searching again. This reply may be missing web results.',
-  unreachable: "Couldn't reach Firecrawl. This reply may be missing web results.",
+    'Firecrawl is limiting requests. Wait a minute before searching again. This reply may be missing web results or pictures.',
+  unreachable: "Couldn't reach Firecrawl. This reply may be missing web results or pictures.",
   locked: "Your Firecrawl key was locked, so this reply didn't search the web.",
   'no-key': "Firecrawl needs your key, so this reply didn't search the web.",
   'no-tools': "This model can't use Firecrawl, so this reply didn't search the web.",

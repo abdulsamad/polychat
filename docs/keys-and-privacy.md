@@ -15,7 +15,7 @@ are signed in or not:
   video API.
 - The server has no route that accepts a provider key. It serves only the shared hosted
   models, using PolyChat's own Gemini and OpenRouter keys.
-- Web searches and page reads with Firecrawl go from the browser straight to Firecrawl using
+- Web searches, picture searches and page reads with Firecrawl go from the browser straight to Firecrawl using
   your Firecrawl key.
 - A key added with **Use without saving** lives only in memory and is gone when you reload
   or close the tab. A saved key is stored encrypted in the vault described below.
