@@ -255,6 +255,13 @@ test('text that repeats is kept once, and what formats make of it has a limit', 
           (_, at) => `<row><c t="inlineStr" s="1"><is><t>${at}${'y'.repeat(200)}</t></is></c></row>`
         ).join(''),
       },
+      {
+        name: 'c',
+        data: `<row>${Array.from(
+          { length: 16_384 },
+          (_, at) => `<c t="inlineStr" s="1"><is><t>${at}${'y'.repeat(200)}</t></is></c>`
+        ).join('')}</row>`,
+      },
     ],
     {
       shared: `<si><t>${long}</t></si>`,
@@ -267,6 +274,13 @@ test('text that repeats is kept once, and what formats make of it has a limit', 
   assert.equal(grown.isWhole, false);
   assert.ok(grown.texts.every((text) => text.length <= 32_767));
   assert.ok(grown.texts.reduce((all, text) => all + text.length, 0) < 25_000_000);
+  // All in one row, where the limit has to hold too.
+  const row = await readSheet(2, false);
+  assert.equal(row.isWhole, false);
+  assert.ok(row.texts.reduce((all, text) => all + text.length, 0) < 25_000_000);
+  const [{ columns, texts, looks }] = row.rows;
+  assert.ok(columns.length > 0 && columns.length < 16_384);
+  assert.deepEqual([texts.length, looks.length], [columns.length, columns.length]);
 });
 
 test('the layout finds, names and steps over cells', () => {

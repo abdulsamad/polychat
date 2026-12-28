@@ -210,8 +210,14 @@ const createReader = async (bytes: Uint8Array<ArrayBuffer>) => {
         isWhole = false;
         break;
       }
-      const next: ViewRow = { number, columns, texts: [], looks: [] };
+      const next: ViewRow = { number, columns: [], texts: [], looks: [] };
       for (const [index, cell] of cells.entries()) {
+        // At each cell, since one row can hold thousands that a format makes long.
+        if (charsLeft < 0) {
+          isWhole = false;
+          break;
+        }
+        next.columns.push(columns[index]);
         const place = places[index];
         const style = styles[place];
         const type = types[index];
@@ -224,7 +230,7 @@ const createReader = async (bytes: Uint8Array<ArrayBuffer>) => {
           value === '' || type === 'formula'
             ? undefined
             : type === 'text'
-              ? style.format.text(value)
+              ? style.format.text(value, MAX_CELL_CHARS)
               : isNumber && raws[index].trim() && Number.isFinite(stored)
                 ? style.format.number(stored, is1904)
                 : undefined;

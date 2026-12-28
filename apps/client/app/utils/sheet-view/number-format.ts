@@ -319,7 +319,8 @@ export interface NumberFormat {
   isGeneral: boolean;
   /** Nothing when the plain value has to do. */
   number: (value: number, is1904: boolean) => Formatted | undefined;
-  text: (text: string) => Formatted | undefined;
+  /** At most `maxChars` of it, since a format can repeat the text many times. */
+  text: (text: string, maxChars: number) => Formatted | undefined;
 }
 
 const plain: NumberFormat = {
@@ -361,14 +362,16 @@ export const readFormat = (code: string | undefined): NumberFormat => {
       if (text === undefined) return undefined;
       return { text: value < 0 && at === 0 ? `-${text}` : text, color };
     },
-    text: (text) => {
+    text: (text, maxChars) => {
       const section = sections[textAt];
       if (!section) return undefined;
       if (section.parts.some(({ kind }) => kind !== 'literal' && kind !== 'text')) return undefined;
-      return {
-        text: section.parts.map((part) => (part.kind === 'literal' ? part.text : text)).join(''),
-        color: section.color,
-      };
+      let written = '';
+      for (const part of section.parts) {
+        written += part.kind === 'literal' ? part.text : text;
+        if (written.length >= maxChars) break;
+      }
+      return { text: written.slice(0, maxChars), color: section.color };
     },
   };
 };
