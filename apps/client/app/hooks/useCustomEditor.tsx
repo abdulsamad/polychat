@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { useEditor, type Editor } from '@tiptap/react';
-import StarterKit from '@tiptap/starter-kit';
 import { Placeholder } from '@tiptap/extensions';
 import { useAtom, useSetAtom, useStore } from 'jotai';
 import { useUser } from '@clerk/react-router';
@@ -30,6 +29,8 @@ import {
   PDF_MEDIA_TYPE,
 } from '@/utils';
 import { getProviderKey } from '@/utils/byok-vault';
+import { composerKit, composerRules, parsePastedText } from '@/utils/composer-extensions';
+import { toMarkdown } from '@/utils/composer-markdown';
 import { putBackDraft } from '@/utils/editor-html';
 import { getActiveWorkspaceAccount, getAnonymousWorkspaceAccount } from '@/utils/storage';
 import { isReadingFile } from '@/utils/chat-context';
@@ -67,11 +68,7 @@ import useSubmitMessage from './useSubmitMessage';
 const placeholderState = { isReplying: false, assistantName: '' };
 
 const extensions = [
-  StarterKit.configure({
-    undoRedo: false,
-    heading: { levels: [1, 2, 3, 4, 5, 6], HTMLAttributes: { class: 'heading' } },
-    paragraph: { HTMLAttributes: { class: 'paragraph' } },
-  }),
+  composerKit,
   Placeholder.configure({
     placeholder: () =>
       placeholderState.isReplying
@@ -95,7 +92,10 @@ const getClipboardFiles = (clipboardData: DataTransfer | null) => {
 };
 
 const getPrompt = (editor: Editor | null) =>
-  !editor || editor.isDestroyed ? '' : editor.getText({ blockSeparator: '\n' }).trim();
+  // An empty list or heading is nothing to send.
+  !editor || editor.isDestroyed || !editor.getText().trim()
+    ? ''
+    : toMarkdown(editor.state.doc).trim();
 
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -296,11 +296,13 @@ const useCustomEditor = () => {
 
   const editor = useEditor({
     extensions,
+    ...composerRules,
     content: editorState,
     // Pasted-in Python output keeps its columns.
     parseOptions: { preserveWhitespace: 'full' },
     immediatelyRender: false,
     editorProps: {
+      clipboardTextParser: parsePastedText,
       attributes: {
         'aria-label': 'Message',
         'aria-describedby': 'composer-help',
@@ -486,8 +488,8 @@ const useCustomEditor = () => {
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
 
-    const currentContent = editor.isEmpty ? '' : editor.getHTML();
-    if (currentContent === editorState) return;
+    // An empty list has no text, but it isn't nothing: put in again, it would lose the cursor.
+    if (editor.getHTML() === editorState || (editor.isEmpty && !editorState)) return;
 
     editor.commands.setContent(editorState, {
       emitUpdate: false,
