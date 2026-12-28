@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { DownloadIcon } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDownIcon, DownloadIcon } from 'lucide-react';
 import type { ImageAttachment } from 'utils';
 
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
+import { cn } from '@/utils';
 import { cleanText } from '@/utils/data-check/values';
 import { downloadAttachment } from '@/utils/download-attachment';
 import { isCsv } from '@/utils/python/chat-files';
@@ -57,6 +58,57 @@ const describeMissing = (sheet: SheetData) => {
   ]
     .filter(Boolean)
     .join(' ');
+};
+
+/** What the selected cell holds, in two lines until it is opened. */
+const CellBar = ({ name, value }: { name: string; value: string }) => {
+  const text = useRef<HTMLParagraphElement>(null);
+  const [isOpen, setIsOpen] = useState(false);
+  const [isCut, setIsCut] = useState(false);
+  useLayoutEffect(() => {
+    const element = text.current;
+    if (!element || isOpen) return;
+    const measure = () => setIsCut(element.scrollHeight > element.clientHeight + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [value, isOpen]);
+
+  return (
+    <>
+      <span className="min-w-10 shrink-0 text-sm font-medium tabular-nums">{name}</span>
+      <p
+        ref={text}
+        aria-label="What the cell holds"
+        className={cn(
+          'min-w-0 flex-1 py-1 text-sm leading-5 [overflow-wrap:anywhere] whitespace-pre-wrap text-muted-foreground select-text',
+          isOpen ? 'self-stretch overflow-y-auto overscroll-contain' : 'max-h-full overflow-hidden'
+        )}
+        data-vaul-no-drag={isOpen || undefined}>
+        {value}
+      </p>
+      {(isCut || isOpen) && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="-mr-2 size-8 shrink-0 pointer-coarse:size-11 short:size-9"
+          aria-expanded={isOpen}
+          aria-label="Show all of the cell"
+          title={isOpen ? 'Show less' : 'Show all of the cell'}
+          onClick={() => setIsOpen(!isOpen)}>
+          <ChevronDownIcon
+            aria-hidden="true"
+            className={cn(
+              'transition-transform motion-reduce:transition-none',
+              isOpen && 'rotate-180'
+            )}
+          />
+        </Button>
+      )}
+    </>
+  );
 };
 
 interface SheetViewProps {
@@ -131,19 +183,8 @@ const SheetView = ({ attachment, reading, picked, onPick }: SheetViewProps) => {
         {problem ? problems[problem].title : result ? '' : 'Opening the sheet'}
       </p>
       {(book || problem) && isThere && (
-        <div className="flex h-12 shrink-0 items-center short:h-10 gap-3 border-b pr-2 pl-4">
-          {hasGrid && (
-            <>
-              <span className="min-w-10 shrink-0 text-sm font-medium tabular-nums">
-                {cell.name}
-              </span>
-              <p
-                aria-label="What the cell holds"
-                className="max-h-full min-w-0 flex-1 overflow-y-auto py-1 text-sm leading-5 [overflow-wrap:anywhere] whitespace-pre-wrap text-muted-foreground select-text">
-                {cell.value}
-              </p>
-            </>
-          )}
+        <div className="flex max-h-12 min-h-12 shrink-0 items-center gap-3 border-b pr-2 pl-4 has-aria-expanded:max-h-[40%] short:max-h-10 short:min-h-10 short:has-aria-expanded:max-h-[60%]">
+          {hasGrid && <CellBar name={cell.name} value={cell.value} />}
           <Button
             type="button"
             variant="ghost"
