@@ -107,6 +107,14 @@ export const editorAtom = atom('');
 export const promptCharsAtom = atom(0);
 /** Files attached in the composer, so a cancelled prompt can give its own back. */
 export const composerAttachmentsAtom = atom<ImageAttachment[]>([]);
+
+/** What the composer knows of the model that gets the next message. Unset where there is no composer. */
+export interface ChatReader {
+  model: ModelOption;
+  isFree: boolean;
+  runsPython: boolean;
+}
+export const chatReaderAtom = atom<ChatReader | undefined>(undefined);
 /** Those of a message that left the composer and waits to be sent: it may come back. */
 export const waitingFilesAtom = atom<ImageAttachment[]>([]);
 export type ReadingFile = Pick<ImageAttachment, 'id' | 'name' | 'mediaType' | 'size'>;

@@ -20,6 +20,7 @@ import {
   isPdf,
   isPythonFile,
 } from '@/utils/python/chat-files';
+import { findOldOfficeType } from '@/utils/old-office';
 import { FILE_MISSING_TEXT, toFile } from '@/utils/stored-files';
 
 type FileInfo = Pick<File, 'name' | 'type' | 'size'>;
@@ -277,6 +278,21 @@ const describeClosedFiles = ([first, ...others]: readonly ImageAttachment[]) => 
   ];
 };
 
+/** For files in the Office 97-2003 format with a new file's name. */
+const describeOldFiles = (old: readonly { name: string; oldType: string }[]) =>
+  [...new Set(old.map(({ oldType }) => oldType))].flatMap((type) => {
+    const format = otherFormats.find(({ mediaType }) => mediaType === type);
+    const [first, ...others] = old.filter(({ oldType }) => oldType === type);
+    if (!format || !first) return [];
+    const { app, extension } = format;
+    const named = /\.[^.]+$/.exec(first.name)?.[0] ?? extension;
+    return [
+      others.length
+        ? `${first.name} and ${others.length} more are old ${app} files, only named like new ones. Open them in ${app}, save them as ${extension}, then attach those.`
+        : `${first.name} is an old ${app} file, only named ${named}. Open it in ${app}, save it as ${extension}, then attach that.`,
+    ];
+  });
+
 const describeUnread = ([first, ...others]: readonly FileInfo[]) =>
   first
     ? [
@@ -293,7 +309,12 @@ export const readAttachments = async (
   files: readonly FileToAttach[],
   isWanted: (file: FileToAttach) => boolean = () => true
 ) => {
-  const read: { file: FileToAttach; attachment: ImageAttachment; canOpen: boolean }[] = [];
+  const read: {
+    file: FileToAttach;
+    attachment: ImageAttachment;
+    canOpen: boolean;
+    oldType?: string;
+  }[] = [];
   const unread: FileToAttach[] = [];
   const parquet: { file: FileToAttach; problem: ParquetProblem }[] = [];
   let isMissing = false;
@@ -329,7 +350,11 @@ export const readAttachments = async (
         : !isOfficeFile(attachment) ||
           isParquet(attachment) ||
           (await canOpenOfficeFile(attachment));
-      read.push({ file, attachment, canOpen });
+      const oldType =
+        !canOpen && isOfficeFile(attachment)
+          ? await findOldOfficeType(content, mediaType)
+          : undefined;
+      read.push({ file, attachment, canOpen, oldType });
     } catch (error) {
       console.error('Failed to read a file', error);
       unread.push(file);
@@ -337,7 +362,9 @@ export const readAttachments = async (
   }
   // Asked again, since a file can be taken out while a later one is read.
   const wanted = read.filter(({ file }) => isWanted(file));
-  const closed = wanted.filter(({ canOpen }) => !canOpen).map(({ attachment }) => attachment);
+  const closed = wanted
+    .filter(({ canOpen, oldType }) => !canOpen && !oldType)
+    .map(({ attachment }) => attachment);
   return {
     attachments: wanted.filter(({ canOpen }) => canOpen).map(({ attachment }) => attachment),
     problem:
@@ -345,6 +372,9 @@ export const readAttachments = async (
         ...describeLargeFiles(files.filter(isTooLarge)),
         ...describeClosedPdfs(closed.filter(isPdf)),
         ...describeClosedFiles(closed.filter((file) => !isPdf(file))),
+        ...describeOldFiles(
+          wanted.flatMap(({ file: { name }, oldType }) => (oldType ? [{ name, oldType }] : []))
+        ),
         ...describeClosedParquet(
           parquet.flatMap(({ file, problem }) =>
             isWanted(file) ? [{ name: file.name, problem }] : []

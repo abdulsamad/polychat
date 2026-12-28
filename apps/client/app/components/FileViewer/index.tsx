@@ -10,6 +10,7 @@ import { cn } from '@/utils';
 import { cleanText } from '@/utils/data-check/values';
 import { isTextFile } from '@/utils/python/chat-files';
 import type { SearchSnippet } from '@/utils/thread-search';
+import FileViews from './FileViews';
 import type { PdfReading } from './PdfPreview';
 
 const FileText = lazy(() => import('./FileText'));
@@ -84,37 +85,40 @@ const DocumentViewer = ({ file, onClose }: { file?: OpenFile; onClose: () => voi
         setLast(undefined);
         shown?.button.focus({ preventScroll: true });
       }}>
-      <div
-        ref={box}
-        {...(isPdf
-          ? { tabIndex: -1 }
-          : { tabIndex: 0, role: 'region', 'aria-label': `Text of ${name}` })}
-        className={cn(
-          'flex min-h-0 min-w-0 flex-1 flex-col focus-visible:outline-none',
-          !isPdf &&
-            'overflow-x-hidden overflow-y-auto overscroll-contain rounded-b-2xl p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] select-text focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:p-5'
-        )}>
-        <ErrorBoundary
-          fallback={
-            <p className="p-5 text-sm text-muted-foreground">
-              The file couldn&apos;t be shown. Reload the page and try again.
-            </p>
-          }>
-          <Suspense fallback={<Spinner className="m-auto size-4 text-muted-foreground" />}>
-            {attachment &&
-              (isPdf ? (
-                <PdfPreview
-                  key={attachment.id}
-                  attachment={attachment}
-                  name={name}
-                  reading={reading}
-                />
-              ) : (
-                <FileText key={attachment.id} attachment={attachment} find={shown.find} />
-              ))}
-          </Suspense>
-        </ErrorBoundary>
-      </div>
+      {attachment && (
+        <FileViews key={attachment.id} attachment={attachment} label={isPdf ? 'Preview' : 'Text'}>
+          <div
+            ref={box}
+            {...(isPdf
+              ? { tabIndex: -1 }
+              : { tabIndex: 0, role: 'region', 'aria-label': `Text of ${name}` })}
+            className={cn(
+              'flex min-h-0 min-w-0 flex-1 flex-col focus-visible:outline-none',
+              !isPdf &&
+                'overflow-x-hidden overflow-y-auto overscroll-contain rounded-b-2xl p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] select-text focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:p-5'
+            )}>
+            <ErrorBoundary
+              fallback={
+                <p className="p-5 text-sm text-muted-foreground">
+                  The file couldn&apos;t be shown. Reload the page and try again.
+                </p>
+              }>
+              <Suspense fallback={<Spinner className="m-auto size-4 text-muted-foreground" />}>
+                {isPdf ? (
+                  <PdfPreview
+                    key={attachment.id}
+                    attachment={attachment}
+                    name={name}
+                    reading={reading}
+                  />
+                ) : (
+                  <FileText key={attachment.id} attachment={attachment} find={shown.find} />
+                )}
+              </Suspense>
+            </ErrorBoundary>
+          </div>
+        </FileViews>
+      )}
     </FileSheet>
   );
 };
