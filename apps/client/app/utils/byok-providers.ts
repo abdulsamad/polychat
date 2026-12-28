@@ -100,6 +100,7 @@ import {
   ATTACHED_PDF_NOTE,
   AVAILABLE_PYTHON,
   DOCUMENT_NOTE,
+  NAME_MATCHING_NOTE,
   SCIPY_NOTE,
   SHOW_CHART_NOTE,
   STATSMODELS_NOTE,
@@ -192,7 +193,7 @@ const describeRunsLeft = (left: number, canAskForMore: boolean) => {
 // added. The new prompt names them instead (see toModelMessage).
 const PYTHON_TOOL_DESCRIPTION = [
   "Run Python in the user's browser and get back what it prints. Use it whenever an answer needs calculation (unit conversions, payment schedules and equations included), data analysis, a chart or a file made from data, rather than working numbers out yourself. Do not use it for code the user only wants to read.",
-  `Available: ${AVAILABLE_PYTHON}. ${SCIPY_NOTE} ${STATSMODELS_NOTE} There is no internet access and no other package, matplotlib included.`,
+  `Available: ${AVAILABLE_PYTHON}. ${SCIPY_NOTE} ${STATSMODELS_NOTE} ${NAME_MATCHING_NOTE} There is no internet access and no other package, matplotlib included.`,
   `Print what you need to see, at most ${MAX_MODEL_OUTPUT_CHARS.toLocaleString('en')} characters a run: the middle of a longer output is left out.`,
   `A reply can run Python ${MAX_PYTHON_RUNS} times, failed runs included. Variables stay between runs in the same reply but are gone in the next one, so finish a file the user asked for in this reply: look at the data in a few runs, then write the file, and improve it if runs are left.`,
   `To show a chart, ${SHOW_CHART_NOTE} Charts appear in the reply on their own.`,
