@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { DownloadIcon } from 'lucide-react';
 import type { ImageAttachment } from 'utils';
 
@@ -116,7 +116,8 @@ const SheetView = ({ attachment, reading }: SheetViewProps) => {
     if (!place) reading.places.set(sheetAt, (place = { x: 0, y: 0, row: 1, column: 0 }));
     return place;
   };
-  const missing = sheet ? describeMissing(sheet) : '';
+  // It lays out every row, which is too much for each press of an arrow key.
+  const missing = useMemo(() => (sheet ? describeMissing(sheet) : ''), [sheet]);
   const current = opened?.at ?? at;
   const isThere = problem !== 'missing' && problem !== 'not-loaded';
 
