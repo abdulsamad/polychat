@@ -9,6 +9,7 @@ import { useOpenFile } from '@/components/FileViewer';
 import OpenFileButton from '@/components/FileViewer/OpenFileButton';
 import { FullSize } from '@/components/ThreadExport/FullSize';
 import { useFileUrl } from '@/hooks/useFileUrl';
+import { useIsOffline } from '@/hooks/useIsOffline';
 import { useIsFileMissing } from '@/hooks/useIsFileMissing';
 import { cn, isDrawableImage } from '@/utils';
 import { canCheckData } from '@/utils/data-check';
@@ -103,9 +104,11 @@ const ImageAttachment = ({
   // The button of one of these has the name and size.
   const isNamed = isCheckable || opensHere;
 
+  const isOffline = useIsOffline();
+  // Also tries again once the connection is back.
   useEffect(() => {
     setCouldNotLoad(false);
-  }, [attachment.dataUrl, attachment.fileId]);
+  }, [attachment.dataUrl, attachment.fileId, isOffline]);
 
   const { width, height } = attachment;
   const hasSize = Boolean(width && height) && !compact;

@@ -22,6 +22,7 @@ const types = {
   '.html': 'text/html',
   '.woff2': 'font/woff2',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
   '.svg': 'image/svg+xml',
 };
 
@@ -179,6 +180,62 @@ const useAccount = async (context, account) => {
     account
   );
   await page.close();
+};
+
+/** `window.startClerk(id)` puts a Clerk on the page that answers with this account once asked to load. */
+const fakeClerk = () => {
+  window.startClerk = (id) => {
+    const listeners = new Set();
+    const getResources = (userId) => {
+      const user = userId && {
+        id: userId,
+        fullName: `Name ${userId}`,
+        firstName: 'Name',
+        imageUrl: '',
+        emailAddresses: [{ emailAddress: `${userId}@example.com` }],
+      };
+      const session = userId && {
+        id: `session_${userId}`,
+        status: 'active',
+        user,
+        lastActiveToken: { jwt: { claims: { sub: userId } } },
+        factorVerificationAge: null,
+        getToken: async () => 'token',
+      };
+      return { client: {}, user, session, organization: null };
+    };
+    const clerk = {
+      loaded: false,
+      status: 'loading',
+      async load() {
+        clerk.set(id);
+        clerk.loaded = true;
+        clerk.status = 'ready';
+      },
+      set(userId) {
+        const resources = getResources(userId);
+        Object.assign(clerk, resources, {
+          isSignedIn: Boolean(userId),
+          __internal_lastEmittedResources: resources,
+        });
+        listeners.forEach((listener) => listener(resources));
+      },
+      addListener(listener) {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      on(_event, callback, options) {
+        if (options?.notify) callback(clerk.status);
+      },
+      off() {},
+      __internal_updateProps() {},
+      async signOut() {
+        clerk.set(null);
+      },
+    };
+    window.__internal_ClerkUICtor = class {};
+    window.Clerk = clerk;
+  };
 };
 
 const checks = {
@@ -362,7 +419,7 @@ const checks = {
     await page.locator('.composer-editor').click();
     await page.keyboard.type('Do not lose me');
     await page.keyboard.press('Enter');
-    await showsApp(page, "You're offline. Try again when you're back online.");
+    await showsApp(page, "Not sent. You're offline.");
     assert.equal(await page.locator('.composer-editor').innerText(), 'Do not lose me');
     assert.equal(page.loads, 1);
   },
@@ -378,6 +435,111 @@ const checks = {
     // The examples, as for anyone signed out.
     await showsApp(offline, 'Examples');
     assert.equal(await offline.getByText('Secret plan').count(), 0);
+  },
+
+  'once sign-in is back, the open chat and typed text stay': async (context) => {
+    await context.addInitScript(fakeClerk);
+    await useAccount(context, 'user_1');
+    site.isDown = true;
+    await context.setOffline(true);
+    const page = await open(context);
+    await page.getByText('Secret plan').first().click();
+    await showsApp(page, 'The words of the plan');
+    await page.locator('.composer-editor').click();
+    await page.keyboard.type('Do not lose me');
+    // Until the real Clerk has given up.
+    await page.waitForTimeout(16_500);
+    await page.evaluate(() => window.startClerk('user_1'));
+    const address = page.url();
+    site.isDown = false;
+    await context.setOffline(false);
+    await showsApp(page, 'Name user_1');
+    await page.waitForTimeout(2000);
+    assert.equal(page.loads, 1);
+    assert.equal(page.url(), address);
+    assert.equal(await page.locator('.composer-editor').innerText(), 'Do not lose me');
+    assert.equal(await page.getByText('The words of the plan').count(), 1);
+    assert.equal(await page.getByText("can't be reached").count(), 0);
+  },
+
+  'Log out closes the chats, also in a tab that has no sign-in, and offline': async (context) => {
+    await context.addInitScript(fakeClerk);
+    await useAccount(context, 'user_1');
+    // Clerk never loads in this one.
+    const standIn = await open(context);
+    await showsApp(standIn, 'Secret plan');
+    const page = await context.newPage();
+    await page.addInitScript(() => window.startClerk('user_1'));
+    await page.goto(origin);
+    await page.getByText('Name user_1').first().click();
+    await page.getByRole('menuitem', { name: 'Log out' }).click();
+    await until(page, () => localStorage.getItem('last-account') === 'signed-out');
+    await until(standIn, () => !document.body.innerText.includes('Secret plan'));
+    site.isDown = true;
+    await context.setOffline(true);
+    const offline = await open(context);
+    await showsApp(offline, 'Examples');
+    assert.equal(await offline.getByText('Secret plan').count(), 0);
+  },
+
+  'offline, Retry in Compare keeps the answer that is there': async (context) => {
+    await context.addInitScript(fakeClerk);
+    await useAccount(context, 'user_1');
+    const page = await context.newPage();
+    await page.addInitScript(() => {
+      window.startClerk('user_1');
+      window.calls = 0;
+      const realFetch = window.fetch;
+      window.fetch = async (input, init) => {
+        if (!String(input?.url ?? input).endsWith('/chat')) return realFetch(input, init);
+        window.calls += 1;
+        const parts =
+          window.calls % 2
+            ? [
+                { type: 'text', text: 'A whole answer' },
+                { type: 'metadata', metadata: { finishReason: 'stop', usage: {} } },
+              ]
+            : [
+                { type: 'text', text: 'Half an answer worth keeping' },
+                { type: 'error', error: 'The provider stopped.' },
+              ];
+        return new Response(parts.map((part) => `${JSON.stringify(part)}\n`).join(''));
+      };
+    });
+    await page.goto(`${origin}/compare`);
+    const prompt = page.getByRole('textbox', { name: 'Prompt', exact: true });
+    await prompt.fill('Compare this');
+    await prompt.press('Enter');
+    await showsApp(page, 'Half an answer worth keeping');
+    await page.waitForTimeout(1500);
+    const calls = await page.evaluate(() => window.calls);
+    site.isDown = true;
+    await context.setOffline(true);
+    await page
+      .getByRole('button', { name: /^Retry/ })
+      .first()
+      .click();
+    await showsApp(page, "Not sent. You're offline.");
+    assert.equal(await page.getByText('Half an answer worth keeping').count(), 1);
+    assert.equal(await page.evaluate(() => window.calls), calls);
+  },
+
+  "an example's picture says it is only away, and comes back": async (context) => {
+    await useAccount(context, 'user_1');
+    site.isDown = true;
+    await context.setOffline(true);
+    const page = await open(context);
+    await page.getByText('Examples', { exact: true }).first().click();
+    await page.getByText('Make a poster').first().click();
+    await showsApp(page, "This picture will show when you're back online.");
+    site.isDown = false;
+    await context.setOffline(false);
+    await until(page, () =>
+      [...document.images].some(
+        ({ src, naturalWidth }) => src.includes('/demo/') && naturalWidth > 0
+      )
+    );
+    assert.equal(await page.getByText('This picture will show').count(), 0);
   },
 
   'online, the newest version opens at once': async (context) => {

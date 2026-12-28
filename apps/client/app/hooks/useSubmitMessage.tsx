@@ -518,6 +518,9 @@ const useSubmitMessage = () => {
       const chatId = open?.id;
       if (!chatId) return send();
       if (isRefused(switchTo?.settings ?? open.settings)) return false;
+      // Prompts on hold go out first, each to the model it was written for.
+      const onHold = store.get(threadQueuePausedAtom) && store.get(threadQueuedJobsAtom)[0];
+      if (onHold && isRefused(onHold.thread.settings)) return false;
       let hasWaited = isTurnTaken(chatId);
       if (hasWaited) onWait?.();
       const isOpen = () =>

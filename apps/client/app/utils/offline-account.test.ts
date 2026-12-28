@@ -2,15 +2,6 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 
-import {
-  endOfflineAccount,
-  getOfflineAccount,
-  getRequestProblem,
-  onOfflineAccountChange,
-  rememberAccount,
-  startOfflineAccount,
-} from './offline-account';
-
 const stored = new Map<string, string>();
 let isBlocked = false;
 const localStorage = {
@@ -23,14 +14,32 @@ const localStorage = {
     stored.set(key, value);
   },
 };
-Object.assign(globalThis, { window: { localStorage } });
-const setOnline = (onLine: boolean) =>
+const page = new EventTarget();
+Object.assign(globalThis, { window: Object.assign(page, { localStorage }) });
+const setOnline = (onLine: boolean) => {
   Object.defineProperty(globalThis, 'navigator', { value: { onLine }, configurable: true });
+  page.dispatchEvent(new Event(onLine ? 'online' : 'offline'));
+};
+let canReachSite = false;
+globalThis.fetch = async () => {
+  if (!canReachSite) throw new TypeError('Failed to fetch');
+  return new Response();
+};
+const { followSignOut, ...offlineAccount } = await import('./offline-account');
+const {
+  endOfflineAccount,
+  getOfflineAccount,
+  getRequestProblem,
+  onOfflineAccountChange,
+  rememberAccount,
+  startOfflineAccount,
+} = offlineAccount;
 
 beforeEach(() => {
   endOfflineAccount();
   stored.clear();
   isBlocked = false;
+  canReachSite = false;
   setOnline(true);
 });
 
@@ -84,4 +93,25 @@ test('online without sign-in, own keys work and free models wait', () => {
   startOfflineAccount();
   assert.match(getRequestProblem('google', false) ?? '', /sign-in/);
   assert.equal(getRequestProblem('google', true), undefined);
+});
+
+test('a sign-out in another tab closes the account that stands in here', () => {
+  rememberAccount('user_1');
+  startOfflineAccount();
+  const stop = followSignOut();
+  const say = (key: string, newValue: string) =>
+    page.dispatchEvent(Object.assign(new Event('storage'), { key, newValue }));
+  say('theme', 'signed-out');
+  say('last-account', 'user_2');
+  assert.deepEqual(getOfflineAccount(), { userId: 'user_1' });
+  say('last-account', 'signed-out');
+  assert.deepEqual(getOfflineAccount(), { userId: null });
+  stop();
+});
+
+test('a browser that is wrong about being offline refuses nothing', async () => {
+  canReachSite = true;
+  setOnline(false);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(getRequestProblem('openai', true), undefined);
 });

@@ -1,3 +1,4 @@
+import { isOffline } from '@/utils/connection';
 import { getDeviceStorage } from '@/utils/storage-keys';
 
 /**
@@ -16,6 +17,7 @@ export interface OfflineAccount {
 
 let account: OfflineAccount | null = null;
 let isRetrying = false;
+let isStuck = false;
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((listener) => listener());
 
@@ -32,6 +34,13 @@ export const isSignInRetrying = () => isRetrying;
 export const setSignInRetrying = (next: boolean) => {
   if (isRetrying === next) return;
   isRetrying = next;
+  notify();
+};
+
+/** Whether an attempt never ended. Another would wait for it, so only a reload helps. */
+export const isSignInStuck = () => isStuck;
+export const setSignInStuck = () => {
+  isStuck = true;
   notify();
 };
 
@@ -58,6 +67,17 @@ export const startOfflineAccount = () => {
   notify();
 };
 
+/** Closes the account that stands in here once another tab signs it out. */
+export const followSignOut = () => {
+  const onStorage = ({ key, newValue }: StorageEvent) => {
+    if (key !== LAST_ACCOUNT_KEY || newValue !== SIGNED_OUT || !account?.userId) return;
+    account = { userId: null };
+    notify();
+  };
+  window.addEventListener('storage', onStorage);
+  return () => window.removeEventListener('storage', onStorage);
+};
+
 export const endOfflineAccount = () => {
   if (!account) return;
   account = null;
@@ -70,7 +90,7 @@ export const endOfflineAccount = () => {
  */
 export const getRequestProblem = (provider: string, hasOwnKey: boolean) => {
   if (provider === 'ollama') return undefined;
-  if (!navigator.onLine) return "You're offline. Try again when you're back online.";
+  if (isOffline()) return "Not sent. You're offline.";
   if (account && !hasOwnKey) {
     return "Free models can't reply until sign-in can be reached. Try again in a moment, or use your own key.";
   }

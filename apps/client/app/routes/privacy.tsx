@@ -55,8 +55,9 @@ const Privacy = () => (
       </p>
       <p>
         Your browser also keeps PolyChat&apos;s own code, fonts and icons, so the app opens faster.
-        Nothing you write is in them. It remembers which account was last used here too, so your
-        chats open without a connection. Once you log out, they don&apos;t.
+        Nothing you write is in them. Your browser also remembers which account was last used here,
+        so your chats open without a connection. Once you log out in PolyChat on this browser, they
+        don&apos;t.
       </p>
       <p>
         API keys you save are encrypted and locked with your passkey or passphrase. A key you use
