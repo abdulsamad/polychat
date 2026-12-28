@@ -7,9 +7,9 @@ import type { ImageAttachment } from 'utils';
 import { isTouchDevice } from '@/utils';
 import { DemoFileError } from '@/utils/demo-files';
 import { createParquetWorker } from '@/utils/parquet';
-import { isDataFile, isParquet, isSpreadsheet } from '@/utils/python/chat-files';
+import { isCsv, isDataFile, isParquet, isSpreadsheet } from '@/utils/python/chat-files';
 import { isPointer, readStoredFile } from '@/utils/stored-files';
-import { getMaxBytes } from './limits';
+import { cutFile, getMaxBytes } from './limits';
 import type { DataCheckFailure, DataCheckRequest, DataCheckResult } from './types';
 
 /** Bigger files wait to be asked for, so attaching one costs a phone nothing. */
@@ -66,26 +66,20 @@ const createRequest = (
   file: Blob | string,
   table?: number
 ): DataCheckRequest | undefined => {
-  const { mediaType } = attachment;
   const kind = isSpreadsheet(attachment)
     ? 'xlsx'
     : isParquet(attachment)
       ? 'parquet'
-      : mediaType === 'text/csv'
+      : isCsv(attachment)
         ? 'csv'
         : 'json';
   const isTouch = isTouchDevice();
   const maxBytes = getMaxBytes(isTouch);
-  const start = typeof file === 'string' ? file.indexOf(',') + 1 : 0;
-  const size =
-    typeof file === 'string'
-      ? Math.floor(((file.length - start) * 3) / 4) - /=*$/.exec(file.slice(-2))![0].length
-      : file.size;
+  const cut = cutFile(file, maxBytes);
   // The limits of these are on what is unpacked.
-  if (size <= maxBytes || kind === 'xlsx' || kind === 'parquet')
-    return { kind, file, size, table, isTouch };
-  const end = typeof file === 'string' ? start + Math.floor(maxBytes / 3) * 4 : maxBytes;
-  return kind === 'csv' ? { kind, file: file.slice(0, end), size } : undefined;
+  if (cut.size <= maxBytes || kind === 'xlsx' || kind === 'parquet')
+    return { kind, file, size: cut.size, table, isTouch };
+  return kind === 'csv' ? { kind, ...cut } : undefined;
 };
 
 const runNext = () => {

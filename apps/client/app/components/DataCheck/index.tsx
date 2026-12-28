@@ -19,7 +19,7 @@ import type { SheetReading } from '@/components/FileViewer/SheetView';
 import { Spinner } from '@/components/ui/spinner';
 import { waitForDataCheck } from '@/utils/data-check';
 import { cleanText } from '@/utils/data-check/values';
-import { isSpreadsheet } from '@/utils/python/chat-files';
+import { isCsv, isSpreadsheet } from '@/utils/python/chat-files';
 import { DATA_FILE_ATTRIBUTE } from './DataFileButton';
 
 const DataCheckReport = lazy(() => import('./DataCheckReport'));
@@ -30,6 +30,7 @@ const CHECK: FileView = {
   description: "This check runs in your browser. It sends nothing and doesn't change your file.",
 };
 const SHEET: FileView = { label: 'Sheet', description: 'Close to how Excel shows it.' };
+const CSV_SHEET: FileView = { ...SHEET, description: 'Every cell as the file has it.' };
 
 /** The file whose check is open, until it leaves the chat or the composer it is in. */
 export const useCheckedFile = (isThere: (file: ImageAttachment) => boolean) => {
@@ -60,8 +61,8 @@ const DataCheck = ({ attachment, onClose, onAsk, isFromRun }: DataCheckProps) =>
   if (attachment && attachment !== last) setLast(attachment);
   const shown = attachment ?? last;
 
-  const hasSheets = Boolean(shown && isSpreadsheet(shown));
-  const views = useFileViews(shown, hasSheets ? [SHEET, CHECK] : [CHECK]);
+  const sheetView = shown && (isSpreadsheet(shown) ? SHEET : isCsv(shown) ? CSV_SHEET : undefined);
+  const views = useFileViews(shown, sheetView ? [sheetView, CHECK] : [CHECK]);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Anew for each opening.
   const reading = useMemo(() => ({ places: new Map() }) as SheetReading, [shown]);
   const isChecking = views.wasOpened(CHECK.label);
@@ -105,7 +106,7 @@ const DataCheck = ({ attachment, onClose, onAsk, isFromRun }: DataCheckProps) =>
       onClose={onClose}
       title={cleanText(shown?.name ?? '', 200)}
       description={views.description}
-      isWide={hasSheets}
+      isWide={Boolean(sheetView)}
       onCloseAutoFocus={onCloseAutoFocus}>
       {shown && (
         <FileViews key={shown.id} attachment={shown} state={views}>

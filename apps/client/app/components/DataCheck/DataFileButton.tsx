@@ -18,7 +18,7 @@ interface DataFileButtonProps {
   iconClassName?: string;
 }
 
-/** A data file's name and what is in it. Pressing it opens the check. */
+/** A data file's name and what is in it. Pressing it opens the file. */
 const DataFileButton = ({
   attachment,
   size,
