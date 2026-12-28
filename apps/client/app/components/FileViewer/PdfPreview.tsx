@@ -58,6 +58,7 @@ interface PdfPageProps {
 const PdfPage = ({ view, number, top, width, height, density, onSize }: PdfPageProps) => {
   const frame = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<'drawing' | 'drawn' | 'failed'>('drawing');
+  const [text, setText] = useState<string>();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -92,6 +93,17 @@ const PdfPage = ({ view, number, top, width, height, density, onSize }: PdfPageP
     };
   }, [view, number, width, density, onSize]);
 
+  // After the picture, which everyone else waits for.
+  const isDrawn = state === 'drawn';
+  useEffect(() => {
+    if (!isDrawn) return;
+    const controller = new AbortController();
+    void view.readText(number, controller.signal).then((next) => {
+      if (!controller.signal.aborted) setText(next);
+    });
+    return () => controller.abort();
+  }, [view, number, isDrawn]);
+
   useEffect(() => {
     const shown = frame.current;
     return () => release(shown);
@@ -99,11 +111,14 @@ const PdfPage = ({ view, number, top, width, height, density, onSize }: PdfPageP
 
   return (
     <div
-      role="img"
+      role="group"
       aria-label={state === 'failed' ? `Page ${number}, can't be shown` : `Page ${number}`}
       className="absolute overflow-hidden bg-white text-neutral-600 shadow-sm ring-1 ring-black/10"
       style={{ top, left: SIDE_GAP, width, height }}>
-      <div ref={frame} className="size-full" />
+      <div ref={frame} aria-hidden="true" className="size-full" />
+      {text !== undefined && (
+        <p className="sr-only">{text || 'This page has no text. It may be a scan or a picture.'}</p>
+      )}
       {state !== 'drawn' && (
         <div className="absolute inset-0 flex items-center justify-center text-sm">
           {state === 'failed' ? (
