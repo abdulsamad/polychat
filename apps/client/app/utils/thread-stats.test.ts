@@ -35,13 +35,12 @@ test('chat totals add up every reply that reported usage', () => {
 
   assert.deepEqual(
     {
-      replies: stats.replies,
       input: stats.inputTokens,
       cached: stats.cachedInputTokens,
       output: stats.outputTokens,
       reasoning: stats.reasoningTokens,
     },
-    { replies: 2, input: 2500, cached: 900, output: 500, reasoning: 50 }
+    { input: 2500, cached: 900, output: 500, reasoning: 50 }
   );
   assert.equal(stats.averageTokensPerSecond, undefined);
 });
@@ -57,6 +56,34 @@ test('average speed weighs long replies more than a plain mean would', () => {
   // 1,010 tokens over 11 seconds.
   assert.equal(Math.round(stats.averageTokensPerSecond!), 92);
   assert.equal(stats.medianTtftMs, 700);
+});
+
+test('average speed leaves out replies whose requests ran tools, as their own speed does', () => {
+  const timed = (outputTokens: number, requests?: StatsMessage['metadata']['requests']) =>
+    reply({ usage: { outputTokens }, timing: { ttftMs: 1000, totalMs: 2000 }, requests });
+  const wrote = { actions: ['answer' as const] };
+  const searched = { actions: ['search' as const] };
+  const speed = (...replies: StatsMessage[]) => getThreadStats(replies).averageTokensPerSecond;
+  assert.equal(speed(timed(50, [wrote]), timed(900, [searched, wrote])), 50);
+  assert.equal(speed(timed(900, [searched])), undefined);
+  // From before requests were saved.
+  assert.equal(speed(timed(50, [wrote]), timed(150)), 100);
+  // One from before requests were saved still shows that it ran Python.
+  assert.equal(speed(timed(100), { ...timed(900), pythonRuns: [{}] }), 100);
+});
+
+test('replies that ended before their tokens were reported are counted, whatever else is known', () => {
+  const stats = getThreadStats([
+    question,
+    reply({ cancelled: true }),
+    reply({ cancelled: true, firecrawlCredits: 1 }),
+    reply({ requestState: 'failed' }),
+    reply({ cancelled: true, usage: { totalTokens: 10 } }),
+    reply({ requestState: 'streaming' }),
+    { ...reply({ requestState: 'failed' }), type: 'video_url', video_url: { status: 'failed' } },
+    reply({}),
+  ]);
+  assert.equal(stats.uncountedReplies, 3);
 });
 
 test('numbers read cleanly at a glance', () => {
@@ -82,6 +109,9 @@ test('a chat adds up its prices, videos included, and is an estimate if any of t
   const stats = getThreadStats([paid, estimated, video]);
   assert.deepEqual(stats.cost, { usd: 1.75, isEstimate: true });
   assert.equal(formatChatCost(stats), '~$1.75');
+  assert.deepEqual([stats.estimatedReplies, stats.isAllEstimated], [1, false]);
+  assert.equal(getThreadStats([estimated, estimated]).isAllEstimated, true);
+  assert.equal(getThreadStats([paid]).isAllEstimated, false);
 });
 
 test('a chat with replies of no known price says so instead of passing for cheap or free', () => {
@@ -132,15 +162,6 @@ test('Firecrawl credits count stopped replies too', () => {
   assert.equal(getThreadStats([question]).firecrawlCredits, 0);
 });
 
-test('a reply with only Firecrawl credits counts as a reply, without adding tokens', () => {
-  const stats = getThreadStats([
-    { role: 'assistant', metadata: { usage: { totalTokens: 100 } } },
-    { role: 'assistant', metadata: { cancelled: true, firecrawlCredits: 2 } },
-    { role: 'assistant', metadata: { cancelled: true } },
-  ]);
-  assert.deepEqual([stats.replies, stats.totalTokens, stats.firecrawlCredits], [2, 100, 2]);
-});
-
 test('a chat with only Firecrawl credits names them instead of 0 tokens', () => {
   const total = (totalTokens: number, firecrawlCredits: number, totalReplyMs = 0) =>
     formatUsageTotal({ totalTokens, firecrawlCredits, totalReplyMs });
@@ -169,8 +190,8 @@ test('reply times cover pictures and videos, and leave out stopped, failed and o
   ]);
   // The typical time isn't pulled up by the video, as a mean would be.
   assert.deepEqual(
-    [stats.timedReplies, stats.medianReplyMs, stats.totalReplyMs, stats.replies],
-    [3, 8000, 190_000, 5]
+    [stats.timedReplies, stats.medianReplyMs, stats.totalReplyMs],
+    [3, 8000, 190_000]
   );
   const untimed = getThreadStats([reply({ usage: { totalTokens: 10 } })]);
   assert.deepEqual([untimed.timedReplies, untimed.medianReplyMs], [0, undefined]);

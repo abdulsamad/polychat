@@ -94,6 +94,8 @@ const useFollowLatest = ({
   const endRef = useRef(0);
   const heightRef = useRef(0);
   const widthRef = useRef(0);
+  /** Where the view starts on the page, which bars above it move. */
+  const topRef = useRef(0);
   const isPressedRef = useRef(false);
   const heldUntilRef = useRef(0);
   const jumpRef = useRef(jump);
@@ -313,6 +315,9 @@ const useFollowLatest = ({
       const shrunkBy = heightRef.current - viewport.clientHeight;
       const isRewrapped = widthRef.current !== viewport.clientWidth;
       const previousEnd = endRef.current;
+      const { top } = viewport.getBoundingClientRect();
+      const movedDown = top - topRef.current;
+      topRef.current = top;
       measure(viewport);
       if (!isPlacedRef.current) return;
       if (!hasMessagesRef.current) {
@@ -320,6 +325,8 @@ const useFollowLatest = ({
         return;
       }
       if (anchorRef.current) {
+        const { offset } = anchorRef.current;
+        anchorRef.current.offset = Math.max(offset - movedDown, Math.min(offset, LANDING_GAP_PX));
         keepAnchor(viewport, anchorRef.current);
         return;
       }
@@ -330,6 +337,8 @@ const useFollowLatest = ({
         shrunkBy === 0 && !isRewrapped && readerChangedContentRef.current && !isReplyGrowth;
 
       if (!isFollowingRef.current || isReaderGrowth) {
+        // A bar that comes or goes above the thread leaves what is being read where it is.
+        if (movedDown !== 0) moveTo(viewport, viewport.scrollTop + movedDown);
         positionRef.current = viewport.scrollTop;
         // Only content getting shorter brings a reader who left back to the end. Code that opens
         // has not grown by a whole pixel yet in its first frame.
@@ -405,6 +414,7 @@ const useFollowLatest = ({
       if (!viewport) return;
       placedThreadIdRef.current = threadId;
       isPlacedRef.current = true;
+      topRef.current = viewport.getBoundingClientRect().top;
       measure(viewport);
       if (jumpRef.current && land(viewport, jumpRef.current)) return;
       if (isDemo) {

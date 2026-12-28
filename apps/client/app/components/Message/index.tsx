@@ -95,8 +95,8 @@ import {
   isViewableAttachment,
   readPicture,
 } from '@/utils/chat-images';
-import ReplyPrice from './ReplyPrice';
-import { formatDuration, getReplyMs } from '@/utils/thread-stats';
+import ReplyUsageButton from '@/components/Usage/ReplyUsageButton';
+import { describeReplyUsage, getReplyUsage, getTokenSplit } from '@/utils/reply-usage';
 import { getReplyAnswer, isBetweenRuns } from '@/utils/reply-steps';
 import { FILE_MISSING_TEXT } from '@/utils/stored-files';
 import MessageEditor from './MessageEditor';
@@ -241,9 +241,6 @@ const MessageContent = ({
     model,
     usage,
     imageUsageUnreported,
-    cost,
-    requests,
-    firecrawlCredits,
     finishReason,
     cancelled,
     requestState,
@@ -302,21 +299,6 @@ const MessageContent = ({
         : 'Example'
     : model;
   // The mark sits beside the name it stands for, so it is decorative. Examples have none.
-  const creditsChip = firecrawlCredits ? (
-    <span
-      title="What this reply's searches and page reads cost, as Firecrawl reports it."
-      className="inline-flex items-center rounded-full border border-border/70 bg-background/70 px-2.5 py-1 font-medium shadow-sm">
-      Firecrawl: {firecrawlCredits.toLocaleString()} {firecrawlCredits === 1 ? 'credit' : 'credits'}
-    </span>
-  ) : null;
-  const replyMs = isUser ? undefined : getReplyMs(metadata);
-  const timeChip = replyMs !== undefined && (
-    <span
-      title="From sending to the finished reply, without time spent waiting for you."
-      className="inline-flex items-center rounded-full border border-border/70 bg-background/70 px-2.5 py-1 font-medium shadow-sm">
-      Time: {formatDuration(replyMs)}
-    </span>
-  );
   const modelLabel = displayModel && (
     <span className="inline-flex min-w-0 max-w-full items-center gap-1">
       {/* Phones hide the name beside the reply. */}
@@ -332,6 +314,19 @@ const MessageContent = ({
         {displayModel}
       </span>
     </span>
+  );
+  const replyUsage =
+    showDetailedUsage && !isUser
+      ? getReplyUsage({ role, type, metadata, video_url: video })
+      : undefined;
+  const usageLabel = replyUsage && describeReplyUsage(replyUsage, !thread?.metadata.isDemo);
+  const usageButton = usageLabel && (
+    <ReplyUsageButton
+      // Forks share their replies, so one that stays on the page closes its card.
+      key={thread?.id}
+      replyId={id}
+      label={usageLabel}
+    />
   );
   const showActions =
     !isUser && !isImage && !isVideo && requestState !== 'streaming' && Boolean(content.trim());
@@ -985,72 +980,21 @@ const MessageContent = ({
                     </Button>
                   </span>
                 )}
-                {/* With detailed usage, the model names the reply first and the chips follow below. */}
-                {!isUser && showDetailedUsage && usage && (modelLabel || actionButtons) && (
-                  // A row of its own, as tall as the buttons even while they hide, with the
-                  // chips' own 6px gap before them so the two groups read apart.
-                  <span className="mb-1.5 flex min-h-7 min-w-0 basis-full items-center">
-                    {modelLabel}
-                    {actionButtons}
-                  </span>
-                )}
                 {!isUser &&
-                  (usage || finishReason) &&
-                  (usage ? (
-                    showDetailedUsage ? (
-                      <span className="flex flex-wrap gap-1.5 [&>span]:inline-flex [&>span]:items-center [&>span]:rounded-full [&>span]:border [&>span]:border-border/70 [&>span]:bg-background/70 [&>span]:px-2.5 [&>span]:py-1 [&>span]:font-medium [&>span]:shadow-sm">
-                        {usage.totalTokens !== undefined && (
-                          <span className="border-primary/20 bg-primary/10 text-foreground">
-                            <span className="mr-1 text-[10px] uppercase tracking-wide text-muted-foreground">
-                              Total:
-                            </span>
-                            {usage.totalTokens.toLocaleString()}
-                          </span>
-                        )}
-                        {usage.inputTokens !== undefined && (
-                          <span>Input: {usage.inputTokens.toLocaleString()}</span>
-                        )}
-                        {usage.outputTokens !== undefined && (
-                          <span>Output: {usage.outputTokens.toLocaleString()}</span>
-                        )}
-                        {usage.reasoningTokens !== undefined && (
-                          <span className="border-violet-500/20 bg-violet-500/10 text-violet-700 dark:text-violet-300">
-                            Thinking: {usage.reasoningTokens.toLocaleString()}
-                          </span>
-                        )}
-                        {usage.cachedInputTokens !== undefined && (
-                          <span>Cached: {usage.cachedInputTokens.toLocaleString()}</span>
-                        )}
-                        {timeChip}
-                        {!thread?.metadata.isDemo && <ReplyPrice cost={cost} requests={requests} />}
-                        {creditsChip}
+                  (usageButton ||
+                    (usage && (
+                      <span className="tabular-nums">
+                        {describeReplyUsage({ tokens: getTokenSplit(usage) })}
                       </span>
-                    ) : (
-                      <span>Total: {usage.totalTokens ?? 'Unknown'} tokens</span>
-                    )
-                  ) : (
-                    <span>Finish: {finishReason}</span>
-                  ))}
-                {!isUser && showDetailedUsage && !usage && timeChip}
-                {!isUser && showDetailedUsage && !usage && creditsChip}
+                    )))}
+                {!isUser && !usage && finishReason && <span>Finish: {finishReason}</span>}
                 {!isUser && usage && imageUsageUnreported && (
                   <span title="The image model did not report its usage, so the total covers the text only.">
                     (image not counted)
                   </span>
                 )}
-                {!isUser && !showDetailedUsage && usage && displayModel && ' · '}
-                {!isUser && !(showDetailedUsage && usage) && (
-                  <>
-                    {modelLabel}
-                    {actionButtons}
-                  </>
-                )}
-                {/* A stopped reply's. It waits for the end, or an open list would close as usage comes. */}
-                {!isUser &&
-                  showDetailedUsage &&
-                  !usage &&
-                  requestState !== 'streaming' &&
-                  requests?.length && <ReplyPrice cost={cost} requests={requests} />}
+                {!isUser && modelLabel}
+                {!isUser && actionButtons}
                 {!isUser && forkLinks?.length ? <ForkVersions links={forkLinks} /> : null}
                 {!isUser && cancelled && (
                   <span className="inline-flex items-center rounded-full border border-muted-foreground/20 bg-muted/50 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">

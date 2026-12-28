@@ -60,7 +60,6 @@ import { supportedImageModels } from 'utils';
 import { MESSAGE_CLASS_NAMES } from './message-class-names';
 import Empty from './Empty';
 import Typing from './Typing';
-import UsageStatus from './UsageStatus';
 import ImageGenerating from './ImageGenerating';
 import ByokHint from './ByokHint';
 import useOpenByokSettings from '@/hooks/useOpenByokSettings';
@@ -707,10 +706,12 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
                             ? `${waitingCount} ${promptsWord} queued. ${waitingCount === 1 ? 'It sends' : 'They send'} after the current reply.`
                             : WAITING_TURN_TEXT}
                   </p>
-                  <UsageStatus />
                 </>
               ) : (
-                <Empty name={user?.emailAddresses.length ? getName(user) : ''} showHints={showHints} />
+                <Empty
+                  name={user?.emailAddresses.length ? getName(user) : ''}
+                  showHints={showHints}
+                />
               )}
             </div>
           </ScrollArea>
