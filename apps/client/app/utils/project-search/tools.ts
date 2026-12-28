@@ -195,24 +195,25 @@ export interface ProjectReadEnds {
   pictures: boolean;
 }
 
-/** Without search, the next message has none either, so only what this one had is offered again. */
-const describeEnds = ({ allTools, search, link, pictures }: ProjectReadEnds) =>
-  [
+/** Offers for the next message only what this reply had: without search, that one may have none. */
+const describeEnds = ({ allTools, search, link, pictures }: ProjectReadEnds) => {
+  const wanted = [link && 'the page they linked', pictures && 'pictures from the web']
+    .filter(Boolean)
+    .join(' or ');
+  return [
     allTools
       ? 'The web and all other tools are off for the rest of this reply, so answer with what you have.'
       : 'The web is now off for the rest of this reply.',
-    ...(search
-      ? [TELL_WHY]
-      : [
-          'This reply had no web search, so do not offer to search the web in the next message.',
-          link &&
-            'If the user still needs the page they linked, say that you cannot open it in this reply because you read their project, and that they can send the link again in their next message.',
-          pictures &&
-            'If the user wants pictures from the web, say that you cannot find them in this reply because you read their project, and that they can ask for them in their next message.',
-        ]),
+    search
+      ? TELL_WHY
+      : `This reply had no web search, so do not promise one for the next message. If the user still needs ${wanted}, say once that you cannot get that in this reply because you read their project, and that they can ask for it in their next message.`,
+    // With the same question again, the reply may read the project first again.
+    link &&
+      'A page they linked can be opened then only if its link is in that message, so ask them to send the link again there, with only what they want to know from that page.',
   ]
     .filter(Boolean)
     .join(' ');
+};
 
 /**
  * The tools with which one reply looks things up in its project. `onRead` is called before anything
