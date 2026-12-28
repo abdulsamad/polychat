@@ -2,6 +2,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type ComponentProps,
   type ReactElement,
   type SyntheticEvent,
 } from 'react';
@@ -13,6 +14,8 @@ import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/compone
 import { threadAtom } from '@/store';
 import { getMessageLink } from '@/utils/message-link';
 import UsageDetails, { type UsagePage } from './UsageDetails';
+
+type Side = ComponentProps<typeof PopoverContent>['side'];
 
 /** Beside its button there is no room for it, on phones held sideways too. */
 const SMALL_SCREEN = '(max-width: 767px), (max-height: 500px)';
@@ -63,15 +66,24 @@ const UsageCard = ({
   const jumpIdRef = useRef<string | null>(null);
   // Kept here, as another screen size swaps the popover for the drawer with all that is in it.
   const [pages, setPages] = useState<UsagePage[]>([{}]);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const [side, setSide] = useState<Side>();
 
   const change = (isOpen: boolean) => {
-    if (isOpen) setPages(replyId === undefined ? [{}] : [{}, { replyId }]);
+    if (isOpen) {
+      setSide(undefined);
+      setPages(replyId === undefined ? [{}] : [{}, { replyId }]);
+    }
     onOpenChange(isOpen);
   };
   const details = (Title: typeof DrawerTitle | typeof PopoverTitle) => (
     <UsageDetails
       pages={pages}
-      onPagesChange={setPages}
+      onPagesChange={(next) => {
+        // It stays on the side it opened on, or a short page that fits on the other would jump there.
+        setSide(cardRef.current?.dataset.side as Side);
+        setPages(next);
+      }}
       openedOnId={replyId}
       Title={Title}
       onClose={() => change(false)}
@@ -112,6 +124,8 @@ const UsageCard = ({
       <PopoverTrigger asChild>{children}</PopoverTrigger>
       <PopoverContent
         {...keepFromMessage}
+        ref={cardRef}
+        side={side}
         align={align}
         alignOffset={align === 'end' ? 8 : 0}
         collisionPadding={8}

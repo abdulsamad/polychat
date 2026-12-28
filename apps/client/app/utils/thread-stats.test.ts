@@ -68,8 +68,9 @@ test('average speed leaves out replies whose requests ran tools, as their own sp
   assert.equal(speed(timed(900, [searched])), undefined);
   // From before requests were saved.
   assert.equal(speed(timed(50, [wrote]), timed(150)), 100);
-  // One from before requests were saved still shows that it ran Python.
+  // One from before requests were saved still shows that it ran Python or searched.
   assert.equal(speed(timed(100), { ...timed(900), pythonRuns: [{}] }), 100);
+  assert.equal(speed(timed(100), { ...timed(900), searchQueries: ['x'] }), 100);
 });
 
 test('replies that ended before their tokens were reported are counted, whatever else is known', () => {
