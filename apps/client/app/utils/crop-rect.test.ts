@@ -13,6 +13,7 @@ import {
   fitCropAspect,
   isFullCrop,
   quarterTurns,
+  reshapeCrop,
   type CropRect,
 } from './crop-rect';
 
@@ -97,4 +98,32 @@ test('picking a shape gives its biggest crop, kept on the image', () => {
   near(fitCropAspect(FULL_CROP, 2), { x: 0, y: 0.25, width: 1, height: 0.5 });
   near(fitCropAspect(topLeft, 0.5), { x: 0, y: 0, width: 0.5, height: 1 });
   assert.ok(isFullCrop(fitCropAspect(topLeft, 1)));
+});
+
+test('a crop smaller than the smallest side stays inside the image when dragged', () => {
+  // As after a turn, which shows the same crop smaller.
+  const min = { width: 0.2, height: 0.2 };
+  const handles = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw', 'move'] as const;
+  for (const rect of [
+    { x: 0, y: 0, width: 0.5, height: 0.05 },
+    { x: 0.95, y: 0.4, width: 0.05, height: 0.6 },
+  ]) {
+    for (const handle of handles) {
+      for (const aspect of [undefined, 1, 2]) {
+        for (const step of [-0.5, -0.01, 0.01, 0.5]) {
+          const { x, y, width, height } = dragCrop(rect, handle, step, step, { min, aspect });
+          const place = `${handle} ${aspect} ${step}`;
+          assert.ok(x >= -1e-9 && y >= -1e-9 && width > 0 && height > 0, place);
+          assert.ok(x + width <= 1 + 1e-9 && y + height <= 1 + 1e-9, place);
+        }
+      }
+    }
+  }
+});
+
+test('a reshaped crop keeps its size and place where they fit', () => {
+  const rect = { x: 0.3, y: 0.35, width: 0.4, height: 0.1 };
+  near(reshapeCrop(rect, 1), { x: 0.4, y: 0.3, width: 0.2, height: 0.2 });
+  near(reshapeCrop(FULL_CROP, 2), { x: 0, y: 0.25, width: 1, height: 0.5 });
+  near(reshapeCrop(FULL_CROP, 0.5), { x: 0.25, y: 0, width: 0.5, height: 1 });
 });
