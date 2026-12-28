@@ -1,4 +1,5 @@
 import { atom, useAtomValue, useSetAtom } from 'jotai';
+import { toast } from 'sonner';
 
 import { assistantsAtom, threadAtom, updateThreadSettingsAtom } from '@/store';
 import { getActiveProfile } from '@/utils/assistants';
@@ -25,13 +26,20 @@ export const modelPickerOpenAtom = atom(false);
 /** Whether the composer asks before it turns on web search beside a project's files. */
 export const webSearchQuestionAtom = atom(false);
 
+/** Said by the action, since the composer doesn't show Python. */
+const confirm = (tool: string, isOn: boolean) =>
+  toast.success(`${tool} is ${isOn ? 'on' : 'off'} for this chat`);
+
 export interface ChatTool {
   isOn: boolean;
   /** Why it can't be used in this chat, in words for the person. */
   unavailable?: string;
   /** What would make it available. */
   fix?: ToolFix | 'unlock';
-  /** Turning on web search beside a project's files opens its question, and does no more. */
+  /**
+   * Says how it is then. Turning on web search beside a project's files opens its question, and does
+   * no more.
+   */
   setOn: (isOn: boolean) => void;
 }
 
@@ -86,8 +94,12 @@ export const useChatTools = (
         ? {
             isOn: search.isOn,
             setOn: (isOn) => {
-              if (isOn && search.isHeldBack) ask(true);
-              else search.setOn(isOn);
+              if (isOn && search.isHeldBack) {
+                ask(true);
+                return;
+              }
+              search.setOn(isOn);
+              confirm('Web search', isOn);
             },
           }
         : {
@@ -105,8 +117,10 @@ export const useChatTools = (
       isOn: !pythonUnavailable && modelConfig.pythonTool !== false,
       unavailable: pythonUnavailable && pythonUnavailableText[pythonUnavailable],
       fix: pythonUnavailable === 'free-model' ? 'byok' : undefined,
-      setOn: (isOn) =>
-        updateThreadSettings({ modelConfig: { ...modelConfig, ...toPythonChange(isOn) } }),
+      setOn: (isOn) => {
+        updateThreadSettings({ modelConfig: { ...modelConfig, ...toPythonChange(isOn) } });
+        confirm('Python', isOn);
+      },
     },
   };
 };
