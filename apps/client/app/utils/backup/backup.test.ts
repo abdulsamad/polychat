@@ -15,7 +15,6 @@ import {
   slowWrites,
   updateMessages,
 } from '@/utils/storage.test-helper';
-import { fakeCaches, resetCaches } from '@/utils/caches.test-helper';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -710,31 +709,48 @@ test('restored pictures never push out the ones in the history here', async () =
 test('a restore that had to make room counts each thing once', async () => {
   const video = (index: number) => run(index, { outputType: 'video' });
   await saveCompareRuns(Array.from({ length: 5 }, (_, index) => video(100 + index)));
-  await updateProjects(() => [trip]);
-  await setThreads([chat(1)]);
-  await setMessages({ [id(1)]: [message(1, 'Hello')] });
+  // Of each, the first is there already, the second differs there, and the third is missing.
+  const three = <T extends { id: string }>(first: T) => [
+    first,
+    { ...first, id: 'second', name: 'Second' },
+    { ...first, id: 'third', name: 'Third' },
+  ];
+  const two = <T extends { id: string }>(first: T, change: Partial<T>) => {
+    const [same, other] = three(first);
+    return [same, { ...other, ...change }];
+  };
+  await updateAssistants(() => three(assistant));
+  await updateProjects(() => three(trip));
+  await updateSavedReports(() => three(monthly));
+  await setThreads([chat(3), chat(2), chat(1)]);
+  await setMessages({
+    [id(1)]: [message(1, 'Hello')],
+    [id(2)]: [message(2, 'Hello')],
+    [id(3)]: [message(3, 'Hello')],
+  });
   const file = await backUp();
   const restore = async (isFull: boolean) => {
     const store = openWorkspace(`room-${isFull}`);
     await saveCompareRuns(Array.from({ length: 18 }, (_, index) => video(1 + index)));
-    resetCaches();
-    const tables = ['chats', 'compareRuns', 'projects'] as const;
+    await updateAssistants(() => two(assistant, { instructions: 'Mine.' }));
+    await updateProjects(() => two(trip, { instructions: 'Mine.' }));
+    await updateSavedReports(() => two(monthly, { steps: [{ code: 'mine' }] }));
+    await setThreads([chat(2), chat(1)]);
+    await setMessages({ [id(1)]: [message(1, 'Hello')], [id(2)]: [message(2, 'Mine')] });
+    const tables = ['assistants', 'chats', 'compareRuns', 'projects', 'savedReports'] as const;
+    let failures = 0;
     for (const table of tables) {
       let hasFailed = !isFull;
       failWrites(table, () => {
         if (hasFailed) return undefined;
         hasFailed = true;
+        failures += 1;
         return new DOMException('Full', 'QuotaExceededError');
       });
     }
-    // Something to give back each time.
-    const keepSome = setInterval(() => {
-      void fakeCaches.open('polychat-python').then((cache) => cache.put('/x', new Response('x')));
-    }, 0);
     const result = await restoreBackup(file, { store, replacing: new Set() });
-    clearInterval(keepSome);
     for (const table of tables) failWrites(table, null);
-    Reflect.deleteProperty(globalThis, 'caches');
+    assert.equal(failures, isFull ? tables.length : 0);
     return [summaries(result), notesOf(result)];
   };
   assert.deepEqual(await restore(true), await restore(false));
@@ -1966,6 +1982,9 @@ test('nothing stores data outside the keys in storage-keys.ts', () => {
     'apps/client/app/utils/byok-vault.ts': /dexie/,
     'apps/client/app/utils/hosted-files.ts': /caches\.open/,
     'apps/client/app/components/ui/sidebar.tsx': /document\.cookie/,
+    // These only name it: to notice a previewed page trying it, and to tell models it is blocked.
+    'apps/client/app/utils/code-preview.ts': /localStorage/,
+    'packages/utils/src/models.ts': /localStorage/,
   };
   const direct =
     /\b(?:localStorage|dexie|indexedDB|cookieStore|caches\.open)\b|document\.cookie|storage\.getDirectory/g;

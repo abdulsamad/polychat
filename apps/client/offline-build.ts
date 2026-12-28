@@ -16,13 +16,17 @@ interface KeptFile {
   revision: string | null;
 }
 
+/** Loaded on demand, but kept from the start too: offline, a slash must work the first time. */
+const KEPT_EARLY = ['/components/Input/SlashMenu.tsx'];
+
 const pageFiles = new Set<string>();
 /** What the worker keeps from the start, the page last. */
 const kept: { files: KeptFile[] } = { files: [] };
 
 /**
  * Finds the code that every page loads at once. All pages, as React Router reloads when a page's code
- * is missing, which would go on without end while offline. The rest is kept once it has been used.
+ * is missing, which would go on without end while offline. The rest is kept once it has been used,
+ * except `KEPT_EARLY`.
  */
 export const findPageFiles = (): Plugin => ({
   name: 'polychat:find-page-files',
@@ -39,8 +43,12 @@ export const findPageFiles = (): Plugin => ({
       chunk.imports.forEach(visit);
       chunk.viteMetadata?.importedCss.forEach((css) => pageFiles.add(css));
     };
-    for (const output of Object.values(bundle)) {
-      if (output.type === 'chunk' && output.isEntry) visit(output.fileName);
+    const chunks = Object.values(bundle).filter((output) => output.type === 'chunk');
+    for (const { isEntry, fileName } of chunks) if (isEntry) visit(fileName);
+    for (const module of KEPT_EARLY) {
+      const chunk = chunks.find(({ facadeModuleId }) => facadeModuleId?.endsWith(module));
+      if (!chunk) this.error(`${module} has no file of its own, so it would not open offline`);
+      visit(chunk.fileName);
     }
   },
 });

@@ -198,6 +198,16 @@ test('with no space left they make room, and what a person has is saved', async 
   assert.equal(stores.size, 0);
 });
 
+test('a write goes in when something else made the room', async () => {
+  let writes = 0;
+  failWrites('fileData', () => {
+    writes += 1;
+    return writes === 1 ? new DOMException('Full', 'QuotaExceededError') : undefined;
+  });
+  assert.equal(await writeFile('me', 'one', new Blob(['one'])), true);
+  assert.equal(await (await readFile('me', 'one'))?.text(), 'one');
+});
+
 test('files that are to go are not put back by a download that still runs', async () => {
   const realFetch = globalThis.fetch;
   let answer = () => {};
@@ -219,15 +229,34 @@ test('storage that never answers holds nothing up', async () => {
   const never = () => new Promise<never>(() => {});
   Object.assign(globalThis, { caches: { ...fakeCaches, open: never } });
   const stopped = new AbortController();
-  const page = openPage([numpy], { stallMs: 30 });
-  const ended = page.get([numpy], { signals: [stopped.signal] });
+  const stoppedAt = performance.now();
+  const ended = openPage([numpy], { stallMs: 2_000 }).get([numpy], { signals: [stopped.signal] });
   stopped.abort();
   await assert.rejects(ended, { name: 'AbortError' });
+  assert.ok(performance.now() - stoppedAt < 1_000);
+  const page = openPage([numpy], { stallMs: 30 });
   assert.equal(await read(page, numpy), 'one');
   // Given up for this page, so the next one doesn't wait again.
   const startedAt = performance.now();
   await page.get([numpy]);
   assert.ok(performance.now() - startedAt < 25);
+});
+
+test('storage that answers late is used again', async () => {
+  await read(openPage([numpy]), numpy);
+  takeAsked();
+  const open = async (name: string) => {
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    return fakeCaches.open(name);
+  };
+  Object.assign(globalThis, { caches: { ...fakeCaches, open } });
+  const page = openPage([numpy], { stallMs: 20 });
+  assert.equal(await read(page, numpy), 'one');
+  assert.equal(takeAsked().length, 1);
+  Object.assign(globalThis, { caches: fakeCaches });
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(await read(page, numpy), 'one');
+  assert.deepEqual(takeAsked(), []);
 });
 
 test('a save in a full browser ends, though the storage never answers', async (context) => {
