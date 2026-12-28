@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { DownloadIcon } from 'lucide-react';
 import type { ImageAttachment } from 'utils';
 
@@ -51,6 +51,8 @@ const describeMissing = (sheet: SheetData) => {
     shownColumns <= sheet.lastColumn &&
       `Only the first ${shownColumns.toLocaleString()} columns are shown here.`,
     ...describeDoubts(sheet.doubts),
+    sheet.isMissingStyles &&
+      'This file has too many styles to read, so dates and percentages may show as plain numbers.',
     sheet.hasDrawings && "Charts and pictures aren't shown.",
     sheet.hasRuleColors && "Colors from rules and table styles aren't shown.",
   ]
@@ -114,7 +116,8 @@ const SheetView = ({ attachment, reading }: SheetViewProps) => {
     if (!place) reading.places.set(sheetAt, (place = { x: 0, y: 0, row: 1, column: 0 }));
     return place;
   };
-  const missing = sheet ? describeMissing(sheet) : '';
+  // It lays out every row, which is too much for each press of an arrow key.
+  const missing = useMemo(() => (sheet ? describeMissing(sheet) : ''), [sheet]);
   const current = opened?.at ?? at;
   const isThere = problem !== 'missing' && problem !== 'not-loaded';
 
@@ -220,6 +223,7 @@ const SheetView = ({ attachment, reading }: SheetViewProps) => {
                   ref={each.at === current ? showTab : undefined}
                   className="h-8 max-w-56 px-3 aria-pressed:bg-accent aria-pressed:text-accent-foreground pointer-coarse:h-11 short:h-9"
                   onClick={() => {
+                    if (each.at === current) return;
                     reading.at = each.at;
                     setAt(each.at);
                   }}>

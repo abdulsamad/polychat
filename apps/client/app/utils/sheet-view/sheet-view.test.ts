@@ -6,6 +6,7 @@ import { workbook } from '../python/workbook.test-helper';
 import {
   countOn,
   findAt,
+  findShown,
   getColumnAxis,
   getFrozen,
   getRowAxis,
@@ -89,6 +90,11 @@ test('dates and times are written as Excel writes them', () => {
     [0.5, 'h:mm AM/PM', '12:00 PM'],
     [1.5, '[h]:mm', '36:00'],
     [0.75, '[mm]:ss', '1080:00'],
+    [59.7 / 86_400, '[m]:ss.00', '0:59.70'],
+    [119.8 / 86_400, '[mm]:ss.00', '01:59.80'],
+    [3599.7 / 86_400, '[h]:mm:ss.000', '0:59:59.700'],
+    [0.999999, '[h]:mm:ss', '23:59:59'],
+    [1.25 + 59.7 / 86_400, '[h]:mm:ss.0', '30:00:59.7'],
   ] as const)
     assert.equal(format(value, code), expected, `${value} as ${code}`);
   assert.equal(format(1, 'yyyy-mm-dd', true), '1904-01-02');
@@ -283,6 +289,65 @@ test('text that repeats is kept once, and what formats make of it has a limit', 
   assert.deepEqual([texts.length, looks.length], [columns.length, columns.length]);
 });
 
+test('dates stay dates in a workbook full of leftover styles, or it says so', async () => {
+  const openWith = (leftover: number) =>
+    open([{ name: 'a', data: '<row><c s="1"><v>46027</v></c></row>' }], {
+      styles: `<cellStyleXfs>${'<xf numFmtId="0" fontId="0" fillId="0" borderId="0" applyFont="0"/>'.repeat(leftover)}</cellStyleXfs><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/></cellXfs>`,
+    });
+  const read = await (await openWith(40_000)).readSheet(0, false);
+  assert.notEqual(read.texts[read.rows[0].texts[0]], '46027');
+  assert.equal(read.isMissingStyles, false);
+  const cut = await (await openWith(160_000)).readSheet(0, false);
+  assert.equal(cut.texts[cut.rows[0].texts[0]], '46027');
+  assert.equal(cut.isMissingStyles, true);
+});
+
+test('text in a hidden column makes no row higher', async () => {
+  const long = 'word '.repeat(40);
+  const { readSheet } = await open(
+    ['', ' hidden="1"'].map((hidden, at) => ({
+      name: `${at}`,
+      before: `<cols><col min="2" max="2" width="9"${hidden}/></cols>`,
+      data: `<row r="1"><c r="A1"><v>1</v></c><c r="B1" s="1" t="inlineStr"><is><t>${long}</t></is></c></row>`,
+    })),
+    {
+      styles:
+        '<cellXfs><xf numFmtId="0"/><xf numFmtId="0"><alignment wrapText="1"/></xf></cellXfs>',
+    }
+  );
+  assert.ok((await readSheet(0, false)).rowHeights.get(1)! > 100);
+  assert.equal((await readSheet(1, false)).rowHeights.get(1), undefined);
+});
+
+test('a gradient is filled with its first color', async () => {
+  const { readSheet } = await open(
+    [{ name: 'a', data: '<row><c s="1" t="inlineStr"><is><t>Title</t></is></c></row>' }],
+    {
+      styles:
+        '<fills><fill/><fill><gradientFill degree="90"><stop position="0"><color rgb="FF203864"/></stop><stop position="1"><color rgb="FFFFFFFF"/></stop></gradientFill></fill></fills><cellXfs><xf numFmtId="0"/><xf numFmtId="0" fillId="1"/></cellXfs>',
+    }
+  );
+  const { rows, looks } = await readSheet(0, false);
+  assert.equal(looks[rows[0].looks[0]].fill, '#203864');
+});
+
+test('panes frozen on a scrolled sheet count from where it was scrolled to', async () => {
+  const frozen = async (view: string, split: string) => {
+    const { readSheet } = await open([
+      {
+        name: 'a',
+        before: `<sheetViews><sheetView ${view}><pane ${split} state="frozen"/></sheetView></sheetViews>`,
+        data: '<row><c><v>1</v></c></row>',
+      },
+    ]);
+    const { frozenRows, frozenColumns } = await readSheet(0, false);
+    return [frozenRows, frozenColumns];
+  };
+  assert.deepEqual(await frozen('topLeftCell="A4"', 'ySplit="1"'), [4, 0]);
+  assert.deepEqual(await frozen('topLeftCell="C4"', 'xSplit="1"'), [0, 3]);
+  assert.deepEqual(await frozen('', 'xSplit="1" ySplit="2"'), [2, 1]);
+});
+
 test('the layout finds, names and steps over cells', () => {
   assert.deepEqual([0, 25, 26, 701, 702, 16_383].map(nameColumn), [
     'A',
@@ -302,6 +367,10 @@ test('the layout finds, names and steps over cells', () => {
   assert.equal(step(axis, 2, -1), 0);
   assert.equal(step(axis, 3, 1), 3);
   assert.equal(getFrozen(axis, 2, 100), 2);
+  const hidden = Float64Array.from([0, 0, 0, 10, 20, 20]);
+  assert.deepEqual([findShown(hidden, 0, 1), findShown(hidden, 4, -1)], [2, 3]);
+  assert.equal(findShown(hidden, 3, 1), 3);
+  assert.equal(findShown(Float64Array.from([0, 0, 0]), 0, 1), 0);
 });
 
 test('a tint makes a color lighter or darker', () => {

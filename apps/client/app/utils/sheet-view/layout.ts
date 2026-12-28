@@ -76,5 +76,13 @@ export const step = (axis: Axis, from: number, by: number) => {
   return from;
 };
 
+/** The one at `from`, or the next that isn't hidden, going up (1) or down (-1) in number. */
+export const findShown = (axis: Axis, from: number, direction: 1 | -1) => {
+  const isHidden = (at: number) => axis[at + 1] === axis[at];
+  let at = from;
+  while (isHidden(at) && at + direction >= 0 && at + direction < countOn(axis)) at += direction;
+  return isHidden(at) ? from : at;
+};
+
 export const isIn = ({ top, bottom, left, right }: Merge, row: number, column: number) =>
   row >= top && row <= bottom && column >= left && column <= right;

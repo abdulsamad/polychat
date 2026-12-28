@@ -15,6 +15,7 @@ import type { Merge, SheetData, ViewLook, ViewRow } from '@/utils/sheet-view';
 import {
   countOn,
   findAt,
+  findShown,
   getColumnAxis,
   getFrozen,
   getRowAxis,
@@ -64,6 +65,8 @@ const measure = (text: string, { bold, italic, size }: ViewLook) => {
   }
   return width;
 };
+
+const toLine = (text: string) => text.slice(0, MAX_LINE_CHARS).replace(/\r?\n/g, ' ');
 
 /** A number cut off would read as another one, so it is shortened, squeezed or not shown at all. */
 const fitNumber = (text: string, look: ViewLook, room: number) => {
@@ -115,193 +118,227 @@ interface LayerProps {
   endRow: number;
   /** Text of cells before this one is drawn by the part that stays in place. */
   firstColumn?: number;
+  /** Text of cells after this one is left to the part beside this one. */
+  lastColumn?: number;
 }
 
 /** The cells of one part of the sheet, each at its place from the first cell. */
-const Cells = memo(({ sheet, range, endColumn, endRow, firstColumn = 0 }: LayerProps) => {
-  const { data, rows, rowAxis, columnAxis } = sheet;
-  const { top, bottom, left, right } = range;
-  if (bottom < top || right < left) return null;
-  const x = (column: number) => columnAxis[Math.min(column, countOn(columnAxis))];
-  const y = (row: number) => rowAxis[Math.min(row - 1, countOn(rowAxis))];
+const Cells = memo(
+  ({ sheet, range, endColumn, endRow, firstColumn = 0, lastColumn = -1 }: LayerProps) => {
+    const { data, rows, rowAxis, columnAxis } = sheet;
+    const { top, bottom, left, right } = range;
+    if (bottom < top || right < left) return null;
+    const x = (column: number) => columnAxis[Math.min(column, countOn(columnAxis))];
+    const y = (row: number) => rowAxis[Math.min(row - 1, countOn(rowAxis))];
 
-  const merges: Merge[] = [];
-  for (const merge of data.merges) {
-    if (merge.top > bottom || merge.bottom < top || merge.left > right || merge.right < left)
-      continue;
-    merges.push(merge);
-    if (merges.length >= MAX_DRAWN_MERGES) break;
-  }
-
-  const draw = (
-    key: string,
-    column: number,
-    row: number,
-    text: string,
-    look: ViewLook,
-    merge?: Merge,
-    /** The column that text may run up to. */
-    runTo = column + 1
-  ) => {
-    const start = x(column);
-    const above = y(row);
-    const width = x(merge ? Math.min(endColumn, merge.right + 1) : column + 1) - start;
-    const height = y(merge ? Math.min(endRow, merge.bottom + 1) : row + 1) - above;
-    if (width <= 0 || height <= 0) return null;
-    const edge = merge && {
-      right: findCell(sheet, merge.top, merge.right)?.look.right,
-      bottom: findCell(sheet, merge.bottom, merge.left)?.look.bottom,
-    };
-    const indent = PADDING + look.indent * 9;
-    const fitted = look.isNumber
-      ? fitNumber(text, look, width - indent - PADDING)
-      : {
-          text: look.wrap
-            ? text.slice(0, MAX_WRAPPED_CHARS)
-            : text.slice(0, MAX_LINE_CHARS).replace(/\r?\n/g, ' '),
-        };
-    const isRunning = runTo > column + 1;
-    const shiftX = look.left ? 1 : 0;
-    const shiftY = look.top ? 1 : 0;
-    const box: CSSProperties = {
-      // A border at the start lies on the line that the cell before ends with.
-      left: start - shiftX,
-      top: above - shiftY,
-      width: width + shiftX,
-      height: height + shiftY,
-      background: look.fill ?? (merge ? '#ffffff' : undefined),
-      borderTop: look.top,
-      borderLeft: look.left,
-      borderRight: edge?.right ?? look.right,
-      borderBottom: edge?.bottom ?? look.bottom,
-      zIndex: isRunning ? 1 : undefined,
-      alignItems:
-        look.valign === 'top' ? 'flex-start' : look.valign === 'middle' ? 'center' : 'flex-end',
-    };
-    return (
-      <div
-        key={key}
-        role="gridcell"
-        aria-colindex={column + 1}
-        aria-colspan={merge && merge.right - merge.left + 1}
-        aria-rowspan={merge && merge.bottom - merge.top + 1}
-        className="absolute flex"
-        style={box}>
-        {fitted.text && (
-          <span
-            className="max-h-full shrink-0 overflow-hidden leading-[1.2] [unicode-bidi:plaintext]"
-            style={{
-              ...(isRunning ? { maxWidth: x(runTo) - start } : { width: '100%' }),
-              // Hides the lines between the cells it runs over.
-              background: isRunning && data.hasGrid && !look.fill ? '#ffffff' : undefined,
-              paddingLeft: look.align === 'right' ? PADDING : indent,
-              paddingRight: look.align === 'right' ? indent : PADDING,
-              fontSize: fitted.size ?? look.size,
-              fontWeight: look.bold ? 700 : 400,
-              fontStyle: look.italic ? 'italic' : undefined,
-              textDecoration:
-                [look.underline && 'underline', look.strike && 'line-through']
-                  .filter(Boolean)
-                  .join(' ') || undefined,
-              color: look.color ?? '#000000',
-              textAlign: look.align,
-              whiteSpace: look.wrap && !look.isNumber ? 'pre-wrap' : 'pre',
-              overflowWrap: look.wrap ? 'anywhere' : undefined,
-            }}>
-            {fitted.text}
-          </span>
-        )}
-      </div>
-    );
-  };
-
-  const drawn = [];
-  let cellsLeft = MAX_DRAWN_CELLS;
-  for (let row = top; row <= bottom && cellsLeft > 0; row += 1) {
-    const cells = [];
-    const found = y(row + 1) > y(row) ? rows.get(row) : undefined;
-    if (found) {
-      const { columns, texts, looks } = found;
-      let at = columns.findIndex((column) => column >= left);
-      if (at < 0) at = columns.length;
-      // Text of the last one before may run into view.
-      let before = at - 1;
-      while (before > 0 && !texts[before]) before -= 1;
-      const places =
-        before >= 0 && columns[before] >= firstColumn && left - columns[before] <= MAX_RUN
-          ? [before]
-          : [];
-      for (; at < columns.length && columns[at] <= right; at += 1) places.push(at);
-      for (const place of places) {
-        const column = columns[place];
-        const text = data.texts[texts[place]];
-        const look = data.looks[looks[place]];
-        if (merges.some((merge) => isIn(merge, row, column))) continue;
-        let runTo = column + 1;
-        if (text && look.align === 'left' && !look.wrap && !look.isNumber) {
-          let next = place + 1;
-          while (next < columns.length && !texts[next]) next += 1;
-          const limit = Math.min(endColumn, column + MAX_RUN, columns[next] ?? Infinity);
-          while (runTo < limit && !merges.some((merge) => isIn(merge, row, runTo))) runTo += 1;
-        }
-        if (column < left && runTo <= left) continue;
-        if (x(column + 1) === x(column)) continue;
-        cells.push(draw(String(column), column, row, text, look, undefined, runTo));
-      }
+    const merges: Merge[] = [];
+    for (const merge of data.merges) {
+      if (merge.top > bottom || merge.bottom < top || merge.left > right || merge.right < left)
+        continue;
+      merges.push(merge);
+      if (merges.length >= MAX_DRAWN_MERGES) break;
     }
-    for (const merge of merges) {
-      // At its first cell, or in the first row of this part when that is further up.
-      if (row !== Math.max(top, merge.top)) continue;
-      const cell = findCell(sheet, merge.top, merge.left);
-      if (cell)
-        cells.push(
-          draw(`m${merge.left}-${merge.top}`, merge.left, merge.top, cell.text, cell.look, merge)
+
+    const draw = (
+      key: string,
+      column: number,
+      row: number,
+      text: string,
+      look: ViewLook,
+      merge?: Merge,
+      /** The columns that text may run from and up to. */
+      runFrom = column,
+      runTo = column + 1
+    ) => {
+      const start = x(column);
+      const above = y(row);
+      const width = x(merge ? Math.min(endColumn, merge.right + 1) : column + 1) - start;
+      const height = y(merge ? Math.min(endRow, merge.bottom + 1) : row + 1) - above;
+      if (width <= 0 || height <= 0) return null;
+      const edge = merge && {
+        right: findCell(sheet, merge.top, merge.right)?.look.right,
+        bottom: findCell(sheet, merge.bottom, merge.left)?.look.bottom,
+      };
+      const indent = PADDING + look.indent * 9;
+      const fitted = look.isNumber
+        ? fitNumber(text, look, width - indent - PADDING)
+        : {
+            text: look.wrap ? text.slice(0, MAX_WRAPPED_CHARS) : toLine(text),
+          };
+      const isRunning = runFrom < column || runTo > column + 1;
+      let runStart = start;
+      let runEnd = x(runTo);
+      if (isRunning && look.align !== 'left') {
+        const textWidth = Math.ceil(measure(fitted.text, look)) + indent + PADDING;
+        const isRight = look.align === 'right';
+        if (isRight) runEnd = start + width;
+        runStart = Math.max(
+          x(runFrom),
+          isRight ? runEnd - textWidth : start + (width - textWidth) / 2
         );
-    }
-    cellsLeft -= cells.length;
-    if (cells.length)
-      drawn.push(
-        <div key={row} role="row" aria-rowindex={row}>
-          {cells}
+      }
+      const shiftX = look.left ? 1 : 0;
+      const shiftY = look.top ? 1 : 0;
+      const box: CSSProperties = {
+        // A border at the start lies on the line that the cell before ends with.
+        left: start - shiftX,
+        top: above - shiftY,
+        width: width + shiftX,
+        height: height + shiftY,
+        background: look.fill ?? (merge ? '#ffffff' : undefined),
+        borderTop: look.top,
+        borderLeft: look.left,
+        borderRight: edge?.right ?? look.right,
+        borderBottom: edge?.bottom ?? look.bottom,
+        zIndex: isRunning ? 1 : undefined,
+        alignItems:
+          look.valign === 'top' ? 'flex-start' : look.valign === 'middle' ? 'center' : 'flex-end',
+      };
+      return (
+        <div
+          key={key}
+          role="gridcell"
+          aria-colindex={column + 1}
+          aria-colspan={merge && merge.right - merge.left + 1}
+          aria-rowspan={merge && merge.bottom - merge.top + 1}
+          className="absolute flex"
+          style={box}>
+          {fitted.text && (
+            <span
+              className="max-h-full shrink-0 overflow-hidden leading-[1.2] [unicode-bidi:plaintext]"
+              style={{
+                ...(isRunning
+                  ? { maxWidth: runEnd - runStart, marginLeft: runStart - start }
+                  : { width: '100%' }),
+                // Hides the lines between the cells it runs over.
+                background: isRunning && data.hasGrid && !look.fill ? '#ffffff' : undefined,
+                paddingLeft: look.align === 'right' ? PADDING : indent,
+                paddingRight: look.align === 'right' ? indent : PADDING,
+                fontSize: fitted.size ?? look.size,
+                fontWeight: look.bold ? 700 : 400,
+                fontStyle: look.italic ? 'italic' : undefined,
+                textDecoration:
+                  [look.underline && 'underline', look.strike && 'line-through']
+                    .filter(Boolean)
+                    .join(' ') || undefined,
+                color: look.color ?? '#000000',
+                textAlign: look.align,
+                whiteSpace: look.wrap && !look.isNumber ? 'pre-wrap' : 'pre',
+                overflowWrap: look.wrap ? 'anywhere' : undefined,
+              }}>
+              {fitted.text}
+            </span>
+          )}
         </div>
       );
-  }
+    };
 
-  const lines = [];
-  if (data.hasGrid) {
-    const start = x(left);
-    const above = y(top);
-    const width = x(right + 1) - start;
-    const height = y(bottom + 1) - above;
-    for (let column = left; column <= right; column += 1) {
-      if (x(column + 1) === x(column)) continue;
-      lines.push(
-        <div
-          key={`c${column}`}
-          className="absolute w-px"
-          style={{ left: x(column + 1) - 1, top: above, height, background: GRID_COLOR }}
-        />
-      );
+    const drawn = [];
+    let cellsLeft = MAX_DRAWN_CELLS;
+    for (let row = top; row <= bottom && cellsLeft > 0; row += 1) {
+      const cells = [];
+      const found = y(row + 1) > y(row) ? rows.get(row) : undefined;
+      if (found) {
+        const { columns, texts, looks } = found;
+        let at = columns.findIndex((column) => column >= left);
+        if (at < 0) at = columns.length;
+        // Text of the last one before may run into view.
+        let before = at - 1;
+        while (before > 0 && !texts[before]) before -= 1;
+        const places =
+          before >= 0 && columns[before] >= firstColumn && left - columns[before] <= MAX_RUN
+            ? [before]
+            : [];
+        for (; at < columns.length && columns[at] <= right; at += 1) places.push(at);
+        // And that of the first one after, back into it.
+        while (at < columns.length - 1 && !texts[at]) at += 1;
+        if (columns[at] <= lastColumn && columns[at] - right <= MAX_RUN) places.push(at);
+        for (const place of places) {
+          const column = columns[place];
+          const text = data.texts[texts[place]];
+          const look = data.looks[looks[place]];
+          if (merges.some((merge) => isIn(merge, row, column))) continue;
+          if (x(column + 1) === x(column)) continue;
+          let runFrom = column;
+          let runTo = column + 1;
+          const canRun =
+            text &&
+            !look.wrap &&
+            !look.isNumber &&
+            (look.align === 'left' ||
+              measure(toLine(text), look) + (look.indent * 9 + 2 * PADDING) >
+                x(column + 1) - x(column));
+          if (canRun && look.align !== 'right') {
+            let next = place + 1;
+            while (next < columns.length && !texts[next]) next += 1;
+            const limit = Math.min(endColumn, column + MAX_RUN, columns[next] ?? Infinity);
+            while (runTo < limit && !merges.some((merge) => isIn(merge, row, runTo))) runTo += 1;
+          }
+          if (canRun && look.align !== 'left') {
+            let last = place - 1;
+            while (last >= 0 && !texts[last]) last -= 1;
+            const limit = Math.max(firstColumn, column - MAX_RUN, (columns[last] ?? -1) + 1);
+            while (runFrom > limit && !merges.some((merge) => isIn(merge, row, runFrom - 1)))
+              runFrom -= 1;
+          }
+          if ((column < left && runTo <= left) || (column > right && runFrom > right)) continue;
+          cells.push(draw(String(column), column, row, text, look, undefined, runFrom, runTo));
+        }
+      }
+      for (const merge of merges) {
+        // At its first cell, or in the first row of this part when that is further up.
+        if (row !== Math.max(top, merge.top)) continue;
+        const cell = findCell(sheet, merge.top, merge.left);
+        if (cell)
+          cells.push(
+            draw(`m${merge.left}-${merge.top}`, merge.left, merge.top, cell.text, cell.look, merge)
+          );
+      }
+      cellsLeft -= cells.length;
+      if (cells.length)
+        drawn.push(
+          <div key={row} role="row" aria-rowindex={row}>
+            {cells}
+          </div>
+        );
     }
-    // A filter can hide thousands of rows between two that are near the screen.
-    for (let row = top; row <= bottom; row += 1) {
-      if (y(row + 1) === y(row)) continue;
-      lines.push(
-        <div
-          key={`r${row}`}
-          className="absolute h-px"
-          style={{ top: y(row + 1) - 1, left: start, width, background: GRID_COLOR }}
-        />
-      );
+
+    const lines = [];
+    if (data.hasGrid) {
+      const start = x(left);
+      const above = y(top);
+      const width = x(right + 1) - start;
+      const height = y(bottom + 1) - above;
+      for (let column = left; column <= right; column += 1) {
+        if (x(column + 1) === x(column)) continue;
+        lines.push(
+          <div
+            key={`c${column}`}
+            className="absolute w-px"
+            style={{ left: x(column + 1) - 1, top: above, height, background: GRID_COLOR }}
+          />
+        );
+      }
+      // A filter can hide thousands of rows between two that are near the screen.
+      for (let row = top; row <= bottom; row += 1) {
+        if (y(row + 1) === y(row)) continue;
+        lines.push(
+          <div
+            key={`r${row}`}
+            className="absolute h-px"
+            style={{ top: y(row + 1) - 1, left: start, width, background: GRID_COLOR }}
+          />
+        );
+      }
     }
+    return (
+      <>
+        <div aria-hidden="true">{lines}</div>
+        {drawn}
+      </>
+    );
   }
-  return (
-    <>
-      <div aria-hidden="true">{lines}</div>
-      {drawn}
-    </>
-  );
-});
+);
 Cells.displayName = 'Cells';
 
 const Heading = ({
@@ -351,7 +388,10 @@ const SheetGrid = ({ data, name, place, onSelect }: SheetGridProps) => {
   const headerWidth = 18 + String(rowCount).length * 8;
 
   const [box, setBox] = useState({ width: 0, height: 0 });
-  const [active, setActive] = useState({ row: place.row, column: place.column });
+  const [active, setActive] = useState(() => ({
+    row: findShown(rowAxis, place.row - 1, 1) + 1,
+    column: findShown(columnAxis, place.column, 1),
+  }));
   const [range, setRange] = useState<Range & { isAtStart: boolean; isAtTop: boolean }>();
 
   const frozenColumns = getFrozen(columnAxis, data.frozenColumns, box.width - headerWidth);
@@ -442,19 +482,22 @@ const SheetGrid = ({ data, name, place, onSelect }: SheetGridProps) => {
     if (event.altKey) return;
     const isFar = event.ctrlKey || event.metaKey;
     const page = Math.max(1, Math.floor((box.height - HEADER_HEIGHT - frozenHeight) / 20) - 1);
-    const lastRow = Math.min(rowCount, Math.max(1, data.lastRow));
-    const lastColumn = Math.min(columnCount - 1, data.lastColumn);
+    const firstRow = findShown(rowAxis, 0, 1) + 1;
+    const firstColumn = findShown(columnAxis, 0, 1);
+    const lastRow = findShown(rowAxis, Math.min(rowCount, Math.max(1, data.lastRow)) - 1, -1) + 1;
+    const lastColumn = findShown(columnAxis, Math.min(columnCount - 1, data.lastColumn), -1);
     const down = (from: number, by: number) => step(rowAxis, from - 1, by) + 1;
     let { row, column } = active;
     // Out of a merged cell, not through it.
     if (event.key === 'ArrowDown') row = isFar ? lastRow : down(selected.bottom, 1);
-    else if (event.key === 'ArrowUp') row = isFar ? 1 : down(selected.top, -1);
+    else if (event.key === 'ArrowUp') row = isFar ? firstRow : down(selected.top, -1);
     else if (event.key === 'ArrowRight')
       column = isFar ? lastColumn : step(columnAxis, selected.right, 1);
-    else if (event.key === 'ArrowLeft') column = isFar ? 0 : step(columnAxis, selected.left, -1);
+    else if (event.key === 'ArrowLeft')
+      column = isFar ? firstColumn : step(columnAxis, selected.left, -1);
     else if (event.key === 'PageDown') row = down(active.row, page);
     else if (event.key === 'PageUp') row = down(active.row, -page);
-    else if (event.key === 'Home') [row, column] = [isFar ? 1 : row, 0];
+    else if (event.key === 'Home') [row, column] = [isFar ? firstRow : row, firstColumn];
     else if (event.key === 'End') [row, column] = [isFar ? lastRow : row, lastColumn];
     else return;
     event.preventDefault();
@@ -631,6 +674,7 @@ const SheetGrid = ({ data, name, place, onSelect }: SheetGridProps) => {
                       sheet={sheet}
                       range={frozenTop}
                       firstColumn={frozenColumns}
+                      lastColumn={columnCount - 1}
                       endColumn={columnCount}
                       endRow={frozenEndRow}
                     />
@@ -663,6 +707,7 @@ const SheetGrid = ({ data, name, place, onSelect }: SheetGridProps) => {
                   sheet={sheet}
                   range={range}
                   firstColumn={frozenColumns}
+                  lastColumn={columnCount - 1}
                   endColumn={columnCount}
                   endRow={rowCount + 1}
                 />

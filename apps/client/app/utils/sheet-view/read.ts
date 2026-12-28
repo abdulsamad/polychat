@@ -87,8 +87,18 @@ interface RawRow {
 }
 
 const createReader = async (bytes: Uint8Array<ArrayBuffer>) => {
-  const { sheets, read, getSheetPath, isChart, active, is1904, stylesXml, readTheme, ...workbook } =
-    await openWorkbook(bytes);
+  const {
+    sheets,
+    read,
+    getSheetPath,
+    isChart,
+    active,
+    is1904,
+    stylesXml,
+    isMissingStyles,
+    readTheme,
+    ...workbook
+  } = await openWorkbook(bytes);
   const styles = readSheetStyles(stylesXml, await readTheme());
   const visible = sheets.flatMap(({ name, id, isHidden }, at) =>
     isHidden ? [] : [{ name, at, isChart: isChart(id) }]
@@ -118,6 +128,7 @@ const createReader = async (bytes: Uint8Array<ArrayBuffer>) => {
     let hasRuleColors = false;
     let frozenRows = 0;
     let frozenColumns = 0;
+    let viewStart: Merge | undefined;
     let row = 0;
     let isPastRows = false;
 
@@ -150,11 +161,18 @@ const createReader = async (bytes: Uint8Array<ArrayBuffer>) => {
             if (width > 0) columnWidth = Math.max(1, toPixels(width));
           } else if (tag === 'sheetView' && !isPastRows) {
             hasGrid = !/^(?:0|false)$/.test(get('showGridLines') ?? '1');
+            viewStart = readReference(get('topLeftCell'));
             // Saved views, which come later, have panes of their own.
           } else if (tag === 'pane' && !isPastRows) {
             if (/^frozen/.test(get('state') ?? '')) {
-              frozenRows = Math.trunc(Number(get('ySplit') ?? 0)) || 0;
-              frozenColumns = Math.trunc(Number(get('xSplit') ?? 0)) || 0;
+              // Counted from where the sheet was scrolled to. What was above or before that stays in
+              // place too, since Excel hides it and here nothing should be out of reach.
+              const count = (split: string | undefined, before: number) => {
+                const size = Math.trunc(Number(split ?? 0)) || 0;
+                return size > 0 ? size + before : 0;
+              };
+              frozenRows = count(get('ySplit'), (viewStart?.top ?? 1) - 1);
+              frozenColumns = count(get('xSplit'), viewStart?.left ?? 0);
             }
           } else if (tag === 'mergeCell') {
             const range = merges.length < MAX_MERGES ? readReference(get('ref')) : undefined;
@@ -259,7 +277,9 @@ const createReader = async (bytes: Uint8Array<ArrayBuffer>) => {
         const text = allTexts[textAt];
         const { size, wrap, isNumber } = looks[places[index]];
         if (!text || (size <= 15 && !wrap) || merged.has(`${number} ${columns[index]}`)) continue;
-        const room = Math.max(size, getWidth(columns[index]) - CELL_PADDING);
+        const width = getWidth(columns[index]);
+        if (!width) continue;
+        const room = Math.max(size, width - CELL_PADDING);
         const count =
           wrap && !isNumber
             ? text
@@ -291,6 +311,7 @@ const createReader = async (bytes: Uint8Array<ArrayBuffer>) => {
       isWhole,
       hasDrawings,
       hasRuleColors,
+      isMissingStyles,
     };
   };
   return { book, readSheet };
