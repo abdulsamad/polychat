@@ -80,7 +80,7 @@ const MessageEditor = ({
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={(event) => {
           // Keys that pick or cancel an IME candidate are the input method's, not the editor's.
-          if (event.nativeEvent.isComposing) return;
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
           if (event.key === 'Escape') {
             event.preventDefault();
             onCancel();
