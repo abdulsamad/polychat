@@ -1,6 +1,6 @@
 import { median } from '@/utils/compare-metrics';
 import { formatReplyCost, type ReplyCost } from '@/utils/reply-cost';
-import { getReplyPrice, type SavedReplyRequest } from '@/utils/reply-requests';
+import { getReplyPrice, type ReplyPrice, type SavedReplyRequest } from '@/utils/reply-requests';
 
 /** What stats need from a message. */
 export interface StatsMessage {
@@ -18,24 +18,26 @@ export interface StatsMessage {
     cancelled?: boolean;
     finishReason?: string;
     requestState?: string;
+    imageUsageUnreported?: boolean;
     firecrawlCredits?: number;
     cost?: ReplyCost;
     requests?: SavedReplyRequest[];
   };
   /** A video reply's price, as OpenRouter reports it. */
   video_url?: { cost?: number; status?: 'generating' | 'ready' | 'expired' | 'failed' };
+  pythonRuns?: readonly unknown[];
+  searchQueries?: readonly unknown[];
+  sources?: readonly unknown[];
 }
 
 export interface ThreadStats {
-  /** Replies that reported usage or used Firecrawl credits, and pictures and videos that were made. */
-  replies: number;
   /** As providers report it, or input plus output where they do not. */
   totalTokens: number;
   inputTokens: number;
   cachedInputTokens: number;
   outputTokens: number;
   reasoningTokens: number;
-  /** Answer tokens over streaming time across timed replies, so long replies weigh more. */
+  /** Answer tokens over writing time across the replies that have both, so long ones weigh more. */
   averageTokensPerSecond?: number;
   /** The typical wait for a reply's first answer token. */
   medianTtftMs?: number;
@@ -51,10 +53,16 @@ export interface ThreadStats {
   cost?: ReplyCost;
   /** Replies whose price isn't known, or only in part, stopped ones included. */
   unpricedReplies: number;
+  /** Replies whose price, or what is known of it, is an estimate. */
+  estimatedReplies: number;
+  /** Whether every price in the total is one. */
+  isAllEstimated: boolean;
+  /** Stopped or failed before their tokens were reported, so the totals miss them. */
+  uncountedReplies: number;
 }
 
 /** A picture or video that was made, which costs money even when nothing says how much. */
-const isMadeMedia = ({ type, video_url }: StatsMessage) =>
+export const isMadeMedia = ({ type, video_url }: StatsMessage) =>
   type === 'image_url' || video_url?.status === 'ready' || video_url?.status === 'expired';
 
 /** How long a finished reply took. A stopped or failed one says nothing about how long they take. */
@@ -66,6 +74,41 @@ export const getReplyMs = ({
 }: StatsMessage['metadata']) =>
   cancelled || finishReason === 'error' || requestState ? undefined : timing?.totalMs;
 
+/**
+ * A reply's answer tokens and the time it took to write them. Only for one that a single request
+ * wrote without tools: their time isn't writing. Replies from before requests were saved count.
+ */
+export const getWriting = ({ metadata, pythonRuns, searchQueries, sources }: StatsMessage) => {
+  const { usage, timing, requests = [] } = metadata;
+  const totalMs = getReplyMs(metadata);
+  if (totalMs === undefined || timing?.ttftMs === undefined) return undefined;
+  if (requests.length > 1) return undefined;
+  if (pythonRuns?.length || searchQueries?.length || sources?.length) return undefined;
+  if (requests.some(({ actions }) => actions.some((action) => action !== 'answer')))
+    return undefined;
+  const tokens = (usage?.outputTokens ?? 0) - (usage?.reasoningTokens ?? 0);
+  const ms = totalMs - timing.ttftMs;
+  return tokens > 0 && ms > 0 ? { tokens, ms } : undefined;
+};
+
+/** Whether a reply was stopped or failed before its tokens were reported. */
+export const isUncounted = ({ role, type = 'text', metadata }: StatsMessage) =>
+  role === 'assistant' &&
+  type === 'text' &&
+  !metadata.usage &&
+  Boolean(metadata.cancelled || ['failed', 'interrupted'].includes(metadata.requestState ?? ''));
+
+/** Some providers report cached or thinking tokens that are more than what they'd be part of. */
+export const partOf = (part: number | undefined, whole: number | undefined) =>
+  part !== undefined && whole !== undefined && part <= whole ? part : undefined;
+
+/** What is known of a reply's price, a video's included. */
+export const getMessagePrice = ({
+  metadata,
+  video_url,
+}: Pick<StatsMessage, 'metadata' | 'video_url'>): ReplyPrice =>
+  video_url?.cost !== undefined ? { cost: { usd: video_url.cost } } : getReplyPrice(metadata);
+
 /** Totals for a chat's replies. */
 export const getThreadStats = (messages: StatsMessage[]): ThreadStats => {
   const replies = messages.filter(({ role, metadata }) => role === 'assistant' && metadata.usage);
@@ -73,37 +116,28 @@ export const getThreadStats = (messages: StatsMessage[]): ThreadStats => {
     pick: (usage: NonNullable<StatsMessage['metadata']['usage']>) => number | undefined
   ) => replies.reduce((total, { metadata }) => total + (pick(metadata.usage!) ?? 0), 0);
 
-  let answerTokens = 0;
-  let streamingMs = 0;
-  const ttfts: number[] = [];
-  for (const { metadata } of replies) {
-    const { timing, usage, cancelled } = metadata;
-    if (!timing || cancelled || timing.ttftMs === undefined) continue;
-    ttfts.push(timing.ttftMs);
-    const tokens = (usage?.outputTokens ?? 0) - (usage?.reasoningTokens ?? 0);
-    const ms = timing.totalMs - timing.ttftMs;
-    if (tokens > 0 && ms > 0) {
-      answerTokens += tokens;
-      streamingMs += ms;
-    }
-  }
+  const ttfts = replies.flatMap(({ metadata: { timing, cancelled } }) =>
+    cancelled ? [] : (timing?.ttftMs ?? [])
+  );
+  const writing = replies.flatMap((message) => getWriting(message) ?? []);
+  const answerTokens = writing.reduce((total, { tokens }) => total + tokens, 0);
+  const writingMs = writing.reduce((total, { ms }) => total + ms, 0);
 
   const replyTimes = messages.flatMap(({ role, metadata }) =>
     role === 'assistant' ? (getReplyMs(metadata) ?? []) : []
   );
 
-  const costs = messages.flatMap(({ role, metadata, video_url }): ReplyCost[] => {
-    if (role !== 'assistant') return [];
-    if (video_url?.cost !== undefined) return [{ usd: video_url.cost }];
-    const { cost } = getReplyPrice(metadata);
-    return cost ? [cost] : [];
-  });
+  const costs = messages.flatMap((message) =>
+    message.role === 'assistant' ? (getMessagePrice(message).cost ?? []) : []
+  );
+
+  const estimatedReplies = costs.filter(({ isEstimate }) => isEstimate).length;
 
   return {
     cost: costs.length
       ? {
           usd: costs.reduce((total, { usd }) => total + usd, 0),
-          ...(costs.some(({ isEstimate }) => isEstimate) && { isEstimate: true as const }),
+          ...(estimatedReplies > 0 && { isEstimate: true as const }),
         }
       : undefined,
     unpricedReplies: messages.filter((message) => {
@@ -113,20 +147,22 @@ export const getThreadStats = (messages: StatsMessage[]): ThreadStats => {
       }
       return usage || requests?.length || isMadeMedia(message);
     }).length,
-    replies: messages.filter(
-      (message) =>
-        message.role === 'assistant' &&
-        (message.metadata.usage || message.metadata.firecrawlCredits || isMadeMedia(message))
-    ).length,
+    estimatedReplies,
+    isAllEstimated: estimatedReplies > 0 && estimatedReplies === costs.length,
+    uncountedReplies: messages.filter(isUncounted).length,
     totalTokens: sum(
       ({ totalTokens, inputTokens, outputTokens }) =>
         totalTokens ?? (inputTokens ?? 0) + (outputTokens ?? 0)
     ),
     inputTokens: sum(({ inputTokens }) => inputTokens),
-    cachedInputTokens: sum(({ cachedInputTokens }) => cachedInputTokens),
+    cachedInputTokens: sum(({ cachedInputTokens, inputTokens }) =>
+      partOf(cachedInputTokens, inputTokens)
+    ),
     outputTokens: sum(({ outputTokens }) => outputTokens),
-    reasoningTokens: sum(({ reasoningTokens }) => reasoningTokens),
-    averageTokensPerSecond: streamingMs > 0 ? answerTokens / (streamingMs / 1000) : undefined,
+    reasoningTokens: sum(({ reasoningTokens, outputTokens }) =>
+      partOf(reasoningTokens, outputTokens)
+    ),
+    averageTokensPerSecond: writingMs > 0 ? answerTokens / (writingMs / 1000) : undefined,
     medianTtftMs: median(ttfts),
     timedReplies: replyTimes.length,
     medianReplyMs: median(replyTimes),
@@ -144,6 +180,9 @@ const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFra
 /** Exact below 10,000, then compact: 1,240 and 12.4K. */
 export const formatTokens = (tokens: number) =>
   tokens < 10_000 ? exact.format(tokens) : compact.format(tokens);
+
+/** 486,200, however long. */
+export const formatExactTokens = (tokens: number) => exact.format(tokens);
 
 /** A chat's tokens. Without any, its credits, or its time when it only made pictures or videos. */
 export const formatUsageTotal = ({

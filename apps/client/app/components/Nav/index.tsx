@@ -2,6 +2,7 @@ import { useAtomValue } from 'jotai';
 import { useMatch } from 'react-router';
 
 import { SidebarTrigger, useSidebar } from '@/components/ui/sidebar';
+import UsageStrip from '@/components/Usage/UsageStrip';
 import Wordmark from '@/components/Wordmark';
 import { unseenRepliesAtom } from '@/store';
 
@@ -45,6 +46,7 @@ const Nav = () => {
   const isCompareRoute = Boolean(useMatch('/compare'));
   const isMovieRoute = Boolean(useMatch('/movie/*'));
   const isProjectRoute = Boolean(useMatch('/project/:projectId'));
+  const isChat = !isCompareRoute && !isMovieRoute && !isProjectRoute;
 
   return (
     <>
@@ -53,13 +55,14 @@ const Nav = () => {
         <div className="absolute left-1/2 -translate-x-1/2">
           <Wordmark />
         </div>
-        {!isCompareRoute && !isMovieRoute && !isProjectRoute && (
+        {isChat && (
           <div className="ml-auto flex items-center gap-1">
             <IncognitoToggle />
             <SettingsDropdown />
           </div>
         )}
       </nav>
+      {isChat && <UsageStrip />}
     </>
   );
 };
