@@ -36,7 +36,7 @@ const AppearanceSection = () => {
           setTheme(value);
           toast.success('Settings updated');
         }}>
-        <SelectTrigger className="bg-background/70">
+        <SelectTrigger aria-label="Theme" className="bg-background/70">
           <SelectValue placeholder="Theme" />
         </SelectTrigger>
         <SelectContent>
