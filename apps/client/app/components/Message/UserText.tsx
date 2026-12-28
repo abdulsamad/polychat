@@ -8,9 +8,9 @@ const wrappers: Record<TextMark, (children: ReactNode) => ReactNode> = {
   bold: (children) => <strong className="font-bold">{children}</strong>,
   italic: (children) => <em>{children}</em>,
   strike: (children) => <del>{children}</del>,
-  // On the bubble's own color, so it takes its shade from the text.
+  // Darker than the bubble: on a lighter shade its white text is too faint.
   code: (children) => (
-    <code className="rounded-md bg-current/15 px-1.5 py-0.5 font-mono text-[0.85em] [box-decoration-break:clone] [overflow-wrap:anywhere]">
+    <code className="rounded-md bg-black/20 px-1.5 py-0.5 font-mono text-[0.85em] [box-decoration-break:clone] [overflow-wrap:anywhere]">
       {children}
     </code>
   ),
@@ -37,6 +37,7 @@ const UserText = ({ blocks }: { blocks: FormattedBlock[] }) => (
           key={index}
           code={block.code}
           language={block.language}
+          filename={block.filename}
           index={blocks.slice(0, index + 1).filter(({ type }) => type === 'code').length}
         />
       ) : (

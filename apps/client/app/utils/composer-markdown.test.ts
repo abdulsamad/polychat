@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { getSchema, type JSONContent } from '@tiptap/core';
 
-import { composerKit, composerRules, starRules } from '@/utils/composer-extensions';
+import { composerKit, composerRules, findStars } from '@/utils/composer-extensions';
 import { toMarkdown } from '@/utils/composer-markdown';
 import { getPromptName } from '@/utils/prompt-name';
 
@@ -86,12 +86,18 @@ test('lists and quotes nest, and text after them is not part of them', () => {
 });
 
 /** The star rules that typing this sets off. */
-const getTyped = (text: string) =>
-  Object.keys(starRules).filter((name) => starRules[name].test(text));
+const getTyped = (text: string) => ['bold', 'italic'].filter((name) => findStars(name, text));
 
 test('stars at the words make bold and italic, and nothing else does', () => {
   assert.deepEqual(getTyped('so **very bold**'), ['bold']);
   assert.deepEqual(getTyped('*a*'), ['italic']);
+  assert.deepEqual(getTyped('("**a**'), ['bold']);
+  // The bracket stays: only what is matched is replaced.
+  assert.deepEqual(findStars('italic', 'so (*yes*'), {
+    index: 4,
+    text: '*yes*',
+    replaceWith: 'yes',
+  });
   for (const text of [
     '2 * 3 *',
     '2 ** 3 **',

@@ -1,3 +1,4 @@
+import { getFenceFilename } from '@/utils/code-filename';
 import { splitWebLinks } from '@/utils/web-links';
 
 export type TextMark = 'bold' | 'italic' | 'strike' | 'code';
@@ -11,7 +12,8 @@ export interface FormattedPart {
 }
 
 export type FormattedBlock =
-  { type: 'text'; parts: FormattedPart[] } | { type: 'code'; code: string; language: string };
+  | { type: 'text'; parts: FormattedPart[] }
+  | { type: 'code'; code: string; language: string; filename?: string };
 
 interface Change {
   at: number;
@@ -71,6 +73,14 @@ const findMarks = (text: string) => {
     linkAt += part.length;
   }
 
+  // A command's stars are file patterns, as in: find . -name *test*
+  const commands: { from: number; to: number }[] = [];
+  let lineAt = 0;
+  for (const line of text.split('\n')) {
+    if (/\s--?[a-z]/i.test(line)) commands.push({ from: lineAt, to: lineAt + line.length });
+    lineAt += line.length + 1;
+  }
+
   let openers: Opener[] = [];
   // How far down the openers were searched in vain, so each is looked at once.
   let searched = new Map<string, number>();
@@ -106,6 +116,8 @@ const findMarks = (text: string) => {
     }
 
     if (run[0] === '~' ? run.length !== 2 : run.length > 3) continue;
+    while (commands.length && commands[0].to < end) commands.shift();
+    if (run === '*' && commands.length && commands[0].from <= at) continue;
     while (links.length && links[0].to < end) links.shift();
     const isInLink = links.length > 0 && links[0].from <= at;
     if (isInLink && links[0].to !== end) continue;
@@ -195,8 +207,13 @@ export const formatUserText = (message: string): FormattedBlock[] => {
       continue;
     }
     pushText(line, false);
-    const language = info.trim().split(/\s+/)[0] || 'text';
-    blocks.push({ type: 'code', code: lines.slice(line + 1, end).join('\n'), language });
+    const [, language, meta] = /^\s*(\S*)(.*)$/.exec(info) ?? [];
+    blocks.push({
+      type: 'code',
+      code: lines.slice(line + 1, end).join('\n'),
+      language: language || 'text',
+      filename: getFenceFilename(meta),
+    });
     textFrom = end + 1;
     line = end;
   }
