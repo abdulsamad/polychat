@@ -107,7 +107,8 @@ const AlertDialogAction = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <AlertDialogPrimitive.Action
     ref={ref}
-    className={cn(buttonVariants(), className)}
+    // A button given with `asChild` has a look of its own, which this would paint over.
+    className={cn(!props.asChild && buttonVariants(), className)}
     {...props}
   />
 ))
