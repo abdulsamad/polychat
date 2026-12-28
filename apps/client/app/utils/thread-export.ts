@@ -3,6 +3,7 @@ import { supportedModels, type PythonRun } from 'utils';
 
 import type { IMessage, IThreads } from '@/store';
 import { downloadBlob } from '@/utils';
+import { isHostedClip } from '@/utils/demo-files';
 import { toLinkText } from '@/utils/export-folder';
 import { getChartName, getChartTable } from '@/utils/python/chart-format';
 import { getReplyAnswer } from './reply-steps';
@@ -133,9 +134,16 @@ const withSourceTitles = <T extends IMessage>(message: T): T => {
   return { ...message, projectSearch: { ...projectSearch, sources } };
 };
 
+/** An example's clip is on this site for good. One without a status is from before they had one. */
+const hasExpiringVideo = (message: IMessage) =>
+  message.type === 'video_url' &&
+  (message.video_url.status ?? 'ready') === 'ready' &&
+  !isHostedClip(message.video_url.url);
+
 /**
  * Everything stored for the chat but which project it is in: its record (settings and metadata) and its
- * messages, with their files in them. Resolves to how many files this browser no longer has.
+ * messages, with their files in them. Videos stay out: only their links are in it. Resolves to how many
+ * files this browser no longer has, and how many finished videos have a link that can expire.
  */
 export const exportThreadJson = async (
   name: string,
@@ -152,7 +160,49 @@ export const exportThreadJson = async (
   downloadBlob(file, getExportFileName(name, 'json'));
   return {
     missingFiles: getMissingFiles(whole).length,
+    videos: messages.filter(hasExpiringVideo).length,
     canImport: file.size <= MAX_IMPORT_MB * 1024 * 1024,
+  };
+};
+
+/**
+ * What to say after a JSON export, if anything. One note for everything: of several toasts, only the
+ * front one can be read. `isBackedUp`: whether Settings > Backup includes this chat.
+ */
+export const getJsonExportNote = (
+  { missingFiles, videos, canImport }: Awaited<ReturnType<typeof exportThreadJson>>,
+  isBackedUp: boolean
+) => {
+  const notes: string[][] = [];
+  if (missingFiles) {
+    notes.push([
+      missingFiles === 1
+        ? "1 file is no longer in this browser, so it isn't in the export"
+        : `${missingFiles} files are no longer in this browser, so they aren't in the export`,
+    ]);
+  }
+  if (!canImport) {
+    notes.push([
+      'This export is too large to import again',
+      `On a computer, imports take up to ${MAX_IMPORT_MB} MB.`,
+      ...(isBackedUp ? ['To move this chat, use Settings > Backup.'] : []),
+    ]);
+  }
+  if (videos) {
+    notes.push([
+      videos === 1 ? "1 video isn't in the export" : `${videos} videos aren't in the export`,
+      `The file only has ${videos === 1 ? 'its link' : 'their links'}, which can expire.`,
+      ...(isBackedUp ? ['Settings > Backup includes videos saved in this browser.'] : []),
+    ]);
+  }
+  if (!notes.length) return undefined;
+  const [[title, ...details], ...others] = notes;
+  return {
+    title,
+    description:
+      [...details, ...others.flatMap(([first, ...rest]) => [`${first}.`, ...rest])].join(' ') ||
+      undefined,
+    isWarning: Boolean(missingFiles) || !canImport,
   };
 };
 
