@@ -66,7 +66,7 @@ Detailed rules live in the files below. Read every one that covers what you are 
 | Attachments, size limits, stored files, Word, PowerPoint and PDF reading, the data check | [docs/agents/files.md](docs/agents/files.md) |
 | `utils/python`, documents and fonts Python writes, the Run button, saved reports | [docs/agents/python.md](docs/agents/python.md) |
 | Charts | [docs/agents/charts.md](docs/agents/charts.md) |
-| `packages/utils` models, provider and tool keys, the vault, web search, caching, assistants | [docs/agents/providers.md](docs/agents/providers.md) |
+| `packages/utils` models, provider and tool keys, the vault, web search, caching, assistants, anything a feature tells the models (instructions, a tool and its results) | [docs/agents/providers.md](docs/agents/providers.md) |
 | Backup, restore, HTML export, chat import, browser storage keys | [docs/agents/backup-export.md](docs/agents/backup-export.md) |
 | Compare mode | [docs/agents/compare.md](docs/agents/compare.md) |
 | Video jobs, saved videos, Movie Maker writes | [docs/agents/media.md](docs/agents/media.md) |
