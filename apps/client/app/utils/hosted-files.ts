@@ -247,6 +247,8 @@ export const createHostedFiles = (options: Options) => {
   return { get };
 };
 
+/** Saves wait for this in line, so it must end even if the storage never answers. */
+const DROP_LIMIT_MS = 5_000;
 let drops = 0;
 let dropping: Promise<boolean> | undefined;
 
@@ -273,7 +275,15 @@ const drop = async () => {
 };
 
 /** Gives back the space of all kept files, of every kind. False when there were none. */
-export const dropKeptFiles = () =>
-  (dropping ??= drop().finally(() => {
+export const dropKeptFiles = () => {
+  if (dropping) return dropping;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), DROP_LIMIT_MS);
+  });
+  dropping = Promise.race([drop(), limit]).finally(() => {
+    clearTimeout(timer);
     dropping = undefined;
-  }));
+  });
+  return dropping;
+};

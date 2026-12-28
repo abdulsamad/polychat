@@ -230,6 +230,15 @@ test('storage that never answers holds nothing up', async () => {
   assert.ok(performance.now() - startedAt < 25);
 });
 
+test('a save in a full browser ends, though the storage never answers', async (context) => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const never = () => new Promise<never>(() => {});
+  Object.assign(globalThis, { caches: { ...fakeCaches, open: never } });
+  const dropped = dropKeptFiles();
+  context.mock.timers.tick(5_000);
+  assert.equal(await dropped, false);
+});
+
 test('with nothing left to give, a full browser is still said to be full', async () => {
   failWrites('fileData', () => new DOMException('Full', 'QuotaExceededError'));
   await assert.rejects(writeFile('me', 'file', new Blob(['mine'])), /Full/);
