@@ -154,6 +154,7 @@ const checks = {
     await context.setOffline(true);
     const page = await open(context);
     await showsApp(page, "You're offline.");
+    await showsApp(page, "Chats show here once you're back online.");
     const broken = await page.evaluate(() =>
       [...document.images].filter(({ naturalWidth }) => !naturalWidth).map(({ src }) => src)
     );
