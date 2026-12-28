@@ -301,6 +301,23 @@ test('dates stay dates in a workbook full of leftover styles, or it says so', as
   assert.equal(cut.isMissingStyles, true);
 });
 
+test('text in a hidden column makes no row higher', async () => {
+  const long = 'word '.repeat(40);
+  const { readSheet } = await open(
+    ['', ' hidden="1"'].map((hidden, at) => ({
+      name: `${at}`,
+      before: `<cols><col min="2" max="2" width="9"${hidden}/></cols>`,
+      data: `<row r="1"><c r="A1"><v>1</v></c><c r="B1" s="1" t="inlineStr"><is><t>${long}</t></is></c></row>`,
+    })),
+    {
+      styles:
+        '<cellXfs><xf numFmtId="0"/><xf numFmtId="0"><alignment wrapText="1"/></xf></cellXfs>',
+    }
+  );
+  assert.ok((await readSheet(0, false)).rowHeights.get(1)! > 100);
+  assert.equal((await readSheet(1, false)).rowHeights.get(1), undefined);
+});
+
 test('the layout finds, names and steps over cells', () => {
   assert.deepEqual([0, 25, 26, 701, 702, 16_383].map(nameColumn), [
     'A',
