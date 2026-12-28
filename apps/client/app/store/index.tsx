@@ -133,11 +133,15 @@ export const NO_CHAT_SEARCH = { isOpen: false, query: '', scrollTop: 0 };
 /** Kept here, as the phone's sidebar leaves the page each time it closes. */
 export const chatSearchAtom = atom(NO_CHAT_SEARCH);
 export const userSettingsScrollTargets = [
+  'appearance',
   'assistants',
   'byok',
   'tools',
+  'language',
   'defaults',
+  'chats',
   'backup',
+  'danger',
 ] as const;
 export type UserSettingsScrollTarget = (typeof userSettingsScrollTargets)[number];
 export const userSettingsScrollTargetAtom = atom<UserSettingsScrollTarget | null>(null);

@@ -62,7 +62,8 @@ const BackupSection = ({ sectionRef, isBackingUp, onBackingUpChange }: BackupSec
   return (
     <section
       ref={sectionRef}
-      className="scroll-mt-4 rounded-xl border border-border/60 bg-muted/20 p-4">
+      tabIndex={-1}
+      className="outline-none scroll-mt-4 rounded-xl border border-border/60 bg-muted/20 p-4">
       <div className="mb-4 flex items-start gap-3">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
           <ArchiveIcon className="size-4" />

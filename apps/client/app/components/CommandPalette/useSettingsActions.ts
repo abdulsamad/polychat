@@ -1,0 +1,127 @@
+import { useAtomValue, useSetAtom } from 'jotai';
+import {
+  ArchiveIcon,
+  BotIcon,
+  GlobeIcon,
+  ImportIcon,
+  KeyRoundIcon,
+  LanguagesIcon,
+  MonitorIcon,
+  MoonIcon,
+  SlidersHorizontalIcon,
+  SunIcon,
+  Trash2Icon,
+} from 'lucide-react';
+import { useTheme } from 'next-themes';
+import { useLocation } from 'react-router';
+import { toast } from 'sonner';
+import { languages } from 'utils';
+
+import { configAtom, threadAtom, threadSettingsOpenAtom } from '@/store';
+import { useSettingsPanel } from '@/hooks/useUrlPanel';
+import { byokProviders } from '@/components/AppSidebar/UserSettings/shared';
+import type { Action } from './Palette';
+
+const themes = [
+  { id: 'light', label: 'Light', icon: SunIcon },
+  { id: 'dark', label: 'Dark', icon: MoonIcon },
+  { id: 'system', label: 'System', icon: MonitorIcon },
+];
+
+/** What a chat's settings and the defaults for new ones both hold. */
+const CHAT_KEYWORDS =
+  'model assistant temperature top p context memory speak results aloud detailed usage tokens prices';
+
+/** The parts of Settings. All but the theme only open their place there. */
+export const useSettingsActions = (): Action[] => {
+  const { theme = 'system', setTheme } = useTheme();
+  const { language } = useAtomValue(configAtom);
+  const thread = useAtomValue(threadAtom);
+  // The other pages have no button for the chat's settings, though a chat may still be loaded.
+  const hasChat = useLocation().pathname === `/${thread?.id}`;
+  const setChatSettingsOpen = useSetAtom(threadSettingsOpenAtom);
+  const { openSettings } = useSettingsPanel();
+
+  return [
+    ...(hasChat
+      ? [
+          {
+            id: 'chat-settings',
+            label: 'Chat settings',
+            keywords: `this ${CHAT_KEYWORDS}`,
+            icon: SlidersHorizontalIcon,
+            detail: 'This chat',
+            run: () => setChatSettingsOpen(true),
+          },
+        ]
+      : []),
+    ...themes.map(({ id, label, icon }) => ({
+      id: `theme-${id}`,
+      label: `Theme: ${label}`,
+      keywords: 'appearance mode look',
+      icon,
+      detail: theme === id ? 'Current' : undefined,
+      run: () => {
+        setTheme(id);
+        toast.success('Settings updated');
+      },
+    })),
+    {
+      id: 'language',
+      label: 'Response language',
+      keywords: languages.map(({ text }) => text).join(' '),
+      icon: LanguagesIcon,
+      detail: languages.find(({ code }) => code === language)?.text,
+      run: () => openSettings('language'),
+    },
+    {
+      id: 'assistants',
+      label: 'Your assistants',
+      keywords: 'custom instructions',
+      icon: BotIcon,
+      run: () => openSettings('assistants'),
+    },
+    {
+      id: 'keys',
+      label: 'API keys',
+      keywords: `bring your own byok unlock passkey passphrase ${byokProviders.map(({ label }) => label).join(' ')}`,
+      icon: KeyRoundIcon,
+      run: () => openSettings('byok'),
+    },
+    {
+      id: 'tools',
+      label: 'Tools',
+      keywords: 'firecrawl web search key',
+      icon: GlobeIcon,
+      run: () => openSettings('tools'),
+    },
+    {
+      id: 'defaults',
+      label: 'New chat defaults',
+      keywords: CHAT_KEYWORDS,
+      icon: SlidersHorizontalIcon,
+      run: () => openSettings('defaults'),
+    },
+    {
+      id: 'import',
+      label: 'Import chats',
+      keywords: 'json',
+      icon: ImportIcon,
+      run: () => openSettings('chats'),
+    },
+    {
+      id: 'backup',
+      label: 'Backup',
+      keywords: 'back up export restore download',
+      icon: ArchiveIcon,
+      run: () => openSettings('backup'),
+    },
+    {
+      id: 'danger',
+      label: 'Danger zone',
+      keywords: 'delete all chats everything reset clear remove data',
+      icon: Trash2Icon,
+      run: () => openSettings('danger'),
+    },
+  ];
+};

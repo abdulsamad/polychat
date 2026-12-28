@@ -348,7 +348,8 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
   return (
     <section
       ref={sectionRef}
-      className="rounded-xl border border-amber-500/30 bg-amber-500/[0.04] p-4">
+      tabIndex={-1}
+      className="outline-none rounded-xl border border-amber-500/30 bg-amber-500/[0.04] p-4">
       <div className="mb-4 flex items-start gap-3">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-amber-500/10 text-amber-700 dark:text-amber-300">
           <KeyRoundIcon className="size-4" />
