@@ -192,14 +192,14 @@ const describeRunsLeft = (left: number, canAskForMore: boolean) => {
 // The same in every request: naming the chat's files here would undo Claude's cache whenever one is
 // added. The new prompt names them instead (see toModelMessage).
 const PYTHON_TOOL_DESCRIPTION = [
-  "Run Python in the user's browser and get back what it prints. Use it whenever an answer needs calculation (unit conversions, payment schedules and equations included), data analysis, a chart or a file made from data, rather than working numbers out yourself. Do not use it for code the user only wants to read, or to make something the user will operate, such as a calculator, form or game, unless they ask for Python or for a file such as Excel or Word: code here cannot take input, so write that as an HTML page in your reply instead. You may run Python first for the numbers that the page shows.",
-  `Available: ${AVAILABLE_PYTHON}. ${SCIPY_NOTE} ${STATSMODELS_NOTE} ${NAME_MATCHING_NOTE} There is no internet access and no other package, matplotlib included.`,
+  "Run Python in the user's browser and get back what it prints. Use it whenever an answer needs calculation (unit conversions, payment schedules and equations too), data analysis, or a chart or file made from data, instead of working numbers out yourself. Do not use it for code the user only wants to read, or to make something the user will operate, such as a calculator, form or game, unless they ask for Python or for a file such as Excel or Word: code here takes no input, so write that as an HTML page in your reply. You may run Python first for the numbers the page shows.",
+  `Available: ${AVAILABLE_PYTHON}. ${SCIPY_NOTE} ${STATSMODELS_NOTE} ${NAME_MATCHING_NOTE} No internet and no other package, matplotlib included.`,
   `Print what you need to see, at most ${MAX_MODEL_OUTPUT_CHARS.toLocaleString('en')} characters a run: the middle of a longer output is left out.`,
-  `A reply can run Python ${MAX_PYTHON_RUNS} times, failed runs included. Variables stay between runs in the same reply but are gone in the next one, so finish a file the user asked for in this reply: look at the data in a few runs, then write the file, and improve it if runs are left.`,
+  `A reply can run Python ${MAX_PYTHON_RUNS} times, failed runs included. Variables last between runs but not into the next reply, so finish a file the user asked for in this reply: look at the data in a few runs, write the file, then improve it if runs are left.`,
   `To show a chart, ${SHOW_CHART_NOTE} Charts appear in the reply on their own.`,
-  `To give the user a file, save it in /output. It appears in the reply as a download. ${DOCUMENT_NOTE}`,
-  'The user sees the code, its output, the charts and the files. So answer with what they mean, in words, and do not repeat the code or add links to files or images.',
-  'Data files from the chat are in the current folder, under the names the messages give. Read them with code: what you see of them in the chat may be only the start.',
+  `To give the user a file, save it in /output: it appears in the reply as a download. ${DOCUMENT_NOTE}`,
+  'The user sees the code, its output, the charts and the files, so answer in words with what they mean, and never repeat the code or link to files or images.',
+  'Data files from the chat are in the current folder under the names the messages give. Read them with code: what you see of them in the chat may be only the start.',
 ].join(' ');
 
 /**
@@ -208,12 +208,12 @@ const PYTHON_TOOL_DESCRIPTION = [
  */
 const getPhotoSearchNote = (listsSources: boolean) =>
   [
-    'When the user asks you to find or show existing photos or images of something, search the web for pages likely to have them. This does not apply when they want a new image made.',
+    'When the user asks to find or see existing photos or images of something, and not for a new image, search the web for pages likely to have them.',
     // The name comes before the link: a citation covering the whole link becomes a numbered marker.
-    'Say in one short sentence that the photos open on those pages, then list a few of the pages, and never answer with only a refusal. For each, write the page or site name as plain text, then what the page is about, then its link. You have not seen the photos, so do not describe them.',
-    'Use only the exact addresses a search gave you. Never guess one, and never write a Markdown image. Without an exact address, give the page and site name alone.',
+    'Say in one short sentence that the photos open on those pages, then list a few, and never answer with only a refusal. For each, write the page or site name as plain text, then what the page is about, then its link. You have not seen the photos, so do not describe them.',
+    'Use only exact addresses that a search gave you: never guess one or write a Markdown image, and without one give the page and site name alone.',
     listsSources &&
-      'Pages you cite from the search are also listed as links under your reply, so do not add a separate list of sources.',
+      'Pages you cite are also listed as links under your reply, so add no separate list of sources.',
   ]
     .filter(Boolean)
     .join(' ');
@@ -801,7 +801,7 @@ export const streamByokText = async ({
   };
   const imageTools = imageTool && {
     generate_image: tool({
-      description: `Generate an image from a text description, or change pictures that are already in this chat. Use it only when the user asks for an image, drawing or picture, or for a change to one. To change a picture or combine several, name them in "pictures" by their labels in the app's note, never for a picture that should be new. If the request could mean more than one picture, ask the user which one before you call this. The image is shown to the user automatically, so do not repeat it as a link, SVG or base64.${picturesKey ? ' To show existing photos of real things, use image_search instead.' : usesBuiltInSearch || firecrawlKey ? ' When the user wants existing photos of real things, search the web instead.' : ''}`,
+      description: `Generate an image from a description, or change pictures already in this chat. Use it only when the user asks for an image, drawing or picture, or for a change to one. To change or combine pictures, name them in "pictures" by their labels in the app's note, never for a picture that should be new. If the request could mean more than one picture, ask the user which before you call this. The image is shown to the user automatically, so never repeat it as a link, SVG or base64.${picturesKey ? ' To show existing photos of real things, use image_search instead.' : usesBuiltInSearch || firecrawlKey ? ' When the user wants existing photos of real things, search the web instead.' : ''}`,
       inputSchema: z.object({
         prompt: z
           .string()
@@ -812,7 +812,7 @@ export const streamByokText = async ({
           .array(z.string())
           .optional()
           .describe(
-            'Labels of up to 4 pictures of this chat to change or combine, such as "Picture 2". Leave it out for a new image.'
+            'Up to 4 labels of pictures to change or combine, such as "Picture 2". Leave it out for a new image.'
           ),
       }),
       execute: ({ prompt: imagePrompt, pictures = [] }, { toolCallId }) =>
