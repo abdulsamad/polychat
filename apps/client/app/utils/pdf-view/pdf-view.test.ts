@@ -7,7 +7,15 @@ import 'pdfjs-dist/legacy/build/pdf.worker.mjs';
 
 import { makePdf } from '@/utils/pdf-text/pdf.test-helper';
 import { PdfTextError } from '@/utils/pdf-text/read';
-import { findPage, getDrawScale, getPageTops, getReadPage, PAGE_GAP, toOffset, toPlace } from './layout';
+import {
+  findPage,
+  getDrawScale,
+  getPageTops,
+  getReadPage,
+  PAGE_GAP,
+  toOffset,
+  toPlace,
+} from './layout';
 import { openPdfView } from './open';
 
 const open = (bytes: Uint8Array, signal = new AbortController().signal) =>
@@ -29,6 +37,17 @@ test('a file opens with its page count and sizes, and more pages than can be sho
   const long = await open(makePdf(Array.from({ length: 2_001 }, () => '')));
   assert.deepEqual([long.pageCount, long.shownCount], [2_001, 2_000]);
   long.close();
+});
+
+test('a page gives its text, and nothing once it is out of sight or closed', async () => {
+  const view = await open(makePdf(['First page', '']));
+  const { signal } = new AbortController();
+  assert.equal(await view.readText(1, signal), 'First page');
+  assert.equal(await view.readText(2, signal), '');
+  assert.equal(await view.readText(9, signal), undefined);
+  assert.equal(await view.readText(1, AbortSignal.abort()), undefined);
+  view.close();
+  assert.equal(await view.readText(1, signal), undefined);
 });
 
 test('a damaged file says so', async () => {
@@ -93,7 +112,10 @@ test('pages follow each other, and each height belongs to one', () => {
 });
 
 test('the page being read is the first one mostly in view, and the last one at the end', () => {
-  const slides = getPageTops(Array.from({ length: 6 }, () => ({ width: 16, height: 9 })), 366);
+  const slides = getPageTops(
+    Array.from({ length: 6 }, () => ({ width: 16, height: 9 })),
+    366
+  );
   assert.equal(getReadPage(slides, 0, 640), 0);
   assert.equal(getReadPage(slides, slides[2] - PAGE_GAP, 640), 2);
   assert.equal(getReadPage(slides, slides[2] + 150, 640), 3);
@@ -116,7 +138,10 @@ test('a page of an impossible shape has a height and a canvas that browsers take
   assert.ok(end < 22_000);
   const shown = { shownWidth: 700, density: 2, maxPixels: 16_000_000 };
   assert.equal(getDrawScale({ width: 700, height: 900 }, shown), 2);
-  for (const size of [{ width: 14_400, height: 14_400 }, { width: 100, height: 14_400 }]) {
+  for (const size of [
+    { width: 14_400, height: 14_400 },
+    { width: 100, height: 14_400 },
+  ]) {
     const scale = getDrawScale(size, { ...shown, density: 10 });
     assert.ok(size.width * scale * size.height * scale <= 16_000_001);
     assert.ok(size.height * scale <= 16_000);
