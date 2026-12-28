@@ -670,14 +670,16 @@
 }
 
 /* The words a search result opened its chat at (`utils/landing-mark.ts`), as marked in the result.
-   Darker on the user's bubble, which is the primary color itself. */
-.message {
+   Darker on the user's bubble, which is the primary color itself, but not on a code block in it. */
+.message,
+.message.bg-primary figure {
   --found: hsl(var(--primary) / 0.3);
   /* Whatever color links and code have, which on the mark can be too faint to read. */
   --found-text: hsl(var(--foreground));
 }
 
-.dark .message {
+.dark .message,
+.dark .message.bg-primary figure {
   --found: hsl(var(--primary) / 0.55);
 }
 

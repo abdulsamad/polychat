@@ -54,6 +54,8 @@ test('sums, names, patterns and code keep their characters', () => {
     '/* a comment */ /** doc **/ /*x*/',
     'count(*) and sum(*)',
     '.*foo.*',
+    'find . -name *test* -o -name *spec*',
+    'ls --ignore *.md *old*',
     '~5 to ~6, ~~~x~~~',
     '\\*not this\\*',
     '****',
@@ -99,6 +101,18 @@ test('a closed code block is one, and its text is left alone', () => {
   assert.equal(show('~~~\na\n~~~'), '[text|a]');
   same('```js\nnever closed');
   assert.equal(show('```js\na\n```\n```\nnot closed'), '[js|a]```\nnot closed');
+});
+
+test('a command keeps its patterns, and the lines around it their marks', () => {
+  assert.equal(
+    show('run *this*:\nls -la *test*\n**now** - *ok*'),
+    'run {i this}:\nls -la *test*\n{b now} - {i ok}'
+  );
+});
+
+test('a code block has the name it was given', () => {
+  const [block] = formatUserText('```js title="app.js"\n1\n```');
+  assert.deepEqual(block, { type: 'code', code: '1', language: 'js', filename: 'app.js' });
 });
 
 test('an empty message is one empty text', () => {

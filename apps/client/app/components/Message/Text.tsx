@@ -24,6 +24,7 @@ import FadeWord from '@/components/Message/FadeWord';
 import MathFormula from '@/components/Message/MathFormula';
 import MessageImage from '@/components/Message/MessageImage';
 import { normalizeMath } from '@/utils/markdown-math';
+import { filenamePattern, getFenceFilename } from '@/utils/code-filename';
 import { hasClosingFence } from '@/utils/code-preview';
 import { formatUserText } from '@/utils/user-formatting';
 import { placeCitationMarks, remarkCitations, type CitationTarget } from '@/utils/citations';
@@ -63,8 +64,6 @@ interface MarkdownNode {
   type: string;
   value?: string;
 }
-
-const filenamePattern = /^(?:[\w@.-]+[\\/])*[\w@.-]+\.[a-z0-9]{1,12}$/i;
 
 const remarkCodeFilenames = () => (tree: MarkdownNode) => {
   if (!tree.children) return;
@@ -120,7 +119,11 @@ const remarkCodeBlocks =
           },
         };
         if (isPython(node.lang)) {
-          const name = getCodeFilename(getFilename(node.meta ?? undefined), node.lang!, blockIndex);
+          const name = getCodeFilename(
+            getFenceFilename(node.meta ?? undefined),
+            node.lang!,
+            blockIndex
+          );
           python.push({ name, code: node.value ?? '' });
         }
       }
@@ -129,16 +132,6 @@ const remarkCodeBlocks =
 
     visit(tree);
   };
-
-const getFilename = (meta?: string) => {
-  if (!meta) return undefined;
-
-  const namedMatch = /(?:filename|file|title)\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s]+))/i.exec(meta);
-  if (namedMatch) return namedMatch[1] || namedMatch[2] || namedMatch[3];
-
-  const bareValue = meta.trim();
-  return filenamePattern.test(bareValue) ? bareValue : undefined;
-};
 
 const getTextContent = (content: ReactNode): string => {
   if (typeof content === 'string' || typeof content === 'number') return String(content);
@@ -190,7 +183,7 @@ const markdownComponents: Components = {
       return (
         <CodeBlock
           code={code}
-          filename={getFilename(meta)}
+          filename={getFenceFilename(meta)}
           index={Number(node?.properties.dataBlockIndex) || 1}
           isComplete={node?.properties.dataComplete === true}
           isWriting={node?.properties.dataWriting === true}
