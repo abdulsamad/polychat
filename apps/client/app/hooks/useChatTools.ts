@@ -1,7 +1,12 @@
 import { atom, useAtomValue, useSetAtom } from 'jotai';
 import { toast } from 'sonner';
 
-import { assistantsAtom, threadAtom, updateThreadSettingsAtom } from '@/store';
+import {
+  assistantsAtom,
+  byokProviderRequestAtom,
+  threadAtom,
+  updateThreadSettingsAtom,
+} from '@/store';
 import { getActiveProfile } from '@/utils/assistants';
 import {
   getPythonUnavailable,
@@ -15,6 +20,8 @@ import {
 } from '@/utils/model-capabilities';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import { useProviderKeyStatus } from '@/hooks/useProviderKeyStatus';
+import { useSettingsPanel } from '@/hooks/useUrlPanel';
+import { useVaultUnlock } from '@/hooks/useVaultUnlock';
 import { useWebSearch } from '@/hooks/useWebSearch';
 
 /** The composer on the page and its chat's model, or null where the page has none. */
@@ -28,13 +35,30 @@ export const webSearchQuestionAtom = atom(false);
 
 /** Said by the action, since the composer doesn't show Python. */
 const confirm = (tool: string, isOn: boolean) =>
-  toast.success(`${tool} is ${isOn ? 'on' : 'off'} for this chat`);
+  // One message per tool, or "on" would show beside an "off" from a moment ago.
+  toast.success(`${tool} is ${isOn ? 'on' : 'off'} for this chat`, { id: `chat-tool-${tool}` });
 
 /** What its row offers to do about a tool that can't be used. */
 export const fixLabels: Record<ToolFix | 'unlock', string> = {
   byok: 'Add a key',
   tools: 'Add a key',
   unlock: 'Unlock',
+};
+
+/** Does what `fixLabels` says. */
+export const useToolFix = () => {
+  const setByokProviderRequest = useSetAtom(byokProviderRequestAtom);
+  const { openSettings } = useSettingsPanel();
+  const { requestUnlock } = useVaultUnlock();
+  return (fix: ToolFix | 'unlock') => {
+    if (fix === 'unlock') {
+      void requestUnlock();
+      return;
+    }
+    // Puts the focus in the key field.
+    if (fix === 'byok') setByokProviderRequest('any');
+    openSettings(fix);
+  };
 };
 
 export interface ChatTool {

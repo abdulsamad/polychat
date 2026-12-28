@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useMatch, useNavigate } from 'react-router';
 import { useAtomValue, useSetAtom } from 'jotai';
 import {
@@ -28,13 +28,13 @@ import {
   fixLabels,
   modelPickerOpenAtom,
   useChatTools,
+  useToolFix,
   type ChatTool,
 } from '@/hooks/useChatTools';
 import { useNewChat } from '@/hooks/useNewChat';
 import { useReturnFocus } from '@/hooks/useReturnFocus';
 import { useAllThreads } from '@/hooks/useThreadForks';
 import { useSettingsPanel } from '@/hooks/useUrlPanel';
-import { useVaultUnlock } from '@/hooks/useVaultUnlock';
 import { getDisplayName } from '@/components/ModelCombobox';
 import {
   CommandDialog,
@@ -93,7 +93,7 @@ const useActions = (): Action[] => {
   const navigate = useNavigate();
   const { openNewChat } = useNewChat();
   const { openSettings } = useSettingsPanel();
-  const { requestUnlock } = useVaultUnlock();
+  const fixTool = useToolFix();
 
   const toolAction = (
     tool: ChatTool,
@@ -111,8 +111,7 @@ const useActions = (): Action[] => {
       detail: reason ?? (isOn ? 'On' : 'Off'),
       disabled: Boolean(unavailable) && !fix,
       run: () => {
-        if (fix === 'unlock') void requestUnlock();
-        else if (fix) openSettings(fix);
+        if (fix) fixTool(fix);
         else setOn(!isOn);
       },
     };
@@ -206,10 +205,11 @@ const useOpenChat = () => {
 interface PaletteContentProps {
   /** The highlighted row's value. */
   value: string;
+  onValueChange: (value: string) => void;
   onRun: (action: () => void) => void;
 }
 
-const PaletteContent = ({ value, onRun }: PaletteContentProps) => {
+const PaletteContent = ({ value, onValueChange, onRun }: PaletteContentProps) => {
   const [query, setQuery] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
   // From the start of a word, or "tin" would put Settings before the chat someone looks for.
@@ -237,11 +237,27 @@ const PaletteContent = ({ value, onRun }: PaletteContentProps) => {
   const hidden = (searchResults?.length ?? 0) - results.length;
   const count = actions.length + results.length;
 
+  const getRows = () =>
+    Array.from(
+      inputRef.current?.closest('[cmdk-root]')?.querySelectorAll<HTMLElement>('[cmdk-item]') ?? []
+    );
+
+  // The best match is highlighted for each search. cmdk picks one too, but chats come a moment
+  // after the letter typed, and it can pick one that is just leaving.
+  const settledQuery = useRef<string>(undefined);
+  const rowKey = [...actions, ...results].map(({ id }) => id).join(' ');
+  useLayoutEffect(() => {
+    const rows = getRows().filter((row) => row.getAttribute('aria-disabled') !== 'true');
+    // As older chats load, the row someone moved to stays.
+    const isKept =
+      settledQuery.current === query && rows.some(({ dataset }) => dataset.value === value);
+    if (!isKept) onValueChange(rows[0]?.dataset.value ?? '');
+    if (deferredQuery === query) settledQuery.current = query;
+  }, [deferredQuery, query, rowKey]);
+
   // cmdk names the row it had before the results changed, or none.
   useEffect(() => {
-    const row = Array.from(
-      inputRef.current?.closest('[cmdk-root]')?.querySelectorAll<HTMLElement>('[cmdk-item]') ?? []
-    ).find(({ dataset }) => dataset.value === value);
+    const row = getRows().find(({ dataset }) => dataset.value === value);
     if (row) inputRef.current?.setAttribute('aria-activedescendant', row.id);
     else inputRef.current?.removeAttribute('aria-activedescendant');
   });
@@ -318,7 +334,14 @@ const PaletteContent = ({ value, onRun }: PaletteContentProps) => {
         </p>
       )}
       <p role="status" className="sr-only">
-        {query.trim() && `${count + hidden} ${count + hidden === 1 ? 'result' : 'results'}`}
+        {query.trim() &&
+          [
+            `${count + hidden} ${count + hidden === 1 ? 'result' : 'results'}`,
+            // The arrows skip these rows.
+            ...actions
+              .filter(({ disabled }) => disabled)
+              .map(({ label, detail }) => `${label}: ${detail}`),
+          ].join('. ')}
       </p>
     </>
   );
@@ -357,6 +380,7 @@ const Palette = ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) 
       }}>
       <PaletteContent
         value={value}
+        onValueChange={setValue}
         onRun={(action) => {
           chosen.current = action;
           onClose();
