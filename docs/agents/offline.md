@@ -2,7 +2,7 @@
 
 Part of the [agent guide](../../AGENTS.md). Paths are relative to `apps/client` or the repository root unless the rule says otherwise.
 
-A service worker keeps the app's own files, so the app opens offline and later visits download little. `offline-build.ts` builds `/sw.js` with `vite-plugin-pwa` (Workbox), and `app/utils/offline-app.ts` registers it, in production only. It never touches chats, sign-in or `/api`. Without a connection the chats themselves still wait for Clerk, and `components/WorkspaceLoading.tsx` and the chat list say so (`hooks/useConnectionProblem.ts`). The list can't tell whether there are any chats, as it doesn't know the account yet, so its words must suit both. Clerk never tries again by itself, so that screen reloads the page once the connection is back, which is safe only because no chat is open yet.
+A service worker keeps the app's own files, so the app opens offline and later visits download little. `offline-build.ts` builds `/sw.js` with `vite-plugin-pwa` (Workbox), and `app/utils/offline-app.ts` registers it, in production only. It never touches chats, sign-in or `/api`. The chats open too (see the end). Where they can't, `components/WorkspaceLoading.tsx` and the chat list say so (`hooks/useConnectionProblem.ts`). The list can't tell whether there are any chats, as it doesn't know the account yet, so its words must suit both. Clerk never tries again by itself, so that screen reloads the page once the connection is back, which is safe only because no chat is open yet.
 
 - Nobody may ever need to clear site data to get a new version. The network decides which version opens: the kept page is only for when it fails, or takes over 3 seconds. Never answer a visit from the kept page first. Workbox does that by default for `/` (`directoryIndex`), so the page is kept as `/?saved-page`.
 - An update never reloads a tab, which would cut replies off and end incognito chats, and never takes the files of an open tab. So no `skipWaiting`, and none of the plugin's own registration. The new worker takes over once all tabs have closed. Until then the old one gives the newest page and files kept, by looking in every cache.
@@ -14,5 +14,15 @@ A service worker keeps the app's own files, so the app opens offline and later v
 - The off switch is `isOfflineAppOn` in `app/utils/offline-app.ts`. With `false`, the next deploy's `/sw.js` takes the worker and its files out of every browser on its next visit. That reloads nothing, but an open tab then gets code it hadn't used from the server, as without a worker, and React Router reloads when it is gone. Never just delete `/sw.js`: the page served in its place is refused, and the old worker stays.
 - The functions in `offlineOptions` are copied into the worker as text, so they can't use anything from their file.
 - React Router writes `index.html` after the plugin has run, so `buildEnd` in `react-router.config.ts` builds the worker again, and fails the build when the page isn't in it.
+
+## The chats, while sign-in can't load
+
+Clerk's code comes from its own server, so offline it can't say who is here. `useAccountKeeper` (`hooks/useAccount.ts`) notes the account each time Clerk does, and lets that one stand in when Clerk can't load (`utils/offline-account.ts`).
+
+- Ask `useUser` and `useAuth` from `hooks/useAccount`, never from Clerk: a place that asks Clerk itself would treat the person as signed out while offline, and open or write to the wrong account. A stand-in has only an id: no name, email or picture.
+- After signing out, that account's chats must never open offline. Log out forgets the account before it leaves the page, and Clerk saying that nobody is signed in does too. With no account known, none stands in: a page of examples would look like lost chats.
+- The stand-in only opens what this browser keeps. It has no token, so free models are refused, and offline every provider but Ollama is too. `getRequestProblem` is asked before anything changes, so a refused prompt stays in the composer and a refused regeneration keeps its answer. A new way of sending must ask it too.
+- Send people to sign-in through `useSignIn`. Clerk keeps a call made before it has loaded, and would leave the page once it has.
+- When the connection is back Clerk is asked to load again, without reloading the page: replies, incognito chats and typed text stay. It uses `getEntryChunks`, which isn't part of Clerk's documented API, so check it when updating `@clerk/react-router`. If it is gone, the notice's button does nothing and a reload is needed.
 
 Run `scripts/test-offline.mjs` (see its header) after changing any of this. It needs three builds.

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAtomValue, useSetAtom } from 'jotai';
-import { useAuth, useUser } from '@clerk/react-router';
+import { useAuth, useUser } from '@/hooks/useAccount';
+import { getRequestProblem } from '@/utils/offline-account';
 import { toast } from 'sonner';
 
 import { VideoApiError, type ImageAttachment, type PythonProgress } from 'utils';
@@ -871,6 +872,16 @@ const useCompareRun = ({
           ...(history?.length ? { history } : {}),
         })
       );
+
+      const problem = columns
+        .map(({ provider }) =>
+          getRequestProblem(provider, getProviderKeyStatus(accountId, provider) !== 'missing')
+        )
+        .find(Boolean);
+      if (problem) {
+        toast.info(problem, { id: 'request-refused' });
+        return false;
+      }
 
       // A saved key that is still locked: this press opens the unlock prompt instead. Send and
       // suites unlock first (unlockKeysFor), so this covers reruns. A suite's later prompts start

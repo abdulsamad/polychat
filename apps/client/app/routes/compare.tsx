@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { atom, useSetAtom } from 'jotai';
-import { useAuth, useClerk } from '@clerk/react-router';
+import { useAuth, useSignIn } from '@/hooks/useAccount';
 import { useSearchParams } from 'react-router';
 import {
   PaperclipIcon,
@@ -193,7 +193,7 @@ const getRunStatus = (run: CompareRunState, getModelLabel: (model: string) => st
 const Compare = () => {
   const { isReady, error: workspaceError, retry: retryWorkspace } = useCompareWorkspace();
   const { isSignedIn, userId } = useAuth();
-  const clerk = useClerk();
+  const signIn = useSignIn();
   const { openSettings } = useSettingsPanel();
   const setByokProviderRequest = useSetAtom(byokProviderRequestAtom);
   const shouldReduceMotion = useReducedMotion();
@@ -1038,7 +1038,7 @@ const Compare = () => {
   const connectActions = (
     <>
       {!isSignedIn && (
-        <Button type="button" onClick={() => void clerk.redirectToSignIn()}>
+        <Button type="button" onClick={signIn}>
           Sign in
           <ArrowRightIcon />
         </Button>

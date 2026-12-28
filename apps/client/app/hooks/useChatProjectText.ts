@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useUser } from '@clerk/react-router';
+import { useUser } from '@/hooks/useAccount';
 import { useAtomValue } from 'jotai';
 import { isHostedModel, usesProjectInstructions } from 'utils';
 
