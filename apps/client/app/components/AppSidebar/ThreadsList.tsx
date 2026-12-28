@@ -3,7 +3,6 @@ import {
   type ReactNode,
   useState,
   useEffect,
-  useId,
   useCallback,
   useTransition,
   useRef,
@@ -135,6 +134,7 @@ import {
 } from '@/components/ui/sidebar';
 
 import DeleteAlert from './DeleteAlert';
+import ExportItem from '@/components/ExportItem';
 import DeleteProject from '@/components/Projects/DeleteProject';
 
 import ExportMarkdownDialog, { type MarkdownExport } from './ExportMarkdownDialog';
@@ -158,34 +158,6 @@ const dropdownMenuParts = {
   SubTrigger: DropdownMenuSubTrigger,
 };
 type MenuParts = typeof contextMenuParts | typeof dropdownMenuParts;
-
-/** A format, and below it what it is good for. */
-const ExportItem = ({
-  Menu,
-  format,
-  children,
-  onSelect,
-}: {
-  Menu: MenuParts;
-  format: string;
-  children: ReactNode;
-  onSelect: () => void;
-}) => {
-  const id = useId();
-
-  return (
-    <Menu.Item
-      className="flex-col items-start gap-0.5"
-      aria-labelledby={`${id}-format`}
-      aria-describedby={`${id}-use`}
-      onSelect={onSelect}>
-      <span id={`${id}-format`}>{format}</span>
-      <span id={`${id}-use`} className="text-xs text-muted-foreground">
-        {children}
-      </span>
-    </Menu.Item>
-  );
-};
 
 const MoreMenu = ({ name, children }: { name: string; children: ReactNode }) => {
   const [isOpen, setIsOpen] = useState(false);
@@ -894,7 +866,7 @@ const ThreadsList = () => {
             collisionPadding={8}
             sideOffset={isMobile && isTouchDevice() ? TOUCH_SUBMENU_OFFSET : undefined}>
             <ExportItem
-              Menu={Menu}
+              Item={Menu.Item}
               format="HTML"
               onSelect={() => {
                 returnFocusIdRef.current = id;
@@ -909,7 +881,7 @@ const ThreadsList = () => {
               A page anyone can open
             </ExportItem>
             <ExportItem
-              Menu={Menu}
+              Item={Menu.Item}
               format="Markdown"
               onSelect={() => {
                 returnFocusIdRef.current = id;
@@ -922,7 +894,7 @@ const ThreadsList = () => {
               Text for notes and documents
             </ExportItem>
             <ExportItem
-              Menu={Menu}
+              Item={Menu.Item}
               format="JSON"
               onSelect={() =>
                 // The open chat's own record: the list does not reload on settings changes.
