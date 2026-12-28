@@ -14,6 +14,8 @@ import {
   getIgnoredSampling,
   getMaxOutputTokens,
   getPythonUnavailable,
+  getSearchUnavailable,
+  getWebSearchService,
   getSentThinking,
   getThinkingLevels,
   getThinkingUnavailable,
@@ -336,5 +338,41 @@ test('Python runs with an own key on models that take tools, and says why it can
       webAccess: getWebAccess('google', 'gemini-3-pro'),
     }),
     undefined
+  );
+});
+
+test('web search says why it is unavailable, and only then', () => {
+  const reason = (
+    provider: Parameters<typeof getWebAccess>[0],
+    id: string,
+    {
+      hasOwnKey = true,
+      hasFirecrawlKey = false,
+      searchWith,
+      supportsTools = true,
+    }: {
+      hasOwnKey?: boolean;
+      hasFirecrawlKey?: boolean;
+      searchWith?: 'firecrawl';
+      supportsTools?: boolean;
+    } = {}
+  ) => {
+    const webAccess = getWebAccess(provider, id, supportsTools);
+    const service = getWebSearchService(webAccess, searchWith, supportsTools);
+    return getSearchUnavailable({ hasOwnKey, webAccess, service, hasFirecrawlKey });
+  };
+
+  assert.equal(reason('anthropic', 'claude-sonnet-4-5'), undefined);
+  assert.equal(reason('anthropic', 'claude-sonnet-4-5', { hasOwnKey: false }), 'free-model');
+  assert.equal(
+    reason('anthropic', 'claude-sonnet-4-5', { searchWith: 'firecrawl' }),
+    'firecrawl-key'
+  );
+  assert.equal(reason('mistral', 'mistral-large-latest'), 'firecrawl-only');
+  assert.equal(reason('mistral', 'mistral-large-latest', { hasFirecrawlKey: true }), undefined);
+  assert.equal(reason('mistral', 'mistral-large-latest', { supportsTools: false }), 'no-search');
+  assert.equal(
+    reason('openrouter', 'perplexity/sonar', { supportsTools: false }),
+    'always-searches'
   );
 });

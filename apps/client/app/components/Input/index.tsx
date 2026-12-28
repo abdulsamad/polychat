@@ -9,7 +9,7 @@ import {
   Square,
   VolumeX,
 } from 'lucide-react';
-import { useAtomValue, useStore } from 'jotai';
+import { useAtomValue, useSetAtom, useStore } from 'jotai';
 import { useUser } from '@clerk/react-router';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 
@@ -29,6 +29,7 @@ import { appendToDraft, textToEditorHtml } from '@/utils/editor-html';
 import { getAnonymousWorkspaceAccount } from '@/utils/storage';
 import { getRequestKeys } from '@/utils/request-keys';
 import { hasWebLink } from '@/utils/web-links';
+import { composerAtom } from '@/hooks/useChatTools';
 import { useWebNotice } from '@/hooks/useWebSearch';
 import useSpeechSynthesis from '@/hooks/useSpeechSynthesis';
 import FreeModelNotice from '@/components/FreeModelNotice';
@@ -86,6 +87,12 @@ const Text = () => {
     dropTargetRef,
     fileDrop,
   } = useCustomTiptapEditor();
+  const setComposer = useSetAtom(composerAtom);
+  useEffect(() => {
+    const composer = { model: selectedModel };
+    setComposer(composer);
+    return () => setComposer((current) => (current === composer ? null : current));
+  }, [selectedModel, setComposer]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const attachButtonRef = useRef<HTMLButtonElement>(null);
   const [previewAttachment, setPreviewAttachment] = useState<ImageAttachmentData>();
