@@ -567,6 +567,11 @@ const Compare = () => {
         : undefined;
   const runSuiteAgain = () => {
     if (!suiteToRunAgain || runAgainBlocker || !shownExecution) return;
+    if (
+      isRefused(runAgainEntries.map(({ model }) => providerForModel(model.name, model.provider)))
+    ) {
+      return;
+    }
     const blind = Boolean(shownExecution.runs[0]?.blind);
     setSlots(slotsFromColumns(runAgainColumns, { fixedOrder: blind }));
     void runSuite(suiteToRunAgain, runAgainEntries, blind);

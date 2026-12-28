@@ -841,7 +841,7 @@ const useCompareRun = ({
     async (entries?: readonly CompareEntry[]) => {
       const providers = entries
         ? entries.map(({ model }) => providerForModel(model.name, model.provider))
-        : (runRef.current?.columns ?? []).map(({ provider }) => provider);
+        : (runRef.current?.columns ?? []).filter(hasOutput).map(({ provider }) => provider);
       return !isRefused(providers) && unlockProviders(providers);
     },
     [isRefused, unlockProviders]

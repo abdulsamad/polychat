@@ -86,13 +86,15 @@ const askAgain = async (clerk: unknown) => {
   if (!getEntryChunks || isSignInRetrying()) return;
   setSignInRetrying(true);
   const limit = setTimeout(() => {
-    setSignInStuck();
+    setSignInStuck(true);
     setSignInRetrying(false);
   }, RETRY_LIMIT_MS);
   try {
     await getEntryChunks.call(clerk);
   } finally {
     clearTimeout(limit);
+    // It did end, only late: another can be made.
+    setSignInStuck(false);
     setSignInRetrying(false);
   }
 };
