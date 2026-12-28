@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { cleanText } from '@/utils/data-check/values';
 import { downloadAttachment } from '@/utils/download-attachment';
+import { isCsv } from '@/utils/python/chat-files';
 import {
   openSheets,
   type BookData,
@@ -13,7 +14,7 @@ import {
   type SheetAnswer,
   type SheetData,
 } from '@/utils/sheet-view';
-import { countOn, getRowAxis } from '@/utils/sheet-view/layout';
+import { countOn, getColumnAxis, getRowAxis } from '@/utils/sheet-view/layout';
 import FileProblem, { problems } from './FileProblem';
 import SheetGrid, { type SheetPlace } from './SheetGrid';
 
@@ -28,11 +29,28 @@ export interface SheetReading {
 const showTab = (tab: HTMLElement | null) =>
   tab?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 
+const describeDoubts = (doubts: SheetData['doubts']) => {
+  if (!doubts) return [];
+  const { hasCutCells, isUnsureEncoding, openQuote, longRows } = doubts;
+  return [
+    hasCutCells && 'Very long cells are cut. Download the file to see all of them.',
+    isUnsureEncoding && 'Letters may be wrong, as the file uses an older text format.',
+    openQuote &&
+      `A quote in row ${openQuote.toLocaleString()} never closes, so cells may be wrong from there.`,
+    longRows > 0 &&
+      `${longRows.toLocaleString()} ${longRows === 1 ? 'row has' : 'rows have'} more cells than there are headings, so some may be in the wrong column.`,
+  ];
+};
+
 const describeMissing = (sheet: SheetData) => {
   const shownRows = countOn(getRowAxis(sheet));
+  const shownColumns = countOn(getColumnAxis(sheet));
   return [
     (!sheet.isWhole || shownRows < sheet.lastRow) &&
       `Only the first ${Math.min(sheet.lastRow, shownRows).toLocaleString()} rows are shown here. Download the file to see the rest.`,
+    shownColumns <= sheet.lastColumn &&
+      `Only the first ${shownColumns.toLocaleString()} columns are shown here.`,
+    ...describeDoubts(sheet.doubts),
     sheet.hasDrawings && "Charts and pictures aren't shown.",
     sheet.hasRuleColors && "Colors from rules and table styles aren't shown.",
   ]
@@ -46,7 +64,7 @@ interface SheetViewProps {
   reading: SheetReading;
 }
 
-/** An Excel file's sheets as they look. */
+/** An Excel file's sheets as they look, or a CSV file as one sheet. */
 const SheetView = ({ attachment, reading }: SheetViewProps) => {
   const [at, setAt] = useState(reading.at);
   const [attempt, setAttempt] = useState(0);
@@ -154,7 +172,13 @@ const SheetView = ({ attachment, reading }: SheetViewProps) => {
       )}
       {isEmpty && (
         <FileProblem
-          title={isChart ? 'This sheet is a chart' : 'This sheet is empty'}
+          title={
+            isChart
+              ? 'This sheet is a chart'
+              : isCsv(attachment)
+                ? 'This file is empty'
+                : 'This sheet is empty'
+          }
           detail={
             isChart
               ? "Charts can't be shown here. Download the file to see it."
@@ -169,7 +193,10 @@ const SheetView = ({ attachment, reading }: SheetViewProps) => {
           <SheetGrid
             key={opened.at}
             data={opened.sheet}
-            name={cleanText(book?.sheets.find((each) => each.at === opened.at)?.name ?? '', 100)}
+            name={cleanText(
+              book?.sheets.find((each) => each.at === opened.at)?.name || attachment.name || '',
+              100
+            )}
             place={getPlace(opened.at)}
             onSelect={setCell}
           />

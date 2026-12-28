@@ -5,7 +5,9 @@
 import type { ImageAttachment } from 'utils';
 
 import { isTouchDevice } from '@/utils';
+import { cutFile, getMaxBytes } from '@/utils/data-check/limits';
 import { DemoFileError } from '@/utils/demo-files';
+import { isCsv } from '@/utils/python/chat-files';
 import { isPointer, readStoredFile } from '@/utils/stored-files';
 import type { SheetAnswer, SheetRequest } from './types';
 
@@ -66,7 +68,9 @@ export const openSheets = (attachment: ImageAttachment): OpenSheets => {
       const file = isPointer(attachment) ? await readStoredFile(attachment) : attachment.dataUrl;
       if (!file) return { problem: 'missing' };
       if (isClosed) return { problem: 'unavailable' };
-      return await ask({ ...request, file });
+      if (!isCsv(attachment)) return await ask({ ...request, file });
+      const cut = cutFile(file, getMaxBytes(request.isTouch));
+      return await ask({ ...request, ...cut, isCsv: true });
     } catch (error) {
       return { problem: error instanceof DemoFileError ? 'not-loaded' : 'unavailable' };
     }
