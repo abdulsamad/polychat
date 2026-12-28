@@ -101,7 +101,9 @@ import {
   AVAILABLE_PYTHON,
   DOCUMENT_NOTE,
   NAME_MATCHING_NOTE,
+  SCIPY_NOTE,
   SHOW_CHART_NOTE,
+  STATSMODELS_NOTE,
 } from './python/libraries';
 import {
   cleanRunTitle,
@@ -191,7 +193,7 @@ const describeRunsLeft = (left: number, canAskForMore: boolean) => {
 // added. The new prompt names them instead (see toModelMessage).
 const PYTHON_TOOL_DESCRIPTION = [
   "Run Python in the user's browser and get back what it prints. Use it whenever an answer needs calculation (unit conversions, payment schedules and equations too), data analysis, or a chart or file made from data, instead of working numbers out yourself. Do not use it for code the user only wants to read, or to make something the user will operate, such as a calculator, form or game, unless they ask for Python or for a file such as Excel or Word: code here takes no input, so write that as an HTML page in your reply. You may run Python first for the numbers the page shows.",
-  `Available: ${AVAILABLE_PYTHON}. ${NAME_MATCHING_NOTE} No internet and no other package, matplotlib included.`,
+  `Available: ${AVAILABLE_PYTHON}. ${SCIPY_NOTE} ${STATSMODELS_NOTE} ${NAME_MATCHING_NOTE} No internet and no other package, matplotlib included.`,
   `Print what you need to see, at most ${MAX_MODEL_OUTPUT_CHARS.toLocaleString('en')} characters a run: the middle of a longer output is left out.`,
   `A reply can run Python ${MAX_PYTHON_RUNS} times, failed runs included. Variables last between runs but not into the next reply, so finish a file the user asked for in this reply: look at the data in a few runs, write the file, then improve it if runs are left.`,
   `To show a chart, ${SHOW_CHART_NOTE} Charts appear in the reply on their own.`,
