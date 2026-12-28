@@ -1982,6 +1982,9 @@ test('nothing stores data outside the keys in storage-keys.ts', () => {
     'apps/client/app/utils/byok-vault.ts': /dexie/,
     'apps/client/app/utils/hosted-files.ts': /caches\.open/,
     'apps/client/app/components/ui/sidebar.tsx': /document\.cookie/,
+    // These only name it: to notice a previewed page trying it, and to tell models it is blocked.
+    'apps/client/app/utils/code-preview.ts': /localStorage/,
+    'packages/utils/src/models.ts': /localStorage/,
   };
   const direct =
     /\b(?:localStorage|dexie|indexedDB|cookieStore|caches\.open)\b|document\.cookie|storage\.getDirectory/g;
