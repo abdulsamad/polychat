@@ -55,6 +55,12 @@ interface DataCheckProps {
 /** What is in a data file and what looks odd in it: a dialog, or a sheet on phones. */
 const DataCheck = ({ attachment, onClose, onAsk, isFromRun }: DataCheckProps) => {
   const [table, setTable] = useState<number>();
+  // The same one, but for hidden sheets, which only the check lists.
+  const [sheetAt, setSheetAt] = useState<number>();
+  const pick = (at: number, isHidden = false) => {
+    setTable(at);
+    if (!isHidden) setSheetAt(at);
+  };
   const question = useRef<string | undefined>(undefined);
   // Keeps the content in place while it animates out.
   const [last, setLast] = useState(attachment);
@@ -88,6 +94,7 @@ const DataCheck = ({ attachment, onClose, onAsk, isFromRun }: DataCheckProps) =>
   const onCloseAutoFocus = (event: Event) => {
     event.preventDefault();
     setTable(undefined);
+    setSheetAt(undefined);
     const text = question.current;
     const id = shown?.id;
     question.current = undefined;
@@ -126,13 +133,19 @@ const DataCheck = ({ attachment, onClose, onAsk, isFromRun }: DataCheckProps) =>
                   </div>
                 }>
                 {label === SHEET.label ? (
-                  <SheetView key={shown.id} attachment={shown} reading={reading} />
+                  <SheetView
+                    key={shown.id}
+                    attachment={shown}
+                    reading={reading}
+                    picked={sheetAt}
+                    onPick={pick}
+                  />
                 ) : (
                   <DataCheckReport
                     key={shown.id}
                     attachment={shown}
                     table={table}
-                    onTableChange={setTable}
+                    onTableChange={pick}
                     onAsk={onAsk && ask}
                     isFromRun={isFromRun}
                   />

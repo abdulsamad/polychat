@@ -18,9 +18,8 @@ import { countOn, getColumnAxis, getRowAxis } from '@/utils/sheet-view/layout';
 import FileProblem, { problems } from './FileProblem';
 import SheetGrid, { type SheetPlace } from './SheetGrid';
 
-/** Which sheet is open, and where in each. Kept outside, as the view starts anew on a phone's turn. */
+/** Where each sheet is being looked at. Kept outside, as the view starts anew on a phone's turn. */
 export interface SheetReading {
-  at?: number;
   places: Map<number, SheetPlace>;
   hadFocus?: boolean;
 }
@@ -64,11 +63,14 @@ interface SheetViewProps {
   attachment: ImageAttachment;
   /** Kept up to date. */
   reading: SheetReading;
+  /** The sheet picked here or in the check, once one was. */
+  picked?: number;
+  onPick: (at: number) => void;
 }
 
 /** An Excel file's sheets as they look, or a CSV file as one sheet. */
-const SheetView = ({ attachment, reading }: SheetViewProps) => {
-  const [at, setAt] = useState(reading.at);
+const SheetView = ({ attachment, reading, picked, onPick }: SheetViewProps) => {
+  const [at, setAt] = useState(picked);
   const [attempt, setAttempt] = useState(0);
   const [book, setBook] = useState<BookData>();
   const [answer, setAnswer] = useState<{ asked?: number; result: SheetAnswer }>();
@@ -119,6 +121,8 @@ const SheetView = ({ attachment, reading }: SheetViewProps) => {
   // It lays out every row, which is too much for each press of an arrow key.
   const missing = useMemo(() => (sheet ? describeMissing(sheet) : ''), [sheet]);
   const current = opened?.at ?? at;
+  // The one it opened on by itself is not read again.
+  if (picked !== undefined && picked !== current) setAt(picked);
   const isThere = problem !== 'missing' && problem !== 'not-loaded';
 
   return (
@@ -222,11 +226,7 @@ const SheetView = ({ attachment, reading }: SheetViewProps) => {
                   aria-pressed={each.at === current}
                   ref={each.at === current ? showTab : undefined}
                   className="h-8 max-w-56 px-3 aria-pressed:bg-accent aria-pressed:text-accent-foreground pointer-coarse:h-11 short:h-9"
-                  onClick={() => {
-                    if (each.at === current) return;
-                    reading.at = each.at;
-                    setAt(each.at);
-                  }}>
+                  onClick={() => onPick(each.at)}>
                   <span className="truncate">{cleanText(each.name, 100) || 'Sheet'}</span>
                 </Button>
               ))}
