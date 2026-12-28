@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { useSetAtom } from 'jotai';
-import { useUser } from '@clerk/react-router';
+import { useUser } from '@/hooks/useAccount';
 import { toast } from 'sonner';
 
 import { vaultUnlockRequestAtom } from '@/store';

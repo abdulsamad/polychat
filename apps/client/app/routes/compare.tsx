@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { atom, useSetAtom } from 'jotai';
-import { useAuth, useClerk } from '@clerk/react-router';
+import { useAuth, useSignIn } from '@/hooks/useAccount';
 import { useSearchParams } from 'react-router';
 import {
   PaperclipIcon,
@@ -22,7 +22,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { toast } from 'sonner';
 
 import { defaultModel, POLYCHAT_APP_NAME, type ImageAttachment } from 'utils';
-import { byokProviderRequestAtom, type ReadingFile } from '@/store';
+import { byokProviderRequestAtom, compareHasOllamaAtom, type ReadingFile } from '@/store';
 import { getProviderKeyStatus, type ByokProvider } from '@/utils/byok-vault';
 import { getAnonymousWorkspaceAccount } from '@/utils/storage';
 import {
@@ -193,7 +193,7 @@ const getRunStatus = (run: CompareRunState, getModelLabel: (model: string) => st
 const Compare = () => {
   const { isReady, error: workspaceError, retry: retryWorkspace } = useCompareWorkspace();
   const { isSignedIn, userId } = useAuth();
-  const clerk = useClerk();
+  const signIn = useSignIn();
   const { openSettings } = useSettingsPanel();
   const setByokProviderRequest = useSetAtom(byokProviderRequestAtom);
   const shouldReduceMotion = useReducedMotion();
@@ -215,6 +215,7 @@ const Compare = () => {
     start,
     followUp,
     unlockKeysFor,
+    isRefused,
     stop,
     stopColumn,
     retryColumn,
@@ -313,6 +314,12 @@ const Compare = () => {
       isFollowingUp && run ? buildPanes(slots, run.columns, { includeNewSlots: false }) : allPanes,
     [allPanes, isFollowingUp, run, slots]
   );
+  const hasOllama = panes.some(({ slot }) => findModel(slot.model)?.provider === 'ollama');
+  const setCompareHasOllama = useSetAtom(compareHasOllamaAtom);
+  useEffect(() => {
+    setCompareHasOllama(hasOllama);
+    return () => setCompareHasOllama(null);
+  }, [hasOllama, setCompareHasOllama]);
   // Columns run in the order the panes show them; samples are numbered only when there are several.
   const entries = useMemo(
     () =>
@@ -560,6 +567,11 @@ const Compare = () => {
         : undefined;
   const runSuiteAgain = () => {
     if (!suiteToRunAgain || runAgainBlocker || !shownExecution) return;
+    if (
+      isRefused(runAgainEntries.map(({ model }) => providerForModel(model.name, model.provider)))
+    ) {
+      return;
+    }
     const blind = Boolean(shownExecution.runs[0]?.blind);
     setSlots(slotsFromColumns(runAgainColumns, { fixedOrder: blind }));
     void runSuite(suiteToRunAgain, runAgainEntries, blind);
@@ -568,6 +580,9 @@ const Compare = () => {
   // panes take its models. If it cannot run, the saved run is shown instead, so its unavailable
   // models stay on their panes for the user to replace.
   const rerun = (stored: ICompareRun) => {
+    if (isRefused(stored.columns.map(({ model, provider }) => providerForModel(model, provider)))) {
+      return;
+    }
     stopSuite();
     setIsFollowUpMode(false);
     setFiles([]);
@@ -1038,7 +1053,7 @@ const Compare = () => {
   const connectActions = (
     <>
       {!isSignedIn && (
-        <Button type="button" onClick={() => void clerk.redirectToSignIn()}>
+        <Button type="button" onClick={signIn}>
           Sign in
           <ArrowRightIcon />
         </Button>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useUser } from '@clerk/react-router';
+import { useUser } from '@/hooks/useAccount';
 
 import {
   OPENROUTER_APP_HEADERS,
@@ -493,7 +493,16 @@ export const useByokModelAvailability = () => {
   const [isListing, setIsListing] = useState(false);
   const [isListIncomplete, setIsListIncomplete] = useState(false);
 
+  const [listAttempt, setListAttempt] = useState(0);
+
   useEffect(() => subscribeVault(() => setVaultVersion((version) => version + 1)), []);
+
+  useEffect(() => {
+    if (!isListIncomplete) return;
+    const listAgain = () => setListAttempt((attempt) => attempt + 1);
+    window.addEventListener('online', listAgain);
+    return () => window.removeEventListener('online', listAgain);
+  }, [isListIncomplete]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -537,7 +546,7 @@ export const useByokModelAvailability = () => {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [accountId, vaultVersion]);
+  }, [accountId, listAttempt, vaultVersion]);
 
   const models = useMemo(() => {
     const catalogNames = new Set(catalogOptions.map(({ name }) => name));

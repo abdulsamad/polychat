@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useAtomValue } from 'jotai';
-import { useUser } from '@clerk/react-router';
+import { useUser } from '@/hooks/useAccount';
 
 import { threadAtom } from '@/store';
 import { getProviderKey, subscribeVault } from '@/utils/byok-vault';

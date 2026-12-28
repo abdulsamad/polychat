@@ -127,6 +127,8 @@ const keptDraftFilesAtom = atom<Record<string, ImageAttachment>>({});
 
 export const speechPlaybackAtom = atom(false);
 export const threadSettingsOpenAtom = atom(false);
+/** Whether Compare, while it is open, has a model of Ollama picked. Null on other pages. */
+export const compareHasOllamaAtom = atom<boolean | null>(null);
 export const NO_CHAT_SEARCH = { isOpen: false, query: '', scrollTop: 0 };
 /** Kept here, as the phone's sidebar leaves the page each time it closes. */
 export const chatSearchAtom = atom(NO_CHAT_SEARCH);

@@ -13,7 +13,9 @@ import {
   SettingsIcon,
   ListRestartIcon,
 } from 'lucide-react';
-import { useClerk, useAuth, useUser } from '@clerk/react-router';
+import { useClerk } from '@clerk/react-router';
+import { useAuth, useOfflineAccount, useSignIn, useUser } from '@/hooks/useAccount';
+import { rememberAccount } from '@/utils/offline-account';
 
 import { resetChatQueueAtom, threadSettingsOpenAtom, waitForPersistence } from '@/store';
 import { openSavedReportsAtom, savedReportsAtom } from '@/store/saved-reports';
@@ -96,6 +98,8 @@ const AppSidebar = () => {
   const { isInNewChat, openNewChat } = useNewChat();
 
   const clerk = useClerk();
+  const signIn = useSignIn();
+  const isAccountOffline = Boolean(useOfflineAccount());
   const { user } = useUser();
   const { isLoaded, isSignedIn, signOut } = useAuth();
   const { setOpenMobile, isMobile } = useSidebar();
@@ -235,8 +239,9 @@ const AppSidebar = () => {
         <SidebarFooter>
           <SidebarMenu className={cn(isLoaded && PANEL)}>
             {/* Signed out there is no account to show, so its two actions sit in plain view.
-                Nothing until Clerk knows which, so a signed-in visitor never sees "Sign in". */}
-            {!isLoaded ? null : isSignedIn ? (
+                Nothing until Clerk knows which, so a signed-in visitor never sees "Sign in". While an
+                account stands in for sign-in, its name isn't known and neither action works. */}
+            {!isLoaded ? null : isSignedIn && !isAccountOffline ? (
               <SidebarMenuItem>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
@@ -288,6 +293,8 @@ const AppSidebar = () => {
                           console.error('Failed to finish saving before logout', error);
                         }
                         setActiveAccount(null);
+                        // Before leaving the page, or these chats could still open offline.
+                        rememberAccount(null);
                         await signOut({ redirectUrl: window.location.origin });
                       }}>
                       <LogOutIcon />
@@ -304,14 +311,14 @@ const AppSidebar = () => {
                     <span>Settings</span>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
-                <SidebarMenuItem>
-                  <SidebarMenuButton
-                    className={PANEL_ROW}
-                    onClick={() => void clerk.redirectToSignIn()}>
-                    <LogInIcon />
-                    <span>Sign in</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
+                {!isAccountOffline && (
+                  <SidebarMenuItem>
+                    <SidebarMenuButton className={PANEL_ROW} onClick={signIn}>
+                      <LogInIcon />
+                      <span>Sign in</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                )}
               </>
             )}
           </SidebarMenu>

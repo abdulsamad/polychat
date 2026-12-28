@@ -8,7 +8,7 @@ import {
   type HTMLAttributes,
 } from 'react';
 import { useAtomValue, useSetAtom, useStore } from 'jotai';
-import { useUser } from '@clerk/react-router';
+import { useUser } from '@/hooks/useAccount';
 import clsx from 'clsx';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { ArrowDownIcon, HistoryIcon, KeyRoundIcon, RotateCcwIcon } from 'lucide-react';
@@ -710,7 +710,7 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
                   <UsageStatus />
                 </>
               ) : (
-                <Empty name={user ? getName(user) : ''} showHints={showHints} />
+                <Empty name={user?.emailAddresses.length ? getName(user) : ''} showHints={showHints} />
               )}
             </div>
           </ScrollArea>

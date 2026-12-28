@@ -35,8 +35,13 @@ const Layout = ({ children }: { children: React.ReactNode }) => {
           <Toaster
             richColors
             position="top-right"
-            offset={{ top: 'calc(4rem + env(safe-area-inset-top, 0px))', right: '1rem' }}
-            mobileOffset={{ top: 'calc(4rem + env(safe-area-inset-top, 0px))' }}
+            offset={{
+              top: 'calc(4rem + env(safe-area-inset-top, 0px) + var(--notice-height, 0px))',
+              right: '1rem',
+            }}
+            mobileOffset={{
+              top: 'calc(4rem + env(safe-area-inset-top, 0px) + var(--notice-height, 0px))',
+            }}
           />
           <ScrollRestoration />
           <Scripts />

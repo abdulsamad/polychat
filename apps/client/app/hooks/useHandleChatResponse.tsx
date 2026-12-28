@@ -1,7 +1,7 @@
 import { useTransition } from 'react';
 import { useAtom, useAtomValue, useSetAtom, useStore } from 'jotai';
 import { getTime } from 'date-fns';
-import { useAuth, useUser } from '@clerk/react-router';
+import { useAuth, useUser } from '@/hooks/useAccount';
 import axios from 'axios';
 import { toast } from 'sonner';
 import useSound from 'use-sound';
