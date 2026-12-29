@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState, type Ref } from 'react';
-import { SlidersHorizontalIcon } from 'lucide-react';
+import { useRef, useState, type Ref } from 'react';
 import { toast } from 'sonner';
 
 import type { enabledModelsType } from 'utils';
@@ -14,7 +13,6 @@ import {
 import { toAssistantSettings, type Assistant } from '@/utils/assistants';
 import { useAssistantPicker } from '@/hooks/useAssistantPicker';
 import type { ByokProvider } from '@/utils/byok-vault';
-import { cn } from '@/utils';
 import { setUserSettings } from '@/utils/storage';
 import ThreadSettingsFields from '@/components/ThreadSettingsFields';
 import type { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
@@ -33,6 +31,7 @@ interface ThreadDefaultsSectionProps {
   onOpenAssistantForm: (id?: string) => void;
   onOpenSettings: (target: UserSettingsScrollTarget) => void;
   onAddProviderKey: (provider: ByokProvider) => void;
+  onSaved: () => void;
 }
 
 const ThreadDefaultsSection = ({
@@ -45,21 +44,8 @@ const ThreadDefaultsSection = ({
   onOpenAssistantForm,
   onOpenSettings,
   onAddProviderKey,
+  onSaved,
 }: ThreadDefaultsSectionProps) => {
-  // A quiet "Saved" by the heading instead of a toast for every tap or slider step.
-  // The word stays while it fades out, then clears, so the next save is announced again.
-  const [saved, setSaved] = useState<'shown' | 'fading' | null>(null);
-  const savedTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(savedTimer.current), []);
-  const flashSaved = () => {
-    setSaved('shown');
-    clearTimeout(savedTimer.current);
-    savedTimer.current = setTimeout(() => {
-      setSaved('fading');
-      savedTimer.current = setTimeout(() => setSaved(null), 200);
-    }, 1500);
-  };
-
   const { preparePreferredModel } = useAssistantPicker(availability);
   const [assistantNotice, setAssistantNotice] = useState<AssistantNotice | null>(null);
   const latestSettings = useRef(threadSettings);
@@ -72,7 +58,7 @@ const ThreadDefaultsSection = ({
     try {
       // In turn, so an older change that had to make room can't be written over a newer one.
       await enqueuePersistence(() => setUserSettings(nextSettings));
-      flashSaved();
+      onSaved();
     } catch (error) {
       console.error('Failed to save user settings', error);
       toast.error("Couldn't save your defaults. Check that this browser allows site storage.", {
@@ -103,25 +89,10 @@ const ThreadDefaultsSection = ({
   return (
     <section
       ref={sectionRef}
+      role="group"
+      aria-label="Chat defaults"
       tabIndex={-1}
-      className="outline-none rounded-xl border border-primary/20 bg-primary/[0.035] p-4">
-      <div className="mb-4 flex items-start gap-3">
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-          <SlidersHorizontalIcon className="size-4" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <h2 className="text-sm font-semibold">New chat defaults</h2>
-          <p className="text-xs text-muted-foreground">These settings apply to new chats.</p>
-        </div>
-        <span
-          role="status"
-          className={cn(
-            'text-xs text-muted-foreground transition-opacity duration-200 ease-[var(--ease-out)] motion-reduce:transition-none',
-            saved === 'shown' ? 'opacity-100' : 'opacity-0'
-          )}>
-          {saved ? 'Saved' : ''}
-        </span>
-      </div>
+      className="scroll-mt-32 outline-none">
       <ThreadSettingsFields
         settings={threadSettings}
         scope="defaults"

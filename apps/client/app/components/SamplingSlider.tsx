@@ -63,9 +63,15 @@ const SamplingSlider = ({
   return (
     <div className="grid gap-2">
       <div className="flex min-h-6 items-center justify-between gap-2 text-xs">
-        <span className="font-medium text-foreground">{label}</span>
+        <span className="text-sm font-medium text-foreground">{label}</span>
         <span className="flex items-center gap-1 text-muted-foreground tabular-nums">
-          {readout}
+          <span
+            className={cn(
+              'rounded-full border border-border/70 px-2 py-0.5 transition-colors duration-150 ease-[var(--ease-out)]',
+              !isAuto && !ignored && 'border-primary/40 bg-primary/10 text-foreground'
+            )}>
+            {readout}
+          </span>
           {!isAuto && !ignored && (
             <button
               type="button"
@@ -89,7 +95,7 @@ const SamplingSlider = ({
         value={[shown]}
         disabled={ignored}
         onValueChange={([next]) => onChange(Number(next.toFixed(decimals)))}
-        className="relative flex h-6 w-full touch-none items-center select-none data-[disabled]:cursor-not-allowed">
+        className="stepped-slider relative flex h-6 w-full touch-none items-center select-none data-[disabled]:cursor-not-allowed">
         <SliderPrimitive.Track className="relative h-1.5 w-full grow overflow-hidden rounded-full bg-primary/20 data-[disabled]:bg-muted">
           <SliderPrimitive.Range
             className={cn(
@@ -104,7 +110,7 @@ const SamplingSlider = ({
           aria-valuetext={valueText}
           className={cn(
             // 20px thumb with a 44px touch area.
-            "relative block size-5 rounded-full border-2 border-primary shadow-sm outline-none transition-colors duration-150 ease-[var(--ease-out)] after:absolute after:-inset-3 after:content-[''] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background data-[disabled]:invisible",
+            "relative block size-5 rounded-full border-2 border-primary shadow-sm outline-none transition-[background-color,scale] duration-150 ease-[var(--ease-out)] after:absolute after:-inset-3 active:scale-115 motion-reduce:active:scale-100 [@media(hover:hover)]:hover:scale-110 [@media(hover:hover)]:hover:active:scale-115 after:content-[''] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background data-[disabled]:invisible",
             isAuto ? 'bg-background' : 'bg-primary'
           )}
         />

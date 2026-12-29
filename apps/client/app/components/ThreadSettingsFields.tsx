@@ -1,6 +1,7 @@
 import { useId, type ReactNode } from 'react';
 
 import { useAtomValue } from 'jotai';
+import { GlobeIcon, ImagesIcon, TerminalIcon, type LucideIcon } from 'lucide-react';
 
 import type { enabledModelsType, profilesType } from 'utils';
 import { getHostedReasoning, getProfileSampling, imageSizes, profileGroups, profiles } from 'utils';
@@ -51,7 +52,6 @@ import { useHasProviderKey, useProviderKeyStatus } from '@/hooks/useProviderKeyS
 import type { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
 import InfoBox from '@/components/InfoBox';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import {
   Select,
@@ -62,11 +62,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
 import AssistantNoticeText from '@/components/AssistantNoticeText';
 import ContextLength from '@/components/ContextLength';
 import { ModelCombobox } from '@/components/ModelCombobox';
 import ReplyLimit from '@/components/ReplyLimit';
 import SamplingSlider from '@/components/SamplingSlider';
+import SettingsCard from '@/components/SettingsCard';
 import ThinkingLevel from '@/components/ThinkingLevel';
 import VaultLockedNotice from '@/components/Vault/VaultLockedNotice';
 
@@ -291,7 +293,6 @@ const ThreadSettingsFields = ({
     : 'Control the response in this chat';
   // Inside the tinted defaults card, fields keep a solid fill so they read as fields.
   const fieldClassName = isDefaults ? 'bg-background/70' : undefined;
-  const card = 'rounded-xl border border-border/60 bg-muted/30';
   const infoBox = (label: string, rows: [term: string, text: string][]) => (
     <InfoBox label={label}>
       <dl className="grid gap-2.5 [&_dd]:text-muted-foreground [&_dt]:font-medium">
@@ -311,16 +312,26 @@ const ThreadSettingsFields = ({
     description: string,
     checked: boolean,
     onCheckedChange: (checked: boolean) => void,
-    checkboxDisabled = false,
-    more?: ReactNode
+    isDisabled = false,
+    more?: ReactNode,
+    Icon?: LucideIcon
   ) => (
     <label
       htmlFor={id(name)}
       className={cn(
         'flex items-center justify-between gap-3',
-        checkboxDisabled ? 'cursor-not-allowed' : 'cursor-pointer'
+        isDisabled ? 'cursor-not-allowed' : 'cursor-pointer'
       )}>
-      <span className="grid gap-1">
+      {Icon && (
+        <span
+          className={cn(
+            'flex size-8 shrink-0 items-center justify-center self-start rounded-lg transition-colors duration-200 ease-[var(--ease-out)]',
+            checked ? 'bg-primary/10 text-primary' : 'bg-muted text-muted-foreground'
+          )}>
+          <Icon aria-hidden="true" className="size-4" />
+        </span>
+      )}
+      <span className="grid flex-1 gap-1">
         <span className="flex items-center gap-1">
           <span id={id(`${name}-title`)} className="text-sm font-medium leading-none">
             {title}
@@ -331,13 +342,13 @@ const ThreadSettingsFields = ({
           {description}
         </span>
       </span>
-      <Checkbox
+      <Switch
         id={id(name)}
         aria-labelledby={id(`${name}-title`)}
         aria-describedby={id(`${name}-description`)}
         checked={checked}
-        disabled={checkboxDisabled}
-        onCheckedChange={(value) => onCheckedChange(value === true)}
+        disabled={isDisabled}
+        onCheckedChange={onCheckedChange}
       />
     </label>
   );
@@ -345,180 +356,177 @@ const ThreadSettingsFields = ({
   return (
     // Two columns when the container is wide enough (the Settings dialog), one in the chat menu.
     <div className="@container">
-      <ul className="grid gap-5 @md:grid-cols-2 @md:gap-x-4">
-        {isLocked && (
-          <li className="@md:col-span-2">
-            <VaultLockedNotice />
-          </li>
-        )}
-        <li className="grid content-start gap-2">
-          <label htmlFor={id('model')} className={fieldLabel}>
-            Model
-          </label>
-          <ModelCombobox
-            id={id('model')}
-            models={models}
-            value={model}
-            disabled={disabled}
-            className={fieldClassName}
-            onValueChange={onModelChange}
-            onAddProviderKey={onAddProviderKey}
-            // Not listed while its key is locked: named by its id, as in the composer.
-            placeholder={model}
-          />
-          {modelNotice && <p className="px-1 text-xs text-muted-foreground">{modelNotice}</p>}
-        </li>
-        {isTextModelSelected && (
-          <li className="grid content-start gap-2">
-            <label htmlFor={id('profile')} className={fieldLabel}>
-              Assistant
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
+        {isLocked && <VaultLockedNotice />}
+        <SettingsCard
+          name="model"
+          title={isTextModelSelected ? 'Model & assistant' : 'Model'}
+          className="grid gap-5 @md:grid-cols-2 @md:gap-x-4">
+          <div className="grid content-start gap-2">
+            <label htmlFor={id('model')} className={fieldLabel}>
+              Model
             </label>
-            <Select
+            <ModelCombobox
+              id={id('model')}
+              models={models}
+              value={model}
               disabled={disabled}
-              value={assistant ? `${ASSISTANT_VALUE}${assistant.id}` : profile}
-              onValueChange={(value) => {
-                const picked = assistants.find(({ id }) => `${ASSISTANT_VALUE}${id}` === value);
-                if (picked) onPickAssistant(picked);
-                else onPickProfile(value as profilesType);
-              }}>
-              <SelectTrigger id={id('profile')} className={fieldClassName}>
-                <SelectValue placeholder="Assistant" />
-              </SelectTrigger>
-              <SelectContent>
-                {assistants.length > 0 && (
-                  <SelectGroup>
-                    <SelectLabel className="text-muted-foreground">Your assistants</SelectLabel>
-                    {assistants.map(({ id, name }) => (
-                      <SelectItem key={id} value={`${ASSISTANT_VALUE}${id}`}>
-                        {name}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                )}
-                {builtInGroups.map(([category, items]) => (
-                  <SelectGroup key={category}>
-                    <SelectLabel className="text-muted-foreground capitalize">
-                      {category}
-                    </SelectLabel>
-                    {items.map(({ code, text }) => (
-                      <SelectItem key={code} value={code}>
-                        {text}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                ))}
-              </SelectContent>
-            </Select>
-            {workspaceReady && (
-              <div className="flex flex-wrap gap-x-4 gap-y-1 px-1">
-                {assistant && (
+              className={fieldClassName}
+              onValueChange={onModelChange}
+              onAddProviderKey={onAddProviderKey}
+              // Not listed while its key is locked: named by its id, as in the composer.
+              placeholder={model}
+            />
+            {modelNotice && <p className="px-1 text-xs text-muted-foreground">{modelNotice}</p>}
+          </div>
+          {isTextModelSelected && (
+            <div className="grid content-start gap-2 [&>p:empty]:absolute">
+              <label htmlFor={id('profile')} className={fieldLabel}>
+                Assistant
+              </label>
+              <Select
+                disabled={disabled}
+                value={assistant ? `${ASSISTANT_VALUE}${assistant.id}` : profile}
+                onValueChange={(value) => {
+                  const picked = assistants.find(({ id }) => `${ASSISTANT_VALUE}${id}` === value);
+                  if (picked) onPickAssistant(picked);
+                  else onPickProfile(value as profilesType);
+                }}>
+                <SelectTrigger id={id('profile')} className={fieldClassName}>
+                  <SelectValue placeholder="Assistant" />
+                </SelectTrigger>
+                <SelectContent>
+                  {assistants.length > 0 && (
+                    <SelectGroup>
+                      <SelectLabel className="text-muted-foreground">Your assistants</SelectLabel>
+                      {assistants.map(({ id, name }) => (
+                        <SelectItem key={id} value={`${ASSISTANT_VALUE}${id}`}>
+                          {name}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  )}
+                  {builtInGroups.map(([category, items]) => (
+                    <SelectGroup key={category}>
+                      <SelectLabel className="text-muted-foreground capitalize">
+                        {category}
+                      </SelectLabel>
+                      {items.map(({ code, text }) => (
+                        <SelectItem key={code} value={code}>
+                          {text}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  ))}
+                </SelectContent>
+              </Select>
+              {workspaceReady && (
+                <div className="flex flex-wrap gap-x-4 gap-y-1 px-1">
+                  {assistant && (
+                    <Button
+                      type="button"
+                      variant="link"
+                      className="h-auto min-w-0 max-w-full p-0 text-xs font-medium pointer-coarse:min-h-11"
+                      onClick={() => onOpenAssistantForm(assistant.id)}>
+                      <span className="truncate">Edit {assistant.name}</span>
+                    </Button>
+                  )}
                   <Button
                     type="button"
                     variant="link"
-                    className="h-auto min-w-0 max-w-full p-0 text-xs font-medium pointer-coarse:min-h-11"
-                    onClick={() => onOpenAssistantForm(assistant.id)}>
-                    <span className="truncate">Edit {assistant.name}</span>
+                    className="h-auto p-0 text-xs font-medium pointer-coarse:min-h-11"
+                    onClick={() => onOpenAssistantForm()}>
+                    New assistant
                   </Button>
-                )}
-                <Button
-                  type="button"
-                  variant="link"
-                  className="h-auto p-0 text-xs font-medium pointer-coarse:min-h-11"
-                  onClick={() => onOpenAssistantForm()}>
-                  New assistant
-                </Button>
+                </div>
+              )}
+              <AssistantNoticeText
+                className="px-1"
+                notice={
+                  deletedAssistantName
+                    ? {
+                        text: `${deletedAssistantName} was deleted, so ${isDefaults ? 'new chats use' : 'this chat uses'} Normal.`,
+                      }
+                    : assistantNotice
+                }
+                onAddProviderKey={onAddProviderKey}
+              />
+            </div>
+          )}
+          {isImageModelSelected && (
+            <div className="grid content-start gap-2">
+              <label htmlFor={id('image-size')} className={fieldLabel}>
+                Image size
+              </label>
+              <Select
+                value={selectedImageSize}
+                onValueChange={(value) => updateModelConfig({ size: value })}>
+                <SelectTrigger id={id('image-size')} className={fieldClassName}>
+                  <SelectValue placeholder="Image Size" />
+                </SelectTrigger>
+                <SelectContent>
+                  {imageSizeConfig.options.map((size) => (
+                    <SelectItem key={size} value={size}>
+                      {size}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+          {isDallE3Selected && (
+            <>
+              <div className="grid content-start gap-2">
+                <label htmlFor={id('quality')} className={fieldLabel}>
+                  Quality
+                </label>
+                <Select
+                  value={
+                    'quality' in modelConfig && typeof modelConfig.quality === 'string'
+                      ? modelConfig.quality
+                      : 'standard'
+                  }
+                  onValueChange={(value) => updateModelConfig({ quality: value })}>
+                  <SelectTrigger id={id('quality')} className={fieldClassName}>
+                    <SelectValue placeholder="Quality" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="standard">Standard</SelectItem>
+                    <SelectItem value="hd">HD</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
-            )}
-            <AssistantNoticeText
-              className="px-1"
-              notice={
-                deletedAssistantName
-                  ? {
-                      text: `${deletedAssistantName} was deleted, so ${isDefaults ? 'new chats use' : 'this chat uses'} Normal.`,
-                    }
-                  : assistantNotice
-              }
-              onAddProviderKey={onAddProviderKey}
-            />
-          </li>
-        )}
-        {isImageModelSelected && (
-          <li className="grid content-start gap-2">
-            <label htmlFor={id('image-size')} className={fieldLabel}>
-              Image size
-            </label>
-            <Select
-              value={selectedImageSize}
-              onValueChange={(value) => updateModelConfig({ size: value })}>
-              <SelectTrigger id={id('image-size')} className={fieldClassName}>
-                <SelectValue placeholder="Image Size" />
-              </SelectTrigger>
-              <SelectContent>
-                {imageSizeConfig.options.map((size) => (
-                  <SelectItem key={size} value={size}>
-                    {size}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </li>
-        )}
-        {isDallE3Selected && (
-          <>
-            <li className="grid content-start gap-2">
-              <label htmlFor={id('quality')} className={fieldLabel}>
-                Quality
-              </label>
-              <Select
-                value={
-                  'quality' in modelConfig && typeof modelConfig.quality === 'string'
-                    ? modelConfig.quality
-                    : 'standard'
-                }
-                onValueChange={(value) => updateModelConfig({ quality: value })}>
-                <SelectTrigger id={id('quality')} className={fieldClassName}>
-                  <SelectValue placeholder="Quality" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="standard">Standard</SelectItem>
-                  <SelectItem value="hd">HD</SelectItem>
-                </SelectContent>
-              </Select>
-            </li>
-            <li className="grid content-start gap-2">
-              <label htmlFor={id('style')} className={fieldLabel}>
-                Style
-              </label>
-              <Select
-                value={
-                  'style' in modelConfig && typeof modelConfig.style === 'string'
-                    ? modelConfig.style
-                    : 'vivid'
-                }
-                onValueChange={(value) => updateModelConfig({ style: value })}>
-                <SelectTrigger id={id('style')} className={fieldClassName}>
-                  <SelectValue placeholder="Style" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="vivid">Vivid</SelectItem>
-                  <SelectItem value="natural">Natural</SelectItem>
-                </SelectContent>
-              </Select>
-            </li>
-          </>
-        )}
+              <div className="grid content-start gap-2">
+                <label htmlFor={id('style')} className={fieldLabel}>
+                  Style
+                </label>
+                <Select
+                  value={
+                    'style' in modelConfig && typeof modelConfig.style === 'string'
+                      ? modelConfig.style
+                      : 'vivid'
+                  }
+                  onValueChange={(value) => updateModelConfig({ style: value })}>
+                  <SelectTrigger id={id('style')} className={fieldClassName}>
+                    <SelectValue placeholder="Style" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="vivid">Vivid</SelectItem>
+                    <SelectItem value="natural">Natural</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </>
+          )}
+        </SettingsCard>
 
         {isVideoModelSelected && (
-          <li className="@md:col-span-2">
-            <div className={cn('grid gap-3 px-3 py-3', card)}>
-              <div className="grid gap-1">
-                <p className="text-sm font-medium">Video output</p>
-                <p className="text-xs text-muted-foreground">
-                  {videoPrice
-                    ? `This clip: ${videoPrice}.`
-                    : 'This model lists no price for this clip.'}
-                </p>
-              </div>
+          <SettingsCard
+            title="Video output"
+            description={
+              videoPrice ? `This clip: ${videoPrice}.` : 'This model lists no price for this clip.'
+            }>
+            <div className="grid gap-3">
               <div className="grid grid-cols-2 gap-3">
                 <label className="grid gap-1 text-xs text-muted-foreground">
                   Duration
@@ -574,10 +582,10 @@ const ThreadSettingsFields = ({
               </label>
               <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-border/60 bg-background/50 px-3 py-2 text-xs text-muted-foreground">
                 Generate audio
-                <Checkbox
+                <Switch
                   checked={videoSettings.generateAudio}
                   disabled={videoCapabilities?.generateAudio === false}
-                  onCheckedChange={(value) => updateModelConfig({ generateAudio: value === true })}
+                  onCheckedChange={(generateAudio) => updateModelConfig({ generateAudio })}
                 />
               </label>
               <label className="grid gap-1 text-xs text-muted-foreground">
@@ -594,17 +602,17 @@ const ThreadSettingsFields = ({
                 />
               </label>
             </div>
-          </li>
+          </SettingsCard>
         )}
 
         {/* Settings tied to the model sit together, right after it. */}
         {isTextModelSelected && (
-          <li className="@md:col-span-2">
-            <div className={cn('grid gap-3 px-3 py-3', card)}>
-              <div className="grid gap-1">
-                <p className="text-sm font-medium">Generation</p>
-                <p className="text-xs text-muted-foreground">{generationDescription}</p>
-              </div>
+          <>
+            <SettingsCard
+              name="generation"
+              title="Generation"
+              description={generationDescription}
+              hasRows>
               {thinkingLevels.length > 0 && (
                 <ThinkingLevel
                   levels={thinkingLevels}
@@ -615,35 +623,39 @@ const ThreadSettingsFields = ({
                   onChange={(reasoning) => updateModelConfig({ reasoning })}
                 />
               )}
-              <SamplingSlider
-                label="Temperature"
-                value={modelConfig.temperature}
-                autoValue={profileSampling.temperature}
-                autoSource={profileSource}
-                min={0}
-                max={getTemperatureMax(modelProvider)}
-                step={0.1}
-                decimals={1}
-                ends={['Focused', 'Creative']}
-                ignored={Boolean(ignoredSampling.temperature)}
-                onChange={(temperature) => updateModelConfig({ temperature })}
-              />
-              {temperatureNote && (
-                <p className="text-xs text-muted-foreground">{temperatureNote}</p>
-              )}
-              <SamplingSlider
-                label="Top P"
-                value={modelConfig.topP}
-                autoValue={profileSampling.topP}
-                autoSource={profileSource}
-                min={0}
-                max={1}
-                step={0.05}
-                decimals={2}
-                ignored={Boolean(ignoredSampling.topP)}
-                onChange={(topP) => updateModelConfig({ topP })}
-              />
-              {topPNote && <p className="text-xs text-muted-foreground">{topPNote}</p>}
+              <div className="grid gap-2">
+                <SamplingSlider
+                  label="Temperature"
+                  value={modelConfig.temperature}
+                  autoValue={profileSampling.temperature}
+                  autoSource={profileSource}
+                  min={0}
+                  max={getTemperatureMax(modelProvider)}
+                  step={0.1}
+                  decimals={1}
+                  ends={['Focused', 'Creative']}
+                  ignored={Boolean(ignoredSampling.temperature)}
+                  onChange={(temperature) => updateModelConfig({ temperature })}
+                />
+                {temperatureNote && (
+                  <p className="text-xs text-muted-foreground">{temperatureNote}</p>
+                )}
+              </div>
+              <div className="grid gap-2">
+                <SamplingSlider
+                  label="Top P"
+                  value={modelConfig.topP}
+                  autoValue={profileSampling.topP}
+                  autoSource={profileSource}
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  decimals={2}
+                  ignored={Boolean(ignoredSampling.topP)}
+                  onChange={(topP) => updateModelConfig({ topP })}
+                />
+                {topPNote && <p className="text-xs text-muted-foreground">{topPNote}</p>}
+              </div>
               {isByokModelAvailable && (
                 <ReplyLimit
                   value={modelConfig.maxTokens}
@@ -652,176 +664,8 @@ const ThreadSettingsFields = ({
                   onChange={(maxTokens) => updateModelConfig({ maxTokens })}
                 />
               )}
-            </div>
-          </li>
-        )}
-
-        {isTextModelSelected && (
-          <li className="@md:col-span-2">
-            <div className={cn('grid gap-2 px-3 py-2.5', card)}>
-              {toggleRow(
-                'web-search',
-                'Web search',
-                setsSearchForLater
-                  ? alwaysSearches
-                    ? 'For new chats that use another model. This one always searches the web, and the provider may charge for each search.'
-                    : isByokModelAvailable
-                      ? 'For new chats that use a model with its own search, which this one lacks. The provider may charge for each search.'
-                      : "For new chats that use a model on your own key. The provider may charge for each search. Free models don't search."
-                  : searchUnavailable
-                    ? searchUnavailableText[searchUnavailable]
-                    : usesFirecrawl
-                      ? 'Searches the web and opens links with Firecrawl, using your Firecrawl credits.'
-                      : webAccess.mayLackSources
-                        ? 'Finds current information. The provider may charge for each search.'
-                        : 'Finds current information and lists its sources. The provider may charge for each search.',
-                isSearchOn || (alwaysSearches && !setsSearchForLater),
-                setSearch,
-                !setsSearchForLater && !canSearch && !isSearchOn
-              )}
-              {!isByokModelAvailable && !(isDefaults && hasAnyKey) && (
-                <Button
-                  type="button"
-                  variant="link"
-                  className="h-auto justify-start p-0 text-xs pointer-coarse:min-h-11"
-                  onClick={() => onOpenSettings('byok')}>
-                  Add your own key to search the web
-                </Button>
-              )}
-              {usesFirecrawl && !hasFirecrawlKey && (
-                <Button
-                  type="button"
-                  variant="link"
-                  className="h-auto justify-start p-0 text-xs pointer-coarse:min-h-11"
-                  onClick={() => onOpenSettings('tools')}>
-                  Add a Firecrawl key
-                </Button>
-              )}
-              {canPickSearchService && (
-                <div className="flex items-center justify-between gap-3">
-                  <span id={id('search-with')} className="text-xs text-muted-foreground">
-                    Search with
-                  </span>
-                  <Select
-                    value={usesFirecrawl && isFirecrawlPicked ? 'firecrawl' : 'built-in'}
-                    onValueChange={(value) =>
-                      updateModelConfig({
-                        searchWith: value === 'firecrawl' ? value : undefined,
-                        // Without a search of its own, on would still mean Firecrawl.
-                        ...(value !== 'firecrawl' && !webAccess.search && { webSearch: undefined }),
-                      })
-                    }>
-                    <SelectTrigger
-                      aria-labelledby={id('search-with')}
-                      className={cn('h-9 w-36 pointer-coarse:h-11', fieldClassName)}>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="built-in">Built-in</SelectItem>
-                      <SelectItem value="firecrawl">Firecrawl</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              )}
-              {canSearch && isHeldBack && (
-                <p className="text-xs text-muted-foreground">
-                  {describeWebHeldBack(webAccess, searchService)}
-                </p>
-              )}
-              {canSearch && !isHeldBack && usesFirecrawl && (
-                <p className="text-xs text-muted-foreground">
-                  {opensLinksAnyway
-                    ? 'With search off, the provider still opens links in your message.'
-                    : 'Links in your message are opened only with search on.'}
-                </p>
-              )}
-              {canSearch && !isHeldBack && !usesFirecrawl && webAccess.links && (
-                <p className="text-xs text-muted-foreground">
-                  {opensLinksAnyway
-                    ? 'Links in your message are opened even with search off.'
-                    : 'Links in your message are opened only with search on.'}
-                </p>
-              )}
-              {canSearch && !isHeldBack && !usesFirecrawl && webAccess.searchOpensLinks && (
-                <p className="text-xs text-muted-foreground">
-                  On this model, links in your message are opened only with search on.
-                </p>
-              )}
-              {canSearch && !usesFirecrawl && webAccess.replacesImageTool && (
-                <p className="text-xs text-muted-foreground">
-                  On this model, replies that search the web or open a link can&apos;t make
-                  pictures.
-                </p>
-              )}
-            </div>
-          </li>
-        )}
-
-        {isTextModelSelected && (
-          <li className="@md:col-span-2">
-            <div className={cn('grid gap-2 px-3 py-2.5', card)}>
-              {toggleRow(
-                'image-search',
-                'Find pictures',
-                imageSearchUnavailable
-                  ? imageSearchUnavailableText[imageSearchUnavailable]
-                  : 'Shows pictures from the web in replies when you ask for them, also with web search off. Uses your Firecrawl credits.',
-                findsImages,
-                (checked) => updateModelConfig(toImageSearchChange(checked)),
-                Boolean(imageSearchUnavailable)
-              )}
-              {imageSearchUnavailable === 'firecrawl-key' && (
-                <Button
-                  type="button"
-                  variant="link"
-                  className="h-auto justify-start p-0 text-xs pointer-coarse:min-h-11"
-                  onClick={() => onOpenSettings('tools')}>
-                  Add a Firecrawl key
-                </Button>
-              )}
-              {!imageSearchUnavailable && webAccess.replacesImageTool && (
-                <p className="text-xs text-muted-foreground">
-                  On this model, replies that open a link can&apos;t find pictures.
-                </p>
-              )}
-            </div>
-          </li>
-        )}
-
-        {isTextModelSelected && (
-          <li className="@md:col-span-2">
-            <div className={cn('px-3 py-2.5', card)}>
-              {toggleRow(
-                'python',
-                'Run Python',
-                pythonUnavailable
-                  ? pythonUnavailableText[pythonUnavailable]
-                  : 'Works out numbers, reads your files and makes charts and documents, in your browser.',
-                !pythonUnavailable && modelConfig.pythonTool !== false,
-                (checked) => updateModelConfig(toPythonChange(checked)),
-                Boolean(pythonUnavailable),
-                !pythonUnavailable &&
-                  infoBox('What Python can do', [
-                    ['Files it reads', 'CSV, Excel, JSON, Parquet, Word, PowerPoint and PDF'],
-                    ['Libraries', 'NumPy, pandas, SciPy, scikit-learn, statsmodels and SymPy'],
-                    [
-                      'Where it runs',
-                      'In your browser, with no internet access. The first use downloads about 21 MB, and some libraries add more when first used.',
-                    ],
-                  ])
-              )}
-              {!pythonUnavailable && webAccess.replacesImageTool && (
-                <p className="mt-2 text-xs text-muted-foreground">
-                  On this model, replies that open a link can&apos;t run Python.
-                </p>
-              )}
-            </div>
-          </li>
-        )}
-
-        {isTextModelSelected && (
-          <li className="@md:col-span-2">
-            <div className={cn('px-3 py-2.5', card)}>
+            </SettingsCard>
+            <SettingsCard name="memory" title="Memory">
               {toggleRow(
                 'preserve-context',
                 'Remember the chat',
@@ -845,12 +689,168 @@ const ThreadSettingsFields = ({
                 onChange={(value) => onChange({ contextMessageLimit: value })}
                 freeModel={!isByokModelAvailable}
               />
-            </div>
-          </li>
+            </SettingsCard>
+            <SettingsCard name="tools" title="Tools" hasRows>
+              <div className="grid gap-2">
+                {toggleRow(
+                  'web-search',
+                  'Web search',
+                  setsSearchForLater
+                    ? alwaysSearches
+                      ? 'For new chats that use another model. This one always searches the web, and the provider may charge for each search.'
+                      : isByokModelAvailable
+                        ? 'For new chats that use a model with its own search, which this one lacks. The provider may charge for each search.'
+                        : "For new chats that use a model on your own key. The provider may charge for each search. Free models don't search."
+                    : searchUnavailable
+                      ? searchUnavailableText[searchUnavailable]
+                      : usesFirecrawl
+                        ? 'Searches the web and opens links with Firecrawl, using your Firecrawl credits.'
+                        : webAccess.mayLackSources
+                          ? 'Finds current information. The provider may charge for each search.'
+                          : 'Finds current information and lists its sources. The provider may charge for each search.',
+                  isSearchOn || (alwaysSearches && !setsSearchForLater),
+                  setSearch,
+                  !setsSearchForLater && !canSearch && !isSearchOn,
+                  undefined,
+                  GlobeIcon
+                )}
+                {!isByokModelAvailable && !(isDefaults && hasAnyKey) && (
+                  <Button
+                    type="button"
+                    variant="link"
+                    className="ml-11 h-auto justify-start p-0 text-xs pointer-coarse:min-h-11"
+                    onClick={() => onOpenSettings('byok')}>
+                    Add your own key to search the web
+                  </Button>
+                )}
+                {usesFirecrawl && !hasFirecrawlKey && (
+                  <Button
+                    type="button"
+                    variant="link"
+                    className="ml-11 h-auto justify-start p-0 text-xs pointer-coarse:min-h-11"
+                    onClick={() => onOpenSettings('tools')}>
+                    Add a Firecrawl key
+                  </Button>
+                )}
+                {canPickSearchService && (
+                  <div className="ml-11 flex items-center justify-between gap-3">
+                    <span id={id('search-with')} className="text-xs text-muted-foreground">
+                      Search with
+                    </span>
+                    <Select
+                      value={usesFirecrawl && isFirecrawlPicked ? 'firecrawl' : 'built-in'}
+                      onValueChange={(value) =>
+                        updateModelConfig({
+                          searchWith: value === 'firecrawl' ? value : undefined,
+                          // Without a search of its own, on would still mean Firecrawl.
+                          ...(value !== 'firecrawl' &&
+                            !webAccess.search && { webSearch: undefined }),
+                        })
+                      }>
+                      <SelectTrigger
+                        aria-labelledby={id('search-with')}
+                        className={cn('h-9 w-36 pointer-coarse:h-11', fieldClassName)}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="built-in">Built-in</SelectItem>
+                        <SelectItem value="firecrawl">Firecrawl</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+                {canSearch && isHeldBack && (
+                  <p className="ml-11 text-xs text-muted-foreground">
+                    {describeWebHeldBack(webAccess, searchService)}
+                  </p>
+                )}
+                {canSearch && !isHeldBack && usesFirecrawl && (
+                  <p className="ml-11 text-xs text-muted-foreground">
+                    {opensLinksAnyway
+                      ? 'With search off, the provider still opens links in your message.'
+                      : 'Links in your message are opened only with search on.'}
+                  </p>
+                )}
+                {canSearch && !isHeldBack && !usesFirecrawl && webAccess.links && (
+                  <p className="ml-11 text-xs text-muted-foreground">
+                    {opensLinksAnyway
+                      ? 'Links in your message are opened even with search off.'
+                      : 'Links in your message are opened only with search on.'}
+                  </p>
+                )}
+                {canSearch && !isHeldBack && !usesFirecrawl && webAccess.searchOpensLinks && (
+                  <p className="ml-11 text-xs text-muted-foreground">
+                    On this model, links in your message are opened only with search on.
+                  </p>
+                )}
+                {canSearch && !usesFirecrawl && webAccess.replacesImageTool && (
+                  <p className="ml-11 text-xs text-muted-foreground">
+                    On this model, replies that search the web or open a link can&apos;t make
+                    pictures.
+                  </p>
+                )}
+              </div>
+              <div className="grid gap-2">
+                {toggleRow(
+                  'image-search',
+                  'Find pictures',
+                  imageSearchUnavailable
+                    ? imageSearchUnavailableText[imageSearchUnavailable]
+                    : 'Shows pictures from the web in replies when you ask for them, also with web search off. Uses your Firecrawl credits.',
+                  findsImages,
+                  (checked) => updateModelConfig(toImageSearchChange(checked)),
+                  Boolean(imageSearchUnavailable),
+                  undefined,
+                  ImagesIcon
+                )}
+                {imageSearchUnavailable === 'firecrawl-key' && (
+                  <Button
+                    type="button"
+                    variant="link"
+                    className="ml-11 h-auto justify-start p-0 text-xs pointer-coarse:min-h-11"
+                    onClick={() => onOpenSettings('tools')}>
+                    Add a Firecrawl key
+                  </Button>
+                )}
+                {!imageSearchUnavailable && webAccess.replacesImageTool && (
+                  <p className="ml-11 text-xs text-muted-foreground">
+                    On this model, replies that open a link can&apos;t find pictures.
+                  </p>
+                )}
+              </div>
+              <div>
+                {toggleRow(
+                  'python',
+                  'Run Python',
+                  pythonUnavailable
+                    ? pythonUnavailableText[pythonUnavailable]
+                    : 'Works out numbers, reads your files and makes charts and documents, in your browser.',
+                  !pythonUnavailable && modelConfig.pythonTool !== false,
+                  (checked) => updateModelConfig(toPythonChange(checked)),
+                  Boolean(pythonUnavailable),
+                  !pythonUnavailable &&
+                    infoBox('What Python can do', [
+                      ['Files it reads', 'CSV, Excel, JSON, Parquet, Word, PowerPoint and PDF'],
+                      ['Libraries', 'NumPy, pandas, SciPy, scikit-learn, statsmodels and SymPy'],
+                      [
+                        'Where it runs',
+                        'In your browser, with no internet access. The first use downloads about 21 MB, and some libraries add more when first used.',
+                      ],
+                    ]),
+                  TerminalIcon
+                )}
+                {!pythonUnavailable && webAccess.replacesImageTool && (
+                  <p className="mt-2 ml-11 text-xs text-muted-foreground">
+                    On this model, replies that open a link can&apos;t run Python.
+                  </p>
+                )}
+              </div>
+            </SettingsCard>
+          </>
         )}
-        {IS_SPEECH_SYNTHESIS_SUPPORTED() && isTextModelSelected && (
-          <li>
-            <div className={cn('h-full px-3 py-2.5', card)}>
+        <SettingsCard name="preferences" title="Preferences" hasRows>
+          {IS_SPEECH_SYNTHESIS_SUPPORTED() && isTextModelSelected && (
+            <div>
               {toggleRow(
                 'speech',
                 'Speak results',
@@ -859,10 +859,8 @@ const ThreadSettingsFields = ({
                 (checked) => onChange({ isTextToSpeechEnabled: checked })
               )}
             </div>
-          </li>
-        )}
-        <li>
-          <div className={cn('h-full px-3 py-2.5', card)}>
+          )}
+          <div>
             {toggleRow(
               'usage',
               'Detailed usage',
@@ -871,8 +869,8 @@ const ThreadSettingsFields = ({
               (checked) => onChange({ showDetailedUsage: checked })
             )}
           </div>
-        </li>
-      </ul>
+        </SettingsCard>
+      </div>
     </div>
   );
 };

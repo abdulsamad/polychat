@@ -96,7 +96,7 @@ const SettingsDropdown = () => {
     </div>
   );
   const settingsList = (
-    <div className="p-4">
+    <div className="p-3">
       <ThreadSettingsFields
         settings={thread.settings}
         scope="chat"

@@ -1,7 +1,7 @@
 import { useId, type ReactElement } from 'react';
 import { SlidersHorizontalIcon } from 'lucide-react';
 
-import type { profilesType } from 'utils';
+import { profiles, type profilesType } from 'utils';
 import { cn } from '@/utils';
 import {
   compareProfiles,
@@ -22,6 +22,7 @@ import {
   pythonUnavailableText,
   type PythonUnavailable,
 } from '@/utils/model-capabilities';
+import SamplingSlider from '@/components/SamplingSlider';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
@@ -31,7 +32,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Slider } from '@/components/ui/slider';
+import { Switch } from '@/components/ui/switch';
 
 export const MAX_SAMPLES = 3;
 
@@ -59,7 +60,7 @@ const segmentClass = (isSelected: boolean) =>
   );
 
 /** A labeled pill group for a setting with a few fixed choices. */
-const SegmentedSetting = <T extends string | boolean>({
+const SegmentedSetting = <T extends string>({
   label,
   value,
   options,
@@ -90,6 +91,21 @@ const SegmentedSetting = <T extends string | boolean>({
       ))}
     </div>
   </div>
+);
+
+const SwitchSetting = ({
+  label,
+  checked,
+  onCheckedChange,
+}: {
+  label: string;
+  checked: boolean;
+  onCheckedChange: (checked: boolean) => void;
+}) => (
+  <label className="flex cursor-pointer items-center justify-between gap-3 px-1 text-xs font-medium text-foreground pointer-coarse:min-h-11">
+    {label}
+    <Switch checked={checked} onCheckedChange={onCheckedChange} />
+  </label>
 );
 
 /** A labeled select for a setting whose choices depend on the model. */
@@ -143,11 +159,9 @@ const SlotSettingsPopover = ({
   trigger,
   onChange,
 }: SlotSettingsPopoverProps) => {
-  const temperatureId = useId();
   const profileId = useId();
   const type = model?.type ?? 'text';
   const profile = settings?.profile ?? DEFAULT_PROFILE;
-  const temperature = settings?.temperature ?? getDefaultTemperature(profile);
   const maxTokens = settings?.maxTokens ?? DEFAULT_MAX_TOKENS;
   const ignoredTemperature =
     model?.provider && getIgnoredSampling(model.provider, model.name).temperature;
@@ -196,32 +210,22 @@ const SlotSettingsPopover = ({
 
         {type === 'text' && (
           <>
-            <div className="flex flex-col gap-2 px-1">
-              <div className="flex items-center justify-between">
-                <label htmlFor={temperatureId} className="text-xs font-medium text-foreground">
-                  Temperature
-                </label>
-                <span className="font-mono text-xs text-muted-foreground tabular-nums">
-                  {temperature.toFixed(1)}
-                </span>
-              </div>
-              <Slider
-                id={temperatureId}
+            <div className="grid gap-2 px-1">
+              <SamplingSlider
+                label="Temperature"
+                value={settings?.temperature}
+                autoValue={getDefaultTemperature(profile)}
+                autoSource={`${profiles.find(({ code }) => code === profile)?.text ?? 'Normal'} profile`}
                 min={0}
                 max={2}
                 step={0.1}
-                value={[temperature]}
-                disabled={Boolean(ignoredTemperature)}
-                aria-label="Temperature"
-                onValueChange={([value]) => update({ temperature: value })}
+                decimals={1}
+                ends={['Focused', 'Creative']}
+                ignored={Boolean(ignoredTemperature)}
+                onChange={(temperature) => update({ temperature })}
               />
-              {ignoredTemperature ? (
+              {ignoredTemperature && (
                 <p className="text-[0.6875rem] text-muted-foreground">{ignoredTemperature}</p>
-              ) : (
-                <p className="flex justify-between text-[0.6875rem] text-muted-foreground">
-                  <span>Focused</span>
-                  <span>Creative</span>
-                </p>
               )}
             </div>
 
@@ -274,14 +278,10 @@ const SlotSettingsPopover = ({
                 </p>
               </div>
             ) : (
-              <SegmentedSetting
+              <SwitchSetting
                 label="Run Python"
-                value={settings?.pythonTool !== false}
-                options={[
-                  { value: false, text: 'Off' },
-                  { value: true, text: 'On' },
-                ]}
-                onSelect={(isOn) => update({ pythonTool: isOn ? undefined : false })}
+                checked={settings?.pythonTool !== false}
+                onCheckedChange={(isOn) => update({ pythonTool: isOn ? undefined : false })}
               />
             )}
           </>
@@ -346,14 +346,10 @@ const SlotSettingsPopover = ({
               onSelect={(aspectRatio) => update({ aspectRatio })}
             />
             {mediaOptions.canGenerateAudio && (
-              <SegmentedSetting
+              <SwitchSetting
                 label="Audio"
-                value={media.generateAudio ?? false}
-                options={[
-                  { value: false, text: 'Off' },
-                  { value: true, text: 'On' },
-                ]}
-                onSelect={(generateAudio) => update({ generateAudio })}
+                checked={media.generateAudio ?? false}
+                onCheckedChange={(generateAudio) => update({ generateAudio })}
               />
             )}
           </>

@@ -86,7 +86,7 @@ const ThinkingLevel = ({
 
   return (
     <div className="grid gap-2">
-      <span id={labelId} className="flex min-h-6 items-center text-xs font-medium text-foreground">
+      <span id={labelId} className="flex min-h-6 items-center text-sm font-medium text-foreground">
         Thinking
       </span>
       {fixed ? (

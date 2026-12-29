@@ -1,11 +1,11 @@
-import type { Ref } from 'react';
+import { useId, type Ref } from 'react';
 import { useAtom } from 'jotai';
 import { LanguagesIcon } from 'lucide-react';
-import { toast } from 'sonner';
 
 import { languages } from 'utils';
 
 import { configAtom } from '@/store';
+import SettingsCard from '@/components/SettingsCard';
 import {
   Select,
   SelectContent,
@@ -14,30 +14,32 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 
-const LanguageSection = ({ sectionRef }: { sectionRef: Ref<HTMLElement> }) => {
+interface LanguageSectionProps {
+  sectionRef: Ref<HTMLElement>;
+  onSaved: () => void;
+}
+
+const LanguageSection = ({ sectionRef, onSaved }: LanguageSectionProps) => {
   const [config, setConfig] = useAtom(configAtom);
+  const id = useId();
 
   return (
-    <section
+    <SettingsCard
       ref={sectionRef}
-      tabIndex={-1}
-      className="outline-none rounded-xl border border-border/60 bg-muted/20 p-4">
-      <div className="mb-4 flex items-start gap-3">
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-          <LanguagesIcon className="size-4" />
-        </span>
-        <div>
-          <h2 className="text-sm font-semibold">Language</h2>
-          <p className="text-xs text-muted-foreground">Set the language used in responses.</p>
-        </div>
-      </div>
+      icon={LanguagesIcon}
+      title="Language"
+      description="Set the language used in responses."
+      className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+      <label htmlFor={id} className="text-sm font-medium">
+        Response language
+      </label>
       <Select
         value={config.language}
         onValueChange={(language) => {
           setConfig({ ...config, language: language as typeof config.language });
-          toast.success('Settings updated');
+          onSaved();
         }}>
-        <SelectTrigger aria-label="Language" className="bg-background/70">
+        <SelectTrigger id={id} className="w-full bg-background/70 sm:w-72 pointer-coarse:h-11">
           <SelectValue placeholder="Language" />
         </SelectTrigger>
         <SelectContent>
@@ -48,7 +50,7 @@ const LanguageSection = ({ sectionRef }: { sectionRef: Ref<HTMLElement> }) => {
           ))}
         </SelectContent>
       </Select>
-    </section>
+    </SettingsCard>
   );
 };
 

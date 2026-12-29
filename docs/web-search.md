@@ -7,7 +7,7 @@ It is on by default in new chats when the model has its own search, except in a
 [project with files](#protection-from-untrusted-pages), and the model decides when a question needs
 it. The provider may charge for each search. **Web search** in the message box shows whether it is
 on and turns it off for that chat, also after you switch models. To turn it off for all new chats,
-use **Settings > New chat defaults**. The Grammar Corrector profile starts
+use **Settings > Chat defaults**. The Grammar Corrector profile starts
 with it off, and chats from before this default keep the setting they had.
 
 If a provider refuses to search, for example because the key doesn't include it, the model still
@@ -29,7 +29,7 @@ model still answers and a notice says what was missing.
 ### Adding a Firecrawl key
 
 1. Create a key in your [Firecrawl dashboard](https://www.firecrawl.dev/app/api-keys).
-2. Paste it under **Settings > Tools**, then save it or choose **Use without saving**. Saved
+2. Paste it under **Settings > Providers & keys**, in the Tools card, then save it or choose **Use without saving**. Saved
    keys share the vault above, so the same passkey or passphrase unlocks them.
 3. In a chat whose model has no search of its own, turn on **Web search**. In other chats, pick
    Firecrawl under **Search with** in chat settings.
