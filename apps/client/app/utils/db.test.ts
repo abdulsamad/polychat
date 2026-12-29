@@ -118,6 +118,83 @@ test('a save that names a file which went in between writes nothing', async () =
   assert.equal(await db.messages.count(), 1);
 });
 
+// Dexie loses its transaction after about 100 awaits that don't reach the database.
+const longIds = Array.from({ length: 624 }, (_, index) => `m${index}`);
+
+test('a long chat of text only is saved whole, in its order', async () => {
+  assert.deepEqual(
+    await save(
+      'c',
+      change(
+        longIds,
+        longIds.map((id) => message(id))
+      )
+    ),
+    []
+  );
+  assert.deepEqual(await contents('c'), longIds);
+  assert.equal(await db.fileUses.count(), 0);
+});
+
+test('a long chat with a few files keeps what uses them', async () => {
+  const files = new Map([
+    ['m0', 'x'],
+    ['m300', 'y'],
+    ['m623', 'z'],
+  ]);
+  const messages = longIds.map((id) =>
+    files.has(id) ? withFile(id, files.get(id)!) : message(id)
+  );
+  await save('c', change(longIds, messages));
+  const listUses = async () =>
+    (await db.fileUses.toArray()).map(({ item, fileId }) => [item, fileId]);
+  assert.deepEqual(await contents('c'), longIds);
+  assert.deepEqual(await listUses(), [...files]);
+  // All of them change, one loses its file, one gets another and one is new to files.
+  const edited = longIds.map((id) => {
+    if (id === 'm300') return withFile(id, 'other');
+    if (id === 'm400') return withFile(id, 'new');
+    return id === 'm623' ? withFile(id, 'z') : message(id, `${id} edited`);
+  });
+  await save('c', change(longIds, edited, { isInPlace: true }));
+  assert.deepEqual(
+    await contents('c'),
+    edited.map(({ content }) => content)
+  );
+  assert.deepEqual(await listUses(), [
+    ['m300', 'other'],
+    ['m400', 'new'],
+    ['m623', 'z'],
+  ]);
+});
+
+test('a long save that fails at its end leaves nothing behind', async () => {
+  await save('old', change(['a'], [withFile('a', 'x')]));
+  await save('first', change(['b'], [message('b')]));
+  const read = async () => [await db.messages.toArray(), await db.fileUses.toArray()];
+  const before = await read();
+  const messages = longIds.map((id) => (id === 'm0' ? withFile(id, 'y') : message(id)));
+  const saveAll = () =>
+    saveMessages('me', () => ({
+      chats: {
+        first: change(['b', 'c'], [message('b', 'edited'), withFile('c', 'z')]),
+        long: change(longIds, messages),
+      },
+      removed: ['old'],
+    }));
+  // The last of all writes, after the other chats and the file uses.
+  failWrites('messages', (rows) =>
+    rows.length === longIds.length ? new Error('The last write failed') : null
+  );
+  await assert.rejects(saveAll(), /The last write failed/);
+  assert.deepEqual(await read(), before);
+  failWrites('messages', null);
+  assert.deepEqual(await saveAll(), []);
+  assert.deepEqual(await contents('long'), longIds);
+  assert.deepEqual(await contents('first'), ['edited', 'c']);
+  assert.deepEqual(await contents('old'), []);
+});
+
 test('the list keeps its order, and a change writes only the chats it changed', async () => {
   await updateChats('me', () => [chat('b', 2), chat('a', 1)], 100);
   await updateChats('me', (chats) => [chat('new', 3), ...chats], 200);
