@@ -142,18 +142,18 @@ const AssistantForm = ({
   return (
     <form
       noValidate
-      className="grid gap-4 rounded-lg border border-border/60 bg-background/60 p-3"
+      className="step-entry grid gap-4"
       onSubmit={(event) => {
         event.preventDefault();
         void submit();
       }}>
       <div>
-        <h3
+        <h4
           ref={headingRef}
           tabIndex={-1}
           className="rounded-sm text-sm font-semibold outline-none [overflow-wrap:anywhere] focus-visible:ring-2 focus-visible:ring-ring">
           {saved ? `Edit ${saved.name}` : 'New assistant'}
-        </h3>
+        </h4>
         {saved && (
           <p className="text-xs text-muted-foreground">Changes apply from your next message.</p>
         )}

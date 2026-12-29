@@ -2,6 +2,7 @@ import type { Ref } from 'react';
 import { Trash2Icon } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
+import SettingsCard from '@/components/SettingsCard';
 import type { DangerAction } from '@/components/AppSidebar/UserSettings/shared';
 
 interface DangerZoneSectionProps {
@@ -11,21 +12,12 @@ interface DangerZoneSectionProps {
 }
 
 const DangerZoneSection = ({ sectionRef, isPending, onRequestAction }: DangerZoneSectionProps) => (
-  <section
+  <SettingsCard
     ref={sectionRef}
-    tabIndex={-1}
-    className="outline-none rounded-xl border border-destructive/25 bg-destructive/[0.035] p-4">
-    <div className="mb-4 flex items-start gap-3">
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-destructive/10 text-destructive">
-        <Trash2Icon className="size-4" />
-      </span>
-      <div>
-        <h2 className="text-sm font-semibold">Danger zone</h2>
-        <p className="text-xs text-muted-foreground">
-          Remove local data from this browser. These actions cannot be undone.
-        </p>
-      </div>
-    </div>
+    icon={Trash2Icon}
+    title="Danger zone"
+    isDanger
+    description="Remove local data from this browser. These actions cannot be undone.">
     <div className="flex flex-wrap gap-2">
       {/* The wider action carries the stronger style. */}
       <Button
@@ -45,7 +37,7 @@ const DangerZoneSection = ({ sectionRef, isPending, onRequestAction }: DangerZon
         Delete everything
       </Button>
     </div>
-  </section>
+  </SettingsCard>
 );
 
 export default DangerZoneSection;

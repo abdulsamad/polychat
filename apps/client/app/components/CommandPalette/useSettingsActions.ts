@@ -98,8 +98,8 @@ export const useSettingsActions = (): Action[] => {
     },
     {
       id: 'defaults',
-      label: 'New chat defaults',
-      keywords: CHAT_KEYWORDS,
+      label: 'Chat defaults',
+      keywords: `new ${CHAT_KEYWORDS}`,
       icon: SlidersHorizontalIcon,
       run: () => openSettings('defaults'),
     },
