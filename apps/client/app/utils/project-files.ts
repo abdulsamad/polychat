@@ -39,6 +39,7 @@ import {
   type FileFacts,
   type PythonFile,
 } from '@/utils/python/chat-files';
+import { cutAtRow } from '@/utils/python/spreadsheet';
 import { describeUnsupportedFiles } from '@/utils/read-attachments';
 import { hasChatFile } from '@/utils/storage';
 import { isFileId, isPointer, readStoredFile, withFile } from '@/utils/stored-files';
@@ -355,7 +356,7 @@ const readTable = async (file: ImageAttachment, chars: number): Promise<Table> =
   const sheets = { ...read, text: keepInBlock(read.text) };
   return {
     ...sheets,
-    describe: (name, pythonName) => describeContent({ ...file, name }, pythonName, sheets, chars),
+    describe: (name, pythonName) => describeContent({ ...file, name }, pythonName, sheets),
   };
 };
 
@@ -415,6 +416,8 @@ const toPart = async (
       ? writePages(content.pdf)
       : { text: content.kind === 'document' ? content.document.text : content.text, starts: [] };
   const text = keepInBlock(whole);
+  // Cut once, so the room it takes, its heading and the note all count the same characters.
+  const sent = isDataFile(file) ? cutAtRow(text, cap) : text.slice(0, cap);
   const isAllRead =
     content.kind === 'pdf'
       ? content.pdf.isWhole
@@ -428,12 +431,15 @@ const toPart = async (
   return {
     ...base,
     problem: content.kind === 'pdf' && isPdfScan(content.pdf) ? 'scan' : undefined,
-    text: text.slice(0, cap),
+    text: sent,
     isAllRead: isAllRead && text.length <= cap,
     isPreview: Boolean(pythonName) && isDataFile(file),
-    fit: async (room) => fit(text, room),
+    fit: async (room) => {
+      const chars = fit(sent, room);
+      return isDataFile(file) ? cutAtRow(sent, chars).length : chars;
+    },
     describe: async (chars) => {
-      const shown = cutAt(text, chars);
+      const shown = cutAt(sent, chars);
       const isWhole = isAllRead && chars >= text.length;
       if (content.kind === 'pdf') {
         const shownPages = isWhole ? undefined : describeRest(chars);
@@ -444,7 +450,7 @@ const toPart = async (
         const document = { ...content.document, authors, text: shown, isWhole };
         return describeDocument(named, pythonName, document);
       }
-      return describeContent(named, pythonName, { text: shown, isWhole }, shown.length);
+      return describeContent(named, pythonName, { text: shown, isWhole });
     },
     describeRest,
   };

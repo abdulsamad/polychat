@@ -3,7 +3,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import manifest from './files.json';
-import { describeLibraries, findPythonLibraries, pythonFonts, pythonLibraries } from './libraries';
+import {
+  AVAILABLE_PYTHON,
+  describeLibraries,
+  findPythonLibraries,
+  pythonFonts,
+  pythonLibraries,
+} from './libraries';
 
 test('libraries are found by their imports', () => {
   const cases: [string, string[]][] = [
@@ -110,4 +116,10 @@ test('every font a PDF can ask for is hosted and has a name, and English needs n
   for (const [name] of documents.matchAll(/(?<=")[\w-]+\.ttf(?=")/g)) {
     assert.ok(named.includes(name) || brought.includes(name), name);
   }
+});
+
+test('models are told the version of pandas that is hosted', () => {
+  const [, told] = /\bpandas (\d+)/.exec(AVAILABLE_PYTHON)!;
+  const [, hosted] = /"pandas-(\d+)\./.exec(JSON.stringify(manifest))!;
+  assert.equal(told, hosted);
 });

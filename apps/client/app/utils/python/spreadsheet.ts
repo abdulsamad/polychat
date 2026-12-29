@@ -236,6 +236,18 @@ const toCsvCell = (text: string) =>
 
 const MAX_SHOWN_GAP = 20;
 
+/** The most that is given up to end on a whole row, and never over a quarter of the text. */
+const MAX_PART_ROW = 1_000;
+
+/** Half a row reads as a wrong value, such as a date without its last digit. */
+export const cutAtRow = (text: string, maxChars: number) => {
+  if (text.length <= maxChars) return text;
+  const end = text.lastIndexOf('\n', maxChars);
+  return end > 0 && maxChars - end <= Math.min(MAX_PART_ROW, maxChars / 4)
+    ? text.slice(0, end).replace(/\r$/, '')
+    : text.slice(0, maxChars);
+};
+
 const writeRows = ({ rows }: SheetRows, shared: ReadonlyMap<number, string>, maxChars: number) => {
   let text = '';
   let next = 1;
@@ -258,11 +270,11 @@ const writeRows = ({ rows }: SheetRows, shared: ReadonlyMap<number, string>, max
       // Checked at each cell, since a whole row can repeat one long text.
       const room = maxChars - text.length + 1;
       text += toCsvCell((value ?? '[text not shown]').slice(0, Math.max(0, room)));
-      if (text.length > maxChars) return { text: text.slice(0, maxChars), isWhole: false };
+      if (text.length > maxChars) return { text: cutAtRow(text, maxChars), isWhole: false };
       if (column < cells.length) text += ',';
     }
     text += '\n';
-    if (text.length > maxChars) return { text: text.slice(0, maxChars), isWhole: false };
+    if (text.length > maxChars) return { text: cutAtRow(text, maxChars), isWhole: false };
   }
   return { text, isWhole: !isMissing };
 };
