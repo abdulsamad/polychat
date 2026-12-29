@@ -188,6 +188,18 @@ test('files are under 2 MB, and those of older sets are still there', () => {
   }
 });
 
+test("an example's settings show the thinking level it was recorded with", () => {
+  const levels = threads
+    .filter(({ id }) => ['profit', 'survey', 'customers', 'forecast'].includes(id.slice(5)))
+    .map(({ id, settings }) => [id, settings.modelConfig?.reasoning]);
+  assert.deepEqual(levels, [
+    ['demo-profit', 'medium'],
+    ['demo-survey', 'medium'],
+    ['demo-customers', 'high'],
+    ['demo-forecast', 'medium'],
+  ]);
+});
+
 test('no example names a hidden feature', () => {
   const text = JSON.stringify([threads, messages, demoSummaries]);
   assert.doesNotMatch(text, /saved? (?:as )?reports?|movie ?maker/i);
