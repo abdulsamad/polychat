@@ -4,6 +4,7 @@ import type { IMessage, IThread, IThreadSettings, IThreads } from '@/store';
 import { getDefaultThread } from '@/store';
 import type { DemoCapture } from '@/utils/demo-captures';
 import { contractCapture } from '@/utils/demo-captures/contract';
+import { customersCapture } from '@/utils/demo-captures/customers';
 import { diagramCapture } from '@/utils/demo-captures/diagram';
 import { forecastCapture } from '@/utils/demo-captures/forecast';
 import { profitCapture } from '@/utils/demo-captures/profit';
@@ -22,7 +23,7 @@ const demoClipPoster = '/demo/night-market-wok.jpg';
 // https://commons.wikimedia.org/wiki/File:Dieffenbachia_seguine_-_Comigo_Ninguem_Pode.jpg
 const demoHouseplant = '/demo/houseplant.jpg';
 // Raise when the demo set changes, so visitors who have the older set get the new one.
-export const DEMO_SET_VERSION = 14;
+export const DEMO_SET_VERSION = 15;
 // The set version each demo first appeared in. A card about something else gets an id of its own, or
 // whoever deleted the old one would never see it.
 const demoIntroducedIn: Record<string, number> = {
@@ -36,6 +37,7 @@ const demoIntroducedIn: Record<string, number> = {
   'demo-spending': 14,
   'demo-survey': 14,
   'demo-forecast': 14,
+  'demo-customers': 15,
 };
 const demoMessageId = (id: string) => id as IMessage['id'];
 
@@ -145,7 +147,8 @@ const createCapturedDemo = (
   name: string,
   capture: DemoCapture,
   model: string,
-  demoKeyModel?: string
+  demoKeyModel?: string,
+  reasoning: 'medium' | 'high' = 'medium'
 ) =>
   createDemo(
     id,
@@ -156,7 +159,7 @@ const createCapturedDemo = (
       ...(demoKeyModel && {
         modelProvider: 'openrouter',
         modelType: 'text',
-        modelConfig: { reasoning: 'medium', webSearch: false },
+        modelConfig: { reasoning, webSearch: false },
       }),
     },
     demoKeyModel ? { demoKeyModel } : {}
@@ -165,8 +168,9 @@ const createCapturedDemo = (
 /**
  * Example chats for a first visit, in the order the home screen shows them. Four are free: a sketch
  * turned into a working page, a contract, a bank statement whose chart waits for Run, and a diagram.
- * Six used an API key, and never three of those in a row: a loss explained, a poster it makes and then
- * edits, a short video, a photo it identifies and looks up, a survey made into a PDF, and a forecast.
+ * Seven used an API key, and never three of those in a row: a loss explained, a poster it makes and
+ * then edits, a short video, a photo it identifies and looks up, a survey made into a PDF, a customer
+ * list cleaned into an Excel file, and a forecast.
  */
 export const createDemoWorkspace = (): {
   threads: IThreads;
@@ -359,6 +363,14 @@ export const createDemoWorkspace = (): {
     ),
     createCapturedDemo('diagram', 'Draw how it works', diagramCapture, freeModel),
     createCapturedDemo(
+      'customers',
+      'Clean a messy list',
+      customersCapture,
+      'deepseek/deepseek-v4.1-flash',
+      'DeepSeek V4.1 Flash',
+      'high'
+    ),
+    createCapturedDemo(
       'forecast',
       'Forecast visitors',
       forecastCapture,
@@ -414,6 +426,7 @@ export const demoSummaries: Record<string, string> = {
   'demo-photo': 'Photo + web - API key',
   'demo-survey': 'One page - API key',
   'demo-diagram': 'Tapping a card to pay',
+  'demo-customers': 'Into Excel - API key',
   'demo-forecast': 'In a chart - API key',
 };
 
