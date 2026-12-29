@@ -36,11 +36,14 @@ import {
   formatTokens,
 } from '@/utils/thread-stats';
 import RequestList from './RequestList';
+import TimeBar from './TimeBar';
 import TokenBar, { getTokenParts, Swatch } from './TokenBar';
 
 const ESTIMATE_NOTE =
   'An estimate comes from tokens and public prices. Web search fees and some other charges are left out, so your bill may differ.';
 const FIRST_WORD_NOTE = 'The wait for the first word includes thinking and searches.';
+const WAITING_NOTE = 'Waiting is for the model to begin, also after each tool.';
+const HIDDEN_THINKING_NOTE = 'It includes thinking that the model does not show.';
 /** Names a row that opens another page of the card, for the focus to go back to. */
 const ROW_ID = 'data-usage-row';
 const MORE_ROW = 'more';
@@ -247,7 +250,7 @@ const ReplyDetails = ({
   onJump?: () => void;
   onMore: () => void;
 }) => {
-  const { tokens, ms, firstWordMs, credits, requests } = reply;
+  const { tokens, ms, firstWordMs, timeSplit, credits, requests } = reply;
   const { label, listed } = getReplyMore(reply);
   const price = hasPrice ? reply.price : undefined;
   const cost = price?.cost;
@@ -287,10 +290,12 @@ const ReplyDetails = ({
             {formatReplyPrice(price)}
           </Row>
         )}
+        {!tokens && <ReplyCredits credits={credits} />}
         {ms !== undefined && (
           <Row
             label="Time"
             note={
+              !timeSplit &&
               firstWordMs !== undefined && (
                 <>
                   <span
@@ -314,12 +319,14 @@ const ReplyDetails = ({
             {formatDuration(ms)}
           </Row>
         )}
-        {!tokens && <ReplyCredits credits={credits} />}
       </dl>
+      {timeSplit && <TimeBar split={timeSplit} />}
       <Notes
         notes={[
           cost?.isEstimate && ESTIMATE_NOTE,
-          firstWordMs !== undefined && FIRST_WORD_NOTE,
+          !timeSplit && firstWordMs !== undefined && FIRST_WORD_NOTE,
+          timeSplit && WAITING_NOTE,
+          timeSplit && !timeSplit.thinking && Boolean(tokens?.thinking) && HIDDEN_THINKING_NOTE,
           tokens?.thinkingApart !== undefined && describeThinkingApart(tokens.thinkingApart),
         ]}
       />
@@ -346,14 +353,15 @@ const getChatMore = ({ stats, replies, replyCount }: ChatUsage, hasPrice: boolea
   const listed = replyCount === 1 ? [] : replies;
   const notes = [
     hasPrice && estimatedReplies > 0 && ESTIMATE_NOTE,
-    medianTtftMs !== undefined && FIRST_WORD_NOTE,
+    stats.timeSplit ? WAITING_NOTE : medianTtftMs !== undefined && FIRST_WORD_NOTE,
     thinkingApart > 0 && describeThinkingApart(thinkingApart),
     uncountedReplies > 0 &&
       `${count(uncountedReplies, 'reply', 'replies')} ended early, so ${uncountedReplies === 1 ? 'its' : 'their'} tokens aren't counted.`,
   ];
   const label = nameParts([
-    listed.length > 0 && 'every reply',
     averageTokensPerSecond !== undefined && 'speed',
+    stats.timeSplit && 'time',
+    listed.length > 0 && 'every reply',
     (stats.firecrawlCredits > 0 || seen || notes.some(Boolean)) && 'more',
   ]);
   return { label, listed, notes };
@@ -372,12 +380,40 @@ const ChatMore = memo(function ChatMore({
   onShow: (id: string, row: string) => void;
 }) {
   const { stats, replyCount } = usage;
-  const { averageTokensPerSecond, medianTtftMs } = stats;
+  const { averageTokensPerSecond, medianTtftMs, timeSplit, splitReplies, timedReplies } = stats;
   const { listed, notes } = getChatMore(usage, hasPrice, seen);
   const isPaid = hasPrice && Boolean(stats.cost?.usd);
   const isOnly = replyCount === 1;
   return (
     <>
+      <dl>
+        {averageTokensPerSecond !== undefined && (
+          <Row label="Speed" note={!isOnly && 'Average'}>
+            {formatSpeed(averageTokensPerSecond)}
+          </Row>
+        )}
+        {medianTtftMs !== undefined && (
+          <Row label="First word" note={!isOnly && 'Typical wait'}>
+            {formatDuration(medianTtftMs)}
+          </Row>
+        )}
+        {stats.firecrawlCredits > 0 && (
+          <CreditsRow credits={stats.firecrawlCredits} note="Replies that ended early included" />
+        )}
+        {seen && <Row label="The model sees">{seen}</Row>}
+        {timeSplit && (
+          <Row
+            label={
+              splitReplies < timedReplies
+                ? `Time, ${splitReplies} of ${timedReplies} replies`
+                : 'Time'
+            }>
+            {formatDuration(Object.values(timeSplit).reduce((total, ms) => total + ms, 0))}
+          </Row>
+        )}
+      </dl>
+      {timeSplit && <TimeBar split={timeSplit} />}
+      <Notes notes={notes} />
       {listed.length > 0 && (
         <ol className="pb-2">
           {listed.map((reply) => (
@@ -401,23 +437,6 @@ const ChatMore = memo(function ChatMore({
           ))}
         </ol>
       )}
-      <dl>
-        {averageTokensPerSecond !== undefined && (
-          <Row label="Speed" note={!isOnly && 'Average'}>
-            {formatSpeed(averageTokensPerSecond)}
-          </Row>
-        )}
-        {medianTtftMs !== undefined && (
-          <Row label="First word" note={!isOnly && 'Typical wait'}>
-            {formatDuration(medianTtftMs)}
-          </Row>
-        )}
-        {stats.firecrawlCredits > 0 && (
-          <CreditsRow credits={stats.firecrawlCredits} note="Replies that ended early included" />
-        )}
-        {seen && <Row label="The model sees">{seen}</Row>}
-      </dl>
-      <Notes notes={notes} />
     </>
   );
 });
@@ -621,7 +640,7 @@ const UsageDetails = ({
     if (!row || !view) return;
     // Out of view only when the page was drawn again. scrollIntoView would move the box sideways.
     const [{ top, bottom }, box] = [row.getBoundingClientRect(), view.getBoundingClientRect()];
-    if (top < box.top || bottom > box.bottom) view.scrollTop += top - box.top;
+    if (bottom <= box.top || top >= box.bottom) view.scrollTop += top - box.top;
   }, [pages, boxRef]);
 
   useLayoutEffect(() => {

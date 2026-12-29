@@ -74,7 +74,8 @@ import { getReplyAnswer } from '@/utils/reply-steps';
 import { endPythonRuns, toFileAttachment, upsertPythonRun } from '@/utils/reply-parts';
 import { createVideoTimer } from '@/utils/video-jobs';
 import { getReplyCost, loadReplyPrice, type ReplyCost } from '@/utils/reply-cost';
-import { toSavedRequest } from '@/utils/reply-requests';
+import { createReplyClock, type ReplyTiming } from '@/utils/reply-clock';
+import { getAnswerMs, toSavedRequest } from '@/utils/reply-requests';
 import { readReplyPart, REPLY_IDLE_MESSAGE } from '@/utils/reply-stream';
 import { markStartedToastAsSeen } from '@/utils/storage';
 import { getAnonymousWorkspaceAccount, saveVideo } from '@/utils/storage';
@@ -531,6 +532,7 @@ const useHandleChatResponse = () => {
             now - requestStartedAt - pausedMs - (now - (pythonWaitStartedAt ?? now))
           );
         };
+        const clock = createReplyClock(getElapsedMs);
         const waitForAnswer = async <T,>(ask: () => Promise<T>) => {
           const askedAt = performance.now();
           navigator.vibrate?.(100);
@@ -680,18 +682,19 @@ const useHandleChatResponse = () => {
         let responseMetadata: Extract<ChatStreamPart, { type: 'metadata' }> | undefined;
         // Ollama is free however the reply ends. Others report no price when stopped.
         let cost: ReplyCost | undefined = provider === 'ollama' ? { usd: 0 } : undefined;
-        let requests: Extract<ChatStreamPart, { type: 'request' }>[] = [];
+        let requests: (Extract<ChatStreamPart, { type: 'request' }> & { answerMs?: number })[] = [];
         /** Priced when saved, since a reply can stop before the price list is here. */
         const getRequestsMetadata = () =>
           requests.length
             ? {
-                requests: requests.map(({ request, costUsd }) =>
-                  toSavedRequest(request, { costUsd, price })
+                requests: requests.map(({ request, costUsd, answerMs }) =>
+                  toSavedRequest(request, { costUsd, price, answerMs })
                 ),
               }
             : {};
         /** The reply has ended by then, and waiting for its price is not the model's time. */
-        let endedAtMs: number | undefined;
+        let timing: ReplyTiming | undefined;
+        const getTiming = () => ({ ttftMs, totalMs: getElapsedMs(), ...clock.read() });
         let updateTimeoutId: ReturnType<typeof setTimeout> | null = null;
 
         const saveAssistantMessage = (finishReason?: string, cancelled = false) => {
@@ -758,7 +761,7 @@ const useHandleChatResponse = () => {
                 ...(finishReason ? { finishReason } : {}),
                 ...(cancelled ? { cancelled: true } : {}),
                 ...(emptyResponse ? { emptyResponse: true } : {}),
-                timing: { ttftMs, totalMs: endedAtMs ?? getElapsedMs() },
+                timing: timing ?? getTiming(),
               },
               role: 'assistant',
               type: 'text',
@@ -895,16 +898,20 @@ const useHandleChatResponse = () => {
             }
 
             const part = value as ChatStreamPart;
-            if (part.type === 'reasoning') {
+            if (part.type === 'phase') clock.enter(part.phase);
+            else if (part.type === 'reasoning') {
+              clock.enter('thinking');
               // Thinking again, after a run or as a new part.
               if (reasoningComplete && reasoning && !reasoning.endsWith('\n')) reasoning += '\n\n';
               reasoningComplete = false;
               reasoning += part.text;
               scheduleMessageUpdate();
             } else if (part.type === 'reasoning-end') {
+              clock.endThinking();
               reasoningComplete = true;
               scheduleMessageUpdate();
             } else if (part.type === 'text') {
+              clock.enter('writing');
               if (reasoning) reasoningComplete = true;
               webActivity = undefined;
               ttftMs ??= getElapsedMs();
@@ -1002,11 +1009,15 @@ const useHandleChatResponse = () => {
                 scheduleMessageUpdate();
               }
             } else if (part.type === 'request') {
-              requests = [...requests, part];
+              // A picture's comes right after that of the step that asked for it.
+              const answerMs = part.request.actions.includes('picture')
+                ? undefined
+                : getAnswerMs(part.request, clock.endStep());
+              requests = [...requests, { ...part, answerMs }];
               scheduleMessageUpdate();
             } else if (part.type === 'metadata') {
               responseMetadata = part;
-              endedAtMs = getElapsedMs();
+              timing = getTiming();
               cost = getReplyCost(part.metadata, {
                 isHosted: isSharedApiRequest,
                 price: loadingPrice && (await untilAborted(loadingPrice, signal)),

@@ -1,6 +1,13 @@
 import { median } from '@/utils/compare-metrics';
+import type { ReplyTiming } from '@/utils/reply-clock';
 import { formatReplyCost, type ReplyCost } from '@/utils/reply-cost';
-import { getReplyPrice, type ReplyPrice, type SavedReplyRequest } from '@/utils/reply-requests';
+import {
+  getOutputMs,
+  getReplyPrice,
+  MIN_WRITING_MS,
+  type ReplyPrice,
+  type SavedReplyRequest,
+} from '@/utils/reply-requests';
 
 /** What stats need from a message. */
 export interface StatsMessage {
@@ -14,7 +21,7 @@ export interface StatsMessage {
       cachedInputTokens?: number;
       totalTokens?: number;
     };
-    timing?: { ttftMs?: number; totalMs: number };
+    timing?: ReplyTiming;
     cancelled?: boolean;
     finishReason?: string;
     requestState?: string;
@@ -28,6 +35,13 @@ export interface StatsMessage {
   pythonRuns?: readonly unknown[];
   searchQueries?: readonly unknown[];
   sources?: readonly unknown[];
+}
+
+export interface TimeSplit {
+  waiting: number;
+  thinking: number;
+  tools: number;
+  writing: number;
 }
 
 export interface ThreadStats {
@@ -47,6 +61,9 @@ export interface ThreadStats {
   medianReplyMs?: number;
   /** Those times added up. */
   totalReplyMs: number;
+  /** What the time of the replies went to, for those it was recorded of. */
+  timeSplit?: TimeSplit;
+  splitReplies: number;
   /** Across every reply, stopped and failed ones included: their searches were billed too. */
   firecrawlCredits: number;
   /** What is known of the prices of its replies and videos. Undefined when nothing is. */
@@ -74,11 +91,38 @@ export const getReplyMs = ({
 }: StatsMessage['metadata']) =>
   cancelled || finishReason === 'error' || requestState ? undefined : timing?.totalMs;
 
-/**
- * A reply's answer tokens and the time it took to write them. Only for one that a single request
- * wrote without tools: their time isn't writing. Replies from before requests were saved count.
- */
-export const getWriting = ({ metadata, pythonRuns, searchQueries, sources }: StatsMessage) => {
+/** What a finished reply's time went to. */
+export const getTimeSplit = (metadata: StatsMessage['metadata']): TimeSplit | undefined => {
+  const total = getReplyMs(metadata);
+  const { thinkingMs, toolsMs, writingMs } = metadata.timing ?? {};
+  if (total === undefined || thinkingMs === undefined) return undefined;
+  if (toolsMs === undefined || writingMs === undefined) return undefined;
+  const waiting = Math.max(0, total - thinkingMs - toolsMs - writingMs);
+  return { waiting, thinking: thinkingMs, tools: toolsMs, writing: writingMs };
+};
+
+/** A reply's answer tokens and the time it took to write them, without what tools took. */
+export const getWriting = (message: StatsMessage) => {
+  const { usage, requests = [] } = message.metadata;
+  const split = getTimeSplit(message.metadata);
+  if (!split) return getUnsplitWriting(message);
+  const step = { thinkingMs: split.thinking, writingMs: split.writing };
+  const answers = (
+    requests.length
+      ? requests
+      : // One the app's own server made, a single request without tools.
+        [{ ...usage, answerMs: getOutputMs(step, usage?.reasoningTokens) }]
+  ).filter(({ answerMs }) => answerMs !== undefined);
+  const tokens = answers.reduce(
+    (total, { outputTokens = 0, reasoningTokens = 0 }) => total + outputTokens - reasoningTokens,
+    0
+  );
+  const ms = answers.reduce((total, { answerMs = 0 }) => total + answerMs, 0);
+  return tokens > 0 && ms > 0 ? { tokens, ms } : undefined;
+};
+
+/** Of replies from before their time was split: only one that a single request wrote without tools. */
+const getUnsplitWriting = ({ metadata, pythonRuns, searchQueries, sources }: StatsMessage) => {
   const { usage, timing, requests = [] } = metadata;
   const totalMs = getReplyMs(metadata);
   if (totalMs === undefined || timing?.ttftMs === undefined) return undefined;
@@ -88,7 +132,7 @@ export const getWriting = ({ metadata, pythonRuns, searchQueries, sources }: Sta
     return undefined;
   const tokens = (usage?.outputTokens ?? 0) - (usage?.reasoningTokens ?? 0);
   const ms = totalMs - timing.ttftMs;
-  return tokens > 0 && ms > 0 ? { tokens, ms } : undefined;
+  return tokens > 0 && ms >= MIN_WRITING_MS ? { tokens, ms } : undefined;
 };
 
 /** Whether a reply was stopped or failed before its tokens were reported. */
@@ -125,6 +169,10 @@ export const getThreadStats = (messages: StatsMessage[]): ThreadStats => {
 
   const replyTimes = messages.flatMap(({ role, metadata }) =>
     role === 'assistant' ? (getReplyMs(metadata) ?? []) : []
+  );
+
+  const splits = messages.flatMap(({ role, metadata }) =>
+    role === 'assistant' ? (getTimeSplit(metadata) ?? []) : []
   );
 
   const costs = messages.flatMap((message) =>
@@ -167,6 +215,15 @@ export const getThreadStats = (messages: StatsMessage[]): ThreadStats => {
     timedReplies: replyTimes.length,
     medianReplyMs: median(replyTimes),
     totalReplyMs: replyTimes.reduce((total, ms) => total + ms, 0),
+    ...(splits.length > 0 && {
+      timeSplit: splits.reduce((total, split) => ({
+        waiting: total.waiting + split.waiting,
+        thinking: total.thinking + split.thinking,
+        tools: total.tools + split.tools,
+        writing: total.writing + split.writing,
+      })),
+    }),
+    splitReplies: splits.length,
     firecrawlCredits: messages.reduce(
       (total, { metadata }) => total + (metadata.firecrawlCredits ?? 0),
       0

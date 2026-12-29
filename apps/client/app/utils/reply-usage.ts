@@ -4,12 +4,14 @@ import {
   formatExactTokens,
   getMessagePrice,
   getReplyMs,
+  getTimeSplit,
   getWriting,
   isMadeMedia,
   isUncounted,
   partOf,
   type StatsMessage,
   type ThreadStats,
+  type TimeSplit,
 } from '@/utils/thread-stats';
 import { getPromptName } from '@/utils/prompt-name';
 
@@ -91,7 +93,9 @@ export interface ReplyUsage {
   ms?: number;
   /** The part of it before the answer's first word. */
   firstWordMs?: number;
-  /** Unset when tools ran, as their time isn't writing. */
+  /** What that time went to. Unset for older replies. */
+  timeSplit?: TimeSplit;
+  /** Without the time of tools, or unset for an older reply that ran some. */
   tokensPerSecond?: number;
   credits?: number;
   requests: readonly SavedReplyRequest[];
@@ -114,11 +118,13 @@ export const getReplyUsage = (message: StatsMessage): ReplyUsage | undefined => 
   if (!isPriced && ms === undefined && !firecrawlCredits) return;
 
   const writing = getWriting(message);
+  const timeSplit = getTimeSplit(message.metadata);
   return {
     ...(usage && { tokens: getTokenSplit(usage) }),
     ...(isPriced && { price: getMessagePrice(message) }),
     ms,
     firstWordMs,
+    ...(timeSplit && { timeSplit }),
     ...(writing && { tokensPerSecond: writing.tokens / (writing.ms / 1000) }),
     credits: firecrawlCredits || undefined,
     requests,
