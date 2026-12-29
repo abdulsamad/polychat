@@ -1367,10 +1367,29 @@ export const streamByokText = async ({
       const pump = async (withOwnTools: boolean, withSearch: boolean) => {
         const seen = await getSeen(withOwnTools);
         let step = -1;
+        // Tools can run side by side, and while the model still writes the next call.
+        const writtenCalls = new Set<string>();
+        const runningCalls = new Set<string>();
+        const sendPhase = () =>
+          controller.enqueue({
+            type: 'phase',
+            phase: writtenCalls.size ? 'writing' : runningCalls.size ? 'tools' : 'waiting',
+          });
         for await (const part of (await startStream(withOwnTools, withSearch, withPages, seen))
           .fullStream) {
           const action = part.type === 'tool-call' && getToolAction(part.toolName);
           if (action) stepActions.add(action);
+          if (part.type === 'tool-input-start') {
+            writtenCalls.add(part.id);
+            sendPhase();
+          } else if (part.type === 'tool-call') {
+            writtenCalls.delete(part.toolCallId);
+            runningCalls.add(part.toolCallId);
+            sendPhase();
+          } else if (part.type === 'tool-result' || part.type === 'tool-error') {
+            runningCalls.delete(part.toolCallId);
+            sendPhase();
+          }
           if (part.type === 'tool-call' && isLateWebCall(part as ProviderCall, step)) {
             const error = new Error(LATE_WEB_CALL);
             lateWebCall.abort(error);
@@ -1571,9 +1590,13 @@ export const streamByokText = async ({
                 inputTokens: part.usage.inputTokens,
                 outputTokens: part.usage.outputTokens,
                 cachedInputTokens: part.usage.inputTokenDetails.cacheReadTokens,
+                reasoningTokens: part.usage.outputTokenDetails.reasoningTokens,
               },
               costUsd: stepCost,
             });
+            writtenCalls.clear();
+            runningCalls.clear();
+            if (part.finishReason === 'tool-calls') sendPhase();
             for (const request of stepPictures) controller.enqueue({ type: 'request', request });
           } else if (part.type === 'finish') {
             const metadata: ChatResponseMetadata = {
@@ -1600,6 +1623,9 @@ export const streamByokText = async ({
           } else if (part.type === 'error' && !ToolChoiceViolationError.isInstance(part.error)) {
             throw part.error;
           }
+          // Text or thinking after a call doesn't mean that its tool is done.
+          const hasEnded = part.type === 'text-end' || part.type === 'reasoning-end';
+          if (hasEnded && runningCalls.size) sendPhase();
         }
       };
 

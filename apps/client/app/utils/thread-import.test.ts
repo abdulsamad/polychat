@@ -244,6 +244,22 @@ test('a field that does not fit is dropped, so it cannot break the chat', () => 
   assert.equal('timing' in answer.metadata, false);
 });
 
+test('a reply keeps what its time went to, unless that makes no sense', () => {
+  const read = (timing: unknown) => {
+    const timed = {
+      ...reply,
+      metadata: { ...reply.metadata, timing, requests: [{ actions: ['answer'], answerMs: 40 }] },
+    };
+    const result = parseThreadExport(exported({}, [prompt, timed]), newId);
+    assert.ok(result.ok);
+    return result.chat.messages[1].metadata;
+  };
+  const timing = { ttftMs: 5, totalMs: 90, thinkingMs: 20, toolsMs: 0, writingMs: 40 };
+  assert.deepEqual(read(timing).timing, timing);
+  assert.equal(read(timing).requests?.[0].answerMs, 40);
+  assert.equal(read({ ...timing, toolsMs: -1 }).timing?.toolsMs, undefined);
+});
+
 test('a reply keeps what it cost, unless the price makes no sense', () => {
   const read = (cost: unknown) => {
     const priced = { ...reply, metadata: { ...reply.metadata, cost } };
