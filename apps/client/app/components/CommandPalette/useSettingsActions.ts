@@ -19,6 +19,7 @@ import { toast } from 'sonner';
 import { languages } from 'utils';
 
 import { configAtom, threadAtom, threadSettingsOpenAtom } from '@/store';
+import { builtInProfiles } from '@/utils/assistants';
 import { useSettingsPanel } from '@/hooks/useUrlPanel';
 import { byokProviders } from '@/components/AppSidebar/UserSettings/shared';
 import type { Action } from './Palette';
@@ -77,8 +78,8 @@ export const useSettingsActions = (): Action[] => {
     },
     {
       id: 'assistants',
-      label: 'Your assistants',
-      keywords: 'custom instructions',
+      label: 'Assistants',
+      keywords: `custom instructions built-in ${builtInProfiles.map(({ text }) => text).join(' ')}`,
       icon: BotIcon,
       run: () => openSettings('assistants'),
     },

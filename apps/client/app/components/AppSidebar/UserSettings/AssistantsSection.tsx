@@ -11,6 +11,7 @@ import {
   restoreAssistantAtom,
   workspaceReadyAtom,
   type AssistantForm as FormState,
+  type AssistantNotice,
 } from '@/store';
 import {
   ASSISTANT_LIMIT_TEXT,
@@ -24,11 +25,19 @@ import { describeSaveProblem } from '@/utils/save-status';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import AssistantForm from '@/components/AppSidebar/UserSettings/AssistantForm';
 import { Button } from '@/components/ui/button';
+import AssistantNoticeText from '@/components/AssistantNoticeText';
 import SettingsCard from '@/components/SettingsCard';
+import UseForNewChats from './UseForNewChats';
 
 interface AssistantsSectionProps {
   sectionRef: RefObject<HTMLElement | null>;
   textModels: readonly ModelOption[];
+  /** The one new chats start with, when it is one of these. */
+  defaultId?: string;
+  isDefaultLoading: boolean;
+  onUse: (assistant: Assistant) => void;
+  /** What using one did to the default model. */
+  notice: AssistantNotice | null;
   onAddProviderKey: (provider: ByokProvider) => void;
   /** Scrolls the section into view as its form takes the list's place. */
   onFormOpen: () => void;
@@ -44,6 +53,10 @@ const iconButton =
 const AssistantsSection = ({
   sectionRef,
   textModels,
+  defaultId,
+  isDefaultLoading,
+  onUse,
+  notice,
   onAddProviderKey,
   onFormOpen,
   onSavedFromChat,
@@ -216,6 +229,12 @@ const AssistantsSection = ({
                         {assistant.model?.text ?? "Chat's model"}
                       </p>
                     </div>
+                    <UseForNewChats
+                      name={assistant.name}
+                      isUsed={assistant.id === defaultId}
+                      disabled={isDefaultLoading}
+                      onUse={() => onUse(assistant)}
+                    />
                     <Button
                       type="button"
                       variant="ghost"
@@ -246,6 +265,9 @@ const AssistantsSection = ({
               Save instructions you use often, like an email writer or a code reviewer.
             </p>
           )}
+          <div className="has-[p:empty]:absolute">
+            <AssistantNoticeText notice={notice} onAddProviderKey={onAddProviderKey} />
+          </div>
           {isFull && <p className="text-xs text-muted-foreground">{ASSISTANT_LIMIT_TEXT}</p>}
           <Button
             type="button"

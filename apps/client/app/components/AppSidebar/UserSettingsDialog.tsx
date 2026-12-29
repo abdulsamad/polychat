@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useAtom, useSetAtom, useStore } from 'jotai';
+import { useAtom, useAtomValue, useSetAtom, useStore } from 'jotai';
 import { XIcon } from 'lucide-react';
 import { useUser } from '@/hooks/useAccount';
 import { toast } from 'sonner';
@@ -9,15 +9,24 @@ import type { profilesType } from 'utils';
 import {
   assistantDraftsAtom,
   assistantFormAtom,
+  assistantsAtom,
   byokProviderRequestAtom,
+  hasMessagesAtom,
   messagesAtom,
   threadAssistantAtom,
   threadAtom,
   updateThreadSettingsAtom,
   userSettingsScrollTargetAtom,
+  workspaceReadyAtom,
   type AssistantForm,
 } from '@/store';
-import { toAssistantSettings, type Assistant } from '@/utils/assistants';
+import {
+  findAssistant,
+  getActiveProfile,
+  toAssistantSettings,
+  type Assistant,
+} from '@/utils/assistants';
+import { restoreReportAtom, runningRestoreAtom } from '@/utils/backup/running-restore';
 import { useAssistantPicker } from '@/hooks/useAssistantPicker';
 import { useReturnFocus } from '@/hooks/useReturnFocus';
 import { scrollToSection } from '@/utils/scroll-to-section';
@@ -138,7 +147,10 @@ const UserSettingsDialog = ({
     setProviderToRemove(null);
   }, [isDangerActionPending, open]);
   const availability = useByokModelAvailability();
-  const { pickForChat } = useAssistantPicker(availability);
+  const { pickForChat, pickProfileForChat, preparePreferredModel } =
+    useAssistantPicker(availability);
+  const assistants = useAtomValue(assistantsAtom);
+  const workspaceReady = useAtomValue(workspaceReadyAtom);
 
   // Form state lives in this shell rather than in the sections: Radix unmounts the
   // dialog content on close, and the original single-component dialog kept these
@@ -168,7 +180,9 @@ const UserSettingsDialog = ({
   if (open !== shownOpen) {
     setShownOpen(open);
     if (open) {
-      setPage(readSettingsPage(section) ?? pages[0].id);
+      // A restore that went on while this was closed is what to come back to.
+      const isRestoring = store.get(runningRestoreAtom) || store.get(restoreReportAtom);
+      setPage(readSettingsPage(section) ?? (isRestoring ? 'data' : pages[0].id));
       setQuery('');
     }
   }
@@ -189,8 +203,8 @@ const UserSettingsDialog = ({
 
   // The card a search result is in, which is pointed out once it is in view.
   const foundCard = useRef<{ name?: string } | null>(null);
-  const showFound = ({ section: target, card }: SettingsEntry) => {
-    foundCard.current = { name: card };
+  const showFound = ({ section: target, card, isPage }: SettingsEntry) => {
+    foundCard.current = isPage ? null : { name: card };
     setQuery('');
     openSettings(target);
   };
@@ -235,15 +249,34 @@ const UserSettingsDialog = ({
     return () => cancelAnimationFrame(frame);
   }, [open, scrollTarget, setScrollTarget]);
 
-  const { threadSettings, setThreadSettings, saveDefaultProfile, isLoading, unavailableModel } =
-    useThreadDefaults({ open, availability });
-  const pickBuiltIn = (profile: profilesType) => {
-    saveDefaultProfile(profile).then(showSaved, (error: unknown) => {
-      console.error('Failed to save the default assistant', error);
-      toast.error("Couldn't save your defaults. Check that this browser allows site storage.", {
-        id: 'thread-defaults-saved',
-      });
-    });
+  // Nothing is stored on a page that opens no chats, such as the one for an unknown address.
+  const showStored = () => {
+    if (store.get(workspaceReadyAtom)) showSaved();
+  };
+  const defaults = useThreadDefaults({
+    open,
+    availability,
+    preparePreferredModel,
+    onSaved: showStored,
+  });
+  const { threadSettings, setThreadSettings, isLoading, unavailableModel } = defaults;
+  // An empty chat counts as a new one: "New chat" leads back to it. So one left open takes the
+  // assistant too, unless it was left or written in while a key was being unlocked.
+  const getEmptyChatId = () =>
+    store.get(workspaceReadyAtom) && !store.get(hasMessagesAtom)
+      ? store.get(threadAtom)?.id
+      : undefined;
+  const pickBuiltIn = async (profile: profilesType) => {
+    const chatId = getEmptyChatId();
+    const isSaved = await defaults.pickProfile(profile);
+    if (isSaved && chatId && getEmptyChatId() === chatId) pickProfileForChat(profile);
+  };
+  const pickOwn = async (assistant: Assistant) => {
+    const chatId = getEmptyChatId();
+    const picked = await defaults.pickAssistant(assistant);
+    if (!picked || !chatId || getEmptyChatId() !== chatId) return;
+    // Without its model when that can't be used, or a key left locked would be asked for again.
+    await pickForChat(picked.canUseModel ? assistant : { ...assistant, model: undefined });
   };
   const danger = useDangerActions({
     accountId,
@@ -365,7 +398,13 @@ const UserSettingsDialog = ({
       ?.focus({ preventScroll: true });
   };
 
-  const { savesItself = false } = settingsPages.find(({ id }) => id === page) ?? {};
+  const savesItself = settingsPages.find(({ id }) => id === page)?.savesItself;
+  const hasUnsavedKey = page === 'keys' && Boolean(byok.apiKey.trim() || byok.toolKey.trim());
+  const note = hasUnsavedKey
+    ? "The key you typed isn't added yet"
+    : savesItself
+      ? 'Changes save automatically'
+      : undefined;
 
   const search = <SettingsSearch query={query} onQueryChange={setQuery} onPick={showFound} />;
 
@@ -380,7 +419,7 @@ const UserSettingsDialog = ({
     <>
       <SettingsPagePanel id="general" current={page}>
         <AppearanceSection sectionRef={appearanceRef} onSaved={showSaved} />
-        <LanguageSection sectionRef={languageRef} onSaved={showSaved} />
+        <LanguageSection sectionRef={languageRef} onSaved={showStored} />
       </SettingsPagePanel>
       <SettingsPagePanel id="keys" current={page}>
         <ByokKeysSection sectionRef={byokRef} byok={byok} />
@@ -390,7 +429,10 @@ const UserSettingsDialog = ({
         <ThreadDefaultsSection
           sectionRef={defaultsRef}
           threadSettings={threadSettings}
-          setThreadSettings={setThreadSettings}
+          onSave={(settings) => void defaults.save(settings)}
+          assistantNotice={defaults.assistantNotice}
+          onPickAssistant={(assistant) => void defaults.pickAssistant(assistant)}
+          onPickProfile={(profile) => void defaults.pickProfile(profile)}
           isLoading={isLoading}
           unavailableModel={unavailableModel}
           availability={availability}
@@ -400,21 +442,24 @@ const UserSettingsDialog = ({
           }}
           onOpenSettings={openSettings}
           onAddProviderKey={addProviderKey}
-          onSaved={showSaved}
         />
       </SettingsPagePanel>
       <SettingsPagePanel id="assistants" current={page}>
         <AssistantsSection
           sectionRef={assistantsRef}
           textModels={availability.textModels}
+          defaultId={findAssistant(assistants, threadSettings)?.id}
+          isDefaultLoading={isLoading}
+          onUse={(assistant) => void pickOwn(assistant)}
+          notice={defaults.assistantNotice}
           onAddProviderKey={addProviderKey}
           onFormOpen={() => setScrollTarget('assistants')}
           onSavedFromChat={handleSavedFromChat}
         />
         <BuiltInAssistantsSection
-          profile={threadSettings.profile}
-          disabled={isLoading}
-          onPick={pickBuiltIn}
+          profile={getActiveProfile(assistants, threadSettings)}
+          disabled={isLoading || !workspaceReady}
+          onPick={(profile) => void pickBuiltIn(profile)}
         />
       </SettingsPagePanel>
       <SettingsPagePanel id="data" current={page}>
@@ -490,9 +535,12 @@ const UserSettingsDialog = ({
             {panels}
           </div>
           {/* Gone while a field on a page has the keyboard open, which leaves little room. */}
-          <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border/60 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] group-has-[[data-settings-pages]_:is(input,textarea):focus]/settings:hidden short:hidden">
-            <SavedStatus saved={saved} savesItself={savesItself} />
-            <Button type="button" className="h-11 px-8" onClick={() => onOpenChange(false)}>
+          <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border/60 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] group-has-[[data-settings-pages]_:is(input,textarea):focus]/settings:hidden short:sr-only">
+            <SavedStatus saved={saved} note={note} />
+            <Button
+              type="button"
+              className="h-11 px-8 short:hidden"
+              onClick={() => onOpenChange(false)}>
               Done
             </Button>
           </div>
@@ -505,7 +553,7 @@ const UserSettingsDialog = ({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         ref={contentRef}
-        className="flex h-[min(48rem,calc(100dvh-2rem))] w-[calc(100%-2rem)] max-w-4xl flex-col gap-0 overflow-hidden rounded-2xl border-border/70 p-0 sm:rounded-2xl"
+        className="flex h-[min(48rem,calc(100dvh-2rem))] short:h-[calc(100dvh-0.5rem)] w-[calc(100%-2rem)] max-w-4xl flex-col gap-0 overflow-hidden rounded-2xl border-border/70 p-0 sm:rounded-2xl"
         onEscapeKeyDown={handleEscape}
         onOpenAutoFocus={(event) => {
           returnFocus.onOpenAutoFocus();
@@ -522,9 +570,9 @@ const UserSettingsDialog = ({
           handleContentUnmount();
         }}>
         {/* Room for the dialog's own close button, top right. */}
-        <DialogHeader className="shrink-0 border-b border-border/60 py-5 pr-14 pl-6 text-left">
+        <DialogHeader className="shrink-0 border-b border-border/60 py-5 pr-14 pl-6 text-left short:py-2.5">
           <DialogTitle>Settings</DialogTitle>
-          <DialogDescription>{DESCRIPTION}</DialogDescription>
+          <DialogDescription className="short:sr-only">{DESCRIPTION}</DialogDescription>
         </DialogHeader>
         <div className="flex min-h-0 flex-1">
           <div className="flex w-60 shrink-0 flex-col gap-3 border-r border-border/60 bg-muted/20 p-3 lg:w-64">
@@ -535,9 +583,9 @@ const UserSettingsDialog = ({
           </div>
           <div className="flex min-w-0 flex-1 flex-col">
             <div className="min-h-0 flex-1">{panels}</div>
-            <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border/60 px-6 py-3">
-              <SavedStatus saved={saved} savesItself={savesItself} />
-              <Button type="button" onClick={() => onOpenChange(false)}>
+            <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border/60 px-6 py-3 short:sr-only">
+              <SavedStatus saved={saved} note={note} />
+              <Button type="button" className="short:hidden" onClick={() => onOpenChange(false)}>
                 Done
               </Button>
             </div>

@@ -20,7 +20,6 @@ const SettingsNav = ({ pages, page, onPick, isRow = false }: SettingsNavProps) =
   const navRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    if (!isRow) return;
     navRef.current?.querySelector('[aria-current]')?.scrollIntoView({
       behavior: isStill ? 'auto' : 'smooth',
       block: 'nearest',
@@ -85,8 +84,8 @@ const SettingsNav = ({ pages, page, onPick, isRow = false }: SettingsNavProps) =
                 <span className="truncate">{label}</span>
                 <span
                   className={cn(
-                    'truncate text-xs font-normal transition-colors duration-150',
-                    isCurrent ? 'text-primary-foreground/85' : 'text-muted-foreground'
+                    'truncate text-xs font-normal transition-colors duration-150 short:hidden',
+                    isCurrent ? 'text-primary-foreground' : 'text-muted-foreground'
                   )}>
                   {contents}
                 </span>

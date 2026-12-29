@@ -39,9 +39,9 @@ const emptyTips: readonly EmptyTip[] = [
     target: 'thread',
   },
   {
-    before: 'Enable context in ',
+    before: 'Turn on "Remember the chat" in ',
     link: 'chat settings',
-    after: ' to keep earlier messages in view.',
+    after: ' so replies know what came before.',
     target: 'thread',
   },
   {

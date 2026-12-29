@@ -15,6 +15,22 @@ test('an address names a page, or a section of one', () => {
   assert.equal(readSettingsPage(null), undefined);
 });
 
+test('search finds every page and card by the name on screen', () => {
+  for (const { label } of settingsPages) assert.equal(labels(label)[0], label);
+  for (const card of [
+    'Model & assistant',
+    'Generation',
+    'Memory',
+    'Tools',
+    'Preferences',
+    'Danger zone',
+  ])
+    assert.ok(labels(card).length, card);
+  for (const word of ['providers', 'storage', 'gpt', 'english', 'system prompt', 'text to speech'])
+    assert.ok(labels(word).length, word);
+  assert.equal(labels('data')[0], 'Data & storage');
+});
+
 test('search puts settings with the word in their name first', () => {
   assert.deepEqual(labels('web'), ['Web search', 'Firecrawl key']);
   assert.deepEqual(labels('claude'), ['Provider keys']);
@@ -23,6 +39,6 @@ test('search puts settings with the word in their name first', () => {
   assert.deepEqual(labels('snarky'), ['Snarky Bot']);
   assert.deepEqual(labels('built-in'), ['Built-in assistants']);
   assert.deepEqual(labels('  '), []);
-  assert.deepEqual(labels('-'), []);
+  assert.deepEqual(labels('- &'), []);
   assert.deepEqual(labels('zzz'), []);
 });

@@ -7,6 +7,8 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 
+import { languages } from 'utils';
+
 import { userSettingsScrollTargets, type UserSettingsScrollTarget } from '@/store';
 import { builtInProfiles } from '@/utils/assistants';
 import { startsWords } from '@/utils/match-words';
@@ -96,46 +98,85 @@ export interface SettingsEntry {
   card?: string;
   /** Other words people may type for it. */
   keywords?: string;
+  /** A whole page, which starts with this section. */
+  isPage?: boolean;
 }
 
+/** The section each page starts with. */
+const firstSection: Record<SettingsPageId, UserSettingsScrollTarget> = {
+  general: 'appearance',
+  keys: 'byok',
+  defaults: 'defaults',
+  assistants: 'assistants',
+  data: 'chats',
+};
+
 const entries: SettingsEntry[] = [
+  ...settingsPages.map(({ id, label }): SettingsEntry => ({
+    label,
+    section: firstSection[id],
+    isPage: true,
+  })),
   { label: 'Theme', section: 'appearance', keywords: 'appearance light dark system mode look' },
-  { label: 'Response language', section: 'language', keywords: 'translate' },
+  {
+    label: 'Response language',
+    section: 'language',
+    keywords: `translate ${languages.map(({ text }) => text).join(' ')}`,
+  },
   {
     label: 'Provider keys',
     section: 'byok',
     keywords:
-      'api bring your own byok unlock lock passkey passphrase google gemini openai anthropic claude mistral deepseek openrouter ollama',
+      'api bring your own byok gpt chatgpt unlock lock passkey passphrase google gemini openai anthropic claude mistral deepseek openrouter ollama',
   },
   { label: 'Firecrawl key', section: 'tools', keywords: 'tools web search pictures api' },
-  { label: 'Default model', section: 'defaults', card: 'model' },
-  { label: 'Default assistant', section: 'defaults', card: 'model', keywords: 'profile' },
-  { label: 'Thinking', section: 'defaults', card: 'generation', keywords: 'reasoning' },
-  { label: 'Temperature', section: 'defaults', card: 'generation', keywords: 'creative focused' },
-  { label: 'Top P', section: 'defaults', card: 'generation', keywords: 'sampling' },
-  { label: 'Reply limit', section: 'defaults', card: 'generation', keywords: 'max output tokens' },
+  { label: 'Default model', section: 'defaults', card: 'model', keywords: 'assistant' },
+  { label: 'Default assistant', section: 'defaults', card: 'model', keywords: 'model profile' },
+  { label: 'Thinking', section: 'defaults', card: 'generation', keywords: 'generation reasoning' },
+  {
+    label: 'Temperature',
+    section: 'defaults',
+    card: 'generation',
+    keywords: 'generation creative focused',
+  },
+  { label: 'Top P', section: 'defaults', card: 'generation', keywords: 'generation sampling' },
+  {
+    label: 'Reply limit',
+    section: 'defaults',
+    card: 'generation',
+    keywords: 'generation max output tokens',
+  },
   {
     label: 'Remember the chat',
     section: 'defaults',
     card: 'memory',
     keywords: 'context history messages memory',
   },
-  { label: 'Web search', section: 'defaults', card: 'tools', keywords: 'internet links' },
-  { label: 'Find pictures', section: 'defaults', card: 'tools', keywords: 'images photos' },
-  { label: 'Run Python', section: 'defaults', card: 'tools', keywords: 'code charts' },
+  {
+    label: 'Web search',
+    section: 'defaults',
+    card: 'tools',
+    keywords: 'tools internet links with',
+  },
+  { label: 'Find pictures', section: 'defaults', card: 'tools', keywords: 'tools images photos' },
+  { label: 'Run Python', section: 'defaults', card: 'tools', keywords: 'tools code charts' },
   {
     label: 'Speak results',
     section: 'defaults',
     card: 'preferences',
-    keywords: 'voice aloud read',
+    keywords: 'preferences voice aloud read text to speech tts',
   },
   {
     label: 'Detailed usage',
     section: 'defaults',
     card: 'preferences',
-    keywords: 'tokens prices cost time credits',
+    keywords: 'preferences tokens prices cost time credits',
   },
-  { label: 'Your assistants', section: 'assistants', keywords: 'custom instructions prompts new' },
+  {
+    label: 'Your assistants',
+    section: 'assistants',
+    keywords: 'custom instructions system prompts new',
+  },
   { label: 'Built-in assistants', section: 'assistants', card: 'built-in', keywords: 'profile' },
   ...builtInProfiles.map(({ code, text }): SettingsEntry => ({
     label: text,
@@ -144,8 +185,12 @@ const entries: SettingsEntry[] = [
   })),
   { label: 'Import chats', section: 'chats', keywords: 'json' },
   { label: 'Backup', section: 'backup', keywords: 'back up export restore download' },
-  { label: 'Delete all chats', section: 'danger', keywords: 'danger clear remove' },
-  { label: 'Delete everything', section: 'danger', keywords: 'danger reset clear remove data' },
+  { label: 'Delete all chats', section: 'danger', keywords: 'danger zone clear remove' },
+  {
+    label: 'Delete everything',
+    section: 'danger',
+    keywords: 'danger zone reset clear remove data',
+  },
 ];
 
 export const getPageOfEntry = ({ section }: SettingsEntry) =>
@@ -153,8 +198,8 @@ export const getPageOfEntry = ({ section }: SettingsEntry) =>
 
 /** Settings whose name matches come before those that only have another word for it. */
 export const findSettings = (typed: string) => {
-  // Names are matched by their words, and "built-in" is two of them.
-  const query = typed.replaceAll('-', ' ');
+  // Names are matched by their words: "built-in" is two, and the "&" in a name is none.
+  const query = typed.replace(/[^\p{L}\p{N}.]+/gu, ' ');
   if (!query.trim()) return [];
   const named = entries.filter(({ label }) => startsWords(label, query));
   const related = entries.filter(

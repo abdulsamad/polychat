@@ -4,7 +4,8 @@ import { LanguagesIcon } from 'lucide-react';
 
 import { languages } from 'utils';
 
-import { configAtom } from '@/store';
+import { configAtom, enqueuePersistence } from '@/store';
+import { getFailedSaves } from '@/utils/save-status';
 import SettingsCard from '@/components/SettingsCard';
 import {
   Select,
@@ -23,6 +24,13 @@ const LanguageSection = ({ sectionRef, onSaved }: LanguageSectionProps) => {
   const [config, setConfig] = useAtom(configAtom);
   const id = useId();
 
+  const pick = async (language: string) => {
+    setConfig({ ...config, language: language as typeof config.language });
+    // Its save is queued by now. One that fails is reported by `SaveNotice`.
+    await enqueuePersistence(async () => undefined);
+    if (!getFailedSaves().settings) onSaved();
+  };
+
   return (
     <SettingsCard
       ref={sectionRef}
@@ -33,12 +41,7 @@ const LanguageSection = ({ sectionRef, onSaved }: LanguageSectionProps) => {
       <label htmlFor={id} className="text-sm font-medium">
         Response language
       </label>
-      <Select
-        value={config.language}
-        onValueChange={(language) => {
-          setConfig({ ...config, language: language as typeof config.language });
-          onSaved();
-        }}>
+      <Select value={config.language} onValueChange={(language) => void pick(language)}>
         <SelectTrigger id={id} className="w-full bg-background/70 sm:w-72 pointer-coarse:h-11">
           <SelectValue placeholder="Language" />
         </SelectTrigger>

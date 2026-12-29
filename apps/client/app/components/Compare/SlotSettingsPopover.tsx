@@ -205,7 +205,7 @@ const SlotSettingsPopover = ({
         className="flex max-h-[var(--radix-popover-content-available-height)] w-72 flex-col gap-3 overflow-y-auto rounded-2xl p-3">
         <div className="px-1">
           <p className="truncate text-sm font-semibold tracking-tight text-foreground">{label}</p>
-          <p className="text-xs text-muted-foreground">Applies to this slot only.</p>
+          <p className="text-xs text-muted-foreground">Applies to this model only.</p>
         </div>
 
         {type === 'text' && (
@@ -252,7 +252,7 @@ const SlotSettingsPopover = ({
 
             <div className="flex flex-col gap-1 px-1">
               <label htmlFor={profileId} className="text-xs font-medium text-foreground">
-                Profile
+                Assistant
               </label>
               <Select
                 value={profile}

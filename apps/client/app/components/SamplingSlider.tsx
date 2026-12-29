@@ -75,7 +75,7 @@ const SamplingSlider = ({
           {!isAuto && !ignored && (
             <button
               type="button"
-              aria-label={`Reset ${label.toLowerCase()} to the profile default`}
+              aria-label={`Reset ${label.toLowerCase()} to automatic`}
               title="Back to Auto"
               onClick={() => {
                 onChange(undefined);

@@ -359,7 +359,7 @@
 
 /* Steps this wide would jump. Radix places the thumb's wrapper and the filled part by offsets. */
 .stepped-slider > span:has(> [role='slider']),
-.stepped-slider > span > span {
+.stepped-slider > span > span:not([role='slider']) {
   transition-property: left, right, opacity;
   transition-duration: 120ms;
   transition-timing-function: var(--ease-out);

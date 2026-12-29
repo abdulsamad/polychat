@@ -17,7 +17,7 @@ const Switch = ({ checked, onCheckedChange, className, ...props }: SwitchProps) 
     data-state={checked ? 'checked' : 'unchecked'}
     onClick={() => onCheckedChange(!checked)}
     className={cn(
-      'group/switch inline-flex h-6 w-10 shrink-0 items-center rounded-full border border-transparent bg-muted-foreground/45 px-0.5 outline-none transition-colors duration-200 ease-[var(--ease-out)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-primary',
+      'group/switch inline-flex h-6 w-10 shrink-0 items-center rounded-full border border-transparent bg-muted-foreground/70 px-0.5 outline-none transition-colors duration-200 ease-[var(--ease-out)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-primary',
       className
     )}>
     <span
