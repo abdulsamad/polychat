@@ -34,7 +34,7 @@ export const pythonFonts: Record<string, string> = {
 
 /** Said to the models and in the error for any other import. */
 export const AVAILABLE_PYTHON =
-  'the standard library, numpy, pandas, openpyxl (Excel files), scipy, scikit-learn, statsmodels, sympy, python-docx (import docx), python-pptx (import pptx), fpdf2 (import fpdf), pypdf and pyarrow (Parquet files)';
+  'the standard library, numpy, pandas 3, openpyxl (Excel files), scipy, scikit-learn, statsmodels, sympy, python-docx (import docx), python-pptx (import pptx), fpdf2 (import fpdf), pypdf and pyarrow (Parquet files)';
 
 /** pandas needs it for some options, but only an import in the code makes the app fetch it. */
 export const SCIPY_NOTE =
