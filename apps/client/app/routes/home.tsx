@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, Suspense } from 'react';
 import { useAtomValue, useSetAtom, useStore } from 'jotai';
 import { useAuth, useSignIn, useUser } from '@/hooks/useAccount';
 import { useLocation, useNavigate } from 'react-router';
-import { AnimatePresence } from 'motion/react';
 
 import {
   getDefaultThread,
@@ -89,10 +88,10 @@ import {
 // Started before sign-in finishes: a duplicated tab waits a moment to learn it is one.
 void claimSavedQueue();
 import { isUntouchedChat } from '@/utils/thread-forks';
+import ComposerPlace from '@/components/ComposerPlace';
 import Input from '@/components/Input';
 import AssistantRow from '@/components/Input/AssistantRow';
 import MessageSelectionBar from '@/components/MessageSelectionBar';
-import SwapPanel from '@/components/SwapPanel';
 import Thread from '@/components/Thread';
 import WorkspaceLoading from '@/components/WorkspaceLoading';
 import Loading from '@/loading';
@@ -656,7 +655,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
     <Suspense fallback={<Loading />}>
       <div className="file-drop-scope flex h-full min-h-0 min-w-0 flex-col">
         <ProjectBar model={thread ? findModel(thread.settings.model) : undefined} />
-        <section className="file-drop-recede min-h-0 min-w-0 flex-1">
+        <section className="file-drop-recede isolate min-h-0 min-w-0 flex-1">
           <Thread className="h-full" findModel={findModel} models={models} />
         </section>
         {/* A soft fade, not a hairline, marks where the thread scrolls under the composer. */}
@@ -686,104 +685,22 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
                 )}
               </div>
             )}
-          <div className="relative mx-auto w-full max-w-4xl">
-            <AnimatePresence initial={false}>
-              <SwapPanel key={composerState}>
-                {selectedMessageIds.length > 0 ? (
-                  <MessageSelectionBar />
-                ) : composerState === 'demo' ? (
-                  <div className="@container rounded-2xl border border-primary/20 bg-primary/[0.04] px-4 py-3">
-                    {/* By the bar's own width: an open sidebar leaves a tablet as little room as a phone. */}
-                    <div className="flex flex-col gap-3 @lg:flex-row @lg:items-center @lg:justify-between @lg:gap-4">
-                      <div className="flex min-w-0 items-center gap-3">
-                        <SparklesIcon className="size-4 shrink-0 text-primary" />
-                        <p className="min-w-0 text-sm text-muted-foreground">
-                          {demoRanPython ? demoPythonNote : demoNote}
-                          {demoHasPrivateFile && (
-                            <>
-                              {' '}
-                              Companies behind free models may review what you send. Private file?{' '}
-                              <button
-                                type="button"
-                                className="rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                onClick={() => openKeySettings()}>
-                                Use your own key
-                              </button>
-                              .
-                            </>
-                          )}
-                        </p>
-                      </div>
-                      {/* Free models can't search or make images, so the key is the way in here. */}
-                      <div className="flex flex-wrap gap-2 @lg:shrink-0">
-                        {demoKeyModel && !hasOwnKey && (
-                          <Button
-                            type="button"
-                            className="flex-1 @lg:flex-none"
-                            onClick={() => openKeySettings()}>
-                            <KeyRoundIcon className="size-4" />
-                            Add your key
-                          </Button>
-                        )}
-                        <Button
-                          type="button"
-                          variant={demoKeyModel && !hasOwnKey ? 'outline' : 'default'}
-                          className="flex-1 @lg:flex-none"
-                          onClick={() => void startFromDemo()}>
-                          Start chatting
-                          <ArrowRightIcon className="ml-2 size-4" />
-                        </Button>
-                      </div>
-                    </div>
-                  </div>
-                ) : composerState === 'sign-in' ? (
-                  <div className="rounded-2xl border border-primary/20 bg-primary/[0.04] px-4 py-3">
-                    <div className="flex items-center justify-between gap-4">
-                      <p className="text-sm text-foreground">
-                        {thread?.metadata.isDemo ? demoNote : 'Sign in to start chatting.'}
-                      </p>
-                      {demoKeyModel ? (
-                        <Button
-                          type="button"
-                          className="shrink-0"
-                          onClick={() => openKeySettings()}>
-                          <KeyRoundIcon className="size-4" />
-                          Add your key
-                        </Button>
-                      ) : (
-                        <Button type="button" className="shrink-0" onClick={signIn}>
-                          Try now
-                          <ArrowRightIcon className="ml-2 size-4" />
-                        </Button>
-                      )}
-                    </div>
-                    {/* The quieter route: no account, nothing through our servers. */}
-                    <p className="mt-3 border-t border-primary/10 pt-3 text-xs leading-5 text-muted-foreground max-sm:leading-6">
-                      {hasLockedKeys(workspaceAccountId) ? (
+          <ComposerPlace kind={composerState}>
+            {selectedMessageIds.length > 0 ? (
+              <MessageSelectionBar />
+            ) : composerState === 'demo' ? (
+              <div
+                data-shell-box
+                className="@container rounded-2xl border border-transparent px-4 py-3">
+                {/* By the bar's own width: an open sidebar leaves a tablet as little room as a phone. */}
+                <div className="flex flex-col gap-3 @lg:flex-row @lg:items-center @lg:justify-between @lg:gap-4">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <SparklesIcon className="size-4 shrink-0 text-primary" />
+                    <p className="min-w-0 text-sm text-muted-foreground">
+                      {demoRanPython ? demoPythonNote : demoNote}
+                      {demoHasPrivateFile && (
                         <>
-                          Your saved keys are locked.{' '}
-                          <button
-                            type="button"
-                            className="rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            onClick={() => void requestUnlock()}>
-                            Unlock them
-                          </button>{' '}
-                          to chat privately.
-                        </>
-                      ) : demoKeyModel ? (
-                        <>
-                          Or{' '}
-                          <button
-                            type="button"
-                            className="rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            onClick={signIn}>
-                            sign in to chat free
-                          </button>
-                          , without web search, images or videos.
-                          {demoRanPython && ' If the AI writes code, you press Run.'}
-                        </>
-                      ) : demoHasPrivateFile ? (
-                        <>
+                          {' '}
                           Companies behind free models may review what you send. Private file?{' '}
                           <button
                             type="button"
@@ -791,60 +708,137 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
                             onClick={() => openKeySettings()}>
                             Use your own key
                           </button>
-                          , no account needed.
-                        </>
-                      ) : thread?.metadata.isDemo ? (
-                        <>
-                          Or{' '}
-                          <button
-                            type="button"
-                            className="rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            onClick={() => openKeySettings()}>
-                            use your own key
-                          </button>
-                          , no account needed.
-                        </>
-                      ) : (
-                        <>
-                          Prefer to keep it private?{' '}
-                          <button
-                            type="button"
-                            className="rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            onClick={() => openKeySettings()}>
-                            Use your own key
-                          </button>
-                          ,{' '}
-                          <button
-                            type="button"
-                            className="rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            onClick={() => openKeySettings('openrouter')}>
-                            connect OpenRouter
-                          </button>{' '}
-                          or{' '}
-                          <button
-                            type="button"
-                            className="rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            onClick={() => openKeySettings('ollama')}>
-                            run Ollama offline
-                          </button>
-                          . Your chats go straight from your browser to the provider.
+                          .
                         </>
                       )}
                     </p>
                   </div>
-                ) : (
-                  <>
-                    {thread &&
-                      !messagesByThread[thread.id]?.length &&
-                      (findModel(thread.settings.model)?.type ??
-                        thread.settings.modelType ??
-                        'text') === 'text' && <AssistantRow availability={{ models, findModel }} />}
-                    <Input />
-                  </>
-                )}
-              </SwapPanel>
-            </AnimatePresence>
-          </div>
+                  {/* Free models can't search or make images, so the key is the way in here. */}
+                  <div className="flex flex-wrap gap-2 @lg:shrink-0">
+                    {demoKeyModel && !hasOwnKey && (
+                      <Button
+                        type="button"
+                        className="flex-1 @lg:flex-none"
+                        onClick={() => openKeySettings()}>
+                        <KeyRoundIcon className="size-4" />
+                        Add your key
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      variant={demoKeyModel && !hasOwnKey ? 'outline' : 'default'}
+                      className="flex-1 @lg:flex-none"
+                      onClick={() => void startFromDemo()}>
+                      Start chatting
+                      <ArrowRightIcon className="ml-2 size-4" />
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            ) : composerState === 'sign-in' ? (
+              <div data-shell-box className="rounded-2xl border border-transparent px-4 py-3">
+                <div className="flex items-center justify-between gap-4">
+                  <p className="text-sm text-foreground">
+                    {thread?.metadata.isDemo ? demoNote : 'Sign in to start chatting.'}
+                  </p>
+                  {demoKeyModel ? (
+                    <Button type="button" className="shrink-0" onClick={() => openKeySettings()}>
+                      <KeyRoundIcon className="size-4" />
+                      Add your key
+                    </Button>
+                  ) : (
+                    <Button type="button" className="shrink-0" onClick={signIn}>
+                      Try now
+                      <ArrowRightIcon className="ml-2 size-4" />
+                    </Button>
+                  )}
+                </div>
+                {/* The quieter route: no account, nothing through our servers. */}
+                <p className="mt-3 border-t border-primary/10 pt-3 text-xs leading-5 text-muted-foreground max-sm:leading-6">
+                  {hasLockedKeys(workspaceAccountId) ? (
+                    <>
+                      Your saved keys are locked.{' '}
+                      <button
+                        type="button"
+                        className="rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        onClick={() => void requestUnlock()}>
+                        Unlock them
+                      </button>{' '}
+                      to chat privately.
+                    </>
+                  ) : demoKeyModel ? (
+                    <>
+                      Or{' '}
+                      <button
+                        type="button"
+                        className="rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        onClick={signIn}>
+                        sign in to chat free
+                      </button>
+                      , without web search, images or videos.
+                      {demoRanPython && ' If the AI writes code, you press Run.'}
+                    </>
+                  ) : demoHasPrivateFile ? (
+                    <>
+                      Companies behind free models may review what you send. Private file?{' '}
+                      <button
+                        type="button"
+                        className="rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        onClick={() => openKeySettings()}>
+                        Use your own key
+                      </button>
+                      , no account needed.
+                    </>
+                  ) : thread?.metadata.isDemo ? (
+                    <>
+                      Or{' '}
+                      <button
+                        type="button"
+                        className="rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        onClick={() => openKeySettings()}>
+                        use your own key
+                      </button>
+                      , no account needed.
+                    </>
+                  ) : (
+                    <>
+                      Prefer to keep it private?{' '}
+                      <button
+                        type="button"
+                        className="rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        onClick={() => openKeySettings()}>
+                        Use your own key
+                      </button>
+                      ,{' '}
+                      <button
+                        type="button"
+                        className="rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        onClick={() => openKeySettings('openrouter')}>
+                        connect OpenRouter
+                      </button>{' '}
+                      or{' '}
+                      <button
+                        type="button"
+                        className="rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        onClick={() => openKeySettings('ollama')}>
+                        run Ollama offline
+                      </button>
+                      . Your chats go straight from your browser to the provider.
+                    </>
+                  )}
+                </p>
+              </div>
+            ) : (
+              <>
+                {thread &&
+                  !messagesByThread[thread.id]?.length &&
+                  (findModel(thread.settings.model)?.type ??
+                    thread.settings.modelType ??
+                    'text') === 'text' && <AssistantRow availability={{ models, findModel }} />}
+                <Input />
+              </>
+            )}
+          </ComposerPlace>
         </section>
       </div>
     </Suspense>
