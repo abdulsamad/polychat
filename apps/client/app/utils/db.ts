@@ -262,13 +262,11 @@ const deleteChatMessages = async (account: string, chatId: string) => {
   await startingWith('fileUses', account, chatOwner(chatId)).delete();
 };
 
-/** Only when its files changed, which streaming text never does. */
-const writeUses = async (account: string, chatId: string, message: IMessage, before?: IMessage) => {
+/** Null when its files didn't change, which streaming text never does. */
+const getUsesChange = (account: string, chatId: string, message: IMessage, before?: IMessage) => {
   const uses = toFileUses(account, chatId, message);
   const was = before ? toFileUses(account, chatId, before) : [];
-  if (isSame(uses, was)) return;
-  if (was.length) await startingWith('fileUses', account, chatOwner(chatId), message.id).delete();
-  await db.fileUses.bulkPut(uses);
+  return isSame(uses, was) ? null : { uses, hadUses: was.length > 0 };
 };
 
 export interface ChatChange {
@@ -329,7 +327,12 @@ const writeMessages = async (
       updatedAt: now,
       message,
     });
-    if (!isUnchanged) await writeUses(account, chatId, message, before?.message);
+    const change = isUnchanged ? null : getUsesChange(account, chatId, message, before?.message);
+    // Awaited only with something to write: Dexie loses the transaction after about 100 awaits
+    // that don't call it, so a long chat without files would be saved outside of it.
+    if (!change) continue;
+    if (change.hadUses) await startingWith('fileUses', account, chatOwner(chatId), id).delete();
+    await db.fileUses.bulkPut(change.uses);
   }
   await db.messages.bulkPut(written);
   return true;
