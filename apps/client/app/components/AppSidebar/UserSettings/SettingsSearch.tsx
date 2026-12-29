@@ -46,6 +46,8 @@ const SettingsSearch = ({ query, onQueryChange, onPick, className }: SettingsSea
             size="icon"
             aria-label="Clear search"
             className="absolute top-1/2 right-1.5 size-7 -translate-y-1/2 text-muted-foreground pointer-coarse:right-0.5 pointer-coarse:size-11"
+            // Enter would pick the highlighted result: the list around it listens for it.
+            onKeyDown={(event) => event.key === 'Enter' && event.stopPropagation()}
             onClick={() => {
               onQueryChange('');
               inputRef.current?.focus();
@@ -67,7 +69,7 @@ const SettingsSearch = ({ query, onQueryChange, onPick, className }: SettingsSea
             <span className="grid min-w-0">
               <span className="truncate font-medium">{entry.label}</span>
               <span className="truncate text-xs text-muted-foreground">
-                {getPageOfEntry(entry)?.label}
+                {entry.isPage ? getPageOfEntry(entry)?.contents : getPageOfEntry(entry)?.label}
               </span>
             </span>
           </CommandItem>

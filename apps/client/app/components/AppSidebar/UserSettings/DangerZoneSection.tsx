@@ -23,6 +23,7 @@ const DangerZoneSection = ({ sectionRef, isPending, onRequestAction }: DangerZon
       <Button
         type="button"
         variant="outline"
+        className="pointer-coarse:h-11"
         disabled={isPending}
         onClick={() => onRequestAction('delete-chats')}>
         <Trash2Icon className="mr-2 size-4" />
@@ -31,6 +32,7 @@ const DangerZoneSection = ({ sectionRef, isPending, onRequestAction }: DangerZon
       <Button
         type="button"
         variant="destructive"
+        className="pointer-coarse:h-11"
         disabled={isPending}
         onClick={() => onRequestAction('reset-data')}>
         <Trash2Icon className="mr-2 size-4" />

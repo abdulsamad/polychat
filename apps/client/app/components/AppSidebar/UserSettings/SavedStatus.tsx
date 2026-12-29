@@ -27,14 +27,12 @@ export const useSavedStatus = () => {
 const line =
   'col-start-1 row-start-1 flex items-center gap-1.5 transition-[opacity,translate] duration-200 ease-[var(--ease-out)] motion-reduce:transition-[opacity]';
 
-/** Says that changes need no button, and trades places with "Saved" after each one. */
-export const SavedStatus = ({ saved, savesItself }: { saved: Saved; savesItself: boolean }) => {
+/** A note on how the page saves, which trades places with "Saved" after each change. */
+export const SavedStatus = ({ saved, note }: { saved: Saved; note?: string }) => {
   const isShown = saved === 'shown';
   return (
     <p className="grid min-w-0 text-xs text-muted-foreground">
-      <span className={cn(line, (isShown || !savesItself) && '-translate-y-1 opacity-0')}>
-        {savesItself && 'Changes save automatically'}
-      </span>
+      <span className={cn(line, (isShown || !note) && '-translate-y-1 opacity-0')}>{note}</span>
       <span
         role="status"
         className={cn(line, 'font-medium text-foreground', !isShown && 'translate-y-1 opacity-0')}>

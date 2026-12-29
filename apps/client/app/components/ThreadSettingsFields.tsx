@@ -291,8 +291,7 @@ const ThreadSettingsFields = ({
   const generationDescription = isDefaults
     ? `Applies to ${modelName}. Changing the model resets Temperature and Top P.`
     : 'Control the response in this chat';
-  // Inside the tinted defaults card, fields keep a solid fill so they read as fields.
-  const fieldClassName = isDefaults ? 'bg-background/70' : undefined;
+  const fieldClassName = cn('pointer-coarse:h-11', isDefaults && 'bg-background/70');
   const infoBox = (label: string, rows: [term: string, text: string][]) => (
     <InfoBox label={label}>
       <dl className="grid gap-2.5 [&_dd]:text-muted-foreground [&_dt]:font-medium">
@@ -362,7 +361,7 @@ const ThreadSettingsFields = ({
           name="model"
           title={isTextModelSelected ? 'Model & assistant' : 'Model'}
           className="grid gap-5 @md:grid-cols-2 @md:gap-x-4">
-          <div className="grid content-start gap-2">
+          <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-2">
             <label htmlFor={id('model')} className={fieldLabel}>
               Model
             </label>
@@ -380,7 +379,7 @@ const ThreadSettingsFields = ({
             {modelNotice && <p className="px-1 text-xs text-muted-foreground">{modelNotice}</p>}
           </div>
           {isTextModelSelected && (
-            <div className="grid content-start gap-2 [&>p:empty]:absolute">
+            <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-2 [&>p:empty]:absolute">
               <label htmlFor={id('profile')} className={fieldLabel}>
                 Assistant
               </label>
@@ -454,7 +453,7 @@ const ThreadSettingsFields = ({
             </div>
           )}
           {isImageModelSelected && (
-            <div className="grid content-start gap-2">
+            <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-2">
               <label htmlFor={id('image-size')} className={fieldLabel}>
                 Image size
               </label>
@@ -476,7 +475,7 @@ const ThreadSettingsFields = ({
           )}
           {isDallE3Selected && (
             <>
-              <div className="grid content-start gap-2">
+              <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-2">
                 <label htmlFor={id('quality')} className={fieldLabel}>
                   Quality
                 </label>
@@ -496,7 +495,7 @@ const ThreadSettingsFields = ({
                   </SelectContent>
                 </Select>
               </div>
-              <div className="grid content-start gap-2">
+              <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-2">
                 <label htmlFor={id('style')} className={fieldLabel}>
                   Style
                 </label>
