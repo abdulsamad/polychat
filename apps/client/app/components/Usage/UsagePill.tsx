@@ -20,6 +20,10 @@ import { TokenRows } from './parts';
 import TokenBar, { getTokenParts } from './TokenBar';
 import UsageCard from './UsageCard';
 
+/** An example's price is left out, as nobody here paid it. */
+const getShownCost = (stats: ThreadStats, isDemo: boolean) =>
+  isDemo ? undefined : formatChatCost(stats);
+
 /** Given its figures, so on its way out it keeps those of the chat it was for. */
 const Pill = ({ stats, isDemo }: { stats: ThreadStats; isDemo: boolean }) => {
   const [isOpen, setIsOpen] = useState(false);
@@ -27,7 +31,7 @@ const Pill = ({ stats, isDemo }: { stats: ThreadStats; isDemo: boolean }) => {
 
   const tokens = getChatTokens(stats);
   const parts = stats.totalTokens ? getTokenParts(tokens) : [];
-  const cost = isDemo ? undefined : formatChatCost(stats);
+  const cost = getShownCost(stats, isDemo);
   // Credits or time, in a chat that only has those.
   const otherTotal = stats.totalTokens ? undefined : formatUsageTotal(stats);
   const spoken = [
@@ -67,7 +71,6 @@ const Pill = ({ stats, isDemo }: { stats: ThreadStats; isDemo: boolean }) => {
             )}
             {otherTotal && <span className="shrink-0">{otherTotal}</span>}
             {cost && <span className="shrink-0 font-medium text-foreground">{cost}</span>}
-            {!stats.totalTokens && !otherTotal && !cost && <span>Usage</span>}
           </span>
           <ChevronDownIcon
             aria-hidden="true"
@@ -107,15 +110,17 @@ interface Swap {
   isStill: boolean;
 }
 
-/** What the open chat used, in the middle of the top bar. The app's name is there until then. */
+/** What the open chat used, in the middle of the top bar. The app's name is there without figures. */
 const UsagePill = ({ children }: { children: ReactNode }) => {
   const thread = useAtomValue(threadAtom);
-  const { stats, replyCount } = useAtomValue(chatUsageAtom);
+  const { stats } = useAtomValue(chatUsageAtom);
   const hasMessages = useAtomValue(hasMessagesAtom);
   const isStill = Boolean(useReducedMotion());
   const threadId = thread?.id;
   const isDemo = Boolean(thread?.metadata.isDemo);
-  const hasPill = Boolean(thread?.settings.showDetailedUsage && replyCount);
+  const hasPill = Boolean(
+    thread?.settings.showDetailedUsage && (formatUsageTotal(stats) || getShownCost(stats, isDemo))
+  );
 
   // After the messages of a chat that opens: the move would be over before they are drawn.
   const next = useMemo(
