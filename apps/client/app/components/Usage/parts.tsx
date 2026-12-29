@@ -81,15 +81,28 @@ export const Section = ({
 const describePart = {
   input: ({ cached }: TokenSplit) =>
     cached === undefined ? '' : cached ? `${formatExactTokens(cached)} cached` : 'none cached',
-  output: ({ thinking }: TokenSplit) => (thinking ? `${formatExactTokens(thinking)} thinking` : ''),
+  output: ({ thinking }: TokenSplit, isLive?: boolean) =>
+    thinking ? `${isLive ? '~' : ''}${formatExactTokens(thinking)} thinking` : '',
   other: () => '',
 };
 
-/** What each color is, with its numbers. */
-export const TokenRows = ({ tokens }: { tokens: TokenSplit }) => (
+/**
+ * What each color is, with its numbers. While a reply is written its output is an estimate, and with
+ * no input known yet there are no shares to tell.
+ */
+export const TokenRows = ({ tokens, isLive }: { tokens: TokenSplit; isLive?: boolean }) => (
   <dl className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto] gap-x-2 gap-y-1.5 tabular-nums empty:hidden @max-[18rem]:grid-cols-[auto_minmax(0,1fr)_auto]">
+    {isLive && tokens.input === undefined && (
+      <div className="col-span-full grid grid-cols-subgrid items-baseline">
+        <Swatch part="input" />
+        <dt className="font-medium">Input</dt>
+        <dd className="col-span-2 text-right text-muted-foreground @max-[18rem]:col-span-1">
+          when it ends
+        </dd>
+      </div>
+    )}
     {getTokenParts(tokens).map(({ part, label, tokens: size, percent }) => {
-      const about = describePart[part](tokens);
+      const about = describePart[part](tokens, isLive);
       return (
         <div key={part} className="col-span-full grid grid-cols-subgrid items-baseline">
           <Swatch part={part} />
@@ -97,9 +110,12 @@ export const TokenRows = ({ tokens }: { tokens: TokenSplit }) => (
             <span className="font-medium">{label}</span>
             {about && <Tag isThinking={part === 'output'}>{about}</Tag>}
           </dt>
-          <dd className="text-right font-medium">{formatExactTokens(size)}</dd>
+          <dd className="text-right font-medium">
+            {isLive && part === 'output' && '~'}
+            {formatExactTokens(size)}
+          </dd>
           <dd className="min-w-10 pl-1 text-right text-muted-foreground @max-[18rem]:col-start-3 @max-[18rem]:row-start-2">
-            {percent}
+            {!(isLive && tokens.input === undefined) && percent}
           </dd>
         </div>
       );

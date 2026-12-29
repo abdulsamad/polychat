@@ -58,3 +58,26 @@ export const createReplyClock = (getElapsedMs: () => number) => {
     },
   };
 };
+
+/** A reply's own time in ms, from now on. It stands still during a wait that isn't the model's. */
+export const createReplyTime = (now = () => performance.now()) => {
+  const startedAt = now();
+  const waits = new Set<symbol>();
+  let pausedMs = 0;
+  let pausedAt: number | undefined;
+
+  return {
+    getElapsedMs: () => Math.round((pausedAt ?? now()) - startedAt - pausedMs),
+    /** Gives back what ends the wait. Several can overlap. */
+    pause: () => {
+      const wait = Symbol('wait');
+      waits.add(wait);
+      pausedAt ??= now();
+      return () => {
+        if (!waits.delete(wait) || waits.size || pausedAt === undefined) return;
+        pausedMs += now() - pausedAt;
+        pausedAt = undefined;
+      };
+    },
+  };
+};

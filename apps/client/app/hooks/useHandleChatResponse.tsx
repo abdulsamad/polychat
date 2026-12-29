@@ -26,6 +26,7 @@ import {
   removeThreadMessageAtom,
   upsertThreadMessageAtom,
 } from '@/store';
+import { liveRepliesAtom } from '@/store/chat-usage';
 import {
   ChatStreamPart,
   getGeneratedText,
@@ -74,7 +75,7 @@ import { getReplyAnswer } from '@/utils/reply-steps';
 import { endPythonRuns, toFileAttachment, upsertPythonRun } from '@/utils/reply-parts';
 import { createVideoTimer } from '@/utils/video-jobs';
 import { getReplyCost, loadReplyPrice, type ReplyCost } from '@/utils/reply-cost';
-import { createReplyClock, type ReplyTiming } from '@/utils/reply-clock';
+import { createReplyClock, createReplyTime, type ReplyTiming } from '@/utils/reply-clock';
 import { getAnswerMs, toSavedRequest } from '@/utils/reply-requests';
 import { readReplyPart, REPLY_IDLE_MESSAGE } from '@/utils/reply-stream';
 import { markStartedToastAsSeen } from '@/utils/storage';
@@ -140,6 +141,7 @@ const useHandleChatResponse = () => {
   const setMoreRunsQuestions = useSetAtom(moreRunsQuestionsAtom);
   const setPictureQuestions = useSetAtom(pictureQuestionsAtom);
   const store = useStore();
+  const setLiveReplies = useSetAtom(liveRepliesAtom);
   const [isPending, startTransition] = useTransition();
 
   const { getToken } = useAuth();
@@ -518,28 +520,16 @@ const useHandleChatResponse = () => {
           price = loaded;
         });
         // Timing for speed stats, from the request to its first answer token and to its end.
-        const requestStartedAt = performance.now();
+        // Waiting for the person, or for other replies' Python, says nothing about the model's speed.
+        const { getElapsedMs, pause } = createReplyTime();
         let ttftMs: number | undefined;
-        /**
-         * Time spent waiting for the person, or for other replies' Python, which says nothing about
-         * the model's speed.
-         */
-        let pausedMs = 0;
-        let pythonWaitStartedAt: number | undefined;
-        const getElapsedMs = () => {
-          const now = performance.now();
-          return Math.round(
-            now - requestStartedAt - pausedMs - (now - (pythonWaitStartedAt ?? now))
-          );
-        };
+        let endPythonWait: (() => void) | undefined;
         const clock = createReplyClock(getElapsedMs);
         const waitForAnswer = async <T,>(ask: () => Promise<T>) => {
-          const askedAt = performance.now();
+          const endWait = pause();
           navigator.vibrate?.(100);
           play();
-          const answer = await ask();
-          pausedMs += performance.now() - askedAt;
-          return answer;
+          return ask().finally(endWait);
         };
         const askForMore = () =>
           waitForAnswer(() =>
@@ -695,6 +685,21 @@ const useHandleChatResponse = () => {
         /** The reply has ended by then, and waiting for its price is not the model's time. */
         let timing: ReplyTiming | undefined;
         const getTiming = () => ({ ttftMs, totalMs: getElapsedMs(), ...clock.read() });
+        /** How much of the reply is in the tokens reported so far. */
+        let reported = { content: 0, reasoning: 0 };
+        setLiveReplies((replies) => ({
+          ...replies,
+          [thread.id]: {
+            id: job.assistantMessageId,
+            read: () => ({
+              timing: timing ?? getTiming(),
+              ...getRequestsMetadata(),
+              firecrawlCredits,
+              written: content.slice(reported.content),
+              thought: reasoning.slice(reported.reasoning),
+            }),
+          },
+        }));
         let updateTimeoutId: ReturnType<typeof setTimeout> | null = null;
 
         const saveAssistantMessage = (finishReason?: string, cancelled = false) => {
@@ -935,10 +940,10 @@ const useHandleChatResponse = () => {
             } else if (part.type === 'python-progress') {
               pythonProgress = part.progress;
               // Said again and again while it waits.
-              if (part.progress?.phase === 'waiting') pythonWaitStartedAt ??= performance.now();
-              else if (pythonWaitStartedAt !== undefined) {
-                pausedMs += performance.now() - pythonWaitStartedAt;
-                pythonWaitStartedAt = undefined;
+              if (part.progress?.phase === 'waiting') endPythonWait ??= pause();
+              else {
+                endPythonWait?.();
+                endPythonWait = undefined;
               }
               scheduleMessageUpdate();
             } else if (part.type === 'python-run') {
@@ -1010,10 +1015,12 @@ const useHandleChatResponse = () => {
               }
             } else if (part.type === 'request') {
               // A picture's comes right after that of the step that asked for it.
-              const answerMs = part.request.actions.includes('picture')
-                ? undefined
-                : getAnswerMs(part.request, clock.endStep());
+              const isPicture = part.request.actions.includes('picture');
+              const answerMs = isPicture ? undefined : getAnswerMs(part.request, clock.endStep());
               requests = [...requests, { ...part, answerMs }];
+              if (!isPicture && part.request.outputTokens !== undefined) {
+                reported = { content: content.length, reasoning: reasoning.length };
+              }
               scheduleMessageUpdate();
             } else if (part.type === 'metadata') {
               responseMetadata = part;
@@ -1172,6 +1179,9 @@ const useHandleChatResponse = () => {
       return failed('Something went wrong. Try again.', isSharedApiRequest);
     } finally {
       python?.end();
+      setLiveReplies(({ [job.threadId]: reply, ...others }) =>
+        reply && reply.id !== job.assistantMessageId ? { ...others, [job.threadId]: reply } : others
+      );
     }
   };
 

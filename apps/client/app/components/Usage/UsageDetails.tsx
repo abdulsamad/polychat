@@ -13,11 +13,13 @@ import { motion, useTransform, type MotionValue } from 'motion/react';
 
 import { Button } from '@/components/ui/button';
 import { useBackDismiss } from '@/hooks/useBackDismiss';
+import useLiveFigures from '@/hooks/useLiveFigures';
 import usePageStack from '@/hooks/usePageStack';
 import useSentContext from '@/hooks/useSentContext';
 import { threadAtom } from '@/store';
-import { chatUsageAtom } from '@/store/chat-usage';
+import { chatUsageAtom, endedMessagesAtom, settledUsageAtom } from '@/store/chat-usage';
 import { cn } from '@/utils';
+import { getLiveStats } from '@/utils/live-usage';
 import { formatReplyPrice } from '@/utils/reply-requests';
 import {
   findMostExpensive,
@@ -30,6 +32,7 @@ import {
   formatDuration,
   formatExactTokens,
   formatSpeed,
+  type ThreadStats,
 } from '@/utils/thread-stats';
 import { count, InfoNotes, ROW_ID, RowButton, Section, SmallNote, Tag, TokenRows } from './parts';
 import ReplyList from './ReplyList';
@@ -46,27 +49,48 @@ const SPEED_NOTE = 'tok/s is how many tokens the model writes each second.';
 const CACHED_NOTE = 'Cached input was sent before, and providers usually charge less for it.';
 const THINKING_NOTE = 'Thinking is part of the output.';
 const HIDDEN_THINKING_NOTE = 'It includes thinking that the model does not show.';
+const LIVE_NOTE =
+  'Output is an estimate while the reply is written. Its input, price and exact numbers are added when it ends.';
 const MORE_ROW = 'more';
 const TOP_ROW = 'top';
 
 const describeThinkingApart = (tokens: number) =>
   `${formatExactTokens(tokens)} thinking tokens were reported, more than the output they'd be part of, so they aren't shown there.`;
 
-const Tokens = ({ tokens, notes }: { tokens: TokenSplit; notes: (string | false)[] }) => (
+const Tokens = ({
+  tokens,
+  notes,
+  isLive,
+}: {
+  tokens: TokenSplit;
+  notes: (string | false)[];
+  isLive?: boolean;
+}) => (
   <Section
     name="Tokens"
     about={
-      (Boolean(tokens.cached) || Boolean(tokens.thinking)) && (
+      (isLive || Boolean(tokens.cached) || Boolean(tokens.thinking)) && (
         <InfoNotes
           label="About these tokens"
-          notes={[tokens.cached && CACHED_NOTE, tokens.thinking && THINKING_NOTE]}
+          notes={[
+            isLive && LIVE_NOTE,
+            tokens.cached && CACHED_NOTE,
+            tokens.thinking && THINKING_NOTE,
+          ]}
         />
       )
     }
     isMissing={tokens.total === undefined}
-    figure={tokens.total === undefined ? 'Total not reported' : formatExactTokens(tokens.total)}>
-    <TokenBar tokens={tokens} className="h-2.5 rounded-full" />
-    <TokenRows tokens={tokens} />
+    figure={
+      tokens.total === undefined
+        ? 'Total not reported'
+        : `${isLive ? '~' : ''}${formatExactTokens(tokens.total)}`
+    }>
+    <TokenBar
+      tokens={isLive && tokens.input === undefined ? { other: 0 } : tokens}
+      className="h-2.5 rounded-full"
+    />
+    <TokenRows tokens={tokens} isLive={isLive} />
     {[
       tokens.other > 0 && "Not split: in the total, but the provider doesn't say as what.",
       ...notes,
@@ -292,7 +316,11 @@ const ChatMore = memo(function ChatMore({
   );
 });
 
-const ChatTime = ({ stats, replyCount }: Pick<ChatUsage, 'stats' | 'replyCount'>) => {
+const ChatTime = ({
+  stats,
+  replyCount,
+  isLive,
+}: Pick<ChatUsage, 'stats' | 'replyCount'> & { isLive: boolean }) => {
   const { averageTokensPerSecond, medianReplyMs, timedReplies, splitReplies, timeSplit } = stats;
   return (
     <Section
@@ -314,8 +342,8 @@ const ChatTime = ({ stats, replyCount }: Pick<ChatUsage, 'stats' | 'replyCount'>
           )}
         </>
       }
-      figure={formatDuration(stats.totalReplyMs)}>
-      {timeSplit && <TimeBar parts={getTimeParts(timeSplit)} />}
+      figure={formatDuration(stats.totalReplyMs, isLive)}>
+      {timeSplit && <TimeBar parts={getTimeParts(timeSplit)} isLive={isLive} />}
       {replyCount > timedReplies && timedReplies > 0 && (
         <SmallNote>Of {count(timedReplies, 'reply', 'replies')} with a time.</SmallNote>
       )}
@@ -331,18 +359,23 @@ const ChatTime = ({ stats, replyCount }: Pick<ChatUsage, 'stats' | 'replyCount'>
 
 const ChatDetails = ({
   usage,
+  liveStats,
   hasPrice,
   seen,
   onShow,
   onMore,
 }: {
   usage: ChatUsage;
+  /** The chat's figures with those of the reply being written, which `usage` leaves out. */
+  liveStats?: ThreadStats;
   hasPrice: boolean;
   seen: Seen;
   onShow: (id: string, row: string) => void;
   onMore: () => void;
 }) => {
-  const { stats, replies, replyCount } = usage;
+  const { replies } = usage;
+  const stats = liveStats ?? usage.stats;
+  const replyCount = usage.replyCount + (liveStats ? 1 : 0);
   const { unpricedReplies, estimatedReplies, uncountedReplies } = stats;
   const tokens = stats.totalTokens ? getChatTokens(stats) : undefined;
   // One that ended early may have cost the most, for all that is known.
@@ -358,12 +391,15 @@ const ChatDetails = ({
       {tokens ? (
         <Tokens
           tokens={tokens}
+          isLive={Boolean(liveStats)}
           notes={[
             uncountedReplies > 0 &&
               `${count(uncountedReplies, 'reply', 'replies')} ended early, so ${uncountedReplies === 1 ? 'its' : 'their'} tokens aren't counted.`,
             thinkingApart > 0 && describeThinkingApart(thinkingApart),
           ]}
         />
+      ) : liveStats ? (
+        <Section name="Tokens" isMissing figure="None yet" />
       ) : (
         <NoTokens>
           {uncountedReplies === replyCount
@@ -373,7 +409,7 @@ const ChatDetails = ({
             : 'The provider sent no token counts.'}
         </NoTokens>
       )}
-      {hasPrice && replies.length > 0 && (
+      {hasPrice && (replies.length > 0 || (liveStats && cost)) && (
         <Section
           name="Price"
           isMissing={!cost}
@@ -398,7 +434,9 @@ const ChatDetails = ({
           )}
         </Section>
       )}
-      {stats.timedReplies > 0 && <ChatTime stats={stats} replyCount={replyCount} />}
+      {stats.timedReplies > 0 && (
+        <ChatTime stats={stats} replyCount={replyCount} isLive={Boolean(liveStats)} />
+      )}
       {stats.firecrawlCredits > 0 && <Credits credits={stats.firecrawlCredits} />}
       {top?.price && (
         <RowButton
@@ -412,7 +450,7 @@ const ChatDetails = ({
           <span className="shrink-0 font-medium tabular-nums">{formatReplyPrice(top.price)}</span>
         </RowButton>
       )}
-      {replyCount > 1 && replies.length > 0 && (
+      {usage.replyCount > 1 && replies.length > 0 && (
         <RowButton
           {...{ [ROW_ID]: MORE_ROW }}
           icon={ListIcon}
@@ -501,7 +539,13 @@ const UsageDetails = ({
   onClose: () => void;
   onJump: (id: string) => void;
 }) => {
-  const usage = useAtomValue(chatUsageAtom);
+  const live = useLiveFigures();
+  const messages = useAtomValue(endedMessagesAtom);
+  const liveStats = live && getLiveStats(messages, live);
+  // It keeps this shape until it is opened again, or it would jump as the reply ends.
+  const [wasLive, setWasLive] = useState(false);
+  if (live && !wasLive) setWasLive(true);
+  const usage = useAtomValue(live ? settledUsageAtom : chatUsageAtom);
   const seen = useSentContext();
   // The example chats were not the person's own run, so they have no price.
   const hasPrice = !useAtomValue(threadAtom)?.metadata.isDemo;
@@ -557,6 +601,7 @@ const UsageDetails = ({
     return () => observer.disconnect();
   }, []);
 
+  const replyCount = count(usage.replyCount, 'reply', 'replies');
   const views = [...pages, ...leaving].map((page, index) => {
     const reply = usage.replies.find(({ id }) => id === page.replyId);
     // A reply that is gone, as while it is written again, leaves the chat.
@@ -573,12 +618,18 @@ const UsageDetails = ({
       title: more || about,
       about: reply
         ? reply.question
-        : `${more ? `${about}, ` : ''}${count(usage.replyCount, 'reply', 'replies')}`,
+        : more
+          ? `${about}, ${replyCount}`
+          : !live
+            ? replyCount
+            : usage.replyCount
+              ? `${replyCount}, writing another`
+              : 'Writing a reply',
       backLabel: isMore ? 'every reply' : about.toLowerCase(),
     };
   });
   // Its figures are the chat's, so a page between them would say all of it twice.
-  const onlyReply = usage.replyCount === 1 ? usage.replies[0] : undefined;
+  const onlyReply = !wasLive && usage.replyCount === 1 ? usage.replies[0] : undefined;
   const titles = views.map(({ title }) => title);
   const abouts = views.map(({ about }) => about);
   const backOpacity = useTransform(position, [0, 1], [0, 1]);
@@ -680,6 +731,7 @@ const UsageDetails = ({
             ) : (
               <ChatDetails
                 usage={usage}
+                liveStats={liveStats}
                 hasPrice={hasPrice}
                 seen={seen}
                 onShow={openReply}
