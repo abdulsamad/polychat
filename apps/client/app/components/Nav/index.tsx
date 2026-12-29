@@ -2,7 +2,7 @@ import { useAtomValue } from 'jotai';
 import { useMatch } from 'react-router';
 
 import { SidebarTrigger, useSidebar } from '@/components/ui/sidebar';
-import UsageStrip from '@/components/Usage/UsageStrip';
+import UsagePill from '@/components/Usage/UsagePill';
 import Wordmark from '@/components/Wordmark';
 import { unseenRepliesAtom } from '@/store';
 
@@ -49,21 +49,25 @@ const Nav = () => {
   const isChat = !isCompareRoute && !isMovieRoute && !isProjectRoute;
 
   return (
-    <>
-      <nav className="app-nav relative flex h-[calc(3.5rem+env(safe-area-inset-top,0px))] w-full shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-background/90 px-3 pt-[calc(0.25rem+env(safe-area-inset-top,0px))] pb-1 backdrop-blur-sm sm:px-4">
-        <SidebarButton />
-        <div className="absolute left-1/2 -translate-x-1/2">
+    <nav className="app-nav relative flex h-[calc(3.5rem+env(safe-area-inset-top,0px))] w-full shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-background/90 px-3 pt-[calc(0.25rem+env(safe-area-inset-top,0px))] pb-1 backdrop-blur-sm sm:px-4">
+      <SidebarButton />
+      {/* As wide as the buttons beside it leave it. */}
+      <div className="absolute inset-x-0 mx-auto flex w-fit max-w-[calc(100%-7.5rem)]">
+        {isChat ? (
+          <UsagePill>
+            <Wordmark />
+          </UsagePill>
+        ) : (
           <Wordmark />
-        </div>
-        {isChat && (
-          <div className="ml-auto flex items-center gap-1">
-            <IncognitoToggle />
-            <SettingsDropdown />
-          </div>
         )}
-      </nav>
-      {isChat && <UsageStrip />}
-    </>
+      </div>
+      {isChat && (
+        <div className="ml-auto flex items-center gap-1">
+          <IncognitoToggle />
+          <SettingsDropdown />
+        </div>
+      )}
+    </nav>
   );
 };
 
