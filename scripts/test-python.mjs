@@ -265,7 +265,7 @@ totals`,
 
   assert.match(
     (await run('import matplotlib')).error,
-    /Only the standard library, numpy, pandas, .*pypdf and pyarrow .*are available/
+    /Only the standard library, numpy, pandas 3, .*pypdf and pyarrow .*are available/
   );
   for (const code of [
     'import urllib.request\nurllib.request.urlopen("https://example.com")',
@@ -275,6 +275,42 @@ totals`,
   ]) {
     assert.match((await run(code)).error, /^This code can't use the internet/, code);
   }
+  // What models write for an older pandas. The hint comes only with the mistake it is about.
+  const table = "import pandas as pd\nd = pd.DataFrame({'who': ['a', 'a', 'b'], 'n': [1, 2, 3]})\n";
+  const leftOut =
+    /KeyError: 'who'\ngroupby\(\)\.apply\(\) in pandas 3 [^]*here 'who'[^]*group\.name instead, before filtering the group\.$/;
+  for (const [code, expected] of [
+    [
+      'd.applymap(str)',
+      /'applymap'[^]*\npandas 3 has no DataFrame\.applymap\. Use DataFrame\.map instead\.$/,
+    ],
+    ["d.groupby('who').apply(lambda g: g['who'].iat[0])", leftOut],
+    [
+      "d.groupby('who', as_index=False).apply(lambda g: g['who'].iat[0], include_groups=False)",
+      leftOut,
+    ],
+    [
+      "d.groupby(['who', 'n']).apply(lambda g: g[['who']])",
+      /here 'who'[^]* It is a tuple here, [^]*grouped by\.$/,
+    ],
+    ["d.groupby('who').apply(lambda g: g['none'])", /KeyError: 'none'$/],
+    ["d['none']", /KeyError: 'none'$/],
+    // A number is not taken for part of another, and code can have such a class of its own.
+    ['pd.DataFrame({0: [1], 1: [2]}).groupby(0).apply(lambda g: g[10])', /KeyError: 10$/],
+    ['pd.DataFrame({0: [1], 1: [2]}).groupby(0).apply(lambda g: g[0])', /here 0,/],
+    [
+      "class DataFrameGroupBy:\n    def apply(self): return {}['who']\nDataFrameGroupBy().apply()",
+      /KeyError: 'who'$/,
+    ],
+    ["{}['who']", /KeyError: 'who'$/],
+  ]) {
+    assert.match((await run(table + code)).error, expected, code);
+  }
+  assert.equal(
+    (await run(`${table}print(d.groupby('who').apply(lambda g: f'{g.name}{len(g)}').tolist())`))
+      .output,
+    "['a2', 'b1']\n"
+  );
   assert.match((await run('open("none.csv")')).error, /FileNotFoundError/);
   assert.match((await run('show_chart({"a": [1]}, "funnel")')).error, /kind must be one of/);
   assert.match(
