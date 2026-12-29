@@ -4,6 +4,8 @@ import { XIcon } from 'lucide-react';
 import { useUser } from '@/hooks/useAccount';
 import { toast } from 'sonner';
 
+import type { profilesType } from 'utils';
+
 import {
   assistantDraftsAtom,
   assistantFormAtom,
@@ -35,6 +37,7 @@ import { useIsMobile } from '@/hooks/use-mobile';
 import { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
 import AssistantsSection from '@/components/AppSidebar/UserSettings/AssistantsSection';
 import AppearanceSection from '@/components/AppSidebar/UserSettings/AppearanceSection';
+import BuiltInAssistantsSection from '@/components/AppSidebar/UserSettings/BuiltInAssistantsSection';
 import BackupSection from '@/components/AppSidebar/UserSettings/BackupSection';
 import ByokKeysSection from '@/components/AppSidebar/UserSettings/ByokKeysSection';
 import ChatsSection from '@/components/AppSidebar/UserSettings/ChatsSection';
@@ -211,7 +214,9 @@ const UserSettingsDialog = ({
       foundCard.current = null;
       const target =
         (found?.name &&
-          sectionElement?.querySelector<HTMLElement>(`[data-setting="${found.name}"]`)) ||
+          sectionElement
+            ?.closest('.settings-page')
+            ?.querySelector<HTMLElement>(`[data-setting="${found.name}"]`)) ||
         sectionElement;
       if (target) scrollToSection(target);
       // Tab goes on from here, not from the top. A field that has the focus already keeps it.
@@ -230,10 +235,16 @@ const UserSettingsDialog = ({
     return () => cancelAnimationFrame(frame);
   }, [open, scrollTarget, setScrollTarget]);
 
-  const { threadSettings, setThreadSettings, isLoading, unavailableModel } = useThreadDefaults({
-    open,
-    availability,
-  });
+  const { threadSettings, setThreadSettings, saveDefaultProfile, isLoading, unavailableModel } =
+    useThreadDefaults({ open, availability });
+  const pickBuiltIn = (profile: profilesType) => {
+    saveDefaultProfile(profile).then(showSaved, (error: unknown) => {
+      console.error('Failed to save the default assistant', error);
+      toast.error("Couldn't save your defaults. Check that this browser allows site storage.", {
+        id: 'thread-defaults-saved',
+      });
+    });
+  };
   const danger = useDangerActions({
     accountId,
     onOpenChange,
@@ -399,6 +410,11 @@ const UserSettingsDialog = ({
           onAddProviderKey={addProviderKey}
           onFormOpen={() => setScrollTarget('assistants')}
           onSavedFromChat={handleSavedFromChat}
+        />
+        <BuiltInAssistantsSection
+          profile={threadSettings.profile}
+          disabled={isLoading}
+          onPick={pickBuiltIn}
         />
       </SettingsPagePanel>
       <SettingsPagePanel id="data" current={page}>

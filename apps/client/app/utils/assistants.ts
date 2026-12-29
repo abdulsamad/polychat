@@ -1,4 +1,9 @@
-import { modelProviderLabels, type enabledModelsType, type modelProviderType } from 'utils';
+import {
+  modelProviderLabels,
+  profiles,
+  type enabledModelsType,
+  type modelProviderType,
+} from 'utils';
 
 import type { IThreadSettings } from '@/store';
 
@@ -27,6 +32,9 @@ export type AssistantDraft = Pick<Assistant, 'name' | 'instructions' | 'model'>;
 
 /** The name says what a chat used once the assistant is deleted. */
 export type AssistantRef = Pick<Assistant, 'id' | 'name'>;
+
+/** Custom is left out: it only carries a saved assistant's instructions. */
+export const builtInProfiles = profiles.filter(({ code }) => code !== 'custom');
 
 export const MAX_ASSISTANTS = 20;
 export const MAX_ASSISTANT_NAME = 30;

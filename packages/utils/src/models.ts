@@ -399,7 +399,7 @@ export const profiles = [
     code: 'snarky',
     text: 'Snarky Bot',
     selected: false,
-    description: 'Snarky is sarcastic, funny and informative bot.',
+    description: 'Sarcastic and funny, and still gives you the answer.',
     category: 'style',
     hints: [
       'How many pounds are in a kilogram?',

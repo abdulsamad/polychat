@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 
 import { userSettingsScrollTargets, type UserSettingsScrollTarget } from '@/store';
+import { builtInProfiles } from '@/utils/assistants';
 import { startsWords } from '@/utils/match-words';
 
 export type SettingsPageId = 'general' | 'keys' | 'defaults' | 'assistants' | 'data';
@@ -50,8 +51,8 @@ export const settingsPages: SettingsPage[] = [
   {
     id: 'assistants',
     label: 'Assistants',
-    contents: 'Instructions you reuse',
-    description: 'Save instructions once, then pick them in any chat.',
+    contents: 'Built-in and your own',
+    description: 'Choose who answers: use a built-in assistant or write your own.',
     icon: BotIcon,
   },
   {
@@ -91,7 +92,7 @@ export const readSettingsPage = (value: string | null): SettingsPageId | undefin
 export interface SettingsEntry {
   label: string;
   section: UserSettingsScrollTarget;
-  /** The card it is in, when the section has several (`name` of `SettingsCard`). */
+  /** The card or row on its page to point out, when it isn't the section itself (`data-setting`). */
   card?: string;
   /** Other words people may type for it. */
   keywords?: string;
@@ -135,6 +136,12 @@ const entries: SettingsEntry[] = [
     keywords: 'tokens prices cost time credits',
   },
   { label: 'Your assistants', section: 'assistants', keywords: 'custom instructions prompts new' },
+  { label: 'Built-in assistants', section: 'assistants', card: 'built-in', keywords: 'profile' },
+  ...builtInProfiles.map(({ code, text }): SettingsEntry => ({
+    label: text,
+    section: 'assistants',
+    card: code,
+  })),
   { label: 'Import chats', section: 'chats', keywords: 'json' },
   { label: 'Backup', section: 'backup', keywords: 'back up export restore download' },
   { label: 'Delete all chats', section: 'danger', keywords: 'danger clear remove' },
@@ -145,7 +152,9 @@ export const getPageOfEntry = ({ section }: SettingsEntry) =>
   settingsPages.find(({ id }) => id === pageOfSection[section]);
 
 /** Settings whose name matches come before those that only have another word for it. */
-export const findSettings = (query: string) => {
+export const findSettings = (typed: string) => {
+  // Names are matched by their words, and "built-in" is two of them.
+  const query = typed.replaceAll('-', ' ');
   if (!query.trim()) return [];
   const named = entries.filter(({ label }) => startsWords(label, query));
   const related = entries.filter(

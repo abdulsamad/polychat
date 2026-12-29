@@ -103,7 +103,8 @@ const ThreadDefaultsSection = ({
             : undefined
         }
         availability={availability}
-        assistantNotice={assistantNotice}
+        // A built-in one may have been picked on the Assistants page since.
+        assistantNotice={threadSettings.assistant ? assistantNotice : null}
         onPickAssistant={(assistant) => void pickAssistant(assistant)}
         onPickProfile={(profile) => void save({ ...threadSettings, profile, assistant: undefined })}
         onOpenAssistantForm={onOpenAssistantForm}
