@@ -883,6 +883,31 @@ def _describe_parquet(error, summary):
     return None
 
 
+def _pandas_hint(error):
+    said = str(error)
+    if isinstance(error, AttributeError) and "'DataFrame' object has no attribute 'applymap'" in said:
+        return "pandas 3 has no DataFrame.applymap. Use DataFrame.map instead."
+    if not isinstance(error, KeyError):
+        return None
+    for frame, _ in traceback.walk_tb(error.__traceback__):
+        grouped = frame.f_locals.get("self")
+        if frame.f_code.co_name != "apply" or type(grouped).__name__ != "DataFrameGroupBy":
+            continue
+        keys = getattr(grouped, "exclusions", ())
+        left_out = [
+            name for name in keys if re.search(rf"(?<![\w.]){re.escape(repr(name))}(?![\w.])", said)
+        ]
+        if left_out:
+            hint = (
+                f"groupby().apply() in pandas 3 leaves the columns it groups by, here {left_out[0]!r}, "
+                "out of each group. Read group.name instead, before filtering the group."
+            )
+            if len(keys) > 1:
+                hint += " It is a tuple here, in the order of the columns grouped by."
+            return hint
+    return None
+
+
 def _describe(error):
     missing = _missing_module(error)
     if missing:
@@ -956,6 +981,9 @@ def _describe(error):
             f"\nThere is no folder {folder!r}. Attached files are in the current folder, and files "
             f"for the user go in {OUTPUT}."
         )
+    hint = _pandas_hint(error)
+    if hint:
+        text += f"\n{hint}"
     return text if len(text) <= MAX_ERROR else "...\n" + text[-MAX_ERROR:]
 
 

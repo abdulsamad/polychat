@@ -1,7 +1,7 @@
 // Bundle with esbuild, then run node's test runner (see chat-context.test.ts for the command).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readSheet, readSpreadsheet } from './spreadsheet';
+import { cutAtRow, readSheet, readSpreadsheet } from './spreadsheet';
 import { workbook, zip } from './workbook.test-helper';
 
 const styles =
@@ -217,4 +217,33 @@ test('shared text and names may hold a raw >', async () => {
     text.split('\n').filter((line) => line.includes('then more')),
     texts
   );
+});
+
+test('a preview ends on a whole row, unless that would leave much of it out', () => {
+  const rows = 'name,day\r\nLena,17.11.25\r\n'.repeat(4);
+  const whole = rows.slice(0, 73);
+  assert.ok(whole.endsWith('17.11.25'));
+  // The limit falls on the line break itself, right after it, or in the next row.
+  for (const limit of [74, 75, 80]) assert.equal(cutAtRow(rows, limit), whole);
+  assert.equal(cutAtRow(rows, rows.length), rows);
+  assert.equal(cutAtRow('no,line,break', 5), 'no,li');
+  for (const limit of [0, 1, 3])
+    assert.equal(cutAtRow('\n\nabc', limit), '\n\nabc'.slice(0, limit));
+  // A title must not be all that is left of a wide sheet, nor 3,000 characters of a long one go.
+  const wide = `Report\n${'column,'.repeat(60)}\n1`;
+  assert.equal(cutAtRow(wide, 200).length, 200);
+  assert.equal(cutAtRow(`${'x'.repeat(8_500)}\n${'y'.repeat(5_000)}`, 10_000).length, 10_000);
+  assert.equal(cutAtRow(`${'x'.repeat(9_500)}\n${'y'.repeat(5_000)}`, 10_000).length, 9_500);
+});
+
+test('a cut sheet ends on a whole row', async () => {
+  const data = Array.from(
+    { length: 500 },
+    (_, at) => `<row><c><v>${100_000 + at}</v></c><c><v>${200_000 + at}</v></c></row>`
+  ).join('');
+  for (const limit of [500, 501, 505, 510]) {
+    const { text, isWhole } = await readSpreadsheet(workbook([{ name: 'a', data }]), limit);
+    assert.ok(!isWhole && text.length <= limit);
+    assert.match(text, /\n(1\d{5}),(2\d{5})\n\[more rows\]$/);
+  }
 });
