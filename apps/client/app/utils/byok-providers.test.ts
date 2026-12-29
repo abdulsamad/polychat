@@ -125,6 +125,40 @@ const chat = (imageTool?: Parameters<typeof streamByokText>[0]['imageTool']) =>
     maxRetries: 0,
   });
 
+test('text after a tool call does not end the time of the tool', async () => {
+  stubFetch((_call, index) => {
+    if (index) return textReply('It is 1.');
+    const call = { name: 'run_python', arguments: '{"code":"print(1)"}' };
+    return sse([
+      chunk({
+        role: 'assistant',
+        tool_calls: [{ index: 0, id: 'a', type: 'function', function: call }],
+      }),
+      chunk({ content: '\n' }),
+      chunk({}, 'tool_calls'),
+    ]);
+  });
+  const parts = await readAll(
+    await streamByokText({
+      today: '2026-12-26',
+      readsPdfs: true,
+      model: 'test/model',
+      provider: 'openrouter',
+      apiKey: 'sk-test-not-a-real-key',
+      profile: 'default' as Parameters<typeof streamByokText>[0]['profile'],
+      language: 'en-US' as Parameters<typeof streamByokText>[0]['language'],
+      prompt: 'Run it',
+      python: { files: [], names: new Map(), run: async () => ({ output: '1' }) },
+      maxRetries: 0,
+    })
+  );
+  const spent = parts.flatMap((part) =>
+    part.type === 'phase' ? part.phase : part.type === 'text' ? 'writing' : []
+  );
+  const text = spent.indexOf('writing', spent.indexOf('tools'));
+  assert.deepEqual(spent.slice(text, text + 3), ['writing', 'tools', 'waiting']);
+});
+
 test('a text model draws through generate_image, then writes its reply', async () => {
   const calls = stubFetch(({ url }, index) => {
     if (url.endsWith('/images/generations')) {
@@ -135,6 +169,10 @@ test('a text model draws through generate_image, then writes its reply', async (
 
   const parts = await readAll(await chat({ model: 'gpt-image-test' }));
 
+  // What the reply's time goes to: writing the call, making the picture, waiting for the answer.
+  const phases = parts.flatMap((part) => (part.type === 'phase' ? [part.phase] : []));
+  assert.deepEqual(phases.slice(0, 2), ['writing', 'tools']);
+  assert.equal(phases.at(-1), 'waiting');
   // The placeholder appears while the picture is made and goes once it arrives.
   assert.deepEqual(progressOf(parts), [1, 0]);
   assert.ok(

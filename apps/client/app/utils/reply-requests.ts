@@ -6,20 +6,54 @@ import { formatReplyCost, getReplyCost, type ReplyCost } from './reply-cost';
 export interface SavedReplyRequest extends ReplyRequest {
   /** Missing when the price isn't known, as in `metadata.cost`. */
   cost?: ReplyCost;
+  /**
+   * How long its answer took to write, thinking included when its tokens can't be told apart. Only
+   * of a request that answered without Python or a picture: what is written for a tool can arrive all at
+   * once, so its time says nothing.
+   */
+  answerMs?: number;
 }
+
+const ownToolActions: readonly RequestAction[] = ['python', 'ask-picture', 'picture'];
+
+/** An answer can arrive nearly at once, long after it was written. Its time then says nothing. */
+export const MIN_WRITING_MS = 300;
+
+/** The time that belongs to the output tokens, less the reported thinking ones. */
+export const getOutputMs = (
+  { thinkingMs, writingMs }: { thinkingMs: number; writingMs: number },
+  reasoningTokens: number | undefined
+) => {
+  if (writingMs < MIN_WRITING_MS) return undefined;
+  // Some providers' missing count comes as 0: the thinking is among the other tokens then.
+  return writingMs + (reasoningTokens ? 0 : thinkingMs);
+};
+
+export const getAnswerMs = (
+  { actions, reasoningTokens }: ReplyRequest,
+  step: { thinkingMs: number; writingMs: number }
+) =>
+  actions.includes('answer') && !actions.some((action) => ownToolActions.includes(action))
+    ? getOutputMs(step, reasoningTokens)
+    : undefined;
 
 /** The AI SDK makes one up when the provider sends none, and no provider's logs know it. */
 const isProviderId = (id: string | undefined) => Boolean(id && !id.startsWith('aitxt-'));
 
 export const toSavedRequest = (
   { id, ...request }: ReplyRequest,
-  { costUsd, price }: { costUsd?: number; price?: ModelPrice }
+  { costUsd, price, answerMs }: { costUsd?: number; price?: ModelPrice; answerMs?: number }
 ): SavedReplyRequest => {
   const cost = getReplyCost(
     { usage: request, costUsd, hasUnpricedPicture: request.actions.includes('picture') },
     { isHosted: false, price }
   );
-  return { ...request, ...(isProviderId(id) && { id }), ...(cost && { cost }) };
+  return {
+    ...request,
+    ...(isProviderId(id) && { id }),
+    ...(cost && { cost }),
+    ...(answerMs !== undefined && { answerMs }),
+  };
 };
 
 export interface ReplyPrice {

@@ -44,7 +44,12 @@ export interface ReplyRequest {
   inputTokens?: number;
   outputTokens?: number;
   cachedInputTokens?: number;
+  /** Part of the output, when the provider tells them apart. */
+  reasoningTokens?: number;
 }
+
+/** What the time of a reply goes to. Writing includes what the model writes for a tool. */
+export type ReplyPhase = 'waiting' | 'thinking' | 'tools' | 'writing';
 
 /**
  * Reads the cost OpenRouter attaches to `finish-step` provider metadata; other providers report none.
@@ -243,6 +248,8 @@ export type ChatStreamPart =
   | { type: 'text'; text: string }
   | { type: 'reasoning'; text: string }
   | { type: 'reasoning-end' }
+  /** Around tools, where text and thinking don't tell what the reply's time goes to. */
+  | { type: 'phase'; phase: ReplyPhase }
   | { type: 'file'; file: GeneratedFileAttachment; fromPython?: true }
   /** How many pictures the reply is still generating, sent whenever that number changes. */
   | {
