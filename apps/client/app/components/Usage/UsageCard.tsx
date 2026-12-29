@@ -52,7 +52,7 @@ const UsageCard = ({
   children: ReactElement;
   /** The reply it opens on, or else on the whole chat. */
   replyId?: string;
-  align: 'start' | 'end';
+  align: 'start' | 'center';
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) => {
@@ -131,7 +131,6 @@ const UsageCard = ({
         ref={cardRef}
         side={side}
         align={align}
-        alignOffset={align === 'end' ? 8 : 0}
         collisionPadding={8}
         hideWhenDetached
         onOpenAutoFocus={focusTitle}

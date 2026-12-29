@@ -1,7 +1,6 @@
 import { useId, type ReactNode } from 'react';
 
 import { useAtomValue } from 'jotai';
-import { InfoIcon } from 'lucide-react';
 
 import type { enabledModelsType, profilesType } from 'utils';
 import { getHostedReasoning, getProfileSampling, imageSizes, profileGroups, profiles } from 'utils';
@@ -50,10 +49,10 @@ import {
 import { getVideoPrice, getVideoSettingOptions, getVideoSettings } from '@/utils/video-settings';
 import { useHasProviderKey, useProviderKeyStatus } from '@/hooks/useProviderKeyStatus';
 import type { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
+import InfoBox from '@/components/InfoBox';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
   Select,
   SelectContent,
@@ -293,34 +292,17 @@ const ThreadSettingsFields = ({
   // Inside the tinted defaults card, fields keep a solid fill so they read as fields.
   const fieldClassName = isDefaults ? 'bg-background/70' : undefined;
   const card = 'rounded-xl border border-border/60 bg-muted/30';
-  // Detail that would make a row's line long sits behind an icon beside its title.
   const infoBox = (label: string, rows: [term: string, text: string][]) => (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label={label}
-          className="relative -my-2 size-6 text-muted-foreground pointer-coarse:-my-3.5 pointer-coarse:size-11">
-          <InfoIcon aria-hidden="true" />
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent
-        align="start"
-        collisionPadding={12}
-        aria-label={label}
-        className="w-72 max-w-[calc(100vw-1.5rem)] p-3 text-xs">
-        <dl className="grid gap-2.5 [&_dd]:text-muted-foreground [&_dt]:font-medium">
-          {rows.map(([term, text]) => (
-            <div key={term}>
-              <dt>{term}</dt>
-              <dd>{text}</dd>
-            </div>
-          ))}
-        </dl>
-      </PopoverContent>
-    </Popover>
+    <InfoBox label={label}>
+      <dl className="grid gap-2.5 [&_dd]:text-muted-foreground [&_dt]:font-medium">
+        {rows.map(([term, text]) => (
+          <div key={term}>
+            <dt>{term}</dt>
+            <dd>{text}</dd>
+          </div>
+        ))}
+      </dl>
+    </InfoBox>
   );
   // The whole row toggles the switch; the title names it and the line below describes it.
   const toggleRow = (
