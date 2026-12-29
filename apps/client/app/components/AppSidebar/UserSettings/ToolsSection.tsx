@@ -89,9 +89,8 @@ const ToolsSection = ({ sectionRef, byok, onUnlock }: ToolsSectionProps) => {
           <div className="min-w-0 flex-1 basis-56">
             <h4 className="text-sm font-medium">Firecrawl</h4>
             <p className="text-xs text-muted-foreground">
-              Shows pictures from the web in replies when you ask for them, on models that use your
-              own key. It can also search the web and read links: pick it in chat settings, under
-              Web search.
+              Searches the web, reads links and finds pictures, on models that use your own key. To
+              search with it, pick it in chat settings, under Web search.
             </p>
           </div>
           <Button asChild variant="link" className="h-auto p-0 text-xs pointer-coarse:min-h-11">
