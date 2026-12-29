@@ -23,7 +23,7 @@ export const getTimeParts = (split: TimeSplit): TimePart[] => [
 ];
 
 /** What time went to, as shares of the total and in words. */
-const TimeBar = ({ parts }: { parts: TimePart[] }) => {
+const TimeBar = ({ parts, isLive }: { parts: TimePart[]; isLive?: boolean }) => {
   const shown = parts.filter(({ ms }) => ms > 0);
   return (
     <>
@@ -45,7 +45,7 @@ const TimeBar = ({ parts }: { parts: TimePart[] }) => {
             />
             {label}
             <span className="ml-auto font-medium whitespace-nowrap tabular-nums">
-              {formatDuration(ms)}
+              {formatDuration(ms, isLive)}
             </span>
           </li>
         ))}

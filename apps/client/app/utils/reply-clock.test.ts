@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { createReplyClock } from './reply-clock';
+import { createReplyClock, createReplyTime } from './reply-clock';
 
 const setUp = () => {
   let now = 0;
@@ -59,4 +59,36 @@ test('a reply that never began was all waiting', () => {
   const { clock, at } = setUp();
   at(900);
   assert.deepEqual(clock.read(), { thinkingMs: 0, toolsMs: 0, writingMs: 0 });
+});
+
+test('reading it again and again changes nothing', () => {
+  const run = (isRead: boolean) => {
+    const { clock, at } = setUp();
+    clock.enter('thinking');
+    for (let ms = 0; ms <= 900; ms += 100) {
+      at(ms);
+      if (ms === 300) clock.enter('writing');
+      if (isRead) clock.read();
+    }
+    return [clock.endStep(), clock.read()];
+  };
+  assert.deepEqual(run(true), run(false));
+});
+
+test("a reply's time stands still while it waits, also when waits overlap", () => {
+  let now = 1000;
+  const time = createReplyTime(() => now);
+  now = 1500;
+  const endFirst = time.pause();
+  now = 2000;
+  assert.equal(time.getElapsedMs(), 500);
+  const endSecond = time.pause();
+  now = 3000;
+  endFirst();
+  endFirst();
+  assert.equal(time.getElapsedMs(), 500);
+  now = 4000;
+  endSecond();
+  now = 4200;
+  assert.equal(time.getElapsedMs(), 700);
 });
