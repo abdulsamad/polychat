@@ -13,6 +13,8 @@ export const demoFiles: Readonly<Record<string, string>> = {
   '0047c69eaf8ba8740afd84be12a37b39c96e10c8cd6f71681a01b1738662fb60': '/demo/museum-visitors.csv',
   f029f5dcb065eb4da7ad5f608d0f17c339bb79502070f58e4cd303a80d29ba1e:
     '/demo/staff-survey-summary.pdf',
+  '3eca1b587f31f9489f40886560b5d32a1438141f30a9e5ec9cf296216aa0480f': '/demo/customer-list.csv',
+  '91cfb576a5a641965dcd560b0b7b9ce926d6e9a6426ef34d257bba8b9eccc30f': '/demo/customers-clean.xlsx',
 };
 
 export const isDemoFile = (fileId: string | undefined): fileId is string =>
