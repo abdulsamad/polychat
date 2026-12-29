@@ -31,6 +31,8 @@ export const Swatch = ({ part }: { part: Part }) => (
 /** Input and output as shares of the total. A tiny one still shows. */
 const TokenBar = ({ tokens, className }: { tokens: TokenSplit; className?: string }) => {
   const parts = getTokenParts(tokens).filter((part) => part.tokens > 0);
+  // As shares: between counts of another size, the larger ones would decide the whole move.
+  const total = parts.reduce((sum, part) => sum + part.tokens, 0);
   return (
     <span
       aria-hidden="true"
@@ -42,7 +44,7 @@ const TokenBar = ({ tokens, className }: { tokens: TokenSplit; className?: strin
       {parts.map(({ part, tokens: size }) => (
         <span
           key={part}
-          style={{ flexGrow: size }}
+          style={{ flexGrow: (size / total) * 100 }}
           className={cn(
             'min-w-1.5 basis-0 forced-color-adjust-none transition-[flex-grow] duration-300 ease-[var(--ease-in-out)] motion-reduce:transition-none',
             COLORS[part]

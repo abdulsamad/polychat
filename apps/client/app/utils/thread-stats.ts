@@ -231,12 +231,17 @@ export const getThreadStats = (messages: StatsMessage[]): ThreadStats => {
   };
 };
 
-const exact = new Intl.NumberFormat('en-US');
-const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
+const EXACT = {};
+const COMPACT = { notation: 'compact', maximumFractionDigits: 1 } as const;
+const exact = new Intl.NumberFormat('en-US', EXACT);
+const compact = new Intl.NumberFormat('en-US', COMPACT);
+
+/** How `formatTokens` writes a count, for figures that roll. */
+export const getTokenFormat = (tokens: number) => (tokens < 10_000 ? EXACT : COMPACT);
 
 /** Exact below 10,000, then compact: 1,240 and 12.4K. */
 export const formatTokens = (tokens: number) =>
-  tokens < 10_000 ? exact.format(tokens) : compact.format(tokens);
+  (getTokenFormat(tokens) === EXACT ? exact : compact).format(tokens);
 
 /** 486,200, however long. */
 export const formatExactTokens = (tokens: number) => exact.format(tokens);
