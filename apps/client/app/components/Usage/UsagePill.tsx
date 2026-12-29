@@ -6,7 +6,6 @@ import { AnimatePresence, motion, useReducedMotion, type Variants } from 'motion
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { hasMessagesAtom, threadAtom } from '@/store';
 import { chatUsageAtom } from '@/store/chat-usage';
-import { cn } from '@/utils';
 import { getChatTokens } from '@/utils/reply-usage';
 import { ENTER, keepInScript, LEAVE } from '@/utils/swap-motion';
 import {
@@ -21,19 +20,19 @@ import TokenBar, { getTokenParts } from './TokenBar';
 import UsageCard from './UsageCard';
 
 /** Given its figures, so on its way out it keeps those of the chat it was for. */
-const Pill = ({ stats, isDemo }: { stats: ThreadStats; isDemo: boolean }) => {
+const Pill = ({ stats }: { stats: ThreadStats }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [isExplained, setIsExplained] = useState(false);
 
   const tokens = getChatTokens(stats);
   const parts = stats.totalTokens ? getTokenParts(tokens) : [];
-  const cost = isDemo ? undefined : formatChatCost(stats);
+  const cost = formatChatCost(stats);
   // Credits or time, in a chat that only has those.
   const otherTotal = stats.totalTokens ? undefined : formatUsageTotal(stats);
   const spoken = [
     stats.totalTokens ? `${formatExactTokens(stats.totalTokens)} tokens` : 'No tokens reported',
     ...parts.map(({ label, percent }) => `${label.toLowerCase()} ${percent}`),
-    cost?.replace('~', 'about ').replace('+', ' or more'),
+    cost?.replace('~', 'about ').replace('+', ' or more') ?? 'price unknown',
     otherTotal,
   ].filter(Boolean);
 
@@ -60,14 +59,20 @@ const Pill = ({ stats, isDemo }: { stats: ThreadStats; isDemo: boolean }) => {
               </span>
             )}
             {stats.totalTokens > 0 && (
-              <span className={cn('shrink-0', cost && 'max-[18rem]:hidden')}>
+              <span className="shrink-0 max-[18rem]:hidden">
                 {formatTokens(stats.totalTokens)}
                 <span className="max-[24rem]:hidden"> tokens</span>
               </span>
             )}
             {otherTotal && <span className="shrink-0">{otherTotal}</span>}
-            {cost && <span className="shrink-0 font-medium text-foreground">{cost}</span>}
-            {!stats.totalTokens && !otherTotal && !cost && <span>Usage</span>}
+            {cost ? (
+              <span className="shrink-0 font-medium text-foreground">{cost}</span>
+            ) : (
+              <span className="shrink-0">
+                <span className="max-[30rem]:hidden">Price unknown</span>
+                <span className="min-[30rem]:hidden">$?</span>
+              </span>
+            )}
           </span>
           <ChevronDownIcon
             aria-hidden="true"
@@ -107,20 +112,24 @@ interface Swap {
   isStill: boolean;
 }
 
-/** What the open chat used, in the middle of the top bar. The app's name is there until then. */
+/** What the open chat used, in the middle of the top bar. The app's name is there without figures. */
 const UsagePill = ({ children }: { children: ReactNode }) => {
   const thread = useAtomValue(threadAtom);
-  const { stats, replyCount } = useAtomValue(chatUsageAtom);
+  const { stats } = useAtomValue(chatUsageAtom);
   const hasMessages = useAtomValue(hasMessagesAtom);
   const isStill = Boolean(useReducedMotion());
   const threadId = thread?.id;
-  const isDemo = Boolean(thread?.metadata.isDemo);
-  const hasPill = Boolean(thread?.settings.showDetailedUsage && replyCount);
+  // Nobody here used what an example did.
+  const hasPill = Boolean(
+    thread?.settings.showDetailedUsage &&
+    !thread.metadata.isDemo &&
+    (formatUsageTotal(stats) || formatChatCost(stats))
+  );
 
   // After the messages of a chat that opens: the move would be over before they are drawn.
   const next = useMemo(
-    () => ({ threadId, stats, isDemo, hasMessages, hasPill }),
-    [threadId, stats, isDemo, hasMessages, hasPill]
+    () => ({ threadId, stats, hasMessages, hasPill }),
+    [threadId, stats, hasMessages, hasPill]
   );
   const chat = useDeferredValue(next);
 
@@ -148,7 +157,7 @@ const UsagePill = ({ children }: { children: ReactNode }) => {
       <AnimatePresence initial={false} custom={motionProps.custom}>
         {chat.hasPill ? (
           <motion.div key="usage" variants={PILL} {...motionProps}>
-            <Pill key={chat.threadId} stats={chat.stats} isDemo={chat.isDemo} />
+            <Pill key={chat.threadId} stats={chat.stats} />
           </motion.div>
         ) : (
           <motion.div key="name" variants={NAME} {...motionProps}>
