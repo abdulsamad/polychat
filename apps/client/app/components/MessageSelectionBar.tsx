@@ -129,7 +129,11 @@ const getCopyableItems = (message: IMessage | undefined) => {
 };
 
 const MessageSelectionBar = () => {
-  const selectedIds = useAtomValue(selectedMessageIdsAtom);
+  const liveIds = useAtomValue(selectedMessageIdsAtom);
+  // On its way out nothing is selected any more, and it still shows what was.
+  const [lastIds, setLastIds] = useState(liveIds);
+  if (liveIds.length && liveIds !== lastIds) setLastIds(liveIds);
+  const selectedIds = liveIds.length ? liveIds : lastIds;
   const messages = useAtomValue(messagesAtom);
   const thread = useAtomValue(threadAtom);
   const { findModel } = useByokModelAvailability();
@@ -180,7 +184,7 @@ const MessageSelectionBar = () => {
       : undefined;
   const hasCopyMenu = copyableItems.length > 0 || !!textSelectableId;
 
-  useBackDismiss(clearSelection, selectedIds.length > 0);
+  useBackDismiss(clearSelection, liveIds.length > 0);
 
   if (!selectedIds.length) return null;
 

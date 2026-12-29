@@ -12,6 +12,7 @@ import {
   getTokenSplit,
   holdReplacedReplies,
   listReplyUsage,
+  sortReplies,
   toPercents,
 } from './reply-usage';
 import { getThreadStats, type StatsMessage } from './thread-stats';
@@ -139,6 +140,8 @@ test('replies are listed by their question, and the most expensive one is found'
     ]
   );
   assert.equal(findMostExpensive(replies)?.id, 'b');
+  // The newest of equals, as a list sorted by price starts with.
+  assert.equal(findMostExpensive(listReplyUsage([answer('a', 2), answer('b', 2)]))?.id, 'b');
   // With one price there is nothing to compare, and free is no expense.
   assert.equal(findMostExpensive(replies.slice(1)), undefined);
   assert.equal(findMostExpensive(listReplyUsage([answer('a', 0), answer('b', 0)])), undefined);
@@ -209,4 +212,32 @@ test('a reply asked for again counts until the next one is there', () => {
     holdReplacedReplies({ threadId: 'chat', messages: waiting, isReplying: true }).messages,
     waiting
   );
+});
+
+test('sorted replies put equals newest first, and those without the figure last', () => {
+  const answer = (id: string, usd: number | undefined, totalTokens?: number) => ({
+    ...reply({
+      usage: { totalTokens },
+      ...(usd !== undefined && { cost: { usd } }),
+      ...(totalTokens && { timing: { totalMs: 10_000 - totalTokens } }),
+    }),
+    id,
+    content: '',
+  });
+  const replies = listReplyUsage([
+    answer('a', 0.02, 300),
+    answer('b', undefined, 100),
+    answer('c', 0, 200),
+    answer('d', 0.02),
+  ]);
+  const ids = (order: Parameters<typeof sortReplies>[1]) =>
+    sortReplies(replies, order)
+      .map(({ id }) => id)
+      .join('');
+  assert.equal(ids('newest'), 'dcba');
+  // Free is a price, and an unknown one is not.
+  assert.equal(ids('price'), 'dacb');
+  assert.equal(ids('tokens'), 'acbd');
+  assert.equal(ids('time'), 'bcad');
+  assert.equal(replies[0].id, 'a');
 });

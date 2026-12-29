@@ -24,7 +24,7 @@ export const getTokenParts = ({ input, output, other }: TokenSplit) => {
 export const Swatch = ({ part }: { part: Part }) => (
   <span
     aria-hidden="true"
-    className={cn('size-2 shrink-0 rounded-[2px] forced-color-adjust-none', COLORS[part])}
+    className={cn('size-2 shrink-0 rounded-full forced-color-adjust-none', COLORS[part])}
   />
 );
 

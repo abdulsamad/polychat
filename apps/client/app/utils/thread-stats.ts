@@ -269,9 +269,9 @@ export const formatChatCost = ({
 export const formatSpeed = (tokensPerSecond: number) =>
   `${tokensPerSecond < 10 ? tokensPerSecond.toFixed(1) : Math.round(tokensPerSecond)} tok/s`;
 
-/** 850ms, 1.2s, 3m 15s, 1h 4m. */
-export const formatDuration = (ms: number) => {
-  if (ms < 1000) return `${Math.round(ms)}ms`;
+/** 850ms, 1.2s, 3m 15s, 1h 4m. One that still runs starts at 0.1s, as milliseconds would jump. */
+export const formatDuration = (ms: number, isRunning = false) => {
+  if (ms < 1000 && !isRunning) return `${Math.round(ms)}ms`;
   // From here on, one decimal would round up to 60.0s.
   if (ms < 59_950) return `${(ms / 1000).toFixed(1)}s`;
   const seconds = Math.round(ms / 1000);

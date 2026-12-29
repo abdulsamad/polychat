@@ -135,7 +135,7 @@ export const getReplyUsage = (message: StatsMessage): ReplyUsage | undefined => 
 export const describePrice = (price: ReplyPrice | undefined) =>
   price?.cost ? formatReplyPrice(price) : 'Price unknown';
 
-const describeTokens = ({ total, input, output }: TokenSplit) => {
+export const describeTokens = ({ total, input, output }: TokenSplit) => {
   if (total !== undefined) return `${formatExactTokens(total)} tokens`;
   if (input !== undefined) return `${formatExactTokens(input)} input tokens`;
   if (output !== undefined) return `${formatExactTokens(output)} output tokens`;
@@ -192,12 +192,30 @@ export const listReplyUsage = (messages: readonly ListedMessage[]): ListedReply[
   });
 };
 
-/** Undefined with nothing to compare, or while one of unknown price could be the one. */
+/** The newest of equals. Undefined with nothing to compare, or while one of unknown price could be it. */
 export const findMostExpensive = (replies: readonly ListedReply[]) => {
   if (replies.some(({ price }) => price && (!price.cost || price.isPartial))) return undefined;
   const paid = replies.filter(({ price }) => price?.cost?.usd);
   if (paid.length < 2) return undefined;
-  return paid.reduce((top, reply) => (reply.price!.cost!.usd > top.price!.cost!.usd ? reply : top));
+  return paid.reduce((top, reply) =>
+    reply.price!.cost!.usd >= top.price!.cost!.usd ? reply : top
+  );
+};
+
+export type ReplyMeasure = 'price' | 'time' | 'tokens';
+export type ReplyOrder = 'newest' | ReplyMeasure;
+
+/** Undefined when it isn't known, which is never the same as 0. */
+export const getMeasure = ({ price, ms, tokens }: ListedReply, measure: ReplyMeasure) => {
+  if (measure === 'price') return price?.cost?.usd;
+  return measure === 'time' ? ms : tokens?.total;
+};
+
+/** The newest first, or those with the most first and those that nothing is known of last. */
+export const sortReplies = (replies: readonly ListedReply[], order: ReplyOrder) => {
+  const newest = [...replies].reverse();
+  if (order === 'newest') return newest;
+  return newest.sort((a, b) => (getMeasure(b, order) ?? -1) - (getMeasure(a, order) ?? -1));
 };
 
 interface CountedChat<Message> {

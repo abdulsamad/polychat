@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, Suspense } from 'react';
 import { useAtomValue, useSetAtom, useStore } from 'jotai';
 import { useAuth, useSignIn, useUser } from '@/hooks/useAccount';
 import { useLocation, useNavigate } from 'react-router';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { AnimatePresence } from 'motion/react';
 
 import {
   getDefaultThread,
@@ -92,6 +92,7 @@ import { isUntouchedChat } from '@/utils/thread-forks';
 import Input from '@/components/Input';
 import AssistantRow from '@/components/Input/AssistantRow';
 import MessageSelectionBar from '@/components/MessageSelectionBar';
+import SwapPanel from '@/components/SwapPanel';
 import Thread from '@/components/Thread';
 import WorkspaceLoading from '@/components/WorkspaceLoading';
 import Loading from '@/loading';
@@ -123,7 +124,6 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
   const { openSettings, closeSettings } = useSettingsPanel();
   const setWorkspaceReady = useSetAtom(workspaceReadyAtom);
   const [isWorkspaceLoaded, setIsWorkspaceLoaded] = useState(false);
-  const shouldReduceMotion = useReducedMotion();
   const store = useStore();
   const { keepChat } = useThreadForks();
   const canToggleIncognito = useAtomValue(canToggleIncognitoAtom);
@@ -651,7 +651,6 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
       : !canChat
         ? 'sign-in'
         : 'composer';
-  const composerOffset = shouldReduceMotion ? 'translateY(0)' : 'translateY(4px)';
 
   return (
     <Suspense fallback={<Loading />}>
@@ -687,15 +686,9 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
                 )}
               </div>
             )}
-          <div className="mx-auto grid w-full max-w-4xl grid-cols-1">
+          <div className="relative mx-auto w-full max-w-4xl">
             <AnimatePresence initial={false}>
-              <motion.div
-                key={composerState}
-                className="col-start-1 row-start-1"
-                initial={{ opacity: 0, transform: composerOffset }}
-                animate={{ opacity: 1, transform: 'translateY(0)' }}
-                exit={{ opacity: 0, transform: composerOffset }}
-                transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }}>
+              <SwapPanel key={composerState}>
                 {selectedMessageIds.length > 0 ? (
                   <MessageSelectionBar />
                 ) : composerState === 'demo' ? (
@@ -849,7 +842,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
                     <Input />
                   </>
                 )}
-              </motion.div>
+              </SwapPanel>
             </AnimatePresence>
           </div>
         </section>
