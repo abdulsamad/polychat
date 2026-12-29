@@ -11,6 +11,7 @@ import { test } from 'node:test';
 
 import { getDefaultThread, type IThreads } from '@/store';
 import { contractCapture } from './demo-captures/contract';
+import { customersCapture } from './demo-captures/customers';
 import { diagramCapture } from './demo-captures/diagram';
 import { forecastCapture } from './demo-captures/forecast';
 import { profitCapture } from './demo-captures/profit';
@@ -44,6 +45,8 @@ const introducedIn14 = [
   'demo-survey',
   'demo-forecast',
 ];
+/** What someone whose set is this old gets, on top of what they still have. */
+const newSince13 = [...introducedIn14, 'demo-customers'];
 const set13 = [
   'demo-sketch',
   'demo-image',
@@ -69,6 +72,7 @@ for (const [name, capture] of Object.entries({
   spending: spendingCapture,
   survey: surveyCapture,
   diagram: diagramCapture,
+  customers: customersCapture,
   forecast: forecastCapture,
 })) {
   test(`the ${name} example is a real capture, not a placeholder`, () => {
@@ -77,7 +81,7 @@ for (const [name, capture] of Object.entries({
   });
 }
 
-test('the ten examples come in their order, each with a line', () => {
+test('the eleven examples come in their order, each with a line', () => {
   assert.deepEqual(
     [...threads]
       .sort((a, b) => b.metadata.timestamp - a.metadata.timestamp)
@@ -92,6 +96,7 @@ test('the ten examples come in their order, each with a line', () => {
       'Is my plant safe? | Photo + web - API key',
       'Survey to PDF | One page - API key',
       'Draw how it works | Tapping a card to pay',
+      'Clean a messy list | Into Excel - API key',
       'Forecast visitors | In a chart - API key',
     ]
   );
@@ -105,7 +110,7 @@ test('a card says "API key" exactly when its chat used one, and never three in a
     used,
     ids.map((id) => demoSummaries[id].endsWith('API key'))
   );
-  assert.equal(used.filter(Boolean).length, 6);
+  assert.equal(used.filter(Boolean).length, 7);
   assert.ok(!used.some((_, at) => used[at] && used[at + 1] && used[at + 2]));
 });
 
@@ -121,7 +126,7 @@ test('every message has an id of its own, and ends its own chat', () => {
 });
 
 test('an older set gives way to this one', () => {
-  assert.equal(DEMO_SET_VERSION, 14);
+  assert.equal(DEMO_SET_VERSION, 15);
   assert.ok(threads.every(({ metadata }) => metadata.demoVersion === DEMO_SET_VERSION));
   assert.ok(hasOutdatedDemoThreads(stored(set13)));
   assert.ok(!hasOutdatedDemoThreads(threads));
@@ -131,7 +136,13 @@ test('an older set gives way to this one', () => {
 
 test('examples someone deleted stay deleted, and the new ones arrive', () => {
   const left = ['demo-sketch', 'demo-cup'];
-  assert.deepEqual([...updated(stored(left))].sort(), ['demo-sketch', ...introducedIn14].sort());
+  assert.deepEqual([...updated(stored(left))].sort(), ['demo-sketch', ...newSince13].sort());
+  // From the set before this one, only the new example is added.
+  assert.deepEqual([...updated(stored(['demo-sketch', 'demo-profit'], 14))].sort(), [
+    'demo-customers',
+    'demo-profit',
+    'demo-sketch',
+  ]);
   // Nothing to update once this set is here, whatever was deleted from it.
   assert.ok(!hasOutdatedDemoThreads(threads.slice(3)));
 });
