@@ -2,16 +2,17 @@ import { useCallback, useEffect, useState } from 'react';
 import { useAtomValue } from 'jotai';
 import { toast } from 'sonner';
 
-import type { enabledModelsType } from 'utils';
+import type { enabledModelsType, profilesType } from 'utils';
 import { defaultModel } from 'utils';
 
 import {
+  enqueuePersistence,
   getDefaultThread,
   getSettingsForModel,
   restoredCountAtom,
   type IThreadSettings,
 } from '@/store';
-import { getUserSettings } from '@/utils/storage';
+import { getUserSettings, setUserSettings } from '@/utils/storage';
 import type { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
 import { useProviderKeyStatus } from '@/hooks/useProviderKeyStatus';
 
@@ -83,8 +84,19 @@ export const useThreadDefaults = ({ open, availability }: UseThreadDefaultsOptio
     setThreadSettings(settings);
   }, []);
 
+  // Over what is saved, not what is shown: the model shown may only stand in for a locked one.
+  const saveDefaultProfile = useCallback(async (profile: profilesType) => {
+    const change = { profile, assistant: undefined };
+    setThreadSettings((current) => ({ ...current, ...change }));
+    await enqueuePersistence(async () => {
+      const saved = await getUserSettings();
+      await setUserSettings({ ...getDefaultThread(saved || undefined).settings, ...change });
+    });
+  }, []);
+
   return {
     threadSettings,
+    saveDefaultProfile,
     setThreadSettings: saveThreadSettings,
     isLoading,
     unavailableModel,

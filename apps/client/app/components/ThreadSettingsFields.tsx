@@ -108,7 +108,7 @@ interface ThreadSettingsFieldsProps {
 }
 
 /**
- * The settings a chat runs with, shared by the chat settings menu and New chat defaults so both
+ * The settings a chat runs with, shared by the chat settings menu and Chat defaults so both
  * follow the same model rules: every control either changes the request for the selected model
  * or says why it cannot.
  */
