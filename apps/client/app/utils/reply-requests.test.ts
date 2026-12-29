@@ -4,7 +4,13 @@
 //   node --test /tmp/reply-requests.test.mjs
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { describeRequest, formatReplyPrice, getReplyPrice, toSavedRequest } from './reply-requests';
+import {
+  describeRequest,
+  formatReplyPrice,
+  getAnswerMs,
+  getReplyPrice,
+  toSavedRequest,
+} from './reply-requests';
 
 const price = { input: 0.001, output: 0.01 };
 const tokens = { inputTokens: 100, outputTokens: 10 };
@@ -55,4 +61,15 @@ test('what a request did reads as words', () => {
     'Searched this project, read more of this project'
   );
   assert.equal(describeRequest({ actions: [] }), 'Worked on the answer');
+});
+
+test('only a request that answered has a time, with thinking it has no count of', () => {
+  const step = { thinkingMs: 2000, writingMs: 500 };
+  assert.equal(getAnswerMs({ actions: ['answer'], reasoningTokens: 40 }, step), 500);
+  // A missing count comes as 0 from some providers.
+  assert.equal(getAnswerMs({ actions: ['answer'], reasoningTokens: 0 }, step), 2500);
+  assert.equal(getAnswerMs({ actions: ['search', 'answer'] }, step), 2500);
+  assert.equal(getAnswerMs({ actions: ['python'] }, step), undefined);
+  assert.equal(getAnswerMs({ actions: ['python', 'answer'] }, step), undefined);
+  assert.equal(getAnswerMs({ actions: ['answer'] }, { ...step, writingMs: 12 }), undefined);
 });

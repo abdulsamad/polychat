@@ -97,6 +97,7 @@ import { getRetryRun } from '@/utils/retry-run';
 import type { PictureQuestion } from '@/utils/chat-pictures';
 import type { MoreRunsQuestion } from '@/utils/python/more-runs';
 import type { ChatChange } from '@/utils/db';
+import type { ReplyTiming } from '@/utils/reply-clock';
 import { onStorageOutdated } from '@/utils/db';
 import type { VaultError } from '@/utils/byok-vault';
 
@@ -245,11 +246,11 @@ export interface IMessageCommons {
     emptyResponse?: boolean;
     reasoningComplete?: boolean;
     /**
-     * When the reply's answer started and how long it took in all, in ms from the request. Speed
-     * and time stats come from these; replies saved before they were recorded have none. Pictures
+     * When the reply's answer started, how long it took in all and what that went to. Speed and
+     * time stats come from these; replies saved before they were recorded have none. Pictures
      * and videos have only the total, and a video none if it ended unseen.
      */
-    timing?: { ttftMs?: number; totalMs: number };
+    timing?: ReplyTiming;
   };
   reasoning?: string;
 }

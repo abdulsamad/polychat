@@ -197,3 +197,49 @@ test('reply times cover pictures and videos, and leave out stopped, failed and o
   const untimed = getThreadStats([reply({ usage: { totalTokens: 10 } })]);
   assert.deepEqual([untimed.timedReplies, untimed.medianReplyMs], [0, undefined]);
 });
+
+test('once the time is split, replies that ran tools have a speed too', () => {
+  const split = { thinkingMs: 500, toolsMs: 6000, writingMs: 2500 };
+  const ran = reply({
+    usage: { outputTokens: 900, reasoningTokens: 100 },
+    timing: { ttftMs: 9000, totalMs: 10_000, ...split },
+    requests: [
+      // What it wrote for the tool can arrive all at once.
+      { actions: ['python'], outputTokens: 700 },
+      { actions: ['answer'], outputTokens: 200, reasoningTokens: 100, answerMs: 2000 },
+    ],
+  });
+  const stats = getThreadStats([ran, reply({ timing: { totalMs: 5000 } })]);
+  assert.equal(stats.averageTokensPerSecond, 50);
+  assert.deepEqual(stats.timeSplit, { waiting: 1000, thinking: 500, tools: 6000, writing: 2500 });
+  assert.deepEqual([stats.splitReplies, stats.timedReplies], [1, 2]);
+  // Without saved requests, as from the app's own server. Unreported thinking is in its tokens.
+  const hosted = (outputTokens: number, reasoningTokens?: number) =>
+    getThreadStats([
+      reply({
+        usage: { outputTokens, reasoningTokens },
+        timing: { totalMs: 4000, thinkingMs: 1000, toolsMs: 0, writingMs: 2000 },
+      }),
+    ]).averageTokensPerSecond;
+  assert.deepEqual([hosted(300, 100), hosted(300)], [100, 100]);
+});
+
+test('a stopped reply, or one with half a split, has none', () => {
+  const timing = { totalMs: 10, thinkingMs: 1, toolsMs: 1, writingMs: 1 };
+  const stats = getThreadStats([
+    reply({ cancelled: true, timing }),
+    reply({ timing: { ...timing, toolsMs: undefined } }),
+  ]);
+  assert.deepEqual([stats.timeSplit, stats.splitReplies], [undefined, 0]);
+});
+
+test('an answer that arrives at once has no speed', () => {
+  const usage = { outputTokens: 600 };
+  const split = { totalMs: 5000, thinkingMs: 0, toolsMs: 0, writingMs: 12 };
+  const stats = getThreadStats([
+    reply({ usage, timing: split }),
+    reply({ usage, timing: { ttftMs: 4986, totalMs: 5000 } }),
+    reply({ usage, timing: split, requests: [{ actions: ['answer'], outputTokens: 600 }] }),
+  ]);
+  assert.equal(stats.averageTokensPerSecond, undefined);
+});

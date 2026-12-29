@@ -190,7 +190,9 @@ const requestSchema = exact<SavedReplyRequest>({
   inputTokens: count,
   outputTokens: count,
   cachedInputTokens: count,
+  reasoningTokens: count,
   cost: optional(costSchema),
+  answerMs: count,
 });
 
 /** An id in this browser. It only ever finds something by being equal to one. */
@@ -289,6 +291,9 @@ export const messageSchema = z
         exact<NonNullable<Metadata['timing']>>({
           ttftMs: count,
           totalMs: z.number().finite().nonnegative(),
+          thinkingMs: count,
+          toolsMs: count,
+          writingMs: count,
         })
       ),
     }),
