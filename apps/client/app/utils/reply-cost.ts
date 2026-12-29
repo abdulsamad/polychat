@@ -46,14 +46,21 @@ export const getReplyCost = (
   return cost.isEstimate && cost.usd > 0 ? { usd: cost.usd, isEstimate: true } : { usd: cost.usd };
 };
 
-const small = new Intl.NumberFormat('en-US', {
+const SMALL = {
   style: 'currency',
   currency: 'USD',
   minimumSignificantDigits: 2,
   maximumSignificantDigits: 2,
-});
-const large = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+} as const;
+const LARGE = { style: 'currency', currency: 'USD' } as const;
+const small = new Intl.NumberFormat('en-US', SMALL);
+const large = new Intl.NumberFormat('en-US', LARGE);
+
+/** How `formatReplyCost` writes a price, for figures that roll. */
+export const getCostFormat = (usd: number) => (usd < 1 ? SMALL : LARGE);
 
 /** Free, $0.0012, ~$0.012 for an estimate, or $1.23. */
 export const formatReplyCost = ({ usd, isEstimate }: ReplyCost) =>
-  usd === 0 ? 'Free' : `${isEstimate ? '~' : ''}${(usd < 1 ? small : large).format(usd)}`;
+  usd === 0
+    ? 'Free'
+    : `${isEstimate ? '~' : ''}${(getCostFormat(usd) === SMALL ? small : large).format(usd)}`;

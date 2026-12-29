@@ -41,15 +41,18 @@ const keepFromMessage = {
   onPointerDown: (event: SyntheticEvent) => event.stopPropagation(),
 };
 
-/** Opens from the button given to it. Give it the chat's id as its key: another chat closes it. */
+/** Opens from the button given to it. */
 const UsageCard = ({
   children,
+  chatId,
   replyId,
   align,
   open,
   onOpenChange,
 }: {
   children: ReactElement;
+  /** For a button that stays as chats change: a card closed by that goes at once. */
+  chatId?: string;
   /** The reply it opens on, or else on the whole chat. */
   replyId?: string;
   align: 'start' | 'center';
@@ -112,6 +115,7 @@ const UsageCard = ({
       <Drawer open={open} onOpenChange={change} shouldScaleBackground={false}>
         <DrawerTrigger asChild>{children}</DrawerTrigger>
         <DrawerContent
+          key={chatId}
           {...keepFromMessage}
           aria-describedby={undefined}
           onOpenAutoFocus={focusTitle}
@@ -127,6 +131,7 @@ const UsageCard = ({
     <Popover open={open} onOpenChange={change}>
       <PopoverTrigger asChild>{children}</PopoverTrigger>
       <PopoverContent
+        key={chatId}
         {...keepFromMessage}
         ref={cardRef}
         side={side}
