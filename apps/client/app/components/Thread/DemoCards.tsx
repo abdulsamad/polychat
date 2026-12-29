@@ -8,6 +8,7 @@ import {
   Columns3Icon,
   FileTextIcon,
   ImageIcon,
+  ListChecksIcon,
   MessageSquareIcon,
   PencilRulerIcon,
   ScanSearchIcon,
@@ -35,6 +36,7 @@ const demoIcons: Record<string, LucideIcon> = {
   'demo-photo': ScanSearchIcon,
   'demo-survey': FileTextIcon,
   'demo-diagram': WorkflowIcon,
+  'demo-customers': ListChecksIcon,
   'demo-forecast': TrendingUpIcon,
 };
 
