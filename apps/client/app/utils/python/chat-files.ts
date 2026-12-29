@@ -26,7 +26,7 @@ import {
   SHOW_CHART_NOTE,
   STATSMODELS_NOTE,
 } from './libraries';
-import { readSpreadsheet } from './spreadsheet';
+import { cutAtRow, readSpreadsheet } from './spreadsheet';
 
 /** Tables of data: Python gets them whole, and the model reads a preview. */
 export const DATA_FILE_TYPES = [
@@ -188,7 +188,7 @@ export const readContent = async (
   const text = new TextDecoder().decode(bytes, { stream: bytes.length >= maxBytes });
   if (text.length <= maxChars) return { text, isWhole: true };
   // Nor half of a character that takes two, such as an emoji.
-  return { text: text.slice(0, maxChars).replace(/[\ud800-\udbff]$/, ''), isWhole: false };
+  return { text: cutAtRow(text, maxChars).replace(/[\ud800-\udbff]$/, ''), isWhole: false };
 };
 
 /** Characters nobody sees, which a model may read past. */
@@ -422,8 +422,7 @@ export const readParquetPreview = (file: Blob | string, limit: number) =>
 export const describeContent = (
   file: FileFacts,
   pythonName: string | undefined,
-  { text, isWhole }: { text: string; isWhole: boolean },
-  limit: number
+  { text, isWhole }: { text: string; isWhole: boolean }
 ) => {
   const heading = [
     `Attached file: ${pythonName ?? file.name} (${file.size.toLocaleString('en')} bytes).`,
@@ -432,7 +431,7 @@ export const describeContent = (
       ? `${isWhole ? 'Its sheets' : 'Only the start of its sheets is shown here'}, as CSV:`
       : isWhole
         ? 'Its content:'
-        : `Only its first ${limit.toLocaleString('en')} characters are shown here:`,
+        : `Only its first ${text.length.toLocaleString('en')} characters are shown here:`,
   ]
     .filter(Boolean)
     .join(' ');
@@ -454,7 +453,7 @@ export const describeDataFile = async (
     if (isParquet(file)) {
       return describeParquet(file, pythonName, await readParquetPreview(file.dataUrl, limit));
     }
-    return describeContent(file, pythonName, await readContent(file, limit), limit);
+    return describeContent(file, pythonName, await readContent(file, limit));
   } catch {
     return `Attached file: ${file.name}. It is damaged and can't be read.`;
   }

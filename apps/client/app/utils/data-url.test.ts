@@ -65,7 +65,12 @@ test('a preview reads as it did when the whole file was decoded, and says what i
       const [, heading, shown] = /^(.*)\n<file>\n(.*)\n<\/file>$/s.exec(said)!;
       const isWhole = all.length <= limit;
       // Half an emoji is left out rather than sent broken.
-      assert.equal(shown, all.slice(0, limit).replace(/[\ud800-\udbff]$/, ''));
+      const start = all.slice(0, limit).replace(/[\ud800-\udbff]$/, '');
+      // So can half a row be.
+      const rows = isWhole ? start : all.slice(0, Math.max(0, all.lastIndexOf('\n', limit)));
+      assert.ok(shown === start || (rows && shown === rows), `${limit}: ${shown}`);
+      const [count] = /[\d,]+(?= characters are)/.exec(heading) ?? [];
+      if (!isWhole) assert.equal(count, `${shown.length}`);
       assert.ok(heading.endsWith(isWhole ? 'Its content:' : 'characters are shown here:'));
     }
   }
