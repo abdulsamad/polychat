@@ -395,3 +395,26 @@ test('files of other types are refused by name', () => {
   assert.match(others, /^archive\.zip wasn't added\. Projects take PDF, Word/);
   assert.match(describeRefusedFiles([given('old.doc')])[0], /^Open old\.doc in Word/);
 });
+
+test('tables cut on a whole row stay within the budget, and are told of as they are', async () => {
+  const free = { limit: HOSTED_PROJECT_CHARS, runsPython: false, isHosted: true };
+  const row = `${'a'.repeat(59)}\n`;
+  const content = `${row.repeat(52)}${'b'.repeat(1_500)}\n${row.repeat(100)}`;
+  const reads = Array.from({ length: 12 }, (_, at) =>
+    text(`${at}`, content, `${at}.csv`, 'text/csv')
+  );
+  for (const count of [1, 3, 9, 12]) {
+    for (const limit of [5_000, 12_000, 20_000]) {
+      const { text: sent } = await writeProjectText(reads.slice(0, count), { ...free, limit });
+      assert.ok(sent.length <= limit, `${count} files: ${sent.length} of ${limit}`);
+    }
+  }
+  const { text: shared } = await writeProjectText(reads.slice(0, 3), { ...free, limit: 5_000 });
+  const ends = [...shared.matchAll(/(.*)\n<\/file>/g)].map(([, last]) => last);
+  assert.deepEqual(ends, Array(3).fill(row.trimEnd()));
+  const { text: sent, shares } = await writeProjectText(reads.slice(0, 1), free);
+  const [, shown] = /Only its first ([\d,]+) characters are shown here/.exec(sent)!;
+  assert.equal(shown, '3,119');
+  assert.ok(sent.includes(`its first ${shown} of `));
+  assert.equal(shares[0].sent, 3_119);
+});
