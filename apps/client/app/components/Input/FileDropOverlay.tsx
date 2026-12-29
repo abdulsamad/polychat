@@ -8,8 +8,8 @@ const ease = [0.23, 1, 0.32, 1] as const;
 
 /**
  * Covers a drop target (a composer, the sidebar) while files are dragged to it and says what a
- * drop will do. The target must be positioned; a composer also carries `file-drop-target`
- * (see app.css).
+ * drop will do. The target must be positioned; Compare's composer also carries
+ * `file-drop-target`, and the chat's has `ComposerPlace` (see app.css).
  */
 const FileDropOverlay = ({
   state,

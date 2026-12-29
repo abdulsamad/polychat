@@ -190,7 +190,8 @@ const Text = () => {
       <form
         ref={dropTargetRef}
         data-file-drop={fileDrop ? (fileDrop.refused ? 'refuse' : 'accept') : undefined}
-        className="composer-shell file-drop-target @container relative flex min-w-0 flex-col gap-1 rounded-[1.4rem] border border-input bg-card/95 p-1.5 shadow-[0_12px_36px_hsl(var(--foreground)/0.08)] focus-within:border-ring focus-within:shadow-[0_0_0_3px_hsl(var(--ring)/0.18)] sm:p-2"
+        data-shell-box
+        className="composer-shell @container relative flex min-w-0 flex-col gap-1 rounded-[1.4rem] border border-transparent p-1.5 sm:p-2"
         onSubmit={(event) => {
           event.preventDefault();
           if (!slashSendRef.current.run()) void handleSubmit();

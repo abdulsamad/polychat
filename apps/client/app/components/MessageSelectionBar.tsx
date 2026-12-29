@@ -294,7 +294,9 @@ const MessageSelectionBar = () => {
 
   return (
     <>
-      <div className="flex min-h-14 items-center justify-between gap-2 rounded-2xl border border-border/80 bg-card px-2 py-1.5 shadow-[0_8px_28px_hsl(var(--foreground)/0.1)] sm:min-h-16 sm:px-3">
+      <div
+        data-shell-box
+        className="flex min-h-14 items-center justify-between gap-2 rounded-2xl border border-transparent px-2 py-1.5 sm:min-h-16 sm:px-3">
         <div className="flex min-w-0 items-center gap-2">
           <Button
             type="button"
