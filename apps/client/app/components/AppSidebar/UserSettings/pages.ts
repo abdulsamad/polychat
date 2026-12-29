@@ -18,6 +18,8 @@ export type SettingsPageId = 'general' | 'keys' | 'defaults' | 'assistants' | 'd
 export interface SettingsPage {
   id: SettingsPageId;
   label: string;
+  /** A word of its name, for the phone's tabs, which all have to fit side by side. */
+  shortLabel: string;
   /** What is on it, under its name in the menu. */
   contents: string;
   description: string;
@@ -30,6 +32,7 @@ export const settingsPages: SettingsPage[] = [
   {
     id: 'general',
     label: 'General',
+    shortLabel: 'General',
     contents: 'Appearance, language',
     description: 'How PolyChat looks and the language it answers in.',
     icon: SlidersHorizontalIcon,
@@ -38,6 +41,7 @@ export const settingsPages: SettingsPage[] = [
   {
     id: 'keys',
     label: 'Providers & keys',
+    shortLabel: 'Keys',
     contents: 'OpenRouter, Gemini, Firecrawl',
     description: 'Use models and tools with your own accounts.',
     icon: KeyRoundIcon,
@@ -45,6 +49,7 @@ export const settingsPages: SettingsPage[] = [
   {
     id: 'defaults',
     label: 'Chat defaults',
+    shortLabel: 'Defaults',
     contents: 'Model, memory, tools',
     description: 'What new chats start with. Chats you already have keep their own settings.',
     icon: MessageSquareTextIcon,
@@ -53,6 +58,7 @@ export const settingsPages: SettingsPage[] = [
   {
     id: 'assistants',
     label: 'Assistants',
+    shortLabel: 'Assistants',
     contents: 'Built-in and your own',
     description: 'Choose who answers: use a built-in assistant or write your own.',
     icon: BotIcon,
@@ -60,6 +66,7 @@ export const settingsPages: SettingsPage[] = [
   {
     id: 'data',
     label: 'Data & storage',
+    shortLabel: 'Data',
     contents: 'Import, backup, delete',
     description: 'Your chats are kept in this browser.',
     icon: DatabaseIcon,

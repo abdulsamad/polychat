@@ -21,7 +21,9 @@ const SettingsPagePanel = ({ id, current, children }: SettingsPagePanelProps) =>
       className="settings-page relative h-full overflow-y-auto overscroll-contain">
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 p-4 md:p-6 short:py-3">
         <header className="grid gap-1">
-          <h2 className="text-base font-semibold tracking-tight max-md:sr-only">{page?.label}</h2>
+          <h2 className="text-base font-semibold tracking-tight max-md:px-1 short:max-md:sr-only">
+            {page?.label}
+          </h2>
           <p className="text-sm text-pretty text-muted-foreground max-md:px-1 max-md:text-xs">
             {page?.description}
           </p>
