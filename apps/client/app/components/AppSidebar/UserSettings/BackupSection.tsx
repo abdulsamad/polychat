@@ -4,6 +4,7 @@ import { ArchiveIcon, ArchiveRestoreIcon, DownloadIcon } from 'lucide-react';
 
 import { workspaceReadyAtom } from '@/store';
 import { Button } from '@/components/ui/button';
+import SettingsCard from '@/components/SettingsCard';
 import { restoreReportAtom, runningRestoreAtom } from '@/utils/backup/running-restore';
 import { getLastBackupTime } from '@/utils/storage';
 
@@ -60,22 +61,12 @@ const BackupSection = ({ sectionRef, isBackingUp, onBackingUpChange }: BackupSec
   }, [isBackingUp, isReady]);
 
   return (
-    <section
+    <SettingsCard
       ref={sectionRef}
-      tabIndex={-1}
-      className="outline-none scroll-mt-4 rounded-xl border border-border/60 bg-muted/20 p-4">
-      <div className="mb-4 flex items-start gap-3">
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-          <ArchiveIcon className="size-4" />
-        </span>
-        <div>
-          <h2 className="text-sm font-semibold">Backup</h2>
-          <p id={descriptionId} className="text-xs text-muted-foreground">
-            Your chats are kept only in this browser. Save a copy, or move everything to a new
-            device. API keys are not included.
-          </p>
-        </div>
-      </div>
+      icon={ArchiveIcon}
+      title="Backup"
+      description="Your chats are kept only in this browser. Save a copy, or move everything to a new device. API keys are not included."
+      descriptionId={descriptionId}>
       <div className="flex flex-wrap gap-2">
         <Button
           type="button"
@@ -165,7 +156,7 @@ const BackupSection = ({ sectionRef, isBackingUp, onBackingUpChange }: BackupSec
           onPickAnother={pickFile}
         />
       )}
-    </section>
+    </SettingsCard>
   );
 };
 

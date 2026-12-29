@@ -2,6 +2,7 @@ import { useId, type Ref } from 'react';
 import { ImportIcon, MessagesSquareIcon } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
+import SettingsCard from '@/components/SettingsCard';
 
 interface ChatsSectionProps {
   sectionRef: Ref<HTMLElement>;
@@ -13,21 +14,12 @@ const ChatsSection = ({ sectionRef, onImport }: ChatsSectionProps) => {
   const descriptionId = useId();
 
   return (
-    <section
+    <SettingsCard
       ref={sectionRef}
-      tabIndex={-1}
-      className="outline-none rounded-xl border border-border/60 bg-muted/20 p-4">
-      <div className="mb-4 flex items-start gap-3">
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-          <MessagesSquareIcon className="size-4" />
-        </span>
-        <div>
-          <h2 className="text-sm font-semibold">Chats</h2>
-          <p id={descriptionId} className="text-xs text-muted-foreground">
-            Add chats you exported as JSON from a chat's menu.
-          </p>
-        </div>
-      </div>
+      icon={MessagesSquareIcon}
+      title="Chats"
+      description="Add chats you exported as JSON from a chat's menu."
+      descriptionId={descriptionId}>
       <Button
         type="button"
         variant="outline"
@@ -41,7 +33,7 @@ const ChatsSection = ({ sectionRef, onImport }: ChatsSectionProps) => {
       <p className="mt-2 text-xs text-muted-foreground max-md:hidden">
         Or drop exported .json files on the sidebar.
       </p>
-    </section>
+    </SettingsCard>
   );
 };
 

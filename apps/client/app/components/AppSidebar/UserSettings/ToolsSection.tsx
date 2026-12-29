@@ -9,6 +9,7 @@ import {
 
 import { FIRECRAWL_KEYS_URL } from '@/utils/firecrawl';
 import { Button } from '@/components/ui/button';
+import SettingsCard from '@/components/SettingsCard';
 import { SecretInput } from '@/components/ui/secret-input';
 import { Spinner } from '@/components/ui/spinner';
 import {
@@ -78,26 +79,15 @@ const ToolsSection = ({ sectionRef, byok, onUnlock }: ToolsSectionProps) => {
     isSettingUp && passkeyStep.status === 'confirm' && passkeyStep.forVault === 'new';
 
   return (
-    <section
+    <SettingsCard
       ref={sectionRef}
-      tabIndex={-1}
-      className="outline-none rounded-xl border border-border/60 bg-muted/20 p-4">
-      <div className="mb-4 flex items-start gap-3">
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-          <WrenchIcon className="size-4" />
-        </span>
-        <div>
-          <h2 className="text-sm font-semibold">Tools</h2>
-          <p className="text-xs text-muted-foreground">
-            Connect services your models can use in chats.
-          </p>
-        </div>
-      </div>
-
-      <div className="rounded-lg border border-border/60 bg-background/60 p-3">
+      icon={WrenchIcon}
+      title="Tools"
+      description="Connect services your models can use in chats.">
+      <div>
         <div className="mb-3 flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
           <div className="min-w-0 flex-1 basis-56">
-            <h3 className="text-sm font-medium">Firecrawl</h3>
+            <h4 className="text-sm font-medium">Firecrawl</h4>
             <p className="text-xs text-muted-foreground">
               Shows pictures from the web in replies when you ask for them, on models that use your
               own key. It can also search the web and read links: pick it in chat settings, under
@@ -284,7 +274,7 @@ const ToolsSection = ({ sectionRef, byok, onUnlock }: ToolsSectionProps) => {
           Searches and links go from your browser to Firecrawl and use your Firecrawl credits.
         </p>
       </div>
-    </section>
+    </SettingsCard>
   );
 };
 

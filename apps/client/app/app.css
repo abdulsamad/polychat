@@ -352,6 +352,19 @@
   animation: chat-message-enter 160ms var(--ease-out);
 }
 
+/* A page of Settings, each time it is the one shown. */
+.settings-page:not([hidden]) {
+  animation: chat-message-enter 180ms var(--ease-out);
+}
+
+/* Steps this wide would jump. Radix places the thumb's wrapper and the filled part by offsets. */
+.stepped-slider > span:has(> [role='slider']),
+.stepped-slider > span > span:not([role='slider']) {
+  transition-property: left, right, opacity;
+  transition-duration: 120ms;
+  transition-timing-function: var(--ease-out);
+}
+
 @keyframes chat-message-enter {
   from {
     opacity: 0;
@@ -558,7 +571,8 @@
     animation: none;
   }
 
-  .step-entry {
+  .step-entry,
+  .settings-page:not([hidden]) {
     animation-name: chat-message-fade;
   }
 }
