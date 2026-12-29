@@ -13,6 +13,7 @@ import { DEFAULT_OLLAMA_URL, getOllamaOriginsCommand } from '@/utils/ollama';
 import { useSettingsPanel } from '@/hooks/useUrlPanel';
 import { BrandLogo } from '@/components/BrandLogo';
 import { Button } from '@/components/ui/button';
+import SettingsCard from '@/components/SettingsCard';
 import { Input } from '@/components/ui/input';
 import { SecretInput } from '@/components/ui/secret-input';
 import { Spinner } from '@/components/ui/spinner';
@@ -349,22 +350,11 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
   const labelOf = (id: ByokProvider) => byokProviders.find((item) => item.id === id)?.label ?? id;
 
   return (
-    <section
+    <SettingsCard
       ref={sectionRef}
-      tabIndex={-1}
-      className="outline-none rounded-xl border border-amber-500/30 bg-amber-500/[0.04] p-4">
-      <div className="mb-4 flex items-start gap-3">
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-amber-500/10 text-amber-700 dark:text-amber-300">
-          <KeyRoundIcon className="size-4" />
-        </span>
-        <div>
-          <h2 className="text-sm font-semibold">Bring your own keys</h2>
-          <p className="text-xs text-muted-foreground">
-            Your keys stay on this device and go straight to the provider.
-          </p>
-        </div>
-      </div>
-
+      icon={KeyRoundIcon}
+      title="Bring your own keys"
+      description="Your keys stay on this device and go straight to the provider.">
       {addedCount ? (
         <div className="mb-4 rounded-lg border border-border/60 bg-background/60 p-3">
           <div className="mb-2 flex items-center justify-between gap-3">
@@ -534,7 +524,7 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
       ) : null}
 
       {!vaultExists && isFieldSetup ? (
-        <div className="mt-3 grid gap-3">
+        <div className="mt-3 grid gap-3 empty:hidden">
           {passphraseFormFor === 'new' ? (
             <PassphraseForm byok={byok} submitLabel="Save with passphrase" />
           ) : null}
@@ -609,7 +599,7 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
           ) : null}
         </div>
       ) : null}
-    </section>
+    </SettingsCard>
   );
 };
 

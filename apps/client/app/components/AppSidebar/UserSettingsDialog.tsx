@@ -1,22 +1,32 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useAtom, useSetAtom, useStore } from 'jotai';
-import { SlidersHorizontalIcon, XIcon } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { useAtom, useAtomValue, useSetAtom, useStore } from 'jotai';
+import { XIcon } from 'lucide-react';
 import { useUser } from '@/hooks/useAccount';
 import { toast } from 'sonner';
+
+import type { profilesType } from 'utils';
 
 import {
   assistantDraftsAtom,
   assistantFormAtom,
+  assistantsAtom,
   byokProviderRequestAtom,
+  hasMessagesAtom,
   messagesAtom,
   threadAssistantAtom,
   threadAtom,
   updateThreadSettingsAtom,
   userSettingsScrollTargetAtom,
-  userSettingsScrollTargets,
+  workspaceReadyAtom,
   type AssistantForm,
 } from '@/store';
-import { toAssistantSettings, type Assistant } from '@/utils/assistants';
+import {
+  findAssistant,
+  getActiveProfile,
+  toAssistantSettings,
+  type Assistant,
+} from '@/utils/assistants';
+import { restoreReportAtom, runningRestoreAtom } from '@/utils/backup/running-restore';
 import { useAssistantPicker } from '@/hooks/useAssistantPicker';
 import { useReturnFocus } from '@/hooks/useReturnFocus';
 import { scrollToSection } from '@/utils/scroll-to-section';
@@ -31,23 +41,36 @@ import {
 } from '@/components/ui/dialog';
 import { Drawer, DrawerClose, DrawerContent } from '@/components/ui/drawer';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/utils';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
 import AssistantsSection from '@/components/AppSidebar/UserSettings/AssistantsSection';
 import AppearanceSection from '@/components/AppSidebar/UserSettings/AppearanceSection';
+import BuiltInAssistantsSection from '@/components/AppSidebar/UserSettings/BuiltInAssistantsSection';
 import BackupSection from '@/components/AppSidebar/UserSettings/BackupSection';
 import ByokKeysSection from '@/components/AppSidebar/UserSettings/ByokKeysSection';
 import ChatsSection from '@/components/AppSidebar/UserSettings/ChatsSection';
 import ConfirmActionDialog from '@/components/AppSidebar/UserSettings/ConfirmActionDialog';
 import DangerZoneSection from '@/components/AppSidebar/UserSettings/DangerZoneSection';
 import LanguageSection from '@/components/AppSidebar/UserSettings/LanguageSection';
+import {
+  readSettingsPage,
+  readSettingsSection,
+  settingsPages,
+  type SettingsEntry,
+  type SettingsPageId,
+} from '@/components/AppSidebar/UserSettings/pages';
+import { SavedStatus, useSavedStatus } from '@/components/AppSidebar/UserSettings/SavedStatus';
+import SettingsNav from '@/components/AppSidebar/UserSettings/SettingsNav';
+import SettingsPagePanel from '@/components/AppSidebar/UserSettings/SettingsPagePanel';
+import SettingsSearch from '@/components/AppSidebar/UserSettings/SettingsSearch';
 import ThreadDefaultsSection from '@/components/AppSidebar/UserSettings/ThreadDefaultsSection';
 import ToolsSection from '@/components/AppSidebar/UserSettings/ToolsSection';
 import type { ConfirmState, DangerAction } from '@/components/AppSidebar/UserSettings/shared';
 import { useByokSettings } from '@/components/AppSidebar/UserSettings/useByokSettings';
 import { useDangerActions } from '@/components/AppSidebar/UserSettings/useDangerActions';
 import { useThreadDefaults } from '@/components/AppSidebar/UserSettings/useThreadDefaults';
-import { useSettingsPanel } from '@/hooks/useUrlPanel';
+import { useSettingsPanel, useUrlPanel } from '@/hooks/useUrlPanel';
 
 interface UserSettingsDialogProps {
   open: boolean;
@@ -62,6 +85,7 @@ interface UserSettingsDialogProps {
 }
 
 const DRAFT_TOAST = 'assistant-draft';
+const DESCRIPTION = 'Personalize PolyChat and choose how new chats begin.';
 
 /** The composer after a save with a mouse; on touch it would open the keyboard, so a button. */
 const focusChatAfterForm = (savedId?: string) => {
@@ -92,6 +116,7 @@ const UserSettingsDialog = ({
   const { user } = useUser();
   const accountId = user?.id ?? getAnonymousWorkspaceAccount();
   const isMobile = useIsMobile();
+  const contentRef = useRef<HTMLDivElement>(null);
   const appearanceRef = useRef<HTMLElement>(null);
   const assistantsRef = useRef<HTMLElement>(null);
   const byokRef = useRef<HTMLElement>(null);
@@ -122,7 +147,10 @@ const UserSettingsDialog = ({
     setProviderToRemove(null);
   }, [isDangerActionPending, open]);
   const availability = useByokModelAvailability();
-  const { pickForChat } = useAssistantPicker(availability);
+  const { pickForChat, pickProfileForChat, preparePreferredModel } =
+    useAssistantPicker(availability);
+  const assistants = useAtomValue(assistantsAtom);
+  const workspaceReady = useAtomValue(workspaceReadyAtom);
 
   // Form state lives in this shell rather than in the sections: Radix unmounts the
   // dialog content on close, and the original single-component dialog kept these
@@ -136,23 +164,56 @@ const UserSettingsDialog = ({
   if (providerToRemove) lastProviderToRemove.current = providerToRemove;
   else if (dangerAction) lastProviderToRemove.current = null;
 
-  // Opened by its address, such as after a reload, it starts at the section named there.
+  // Signed out, keys are the way to start chatting, so they come first.
+  const pages = user
+    ? settingsPages
+    : [...settingsPages].sort((a, b) => Number(b.id === 'keys') - Number(a.id === 'keys'));
   const { section, openSettings } = useSettingsPanel();
+  const { open: setAddress } = useUrlPanel('settings');
+  const [page, setPage] = useState<SettingsPageId>('general');
+  const [query, setQuery] = useState('');
+  const isSearching = query.trim() !== '';
+  const { saved, showSaved } = useSavedStatus();
+
+  // Set while rendering, so a page is on screen before anything on it is given the focus.
+  const [shownOpen, setShownOpen] = useState(false);
+  if (open !== shownOpen) {
+    setShownOpen(open);
+    if (open) {
+      // A restore that went on while this was closed is what to come back to.
+      const isRestoring = store.get(runningRestoreAtom) || store.get(restoreReportAtom);
+      setPage(readSettingsPage(section) ?? (isRestoring ? 'data' : pages[0].id));
+      setQuery('');
+    }
+  }
+  const targetPage = readSettingsPage(scrollTarget);
+  if (targetPage && targetPage !== page) setPage(targetPage);
+
+  // Opened by its address, such as after a reload, it starts at the section named there.
   useEffect(() => {
-    const target =
-      // What the section was called before; links to it still work.
-      section === 'custom-instructions'
-        ? 'assistants'
-        : userSettingsScrollTargets.find((name) => name === section);
+    const target = readSettingsSection(section);
     if (target) setScrollTarget(target);
     // The first load only: presses set the target themselves.
   }, []);
+
+  const showPage = (next: SettingsPageId) => {
+    setPage(next);
+    setAddress(next);
+  };
+
+  // The card a search result is in, which is pointed out once it is in view.
+  const foundCard = useRef<{ name?: string } | null>(null);
+  const showFound = ({ section: target, card, isPage }: SettingsEntry) => {
+    foundCard.current = isPage ? null : { name: card };
+    setQuery('');
+    openSettings(target);
+  };
 
   useEffect(() => {
     if (!open || !scrollTarget) return;
 
     const frame = requestAnimationFrame(() => {
-      const target = {
+      const sectionElement = {
         appearance: appearanceRef,
         assistants: assistantsRef,
         byok: byokRef,
@@ -163,9 +224,23 @@ const UserSettingsDialog = ({
         backup: backupRef,
         danger: dangerRef,
       }[scrollTarget].current;
+      const found = foundCard.current;
+      foundCard.current = null;
+      const target =
+        (found?.name &&
+          sectionElement
+            ?.closest('.settings-page')
+            ?.querySelector<HTMLElement>(`[data-setting="${found.name}"]`)) ||
+        sectionElement;
       if (target) scrollToSection(target);
       // Tab goes on from here, not from the top. A field that has the focus already keeps it.
       if (!target?.contains(document.activeElement)) target?.focus({ preventScroll: true });
+      if (found) {
+        target?.animate(
+          [{ boxShadow: '0 0 0 2px hsl(var(--ring))' }, { boxShadow: '0 0 0 2px transparent' }],
+          { duration: 900, delay: 300, fill: 'backwards', easing: 'ease' }
+        );
+      }
       // Only links about the Firecrawl key lead here.
       if (scrollTarget === 'tools') focusFirecrawlRef.current();
       setScrollTarget(null);
@@ -174,10 +249,35 @@ const UserSettingsDialog = ({
     return () => cancelAnimationFrame(frame);
   }, [open, scrollTarget, setScrollTarget]);
 
-  const { threadSettings, setThreadSettings, isLoading, unavailableModel } = useThreadDefaults({
+  // Nothing is stored on a page that opens no chats, such as the one for an unknown address.
+  const showStored = () => {
+    if (store.get(workspaceReadyAtom)) showSaved();
+  };
+  const defaults = useThreadDefaults({
     open,
     availability,
+    preparePreferredModel,
+    onSaved: showStored,
   });
+  const { threadSettings, setThreadSettings, isLoading, unavailableModel } = defaults;
+  // An empty chat counts as a new one: "New chat" leads back to it. So one left open takes the
+  // assistant too, unless it was left or written in while a key was being unlocked.
+  const getEmptyChatId = () =>
+    store.get(workspaceReadyAtom) && !store.get(hasMessagesAtom)
+      ? store.get(threadAtom)?.id
+      : undefined;
+  const pickBuiltIn = async (profile: profilesType) => {
+    const chatId = getEmptyChatId();
+    const isSaved = await defaults.pickProfile(profile);
+    if (isSaved && chatId && getEmptyChatId() === chatId) pickProfileForChat(profile);
+  };
+  const pickOwn = async (assistant: Assistant) => {
+    const chatId = getEmptyChatId();
+    const picked = await defaults.pickAssistant(assistant);
+    if (!picked || !chatId || getEmptyChatId() !== chatId) return;
+    // Without its model when that can't be used, or a key left locked would be asked for again.
+    await pickForChat(picked.canUseModel ? assistant : { ...assistant, model: undefined });
+  };
   const danger = useDangerActions({
     accountId,
     onOpenChange,
@@ -253,7 +353,7 @@ const UserSettingsDialog = ({
 
   const addProviderKey = (provider: ByokProvider) => {
     setByokProviderRequest(provider);
-    setScrollTarget('byok');
+    openSettings('byok');
   };
 
   /** Written from a chat, it goes back to that chat, which uses a new one at once. */
@@ -298,68 +398,83 @@ const UserSettingsDialog = ({
       ?.focus({ preventScroll: true });
   };
 
-  const keysSection = (
+  const savesItself = settingsPages.find(({ id }) => id === page)?.savesItself;
+  const hasUnsavedKey = page === 'keys' && Boolean(byok.apiKey.trim() || byok.toolKey.trim());
+  const note = hasUnsavedKey
+    ? "The key you typed isn't added yet"
+    : savesItself
+      ? 'Changes save automatically'
+      : undefined;
+
+  const search = <SettingsSearch query={query} onQueryChange={setQuery} onPick={showFound} />;
+
+  // Escape empties the search before it closes Settings.
+  const handleEscape = (event: KeyboardEvent) => {
+    if (!query || !document.activeElement?.matches('[data-settings-search]')) return;
+    event.preventDefault();
+    setQuery('');
+  };
+
+  const panels = (
     <>
-      <ByokKeysSection sectionRef={byokRef} byok={byok} />
-      <ToolsSection sectionRef={toolsRef} byok={byok} onUnlock={goToUnlock} />
-    </>
-  );
-
-  // The header stays put while the sections scroll, so closing is always within reach.
-  const settingsHeader = (close?: ReactNode) => (
-    <div className="flex shrink-0 items-start gap-3 border-b border-border/60 bg-background px-6 py-5">
-      <DialogHeader className="min-w-0 flex-1 text-left">
-        <DialogTitle className="flex items-center gap-3">
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-            <SlidersHorizontalIcon className="size-4" />
-          </span>
-          Settings
-        </DialogTitle>
-        <DialogDescription>Personalize PolyChat and choose how new chats begin.</DialogDescription>
-      </DialogHeader>
-      {close}
-    </div>
-  );
-
-  const settingsSections = (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-5 p-6">
-      {/* Signed out, keys are the way to start chatting, so they come first. */}
-      {user ? null : keysSection}
-      <AppearanceSection sectionRef={appearanceRef} />
-      <AssistantsSection
-        sectionRef={assistantsRef}
-        textModels={availability.textModels}
-        onAddProviderKey={addProviderKey}
-        onFormOpen={() => setScrollTarget('assistants')}
-        onSavedFromChat={handleSavedFromChat}
-      />
-      {user ? keysSection : null}
-      <LanguageSection sectionRef={languageRef} />
-      <ThreadDefaultsSection
-        sectionRef={defaultsRef}
-        threadSettings={threadSettings}
-        setThreadSettings={setThreadSettings}
-        isLoading={isLoading}
-        unavailableModel={unavailableModel}
-        availability={availability}
-        onOpenAssistantForm={(id) => {
-          store.set(assistantFormAtom, { id, focus: true });
-          setScrollTarget('assistants');
-        }}
-        onOpenSettings={setScrollTarget}
-        onAddProviderKey={addProviderKey}
-      />
-      <ChatsSection sectionRef={chatsRef} onImport={onImportChats} />
-      <BackupSection
-        sectionRef={backupRef}
-        isBackingUp={isBackingUp}
-        onBackingUpChange={setIsBackingUp}
-      />
-      <DangerZoneSection
-        sectionRef={dangerRef}
-        isPending={isDangerActionPending}
-        onRequestAction={setDangerAction}
-      />
+      <SettingsPagePanel id="general" current={page}>
+        <AppearanceSection sectionRef={appearanceRef} onSaved={showSaved} />
+        <LanguageSection sectionRef={languageRef} onSaved={showStored} />
+      </SettingsPagePanel>
+      <SettingsPagePanel id="keys" current={page}>
+        <ByokKeysSection sectionRef={byokRef} byok={byok} />
+        <ToolsSection sectionRef={toolsRef} byok={byok} onUnlock={goToUnlock} />
+      </SettingsPagePanel>
+      <SettingsPagePanel id="defaults" current={page}>
+        <ThreadDefaultsSection
+          sectionRef={defaultsRef}
+          threadSettings={threadSettings}
+          onSave={(settings) => void defaults.save(settings)}
+          assistantNotice={defaults.assistantNotice}
+          onPickAssistant={(assistant) => void defaults.pickAssistant(assistant)}
+          onPickProfile={(profile) => void defaults.pickProfile(profile)}
+          isLoading={isLoading}
+          unavailableModel={unavailableModel}
+          availability={availability}
+          onOpenAssistantForm={(id) => {
+            store.set(assistantFormAtom, { id, focus: true });
+            openSettings('assistants');
+          }}
+          onOpenSettings={openSettings}
+          onAddProviderKey={addProviderKey}
+        />
+      </SettingsPagePanel>
+      <SettingsPagePanel id="assistants" current={page}>
+        <AssistantsSection
+          sectionRef={assistantsRef}
+          textModels={availability.textModels}
+          defaultId={findAssistant(assistants, threadSettings)?.id}
+          isDefaultLoading={isLoading}
+          onUse={(assistant) => void pickOwn(assistant)}
+          notice={defaults.assistantNotice}
+          onAddProviderKey={addProviderKey}
+          onFormOpen={() => setScrollTarget('assistants')}
+          onSavedFromChat={handleSavedFromChat}
+        />
+        <BuiltInAssistantsSection
+          profile={getActiveProfile(assistants, threadSettings)}
+          disabled={isLoading || !workspaceReady}
+          onPick={(profile) => void pickBuiltIn(profile)}
+        />
+      </SettingsPagePanel>
+      <SettingsPagePanel id="data" current={page}>
+        <ChatsSection sectionRef={chatsRef} onImport={onImportChats} />
+        <BackupSection
+          sectionRef={backupRef}
+          isBackingUp={isBackingUp}
+          onBackingUpChange={setIsBackingUp}
+        />
+        <DangerZoneSection
+          sectionRef={dangerRef}
+          isPending={isDangerActionPending}
+          onRequestAction={setDangerAction}
+        />
+      </SettingsPagePanel>
       <ConfirmActionDialog
         confirm={confirm}
         onConfirm={handleConfirmAction}
@@ -371,7 +486,7 @@ const UserSettingsDialog = ({
           ).current
         }
       />
-    </div>
+    </>
   );
 
   if (isMobile) {
@@ -380,7 +495,8 @@ const UserSettingsDialog = ({
     return (
       <Drawer open={open} onOpenChange={onOpenChange} shouldScaleBackground autoFocus>
         <DrawerContent
-          className="max-h-[92dvh] rounded-t-2xl border-t border-border/70 bg-background p-0 shadow-[0_-12px_32px_hsl(var(--foreground)/0.08)] [&>div:first-child]:mb-3"
+          className="group/settings h-[92dvh] rounded-t-2xl border-t border-border/70 bg-background p-0 shadow-[0_-12px_32px_hsl(var(--foreground)/0.08)] [&>div:first-child]:mt-3 [&>div:first-child]:mb-1 [&>div:first-child]:h-1.5 [&>div:first-child]:w-10"
+          onEscapeKeyDown={handleEscape}
           onCloseAutoFocus={() => {
             handleContentUnmount();
             // Opened from the sidebar sheet, which closed first: focus has nowhere to return, so
@@ -390,20 +506,43 @@ const UserSettingsDialog = ({
               document.querySelector<HTMLElement>('[data-sidebar="trigger"]')?.focus();
             });
           }}>
-          {settingsHeader(
+          <div className="flex shrink-0 items-center gap-3 pr-2 pl-5">
+            <DialogTitle className="flex-1">Settings</DialogTitle>
+            <DialogDescription className="sr-only">{DESCRIPTION}</DialogDescription>
             <DrawerClose asChild>
               <Button
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="-mr-2 -mt-1 size-11 shrink-0 text-muted-foreground">
+                className="size-11 shrink-0 text-muted-foreground">
                 <XIcon className="size-5" />
                 <span className="sr-only">Close settings</span>
               </Button>
             </DrawerClose>
-          )}
-          <div className="min-h-0 overflow-y-auto pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
-            {settingsSections}
+          </div>
+          {/* On a phone on its side it sits between the title and the close button. */}
+          <div
+            className={cn(
+              'flex min-h-0 flex-col px-4 pb-2 short:-mt-12 short:mr-12 short:ml-24 short:px-2 short:pb-1',
+              isSearching && 'flex-1'
+            )}>
+            {search}
+          </div>
+          <div hidden={isSearching} className="shrink-0 border-b border-border/60 pb-2">
+            <SettingsNav isRow pages={pages} page={page} onPick={showPage} />
+          </div>
+          <div hidden={isSearching} data-settings-pages className="min-h-0 flex-1">
+            {panels}
+          </div>
+          {/* Gone while a field on a page has the keyboard open, which leaves little room. */}
+          <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border/60 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] group-has-[[data-settings-pages]_:is(input,textarea):focus]/settings:hidden short:sr-only">
+            <SavedStatus saved={saved} note={note} />
+            <Button
+              type="button"
+              className="h-11 px-8 short:hidden"
+              onClick={() => onOpenChange(false)}>
+              Done
+            </Button>
           </div>
         </DrawerContent>
       </Drawer>
@@ -413,8 +552,17 @@ const UserSettingsDialog = ({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="flex max-h-[min(46rem,calc(100dvh-2rem))] max-w-2xl flex-col gap-0 overflow-hidden rounded-2xl border-border/70 p-0"
-        onOpenAutoFocus={returnFocus.onOpenAutoFocus}
+        ref={contentRef}
+        className="flex h-[min(48rem,calc(100dvh-2rem))] short:h-[calc(100dvh-0.5rem)] w-[calc(100%-2rem)] max-w-4xl flex-col gap-0 overflow-hidden rounded-2xl border-border/70 p-0 sm:rounded-2xl"
+        onEscapeKeyDown={handleEscape}
+        onOpenAutoFocus={(event) => {
+          returnFocus.onOpenAutoFocus();
+          // Not the search, which would open the keyboard of a tablet.
+          event.preventDefault();
+          contentRef.current
+            ?.querySelector<HTMLElement>('[aria-current="page"]')
+            ?.focus({ preventScroll: true });
+        }}
         onCloseAutoFocus={(event) => {
           // Still open, it is being swapped for the drawer.
           if (!isOpenRef.current) returnFocus.onCloseAutoFocus(event);
@@ -422,8 +570,27 @@ const UserSettingsDialog = ({
           handleContentUnmount();
         }}>
         {/* Room for the dialog's own close button, top right. */}
-        {settingsHeader(<span className="size-6 shrink-0" aria-hidden="true" />)}
-        <div className="relative min-h-0 flex-1 overflow-y-auto">{settingsSections}</div>
+        <DialogHeader className="shrink-0 border-b border-border/60 py-5 pr-14 pl-6 text-left short:py-2.5">
+          <DialogTitle>Settings</DialogTitle>
+          <DialogDescription className="short:sr-only">{DESCRIPTION}</DialogDescription>
+        </DialogHeader>
+        <div className="flex min-h-0 flex-1">
+          <div className="flex w-60 shrink-0 flex-col gap-3 border-r border-border/60 bg-muted/20 p-3 lg:w-64">
+            {search}
+            <div hidden={isSearching} className="-m-1 min-h-0 flex-1 overflow-y-auto p-1">
+              <SettingsNav pages={pages} page={page} onPick={showPage} />
+            </div>
+          </div>
+          <div className="flex min-w-0 flex-1 flex-col">
+            <div className="min-h-0 flex-1">{panels}</div>
+            <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border/60 px-6 py-3 short:sr-only">
+              <SavedStatus saved={saved} note={note} />
+              <Button type="button" className="short:hidden" onClick={() => onOpenChange(false)}>
+                Done
+              </Button>
+            </div>
+          </div>
+        </div>
       </DialogContent>
     </Dialog>
   );

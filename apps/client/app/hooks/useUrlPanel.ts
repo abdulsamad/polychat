@@ -50,7 +50,7 @@ export const useUrlPanel = (panel: UrlPanel) => {
   return { value: readPanel(location.search, panel), location, open, close };
 };
 
-/** Settings, opened at one of its sections or at the top. */
+/** Settings, opened at one of its sections or at its first page. */
 export const useSettingsPanel = () => {
   const { value, location, open, close } = useUrlPanel('settings');
   const setScrollTarget = useSetAtom(userSettingsScrollTargetAtom);
@@ -59,7 +59,8 @@ export const useSettingsPanel = () => {
   const openSettings = useCallback(
     (section?: UserSettingsScrollTarget) => {
       setScrollTarget(section ?? null);
-      open(section ?? 'general');
+      // Not the name of a page: which one is first depends on the account.
+      open(section ?? 'start');
     },
     [open, setScrollTarget]
   );

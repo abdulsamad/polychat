@@ -19,6 +19,7 @@ import { toast } from 'sonner';
 import { languages } from 'utils';
 
 import { configAtom, threadAtom, threadSettingsOpenAtom } from '@/store';
+import { builtInProfiles } from '@/utils/assistants';
 import { useSettingsPanel } from '@/hooks/useUrlPanel';
 import { byokProviders } from '@/components/AppSidebar/UserSettings/shared';
 import type { Action } from './Palette';
@@ -77,8 +78,8 @@ export const useSettingsActions = (): Action[] => {
     },
     {
       id: 'assistants',
-      label: 'Your assistants',
-      keywords: 'custom instructions',
+      label: 'Assistants',
+      keywords: `custom instructions built-in ${builtInProfiles.map(({ text }) => text).join(' ')}`,
       icon: BotIcon,
       run: () => openSettings('assistants'),
     },
@@ -98,8 +99,8 @@ export const useSettingsActions = (): Action[] => {
     },
     {
       id: 'defaults',
-      label: 'New chat defaults',
-      keywords: CHAT_KEYWORDS,
+      label: 'Chat defaults',
+      keywords: `new ${CHAT_KEYWORDS}`,
       icon: SlidersHorizontalIcon,
       run: () => openSettings('defaults'),
     },
