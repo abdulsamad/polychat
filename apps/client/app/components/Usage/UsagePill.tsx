@@ -1,21 +1,14 @@
-import {
-  useDeferredValue,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ComponentProps,
-  type ReactNode,
-} from 'react';
+import { useDeferredValue, useMemo, useState, type ComponentProps, type ReactNode } from 'react';
 import NumberFlow from '@number-flow/react';
 import { useAtomValue } from 'jotai';
 import { ChevronDownIcon } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion, type Variants } from 'motion/react';
 
+import Glide, { STAYS } from '@/components/Glide';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { useMorph } from '@/hooks/useMorph';
 import { hasMessagesAtom, threadAtom } from '@/store';
 import { chatUsageAtom } from '@/store/chat-usage';
-import { cn } from '@/utils';
 import { getCostFormat } from '@/utils/reply-cost';
 import { getChatTokens } from '@/utils/reply-usage';
 import { ENTER, keepInScript, LEAVE, MORPH } from '@/utils/swap-motion';
@@ -51,65 +44,7 @@ const Rolling = ({ text, ...props }: ComponentProps<typeof NumberFlow> & { text:
   </span>
 );
 
-/** A part of the pill. It glides to its place as the ones beside it change, and fades in and out. */
-const Part = ({ className, ...props }: ComponentProps<typeof motion.span>) => {
-  const isStill = useReducedMotion();
-  return (
-    <motion.span
-      layout="position"
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1, transition: isStill ? { duration: 0 } : ENTER }}
-      exit={{ opacity: 0, transition: isStill ? { duration: 0 } : LEAVE }}
-      transition={{ layout: isStill ? { duration: 0 } : MORPH }}
-      onUpdate={keepInScript}
-      className={cn('shrink-0', className)}
-      {...props}
-    />
-  );
-};
-
-/**
- * Has the shell follow the width of what is in it, smoothly when that changes with the chat's
- * figures. The content has its new width at once and is cut to the shell on the way.
- */
-const useMorph = (figures: string) => {
-  const shellRef = useRef<HTMLSpanElement>(null);
-  const contentRef = useRef<HTMLSpanElement>(null);
-  const isStill = useReducedMotion();
-  const lastRef = useRef(figures);
-
-  useLayoutEffect(() => {
-    const shell = shellRef.current;
-    const content = contentRef.current;
-    if (!shell || !content) return;
-    const isChange = lastRef.current !== figures;
-    lastRef.current = figures;
-    const before = shell.offsetWidth;
-    const fit = () => {
-      shell.style.width = `${content.offsetWidth}px`;
-    };
-    fit();
-    const observer = new ResizeObserver(fit);
-    observer.observe(content);
-
-    const after = content.offsetWidth;
-    if (isChange && !isStill && before !== after) {
-      for (const element of [shell, content]) {
-        element.getAnimations().forEach((each) => each.id === 'morph' && each.cancel());
-      }
-      const timing = { id: 'morph', ...TIMING };
-      // Without an end it goes to the width above, also when that changes on the way.
-      shell.animate([{ width: `${before}px`, offset: 0 }], timing);
-      content.animate(
-        { clipPath: [`inset(0 ${(after - before) / 2}px round 99px)`, 'inset(0 round 99px)'] },
-        timing
-      );
-    }
-    return () => observer.disconnect();
-  }, [figures, isStill]);
-
-  return { shellRef, contentRef };
-};
+const Part = (props: ComponentProps<typeof Glide>) => <Glide move={MORPH} {...props} />;
 
 /** Given its figures, so on its way out it keeps those of the chat it was for. */
 const Pill = ({ threadId, stats }: { threadId?: string; stats: ThreadStats }) => {
@@ -135,7 +70,7 @@ const Pill = ({ threadId, stats }: { threadId?: string; stats: ThreadStats }) =>
     cost?.replace('~', 'about ').replace('+', ' or more') ?? 'price unknown',
     otherTotal,
   ].filter(Boolean);
-  const { shellRef, contentRef } = useMorph([formatUsageTotal(stats), cost].join());
+  const { shellRef, contentRef } = useMorph([formatUsageTotal(stats), cost].join(), MORPH);
 
   return (
     <Tooltip
@@ -208,8 +143,7 @@ const Pill = ({ threadId, stats }: { threadId?: string; stats: ThreadStats }) =>
                 </Part>
               )}
             </AnimatePresence>
-            {/* Comes and goes with the pill, so it has no fade of its own. */}
-            <Part initial={false} exit={undefined} className="max-[15rem]:hidden">
+            <Part {...STAYS} className="max-[15rem]:hidden">
               <ChevronDownIcon className="size-3 transition-transform duration-150 ease-[var(--ease-out)] group-aria-expanded:rotate-180 motion-reduce:transition-none" />
             </Part>
           </span>

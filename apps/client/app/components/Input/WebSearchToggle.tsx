@@ -1,29 +1,24 @@
 import { useEffect, useId, useRef } from 'react';
 import { useAtom, useSetAtom } from 'jotai';
 import { GlobeIcon, GlobeOffIcon } from 'lucide-react';
+import { AnimatePresence, useIsPresent } from 'motion/react';
 
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import { webSearchQuestionAtom } from '@/hooks/useChatTools';
 import { costSeenAtom, useWebSearch } from '@/hooks/useWebSearch';
 import { cn } from '@/utils';
+import Glide from '@/components/Glide';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 
-/**
- * Web search for the open chat, shown wherever its replies can search: it is on by default and
- * can cost money, so it is never on out of sight. Beside a project's files it is off, and says
- * what the risk is before it turns on.
- */
-const WebSearchToggle = ({ model }: { model: ModelOption }) => {
-  const search = useWebSearch(model);
+const Toggle = ({ search }: { search: NonNullable<ReturnType<typeof useWebSearch>> }) => {
   const setCostSeen = useSetAtom(costSeenAtom);
   const [isAsking, setIsAsking] = useAtom(webSearchQuestionAtom);
   useEffect(() => () => setIsAsking(false), [setIsAsking]);
+  const isPresent = useIsPresent();
   const textId = useId();
   /** The message box, if it had the focus when the popover opened. */
   const messageBoxRef = useRef<HTMLElement | null>(null);
-  if (!search) return null;
-
   const { isOn, isHeldBack, service, risk, setOn } = search;
   const Icon = isOn ? GlobeIcon : GlobeOffIcon;
   const cost =
@@ -70,7 +65,7 @@ const WebSearchToggle = ({ model }: { model: ModelOption }) => {
     </Button>
   );
   return (
-    <Popover open={isAsking && isHeldBack} onOpenChange={setIsAsking}>
+    <Popover open={isAsking && isHeldBack && isPresent} onOpenChange={setIsAsking}>
       <PopoverTrigger asChild>{button}</PopoverTrigger>
       <PopoverContent
         align="start"
@@ -113,6 +108,24 @@ const WebSearchToggle = ({ model }: { model: ModelOption }) => {
         </Button>
       </PopoverContent>
     </Popover>
+  );
+};
+
+/**
+ * Web search for the open chat, shown wherever its replies can search: it is on by default and
+ * can cost money, so it is never on out of sight. Beside a project's files it is off, and says
+ * what the risk is before it turns on.
+ */
+const WebSearchToggle = ({ model }: { model?: ModelOption }) => {
+  const search = useWebSearch(model);
+  return (
+    <AnimatePresence initial={false} mode="popLayout">
+      {search && (
+        <Glide key="web-search" className="flex">
+          <Toggle search={search} />
+        </Glide>
+      )}
+    </AnimatePresence>
   );
 };
 
