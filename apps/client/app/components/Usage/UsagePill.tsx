@@ -6,7 +6,6 @@ import { AnimatePresence, motion, useReducedMotion, type Variants } from 'motion
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { hasMessagesAtom, threadAtom } from '@/store';
 import { chatUsageAtom } from '@/store/chat-usage';
-import { cn } from '@/utils';
 import { getChatTokens } from '@/utils/reply-usage';
 import { ENTER, keepInScript, LEAVE } from '@/utils/swap-motion';
 import {
@@ -33,7 +32,7 @@ const Pill = ({ stats }: { stats: ThreadStats }) => {
   const spoken = [
     stats.totalTokens ? `${formatExactTokens(stats.totalTokens)} tokens` : 'No tokens reported',
     ...parts.map(({ label, percent }) => `${label.toLowerCase()} ${percent}`),
-    cost?.replace('~', 'about ').replace('+', ' or more'),
+    cost?.replace('~', 'about ').replace('+', ' or more') ?? 'price unknown',
     otherTotal,
   ].filter(Boolean);
 
@@ -60,13 +59,20 @@ const Pill = ({ stats }: { stats: ThreadStats }) => {
               </span>
             )}
             {stats.totalTokens > 0 && (
-              <span className={cn('shrink-0', cost && 'max-[18rem]:hidden')}>
+              <span className="shrink-0 max-[18rem]:hidden">
                 {formatTokens(stats.totalTokens)}
                 <span className="max-[24rem]:hidden"> tokens</span>
               </span>
             )}
             {otherTotal && <span className="shrink-0">{otherTotal}</span>}
-            {cost && <span className="shrink-0 font-medium text-foreground">{cost}</span>}
+            {cost ? (
+              <span className="shrink-0 font-medium text-foreground">{cost}</span>
+            ) : (
+              <span className="shrink-0">
+                <span className="max-[30rem]:hidden">Price unknown</span>
+                <span className="min-[30rem]:hidden">$?</span>
+              </span>
+            )}
           </span>
           <ChevronDownIcon
             aria-hidden="true"
