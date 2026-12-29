@@ -929,7 +929,7 @@ export const getDefaultThread = (
     // On by default so follow-ups work; buildContextMessages keeps the history bounded.
     conversationContextMode: 'multi-turn',
     isTextToSpeechEnabled: false,
-    showDetailedUsage: false,
+    showDetailedUsage: true,
     modelConfig: {
       ...getDefaultModelConfig(defaultModel),
     },

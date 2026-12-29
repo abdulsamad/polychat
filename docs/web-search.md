@@ -35,8 +35,8 @@ model still answers and a notice says what was missing.
    Firecrawl under **Search with** in chat settings.
 
 Searches, image searches and page reads use your Firecrawl credits. Each reply is limited to 5
-searches, of which 3 can be for images, and 3 page reads. PDFs are read up to 10 pages. Turn on
-**Detailed usage** to see the credits the chat and each reply used. Firecrawl receives the search text the model
+searches, of which 3 can be for images, and 3 page reads. PDFs are read up to 10 pages. With
+**Detailed usage** on, you see the credits the chat and each reply used. Firecrawl receives the search text the model
 writes and the addresses of the pages it opens, not the rest of your chat.
 
 ### Images from the web
