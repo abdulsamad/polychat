@@ -31,6 +31,7 @@ import { exact, oneOf, text } from '@/utils/backup/section';
 import { CONTEXT_MESSAGE_LIMITS } from '@/utils/chat-context';
 import { MAX_EDITED_PICTURES, MAX_PICTURE_DESCRIPTION } from '@/utils/chat-pictures';
 import { pythonRunSchema } from '@/utils/python/results';
+import { decodeDataUrl, isBase64Url } from '@/utils/data-url';
 import type { ReplyCost } from '@/utils/reply-cost';
 import type { SavedReplyRequest } from '@/utils/reply-requests';
 import { isFileId } from '@/utils/stored-files';
@@ -49,6 +50,42 @@ export const MAX_TOUCH_IMPORT_MB = 50;
 
 /** Far more than anyone makes of one chat. A small file could otherwise fill the sidebar for good. */
 export const MAX_IMPORT_FORKS = 500;
+
+/**
+ * How much forks may copy in all, files aside, since those are stored once. A message is only named
+ * where it is copied, so without this a small file could unpack into more than a browser can hold.
+ */
+export const MAX_COPIED_CHARS = MAX_IMPORT_MB * 1024 * 1024;
+
+/** One that is no file after all stays in each message, as `storeFiles` leaves it. */
+const withoutFile = (url: string) => {
+  if (!isBase64Url(url)) return url;
+  try {
+    decodeDataUrl(url);
+    return '';
+  } catch {
+    return url;
+  }
+};
+
+interface WithFiles {
+  image_url?: { url: string };
+  imageAttachments?: { dataUrl: string }[];
+  fileAttachments?: { dataUrl: string }[];
+}
+
+/** What one more copy of a message adds: all but the files that are stored once. */
+export const getCopiedChars = (message: WithFiles) => {
+  const withoutFiles = (files?: { dataUrl: string }[]) =>
+    files?.map((file) => ({ ...file, dataUrl: withoutFile(file.dataUrl) }));
+  const { image_url, imageAttachments, fileAttachments } = message;
+  return JSON.stringify({
+    ...message,
+    image_url: image_url && { ...image_url, url: withoutFile(image_url.url) },
+    imageAttachments: withoutFiles(imageAttachments),
+    fileAttachments: withoutFiles(fileAttachments),
+  }).length;
+};
 
 /** The most a reply can find itself: 3 searches of 10. They load as the chat opens. */
 const MAX_FOUND_IMAGES = 30;
@@ -513,6 +550,23 @@ export const parseThreadExport = (
     })
   );
 
+  const copiedChars = new Map<string, number>();
+  let copied = 0;
+  for (const { messages } of exportedForks) {
+    const named = new Set<string>();
+    for (const message of messages) {
+      if (typeof message !== 'string') continue;
+      const original = written.get(message);
+      if (!original) return { ok: false, reason: 'is missing some of its messages' };
+      if (named.has(message)) return { ok: false, reason: 'has a fork that repeats a message' };
+      named.add(message);
+      const chars = copiedChars.get(message) ?? getCopiedChars(original);
+      copiedChars.set(message, chars);
+      copied += chars;
+      if (copied > MAX_COPIED_CHARS) return { ok: false, reason: 'has forks that are too large' };
+    }
+  }
+
   // One for the whole file: a fork's copied messages share their ids with the chat they are from.
   const newIds = new Map<unknown, string>();
   const readChat = (
@@ -542,9 +596,6 @@ export const parseThreadExport = (
       message ? [{ exportedId, message }] : []
     )
   );
-  if (forkMessages.some((messages, at) => messages.length < exportedForks[at].messages.length)) {
-    return { ok: false, reason: 'is missing some of its messages' };
-  }
   const chat = readChat(main, mainMessages);
   const forks = exportedForks.flatMap((item, at) =>
     forkMessages[at].length
