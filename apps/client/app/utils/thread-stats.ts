@@ -14,6 +14,7 @@ export interface StatsMessage {
   role: 'user' | 'assistant';
   type?: 'text' | 'image_url' | 'video_url';
   metadata: {
+    model?: string;
     usage?: {
       inputTokens?: number;
       outputTokens?: number;
@@ -83,14 +84,16 @@ export interface ThreadStats {
 export const isMadeMedia = ({ type, video_url }: StatsMessage) =>
   type === 'image_url' || video_url?.status === 'ready' || video_url?.status === 'expired';
 
-/** How long a finished reply took. A stopped or failed one says nothing about how long they take. */
-export const getReplyMs = ({
-  timing,
+/** Stopped, failed or still being written. */
+export const hasEndedEarly = ({
   cancelled,
   finishReason,
   requestState,
-}: StatsMessage['metadata']) =>
-  cancelled || finishReason === 'error' || requestState ? undefined : timing?.totalMs;
+}: StatsMessage['metadata']) => Boolean(cancelled || finishReason === 'error' || requestState);
+
+/** How long a finished reply took. A stopped or failed one says nothing about how long they take. */
+export const getReplyMs = (metadata: StatsMessage['metadata']) =>
+  hasEndedEarly(metadata) ? undefined : metadata.timing?.totalMs;
 
 /** What a finished reply's time went to. */
 export const getTimeSplit = (metadata: StatsMessage['metadata']): TimeSplit | undefined => {
@@ -154,6 +157,13 @@ export const getMessagePrice = ({
 }: Pick<StatsMessage, 'metadata' | 'video_url'>): ReplyPrice =>
   video_url?.cost !== undefined ? { cost: { usd: video_url.cost } } : getReplyPrice(metadata);
 
+/** Whether a reply cost something that isn't known, or only in part. */
+export const isUnpriced = (message: StatsMessage) => {
+  const { cost, usage, requests } = message.metadata;
+  if (message.role !== 'assistant' || cost || message.video_url?.cost !== undefined) return false;
+  return Boolean(usage || requests?.length || isMadeMedia(message));
+};
+
 /** Totals for a chat's replies. */
 export const getThreadStats = (messages: StatsMessage[]): ThreadStats => {
   const replies = messages.filter(({ role, metadata }) => role === 'assistant' && metadata.usage);
@@ -189,13 +199,7 @@ export const getThreadStats = (messages: StatsMessage[]): ThreadStats => {
           ...(estimatedReplies > 0 && { isEstimate: true as const }),
         }
       : undefined,
-    unpricedReplies: messages.filter((message) => {
-      const { cost, usage, requests } = message.metadata;
-      if (message.role !== 'assistant' || cost || message.video_url?.cost !== undefined) {
-        return false;
-      }
-      return usage || requests?.length || isMadeMedia(message);
-    }).length,
+    unpricedReplies: messages.filter(isUnpriced).length,
     estimatedReplies,
     isAllEstimated: estimatedReplies > 0 && estimatedReplies === costs.length,
     uncountedReplies: messages.filter(isUncounted).length,

@@ -711,6 +711,7 @@ const useHandleChatResponse = () => {
           [thread.id]: {
             id: job.assistantMessageId,
             read: () => ({
+              model: thread.settings.model,
               timing: timing ?? getTiming(),
               ...getRequestsMetadata(),
               firecrawlCredits,

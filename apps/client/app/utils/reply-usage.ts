@@ -156,6 +156,7 @@ export const describeReplyUsage = (
 
 export interface ListedReply extends ReplyUsage {
   id: string;
+  model?: string;
   /** Its place among all the chat's replies, those that nothing is known of included. */
   position: number;
   /** The first line of what was asked, or the name of a file sent without words. */
@@ -184,6 +185,7 @@ export const listReplyUsage = (messages: readonly ListedMessage[]): ListedReply[
     return {
       ...usage,
       id: message.id,
+      model: message.metadata.model,
       position,
       question:
         getPromptName(asked?.content ?? '') ?? asked?.imageAttachments?.[0]?.name ?? 'Reply',

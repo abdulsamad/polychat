@@ -6,6 +6,7 @@ import { getThreadStats, type StatsMessage } from './thread-stats';
 
 const timing = { totalMs: 4000, thinkingMs: 1000, toolsMs: 0, writingMs: 2000 };
 const live = (figures: Partial<LiveFigures> = {}): LiveFigures => ({
+  model: 'claude',
   timing,
   firecrawlCredits: 0,
   written: '',
