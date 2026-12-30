@@ -485,11 +485,23 @@ const catalogOptions: ModelOption[] = supportedModels.map((model) => ({
 /** A provider that hasn't answered by then no longer holds up what waits for the list. */
 const LISTING_WAIT_MS = 8000;
 
+/**
+ * Each provider's last list, so that a composer that opens again names its model at once. Every
+ * change of key or account starts anew, and a request from before it writes to the old map.
+ */
+let lastLists = new Map<ByokProvider, ModelOption[]>();
+subscribeVault(() => {
+  lastLists = new Map();
+});
+
+const getLastModels = (accountId: string) =>
+  getVaultSnapshot(accountId).providers.flatMap((provider) => lastLists.get(provider) ?? []);
+
 export const useByokModelAvailability = () => {
   const { user } = useUser();
   const accountId = user?.id ?? getAnonymousWorkspaceAccount();
   const [vaultVersion, setVaultVersion] = useState(0);
-  const [discoveredModels, setDiscoveredModels] = useState<ModelOption[]>([]);
+  const [discoveredModels, setDiscoveredModels] = useState(() => getLastModels(accountId));
   const [isListing, setIsListing] = useState(false);
   const [isListIncomplete, setIsListIncomplete] = useState(false);
 
@@ -506,6 +518,7 @@ export const useByokModelAvailability = () => {
 
   useEffect(() => {
     const controller = new AbortController();
+    const lists = lastLists;
     const providers = getVaultSnapshot(accountId).providers;
 
     const keys = providers.flatMap((provider) => {
@@ -513,7 +526,9 @@ export const useByokModelAvailability = () => {
       return apiKey ? [{ provider, apiKey }] : [];
     });
 
-    setDiscoveredModels([]);
+    // Each as it arrives, in the providers' order: one that hangs must not hide the others.
+    const found = keys.map(({ provider }) => lists.get(provider) ?? []);
+    setDiscoveredModels(found.flat());
     setIsListing(keys.length > 0);
     setIsListIncomplete(false);
     const giveUp = () => {
@@ -523,8 +538,6 @@ export const useByokModelAvailability = () => {
     const timer = setTimeout(giveUp, LISTING_WAIT_MS);
     if (!keys.length) clearTimeout(timer);
 
-    // Each as it arrives, in the providers' order: one that hangs must not hide the others.
-    const found: ModelOption[][] = keys.map(() => []);
     void Promise.all(
       keys.map(async ({ provider, apiKey }, index) => {
         try {
@@ -532,7 +545,10 @@ export const useByokModelAvailability = () => {
         } catch {
           return false;
         }
-        if (!controller.signal.aborted) setDiscoveredModels(found.flat());
+        // Ollama's list still arrives when aborted, without what its models can do.
+        if (controller.signal.aborted) return false;
+        lists.set(provider, found[index]);
+        setDiscoveredModels(found.flat());
         return true;
       })
     ).then((arrived) => {
