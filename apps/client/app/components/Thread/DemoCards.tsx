@@ -26,6 +26,8 @@ import { demoSummaries } from '@/utils/demo-threads';
 import { cn } from '@/utils';
 import { getThreads } from '@/utils/storage';
 
+import { START_CARD, START_CARD_ICON } from './start-card';
+
 const demoIcons: Record<string, LucideIcon> = {
   'demo-sketch': PencilRulerIcon,
   'demo-profit': TrendingDownIcon,
@@ -142,8 +144,8 @@ const DemoCards = () => {
                 aria-labelledby={titleId}
                 aria-describedby={summary ? summaryId : undefined}
                 style={{ animationDelay: `${index * 40}ms` }}
-                className="empty-hint-entry flex h-full min-h-11 items-start gap-3 rounded-xl border border-border bg-card/70 px-3 py-3 text-left shadow-sm transition-[background-color,border-color,scale] duration-150 ease-[var(--ease-out)] outline-none hover:border-primary/50 hover:bg-accent/70 focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100">
-                <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                className={START_CARD}>
+                <span className={START_CARD_ICON}>
                   <Icon aria-hidden="true" className="size-4" />
                 </span>
                 <span className="grid min-w-0 gap-0.5">

@@ -2,6 +2,7 @@ import { useId } from 'react';
 import { getHostedReasoning, type ReasoningLevel } from 'utils';
 
 import SegmentedControl, { type SegmentedOption } from '@/components/SegmentedControl';
+import SettingRow from '@/components/SettingRow';
 
 type ThinkingChoice = ReasoningLevel | 'auto';
 
@@ -29,6 +30,8 @@ interface ThinkingLevelProps {
   unavailable?: string;
   /** The provider may keep a little thinking on models that cannot switch it off. */
   offMayBeLowest?: boolean;
+  /** One line with a short caption, for the chat's own panel. */
+  isFlat?: boolean;
 }
 
 /** How much a thinking model reasons before it answers. */
@@ -39,6 +42,7 @@ const ThinkingLevel = ({
   freeModel = false,
   unavailable,
   offMayBeLowest = false,
+  isFlat = false,
 }: ThinkingLevelProps) => {
   const labelId = useId();
   const captionId = useId();
@@ -49,6 +53,7 @@ const ThinkingLevel = ({
   const toOption = (level: ReasoningLevel): SegmentedOption<ThinkingChoice> => ({
     value: level,
     label: labelFor(level),
+    ...(isFlat && level === 'medium' && { label: 'Med', ariaLabel: levelLabels.medium }),
   });
 
   const freeLevels: ReasoningLevel[] = levels.filter(
@@ -74,38 +79,41 @@ const ThinkingLevel = ({
       ? 'Free models think at Low. Own-key models let you choose.'
       : undefined);
 
-  const caption = freeModel
-    ? 'Free models think at Low at most. Own-key models offer more levels.'
-    : choice === 'auto'
-      ? 'The model decides how much to think.'
-      : choice === 'none'
-        ? offMayBeLowest
-          ? 'Answers without thinking where the model allows it.'
-          : 'Answers right away, without thinking.'
-        : thinkingCost;
+  const captionFor = (option: ThinkingChoice) => {
+    if (option === 'auto') return 'The model decides how much to think.';
+    if (option === 'none' && offMayBeLowest) {
+      return isFlat
+        ? 'No thinking, where the model allows it.'
+        : 'Answers without thinking where the model allows it.';
+    }
+    if (option === 'none') return 'Answers right away, without thinking.';
+    return isFlat ? 'For hard questions. Slower, uses more tokens.' : thinkingCost;
+  };
+  const freeCaption = isFlat
+    ? 'Free models: up to Low. Own-key models offer more.'
+    : 'Free models think at Low at most. Own-key models offer more levels.';
 
   return (
-    <div className="grid gap-2">
-      <span id={labelId} className="flex min-h-6 items-center text-sm font-medium text-foreground">
-        Thinking
-      </span>
-      {fixed ? (
-        <p className="text-xs text-muted-foreground">{fixed}</p>
-      ) : (
-        <>
-          <SegmentedControl
-            options={options}
-            value={choice}
-            onChange={(next) => onChange(next === 'auto' ? undefined : next)}
-            labelledBy={labelId}
-            describedBy={captionId}
-          />
-          <p id={captionId} className="text-xs text-muted-foreground">
-            {caption}
-          </p>
-        </>
+    <SettingRow
+      label="Thinking"
+      labelId={labelId}
+      caption={fixed ?? (freeModel ? freeCaption : captionFor(choice))}
+      otherCaptions={
+        fixed || freeModel ? undefined : options.map((option) => captionFor(option.value))
+      }
+      captionId={captionId}
+      isFlat={isFlat}>
+      {!fixed && (
+        <SegmentedControl
+          options={options}
+          value={choice}
+          onChange={(next) => onChange(next === 'auto' ? undefined : next)}
+          labelledBy={labelId}
+          describedBy={captionId}
+          isCompact={isFlat}
+        />
       )}
-    </div>
+    </SettingRow>
   );
 };
 

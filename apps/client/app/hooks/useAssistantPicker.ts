@@ -13,7 +13,7 @@ import {
   type AssistantNotice,
 } from '@/store';
 import { getDisplayName } from '@/components/ModelCombobox';
-import type { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
+import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import { useVaultUnlock } from '@/hooks/useVaultUnlock';
 import {
   getPreferredModelBlocker,
@@ -24,14 +24,16 @@ import {
 import { getProviderKeyStatus } from '@/utils/byok-vault';
 import { getAnonymousWorkspaceAccount } from '@/utils/storage';
 
+interface ListedModels {
+  models: readonly ModelOption[];
+  findModel: (name: string) => ModelOption | undefined;
+}
+
 /**
  * Picks who answers, moving to an assistant's preferred model when it can be used. The models come
  * from the caller, since every `useByokModelAvailability` asks each provider for its list.
  */
-export const useAssistantPicker = ({
-  models,
-  findModel,
-}: Pick<ReturnType<typeof useByokModelAvailability>, 'models' | 'findModel'>) => {
+export const useAssistantPicker = ({ models, findModel }: ListedModels) => {
   const { user } = useUser();
   const accountId = user?.id ?? getAnonymousWorkspaceAccount();
   const store = useStore();

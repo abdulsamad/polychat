@@ -390,12 +390,8 @@ export const profiles = [
     selected: true,
     description: 'A normal and helpful assistant.',
     category: 'general',
-    hints: [
-      'What is the capital of France?',
-      'Translate "Hello" to Spanish.',
-      'Summarize the plot of Romeo and Juliet.',
-      'What is the chemical symbol for water?',
-    ],
+    // An empty chat has tasks of its own for it (`utils/starter-tasks.ts` in the client).
+    hints: [],
   },
   {
     code: 'custom',

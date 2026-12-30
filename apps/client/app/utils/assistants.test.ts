@@ -28,7 +28,6 @@ import {
   getAssistantProblems,
   getDeletedAssistantName,
   getPreferredModelBlocker,
-  getRowAssistants,
   LEGACY_ASSISTANT_ID,
   MAX_ASSISTANTS,
   toAssistantSettings,
@@ -259,14 +258,6 @@ test('a preferred model is used, or says why not', () => {
   assert.match(getPreferredModelBlocker(local, base)!.text, /isn't on your Ollama server/);
   assert.equal(getPreferredModelBlocker(local, { ...base, isListLoaded: false }), null);
   assert.equal(getPreferredModelBlocker(local, { ...base, listedType: 'text' }), null);
-});
-
-test('the row shows the newest five, and the one in use when it is older', () => {
-  const all = Array.from({ length: 8 }, (_, i) => ({ ...writer, id: `${i}` }));
-  const ids = (keptId?: string) => getRowAssistants(all, keptId).map(({ id }) => id);
-  assert.deepEqual(ids(), ['0', '1', '2', '3', '4']);
-  assert.deepEqual(ids('2'), ['0', '1', '2', '3', '4']);
-  assert.deepEqual(ids('6'), ['0', '1', '2', '3', '6']);
 });
 
 test('a waiting prompt moved to another model keeps the assistant it was sent to', () => {
