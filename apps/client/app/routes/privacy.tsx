@@ -144,7 +144,8 @@ const Privacy = () => (
         <li>
           Voice input and read aloud use your browser&apos;s own speech features. Some browsers send
           the audio or text to the company that makes them. In a voice conversation, what you say is
-          sent to the chat&apos;s model as soon as you pause.
+          sent to the chat&apos;s model as soon as you pause. PolyChat itself only measures how loud
+          you are, to draw the sound wave. That stays in your browser and isn&apos;t recorded.
         </li>
         <li>
           Python runs in your browser. A model that can run it gets the start of your data file and

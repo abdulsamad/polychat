@@ -607,7 +607,7 @@ const MessageContent = ({
           title="Share message"
           className="size-7 text-muted-foreground hover:text-foreground active:scale-[0.95] pointer-coarse:size-9"
           onClick={() => void shareMessage()}>
-          <ShareIcon className="size-3.5" />
+          <ShareIcon className="icon-move size-3.5 pointed:-translate-y-px" />
           <span className="sr-only">Share message</span>
         </Button>
       )}
@@ -624,7 +624,7 @@ const MessageContent = ({
             modelPicker && 'rounded-r-none'
           )}
           onClick={() => (canResend ? void onRegenerate(id) : toast.info(waitHint))}>
-          <RefreshCwIcon className="size-3.5" />
+          <RefreshCwIcon className={clsx('icon-move size-3.5', canResend && 'pointed:rotate-45')} />
           <span className="sr-only">Regenerate reply</span>
         </Button>
       )}
@@ -640,7 +640,7 @@ const MessageContent = ({
               size="icon"
               className="size-7 text-muted-foreground hover:text-foreground active:scale-[0.95] pointer-coarse:size-9"
               onClick={() => onFork(id)}>
-              <GitBranchIcon className="size-3.5" />
+              <GitBranchIcon className="icon-move size-3.5 pointed:scale-110" />
               <span className="sr-only">Fork from here</span>
             </Button>
           </TooltipTrigger>

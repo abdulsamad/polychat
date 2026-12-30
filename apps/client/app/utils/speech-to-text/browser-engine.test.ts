@@ -228,3 +228,24 @@ test('until a pause: words already heard are not held up by a browser that never
   assert.deepEqual(await session.result, { text: 'hello', problem: undefined });
   mock.timers.reset();
 });
+
+test('shows the words that come in where the voice cannot be measured, and nothing after the end', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const levels: number[] = [];
+    const session = browserSpeechEngine.listen('en-US', { onLevel: (level) => levels.push(level) });
+    recognition.hear('hello');
+    assert.ok(levels.at(-1)! > 0);
+    mock.timers.tick(1000);
+    assert.equal(levels.at(-1), 0);
+    recognition.hear('hello', 'there');
+    session.stop();
+    assert.equal(levels.at(-1), 0);
+    const count = levels.length;
+    mock.timers.tick(1000);
+    assert.equal(levels.length, count);
+    assert.equal((await session.result).text, 'hello there');
+  } finally {
+    mock.timers.reset();
+  }
+});

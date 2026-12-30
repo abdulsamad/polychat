@@ -403,6 +403,14 @@
 /* A phone on its side. */
 @custom-variant short (@media (max-height: 30rem));
 @custom-variant dark (&:is(.dark *));
+/* An icon whose button is under a mouse. As specific as a plain class, so a press wins over it. */
+@custom-variant pointed {
+  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    :where(button, a):where(:hover) & {
+      @slot;
+    }
+  }
+}
 
 .chat-message-entry {
   animation: chat-message-enter 160ms var(--ease-out);
@@ -721,6 +729,79 @@
   }
 }
 
+/* An icon that moves as its button is `pointed` at (the variant above), once and only a little. */
+@utility icon-move {
+  transition:
+    translate 200ms var(--ease-out),
+    scale 200ms var(--ease-out),
+    rotate 200ms var(--ease-out);
+}
+
+/* Icons of which only a part moves. They count on the order of the shapes in Lucide's drawing. */
+@layer components {
+  :is(.move-hat, .move-knobs, .move-columns, .move-copy, .move-enter, .move-panel) > * {
+    transition: transform 200ms var(--ease-out);
+  }
+
+  .move-hat {
+    overflow: visible;
+  }
+
+  .move-hat > * {
+    transform-origin: 12px 11px;
+  }
+
+  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    :is(button, a):hover {
+      & .move-hat > :is(:nth-child(2), :nth-child(3)) {
+        transform: translateY(-1.5px) rotate(-8deg);
+      }
+
+      /* Each knob slides, and its line gets shorter by as much. */
+      & .move-knobs > :nth-child(1) {
+        transform-origin: 5px;
+        transform: scaleX(0.78);
+      }
+      & .move-knobs > :nth-child(2) {
+        transform-origin: 19px;
+        transform: scaleX(0.78);
+      }
+      & .move-knobs > :nth-child(3) {
+        transform: translateX(-2px);
+      }
+      & .move-knobs > :nth-child(4) {
+        transform: translateX(2px);
+      }
+
+      & .move-columns > :nth-child(2) {
+        transform: translateX(-1.5px);
+      }
+      & .move-columns > :nth-child(3) {
+        transform: translateX(1.5px);
+      }
+
+      & .move-copy > :nth-child(1) {
+        transform: translate(1px, 1px);
+      }
+      & .move-copy > :nth-child(2) {
+        transform: translate(-1px, -1px);
+      }
+
+      & .move-enter > :is(:nth-child(1), :nth-child(2)) {
+        transform: translateX(2px);
+      }
+
+      /* The way the sidebar is about to go. */
+      & .move-panel > :nth-child(2) {
+        transform: translateX(-2px);
+      }
+      & .move-panel[data-closed] > :nth-child(2) {
+        transform: translateX(3px);
+      }
+    }
+  }
+}
+
 @property --glow {
   syntax: '<number>';
   inherits: false;
@@ -867,6 +948,7 @@
   transition:
     opacity 160ms ease,
     transform 200ms var(--ease-out),
+    scale 200ms var(--ease-out),
     filter 160ms ease;
 }
 

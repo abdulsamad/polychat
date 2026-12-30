@@ -7,6 +7,7 @@ import { getLanguageTag } from '@/utils';
 import { appendToDraft, textToEditorHtml } from '@/utils/editor-html';
 import { getActiveWorkspaceAccount } from '@/utils/storage';
 import { speechEngine, type SpeechProblem, type SpeechSession } from '@/utils/speech-to-text';
+import { voiceLevel } from '@/utils/voice-level';
 
 export const PROBLEM_TEXT: Record<SpeechProblem, string> = {
   blocked: "The microphone is blocked. Allow it for this site in your browser's settings.",
@@ -38,7 +39,9 @@ const useSpeech = () => {
   const start = useCallback(async () => {
     if (sessionRef.current) return;
     const accountId = getActiveWorkspaceAccount();
-    const session = speechEngine.listen(getLanguageTag(store.get(configAtom).language));
+    const session = speechEngine.listen(getLanguageTag(store.get(configAtom).language), {
+      onLevel: (level) => voiceLevel.set(level),
+    });
     sessionRef.current = session;
     setStatus('listening');
 
