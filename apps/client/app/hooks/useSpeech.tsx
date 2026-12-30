@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { useSetAtom, useStore } from 'jotai';
+import { useCallback, useEffect, useRef } from 'react';
+import { useAtom, useSetAtom, useStore } from 'jotai';
 import { toast } from 'sonner';
 
-import { configAtom, editorAtom, workspaceReadyAtom } from '@/store';
+import { configAtom, editorAtom, voiceInputAtom, workspaceReadyAtom } from '@/store';
 import { getLanguageTag } from '@/utils';
 import { appendToDraft, textToEditorHtml } from '@/utils/editor-html';
 import { getActiveWorkspaceAccount } from '@/utils/storage';
@@ -32,7 +32,7 @@ const waitForWorkspace = (store: ReturnType<typeof useStore>) =>
 const useSpeech = () => {
   const store = useStore();
   const setEditorState = useSetAtom(editorAtom);
-  const [status, setStatus] = useState<'idle' | 'listening' | 'transcribing'>('idle');
+  const [status, setStatus] = useAtom(voiceInputAtom);
   const sessionRef = useRef<SpeechSession | null>(null);
 
   const start = useCallback(async () => {
@@ -55,21 +55,22 @@ const useSpeech = () => {
     if (!store.get(workspaceReadyAtom)) await waitForWorkspace(store);
     if (getActiveWorkspaceAccount() !== accountId) return;
     setEditorState((draft) => appendToDraft(draft, textToEditorHtml(text)));
-  }, [setEditorState, store]);
+  }, [setEditorState, setStatus, store]);
 
   const stop = useCallback(() => {
     if (!sessionRef.current) return;
     setStatus('transcribing');
     sessionRef.current.stop();
-  }, []);
+  }, [setStatus]);
 
   useEffect(
     () => () => {
       const session = sessionRef.current;
       sessionRef.current = null;
       session?.stop();
+      setStatus('idle');
     },
-    []
+    [setStatus]
   );
 
   return { status, start, stop };

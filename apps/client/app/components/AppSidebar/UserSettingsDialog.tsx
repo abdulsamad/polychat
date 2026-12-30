@@ -437,8 +437,8 @@ const UserSettingsDialog = ({
       <SettingsPagePanel id="general" current={page}>
         <AppearanceSection sectionRef={appearanceRef} onSaved={showSaved} />
         <LanguageSection sectionRef={languageRef} onSaved={showStored} />
-        <ReadAloudSection sectionRef={readAloudRef} onSaved={showStored} />
         <MemoriesSection sectionRef={memoriesRef} onSaved={showStored} />
+        <ReadAloudSection sectionRef={readAloudRef} onSaved={showStored} />
       </SettingsPagePanel>
       <SettingsPagePanel id="keys" current={page}>
         <ByokKeysSection sectionRef={byokRef} byok={byok} />

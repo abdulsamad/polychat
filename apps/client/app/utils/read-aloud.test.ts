@@ -69,7 +69,7 @@ test('says one part at a time and prepares only the one after it', async () => {
   reading.finish();
   assert.deepEqual(ends, []);
   await settle('said');
-  assert.deepEqual([said.length, ends], [4, [undefined]]);
+  assert.deepEqual([said.length, ends, stops], [4, [undefined], 1]);
 });
 
 test('a part that fails is passed over, and is a problem only if nothing was said', async () => {
@@ -95,9 +95,11 @@ test('ends at once when the browser refuses or something else takes over', async
   ] as const) {
     ends = [];
     said = [];
+    stops = 0;
     startReading(options, onEnd).say(['one', 'two']);
     await settle(result);
-    assert.deepEqual([said, ends], [['one'], [problem]]);
+    // The part that was prepared is dropped.
+    assert.deepEqual([said, ends, stops], [['one'], [problem], 1]);
   }
 });
 

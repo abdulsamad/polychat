@@ -9,6 +9,10 @@ export interface Voice {
   language?: string;
   /** Whether what it says is sent to a service. */
   isOnline: boolean;
+  /** A joke or robotic voice, listed apart from the others. */
+  isNovelty?: boolean;
+  /** Ids of the same voice in other qualities, which a person may have picked before. */
+  otherIds?: string[];
 }
 
 export interface VoiceOptions {
@@ -32,13 +36,15 @@ export interface VoiceOutput {
    * settles once and never rejects, also when the browser never tells that it is done.
    */
   prepare: (text: string) => () => Promise<SayResult>;
-  /** Goes silent at once and drops what was prepared. */
+  /** Always called once at the end, however it came. Goes silent and drops what was prepared. */
   stop: () => void;
 }
 
 /** One way of turning text into speech. It owns the sound from `start` to `stop`. */
 export interface VoiceEngine {
   isSupported: () => boolean;
+  /** What of `VoiceOptions` its voices follow. Settings shows only those. */
+  canAdjust: { speed: boolean; pitch: boolean };
   /** The voices known by now, the best of each language first. */
   getVoices: () => Voice[];
   /** Calls back when `getVoices` has others, and returns what ends that. */

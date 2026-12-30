@@ -98,6 +98,13 @@ test('lists names without their language, tags as they should be, and no voice t
   const [samantha, ravi] = browserVoiceEngine.getVoices();
   assert.equal(samantha.id, 'com.apple.voice.enhanced.en-US.Samantha');
   assert.deepEqual([ravi.language, ravi.isOnline], ['en-IN', true]);
+  assert.deepEqual(
+    browserVoiceEngine.getVoices().map(({ isNovelty }) => Boolean(isNovelty)),
+    [false, false, true, true]
+  );
+  // Picked before its better quality was downloaded.
+  const picked = 'com.apple.voice.super-compact.en-US.Samantha';
+  assert.equal(findVoice(browserVoiceEngine.getVoices(), 'en-IN', picked)?.id, samantha.id);
 });
 
 test('a picked voice is used only for its language', () => {
@@ -139,9 +146,11 @@ test('says a part with the voice, speed and pitch asked for', async () => {
 });
 
 test('leaves the voice to the browser when none speaks the language', () => {
-  void browserVoiceEngine.start({ ...options, language: 'ur-IN' }).prepare('hello')();
+  const output = browserVoiceEngine.start({ ...options, language: 'ur-IN' });
+  void output.prepare('hello')();
   assert.equal(spoken[0].voice, undefined);
   assert.equal(spoken[0].lang, 'ur-IN');
+  output.stop();
 });
 
 test('an error is a result, not an exception', async () => {
@@ -171,9 +180,12 @@ test('goes on when the browser never says it is done, later for a slow voice', a
   mock.timers.tick(7_900);
   await Promise.resolve();
   assert.equal(result, undefined);
+  const before = cancels;
   mock.timers.tick(200);
   await Promise.resolve();
   assert.equal(result, 'said');
+  // It may be talking still, and next the microphone may open.
+  assert.equal(cancels, before + 1);
 });
 
 test('stop settles what is being said, and nothing is said after it', async () => {
@@ -186,4 +198,13 @@ test('stop settles what is being said, and nothing is said after it', async () =
   assert.equal(cancels, before + 1);
   assert.equal(await next(), 'cut-off');
   assert.equal(spoken.length, 1);
+
+  // Once all is said there is nothing to silence but the end of its sound.
+  const last = browserVoiceEngine.start(options);
+  const done = last.prepare('three')();
+  spoken[1].onend?.();
+  await done;
+  const after = cancels;
+  last.stop();
+  assert.equal(cancels, after);
 });

@@ -15,7 +15,10 @@ const results: Partial<Record<SpeechSynthesisErrorCode, SayResult>> = {
 const POOR_VOICES =
   /^(albert|bad news|bahh|bells|boing|bubbles|cellos|eddy|flo|fred|good news|grandma|grandpa|jester|junior|kathy|organ|ralph|reed|rocko|sandy|shelley|superstar|trinoids|whisper|wobble|zarvox)\b/;
 
-const getScore = ({ name, voiceURI, localService }: SpeechSynthesisVoice) => {
+const isPoor = ({ name }: SpeechSynthesisVoice) => POOR_VOICES.test(name.toLowerCase());
+
+const getScore = (voice: SpeechSynthesisVoice) => {
+  const { name, voiceURI, localService } = voice;
   // Safari and Firefox tell the quality only in the address.
   const about = `${name} ${voiceURI}`.toLowerCase();
   return (
@@ -24,7 +27,7 @@ const getScore = ({ name, voiceURI, localService }: SpeechSynthesisVoice) => {
     (about.includes('google') || about.includes('microsoft') ? 2 : 0) +
     (localService ? 1 : 0) -
     (about.includes('compact') ? 2 : 0) -
-    (POOR_VOICES.test(name.toLowerCase()) ? 5 : 0)
+    (isPoor(voice) ? 5 : 0)
   );
 };
 
@@ -35,18 +38,25 @@ const LANGUAGE_IN_NAME = / \([^()]+ \([^()]+\)\)$| - [^()]+ \([^()]+\)$/;
 const getTag = (lang: string) => lang.replaceAll('_', '-');
 
 const readVoices = (voices: SpeechSynthesisVoice[]) => {
-  const seen = new Set<string>();
-  return [...voices]
-    .sort((a, b) => getScore(b) - getScore(a))
-    .flatMap((voice): Voice[] => {
-      const name = voice.name.replace(LANGUAGE_IN_NAME, '');
-      const language = getTag(voice.lang);
-      // Safari lists some voices once for each quality.
-      const key = `${name} ${language}`;
-      if (seen.has(key)) return [];
-      seen.add(key);
-      return [{ id: voice.voiceURI, name, language, isOnline: !voice.localService }];
-    });
+  const read = new Map<string, Voice>();
+  for (const voice of [...voices].sort((a, b) => getScore(b) - getScore(a))) {
+    const name = voice.name.replace(LANGUAGE_IN_NAME, '');
+    const language = getTag(voice.lang);
+    // Safari lists some voices once for each quality.
+    const key = `${name} ${language}`;
+    const better = read.get(key);
+    if (better) better.otherIds = [...(better.otherIds ?? []), voice.voiceURI];
+    else {
+      read.set(key, {
+        id: voice.voiceURI,
+        name,
+        language,
+        isOnline: !voice.localService,
+        ...(isPoor(voice) && { isNovelty: true }),
+      });
+    }
+  }
+  return [...read.values()];
 };
 
 const SLOW_SCRIPT = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/;
@@ -57,6 +67,7 @@ const getTimeLimit = (text: string, speed: number) =>
 /** The browser's own voices. The online ones send the text to the company that makes them. */
 export const browserVoiceEngine: VoiceEngine = {
   isSupported: () => Boolean(getSynthesis()),
+  canAdjust: { speed: true, pitch: true },
   getVoices: () => readVoices(getSynthesis()?.getVoices() ?? []),
   onVoicesChange: (listener) => {
     const synthesis = getSynthesis();
@@ -70,6 +81,7 @@ export const browserVoiceEngine: VoiceEngine = {
     if (!synthesis) return { prepare: () => async () => 'failed', stop: () => {} };
 
     let isStopped = false;
+    let isSaying = false;
     let cutOff = () => {};
     synthesis.cancel();
     synthesis.resume();
@@ -79,6 +91,7 @@ export const browserVoiceEngine: VoiceEngine = {
         if (isStopped) return resolve('cut-off');
         const settle = (result: SayResult) => {
           clearTimeout(limitTimer);
+          isSaying = false;
           resolve(result);
         };
         const limitTimer = setTimeout(
@@ -103,6 +116,7 @@ export const browserVoiceEngine: VoiceEngine = {
         if (voice) utterance.voice = voice;
         utterance.onend = () => settle('said');
         utterance.onerror = ({ error }) => settle(results[error] ?? 'failed');
+        isSaying = true;
         try {
           synthesis.speak(utterance);
         } catch (error) {
@@ -115,8 +129,9 @@ export const browserVoiceEngine: VoiceEngine = {
       prepare: (text) => () => say(text),
       stop: () => {
         isStopped = true;
+        // After the last word it could still cut off its sound.
+        if (isSaying) synthesis.cancel();
         cutOff();
-        synthesis.cancel();
       },
     };
   },

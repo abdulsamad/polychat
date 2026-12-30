@@ -128,6 +128,8 @@ const keptDraftFilesAtom = atom<Record<string, ImageAttachment>>({});
 // Chats
 
 export const speechPlaybackAtom = atom(false);
+/** What the composer's voice input is doing. */
+export const voiceInputAtom = atom<'idle' | 'listening' | 'transcribing'>('idle');
 export interface VoiceConversation {
   threadId: ThreadId;
   /** Paused while the composer holds text, which speech would otherwise send unfinished. */
