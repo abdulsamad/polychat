@@ -1,7 +1,7 @@
 import type { FocusEvent, PointerEvent } from 'react';
 
 /**
- * Lights up a source's pill and every marker that cites it, in the same message. A DOM attribute
+ * Lights up a source's row and every marker that cites it, in the same message. A DOM attribute
  * rather than state, so hovering never re-renders the reply.
  */
 const highlightSource = (element: HTMLElement, on: boolean) => {
@@ -29,5 +29,14 @@ export const highlightHandlers = {
 export const markerClassName =
   "relative mx-0.5 inline-flex h-[1.35em] min-w-[1.35em] -translate-y-[0.1em] items-center justify-center rounded-full border border-border/70 bg-muted px-1 align-middle text-[0.7em] leading-none font-medium tabular-nums text-muted-foreground no-underline transition-colors [-webkit-touch-callout:default] hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 data-[highlighted]:border-primary/60 data-[highlighted]:bg-primary/15 data-[highlighted]:text-foreground pointer-coarse:after:absolute pointer-coarse:after:-inset-2.5 pointer-coarse:after:content-['']";
 
-export const pillClassName =
-  'flex min-h-7 pointer-coarse:min-h-11 [-webkit-touch-callout:default] max-w-[min(20rem,100%)] items-center gap-1.5 rounded-full border border-border/70 bg-background/70 px-2.5 py-1 text-xs text-foreground/85 shadow-sm transition-colors hover:bg-accent/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 data-[highlighted]:border-primary/60 data-[highlighted]:bg-primary/10';
+/** As wide and as tall as the steps of a reply, whose box looks the same. */
+export const rowClassName =
+  'flex min-h-9 w-full min-w-0 items-center gap-2 px-2.5 py-1.5 text-left text-xs text-foreground/85 transition-colors duration-150 [-webkit-touch-callout:default] hover:bg-accent/45 active:bg-accent/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60 data-[highlighted]:bg-primary/10 pointer-coarse:min-h-11';
+
+/** Holds a row's number or icon, so that the names line up. */
+export const rowMarkClassName =
+  'flex w-4.5 shrink-0 justify-center tabular-nums text-muted-foreground';
+
+/** Two lines on a phone, where most titles need them. */
+export const rowNameClassName =
+  'line-clamp-2 min-w-0 flex-1 [overflow-wrap:anywhere] sm:line-clamp-1';

@@ -21,6 +21,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import useCompareWorkspace from '@/hooks/useCompareWorkspace';
+import { usePageTitle } from '@/hooks/usePageTitle';
 import { useProjects } from '@/hooks/useProjects';
 import { useStoredThreads } from '@/hooks/useThreadForks';
 import WorkspaceLoading from '@/components/WorkspaceLoading';
@@ -31,7 +32,9 @@ import { noindexMeta } from '@/utils/seo';
 
 import type { Route } from './+types/project';
 
-export const meta = () => noindexMeta(`Project | ${POLYCHAT_APP_NAME}`);
+const PAGE_TITLE = `Project | ${POLYCHAT_APP_NAME}`;
+
+export const meta = () => noindexMeta(PAGE_TITLE);
 
 const Notice = ({ children }: { children: ReactNode }) => (
   <p className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-sm text-balance text-muted-foreground">
@@ -42,6 +45,7 @@ const Notice = ({ children }: { children: ReactNode }) => (
 const Project = ({ params: { projectId } }: Route.ComponentProps) => {
   const { isReady, error, retry } = useCompareWorkspace();
   const project = useAtomValue(projectsAtom).find(({ id }) => id === projectId);
+  usePageTitle(project?.name, PAGE_TITLE);
   const setForm = useSetAtom(projectFormAtom);
   const { startChat } = useProjects();
   const { threads: stored, hasFailed, retry: retryChats } = useStoredThreads(projectId);

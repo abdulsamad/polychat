@@ -32,6 +32,7 @@ import {
 } from '@/utils';
 import { getProviderKey } from '@/utils/byok-vault';
 import { composerKit, composerRules, parsePastedText } from '@/utils/composer-extensions';
+import { PLAIN_PLACEHOLDER } from '@/utils/composer-hints';
 import { toMarkdown } from '@/utils/composer-markdown';
 import { appendToDraft, putBackDraft, textToEditorHtml } from '@/utils/editor-html';
 import { getActiveWorkspaceAccount, getAnonymousWorkspaceAccount } from '@/utils/storage';
@@ -72,31 +73,15 @@ import useFileDrop, {
 import useSubmitMessage from './useSubmitMessage';
 import { useWebSearch } from './useWebSearch';
 
-// The placeholder reads this on every repaint: who answers, and that a prompt waits for a reply.
-const placeholderState = {
-  isReplying: false,
-  isEditingPicture: false,
-  assistantName: '',
-  modelType: 'text',
-};
+// The editor reads this on every repaint.
+const placeholderState = { text: PLAIN_PLACEHOLDER };
 
 /** Those still running, for a task pressed while its file is being read. */
 const runningReads = new Set<Promise<ImageAttachment[]>>();
 
 const extensions = [
   composerKit,
-  Placeholder.configure({
-    placeholder: () =>
-      placeholderState.isReplying
-        ? 'Add a follow-up - it sends after this reply'
-        : placeholderState.isEditingPicture
-          ? 'Describe the change...'
-          : placeholderState.assistantName
-            ? `Message ${placeholderState.assistantName}...`
-            : placeholderState.modelType !== 'text'
-              ? `Describe the ${placeholderState.modelType}...`
-              : 'Ask anything...',
-  }),
+  Placeholder.configure({ placeholder: () => placeholderState.text }),
 ];
 
 // Screenshots and files copied in Finder or Explorer both arrive as file items.
@@ -619,14 +604,20 @@ const useCustomEditor = (speech: ReturnType<typeof useSpeech>) => {
     [editor, handleSubmit, setEditorState, store]
   );
 
+  const placeholder = isChatLoading
+    ? 'Add a follow-up - it sends after this reply'
+    : isEditingPicture
+      ? 'Describe the change...'
+      : assistantName
+        ? `Message ${assistantName}...`
+        : modelType !== 'text'
+          ? `Describe the ${modelType}...`
+          : PLAIN_PLACEHOLDER;
   useEffect(() => {
-    placeholderState.isReplying = isChatLoading;
-    placeholderState.assistantName = assistantName;
-    placeholderState.isEditingPicture = isEditingPicture;
-    placeholderState.modelType = modelType;
+    placeholderState.text = placeholder;
     // An empty transaction repaints the placeholder; nothing in the document changes.
     if (editor && !editor.isDestroyed) editor.view.dispatch(editor.state.tr);
-  }, [assistantName, editor, isChatLoading, isEditingPicture, modelType]);
+  }, [editor, placeholder]);
 
   // Gemini before 3 drops the image tool while it searches.
   const webSearch = useWebSearch(selectedModel);
@@ -836,6 +827,8 @@ const useCustomEditor = (speech: ReturnType<typeof useSpeech>) => {
 
   return {
     editor,
+    placeholder,
+    searchesWeb: Boolean(webSearch?.isOn),
     handleKeyRef,
     sendSpeechNowRef,
     // The composer's model picker reads these, so the page runs one fewer model discovery.

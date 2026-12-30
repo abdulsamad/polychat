@@ -3,7 +3,12 @@ import { useAtomValue } from 'jotai';
 import { useUser } from '@/hooks/useAccount';
 
 import { threadAtom } from '@/store';
-import { getProviderKey, subscribeVault } from '@/utils/byok-vault';
+import {
+  getProviderKey,
+  getVaultSnapshot,
+  hasLockedKeys,
+  subscribeVault,
+} from '@/utils/byok-vault';
 import { providerForModel } from '@/utils/byok-providers';
 import { getAnonymousWorkspaceAccount } from '@/utils/storage';
 
@@ -25,5 +30,10 @@ export const useCanChat = () => {
       providerForModel(thread.settings.model, thread.settings.modelProvider)
     )
   );
-  return { canChat: Boolean(user?.id) || hasByokKey, hasByokKey };
+  return {
+    canChat: Boolean(user?.id) || hasByokKey,
+    hasByokKey,
+    /** For any provider, locked ones too. */
+    hasAnyKey: getVaultSnapshot(accountId).providers.length > 0 || hasLockedKeys(accountId),
+  };
 };

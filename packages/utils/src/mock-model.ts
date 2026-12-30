@@ -22,6 +22,8 @@ export const mockScenarios = {
   long: 'Long text',
   thinking: 'Thinking',
   'tool-call': 'Python call',
+  search: 'Web search',
+  quiet: 'Quiet search',
   slow: 'Slow stream',
   'reply-limit': 'Reply limit',
   silent: 'Goes silent',
@@ -160,6 +162,86 @@ const answerToolCall = ({ prompt, tools }: StreamOptions): StreamPart[] => {
   );
 };
 
+const SEARCH_TEXT =
+  'The first page says the update came out in spring. The second page adds that it is free, and that older versions still work. This is a scripted reply, so nothing was looked up.';
+
+/** Real addresses that stay, as the reply links to them. */
+const SEARCH_PAGES = [
+  { url: 'https://example.com/', title: 'Release notes' },
+  { url: 'https://example.org/', title: 'What is new, and what it costs' },
+  { url: 'https://example.net/', title: 'Questions and answers' },
+  ...[
+    'Everything that changed this year, with a title too long for its line on any phone or narrow window',
+    'A short review',
+    'How to move from the old version',
+    'Known problems',
+    'Prices and plans',
+    'The announcement',
+    'What people say about it',
+    'A comparison with the others',
+  ].map((title, index) => ({ url: `https://www.example.com/page-${index + 1}`, title })),
+];
+
+const isSearchTool = (tool: NonNullable<StreamOptions['tools']>[number]) =>
+  tool.type === 'provider' && tool.name.endsWith('_search');
+
+/** Numbers are waits in milliseconds. Not told, the search is only a silence. */
+const search = ({ tools }: StreamOptions, isTold: boolean): (StreamPart | number)[] => {
+  if (!tools?.some(isSearchTool))
+    return end(writeText('This chat has no web search. Turn it on first.'));
+  const sources = SEARCH_PAGES.map(({ url, title }): StreamPart => ({
+    type: 'source',
+    sourceType: 'url',
+    id: url,
+    url,
+    title,
+  }));
+  const answer = end(writeText(SEARCH_TEXT));
+  if (!isTold) {
+    return [6000, ...answer.slice(0, -1), ...sources.slice(0, 3), ...answer.slice(-1)];
+  }
+  // As Gemini tells of its own.
+  const toolName = 'server:GOOGLE_SEARCH_WEB';
+  const call = (toolCallId: string, query: string): (StreamPart | number)[] => [
+    {
+      type: 'tool-call',
+      toolCallId,
+      toolName,
+      input: JSON.stringify({ queries: [query] }),
+      providerExecuted: true,
+      dynamic: true,
+    },
+    3000,
+    { type: 'tool-result', toolCallId, toolName, result: { status: 'completed' } },
+  ];
+  return [
+    ...call('mock-search-1', 'latest update release date'),
+    ...sources.slice(0, 2),
+    800,
+    ...call('mock-search-2', 'latest update price'),
+    ...sources.slice(2),
+    800,
+    ...answer,
+  ];
+};
+
+const streamWithWaits = (parts: (StreamPart | number)[]) => {
+  const waiting = [...parts];
+  return new ReadableStream<StreamPart>({
+    async pull(controller) {
+      let next = waiting.shift();
+      if (typeof next === 'number') {
+        const wait = next;
+        await new Promise((resolve) => setTimeout(resolve, wait));
+        next = waiting.shift();
+      }
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      if (next === undefined || typeof next === 'number') controller.close();
+      else controller.enqueue(next);
+    },
+  });
+};
+
 const stream = (modelId: string, options: StreamOptions): ReadableStream<StreamPart> => {
   const send = (parts: StreamPart[], chunkDelayInMs = 20, initialDelayInMs = 300) =>
     simulateReadableStream({
@@ -178,6 +260,12 @@ const stream = (modelId: string, options: StreamOptions): ReadableStream<StreamP
       return send(end([...think(THINKING_TEXT), ...writeText(PLAIN_TEXT)]), 70);
     case 'tool-call':
       return send(answerToolCall(options));
+    case 'search':
+    case 'quiet':
+      return streamWithWaits([
+        ...start(modelId),
+        ...search(options, getScenario(modelId) === 'search'),
+      ]);
     case 'slow':
       return send(end(writeText(PLAIN_TEXT)), 1000, 5000);
     case 'reply-limit':

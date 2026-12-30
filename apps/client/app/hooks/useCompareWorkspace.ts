@@ -23,6 +23,7 @@ import {
 } from '@/store';
 import { loadProjectsAtom, resetProjectsAtom } from '@/store/projects';
 import { abortAllStreams } from '@/utils/chat-stream-registry';
+import { updateExampleChats } from '@/utils/example-chats';
 import {
   getActiveWorkspaceAccount,
   getAnonymousWorkspaceAccount,
@@ -33,8 +34,8 @@ import { useSettingsPanel } from '@/hooks/useUrlPanel';
 /**
  * The home route owns the full workspace load. When /compare is opened directly,
  * this loads only what the compare page and sidebar need: the active account
- * and saved config, then the stored messages once the page shows. Threads are
- * not selected and no demo workspace is created.
+ * and saved config, then the stored messages once the page shows. No thread is
+ * selected. The sidebar lists the example chats, so they are added here too.
  */
 const useCompareWorkspace = () => {
   const { isLoaded } = useAuth();
@@ -108,10 +109,16 @@ const useCompareWorkspace = () => {
           loadProjects(),
         ]);
         if (cancelled) return;
+        // The page itself doesn't need them.
+        const examples = await updateExampleChats(chats).catch((examplesError) => {
+          console.error('Failed to add the example chats', examplesError);
+          return null;
+        });
+        if (cancelled) return;
         setConfig(config);
         setWorkspaceReady(true);
         // Nothing here shows a chat, so none has to come first.
-        void loadOtherChats(chats.map(({ id }) => id)).then((areLoaded) =>
+        void loadOtherChats((examples?.chats ?? chats).map(({ id }) => id)).then((areLoaded) =>
           areLoaded ? sweepStorage() : undefined
         );
       } catch (loadError) {
