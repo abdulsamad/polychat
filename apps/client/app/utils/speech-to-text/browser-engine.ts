@@ -1,3 +1,4 @@
+import { measureMicrophone } from './mic-level';
 import type { SpeechEngine, SpeechProblem, SpeechResult } from './types';
 
 const problems: Partial<Record<SpeechRecognitionErrorCode, SpeechProblem>> = {
@@ -16,6 +17,9 @@ const HEARD_STOP_LIMIT_MS = 2000;
 const PAUSE_MS = 1500;
 /** How long `untilPause` waits for the first word. */
 const FIRST_WORD_LIMIT_MS = 30_000;
+/** The level for words that came in, and for how long, where the voice can't be measured. */
+const WORDS_LEVEL = 0.6;
+const WORDS_LEVEL_MS = 450;
 
 const getRecognition = () =>
   typeof window === 'undefined'
@@ -31,7 +35,7 @@ const joinText = (parts: string[]) =>
 /** The browser's own recognition. Some browsers send the audio to the company that makes them. */
 export const browserSpeechEngine: SpeechEngine = {
   isSupported: () => Boolean(getRecognition()),
-  listen: (language, { untilPause = false, onText } = {}) => {
+  listen: (language, { untilPause = false, onText, onLevel } = {}) => {
     const Recognition = getRecognition();
     if (!Recognition) {
       return { result: Promise.resolve({ text: '', problem: 'failed' }), stop: () => {} };
@@ -39,7 +43,7 @@ export const browserSpeechEngine: SpeechEngine = {
 
     const recognition = new Recognition();
     recognition.lang = language;
-    recognition.interimResults = untilPause || Boolean(onText);
+    recognition.interimResults = untilPause || Boolean(onText ?? onLevel);
     // Chrome on Android repeats earlier phrases in this mode, so there each phrase is a round.
     recognition.continuous = !/android/i.test(navigator.userAgent);
     // Rounds without speech before a forgotten microphone is let go. Android's are short.
@@ -57,10 +61,28 @@ export const browserSpeechEngine: SpeechEngine = {
       settle = resolve;
     });
 
+    let isMeasured = false;
+    let levelTimer: ReturnType<typeof setTimeout> | undefined;
+    let stopMeasuring: (() => void) | undefined;
+    const endLevel = () => {
+      if (!onLevel) return;
+      stopMeasuring?.();
+      clearTimeout(levelTimer);
+      onLevel(0);
+      onLevel = undefined;
+    };
+    const showWords = () => {
+      if (!onLevel || isMeasured) return;
+      clearTimeout(levelTimer);
+      onLevel(WORDS_LEVEL);
+      levelTimer = setTimeout(() => onLevel?.(0), WORDS_LEVEL_MS);
+    };
+
     const finish = (problem?: SpeechProblem) => {
       isEnding = true;
       clearTimeout(stopTimer);
       clearTimeout(pauseTimer);
+      endLevel();
       text = joinText([text, roundText]);
       roundText = '';
       settle({ text, problem: problem ?? (text ? undefined : 'nothing-heard') });
@@ -70,6 +92,7 @@ export const browserSpeechEngine: SpeechEngine = {
       if (isEnding) return;
       isEnding = true;
       clearTimeout(pauseTimer);
+      endLevel();
       stopTimer = setTimeout(
         () => {
           finish();
@@ -94,10 +117,21 @@ export const browserSpeechEngine: SpeechEngine = {
       }
     };
 
+    recognition.onaudiostart = () => {
+      if (!onLevel || stopMeasuring) return;
+      stopMeasuring = measureMicrophone((level) => {
+        // Only zeros may be another microphone, or one that is muted: words still show then.
+        if (!level && !isMeasured) return;
+        isMeasured = true;
+        clearTimeout(levelTimer);
+        onLevel?.(level);
+      });
+    };
     recognition.onresult = ({ results }) => {
       roundText = joinText(Array.from(results, (heard) => heard[0]?.transcript ?? ''));
       if (!roundText) return;
       onText?.(joinText([text, roundText]));
+      showWords();
       stopAfter(PAUSE_MS);
     };
     // Safari sends no `end` after an error that came before it was listening.

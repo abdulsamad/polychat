@@ -69,13 +69,15 @@ const SettingsNav = ({ pages, page, onPick, isRow = false }: SettingsNavProps) =
               aria-hidden="true"
               className={cn(
                 'transition-[color,scale] duration-150 ease-[var(--ease-out)] group-active/page:scale-90 motion-reduce:group-active/page:scale-100',
+                !isCurrent && 'pointed:scale-110',
                 !isCurrent && 'text-muted-foreground group-hover/page:text-accent-foreground'
               )}
             />
             {isRow ? (
               <span className="max-w-full truncate">{shortLabel}</span>
             ) : (
-              <span className="grid min-w-0">
+              <span
+                className={cn('icon-move grid min-w-0', !isCurrent && 'pointed:translate-x-0.5')}>
                 <span className="truncate">{label}</span>
                 <span
                   className={cn(

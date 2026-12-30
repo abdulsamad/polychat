@@ -89,7 +89,7 @@ const SettingsDropdown = () => {
 
   const trigger = (
     <Button variant="ghost" size="icon" data-chat-settings>
-      <Settings2Icon className="size-[18px]" />
+      <Settings2Icon className="move-knobs size-[18px]" />
       <span className="sr-only">Open chat settings</span>
     </Button>
   );

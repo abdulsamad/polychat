@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef } from 'react';
 import { useAtom, useSetAtom } from 'jotai';
 import { GlobeIcon, GlobeOffIcon } from 'lucide-react';
-import { AnimatePresence, useIsPresent } from 'motion/react';
+import { AnimatePresence, useIsPresent, useReducedMotion } from 'motion/react';
 
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import { webSearchQuestionAtom } from '@/hooks/useChatTools';
@@ -19,7 +19,17 @@ const Toggle = ({ search }: { search: NonNullable<ReturnType<typeof useWebSearch
   const textId = useId();
   /** The message box, if it had the focus when the popover opened. */
   const messageBoxRef = useRef<HTMLElement | null>(null);
+  const isStill = useReducedMotion();
+  const globeRef = useRef<HTMLSpanElement>(null);
   const { isOn, isHeldBack, service, risk, setOn } = search;
+  /** Only for a press: search is also on as a page loads or another chat opens. */
+  const turnGlobe = () => {
+    if (isStill) return;
+    globeRef.current?.animate(
+      { rotate: ['-90deg', '0deg'], opacity: [0, 1] },
+      { duration: 200, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' }
+    );
+  };
   const Icon = isOn ? GlobeIcon : GlobeOffIcon;
   const cost =
     service === 'firecrawl'
@@ -58,9 +68,12 @@ const Toggle = ({ search }: { search: NonNullable<ReturnType<typeof useWebSearch
       onClick={(event) => {
         if (isHeldBack) return;
         event.preventDefault();
+        if (!isOn) turnGlobe();
         setOn(!isOn);
       }}>
-      <Icon aria-hidden="true" className="size-4 shrink-0" />
+      <span ref={globeRef} className="flex shrink-0">
+        <Icon aria-hidden="true" className="icon-move size-4 shrink-0 pointed:rotate-12" />
+      </span>
       <span className="sr-only @lg:not-sr-only">Web search</span>
     </Button>
   );
@@ -102,6 +115,7 @@ const Toggle = ({ search }: { search: NonNullable<ReturnType<typeof useWebSearch
             setIsAsking(false);
             // It says so just above.
             if (service === 'built-in') setCostSeen();
+            turnGlobe();
             setOn(true);
           }}>
           Turn on for this chat
