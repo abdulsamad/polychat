@@ -56,13 +56,13 @@ const SettingsCard = ({
         aria-labelledby={titleId}
         data-setting={name}
         className={cn(
-          'relative grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 py-5 outline-none pointer-coarse:gap-5',
+          'relative grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6 py-6 outline-none',
           className
         )}>
         <div
           className={cn(
             'flex flex-wrap items-center justify-between gap-x-3 gap-y-1',
-            isTitleHidden ? 'sr-only' : '-mb-1 pointer-coarse:-mb-2'
+            isTitleHidden ? 'sr-only' : '-mb-1'
           )}>
           <span className="flex items-center gap-1">
             <h3 id={titleId} className={flatTitle}>

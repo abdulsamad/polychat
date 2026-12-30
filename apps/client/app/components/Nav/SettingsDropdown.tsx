@@ -7,17 +7,19 @@ import {
   assistantFormAtom,
   byokProviderRequestAtom,
   messagesAtom,
+  openThreadHasMessagesAtom,
   threadAssistantNoticeAtom,
   threadAtom,
   updateThreadSettingsAtom,
-  selectThreadModelAtom,
   threadSettingsOpenAtom,
   type UserSettingsScrollTarget,
 } from '@/store';
 import type { Assistant } from '@/utils/assistants';
 import { useAssistantPicker } from '@/hooks/useAssistantPicker';
 import { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
+import { useProviderKeyStatus } from '@/hooks/useProviderKeyStatus';
 import { useIsMobile } from '@/hooks/use-mobile';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverArrow, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
@@ -28,6 +30,7 @@ import {
   DrawerTitle,
   DrawerTrigger,
 } from '@/components/ui/drawer';
+import { getDisplayName } from '@/components/ModelCombobox';
 import ThreadSettingsFields from '@/components/ThreadSettingsFields';
 import { useSettingsPanel } from '@/hooks/useUrlPanel';
 
@@ -35,7 +38,6 @@ const SettingsDropdown = () => {
   const store = useStore();
   const thread = useAtomValue(threadAtom);
   const updateThreadSettings = useSetAtom(updateThreadSettingsAtom);
-  const selectThreadModel = useSetAtom(selectThreadModelAtom);
   const [isThreadSettingsOpen, setThreadSettingsOpen] = useAtom(threadSettingsOpenAtom);
   const { openSettings } = useSettingsPanel();
   const setByokProviderRequest = useSetAtom(byokProviderRequestAtom);
@@ -46,6 +48,8 @@ const SettingsDropdown = () => {
     useState<UserSettingsScrollTarget | null>(null);
 
   const setAssistantForm = useSetAtom(assistantFormAtom);
+  const hasMessages = useAtomValue(openThreadHasMessagesAtom);
+  const getKeyStatus = useProviderKeyStatus();
   const assistantNotice = useAtomValue(threadAssistantNoticeAtom);
   const { pickForChat, pickProfileForChat } = useAssistantPicker(availability);
 
@@ -78,6 +82,11 @@ const SettingsDropdown = () => {
 
   if (!thread) return null;
 
+  const model = availability.findModel(thread.settings.model);
+  const provider = model?.provider ?? thread.settings.modelProvider;
+  // Not listed while its key is locked: named by its id, as in the composer.
+  const summary = `For ${model ? getDisplayName(model) : thread.settings.model}`;
+
   const trigger = (
     <Button variant="ghost" size="icon" data-chat-settings>
       <Settings2Icon className="size-[18px]" />
@@ -89,10 +98,18 @@ const SettingsDropdown = () => {
       <span className="flex size-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
         <Settings2Icon className="size-[18px]" />
       </span>
-      <div className="min-w-0">
+      <div className="min-w-0 flex-1">
         <p className="text-sm font-semibold">Chat settings</p>
-        <p className="truncate text-xs text-muted-foreground">Tune how this chat responds</p>
+        <p className="truncate text-xs text-muted-foreground">{summary}</p>
       </div>
+      {provider && getKeyStatus(provider) !== 'missing' && (
+        <Badge
+          variant="outline"
+          className="shrink-0 border-transparent bg-primary/[0.07] px-1.5 font-medium text-primary">
+          {/* Ollama has no key: its models run on the person's own server. */}
+          {provider === 'ollama' ? 'Your server' : 'Own key'}
+        </Badge>
+      )}
     </div>
   );
   const settingsList = (
@@ -101,6 +118,7 @@ const SettingsDropdown = () => {
         settings={thread.settings}
         scope="chat"
         availability={availability}
+        isAssistantHidden={!hasMessages}
         assistantNotice={assistantNotice}
         onPickAssistant={(assistant) => void pickAssistant(assistant)}
         onPickProfile={pickProfileForChat}
@@ -108,7 +126,6 @@ const SettingsDropdown = () => {
           setAssistantForm({ id, threadId: thread.id, focus: true });
           openUserSettings('assistants');
         }}
-        onModelChange={(name) => selectThreadModel({ name, option: availability.findModel(name) })}
         onChange={updateThreadSettings}
         onOpenSettings={openUserSettings}
         onAddProviderKey={(provider) => {
@@ -128,10 +145,15 @@ const SettingsDropdown = () => {
         onOpenChange={setThreadSettingsOpen}
         shouldScaleBackground={false}>
         <DrawerTrigger asChild>{trigger}</DrawerTrigger>
-        <DrawerContent className="max-h-[88dvh] rounded-t-2xl border-t border-border/70 bg-background p-0 [&>div:first-child]:mt-3 [&>div:first-child]:mb-1 [&>div:first-child]:h-1.5 [&>div:first-child]:w-10">
+        <DrawerContent
+          // Vaul leaves the focus on the page behind.
+          onOpenAutoFocus={({ currentTarget }) =>
+            (currentTarget as HTMLElement).focus({ preventScroll: true })
+          }
+          className="outline-none max-h-[88dvh] rounded-t-2xl border-t border-border/70 bg-background p-0 [&>div:first-child]:mt-3 [&>div:first-child]:mb-1 [&>div:first-child]:h-1.5 [&>div:first-child]:w-10">
           <DrawerHeader className="sr-only">
             <DrawerTitle>Chat settings</DrawerTitle>
-            <DrawerDescription>Tune how this chat responds</DrawerDescription>
+            <DrawerDescription>{summary}</DrawerDescription>
           </DrawerHeader>
           {settingsHeader}
           <div className="min-h-0 overflow-y-auto overscroll-contain pb-[env(safe-area-inset-bottom)]">
@@ -170,12 +192,7 @@ const SettingsDropdown = () => {
         // tail it cannot center on the button: the button's center sits 26px from the box's
         // furthest right edge, so a 20px tail allows at most 16, and 14 leaves room for rounding.
         arrowPadding={14}
-        collisionPadding={8}
-        onPointerDownOutside={(event) => {
-          if ((event.target as HTMLElement).closest('[data-model-combobox-popover]')) {
-            event.preventDefault();
-          }
-        }}>
+        collisionPadding={8}>
         {/* A tail pointing at the settings button. It sits outside the box, so the box must not
             clip: only the inner wrapper scrolls. The tail starts inside the border and its open
             path outlines just the two sides, so the box's outline runs into the tail. */}
