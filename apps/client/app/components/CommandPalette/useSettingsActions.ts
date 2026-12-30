@@ -106,7 +106,7 @@ export const useSettingsActions = (): Action[] => {
     {
       id: 'keys',
       label: 'API keys',
-      keywords: `bring your own byok unlock passkey passphrase ${byokProviders.map(({ label }) => label).join(' ')}`,
+      keywords: `bring your own byok free unlock passkey passphrase ${byokProviders.map(({ label }) => label).join(' ')}`,
       icon: KeyRoundIcon,
       run: () => openSettings('byok'),
     },
