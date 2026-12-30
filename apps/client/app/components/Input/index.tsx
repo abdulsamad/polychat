@@ -14,7 +14,7 @@ import { useUser } from '@/hooks/useAccount';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 
 import useCustomTiptapEditor from '@/hooks/useCustomEditor';
-import { IS_SPEECH_RECOGNITION_SUPPORTED } from '@/utils';
+import useSpeech from '@/hooks/useSpeech';
 import {
   threadActiveJobAtom,
   editorAtom,
@@ -28,6 +28,7 @@ import clsx from 'clsx';
 import { appendToDraft, textToEditorHtml } from '@/utils/editor-html';
 import { getAnonymousWorkspaceAccount } from '@/utils/storage';
 import { getShownKeys } from '@/utils/request-keys';
+import { speechEngine } from '@/utils/speech-to-text';
 import { hasWebLink } from '@/utils/web-links';
 import { composerAtom } from '@/hooks/useChatTools';
 import { useWebNotice } from '@/hooks/useWebSearch';
@@ -59,6 +60,7 @@ const Text = () => {
    * for a moment, so a press that was cancelled can't hold back a later keyboard Stop.
    */
   const aimedJobRef = useRef<{ jobId?: string; at: number } | undefined>(undefined);
+  const speech = useSpeech();
   const {
     editor,
     handleKeyRef,
@@ -92,7 +94,7 @@ const Text = () => {
     editPicture,
     dropTargetRef,
     fileDrop,
-  } = useCustomTiptapEditor();
+  } = useCustomTiptapEditor(speech);
   const setComposer = useSetAtom(composerAtom);
   useEffect(() => {
     const composer = {
@@ -135,7 +137,8 @@ const Text = () => {
   }, []);
   const isReading = readingFiles.length > 0;
   const hasDraft = hasText || isReading || imageAttachments.length > 0;
-  const showVoice = !hasDraft && IS_SPEECH_RECOGNITION_SUPPORTED();
+  // Stays while it is in use, so typing meanwhile doesn't lose what is being said.
+  const showVoice = speech.status !== 'idle' || (!hasDraft && speechEngine.isSupported());
   const isQueuePaused = useAtomValue(threadQueuePausedAtom);
   const isBusyElsewhere = useAtomValue(threadBusyElsewhereAtom);
   // It can't stop the provider, which finishes and charges for the video either way.
@@ -411,7 +414,14 @@ const Text = () => {
               Send queues the prompt to go out after it. */}
             <motion.span key={showVoice ? 'voice' : 'send'} className="flex" {...actionMotion}>
               {showVoice ? (
-                <Voice />
+                <Voice
+                  {...speech}
+                  start={() => {
+                    // Or the microphone hears the app read aloud.
+                    cancel();
+                    void speech.start();
+                  }}
+                />
               ) : (
                 <Button
                   id="text-submit-btn"
@@ -433,10 +443,12 @@ const Text = () => {
           </div>
         </div>
         <p id="composer-help" className="sr-only">
-          {isChatLoading
-            ? 'Press Enter to send after this reply. Press Shift and Enter for a new line.'
-            : 'Press Enter to send. Press Shift and Enter for a new line.'}{' '}
-          Type a slash for commands.
+          {speech.status !== 'idle'
+            ? 'Press Enter to finish voice input.'
+            : isChatLoading
+              ? 'Press Enter to send after this reply.'
+              : 'Press Enter to send.'}{' '}
+          Press Shift and Enter for a new line. Type a slash for commands.
         </p>
         <FileDropOverlay state={fileDrop} />
       </form>
