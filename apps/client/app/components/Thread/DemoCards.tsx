@@ -8,6 +8,7 @@ import {
   Columns3Icon,
   FileTextIcon,
   ImageIcon,
+  KeyRoundIcon,
   ListChecksIcon,
   MessageSquareIcon,
   PencilRulerIcon,
@@ -42,11 +43,15 @@ const demoIcons: Record<string, LucideIcon> = {
   'demo-forecast': TrendingUpIcon,
 };
 
+/** Marks what used an API key. The line above the cards says what it means. */
+const KEY_ICON = 'inline size-3 align-[-0.125em]';
+
 interface DemoCard {
   id: string;
   name: string;
   href: string;
   summary?: string;
+  usedKey: boolean;
   /** Set on a card that fills a row of three, with room to say more. */
   wideSummary?: string;
   Icon: LucideIcon;
@@ -58,11 +63,12 @@ const compareCard: DemoCard = {
   id: 'demo-compare',
   name: 'Compare 3 models',
   href: `/compare?${DEMO_COMPARE_PARAM}=1`,
-  summary: '3 answers - API key',
+  summary: '3 answers',
+  usedKey: true,
   Icon: Columns3Icon,
 };
 
-const compareWideSummary = 'Gemini, GPT and Claude answer the same question side by side - API key';
+const compareWideSummary = 'Gemini, GPT and Claude answer the same question side by side';
 
 /**
  * The example chats as cards on the empty home screen. Phones keep the sidebar closed, so without
@@ -99,37 +105,43 @@ const DemoCards = () => {
 
   // Most first visits have demos, so hold their row on phones while storage loads; otherwise
   // the centered greeting jumps up when the cards arrive.
-  if (!hasLoaded) return <div aria-hidden="true" className="mt-6 min-h-[13.5rem] sm:hidden" />;
+  if (!hasLoaded) return <div aria-hidden="true" className="mt-10 min-h-[11.875rem] sm:hidden" />;
   if (!demos.length) return null;
 
   const cards: DemoCard[] = [
     // Filling the first row keeps the rows below it full, so no card is left alone on the last one.
     demos.length % 3 ? compareCard : { ...compareCard, wideSummary: compareWideSummary },
-    ...demos.map(({ id, metadata: { name } }) => ({
+    ...demos.map(({ id, metadata: { name, demoKeyModel } }) => ({
       id,
       name,
       href: `/${id}`,
       summary: demoSummaries[id],
+      usedKey: Boolean(demoKeyModel),
       Icon: demoIcons[id] ?? MessageSquareIcon,
     })),
   ];
 
   return (
-    <section className="@container mt-6 w-full max-w-3xl" aria-labelledby="demo-cards-heading">
+    <section
+      className="@container mt-10 w-full max-w-3xl sm:mt-6"
+      aria-labelledby="demo-cards-heading">
       <h2
         id="demo-cards-heading"
         className="text-left text-sm font-medium text-foreground @min-[30.5rem]:mt-3 @min-[30.5rem]:text-center @min-[30.5rem]:text-base @min-[30.5rem]:font-semibold">
         Explore examples
       </h2>
       <p className="mt-0.5 mb-2 text-left text-xs text-muted-foreground @min-[30.5rem]:mb-3 @min-[30.5rem]:text-center">
-        Some used an API key. The rest work free{isSignedIn ? '' : ' after you sign in'}.
+        <KeyRoundIcon aria-hidden="true" className={KEY_ICON} />{' '}
+        <span aria-hidden="true">= used</span>
+        <span className="sr-only">Key icon: used</span> an API key. The rest work free
+        {isSignedIn ? '' : ' after you sign in'}.
       </p>
       {/* Phones scroll two rows of cards sideways above the composer; wider screens wrap them in
           centered rows. Sized by this section, not the window: the sidebar takes part of that. role="list" keeps Safari announcing a list once Tailwind removes the markers. */}
       <ul
         role="list"
-        className="-mx-4 grid auto-cols-[15rem] grid-flow-col grid-rows-2 snap-x snap-mandatory scroll-px-4 gap-2 overflow-x-auto overscroll-x-contain px-4 py-1 [scrollbar-width:none] @min-[30.5rem]:mx-0 @min-[30.5rem]:flex @min-[30.5rem]:flex-wrap @min-[30.5rem]:justify-center @min-[30.5rem]:overflow-visible @min-[30.5rem]:p-0 [&::-webkit-scrollbar]:hidden">
-        {cards.map(({ id, name, href, summary, wideSummary, Icon }, index) => {
+        className="-mx-4 grid auto-cols-[15rem] grid-flow-col grid-rows-2 snap-x snap-mandatory scroll-px-4 gap-2 overflow-x-auto overscroll-x-contain px-4 py-1 sm:-mx-9 sm:scroll-px-9 sm:px-9 [scrollbar-width:none] @min-[30.5rem]:mx-0 @min-[30.5rem]:flex @min-[30.5rem]:flex-wrap @min-[30.5rem]:justify-center @min-[30.5rem]:overflow-visible @min-[30.5rem]:p-0 [&::-webkit-scrollbar]:hidden">
+        {cards.map(({ id, name, href, summary, wideSummary, usedKey, Icon }, index) => {
           const titleId = `${idPrefix}-${id}-title`;
           const summaryId = `${idPrefix}-${id}-summary`;
           return (
@@ -157,6 +169,16 @@ const DemoCards = () => {
                       <span className={cn(wideSummary && '@min-[46rem]:hidden')}>{summary}</span>
                       {wideSummary && (
                         <span className="hidden @min-[46rem]:inline">{wideSummary}</span>
+                      )}
+                      {usedKey && (
+                        <>
+                          {' '}
+                          <KeyRoundIcon
+                            role="img"
+                            aria-label="Used an API key"
+                            className={cn('ml-0.5', KEY_ICON)}
+                          />
+                        </>
                       )}
                     </span>
                   )}

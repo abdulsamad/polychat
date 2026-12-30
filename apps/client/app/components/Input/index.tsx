@@ -26,6 +26,7 @@ import {
 } from '@/store';
 import { projectWithFilesAtom } from '@/store/projects';
 import clsx from 'clsx';
+import { PLAIN_PLACEHOLDER } from '@/utils/composer-hints';
 import { appendToDraft, textToEditorHtml } from '@/utils/editor-html';
 import { getAnonymousWorkspaceAccount } from '@/utils/storage';
 import { getShownKeys } from '@/utils/request-keys';
@@ -37,6 +38,7 @@ import { useWebNotice } from '@/hooks/useWebSearch';
 import useSpeechSynthesis from '@/hooks/useSpeechSynthesis';
 import FreeModelNotice from '@/components/FreeModelNotice';
 import Glide, { STAYS } from '@/components/Glide';
+import ComposerHints from '@/components/Input/ComposerHints';
 import Voice from '@/components/Input/Voice';
 import VoiceConversationBar from '@/components/Input/VoiceConversation';
 import VoiceBars from '@/components/VoiceBars';
@@ -69,6 +71,8 @@ const Text = () => {
   const speech = useSpeech();
   const {
     editor,
+    placeholder,
+    searchesWeb,
     handleKeyRef,
     models,
     isListing,
@@ -288,7 +292,18 @@ const Text = () => {
           }}
           endButtonRef={endButtonRef}
         />
-        <EditorContent editor={editor} className="min-w-0" />
+        <ComposerHints
+          editor={editor}
+          isIdle={
+            placeholder === PLAIN_PLACEHOLDER &&
+            !isReading &&
+            imageAttachments.length === 0 &&
+            speech.status === 'idle' &&
+            !isTalking
+          }
+          searchesWeb={searchesWeb}>
+          <EditorContent editor={editor} className="min-w-0" />
+        </ComposerHints>
         {(imageAttachments.length > 0 || isReading) && (
           <ul className="flex min-w-0 flex-wrap gap-2 px-1 pb-0.5" aria-label="Attached files">
             {imageAttachments.map((attachment) => (

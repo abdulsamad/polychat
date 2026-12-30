@@ -54,6 +54,11 @@ const Privacy = () => (
         reloading the tab doesn&apos;t lose it. In an incognito chat it isn&apos;t.
       </p>
       <p>
+        The browser tab shows the name of the open chat or project, so your browser&apos;s history
+        has it too, and may sync it if you turned that on. An incognito chat&apos;s name is never
+        shown there.
+      </p>
+      <p>
         Your browser also keeps PolyChat&apos;s own code, fonts and icons, so the app opens faster.
         It keeps the parts of Python that code has used too, so code starts sooner and runs without
         a connection. Nothing you write is in any of them. Your browser also remembers which account

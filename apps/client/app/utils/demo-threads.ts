@@ -414,20 +414,21 @@ export const createUpdatedDemoWorkspace = (storedThreads: IThreads) => {
 
 /**
  * One line under each demo's title on the example cards. Titles and summaries must fit about
- * 144px at 14px and 12px Inter (the 15rem phone card), or every card in the strip grows a line.
+ * 144px at 14px and 12px Inter (the 15rem phone card), or every card in the strip grows a line. One
+ * that used an API key needs 18px of that for its icon.
  */
 export const demoSummaries: Record<string, string> = {
   'demo-sketch': 'Draw it, then use it',
-  'demo-profit': 'Chart + why - API key',
-  'demo-image': 'Then edit it - API key',
+  'demo-profit': 'Chart + why',
+  'demo-image': 'Then edit it',
   'demo-contract': 'Can my rent go up?',
-  'demo-video': 'With sound - API key',
+  'demo-video': 'With sound',
   'demo-spending': 'Press Run for a chart',
-  'demo-photo': 'Photo + web - API key',
-  'demo-survey': 'One page - API key',
+  'demo-photo': 'Photo + web',
+  'demo-survey': 'One page',
   'demo-diagram': 'Tapping a card to pay',
-  'demo-customers': 'Into Excel - API key',
-  'demo-forecast': 'In a chart - API key',
+  'demo-customers': 'Into Excel',
+  'demo-forecast': 'In a chart',
 };
 
 /** The example whose chart waits for a press on Run. */

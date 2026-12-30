@@ -88,28 +88,26 @@ test('the eleven examples come in their order, each with a line', () => {
       .map(({ id, metadata: { name } }) => `${name} | ${demoSummaries[id]}`),
     [
       'Sketch to app | Draw it, then use it',
-      'Explain lost profit | Chart + why - API key',
-      'Make a poster | Then edit it - API key',
+      'Explain lost profit | Chart + why',
+      'Make a poster | Then edit it',
       'Check a contract | Can my rent go up?',
-      'Make a video | With sound - API key',
+      'Make a video | With sound',
       'See where pay goes | Press Run for a chart',
-      'Is my plant safe? | Photo + web - API key',
-      'Survey to PDF | One page - API key',
+      'Is my plant safe? | Photo + web',
+      'Survey to PDF | One page',
       'Draw how it works | Tapping a card to pay',
-      'Clean a messy list | Into Excel - API key',
-      'Forecast visitors | In a chart - API key',
+      'Clean a messy list | Into Excel',
+      'Forecast visitors | In a chart',
     ]
   );
   assert.deepEqual(Object.keys(demoSummaries).sort(), [...ids].sort());
   assert.ok([...demosWithPrivateFile].every((id) => ids.includes(id)));
 });
 
-test('a card says "API key" exactly when its chat used one, and never three in a row', () => {
+test('the chats that used an API key say so, and are never three in a row', () => {
   const used = threads.map(({ metadata }) => Boolean(metadata.demoKeyModel));
-  assert.deepEqual(
-    used,
-    ids.map((id) => demoSummaries[id].endsWith('API key'))
-  );
+  // The card has an icon for it.
+  assert.ok(ids.every((id) => !/key/i.test(demoSummaries[id])));
   assert.equal(used.filter(Boolean).length, 7);
   assert.ok(!used.some((_, at) => used[at] && used[at + 1] && used[at + 2]));
 });

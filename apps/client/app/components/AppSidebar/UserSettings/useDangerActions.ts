@@ -29,6 +29,7 @@ import {
   dismissDemoThreads,
   getUserSettings,
 } from '@/utils/storage';
+import { noteRemovedChats } from '@/utils/tab-chats';
 import { stopRestore } from '@/utils/backup/running-restore';
 import { abortAllStreams } from '@/utils/chat-stream-registry';
 import { lockVault, resetVault } from '@/utils/byok-vault';
@@ -67,6 +68,7 @@ export const useDangerActions = ({
     await stopRestore(store);
     abortAllStreams();
     resetChatQueue();
+    noteRemovedChats();
     clearThreadMessages();
     await deleteAllChats();
     setThread(getDefaultThread((await getUserSettings()) || undefined));
@@ -84,6 +86,7 @@ export const useDangerActions = ({
     await stopRestore(store);
     abortAllStreams();
     resetChatQueue();
+    noteRemovedChats();
     clearThreadMessages();
     // Loaded only here, so chat does not carry Movie Maker. If it never loaded, nothing renders.
     await import('@/utils/movie-runner')

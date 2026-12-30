@@ -61,20 +61,13 @@ import {
   getThreads,
   getUserSettings,
   hasClearedEmptyChats,
-  hasDismissedDemoThreads,
   markEmptyChatsCleared,
   removeDemoThreads,
   setActiveWorkspaceAccount,
   updateThreads,
-  updateThreadsWithMessages,
 } from '@/utils/storage';
-import {
-  createDemoWorkspace,
-  createUpdatedDemoWorkspace,
-  DEMO_TO_RUN_ID,
-  demosWithPrivateFile,
-  hasOutdatedDemoThreads,
-} from '@/utils/demo-threads';
+import { DEMO_TO_RUN_ID, demosWithPrivateFile } from '@/utils/demo-threads';
+import { updateExampleChats } from '@/utils/example-chats';
 import { findProject } from '@/utils/projects';
 import { providerForModel } from '@/utils/byok-providers';
 import {
@@ -88,6 +81,8 @@ import { isStorageOutdated, noteFailedSave } from '@/utils/save-status';
 import { abortAllStreams } from '@/utils/chat-stream-registry';
 import { wasIncognitoChat } from '@/utils/incognito-session';
 import { getRememberedNewChat } from '@/utils/new-chat-session';
+import { describeMissingChat, noteRemovedChats, wasRemovedHere } from '@/utils/tab-chats';
+import { HOME_TITLE } from '@/utils/seo';
 import {
   claimSavedQueue,
   readQueuedPrompts,
@@ -106,6 +101,7 @@ import WorkspaceLoading from '@/components/WorkspaceLoading';
 import Loading from '@/loading';
 import { Button } from '@/components/ui/button';
 import { canToggleIncognitoAtom, useThreadForks } from '@/hooks/useThreadForks';
+import { usePageTitle } from '@/hooks/usePageTitle';
 import { useSettingsPanel } from '@/hooks/useUrlPanel';
 import { toast } from 'sonner';
 import { ArrowRightIcon, HatGlassesIcon, KeyRoundIcon, SparklesIcon } from 'lucide-react';
@@ -169,6 +165,11 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
     thread && !thread.metadata.isDemo && !hasByokKey ? usableModel : undefined;
   const openThreadId = thread?.id;
   const isEmptyChat = Boolean(openThreadId && !messagesByThread[openThreadId]?.length);
+  // Never an incognito chat's: the browser keeps titles in its history.
+  usePageTitle(
+    isEmptyChat || thread?.metadata.incognito ? undefined : thread?.metadata.name,
+    HOME_TITLE
+  );
 
   const isStandInNeeded = Boolean(
     thread && byokFallbackModel && !isEmptyChat && isKeyMissing(workspaceAccountId, thread)
@@ -298,6 +299,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
         );
         if (emptyIds.size) {
           await updateThreads((latest) => latest.filter(({ id }) => !emptyIds.has(id)));
+          noteRemovedChats(emptyIds);
           store.set(refreshThreadsAtom);
         }
         await markEmptyChatsCleared();
@@ -377,6 +379,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
         const busy = await getChatsBusyElsewhere(workspaceAccountId);
         busy.forEach((id) => untouchedForkIds.delete(id));
         await updateThreads((latest) => latest.filter(({ id }) => !untouchedForkIds.has(id)));
+        noteRemovedChats(untouchedForkIds);
       }).finally(() => store.set(refreshThreadsAtom));
     };
 
@@ -457,39 +460,17 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
         let messagesAsStored = messages;
         let storedMessages = restoredQueue.messages;
 
-        if (!storedThreads.length && !(await hasDismissedDemoThreads())) {
-          const demoWorkspace = createDemoWorkspace();
-          storedThreads = demoWorkspace.threads;
-          storedMessages = messagesAsStored = demoWorkspace.messages;
-          // Another tab may have saved chats, or restored them, since the list was read.
-          await updateThreadsWithMessages(({ chats }) => {
-            const storedIds = new Set<string>(chats.map(({ id }) => id));
-            return {
-              chats: [...demoWorkspace.threads.filter(({ id }) => !storedIds.has(id)), ...chats],
-              messages: demoWorkspace.messages,
-            };
-          });
-        } else if (hasOutdatedDemoThreads(storedThreads)) {
-          // Swap an older demo set for the current one; the visitor's own chats stay as they are.
-          const demoWorkspace = createUpdatedDemoWorkspace(storedThreads);
-          const oldDemoIds = new Set<string>(
-            storedThreads.filter(({ metadata }) => metadata.isDemo).map(({ id }) => id)
-          );
-          const withoutOldDemos = <T,>(entries: Record<string, T>) =>
-            Object.fromEntries(Object.entries(entries).filter(([id]) => !oldDemoIds.has(id)));
-          storedThreads = [
-            ...storedThreads.filter(({ id }) => !oldDemoIds.has(id)),
-            ...demoWorkspace.threads,
-          ];
-          storedMessages = { ...withoutOldDemos(storedMessages), ...demoWorkspace.messages };
-          messagesAsStored = { ...messagesAsStored, ...demoWorkspace.messages };
-          await updateThreadsWithMessages(({ chats }) => ({
-            chats: [...chats.filter(({ metadata }) => !metadata.isDemo), ...demoWorkspace.threads],
-            messages: {
-              ...Object.fromEntries([...oldDemoIds].map((id) => [id, []])),
-              ...demoWorkspace.messages,
-            },
-          }));
+        const examples = await updateExampleChats(storedThreads);
+        if (examples) {
+          const { chats, messages: added, removedIds } = examples;
+          storedThreads = chats;
+          storedMessages = {
+            ...Object.fromEntries(
+              Object.entries(storedMessages).filter(([id]) => !removedIds.has(id))
+            ),
+            ...added,
+          };
+          messagesAsStored = { ...messagesAsStored, ...added };
         }
         // Incognito chats live only in memory, so a reload ends them and their link opens a new
         // chat. So does a new chat's, which is kept only from its first message.
@@ -512,6 +493,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
           openThread &&
           openThread.id !== threadId &&
           !openThread.metadata.isDemo &&
+          !wasRemovedHere(openThread.id) &&
           !messagesByThreadRef.current[openThread.id]?.length
         ) {
           store.set(leftEmptyChatsAtom, (chats) =>
@@ -539,16 +521,15 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
         }
 
         if (!threadData) {
-          // A link from the previous account after switching is expected to be missing, so it
-          // says nothing; an incognito chat that had messages explains itself.
-          if (
-            threadId &&
-            (previousAccountId === null || !isAccountChange) &&
-            wasIncognitoChat(threadId)
-          ) {
-            toast.info(
-              "That chat isn't here. Incognito chats end when this tab closes or reloads."
+          if (cancelled) return;
+          // A link from the previous account after switching is expected to be missing.
+          if (threadId && (previousAccountId === null || !isAccountChange)) {
+            const text = describeMissingChat(
+              workspaceAccountId,
+              threadId,
+              wasIncognitoChat(threadId)
             );
+            if (text) toast.info(text, { id: 'missing-chat', duration: 8000 });
           }
           moveTo('/');
           return;
