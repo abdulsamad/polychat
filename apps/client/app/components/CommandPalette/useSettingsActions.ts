@@ -23,6 +23,7 @@ import { languages } from 'utils';
 import { configAtom, openThreadHasMessagesAtom, threadAtom, threadSettingsOpenAtom } from '@/store';
 import { builtInProfiles } from '@/utils/assistants';
 import { useSettingsPanel } from '@/hooks/useUrlPanel';
+import { languageKeywords } from '@/components/AppSidebar/UserSettings/pages';
 import { byokProviders } from '@/components/AppSidebar/UserSettings/shared';
 import type { Action } from './Palette';
 
@@ -76,7 +77,7 @@ export const useSettingsActions = (): Action[] => {
     {
       id: 'language',
       label: 'Response language',
-      keywords: languages.map(({ text }) => text).join(' '),
+      keywords: languageKeywords,
       icon: LanguagesIcon,
       detail: languages.find(({ code }) => code === language)?.text,
       run: () => openSettings('language'),

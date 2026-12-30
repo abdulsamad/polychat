@@ -33,6 +33,11 @@ test('search finds every page and card by the name on screen', () => {
   assert.equal(labels('data')[0], 'Data & storage');
 });
 
+test('search finds the language by any name of it', () => {
+  for (const query of ['Spanish', 'español', '中文', 'Farsi', 'Tagalog'])
+    assert.ok(labels(query).includes('Response language'), query);
+});
+
 test('search puts settings with the word in their name first', () => {
   assert.deepEqual(labels('web'), ['Web search', 'Firecrawl key']);
   assert.deepEqual(labels('memory'), ['Memories', 'Remember the chat']);

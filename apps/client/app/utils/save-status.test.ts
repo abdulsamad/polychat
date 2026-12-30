@@ -354,11 +354,11 @@ test('incognito chats, and saves left behind with a workspace, are not reported'
 });
 
 test('settings that could not be read are not replaced with the defaults', async () => {
-  await setConfig({ ...defaultConfig, language: 'fr-FR' as never });
+  await setConfig({ ...defaultConfig, language: 'fr' });
   const store = open();
   store.set(configAtom, defaultConfig);
   await settle();
-  assert.equal((await getConfig())?.language, 'fr-FR');
+  assert.equal((await getConfig())?.language, 'fr');
 });
 
 test('the text only says the browser is full when it said so', () => {
@@ -476,19 +476,19 @@ test('a rename or pin made in another tab stays, unless this tab changed it too'
 test('settings that could not be saved stay when they are loaded again', async () => {
   const store = open();
   const language = (code: string) => ({ ...defaultConfig, language: code as never });
-  store.set(configAtom, language('fr-FR'));
+  store.set(configAtom, language('fr'));
   await settle();
   fail(quota, 'settings');
-  store.set(configAtom, language('de-DE'));
+  store.set(configAtom, language('de'));
   await settle();
   // As when another chat opens.
   store.set(configAtom, withUnsavedConfig(await getConfig()));
   await settle();
-  assert.equal(store.get(configAtom).language, 'de-DE');
+  assert.equal(store.get(configAtom).language, 'de');
   assert.deepEqual(getFailedSaves(), { settings: 'full' });
   work();
   await retryUnsaved();
-  assert.equal((await getConfig())?.language, 'de-DE');
+  assert.equal((await getConfig())?.language, 'de');
   assert.deepEqual(getFailedSaves(), {});
 });
 

@@ -354,7 +354,7 @@ const tea: Memory = { id: 'tea', text: 'I drink tea.', createdAt: 5 };
 const fillWorkspace = async () => {
   await setConfig({
     ...defaultConfig,
-    language: 'hi-IN',
+    language: 'hi',
     customInstructions: 'Old text',
     usesMemories: false,
     readAloudLanguage: 'es-MX',
@@ -525,7 +525,7 @@ test('everything comes back in another browser', async () => {
   assert.equal(deviceStorage.get('theme'), 'dark');
   assert.equal(deviceStorage.get('polychat-compare-blind'), '1');
   // The open tab has it too, or its next save would write the old values back.
-  assert.equal(store.get(configAtom).language, 'hi-IN');
+  assert.equal(store.get(configAtom).language, 'hi');
   assert.equal(store.get(assistantsAtom)[0].name, 'Writer');
   assert.equal(store.get(threadMessagesAtom)[id(10)].length, 4);
 });
@@ -632,13 +632,13 @@ test('memories that do not fit or cannot be used stay out, and those here stay',
 test('a backup from before memories leaves them and their switches as they are', async () => {
   await updateMemories(() => [tea]);
   await setConfig({ ...defaultConfig, sharesMemoriesWithFreeModels: true });
-  const file = handmade([{ section: 'settings', item: { config: { language: 'ur-IN' } } }], {
+  const file = handmade([{ section: 'settings', item: { config: { language: 'ur' } } }], {
     sections: [{ id: 'settings', label: 'Settings', version: 1 }],
   });
   await restoreBackup(file, { store: openWorkspace('old'), replacing: everything });
   assert.deepEqual(await updateMemories(), [tea]);
   const config = await getConfig();
-  assert.deepEqual([config?.language, config?.sharesMemoriesWithFreeModels], ['ur-IN', true]);
+  assert.deepEqual([config?.language, config?.sharesMemoriesWithFreeModels], ['ur', true]);
 });
 
 test('a project changed here stays, and the chats in the file go into it', async () => {
@@ -717,17 +717,17 @@ test('saved reports in a crafted file are checked, and the list keeps its limit'
 });
 
 test('settings are replaced only when asked to', async () => {
-  await setConfig({ ...defaultConfig, language: 'hi-IN' });
+  await setConfig({ ...defaultConfig, language: 'hi' });
   const file = await backUp();
-  await setConfig({ ...defaultConfig, language: 'tr-TR', customInstructions: 'Mine' });
+  await setConfig({ ...defaultConfig, language: 'tr', customInstructions: 'Mine' });
   const [{ question }] = (await inspectBackup(file)).contents;
   assert.equal(question?.isOnByDefault, false);
 
   const store = openWorkspace('old');
   await restoreBackup(file, { store, replacing: new Set() });
-  assert.equal((await getConfig())?.language, 'tr-TR');
+  assert.equal((await getConfig())?.language, 'tr');
   await restoreBackup(file, { store, replacing: new Set(['settings']) });
-  assert.equal((await getConfig())?.language, 'hi-IN');
+  assert.equal((await getConfig())?.language, 'hi');
   assert.equal((await getConfig())?.customInstructions, 'Mine');
 
   openWorkspace('new');
@@ -921,6 +921,28 @@ test('a universe that lost a take or a story comes back whole as a copy, once', 
     summaries(await restoreBackup(file, { store: other, replacing: new Set() })).movies,
     '1 added'
   );
+});
+
+test('universes and settings with a language code from before come back', async () => {
+  await fillWorkspace();
+  const text = (await linesOf(await backUp()))
+    .join('\n')
+    .replaceAll('"language":"en"', '"language":"en-IN"')
+    .replaceAll('"language":"hi"', '"language":"hi-IN"');
+  assert.match(text, /"language":"en-IN"[^]*"language":"hi-IN"|"hi-IN"[^]*"en-IN"/);
+  const file = fileOf(text.split('\n'));
+  const [universe] = await getMovieUniverses();
+  await saveMovieUniverse({ ...universe, language: 'en-IN' as never });
+  assert.equal((await getMovieUniverses())[0].language, 'en');
+  const same = await restoreBackup(file, { store: openWorkspace('old'), replacing: new Set() });
+  assert.equal(summaries(same).movies, '1 already here');
+  assert.equal(notesOf(same).movies, undefined);
+
+  const result = await restoreBackup(file, { store: openWorkspace('new'), replacing: everything });
+  assert.equal(summaries(result).movies, '1 added');
+  assert.equal(summaries(result).settings, 'Restored');
+  assert.equal((await getMovieUniverses())[0].language, 'en');
+  assert.equal((await getConfig())?.language, 'hi');
 });
 
 test('a take made without touching its universe still comes along', async () => {
@@ -1955,14 +1977,14 @@ test('reports only say what is true', async () => {
 
   // Other settings than the ones in the file.
   await saveCompareSuite({ id: id(3), name: 'Suite', prompts: ['One', 'Two'], createdAt: 3 });
-  await setConfig({ ...defaultConfig, language: 'tr-TR' });
+  await setConfig({ ...defaultConfig, language: 'tr' });
   const declined = await restoreBackup(file, { store: openWorkspace('old'), replacing: new Set() });
   assert.equal(summaries(declined).settings, 'Kept yours');
   assert.equal(describeRestore(declined).title, 'Nothing was added');
 });
 
 test('settings that are the same already are not called restored', async () => {
-  await setConfig({ ...defaultConfig, language: 'hi-IN' });
+  await setConfig({ ...defaultConfig, language: 'hi' });
   const file = await backUp();
   const store = openWorkspace('new');
   for (const [summary, title] of [
@@ -1990,7 +2012,7 @@ test('settings are read one by one', async () => {
   const some = await restoreSettings(
     {
       config: {
-        language: 'hi-IN',
+        language: 'hi',
         imageSize: '512x512',
         style: 'bold',
         readAloudLanguage: '<b>',
@@ -2003,7 +2025,7 @@ test('settings are read one by one', async () => {
   assert.equal(summaries(some).settings, 'Restored');
   assert.equal(notesOf(some).settings, "3 settings couldn't be read and stayed out.");
   const config = await getConfig();
-  assert.equal(config?.language, 'hi-IN');
+  assert.equal(config?.language, 'hi');
   assert.equal(config?.quality, defaultConfig.quality);
   assert.equal(config?.style, defaultConfig.style);
   assert.equal(config?.readAloudLanguage, defaultConfig.readAloudLanguage);

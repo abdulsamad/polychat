@@ -116,7 +116,7 @@ const today = '2026-12-30';
 const promptOf = (memories?: readonly string[], project?: string, profile = 'normal') =>
   getAssistantConfig(
     profile as Parameters<typeof getAssistantConfig>[0],
-    'en-US',
+    'en',
     'Be brief.',
     {},
     today,
@@ -131,11 +131,11 @@ test('without memories the instructions are what they were, for every assistant'
   // From the code before memories. Take the new one only after changing an assistant on purpose.
   assert.equal(
     createHash('sha256').update(JSON.stringify(all)).digest('hex'),
-    'fc9d3c95eb56803031956cd9c368b96b017d674aabfcbe31c7afa52a07f27b8f'
+    'dc7ad5b1775044ad62fb5726249d139fc095b360ba3d3cd5fc6235b741e07aef'
   );
   for (const { code } of profiles) {
     for (const project of [undefined, 'Two weeks.']) {
-      const plain = getAssistantConfig(code, 'en-US', 'Be brief.', {}, today, project);
+      const plain = getAssistantConfig(code, 'en', 'Be brief.', {}, today, project);
       for (const none of [undefined, [], ['', ' \n']]) {
         assert.deepEqual(promptOf(none, project, code), plain, code);
       }
@@ -476,7 +476,7 @@ test('where settings could not be saved, a switch counts only if it is on here a
       await assert.rejects(waitForPersistence());
       failWrites('settings', null);
     };
-    await failToSave({ ...on, language: 'hi-IN' });
+    await failToSave({ ...on, language: 'hi' });
     assert.deepEqual(await readMemoriesToSend(chat(), true), [tea.text]);
     // Off in another tab, before this one hears of it.
     await setConfig(defaultConfig);
@@ -485,7 +485,7 @@ test('where settings could not be saved, a switch counts only if it is on here a
     await waitUntil(() => !store.get(configAtom).sharesMemoriesWithFreeModels);
     await waitForPersistence();
     const stored = await getConfig();
-    assert.deepEqual([stored?.language, stored?.sharesMemoriesWithFreeModels], ['hi-IN', false]);
+    assert.deepEqual([stored?.language, stored?.sharesMemoriesWithFreeModels], ['hi', false]);
 
     await setConfig(on);
     await failToSave({ ...on, usesMemories: false });
@@ -573,30 +573,30 @@ test('two tabs add to the same list, and each hears of the other', async () => {
 });
 
 test("a switch pressed in another tab is not undone by this one's next save", async () => {
-  await setConfig({ ...defaultConfig, language: 'hi-IN' });
+  await setConfig({ ...defaultConfig, language: 'hi' });
   const store = openTab();
-  store.set(configAtom, { ...defaultConfig, language: 'hi-IN' });
+  store.set(configAtom, { ...defaultConfig, language: 'hi' });
   store.sub(configSaveEffect, () => {});
   await waitForPersistence();
-  await setConfig({ ...defaultConfig, language: 'hi-IN', usesMemories: false });
+  await setConfig({ ...defaultConfig, language: 'hi', usesMemories: false });
   announceMemories();
   await waitUntil(() => !store.get(configAtom).usesMemories);
-  store.set(configAtom, (config) => ({ ...config, language: 'ur-IN' }));
+  store.set(configAtom, (config) => ({ ...config, language: 'ur' }));
   await waitForPersistence();
   const stored = await getConfig();
-  assert.deepEqual([stored?.language, stored?.usesMemories], ['ur-IN', false]);
+  assert.deepEqual([stored?.language, stored?.usesMemories], ['ur', false]);
 });
 
 test('after everything is deleted in another tab, the switches here are as at the start', async () => {
   await setConfig(on);
   const store = openTab();
-  store.set(configAtom, { ...on, language: 'hi-IN' });
+  store.set(configAtom, { ...on, language: 'hi' });
   store.sub(configSaveEffect, () => {});
   await waitForPersistence();
   await db.settings.clear();
   announceMemories();
   await waitUntil(() => !store.get(configAtom).sharesMemoriesWithFreeModels);
-  store.set(configAtom, (config) => ({ ...config, language: 'ur-IN' }));
+  store.set(configAtom, (config) => ({ ...config, language: 'ur' }));
   await waitForPersistence();
   assert.equal((await getConfig())?.sharesMemoriesWithFreeModels, false);
   await updateMemories(() => [tea]);

@@ -85,41 +85,41 @@ test('Sampling the SDK strips is flagged: OpenAI reasoning models and top P on C
 });
 
 test('A chat thinking level passes through, and unset leaves it to the provider', () => {
-  assert.equal(getAssistantConfig('normal', 'en-US', '', { reasoning: 'low' }).reasoning, 'low');
-  assert.equal(getAssistantConfig('normal', 'en-US', '', {}).reasoning, undefined);
+  assert.equal(getAssistantConfig('normal', 'en', '', { reasoning: 'low' }).reasoning, 'low');
+  assert.equal(getAssistantConfig('normal', 'en', '', {}).reasoning, undefined);
   assert.deepEqual(openRouterReasoning('high'), { openrouter: { reasoning: { effort: 'high' } } });
   assert.equal(openRouterReasoning(undefined), undefined);
 });
 
 test("A chat's settings replace the profile's only where the chat sets them", () => {
   // Grammar answers at 0.3 until the chat chooses a temperature.
-  assert.equal(getAssistantConfig('grammar-corrector', 'en-US', '', {}).temperature, 0.3);
+  assert.equal(getAssistantConfig('grammar-corrector', 'en', '', {}).temperature, 0.3);
   assert.equal(
-    getAssistantConfig('grammar-corrector', 'en-US', '', { temperature: 0.9 }).temperature,
+    getAssistantConfig('grammar-corrector', 'en', '', { temperature: 0.9 }).temperature,
     0.9
   );
   // An unset top P keeps the profile's, as a free model and an own-key model both now do.
-  const chef = getAssistantConfig('chef', 'en-US', '', { topP: undefined, maxTokens: 800 });
+  const chef = getAssistantConfig('chef', 'en', '', { topP: undefined, maxTokens: 800 });
   assert.equal(chef.topP, 0.9);
   assert.equal(chef.maxTokens, 800);
   // 0 is a real choice, not "unset".
-  assert.equal(getAssistantConfig('chef', 'en-US', '', { temperature: 0 }).temperature, 0);
+  assert.equal(getAssistantConfig('chef', 'en', '', { temperature: 0 }).temperature, 0);
 });
 
 test('An unset reply limit is Auto: 3K, or 16K while the chat asks the model to think', () => {
-  assert.equal(getAssistantConfig('normal', 'en-US', '', {}).maxTokens, 3000);
-  assert.equal(getAssistantConfig('normal', 'en-US', '', { reasoning: 'low' }).maxTokens, 16_000);
-  assert.equal(getAssistantConfig('normal', 'en-US', '', { reasoning: 'none' }).maxTokens, 3000);
+  assert.equal(getAssistantConfig('normal', 'en', '', {}).maxTokens, 3000);
+  assert.equal(getAssistantConfig('normal', 'en', '', { reasoning: 'low' }).maxTokens, 16_000);
+  assert.equal(getAssistantConfig('normal', 'en', '', { reasoning: 'none' }).maxTokens, 3000);
   // A picked limit wins over Auto, thinking or not.
-  const picked = getAssistantConfig('normal', 'en-US', '', { maxTokens: 1000, reasoning: 'high' });
+  const picked = getAssistantConfig('normal', 'en', '', { maxTokens: 1000, reasoning: 'high' });
   assert.equal(picked.maxTokens, 1000);
   // null is no limit: nothing is sent, so the model's own maximum applies.
-  assert.equal(getAssistantConfig('normal', 'en-US', '', { maxTokens: null }).maxTokens, undefined);
+  assert.equal(getAssistantConfig('normal', 'en', '', { maxTokens: null }).maxTokens, undefined);
 });
 
 test('Models are told the date, the same words all day, except the translator', () => {
   const prompt = (profile: Parameters<typeof getAssistantConfig>[0], today?: string) =>
-    getAssistantConfig(profile, 'en-US', 'Be brief.', {}, today).prompt;
+    getAssistantConfig(profile, 'en', 'Be brief.', {}, today).prompt;
   assert.match(prompt('normal', '2026-12-26'), / Today is Saturday, December 26, 2026\.$/);
   // Before the person's own instructions, so it doesn't read as one of them.
   assert.match(
@@ -143,13 +143,13 @@ test('Models are told the date, the same words all day, except the translator', 
 
 test('Every profile but the translator is told what the HTML preview can do', () => {
   for (const { code } of profiles) {
-    const { prompt } = getAssistantConfig(code, 'en-US', 'Be brief.');
+    const { prompt } = getAssistantConfig(code, 'en', 'Be brief.');
     assert.equal(prompt.includes('live preview'), code !== 'grammar-corrector', code);
   }
   // A calculator was once written in Python, which takes no input here.
   assert.match(getAssistantConfig('normal').prompt, /do not make the page itself in Python/);
   // Before the person's own instructions, which have the last word.
-  const { prompt } = getAssistantConfig('custom', 'en-US', 'Be brief.');
+  const { prompt } = getAssistantConfig('custom', 'en', 'Be brief.');
   assert.ok(prompt.indexOf('live preview') < prompt.indexOf("User's custom instructions"));
 });
 

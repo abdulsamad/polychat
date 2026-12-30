@@ -94,8 +94,26 @@ export const readFileAsDataUrl = (file: Blob) =>
 
 export const isClient = typeof window !== 'undefined';
 
-/** The saved code for British English isn't a language tag that browsers know. */
-export const getLanguageTag = (language: string) => (language === 'en-UK' ? 'en-GB' : language);
+/**
+ * The tag voices and the microphone need for a language: with the region the person's browser is
+ * set to, or else the language's usual one.
+ */
+export const getLanguageTag = (code: string, browserTags = navigator.languages) => {
+  const wanted = new Intl.Locale(code).maximize();
+  const own = browserTags.flatMap((tag) => {
+    try {
+      // Latin America, whose voices name a country.
+      const locale = new Intl.Locale(tag.replace(/-419$/, '-MX'));
+      // Some, as en-001, name a part of the world.
+      if (!/^[A-Z]{2}$/.test(locale.region ?? '')) return [];
+      const { language, script, region } = locale.maximize();
+      return language === wanted.language && script === wanted.script ? [region] : [];
+    } catch {
+      return [];
+    }
+  });
+  return `${wanted.language}-${own[0] ?? wanted.region}`;
+};
 
 export const getName = (user: ReturnType<typeof useUser>['user']) => {
   // Signed-out visitors see their own messages labelled as theirs, not as a generic account.

@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 
-import { languages, MOVIE_SAMPLES, type MovieSample, type MovieUniverse } from 'utils';
+import { languageName, MOVIE_SAMPLES, type MovieSample, type MovieUniverse } from 'utils';
 import useCompareWorkspace from '@/hooks/useCompareWorkspace';
 import useMovieLibrary from '@/hooks/useMovieLibrary';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -71,9 +71,6 @@ const useSampleSizes = (enabled: boolean) => {
   return sizes;
 };
 
-const languageLabel = (code: string) =>
-  languages.find((language) => language.code === code)?.text ?? code;
-
 const UniverseCard = ({
   universe,
   onAction,
@@ -128,7 +125,7 @@ const UniverseCard = ({
     </p>
     <p className="mt-auto flex flex-col gap-0.5 text-xs text-muted-foreground tabular-nums">
       <span className="truncate">
-        {languageLabel(universe.language)} - {universe.defaults.aspectRatio}
+        {languageName(universe.language)} - {universe.defaults.aspectRatio}
       </span>
       <span>Updated {formatDistanceToNow(universe.updatedAt, { addSuffix: true })}</span>
     </p>
