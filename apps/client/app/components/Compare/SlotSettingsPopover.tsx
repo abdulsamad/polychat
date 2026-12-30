@@ -19,6 +19,7 @@ import type { CompareSlotSettings } from '@/utils/storage';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import {
   getIgnoredSampling,
+  ignoredSamplingText,
   pythonUnavailableText,
   type PythonUnavailable,
 } from '@/utils/model-capabilities';
@@ -225,7 +226,9 @@ const SlotSettingsPopover = ({
                 onChange={(temperature) => update({ temperature })}
               />
               {ignoredTemperature && (
-                <p className="text-[0.6875rem] text-muted-foreground">{ignoredTemperature}</p>
+                <p className="text-[0.6875rem] text-muted-foreground">
+                  {ignoredSamplingText[ignoredTemperature]}
+                </p>
               )}
             </div>
 

@@ -17,6 +17,8 @@ interface SegmentedControlProps<T extends string | number> {
   disabled?: boolean;
   labelledBy: string;
   describedBy?: string;
+  /** Narrower options, to fit beside a label. */
+  isCompact?: boolean;
   className?: string;
 }
 
@@ -32,6 +34,7 @@ const SegmentedControl = <T extends string | number>({
   disabled = false,
   labelledBy,
   describedBy,
+  isCompact = false,
   className,
 }: SegmentedControlProps<T>) => {
   const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -87,7 +90,11 @@ const SegmentedControl = <T extends string | number>({
           tabIndex={optionIndex === index ? 0 : -1}
           disabled={disabled}
           onClick={() => onChange(option.value)}
-          className="h-7 min-w-10 rounded-md pointer-coarse:h-9 px-2 text-xs font-medium text-muted-foreground tabular-nums outline-none transition-transform duration-150 ease-[var(--ease-out)] active:scale-[0.97] disabled:cursor-not-allowed disabled:active:scale-100 motion-reduce:transition-none motion-reduce:active:scale-100">
+          className={cn(
+            'h-7 min-w-10 rounded-md pointer-coarse:h-9 px-2 text-xs font-medium text-muted-foreground tabular-nums outline-none transition-transform duration-150 ease-[var(--ease-out)] active:scale-[0.97] disabled:cursor-not-allowed disabled:active:scale-100 motion-reduce:transition-none motion-reduce:active:scale-100',
+            isCompact &&
+              'relative min-w-[2.125rem] px-1 after:absolute after:inset-x-0 after:-inset-y-1'
+          )}>
           {option.label}
         </button>
       ))}
