@@ -102,7 +102,8 @@ const useSubmitMessage = () => {
   /** Says why a request can't go now, before anything in the chat changes for it. */
   const isRefused = useCallback(
     (
-      settings: Pick<IThreadSettings<enabledModelsType>, 'model' | 'modelProvider' | 'modelType'>
+      settings: Pick<IThreadSettings<enabledModelsType>, 'model' | 'modelProvider' | 'modelType'>,
+      isOnHold = false
     ) => {
       const provider = providerForModel(settings.model, settings.modelProvider);
       const hasKey = getProviderKeyStatus(accountId, provider) !== 'missing';
@@ -114,7 +115,7 @@ const useSubmitMessage = () => {
       }
       const missing = getMissingKeyProvider(accountId, settings);
       if (!missing) return false;
-      toast.info(describeMissingKey(missing), {
+      toast.info(describeMissingKey(missing, isOnHold), {
         id: 'request-refused',
         duration: 10_000,
         action: {
@@ -315,9 +316,29 @@ const useSubmitMessage = () => {
     ]
   );
 
-  /** Unlocks the saved keys the thread's request uses when locked; false if they stay locked. */
+  /** What a waiting prompt's request uses: the settings and files it was sent with. */
+  const getWaitingRequest = useCallback(
+    ({ thread: { settings, metadata }, projectFiles }: ChatJob) =>
+      [
+        accountId,
+        settings,
+        findModel(settings.model)?.supportsTools,
+        getProjectWithFiles(metadata.projectId, projectFiles),
+      ] as const,
+    [accountId, findModel]
+  );
+
+  /**
+   * Unlocks the saved keys that the thread's request uses, and those of a prompt on hold, which goes
+   * out before it; false if one is missing or stays locked.
+   */
   const unlockThreadKey = useCallback(async () => {
     if (!thread) return true;
+    const onHold = store.get(threadQueuePausedAtom) && store.get(threadQueuedJobsAtom)[0];
+    if (onHold) {
+      if (isRefused(onHold.thread.settings, true)) return false;
+      if (!(await unlockProviders(getRequestKeys(...getWaitingRequest(onHold))))) return false;
+    }
     if (isRefused(thread.settings)) return false;
     return unlockProviders(
       getRequestKeys(
@@ -327,7 +348,7 @@ const useSubmitMessage = () => {
         store.get(projectWithFilesAtom)
       )
     );
-  }, [accountId, findModel, isRefused, store, thread, unlockProviders]);
+  }, [accountId, findModel, getWaitingRequest, isRefused, store, thread, unlockProviders]);
 
   /**
    * Sends a user message again, as written or with `content` in its place, with the thread's
@@ -609,7 +630,7 @@ const useSubmitMessage = () => {
     async (rawPrompt: string, imageAttachments?: ImageAttachment[], onWait?: () => void) => {
       // Prompts on hold go out before a new one, each to the model it was written for.
       const onHold = store.get(threadQueuePausedAtom) && store.get(threadQueuedJobsAtom)[0];
-      if (onHold && isRefused(onHold.thread.settings)) return false;
+      if (onHold && isRefused(onHold.thread.settings, true)) return false;
       return sendWithFiles(
         () => store.get(retryRunAtom).unsentRun,
         () => submit(rawPrompt, imageAttachments),
@@ -786,13 +807,8 @@ const useSubmitMessage = () => {
     // Lock button, say) asks to unlock from this press, rather than
     // failing once sent.
     const { settings } = next.thread;
-    if (isRefused(settings)) return;
-    const request = [
-      accountId,
-      settings,
-      findModel(settings.model)?.supportsTools,
-      getProjectWithFiles(next.thread.metadata.projectId, next.projectFiles),
-    ] as const;
+    if (isRefused(settings, true)) return;
+    const request = getWaitingRequest(next);
     if (hasLockedRequestKey(...request)) {
       const threadId = thread.id;
       unlockProviders(getRequestKeys(...request)).then(
@@ -804,7 +820,7 @@ const useSubmitMessage = () => {
       return;
     }
     resumeChatQueue(thread.id);
-  }, [accountId, findModel, isRefused, queuedJobs, resumeChatQueue, thread, unlockProviders]);
+  }, [getWaitingRequest, isRefused, queuedJobs, resumeChatQueue, thread, unlockProviders]);
 
   return {
     isChatLoading,

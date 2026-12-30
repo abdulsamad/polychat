@@ -66,10 +66,13 @@ export const getMissingKeyProvider = (
   return isFree ? undefined : provider;
 };
 
-export const describeMissingKey = (provider: modelProviderType) =>
-  `Add your ${modelProviderLabels[provider]} ${
-    provider === 'ollama' ? 'address' : 'key'
-  } to use this model, or pick another one.`;
+/** A prompt on hold keeps the model it was sent with, so picking another doesn't help it. */
+export const describeMissingKey = (provider: modelProviderType, isOnHold = false) => {
+  const key = `your ${modelProviderLabels[provider]} ${provider === 'ollama' ? 'address' : 'key'}`;
+  return isOnHold
+    ? `The prompt on hold needs ${key}. Add it, or cancel that prompt.`
+    : `Add ${key} to use this model, or pick another one.`;
+};
 
 type ToolArgs = [
   accountId: string,
