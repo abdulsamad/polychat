@@ -114,8 +114,10 @@ const Privacy = () => (
       <p>
         With your own key, your browser talks to the provider directly. Your key and those messages
         never reach our server. The provider handles them under its own terms and your account
-        settings. OpenRouter is also told that the request came from PolyChat, and gets a random ID
-        for the chat, incognito chats included, so its logs can group the chat&apos;s requests.
+        settings. With a free Google key, Google may use what is sent, your memories included, to
+        improve its products, and people may read it. OpenRouter is also told that the request came
+        from PolyChat, and gets a random ID for the chat, incognito chats included, so its logs can
+        group the chat&apos;s requests.
       </p>
       <p>
         With Ollama, messages go only to the server address you enter. There is one exception: in a
