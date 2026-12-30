@@ -312,6 +312,33 @@ test('a passkey whose secret changed reports wrong-secret, not a generic failure
   await rejectsWith(unlockWithPasskey(accountId), 'wrong-secret');
 });
 
+test('a cancelled passphrase check leaves the keys locked, even when it was correct', async () => {
+  const accountId = freshAccount();
+  await createVault(accountId, 'openai', 'sk-fake', { passphrase: 'correct horse' });
+  lockVault();
+  // Cancelled at the last moment, once the passphrase has already proved correct.
+  const check = new AbortController();
+  const decrypt = crypto.subtle.decrypt;
+  let decrypted = 0;
+  crypto.subtle.decrypt = async (...args) => {
+    const plaintext = await decrypt.apply(crypto.subtle, args);
+    decrypted += 1;
+    if (decrypted === 2) check.abort();
+    return plaintext;
+  };
+  try {
+    await rejectsWith(unlockWithPassphrase(accountId, 'correct horse', check.signal), 'cancelled');
+  } finally {
+    crypto.subtle.decrypt = decrypt;
+  }
+  assert.equal(decrypted, 2);
+  assert.equal(getProviderKey(accountId, 'openai'), undefined);
+  assert.equal(sessionStorage.getItem(`byok-session:${accountId}`), null);
+
+  await unlockWithPassphrase(accountId, 'correct horse', new AbortController().signal);
+  assert.equal(getProviderKey(accountId, 'openai'), 'sk-fake');
+});
+
 test('a vault always keeps one way to unlock', async () => {
   const accountId = freshAccount();
   const draft = await confirmPasskeyDraft(await draftPasskey(accountId));

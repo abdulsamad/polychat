@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { focusOnceOpen } from '@/utils/focus-once-open';
+import { ignoreStrayPresses } from '@/utils/ignore-stray-presses';
 import {
   getVaultUnlockMethods,
   subscribeVault,
@@ -20,6 +21,8 @@ import {
 
 interface VaultUnlockPanelProps {
   accountId: string;
+  /** False once what holds the panel is closing, so a check still running unlocks nothing. */
+  isOpen?: boolean;
   /** Why a passkey prompt that already ran did not unlock. */
   initialError?: VaultError;
   onUnlocked?: () => void;
@@ -29,6 +32,9 @@ interface VaultUnlockPanelProps {
   autoFocus?: boolean;
   className?: string;
 }
+
+const AUTO_CHECK_DELAY = 400;
+const NON_EDITING_KEYS = new Set(['Tab', 'Shift', 'Control', 'Alt', 'Meta', 'Escape']);
 
 // A spinner that appears only when the wait is long enough to notice.
 const useDelayedFlag = (active: boolean, delay = 300) => {
@@ -76,10 +82,12 @@ const describeError = (error: VaultError, cancelCount: number, hasPassphrase: bo
 
 /**
  * Unlocks saved keys with a passkey or the passphrase. The two never mix: the passphrase path
- * never starts a passkey prompt.
+ * never starts a passkey prompt. A correct passphrase unlocks as it is typed; a wrong one is
+ * reported only when submitted.
  */
 const VaultUnlockPanel = ({
   accountId,
+  isOpen = true,
   initialError,
   onUnlocked,
   onOpenSettings,
@@ -93,6 +101,9 @@ const VaultUnlockPanel = ({
   const [passphrase, setPassphrase] = useState('');
   const [choosePassphrase, setChoosePassphrase] = useState(false);
   const passphraseRef = useRef<HTMLInputElement>(null);
+  // A password manager can fill the field unasked, which must not unlock anything by itself.
+  const hasInteracted = useRef(false);
+  const autoCheck = useRef<AbortController | null>(null);
   const messageId = useId();
   const [fieldScope, animateField] = useAnimate<HTMLDivElement>();
   const reduceMotion = useReducedMotion();
@@ -115,22 +126,37 @@ const VaultUnlockPanel = ({
       return focusOnceOpen(passphraseRef.current);
   }, [showPassphraseField]);
 
-  const finish = (afterPasskeyFailure: boolean) => {
+  const cancelAutoCheck = () => {
+    autoCheck.current?.abort();
+    autoCheck.current = null;
+  };
+
+  useEffect(() => {
+    if (!isOpen) cancelAutoCheck();
+    return cancelAutoCheck;
+  }, [accountId, isOpen]);
+
+  const finish = (method: 'passkey' | 'passphrase', afterPasskeyFailure = false) => {
     setPassphrase('');
     onUnlocked?.();
-    if (afterPasskeyFailure && onOpenSettings) {
+    // Settings shows and announces the change itself: toasts can't be read or pressed there.
+    if (!onOpenSettings || method === 'passkey') return;
+    if (afterPasskeyFailure) {
       toast('Unlocked with your passphrase', {
         action: { label: 'Set up passkey', onClick: onOpenSettings },
       });
+    } else {
+      toast.success('Keys unlocked');
     }
   };
 
   const unlockPasskey = async () => {
     if (pending) return;
+    cancelAutoCheck();
     setPending('passkey');
     try {
       await unlockWithPasskey(accountId);
-      finish(false);
+      finish('passkey');
     } catch (caught) {
       const next = toVaultError(caught);
       if (next.code === 'busy') return;
@@ -141,13 +167,34 @@ const VaultUnlockPanel = ({
     }
   };
 
+  const scheduleAutoCheck = (value: string) => {
+    cancelAutoCheck();
+    if (pending || !value || !hasInteracted.current) return;
+    const check = new AbortController();
+    autoCheck.current = check;
+    const field = passphraseRef.current;
+    const afterPasskeyFailure = hasPasskey && passkeyDead;
+    const timer = window.setTimeout(async () => {
+      try {
+        await unlockWithPassphrase(accountId, value, check.signal);
+      } catch {
+        // Still typing, as far as we know. Submitting says what is wrong.
+        return;
+      }
+      ignoreStrayPresses(field);
+      finish('passphrase', afterPasskeyFailure);
+    }, AUTO_CHECK_DELAY);
+    check.signal.addEventListener('abort', () => window.clearTimeout(timer));
+  };
+
   const unlockPassphrase = async () => {
     if (pending || !passphrase) return;
+    cancelAutoCheck();
     setPending('passphrase');
     const afterPasskeyFailure = hasPasskey && passkeyDead;
     try {
       await unlockWithPassphrase(accountId, passphrase);
-      finish(afterPasskeyFailure);
+      finish('passphrase', afterPasskeyFailure);
     } catch (caught) {
       setError(toVaultError(caught));
       passphraseRef.current?.select();
@@ -206,9 +253,23 @@ const VaultUnlockPanel = ({
               ref={passphraseRef}
               type="password"
               value={passphrase}
+              onPointerDown={(event) => {
+                if (event.isTrusted) hasInteracted.current = true;
+              }}
+              // Extensions fill with untrusted events. Chromium's own autofill sends a trusted
+              // keydown, but a plain Event rather than a KeyboardEvent.
+              onKeyDown={(event) => {
+                if (
+                  event.isTrusted &&
+                  event.nativeEvent instanceof KeyboardEvent &&
+                  !NON_EDITING_KEYS.has(event.key)
+                )
+                  hasInteracted.current = true;
+              }}
               onChange={(event) => {
                 setPassphrase(event.target.value);
                 if (error?.code === 'wrong-passphrase') setError(undefined);
+                scheduleAutoCheck(event.target.value);
               }}
               placeholder="Passphrase"
               aria-label="Passphrase"

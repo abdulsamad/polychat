@@ -1,4 +1,4 @@
-import { useId, type RefObject } from 'react';
+import { useId, useState, type RefObject } from 'react';
 import {
   ArrowUpRightIcon,
   CheckCircle2Icon,
@@ -333,7 +333,8 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
     handleLock,
   } = byok;
   // Opened at another section, Settings must not jump to the passphrase here.
-  const { section: settingsSection } = useSettingsPanel();
+  const { section: settingsSection, isOpen: isSettingsOpen } = useSettingsPanel();
+  const [unlockedMessage, setUnlockedMessage] = useState('');
   const isOllama = provider === 'ollama';
   const ollamaOriginsCommand = isOllama ? getOllamaOriginsCommand() : undefined;
   // An HTTPS page may call http://localhost, but browsers block plain HTTP to other machines.
@@ -418,9 +419,17 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
             <LockKeyholeIcon aria-hidden="true" className="size-3.5" />
             Your saved keys are locked
           </p>
-          <VaultUnlockPanel accountId={accountId} autoFocus={settingsSection === 'byok'} />
+          <VaultUnlockPanel
+            accountId={accountId}
+            isOpen={isSettingsOpen}
+            autoFocus={settingsSection === 'byok'}
+            onUnlocked={() => setUnlockedMessage('Keys unlocked')}
+          />
         </div>
       ) : null}
+      <span role="status" className="sr-only">
+        {vaultUnlocked ? unlockedMessage : ''}
+      </span>
 
       {vaultExists && vaultUnlocked ? <UnlockMethods byok={byok} /> : null}
 
