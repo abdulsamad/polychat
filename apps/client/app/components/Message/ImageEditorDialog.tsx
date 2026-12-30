@@ -1021,7 +1021,7 @@ const ImageEditorDialog = ({
     <Dialog open={Boolean(live)} onOpenChange={onOpenChange}>
       {/* The built-in close button is hidden for one that shows on the black stage. */}
       <DialogContent
-        className="flex h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] max-w-none flex-col short:landscape:has-[[data-picture-edit]]:flex-row gap-0 overflow-hidden border-border/70 bg-background p-3 text-foreground sm:h-[calc(100dvh-2rem)] sm:w-[calc(100vw-2rem)] sm:p-5 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pl-[max(1.25rem,env(safe-area-inset-left))] sm:pr-[max(1.25rem,env(safe-area-inset-right))] sm:pb-[max(1.25rem,env(safe-area-inset-bottom))] [&>button:last-child]:hidden"
+        className="flex h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] max-w-none flex-col short:landscape:has-[[data-picture-edit]]:flex-row gap-0 overflow-hidden border-border/70 bg-background shadow-lg p-3 text-foreground sm:h-[calc(100dvh-2rem)] sm:w-[calc(100vw-2rem)] sm:p-5 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pl-[max(1.25rem,env(safe-area-inset-left))] sm:pr-[max(1.25rem,env(safe-area-inset-right))] sm:pb-[max(1.25rem,env(safe-area-inset-bottom))] [&>button:last-child]:hidden"
         onCloseAutoFocus={(event) => {
           const runAfter = afterClose.current;
           afterClose.current = undefined;

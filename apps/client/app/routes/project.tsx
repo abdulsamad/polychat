@@ -144,7 +144,7 @@ const Project = ({ params: { projectId } }: Route.ComponentProps) => {
                 tabIndex={0}
                 role="group"
                 aria-labelledby="project-instructions"
-                className="max-h-64 overflow-y-auto rounded-xl border border-border/70 bg-card px-4 py-3 text-sm leading-6 whitespace-pre-wrap outline-none [overflow-wrap:anywhere] focus-visible:ring-2 focus-visible:ring-ring">
+                className="max-h-64 overflow-y-auto rounded-xl border border-(--glass-line) bg-(--glass-tint) px-4 py-3 text-sm leading-6 whitespace-pre-wrap outline-none [overflow-wrap:anywhere] focus-visible:ring-2 focus-visible:ring-ring">
                 {project.instructions}
               </p>
               <p className="text-xs text-muted-foreground">

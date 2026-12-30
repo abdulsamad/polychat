@@ -49,7 +49,7 @@ const Nav = () => {
   const isChat = !isCompareRoute && !isMovieRoute && !isProjectRoute;
 
   return (
-    <nav className="app-nav relative flex h-[calc(3.5rem+env(safe-area-inset-top,0px))] w-full shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-background/90 px-3 pt-[calc(0.25rem+env(safe-area-inset-top,0px))] pb-1 backdrop-blur-sm sm:px-4">
+    <nav className="app-nav relative flex h-[calc(3.5rem+env(safe-area-inset-top,0px))] w-full shrink-0 items-center justify-between gap-2 border-b border-(--glass-line) bg-(--glass-bar) px-3 pt-[calc(0.25rem+env(safe-area-inset-top,0px))] pb-1 sm:px-4">
       <SidebarButton />
       {/* As wide as the buttons beside it leave it. */}
       <div className="absolute inset-x-0 mx-auto flex w-fit max-w-[calc(100%-7.5rem)]">

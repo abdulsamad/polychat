@@ -53,7 +53,7 @@ const MemoryRow = ({
       ref={rowRef}
       className={cn(
         'rounded-lg border border-border/60',
-        isDeleted ? 'border-dashed' : 'bg-background/60',
+        isDeleted ? 'border-dashed' : 'bg-(--glass-inset)',
         edit ? 'p-2' : 'flex items-center gap-1 py-1.5 pr-1.5 pl-3'
       )}>
       {edit ? (

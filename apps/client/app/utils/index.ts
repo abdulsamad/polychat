@@ -1,6 +1,14 @@
 import { useUser } from '@clerk/react-router';
 import { type ClassValue, clsx } from 'clsx';
-import { twMerge } from 'tailwind-merge';
+import { extendTailwindMerge } from 'tailwind-merge';
+
+// A background passed to a glass surface (`app.css`) makes it solid.
+const twMerge = extendTailwindMerge<'glass'>({
+  extend: {
+    classGroups: { glass: ['glass-panel', 'glass-window'] },
+    conflictingClassGroups: { 'bg-color': ['glass'] },
+  },
+});
 
 // shadcn/ui utility
 export function cn(...inputs: ClassValue[]) {
