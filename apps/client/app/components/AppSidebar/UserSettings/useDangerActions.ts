@@ -20,6 +20,7 @@ import {
   waitForPersistence,
   type IThreadSettings,
 } from '@/store';
+import { resetMemoriesAtom } from '@/store/memories';
 import { announceProjects, resetProjectsAtom } from '@/store/projects';
 import { resetSavedReportsAtom } from '@/store/saved-reports';
 import {
@@ -51,6 +52,7 @@ export const useDangerActions = ({
 }: UseDangerActionsOptions) => {
   const setConfig = useSetAtom(configAtom);
   const resetAssistants = useSetAtom(resetAssistantsAtom);
+  const resetMemories = useSetAtom(resetMemoriesAtom);
   const resetProjects = useSetAtom(resetProjectsAtom);
   const resetSavedReports = useSetAtom(resetSavedReportsAtom);
   const setThread = useSetAtom(threadAtom);
@@ -99,6 +101,7 @@ export const useDangerActions = ({
     replaceMessages([]);
     resetAssistants();
     announceAssistants();
+    resetMemories();
     resetProjects();
     announceProjects();
     resetSavedReports();

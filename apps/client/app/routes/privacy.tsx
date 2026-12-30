@@ -42,7 +42,7 @@ const Privacy = () => (
 
     <LegalSection title="What stays in your browser">
       <p>
-        Your chats, attached files, generated images, saved videos, assistants, projects,
+        Your chats, attached files, generated images, saved videos, assistants, memories, projects,{' '}
         {features.savedReports && ' saved reports,'} settings, Compare history and Movie Maker
         projects are stored in this browser. They don&apos;t sync to other devices. They aren&apos;t
         encrypted, so anyone who can use this browser can read them. Each chat, message and file is
@@ -72,6 +72,11 @@ const Privacy = () => (
         open the files in your browser, and gets the results.
       </p>
       <p>
+        Memories you add in Settings go to the text model with each message, in every chat but
+        incognito and example chats, Compare and the translator. Free models, on your own OpenRouter
+        key too, get them only if you turn that on, and you can turn memories off completely.
+      </p>
+      <p>
         Incognito chats aren&apos;t saved
         {features.savedReports && ', but a report you save from one is'}. The model&apos;s provider
         still receives what you send in them.
@@ -81,9 +86,9 @@ const Privacy = () => (
     <LegalSection title="Free models">
       <p>
         When you use a free model, your message, its files, the earlier messages the model needs,
-        your assistant&apos;s and project&apos;s instructions, text from the project&apos;s files
-        and today&apos;s date pass through our server. It sends them on and doesn&apos;t store them.
-        They go to one of these:
+        your assistant&apos;s and project&apos;s instructions, text from the project&apos;s files,
+        today&apos;s date and, only if you turned that on, your memories pass through our server. It
+        sends them on and doesn&apos;t store them. They go to one of these:
       </p>
       <LegalList>
         <li>

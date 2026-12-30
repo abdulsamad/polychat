@@ -664,7 +664,7 @@ const ThreadSettingsFields = ({
                 />
               )}
             </SettingsCard>
-            <SettingsCard name="memory" title="Memory">
+            <SettingsCard name="earlier-messages" title="Earlier messages">
               {toggleRow(
                 'preserve-context',
                 'Remember the chat',

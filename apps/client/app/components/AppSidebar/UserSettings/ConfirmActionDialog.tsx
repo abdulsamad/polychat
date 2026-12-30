@@ -90,8 +90,8 @@ const ConfirmActionDialog = ({
                 : dangerAction === 'remove-keys'
                   ? 'Every saved key, including tool keys, is deleted from this browser. You can add them again later.'
                   : dangerAction === 'delete-chats'
-                    ? 'Every chat and message will be permanently deleted from this browser.'
-                    : `Every chat, project, assistant, ${features.savedReports ? 'saved report, ' : ''}saved setting, theme preference, and your own keys will be permanently deleted from this browser.`}
+                    ? 'Every chat and message will be permanently deleted from this browser. Your memories stay.'
+                    : `Every chat, project, assistant, memory, ${features.savedReports ? 'saved report, ' : ''}saved setting, theme preference, and your own keys will be permanently deleted from this browser.`}
           </AlertDialogDescription>
           {deletesChats && isReady && (
             <p className="text-sm">

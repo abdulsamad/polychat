@@ -29,6 +29,7 @@ export interface StatsMessage {
     firecrawlCredits?: number;
     cost?: ReplyCost;
     requests?: SavedReplyRequest[];
+    hadMemories?: true;
   };
   /** A video reply's price, as OpenRouter reports it. */
   video_url?: { cost?: number; status?: 'generating' | 'ready' | 'expired' | 'failed' };

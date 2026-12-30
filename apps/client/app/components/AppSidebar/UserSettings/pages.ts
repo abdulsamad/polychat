@@ -33,8 +33,8 @@ export const settingsPages: SettingsPage[] = [
     id: 'general',
     label: 'General',
     shortLabel: 'General',
-    contents: 'Appearance, language',
-    description: 'How PolyChat looks and the language it answers in.',
+    contents: 'Look, language, memories',
+    description: 'How PolyChat looks, the language it answers in, and what it remembers.',
     icon: SlidersHorizontalIcon,
     savesItself: true,
   },
@@ -50,7 +50,7 @@ export const settingsPages: SettingsPage[] = [
     id: 'defaults',
     label: 'Chat defaults',
     shortLabel: 'Defaults',
-    contents: 'Model, memory, tools',
+    contents: 'Model, history, tools',
     description: 'What new chats start with. Chats you already have keep their own settings.',
     icon: MessageSquareTextIcon,
     savesItself: true,
@@ -76,6 +76,7 @@ export const settingsPages: SettingsPage[] = [
 const pageOfSection: Record<UserSettingsScrollTarget, SettingsPageId> = {
   appearance: 'general',
   language: 'general',
+  memories: 'general',
   byok: 'keys',
   tools: 'keys',
   defaults: 'defaults',
@@ -131,6 +132,11 @@ const entries: SettingsEntry[] = [
     keywords: `translate ${languages.map(({ text }) => text).join(' ')}`,
   },
   {
+    label: 'Memories',
+    section: 'memories',
+    keywords: 'memory remember about me personal facts preferences free models',
+  },
+  {
     label: 'Provider keys',
     section: 'byok',
     keywords:
@@ -156,8 +162,8 @@ const entries: SettingsEntry[] = [
   {
     label: 'Remember the chat',
     section: 'defaults',
-    card: 'memory',
-    keywords: 'context history messages memory',
+    card: 'earlier-messages',
+    keywords: 'context history earlier messages memory',
   },
   {
     label: 'Web search',
