@@ -461,14 +461,15 @@ export const showPreviousReplyAtom = atom(null, (get, set) => {
   const thread = get(threadAtom);
   const kept = get(threadPreviousReplyAtom);
   if (!thread || !kept) return false;
+  const own = withOwnModel(thread).settings;
   const { messages, settings, previous } = swapPreviousReply(
     kept,
     get(messagesAtom),
-    thread.settings
+    own
   );
   set(threadMessagesAtom, { ...get(threadMessagesAtom), [thread.id]: messages });
   set(previousRepliesAtom, { ...get(previousRepliesAtom), [thread.id]: previous });
-  if (settings !== thread.settings) set(threadAtom, { ...thread, settings });
+  if (settings !== own) set(threadAtom, { ...thread, settings });
   // An error, or a selection, belonged to the version put away.
   set(clearThreadChatErrorAtom, thread.id);
   set(selectedMessageIdsAtom, []);
@@ -1149,7 +1150,10 @@ export const enqueueChatJobAtom = atom(
         );
     set(resumeChatQueueAtom, job.threadId);
     // Another tab may have removed it from the list (an unused fork, say): its text must be found.
-    const open = get(threadAtom);
+    let open = get(threadAtom);
+    if (open?.id === job.threadId && standIns.delete(open.settings)) {
+      set(threadAtom, (open = { ...open }));
+    }
     if (open?.id === job.threadId && !open.metadata.incognito) {
       workspace.storedIds.delete(open.id);
       if (!workspace.chats.has(open.id)) {
@@ -1699,10 +1703,19 @@ export const updateThreadSettingsAtom = atom(
     const thread = get(threadAtom);
     if (!thread) return;
 
-    set(threadAtom, {
-      ...thread,
-      settings: { ...thread.settings, ...update },
-    });
+    const settings = { ...thread.settings, ...update };
+    const own = standIns.get(thread.settings);
+    if (own) {
+      const { modelConfig, ...rest } = update;
+      standIns.set(settings, {
+        ...own,
+        ...rest,
+        ...(modelConfig && {
+          modelConfig: withNewChoices(own.modelConfig, thread.settings.modelConfig, modelConfig),
+        }),
+      });
+    }
+    set(threadAtom, { ...thread, settings });
   }
 );
 
@@ -1712,6 +1725,36 @@ type SelectableModel = Pick<
 >;
 
 /** A chat's settings on another model: that model's defaults, and the rest as it was. */
+type ChatModelConfig = IThreadSettings<enabledModelsType>['modelConfig'];
+
+/** What a chat keeps past a change of model: choices about the chat, not settings of the model. */
+const getKeptChoices = (config: ChatModelConfig): Partial<ChatModelConfig> => ({
+  // Kept as chosen, even past a model without it: getSentThinking fits it to each model.
+  ...(config.reasoning && { reasoning: config.reasoning }),
+  // As is the reply limit, where null is Max: a request never asks for more than its model's.
+  ...(config.maxTokens !== undefined && { maxTokens: config.maxTokens }),
+  // Turned off, these stay off.
+  ...(config.pythonTool === false && { pythonTool: false }),
+  ...(config.imageSearch === false && { imageSearch: false }),
+  ...(config.webSearch === false && { webSearch: false }),
+  // Who searches, too: the next model's own search would send the queries to someone else.
+  ...(config.searchWith && { searchWith: config.searchWith }),
+  ...(config.searchAllowedIn && { searchAllowedIn: config.searchAllowedIn }),
+});
+
+/** `own` with the choices that changed from `before` to `after`, beside a stand-in. */
+const withNewChoices = (own: ChatModelConfig, before: ChatModelConfig, after: ChatModelConfig) => {
+  const was = getKeptChoices(before);
+  const is = getKeptChoices(after);
+  const next = { ...own };
+  for (const key of Object.keys({ ...was, ...is }) as (keyof ChatModelConfig)[]) {
+    if (was[key] === is[key]) continue;
+    delete next[key];
+    if (key in is) Object.assign(next, { [key]: is[key] });
+  }
+  return next;
+};
+
 export const getSettingsForModel = (
   settings: IThreadSettings<enabledModelsType>,
   name: string,
@@ -1724,21 +1767,7 @@ export const getSettingsForModel = (
     modelType: option?.type,
     modelConfig: {
       ...getDefaultModelConfig(name, option?.imageCapabilities, option?.videoCapabilities),
-      // Kept as chosen, even past a model without it: getSentThinking fits it to each model.
-      ...(settings.modelConfig.reasoning && { reasoning: settings.modelConfig.reasoning }),
-      // As is the reply limit, where null is Max: a request never asks for more than its model's.
-      ...(settings.modelConfig.maxTokens !== undefined && {
-        maxTokens: settings.modelConfig.maxTokens,
-      }),
-      // Turned off, these stay off: they are choices about the chat, not settings of the model.
-      ...(settings.modelConfig.pythonTool === false && { pythonTool: false }),
-      ...(settings.modelConfig.imageSearch === false && { imageSearch: false }),
-      ...(settings.modelConfig.webSearch === false && { webSearch: false }),
-      // Who searches, too: the next model's own search would send the queries to someone else.
-      ...(settings.modelConfig.searchWith && { searchWith: settings.modelConfig.searchWith }),
-      ...(settings.modelConfig.searchAllowedIn && {
-        searchAllowedIn: settings.modelConfig.searchAllowedIn,
-      }),
+      ...getKeptChoices(settings.modelConfig),
     },
   }) as IThreadSettings<enabledModelsType>;
 
@@ -1751,6 +1780,32 @@ export const selectThreadModelAtom = atom(
     set(threadAtom, { ...thread, settings: getSettingsForModel(thread.settings, name, option) });
   }
 );
+
+/**
+ * Settings with a model that stands in for a chat's own, whose key is gone, and the chat's own.
+ * Only those are saved until something is sent, so that opening a chat never changes it.
+ */
+const standIns = new WeakMap<
+  IThreadSettings<enabledModelsType>,
+  IThreadSettings<enabledModelsType>
+>();
+
+/** The chat with its own model, where another one stands in for it. */
+export const withOwnModel = (chat: IThread<enabledModelsType>): IThread<enabledModelsType> => {
+  const own = standIns.get(chat.settings);
+  return own ? { ...chat, settings: own } : chat;
+};
+
+/** The chat with a model standing in for its own until something is sent. */
+export const withStandIn = (
+  chat: IThread<enabledModelsType>,
+  option: ModelOption
+): IThread<enabledModelsType> => {
+  const { settings: own } = withOwnModel(chat);
+  const settings = getSettingsForModel(own, option.name, option);
+  standIns.set(settings, own);
+  return { ...chat, settings };
+};
 
 export type IThreads = IThread<enabledModelsType>[];
 
@@ -2294,7 +2349,8 @@ onStorageOutdated(waitForPersistence);
 // Threads are written immediately. The sidebar re-reads storage on every thread change,
 // so a delayed write would show stale names.
 export const threadSaveEffect = atomEffect((get, set) => {
-  const thread = get(threadAtom);
+  const open = get(threadAtom);
+  const thread = open && withOwnModel(open);
   const workspaceReady = get(workspaceReadyAtom);
   // A new chat is kept from its first message, so empty chats never pile up in the list.
   const hasMessages = get(openThreadHasMessagesAtom);

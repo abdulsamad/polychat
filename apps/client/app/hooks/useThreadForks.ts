@@ -13,6 +13,7 @@ import {
   threadMessagesAtom,
   threadsRefreshAtom,
   waitForPersistence,
+  withOwnModel,
   workspaceReadyAtom,
   type IThreads,
 } from '@/store';
@@ -150,7 +151,7 @@ export const useThreadForks = () => {
         const root =
           threads.find(({ id }) => id === rootId) ?? (rootId === source.id ? source : null);
 
-        const fork = createFork(source, store.get(threadMessagesAtom)[source.id] || [], messageId, {
+        const fork = createFork(withOwnModel(source), store.get(threadMessagesAtom)[source.id] || [], messageId, {
           ...options,
           name: getForkName(root?.metadata.name ?? 'an earlier chat', family),
         });
