@@ -53,6 +53,8 @@ pnpm dev:local
 
 Open <http://localhost:3000>. The [development guide](docs/development.md) has every variable and the production proxy setup.
 
+To try chat features without a provider key, use the [mock models](docs/development.md#mock-models-try-features-without-a-provider-key).
+
 ## Built with
 
 React 19, React Router 8, TypeScript 7, Tailwind CSS 4, the Vercel AI SDK, Clerk, and Hono on AWS Lambda. [Architecture](ARCHITECTURE.md)

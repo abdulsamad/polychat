@@ -10,6 +10,7 @@ import { isTurnTaken, takeTurn } from '@/utils/take-turn';
 
 import {
   assistantsAtom,
+  byokProviderRequestAtom,
   cancelQueuedChatJobAtom,
   clearThreadChatErrorAtom,
   configAtom,
@@ -39,7 +40,13 @@ import { abortThreadStream } from '@/utils/chat-stream-registry';
 import { getProviderKey, getProviderKeyStatus } from '@/utils/byok-vault';
 import { providerForModel } from '@/utils/byok-providers';
 import { getRequestProblem } from '@/utils/offline-account';
-import { canRunPython, getRequestKeys, hasLockedRequestKey } from '@/utils/request-keys';
+import {
+  canRunPython,
+  describeMissingKey,
+  getMissingKeyProvider,
+  getRequestKeys,
+  hasLockedRequestKey,
+} from '@/utils/request-keys';
 import { findAssistant, getActiveProfile } from '@/utils/assistants';
 import { getProjectInstructions, getProjectWithFiles, isProjectSearchOn } from '@/utils/projects';
 import { canModelReadFiles, isPaidVideo } from '@/utils/message-actions';
@@ -52,6 +59,7 @@ import { getNameFromPrompt } from '@/utils/thread-forks';
 import { appendToDraft, textToEditorHtml } from '@/utils/editor-html';
 import { MAX_IMAGE_ATTACHMENTS } from '@/utils';
 import { useByokModelAvailability, type ModelOption } from './useByokModelAvailability';
+import { useSettingsPanel } from './useUrlPanel';
 import { useVaultUnlock } from './useVaultUnlock';
 
 const EARLIER_PROMPT_WAITS =
@@ -86,22 +94,40 @@ const useSubmitMessage = () => {
   const accountId = user?.id ?? getAnonymousWorkspaceAccount();
   const { findModel } = useByokModelAvailability();
   const { unlockProviders } = useVaultUnlock();
+  const setByokProviderRequest = useSetAtom(byokProviderRequestAtom);
+  const { openSettings } = useSettingsPanel();
   // Nothing is offered again while another tab is sending: what it left is its own to send.
   const { retryableMessage, unsentAfter } = useAtomValue(retryRunAtom);
 
   /** Says why a request can't go now, before anything in the chat changes for it. */
   const isRefused = useCallback(
-    ({
-      model,
-      modelProvider,
-    }: Pick<IThreadSettings<enabledModelsType>, 'model' | 'modelProvider'>) => {
-      const provider = providerForModel(model, modelProvider);
+    (
+      settings: Pick<IThreadSettings<enabledModelsType>, 'model' | 'modelProvider' | 'modelType'>
+    ) => {
+      const provider = providerForModel(settings.model, settings.modelProvider);
       const hasKey = getProviderKeyStatus(accountId, provider) !== 'missing';
       const problem = getRequestProblem(provider, hasKey);
-      if (problem) toast.info(problem, { id: 'request-refused' });
-      return Boolean(problem);
+      // Each sets the button, as a toast shown again under its id keeps the one it had.
+      if (problem) {
+        toast.info(problem, { id: 'request-refused', action: undefined, duration: undefined });
+        return true;
+      }
+      const missing = getMissingKeyProvider(accountId, settings);
+      if (!missing) return false;
+      toast.info(describeMissingKey(missing), {
+        id: 'request-refused',
+        duration: 10_000,
+        action: {
+          label: missing === 'ollama' ? 'Add address' : 'Add key',
+          onClick: () => {
+            setByokProviderRequest(missing);
+            openSettings('byok');
+          },
+        },
+      });
+      return true;
     },
-    [accountId]
+    [accountId, openSettings, setByokProviderRequest]
   );
 
   // What sends reads the chat from the store: a press before it may have changed the chat since

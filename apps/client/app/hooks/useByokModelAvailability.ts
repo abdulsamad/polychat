@@ -17,6 +17,7 @@ import {
   type ByokProvider,
 } from '@/utils/byok-vault';
 import { getAnonymousWorkspaceAccount } from '@/utils/storage';
+import { isMockKey } from '@/utils/mock-key';
 import {
   hasOpenAIVisionModelId,
   hasReasoningModelId,
@@ -408,6 +409,7 @@ const providerHeaders = (provider: Exclude<ByokProvider, 'ollama'>, apiKey: stri
  */
 export const isProviderKeyRejected = async (provider: ByokProvider, apiKey: string) => {
   if (provider === 'ollama') return false;
+  if (import.meta.env.DEV && isMockKey(provider, apiKey)) return false;
   const endpoint =
     provider === 'openrouter' ? 'https://openrouter.ai/api/v1/key' : providerEndpoints[provider];
   try {
@@ -429,8 +431,25 @@ export const hasOllamaModels = (baseUrl: string) =>
     () => undefined
   );
 
-const fetchProviderModels = async (provider: ByokProvider, apiKey: string, signal: AbortSignal) => {
+export const fetchProviderModels = async (
+  provider: ByokProvider,
+  apiKey: string,
+  signal: AbortSignal
+) => {
   if (provider === 'ollama') return fetchOllamaModels(apiKey, signal);
+  if (import.meta.env.DEV && isMockKey(provider, apiKey)) {
+    const { getMockModelId, mockScenarios } = await import('utils/src/mock-model');
+    return Object.entries(mockScenarios).map(([scenario, label]) =>
+      toModelOption(
+        provider,
+        getMockModelId(provider, scenario as keyof typeof mockScenarios),
+        `Mock: ${label}`,
+        undefined,
+        false,
+        scenario === 'thinking'
+      )
+    );
+  }
 
   const headers = providerHeaders(provider, apiKey);
   const endpoint =
