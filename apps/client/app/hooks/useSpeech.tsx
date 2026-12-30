@@ -17,6 +17,8 @@ import { voiceLevel } from '@/utils/voice-level';
 
 export const PROBLEM_TEXT: Record<SpeechProblem, string> = {
   blocked: "The microphone is blocked. Allow it for this site in your browser's settings.",
+  'download-gone':
+    'The voice download is gone from this browser. Get it again, or turn it off, in Settings.',
   failed: "Voice input didn't work. Try again.",
   language: "Voice input doesn't support your language here. You can change it in Settings.",
   'no-microphone': "No microphone was found, or it can't be used right now.",

@@ -1,5 +1,7 @@
 export type SpeechProblem =
   | 'blocked'
+  /** The model a person chose is no longer in this browser. */
+  | 'download-gone'
   | 'failed'
   | 'language'
   | 'no-microphone'

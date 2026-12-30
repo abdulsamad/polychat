@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, mock, test } from 'node:test';
 
+import { speechEngine } from '..';
 import { deviceSpeechEngine } from './engine';
 import source from './files.json';
 import {
@@ -37,7 +38,22 @@ const standIn = (file: { name: string; size: number; sha256: string; mirror?: un
 const english = findVoicePack('en-US')!.pack;
 const hindi = findVoicePack('hi-IN')!.pack;
 let isOnline = true;
+const stored = new Map<string, string>();
+Object.assign(globalThis, {
+  window: {
+    SpeechRecognition: class {
+      start() {
+        browserStarts += 1;
+      }
+    },
+    localStorage: {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => void stored.set(key, value),
+    },
+  },
+});
 let soundAsked: unknown[] = [];
+let browserStarts = 0;
 let canLoad = true;
 let isAsking = false;
 let microphoneError: string | undefined;
@@ -99,8 +115,10 @@ const getAsked = () => worker.asked.map(({ type }) => type);
 
 beforeEach(async () => {
   resetCaches();
+  stored.clear();
   isOnline = true;
   soundAsked = [];
+  browserStarts = 0;
   canLoad = true;
   isAsking = false;
   microphoneError = undefined;
@@ -281,8 +299,24 @@ test('a pack the chats pushed out is not downloaded again unasked', async () => 
   await addEnglish();
   stores.clear();
   const { problem } = await deviceSpeechEngine.listen('en-US').result;
-  assert.equal(problem, 'failed');
+  assert.equal(problem, 'download-gone');
+  // Nor does the browser's own recognition get the voice instead, also after a failed download.
+  assert.equal(speechEngine.isSupported('en-US'), true);
+  isOnline = false;
+  await addEnglish();
+  assert.equal((await speechEngine.listen('en-US').result).problem, 'download-gone');
+  assert.equal(browserStarts, 0);
+  await removePack(english);
   assert.equal(deviceSpeechEngine.isSupported('en-US'), false);
+  void speechEngine.listen('en-US').result;
+  assert.equal(browserStarts, 1);
+});
+
+test('a chosen pack is used before the page has looked at what is here', async () => {
+  stored.set('voice-packs-chosen', JSON.stringify([english.file.name]));
+  assert.equal(getPacksState().kept.size, 0);
+  assert.equal((await speechEngine.listen('en-US').result).problem, 'download-gone');
+  assert.equal(browserStarts, 0);
 });
 
 test('trying a new pack out leaves the one in use alone', async () => {

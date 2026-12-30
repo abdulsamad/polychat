@@ -13,6 +13,7 @@ import {
   downloadPack,
   findVoicePack,
   getDownloadSize,
+  isPackChosen,
   removePack,
   stopPackDownload,
   voicePacks,
@@ -46,6 +47,9 @@ const PROBLEM_TEXT: Record<PackProblem, string> = {
   'no-room': "There isn't enough room for it in this browser.",
   unreachable: "It couldn't be downloaded. Check your connection and try again.",
 };
+
+const GONE_TEXT =
+  'The download is gone from this browser, which may have needed the room. Voice input waits until you get it again or turn it off.';
 
 const row = 'flex flex-wrap items-center justify-between gap-x-6 gap-y-2 sm:flex-nowrap';
 const note = 'text-xs text-pretty text-muted-foreground';
@@ -85,8 +89,10 @@ const VoiceInputSection = ({ sectionRef, onSaved }: VoiceInputSectionProps) => {
   const { text: languageName } = getVoiceInputLanguage(config);
   const pack = findVoicePack(tag)?.pack;
   const isKept = pack && kept.has(pack.file.name);
+  const isGone = (shown: VoicePack) =>
+    isPackChosen(shown) && !kept.has(shown.file.name) && running?.pack !== shown;
   /** Without a pack, only the browser's own can be there. */
-  const hasOther = !isKept && speechEngine.isSupported(tag);
+  const hasOther = !(pack && isPackChosen(pack)) && speechEngine.isSupported(tag);
   const others = sortedPacks.filter((other) => other !== pack);
   const isDetecting = isLanguageDetected(config);
   const keptLanguages = listNames.format(
@@ -166,6 +172,14 @@ const VoiceInputSection = ({ sectionRef, onSaved }: VoiceInputSectionProps) => {
     );
   };
 
+  const renderTurnOff = (shown: VoicePack) => (
+    <p className={note}>
+      <InlineButton onClick={() => remove(shown)}>
+        Turn off TinyASR for {getPackName(shown)}
+      </InlineButton>
+    </p>
+  );
+
   const renderProgress = (shown: VoicePack) => {
     if (running?.pack !== shown) return null;
     const { loaded, total } = running;
@@ -200,7 +214,7 @@ const VoiceInputSection = ({ sectionRef, onSaved }: VoiceInputSectionProps) => {
             Language you speak
           </label>
           <span id={`${id}-language-note`} className={note}>
-            {isDetecting
+            {isDetecting && kept.size
               ? `Listens for ${keptLanguages}.`
               : "Only for voice input. It doesn't change the replies."}
           </span>
@@ -223,7 +237,8 @@ const VoiceInputSection = ({ sectionRef, onSaved }: VoiceInputSectionProps) => {
             </SelectItem>
             {canRun && (
               <SelectItem value={DETECT} disabled={!kept.size}>
-                Detect automatically{kept.size ? '' : ' (needs a download)'}
+                Detect automatically
+                {kept.size || config.voiceInputLanguage === DETECT ? '' : ' (needs a download)'}
               </SelectItem>
             )}
             {languages.map(({ code, text }) => (
@@ -248,15 +263,18 @@ const VoiceInputSection = ({ sectionRef, onSaved }: VoiceInputSectionProps) => {
                     }`
                   : problem?.pack === pack
                     ? PROBLEM_TEXT[problem.kind]
-                    : isKept && running?.pack !== pack
-                      ? `TinyASR is on for ${isDetecting ? keptLanguages : getPackName(pack)}. Your voice stays on this device.`
-                      : `Uses TinyASR, a speech model by Telegram, for ${getPackName(pack)}. It runs on this device, so your voice isn't sent to anyone and it works offline.`}
+                    : isGone(pack)
+                      ? GONE_TEXT
+                      : isKept && running?.pack !== pack
+                        ? `TinyASR is on for ${isDetecting ? keptLanguages : getPackName(pack)}. Your voice stays on this device.`
+                        : `Uses TinyASR, a speech model by Telegram, for ${getPackName(pack)}. It runs on this device, so your voice isn't sent to anyone and it works offline.`}
               </p>
             </div>
             {pack && renderAction(pack)}
           </div>
           {pack && renderProgress(pack)}
-          {pack && !isKept && !running && (
+          {pack && isGone(pack) && renderTurnOff(pack)}
+          {pack && !isKept && !running && !isGone(pack) && (
             <p className={note}>
               {hasOther
                 ? "Until then, your browser's own voice input is used."
@@ -290,15 +308,18 @@ const VoiceInputSection = ({ sectionRef, onSaved }: VoiceInputSectionProps) => {
                   <div className={row}>
                     <div className="grid gap-1">
                       <h4 className="text-sm font-medium">{getPackName(other)}</h4>
-                      {(problem?.pack === other || kept.has(other.file.name)) && (
+                      {(problem?.pack === other || isPackChosen(other)) && (
                         <p className={note}>
                           {problem?.pack === other
                             ? PROBLEM_TEXT[problem.kind]
-                            : isDetecting
-                              ? 'Downloaded. Just speak.'
-                              : `Downloaded, but not in use, as you speak ${languageName}.`}
+                            : isGone(other)
+                              ? GONE_TEXT
+                              : isDetecting
+                                ? 'Downloaded. Just speak.'
+                                : `Downloaded, but not in use, as you speak ${languageName}.`}
                         </p>
                       )}
+                      {isGone(other) && renderTurnOff(other)}
                       {kept.has(other.file.name) && !isInUse && !isDetecting && (
                         <p className={`flex flex-wrap gap-x-3 gap-y-1 ${note}`}>
                           {getPackLanguages(other).map(({ code, text }) => (

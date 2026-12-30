@@ -15,7 +15,8 @@ export const canFindLanguage = deviceSpeechEngine.isSupported;
 
 /**
  * The engine voice input uses: the model a person downloaded for the language, or else the browser's
- * own recognition. Engines are chosen here and nowhere else.
+ * own recognition. Never the browser's in place of a model that went missing, as it may send the voice
+ * away. Engines are chosen here and nowhere else.
  */
 export const speechEngine: SpeechEngine = {
   isSupported: (language) =>
