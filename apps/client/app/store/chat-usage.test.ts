@@ -15,7 +15,13 @@ import {
 const CHAT = 'chat';
 const live = (id: string): LiveReply => ({
   id: id as LiveReply['id'],
-  read: () => ({ timing: { totalMs: 1 }, firecrawlCredits: 0, written: '', thought: '' }),
+  read: () => ({
+    model: 'claude',
+    timing: { totalMs: 1 },
+    firecrawlCredits: 0,
+    written: '',
+    thought: '',
+  }),
 });
 const reply = (id: string, metadata: object = {}, rest: object = {}) =>
   ({

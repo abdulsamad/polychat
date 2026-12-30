@@ -10,6 +10,7 @@ import {
   type IMessage,
 } from '@/store';
 import type { LiveFigures } from '@/utils/live-usage';
+import { getModelUsage } from '@/utils/model-usage';
 import { holdReplacedReplies, listReplyUsage } from '@/utils/reply-usage';
 import { getThreadStats } from '@/utils/thread-stats';
 
@@ -40,6 +41,7 @@ const getChatUsage = (counted: readonly IMessage[]) => {
   const messages = [...counted];
   return {
     stats: getThreadStats(messages),
+    models: getModelUsage(messages),
     replyCount: messages.filter(({ role }) => role === 'assistant').length,
     /** Those that something is known of. */
     replies: listReplyUsage(messages),
