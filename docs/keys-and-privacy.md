@@ -52,6 +52,10 @@ a passkey prompt. Nothing is unlocked on page load and the app stays usable whil
 locked. The first action that needs a saved key, such as sending a message, opens the
 passkey prompt, and the unlock dialog appears only if that does not work.
 
+A correct passphrase unlocks as you type it, shortly after the last key press. The check runs
+in the browser and sends nothing. A wrong passphrase is reported only when you press Enter or
+the unlock button, and a field that a password manager filled by itself waits for that too.
+
 After a successful unlock, the vault stays available for the browser tab, including
 file-picker transitions and reloads. PolyChat stores a tab-scoped copy of the vault key in
 `sessionStorage` so it can reopen the encrypted IndexedDB vault after a reload; provider
