@@ -60,7 +60,8 @@ try {
     outExtension: { '.js': '.mjs' },
     tsconfig: 'apps/client/tsconfig.json',
     external: ['node:*'],
-    define: { 'import.meta.env': '{}' },
+    // As in development, so the key `mock` gives the scripted models.
+    define: { 'import.meta.env': '{"DEV":true}' },
     loader: { '.css': 'empty', '.svg': 'dataurl' },
     plugins: [raw],
     // Some packages still call require, which ES modules don't have.
