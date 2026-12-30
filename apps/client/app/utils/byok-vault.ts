@@ -288,7 +288,12 @@ const requireUnlocked = (accountId: string) => {
 const keepsSureMethod = (passkeys: PasskeyEntry[], recovery?: PassphraseRecovery) =>
   Boolean(recovery) || passkeys.some(({ kdf }) => kdf === 'hkdf');
 
-const activate = async (accountId: string, envelope: VaultEnvelope, vaultKeyRaw: Uint8Array) => {
+const activate = async (
+  accountId: string,
+  envelope: VaultEnvelope,
+  vaultKeyRaw: Uint8Array,
+  signal?: AbortSignal
+) => {
   const vaultKey = await importAesKey(vaultKeyRaw);
   const plaintext = await decrypt(vaultKey, envelope.cipher, accountId, 'payload');
   const keys: unknown = JSON.parse(new TextDecoder().decode(plaintext));
@@ -297,6 +302,7 @@ const activate = async (accountId: string, envelope: VaultEnvelope, vaultKeyRaw:
   if (activeAccount !== accountId) {
     throw new VaultError('locked', 'The account changed. Unlock again.');
   }
+  if (signal?.aborted) throw new VaultError('cancelled', 'The unlock was cancelled.');
   activeAccount = accountId;
   activeKey = vaultKey;
   activeKeyRaw = vaultKeyRaw;
@@ -558,8 +564,15 @@ export const unlockWithPasskey = async (accountId: string) => {
   }
   await activate(accountId, envelope, vaultKeyRaw);
 };
-/** Unlocks with the backup passphrase. Never starts a passkey prompt. */
-export const unlockWithPassphrase = async (accountId: string, passphrase: string) => {
+/**
+ * Unlocks with the backup passphrase. Never starts a passkey prompt. Once `signal` is aborted,
+ * a check still running leaves the keys locked, even when the passphrase is correct.
+ */
+export const unlockWithPassphrase = async (
+  accountId: string,
+  passphrase: string,
+  signal?: AbortSignal
+) => {
   const envelope = await requireEnvelope(accountId);
   if (!envelope.recovery) throw new VaultError('failed', 'No passphrase is set for these keys.');
   let vaultKeyRaw: Uint8Array;
@@ -573,7 +586,7 @@ export const unlockWithPassphrase = async (accountId: string, passphrase: string
   } catch {
     throw new VaultError('wrong-passphrase', 'Incorrect passphrase.');
   }
-  await activate(accountId, envelope, vaultKeyRaw);
+  await activate(accountId, envelope, vaultKeyRaw, signal);
 };
 
 /** Adds another passkey to the unlocked vault. */
