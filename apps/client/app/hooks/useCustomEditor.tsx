@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useEditor, type Editor } from '@tiptap/react';
 import { Placeholder } from '@tiptap/extensions';
 import { useAtom, useSetAtom, useStore } from 'jotai';
@@ -18,6 +18,7 @@ import {
   threadAssistantAtom,
   threadAtom,
   waitingFilesAtom,
+  type ReadingFile,
 } from '@/store/index';
 import type { ImageAttachment } from 'utils';
 import { useAtomValue } from 'jotai';
@@ -52,6 +53,7 @@ import {
   OLD_OFFICE_ACCEPT,
   type FileToAttach,
 } from '@/utils/read-attachments';
+import { getTaskAccept, getTaskInsert, isTaskFile, type StarterTask } from '@/utils/starter-tasks';
 import usePartlyReadNote from './usePartlyReadNote';
 import usePicturesNote from './usePicturesNote';
 import useChatProjectText from './useChatProjectText';
@@ -70,7 +72,15 @@ import useSubmitMessage from './useSubmitMessage';
 import { useWebSearch } from './useWebSearch';
 
 // The placeholder reads this on every repaint: who answers, and that a prompt waits for a reply.
-const placeholderState = { isReplying: false, isEditingPicture: false, assistantName: '' };
+const placeholderState = {
+  isReplying: false,
+  isEditingPicture: false,
+  assistantName: '',
+  modelType: 'text',
+};
+
+/** Those still running, for a task pressed while its file is being read. */
+const runningReads = new Set<Promise<ImageAttachment[]>>();
 
 const extensions = [
   composerKit,
@@ -82,7 +92,9 @@ const extensions = [
           ? 'Describe the change...'
           : placeholderState.assistantName
             ? `Message ${placeholderState.assistantName}...`
-            : 'Ask anything...',
+            : placeholderState.modelType !== 'text'
+              ? `Describe the ${placeholderState.modelType}...`
+              : 'Ask anything...',
   }),
 ];
 
@@ -125,7 +137,8 @@ const useCustomEditor = () => {
   const selectedModel = thread ? findModel(thread.settings.model) : undefined;
   const assistant = useAtomValue(threadAssistantAtom);
   // Image and video models take no instructions.
-  const isTextModel = (selectedModel?.type ?? thread?.settings.modelType ?? 'text') === 'text';
+  const modelType = selectedModel?.type ?? thread?.settings.modelType ?? 'text';
+  const isTextModel = modelType === 'text';
   const assistantName = isTextModel ? (assistant?.name ?? '') : '';
   const canAttachImages = Boolean(
     selectedModel?.type === 'text'
@@ -168,11 +181,11 @@ const useCustomEditor = () => {
     [store]
   );
 
-  const addImageFiles = useCallback(
-    async (files: FileToAttach[] | FileList) => {
+  const attachFiles = useCallback(
+    async (files: FileToAttach[] | FileList): Promise<ImageAttachment[]> => {
       if (!canAttach) {
         toast.error('This model does not accept attachments.');
-        return;
+        return [];
       }
 
       const selectedFiles: FileToAttach[] = Array.from(files);
@@ -182,7 +195,7 @@ const useCustomEditor = () => {
         : MAX_IMAGE_ATTACHMENTS - held.length;
       if (!isByok && remainingSlots <= 0) {
         toast.error(`You can attach up to ${MAX_IMAGE_ATTACHMENTS} files.`);
-        return;
+        return [];
       }
 
       const supportedFiles = selectedFiles.filter((file) =>
@@ -225,8 +238,21 @@ const useCustomEditor = () => {
 
       const attachments = await readFiles(fitting);
       setImageAttachments((current) => [...current, ...attachments]);
+      return attachments;
     },
     [canAttach, canAttachType, getChatFiles, isByok, readFiles, setImageAttachments, store]
+  );
+
+  /** Resolves to those that were attached. */
+  const addImageFiles = useCallback(
+    (files: FileToAttach[] | FileList) => {
+      const read = attachFiles(files);
+      const forget = () => runningReads.delete(read);
+      runningReads.add(read);
+      read.then(forget, forget);
+      return read;
+    },
+    [attachFiles]
   );
 
   const attachableKinds = [
@@ -303,6 +329,11 @@ const useCustomEditor = () => {
     canDrop: (drag) => !getDropState(drag).refused,
     onDrop: (files) => void addImageFiles(files),
   });
+
+  const taskAccept = useMemo(
+    () => (selectedModel || !isListing ? getTaskAccept(canAttachType) : undefined),
+    [canAttachType, isListing, selectedModel]
+  );
 
   const isEditingPicture = imageAttachments.some(({ editOf }) => editOf);
   const removeImageAttachment = useCallback((id: string) => {
@@ -390,6 +421,98 @@ const useCustomEditor = () => {
     return { prompt, html: editor.isEmpty ? '' : editor.getHTML(), files };
   }, [editor, getChatFiles, store]);
 
+  /** Adds a task's text, `isLate` when its file took a while to read and the person went on. */
+  const addTaskText = useCallback(
+    (text: string, isLate = false) => {
+      if (!editor || editor.isDestroyed) {
+        setEditorState((draft) => {
+          const insert = getTaskInsert(draft, text);
+          return insert ? (insert.isAfter ? draft : '') + insert.html : draft;
+        });
+        return;
+      }
+      const insert = getTaskInsert(editor.getHTML(), text);
+      const parseOptions = { preserveWhitespace: 'full' } as const;
+      if (insert?.isAfter) {
+        editor.commands.insertContentAt(editor.state.doc.content.size, insert.html, {
+          updateSelection: false,
+          parseOptions,
+        });
+      } else if (insert) {
+        editor.commands.setContent(insert.html, { emitUpdate: true, parseOptions });
+      }
+      if (!isLate) {
+        editor.commands.focus(insert ? 'end' : null);
+        return;
+      }
+      // The cursor stays with someone who is writing, here or anywhere else.
+      const isWriting =
+        (editor.isFocused && insert?.isAfter) ||
+        document.activeElement?.closest('input, textarea, [role="dialog"], [role="alertdialog"]');
+      if (insert && !isWriting) editor.commands.focus('end');
+    },
+    [editor, setEditorState]
+  );
+
+  /** Files picked for a task before the model was known. They show as being read until it is. */
+  const earlyPicks = useRef<{ entry: ReadingFile; file: File; text: string }[]>([]);
+  const addTaskFiles = useCallback(
+    (files: File[], text: string) => {
+      if (taskAccept) {
+        void addImageFiles(files).then((attached) => {
+          if (attached.length) addTaskText(text, true);
+        });
+        return;
+      }
+      const picks = files.map((file) => ({
+        entry: {
+          id: crypto.randomUUID(),
+          name: file.name,
+          size: file.size,
+          mediaType: getFileMediaType(file),
+        },
+        file,
+        text,
+      }));
+      earlyPicks.current.push(...picks);
+      store.set(readingFilesAtom, (current) => [...current, ...picks.map(({ entry }) => entry)]);
+    },
+    [addImageFiles, addTaskText, store, taskAccept]
+  );
+  useEffect(() => {
+    if (!taskAccept) return;
+    for (const { entry, file, text } of earlyPicks.current.splice(0)) {
+      // Taken out by the person while it waited.
+      if (!store.get(readingFilesAtom).includes(entry)) continue;
+      cancelReading(entry.id);
+      addTaskFiles([file], text);
+    }
+  }, [addTaskFiles, cancelReading, store, taskAccept]);
+  useEffect(
+    () => () => {
+      for (const { entry } of earlyPicks.current.splice(0)) cancelReading(entry.id);
+    },
+    [cancelReading]
+  );
+
+  /** Starts a task whose file is here or being read, or that needs none. False if it has to be picked. */
+  const beginTask = useCallback(
+    ({ file: kind, text }: StarterTask) => {
+      if (!kind || store.get(composerAttachmentsAtom).some((file) => isTaskFile(kind, file))) {
+        addTaskText(text);
+        return true;
+      }
+      if (!store.get(readingFilesAtom).some((file) => isTaskFile(kind, file))) return false;
+      for (const read of runningReads) {
+        void read.then((attached) => {
+          if (attached.some((file) => isTaskFile(kind, file))) addTaskText(text, true);
+        });
+      }
+      return true;
+    },
+    [addTaskText, store]
+  );
+
   const handleSubmit = useCallback(async () => {
     // Enter pressed again during the unlock would send the message twice once it is done.
     if (!editor || isUnlocking.current || !readMessage()) return false;
@@ -452,9 +575,10 @@ const useCustomEditor = () => {
     placeholderState.isReplying = isChatLoading;
     placeholderState.assistantName = assistantName;
     placeholderState.isEditingPicture = isEditingPicture;
+    placeholderState.modelType = modelType;
     // An empty transaction repaints the placeholder; nothing in the document changes.
     if (editor && !editor.isDestroyed) editor.view.dispatch(editor.state.tr);
-  }, [assistantName, editor, isChatLoading, isEditingPicture]);
+  }, [assistantName, editor, isChatLoading, isEditingPicture, modelType]);
 
   // Gemini before 3 drops the image tool while it searches.
   const webSearch = useWebSearch(selectedModel);
@@ -558,6 +682,8 @@ const useCustomEditor = () => {
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
 
+    // The draft changed after this render, whose text would undo that and move the cursor.
+    if (store.get(editorAtom) !== editorState) return;
     // An empty list has no text, but it isn't nothing: put in again, it would lose the cursor.
     if (editor.getHTML() === editorState || (editor.isEmpty && !editorState)) return;
 
@@ -569,7 +695,7 @@ const useCustomEditor = () => {
     // focus stays in the message being edited.
     if (document.activeElement?.matches('input, textarea')) return;
     editor.commands.focus('end');
-  }, [editor, editorState]);
+  }, [editor, editorState, store]);
 
   // After the above, which can change what the composer holds.
   useEffect(() => {
@@ -697,6 +823,9 @@ const useCustomEditor = () => {
       ...(canAttachDocuments ? [...DOCUMENT_ACCEPT, ...OLD_OFFICE_ACCEPT] : []),
     ].join(','),
     addImageFiles,
+    taskAccept,
+    addTaskFiles,
+    beginTask,
     editPicture: canEditPictures ? editPicture : undefined,
     removeImageAttachment,
     dropTargetRef,
