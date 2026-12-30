@@ -57,6 +57,7 @@ import usePicturesNote from './usePicturesNote';
 import useChatProjectText from './useChatProjectText';
 import useReadFiles, { describeReading } from './useReadFiles';
 import useSentDocument from './useSentDocument';
+import type useSpeech from './useSpeech';
 import { useByokModelAvailability } from './useByokModelAvailability';
 import useFileDrop, {
   formatList,
@@ -106,7 +107,7 @@ const getPrompt = (editor: Editor | null) =>
 
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-const useCustomEditor = () => {
+const useCustomEditor = (speech: ReturnType<typeof useSpeech>) => {
   const [editorState, setEditorState] = useAtom(editorAtom);
   const thread = useAtomValue(threadAtom);
   const { user } = useUser();
@@ -390,7 +391,13 @@ const useCustomEditor = () => {
     return { prompt, html: editor.isEmpty ? '' : editor.getHTML(), files };
   }, [editor, getChatFiles, store]);
 
+  const { status: speechStatus, stop: stopSpeech } = speech;
   const handleSubmit = useCallback(async () => {
+    // What is being said belongs to this message, so it is added first and Enter then sends it.
+    if (speechStatus !== 'idle') {
+      stopSpeech();
+      return false;
+    }
     // Enter pressed again during the unlock would send the message twice once it is done.
     if (!editor || isUnlocking.current || !readMessage()) return false;
     const chatId = store.get(threadAtom)?.id;
@@ -444,6 +451,8 @@ const useCustomEditor = () => {
     setImageAttachments,
     setWaitingFiles,
     store,
+    speechStatus,
+    stopSpeech,
     submitMessage,
     unlockThreadKey,
   ]);

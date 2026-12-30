@@ -1,139 +1,68 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
-import { useAtom, useAtomValue } from 'jotai';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useSetAtom, useStore } from 'jotai';
+import { toast } from 'sonner';
 
-import { configAtom, editorAtom } from '@/store';
-import { speechLog, speechGrammer, IS_SPEECH_RECOGNITION_SUPPORTED } from '@/utils';
-import { escapeHtml } from '@/utils/editor-html';
+import { configAtom, editorAtom, workspaceReadyAtom } from '@/store';
+import { getLanguageTag } from '@/utils';
+import { appendToDraft, textToEditorHtml } from '@/utils/editor-html';
+import { getActiveWorkspaceAccount } from '@/utils/storage';
+import { speechEngine, type SpeechProblem, type SpeechSession } from '@/utils/speech-to-text';
 
+const PROBLEM_TEXT: Record<SpeechProblem, string> = {
+  blocked: "The microphone is blocked. Allow it for this site in your browser's settings.",
+  failed: "Voice input didn't work. Try again.",
+  language: "Voice input doesn't support your language here. You can change it in Settings.",
+  'no-microphone': "No microphone was found, or it can't be used right now.",
+  'nothing-heard': 'Nothing was heard. Check your microphone and try again.',
+  'turned-off':
+    "Speech recognition is turned off in this browser, or doesn't support your language.",
+  unreachable: "The speech service can't be reached. Check your connection and try again.",
+};
+
+/** Voice input into the message box, whichever engine turns the speech into text. */
 const useSpeech = () => {
-  const { language } = useAtomValue(configAtom);
-  const [, setEditorState] = useAtom(editorAtom);
-  const [isListening, setIsListening] = useState(false);
-  const [isTranscribing, setIsTranscribing] = useState(false);
+  const store = useStore();
+  const setEditorState = useSetAtom(editorAtom);
+  const [status, setStatus] = useState<'idle' | 'listening' | 'transcribing'>('idle');
+  const sessionRef = useRef<SpeechSession | null>(null);
 
-  const recognition = useRef<SpeechRecognition | null>(null);
-  const transcript = useRef('');
-  const isFinalizing = useRef(false);
+  const start = useCallback(async () => {
+    if (sessionRef.current) return;
+    const accountId = getActiveWorkspaceAccount();
+    const session = speechEngine.listen(getLanguageTag(store.get(configAtom).language));
+    sessionRef.current = session;
+    setStatus('listening');
 
-  const insertTranscript = useCallback(
-    (text: string) => {
-      const paragraph = `<p>${escapeHtml(text)}</p>`;
-
-      setEditorState((current) => (current.trim() ? `${current}${paragraph}` : paragraph));
-      setIsTranscribing(false);
-    },
-    [setEditorState]
-  );
-
-  const finalizeTranscript = useCallback(() => {
-    if (isFinalizing.current) return;
-
-    const text = transcript.current.trim();
-    transcript.current = '';
-    setIsListening(false);
-
-    if (!text) {
-      setIsTranscribing(false);
-      return;
+    const { text, problem } = await session.result;
+    // Also when the composer is gone by now, as the draft outlives it, but never to someone else.
+    // While accounts change, the draft is cleared before the active account is a new one.
+    if (text && store.get(workspaceReadyAtom) && getActiveWorkspaceAccount() === accountId) {
+      setEditorState((draft) => appendToDraft(draft, textToEditorHtml(text)));
     }
+    if (sessionRef.current !== session) return;
+    sessionRef.current = null;
+    setStatus('idle');
+    if (!problem) return;
+    const show = problem === 'nothing-heard' ? toast.info : toast.error;
+    show(PROBLEM_TEXT[problem], { id: 'voice-input' });
+  }, [setEditorState, store]);
 
-    isFinalizing.current = true;
-    insertTranscript(text);
-    isFinalizing.current = false;
-  }, [insertTranscript]);
-
-  const startRecognition = useCallback(async () => {
-    if (!recognition.current || isListening || isTranscribing) return null;
-
-    try {
-      transcript.current = '';
-      setIsTranscribing(false);
-      recognition.current.start();
-      setIsListening(true);
-    } catch (err) {
-      setIsListening(false);
-      console.error(err);
-    }
-  }, [isListening, isTranscribing]);
-
-  const stopRecognition = useCallback(async () => {
-    if (!recognition.current || !isListening) return null;
-
-    setIsListening(false);
-    setIsTranscribing(true);
-    recognition.current.stop();
-    speechLog('Stopped');
-  }, [isListening]);
-
-  const onSpeechResult = useCallback((ev: SpeechRecognitionEvent) => {
-    let finalTranscript = '';
-
-    for (let index = ev.resultIndex; index < ev.results.length; index += 1) {
-      const result = ev.results[index];
-
-      if (result.isFinal) {
-        finalTranscript += result[0]?.transcript ?? '';
-      }
-    }
-
-    // Recognition is configured for one voice message, so interim hypotheses
-    // are updates to the same phrase and must never be appended to the editor.
-    if (finalTranscript.trim()) transcript.current = finalTranscript.trim();
+  const stop = useCallback(() => {
+    if (!sessionRef.current) return;
+    setStatus('transcribing');
+    sessionRef.current.stop();
   }, []);
 
-  useEffect(() => {
-    if (!IS_SPEECH_RECOGNITION_SUPPORTED()) return;
+  useEffect(
+    () => () => {
+      const session = sessionRef.current;
+      sessionRef.current = null;
+      session?.stop();
+    },
+    []
+  );
 
-    const SpeechRecognitionConstructor = window.webkitSpeechRecognition || window.SpeechRecognition;
-
-    if (!SpeechRecognitionConstructor) return;
-
-    const speechRecognition = new SpeechRecognitionConstructor();
-
-    recognition.current = speechRecognition;
-
-    // Add speech grammar
-    const SpeechGrammarListConstructor = window.webkitSpeechGrammarList || window.SpeechGrammarList;
-
-    if (SpeechGrammarListConstructor) {
-      const speechRecognitionList = new SpeechGrammarListConstructor();
-
-      speechRecognitionList.addFromString(speechGrammer, 1);
-      recognition.current.grammars = speechRecognitionList;
-    }
-
-    recognition.current.continuous = false;
-    recognition.current.lang = language;
-    recognition.current.interimResults = false;
-    recognition.current.maxAlternatives = 1;
-    recognition.current.onaudiostart = () => speechLog('Audio Started');
-    recognition.current.onaudioend = () => speechLog('Audio Ended');
-    recognition.current.onspeechstart = () => speechLog('Speech Started');
-    recognition.current.onresult = onSpeechResult;
-    recognition.current.onnomatch = () => speechLog('No Match');
-    recognition.current.onstart = () => speechLog('Start');
-    recognition.current.onerror = () => speechLog('Error');
-    recognition.current.onend = () => {
-      speechLog('End');
-      finalizeTranscript();
-    };
-
-    return () => {
-      recognition.current?.abort();
-      recognition.current = null;
-      transcript.current = '';
-      setIsListening(false);
-      setIsTranscribing(false);
-    };
-  }, [finalizeTranscript, language, onSpeechResult]);
-
-  return {
-    startRecognition,
-    stopRecognition,
-    recognition,
-    isListening,
-    isTranscribing,
-  };
+  return { status, start, stop };
 };
 
 export default useSpeech;
