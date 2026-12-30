@@ -27,6 +27,7 @@ import {
   upsertThreadMessageAtom,
 } from '@/store';
 import { liveRepliesAtom } from '@/store/chat-usage';
+import { readMemoriesToSend } from '@/store/memories';
 import {
   ChatStreamPart,
   getGeneratedText,
@@ -512,6 +513,8 @@ const useHandleChatResponse = () => {
         );
         const contextMessages =
           contextWithoutFiles && (await withFiles(contextWithoutFiles)).map(nameMissingFiles);
+        const memories = await readMemoriesToSend(thread, !apiKey, signal);
+        const sentMark = { ...projectMark, ...(memories && { hadMemories: true as const }) };
         if (signal?.aborted) return endUnsentRequest(job, signal, removeThreadMessage);
 
         const loadingPrice = apiKey ? loadReplyPrice(thread.settings.model, provider) : undefined;
@@ -566,6 +569,7 @@ const useHandleChatResponse = () => {
           language,
           customInstructions: thread.settings.profile === 'custom' ? customInstructions : undefined,
           projectInstructions,
+          memories,
           ...(projectReads.length &&
             (apiKey
               ? {
@@ -739,7 +743,7 @@ const useHandleChatResponse = () => {
                 model: thread.settings.model,
                 profile: thread.settings.profile,
                 ...assistantName,
-                ...projectMark,
+                ...sentMark,
                 ...(projectSearch.queries.length && { hadProjectSearch: true as const }),
                 timestamp,
                 requestId: job.id,
@@ -809,7 +813,7 @@ const useHandleChatResponse = () => {
                   timestamp,
                   profile: thread.settings.profile,
                   ...assistantName,
-                  ...projectMark,
+                  ...sentMark,
                   ...(projectSearch.queries.length && { hadProjectSearch: true as const }),
                   requestId: job.id,
                   requestState: 'streaming',

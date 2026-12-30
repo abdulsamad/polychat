@@ -256,6 +256,7 @@ export const messageSchema = z
       hadProjectInstructions: optional(z.literal(true)),
       hadProjectFiles: optional(z.literal(true)),
       hadProjectSearch: optional(z.literal(true)),
+      hadMemories: optional(z.literal(true)),
       usage: optional(
         exact<IMessageUsage>({
           inputTokens: count,

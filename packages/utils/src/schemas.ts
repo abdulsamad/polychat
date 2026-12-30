@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { languages } from './languages';
-import { supportedModels, profiles, reasoningLevels } from './models';
+import { cleanMemory, supportedModels, profiles, reasoningLevels } from './models';
 
 const enumFrom = <T extends string>(values: readonly T[]) => z.enum(values as [T, ...T[]]);
 
@@ -66,6 +66,10 @@ const referenceMediaSchema = attachmentShape.extend({
     .regex(/^data:(image\/(jpeg|png|webp|gif)|video\/(mp4|webm));base64,[A-Za-z0-9+/=]+$/),
 });
 
+/** How many memories a person can save, and how long each can be. */
+export const MAX_MEMORIES = 30;
+export const MAX_MEMORY_CHARS = 200;
+
 /** The most text one chat request may carry: its prompt plus any earlier messages sent as context. */
 export const MAX_CHAT_CONTENT_CHARS = 64_000;
 /** Request cap for video input references; models that report a lower limit get fewer. */
@@ -82,6 +86,10 @@ export const chatRequestSchema = z
     profile: profileSchema.optional(),
     customInstructions: z.string().trim().max(4_000).optional(),
     projectInstructions: z.string().trim().max(4_000).optional(),
+    memories: z
+      .array(z.string().trim().max(MAX_MEMORY_CHARS).transform(cleanMemory).pipe(z.string().min(1)))
+      .max(MAX_MEMORIES)
+      .optional(),
     modelConfig: z
       .object({
         // null asks for no limit, the model's own maximum.

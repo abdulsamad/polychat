@@ -3,6 +3,7 @@ import type { BackupSectionId } from '@/utils/storage-keys';
 import { assistantsSection } from './assistants';
 import { chatsSection } from './chats';
 import { compareRunsSection, compareSuitesSection, compareVotesSection } from './compare';
+import { memoriesSection } from './memories';
 import { moviesSection } from './movies';
 import { projectsSection } from './projects';
 import { savedReportsSection } from './saved-reports';
@@ -14,6 +15,7 @@ import { videosSection } from './videos';
 export const backupSections: Record<BackupSectionId, BackupSection> = {
   settings: settingsSection,
   assistants: assistantsSection,
+  memories: memoriesSection,
   projects: projectsSection,
   'saved-reports': savedReportsSection,
   chats: chatsSection,

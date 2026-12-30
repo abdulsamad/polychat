@@ -68,6 +68,7 @@ interface IGetGeneratedTextBase {
   profile: profilesType;
   customInstructions?: string;
   projectInstructions?: string;
+  memories?: string[];
   /** Of an own-key request. A hosted one has it in `projectText`, made to fit its message. */
   getProjectText?: Parameters<typeof streamByokText>[0]['getProjectText'];
   projectText?: string;
@@ -126,6 +127,7 @@ export const getGeneratedText = async ({
   apiKey,
   customInstructions,
   projectInstructions,
+  memories,
   getProjectText,
   projectText,
   modelConfig,
@@ -152,6 +154,7 @@ export const getGeneratedText = async ({
     model,
     customInstructions,
     projectInstructions,
+    memories,
     modelConfig,
     imageAttachments,
     maxRetries,
@@ -202,6 +205,7 @@ export const getGeneratedText = async ({
         profile,
         customInstructions,
         projectInstructions,
+        memories,
         getProjectText,
         modelConfig,
         language: (language || 'en-US') as Parameters<typeof streamByokText>[0]['language'],

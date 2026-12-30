@@ -85,6 +85,16 @@ test('reads an export into a standalone chat with new message ids', () => {
   assert.notEqual(chat.messages[0].id, chat.messages[1].id);
 });
 
+test('a reply that had memories still says so', () => {
+  const read = (hadMemories: unknown) => {
+    const answer = { ...reply, metadata: { ...reply.metadata, hadMemories } };
+    const result = parseThreadExport(exported({}, [prompt, answer]), newId);
+    return result.ok && result.chat.messages[1].metadata.hadMemories;
+  };
+  assert.equal(read(true), true);
+  assert.equal(read('yes'), undefined);
+});
+
 test('drops links that could run script, and the citations that pointed at them', () => {
   const result = parseThreadExport(exported(), newId);
   assert.ok(result.ok);

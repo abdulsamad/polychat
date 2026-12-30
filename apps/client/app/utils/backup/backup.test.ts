@@ -47,6 +47,7 @@ import {
   type IThreads,
 } from '@/store';
 import type { Assistant } from '@/utils/assistants';
+import { MEMORY_LIMIT_TEXT, type Memory } from '@/utils/memories';
 import { findProject, type Project } from '@/utils/projects';
 import { MAX_SAVED_REPORTS } from '@/utils/saved-reports/limits';
 import type { SavedReport } from '@/utils/saved-reports/schema';
@@ -88,6 +89,7 @@ import {
   setUserSettings,
   sweepMovieStorage,
   updateAssistants,
+  updateMemories,
   updateProjects,
   updateThreads,
   updateSavedReports,
@@ -346,15 +348,23 @@ const trip: Project = {
   createdAt: 4,
 };
 
+const tea: Memory = { id: 'tea', text: 'I drink tea.', createdAt: 5 };
+
 /** One of everything, in the open workspace. Returns what a restore should bring back. */
 const fillWorkspace = async () => {
-  await setConfig({ ...defaultConfig, language: 'hi-IN', customInstructions: 'Old text' });
+  await setConfig({
+    ...defaultConfig,
+    language: 'hi-IN',
+    customInstructions: 'Old text',
+    usesMemories: false,
+  });
   await setUserSettings(
     getDefaultThread({ model: 'claude-x', modelProvider: 'anthropic', showDetailedUsage: true })
       .settings
   );
   deviceStorage.set('theme', 'dark').set('polychat-compare-blind', '1');
   await updateAssistants(() => [assistant]);
+  await updateMemories(() => [tea]);
   await updateProjects(() => [trip]);
   await updateSavedReports(() => [monthly]);
   await setThreads([
@@ -383,7 +393,9 @@ const snapshot = async () => {
   return {
     language: (await getConfig())?.language,
     defaults: await getUserSettings(),
+    usesMemories: (await getConfig())?.usesMemories,
     assistants: await updateAssistants(),
+    memories: await updateMemories(),
     projects: await updateProjects(),
     steps: await updateSavedReports(),
     threads: await getThreads(),
@@ -468,6 +480,7 @@ test('everything comes back in another browser', async () => {
     {
       settings: 'Look, language and how new chats begin',
       assistants: '1 assistant',
+      memories: '1 memory',
       projects: '1 project',
       'saved-reports': '1 saved report',
       chats: '2 chats',
@@ -525,6 +538,7 @@ test('restoring the same file twice adds nothing', async () => {
   assert.deepEqual(summaries(result), {
     settings: 'Kept yours',
     assistants: '1 already here',
+    memories: '1 already here',
     projects: '1 already here',
     'saved-reports': '1 already here',
     chats: '2 already here',
@@ -572,6 +586,53 @@ test('an assistant changed here stays, and the saved one comes in beside it, onc
       ['Writer', 'Changed.'],
     ]);
   }
+});
+
+test('a memory changed here stays, and the saved one comes in beside it, once', async () => {
+  await updateMemories(() => [tea]);
+  const file = await backUp();
+  await updateMemories(() => [{ ...tea, text: 'I drink coffee.' }]);
+  const store = openWorkspace('old');
+  for (const expected of ['1 added', '1 already here']) {
+    const result = await restoreBackup(file, { store, replacing: new Set() });
+    assert.equal(summaries(result).memories, expected);
+    const texts = (await updateMemories()).map(({ text }) => text);
+    assert.deepEqual(texts.sort(), ['I drink coffee.', 'I drink tea.']);
+  }
+});
+
+test('memories that do not fit or cannot be used stay out, and those here stay', async () => {
+  const lines = [
+    { ...tea, id: 'long', text: 'x'.repeat(201) },
+    { ...tea, id: 'empty', text: ' ' },
+    { ...tea, id: 'unseen', text: '\u200b\u{e0041}' },
+    { ...tea, id: '../path' },
+    { ...tea, id: 'same', text: 'Mine 3' },
+    { ...tea, id: 'lines', text: 'Two\nlines' },
+    { ...tea, id: 'extra', text: 'One too many' },
+  ].map((item) => ({ section: 'memories', item }));
+  const store = openWorkspace('new');
+  const mine = Array.from({ length: 29 }, (_, at) => ({
+    id: `mine-${at}`,
+    text: `Mine ${at}`,
+    createdAt: 10 + at,
+  }));
+  await updateMemories(() => mine);
+  const result = await restoreBackup(handmade(lines), { store, replacing: new Set() });
+  assert.deepEqual(await updateMemories(), [{ ...tea, id: 'lines', text: 'Two lines' }, ...mine]);
+  assert.match(JSON.stringify(notesOf(result).memories), new RegExp(MEMORY_LIMIT_TEXT));
+});
+
+test('a backup from before memories leaves them and their switches as they are', async () => {
+  await updateMemories(() => [tea]);
+  await setConfig({ ...defaultConfig, sharesMemoriesWithFreeModels: true });
+  const file = handmade([{ section: 'settings', item: { config: { language: 'ur-IN' } } }], {
+    sections: [{ id: 'settings', label: 'Settings', version: 1 }],
+  });
+  await restoreBackup(file, { store: openWorkspace('old'), replacing: everything });
+  assert.deepEqual(await updateMemories(), [tea]);
+  const config = await getConfig();
+  assert.deepEqual([config?.language, config?.sharesMemoriesWithFreeModels], ['ur-IN', true]);
 });
 
 test('a project changed here stays, and the chats in the file go into it', async () => {
@@ -667,6 +728,32 @@ test('settings are replaced only when asked to', async () => {
   assert.equal((await inspectBackup(file)).contents[0].question?.isOnByDefault, true);
 });
 
+test('settings that may share memories with free models are not taken unasked', async () => {
+  await setConfig({ ...defaultConfig, sharesMemoriesWithFreeModels: true });
+  await updateMemories(() => [tea]);
+  const file = await backUp();
+  const isTicked = async () => (await inspectBackup(file)).contents[0].question?.isOnByDefault;
+
+  openWorkspace('with-memories');
+  await updateMemories(() => [{ ...tea, id: 'mine' }]);
+  assert.equal(await isTicked(), false);
+  const { error } = console;
+  console.error = () => {};
+  changeReads('memories', () => {
+    throw new Error('Unreadable');
+  });
+  assert.equal(await isTicked(), false);
+  changeReads('memories', null);
+  console.error = error;
+
+  // In a new browser the person's own choice comes along with their memories.
+  const store = openWorkspace('new');
+  assert.equal(await isTicked(), true);
+  await restoreBackup(file, { store, replacing: new Set(['settings']) });
+  assert.equal((await getConfig())?.sharesMemoriesWithFreeModels, true);
+  assert.deepEqual(await updateMemories(), [tea]);
+});
+
 test('a vote made here since stays, and a full history loses nothing', async () => {
   await saveCompareVote(vote);
   await saveCompareRuns([run(5000), run(5001)]);
@@ -719,7 +806,9 @@ test('a restore that had to make room counts each thing once', async () => {
     const [same, other] = three(first);
     return [same, { ...other, ...change }];
   };
+  const [milk, water] = ['milk', 'water'].map((id) => ({ ...tea, id, text: `I drink ${id}.` }));
   await updateAssistants(() => three(assistant));
+  await updateMemories(() => [tea, milk, water]);
   await updateProjects(() => three(trip));
   await updateSavedReports(() => three(monthly));
   await setThreads([chat(3), chat(2), chat(1)]);
@@ -733,11 +822,19 @@ test('a restore that had to make room counts each thing once', async () => {
     const store = openWorkspace(`room-${isFull}`);
     await saveCompareRuns(Array.from({ length: 18 }, (_, index) => video(1 + index)));
     await updateAssistants(() => two(assistant, { instructions: 'Mine.' }));
+    await updateMemories(() => [tea, { ...milk, text: 'Mine.' }]);
     await updateProjects(() => two(trip, { instructions: 'Mine.' }));
     await updateSavedReports(() => two(monthly, { steps: [{ code: 'mine' }] }));
     await setThreads([chat(2), chat(1)]);
     await setMessages({ [id(1)]: [message(1, 'Hello')], [id(2)]: [message(2, 'Mine')] });
-    const tables = ['assistants', 'chats', 'compareRuns', 'projects', 'savedReports'] as const;
+    const tables = [
+      'assistants',
+      'chats',
+      'compareRuns',
+      'memories',
+      'projects',
+      'savedReports',
+    ] as const;
     let failures = 0;
     for (const table of tables) {
       let hasFailed = !isFull;
@@ -1306,27 +1403,27 @@ test('a small file that unpacks to too much is stopped', async () => {
 test('parts from a newer PolyChat are named and passed over', async () => {
   const file = handmade(
     [
-      { section: 'memories', item: { text: 'Likes tea' } },
+      { section: 'moods', item: { text: 'Calm' } },
       { section: 'movies', item: { next: {} } },
       chatLine(chat(1), [message(11)]),
     ],
     {
       sections: [
-        { id: 'memories', label: 'Memories', version: 1 },
+        { id: 'moods', label: 'Moods', version: 1 },
         { id: 'movies', label: 'Movie Maker projects', version: 99 },
         { id: 'chats', label: 'Chats', version: 1 },
       ],
     }
   );
   const summary = await inspectBackup(file);
-  assert.deepEqual(summary.unknown, ['Memories', 'Movie Maker projects']);
+  assert.deepEqual(summary.unknown, ['Moods', 'Movie Maker projects']);
   assert.deepEqual(
     summary.contents.map(({ id: section }) => section),
     ['chats']
   );
   const result = await restoreBackup(file, { store: openWorkspace('new'), replacing: new Set() });
   assert.deepEqual(summaries(result), { chats: '1 added' });
-  assert.deepEqual(result.unknown, ['Memories', 'Movie Maker projects']);
+  assert.deepEqual(result.unknown, ['Moods', 'Movie Maker projects']);
   // Named as left out, so nothing claims the whole backup is here.
   const again = await restoreBackup(file, { store: openWorkspace('new'), replacing: new Set() });
   assert.equal(describeRestore(again).title, 'Nothing was added');
@@ -1461,6 +1558,7 @@ test('a restore stopped part way says what is left of each section', async () =>
     assert.deepEqual(summaries(result), {
       settings: 'Kept yours',
       assistants: '1 added',
+      memories: '1 added',
       projects: '1 added',
       'saved-reports': '1 added',
       chats: '2 added',
