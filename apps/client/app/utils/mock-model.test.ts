@@ -141,10 +141,10 @@ test('bad-key: it is not retried, and the error names the provider the key was e
   ]);
 });
 
-test('cut-off: the text so far stays and an error follows', async () => {
+test('cut-off: the text so far stays, and the error does not blame a key that worked', async () => {
   const parts = await run('cut-off');
   assert.equal(textOf(parts), 'The connection breaks right');
-  assert.equal(errorsOf(parts).length, 1);
+  assert.deepEqual(errorsOf(parts), ['OpenAI stopped before the reply was done. Try again.']);
   assert.equal(parts.at(-1)?.type, 'error');
 });
 

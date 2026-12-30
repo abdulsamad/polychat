@@ -134,6 +134,8 @@ interface ExtraProps extends IMessageCommons {
   retryFollowers?: number;
   /** Another tab is sending this prompt; it shows here once that tab is done. */
   inAnotherTab?: boolean;
+  /** The alert below the chat, or the reply itself, says that this failed. */
+  isFailureTold?: boolean;
   /** The newest assistant reply keeps its actions visible; older ones show them on hover. */
   isLatest?: boolean;
   /** Set on the user's messages: sends this message again with new text. */
@@ -214,6 +216,7 @@ const MessageContent = ({
   onRetry,
   retryFollowers = 0,
   inAnotherTab = false,
+  isFailureTold = false,
   canRetry = true,
   isLatest = false,
   onEdit,
@@ -931,12 +934,12 @@ const MessageContent = ({
                         </AlertDescription>
                       </Alert>
                     )}
-                    {!isUser && finishReason === 'error' && (
+                    {!isUser && finishReason === 'error' && !isFailureTold && (
                       <Alert
                         variant="destructive"
                         className="w-full max-w-[40rem] border-destructive/30 bg-destructive/5 px-3 py-2 text-xs [&>svg]:left-3 [&>svg]:top-2.5 [&>svg]:size-3.5 [&>svg~*]:pl-5">
                         <AlertCircleIcon aria-hidden="true" />
-                        <AlertDescription>Response generation failed.</AlertDescription>
+                        <AlertDescription>This reply didn&apos;t finish.</AlertDescription>
                       </Alert>
                     )}
                     {!isUser && !content.trim() && !imageAttachments?.length && emptyResponse && (
@@ -987,7 +990,10 @@ const MessageContent = ({
                         {describeReplyUsage({ tokens: getTokenSplit(usage) })}
                       </span>
                     )))}
-                {!isUser && !usage && finishReason && <span>Finish: {finishReason}</span>}
+                {/* A stopped or failed one says so itself. */}
+                {!isUser && !usage && finishReason && !cancelled && finishReason !== 'error' && (
+                  <span>Finish: {finishReason}</span>
+                )}
                 {!isUser && usage && imageUsageUnreported && (
                   <span title="The image model did not report its usage, so the total covers the text only.">
                     (image not counted)
@@ -998,15 +1004,18 @@ const MessageContent = ({
                 {!isUser && forkLinks?.length ? <ForkVersions links={forkLinks} /> : null}
                 {!isUser && cancelled && (
                   <span className="inline-flex items-center rounded-full border border-muted-foreground/20 bg-muted/50 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                    Cancelled
+                    Stopped
                   </span>
                 )}
                 {/* A video's card says so itself. */}
-                {requestState === 'failed' && !isVideo && (
-                  <span className="inline-flex items-center rounded-full border border-destructive/30 bg-destructive/10 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-destructive">
-                    Response failed
-                  </span>
-                )}
+                {requestState === 'failed' &&
+                  !isVideo &&
+                  !isFailureTold &&
+                  finishReason !== 'error' && (
+                    <span className="inline-flex items-center rounded-full border border-destructive/30 bg-destructive/10 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-destructive">
+                      Response failed
+                    </span>
+                  )}
                 {isUser && (requestState === 'interrupted' || requestState === 'unsent') && (
                   <span
                     title={
