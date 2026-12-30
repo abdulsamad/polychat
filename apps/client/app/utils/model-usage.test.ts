@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { getLiveModels } from './live-usage';
-import { getModelUsage } from './model-usage';
+import { getModelUsage, hasPictureOfOther } from './model-usage';
 import { getThreadStats, type StatsMessage } from './thread-stats';
 
 type Metadata = StatsMessage['metadata'];
@@ -94,6 +94,16 @@ test("a picture made in a reply is its own model's, and only its price is unknow
     ['gpt-image', 0, 1, 1030]
   );
   assert.deepEqual([picture.cost, picture.unpricedReplies], [undefined, 1]);
+});
+
+test("a reply tells when its figures include another model's picture", () => {
+  const requests = [textRequest, pictureRequest];
+  assert.equal(hasPictureOfOther({ model: 'claude', requests }), true);
+  // One it made itself is in its own total already.
+  assert.equal(hasPictureOfOther({ model: 'gpt-image', requests }), false);
+  // A request's own model name can differ from the one picked, which is no other model.
+  assert.equal(hasPictureOfOther({ model: 'claude', requests: [textRequest] }), false);
+  assert.equal(hasPictureOfOther({ model: 'claude' }), false);
 });
 
 test('a picture that is priced leaves the rest of the price to the text', () => {
