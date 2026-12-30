@@ -33,6 +33,7 @@ import { composerAtom } from '@/hooks/useChatTools';
 import { useWebNotice } from '@/hooks/useWebSearch';
 import useSpeechSynthesis from '@/hooks/useSpeechSynthesis';
 import FreeModelNotice from '@/components/FreeModelNotice';
+import Glide, { STAYS } from '@/components/Glide';
 import Voice from '@/components/Input/Voice';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible';
@@ -276,51 +277,62 @@ const Text = () => {
         </p>
         {/* A row of its own where the composer has no room for it beside the model. */}
         {videoSettings && <div className="flex min-w-0 @2xl:hidden">{videoSettings}</div>}
-        <div className="flex min-w-0 items-center gap-1">
-          {canAttach && (
-            <>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept={acceptedTypes}
-                multiple
-                className="sr-only"
-                tabIndex={-1}
-                aria-hidden="true"
-                onChange={(event) => {
-                  if (event.target.files) void addImageFiles(event.target.files);
-                  event.target.value = '';
-                }}
-              />
-              <Button
-                ref={attachButtonRef}
-                type="button"
-                variant="ghost"
-                title={attachLabel}
-                aria-label={attachLabel}
-                className="size-9 shrink-0 rounded-full p-0 text-muted-foreground hover:text-foreground active:scale-[0.97]"
-                onClick={() => fileInputRef.current?.click()}>
-                {canAttachPictures ? (
-                  <ImagePlus className="size-5" />
-                ) : (
-                  <PaperclipIcon className="size-5" />
-                )}
-              </Button>
-            </>
-          )}
-          <ModelPicker models={models} selectedModel={selectedModel} />
-          {selectedModel && <WebSearchToggle model={selectedModel} />}
-          {videoSettings && <div className="hidden min-w-0 @2xl:flex">{videoSettings}</div>}
-          {/* Said before typing a long prompt, not only once Send is refused. */}
-          {isBusyElsewhere && (
-            <span
-              title="This chat is in use in another tab. It updates here when that tab is done."
-              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-medium text-muted-foreground">
-              <AppWindowIcon aria-hidden="true" className="size-4" />
-              <span className="hidden sm:inline">In another tab</span>
-              <span className="sr-only sm:hidden">In use in another tab</span>
-            </span>
-          )}
+        <div className="relative flex min-w-0 items-center gap-1">
+          <AnimatePresence initial={false} mode="popLayout">
+            {canAttach && (
+              <Glide key="attach" className="flex">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept={acceptedTypes}
+                  multiple
+                  className="sr-only"
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  onChange={(event) => {
+                    if (event.target.files) void addImageFiles(event.target.files);
+                    event.target.value = '';
+                  }}
+                />
+                <Button
+                  ref={attachButtonRef}
+                  type="button"
+                  variant="ghost"
+                  title={attachLabel}
+                  aria-label={attachLabel}
+                  className="size-9 shrink-0 rounded-full p-0 text-muted-foreground hover:text-foreground active:scale-[0.97]"
+                  onClick={() => fileInputRef.current?.click()}>
+                  {canAttachPictures ? (
+                    <ImagePlus className="size-5" />
+                  ) : (
+                    <PaperclipIcon className="size-5" />
+                  )}
+                </Button>
+              </Glide>
+            )}
+          </AnimatePresence>
+          <Glide {...STAYS} className="flex min-w-0 shrink">
+            <ModelPicker models={models} selectedModel={selectedModel} />
+          </Glide>
+          <WebSearchToggle model={selectedModel} />
+          <AnimatePresence initial={false} mode="popLayout">
+            {videoSettings && (
+              <Glide key="video" className="hidden min-w-0 shrink @2xl:flex">
+                {videoSettings}
+              </Glide>
+            )}
+            {/* Said before typing a long prompt, not only once Send is refused. */}
+            {isBusyElsewhere && (
+              <Glide
+                key="busy"
+                title="This chat is in use in another tab. It updates here when that tab is done."
+                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-medium text-muted-foreground">
+                <AppWindowIcon aria-hidden="true" className="size-4" />
+                <span className="hidden sm:inline">In another tab</span>
+                <span className="sr-only sm:hidden">In use in another tab</span>
+              </Glide>
+            )}
+          </AnimatePresence>
           {thread && (
             <VaultLockedChip
               providers={getShownKeys(
