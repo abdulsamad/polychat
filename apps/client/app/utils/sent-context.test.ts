@@ -13,6 +13,7 @@ const rules: ContextRules = {
   isMultiTurn: true,
   maxMessages: 20,
   hasProjectFiles: false,
+  memoryCount: 0,
   pickFiles: (files) => files,
 };
 const pdf = { id: 'pdf', name: 'lease.pdf', mediaType: 'application/pdf' } as ImageAttachment;
@@ -46,6 +47,31 @@ test('what a request leaves out is not counted', () => {
   assert.equal(describeSentContext([...chat(1), picture], [], rules), 'All 2 text messages');
   const unsent = say('u', 'user', { metadata: { requestState: 'unsent' } });
   assert.equal(describeSentContext([...chat(1), unsent], [], rules), 'All 2 messages');
+});
+
+test('memories are named, with and without earlier messages', () => {
+  const withMemories = { ...rules, memoryCount: 3 };
+  assert.equal(
+    describeSentContext(chat(2), [], withMemories),
+    'All 4 messages, and your 3 memories'
+  );
+  assert.equal(
+    describeSentContext(chat(2), [], { ...withMemories, isMultiTurn: false, memoryCount: 1 }),
+    'Only your next message, and your memory'
+  );
+});
+
+test('three things or more get commas and one "and"', () => {
+  const messages = chat(2);
+  messages[0] = { ...messages[0], imageAttachments: [pdf] };
+  assert.equal(
+    describeSentContext(messages, [], { ...rules, memoryCount: 3 }),
+    'All 4 messages, your document and your 3 memories'
+  );
+  assert.equal(
+    describeSentContext(messages, [], { ...rules, hasProjectFiles: true, memoryCount: 1 }),
+    "All 4 messages, your document, files from this chat's project and your memory"
+  );
 });
 
 test('without context only the new message goes, with the files of the project', () => {

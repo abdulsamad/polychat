@@ -20,7 +20,8 @@ test('search finds every page and card by the name on screen', () => {
   for (const card of [
     'Model & assistant',
     'Generation',
-    'Memory',
+    'Memories',
+    'Earlier messages',
     'Tools',
     'Preferences',
     'Danger zone',
@@ -33,6 +34,7 @@ test('search finds every page and card by the name on screen', () => {
 
 test('search puts settings with the word in their name first', () => {
   assert.deepEqual(labels('web'), ['Web search', 'Firecrawl key']);
+  assert.deepEqual(labels('memory'), ['Memories', 'Remember the chat']);
   assert.deepEqual(labels('claude'), ['Provider keys']);
   assert.deepEqual(labels('delete'), ['Delete all chats', 'Delete everything']);
   assert.deepEqual(labels('legal'), ['Legal Advisor']);

@@ -168,6 +168,19 @@ test('replies keep their number in the chat when one that nothing is known of is
   );
 });
 
+test('a reply that had memories is listed as one', () => {
+  const answer = (id: string, metadata: StatsMessage['metadata'] & { hadMemories?: true }) => ({
+    ...reply({ usage: { totalTokens: 10 }, ...metadata }),
+    id,
+    content: '',
+  });
+  const replies = listReplyUsage([answer('a', { hadMemories: true }), answer('b', {})]);
+  assert.deepEqual(
+    replies.map(({ hadMemories }) => hadMemories),
+    [true, false]
+  );
+});
+
 test('no reply passes for the most expensive while the price of another is unknown', () => {
   const answer = (id: string, metadata: StatsMessage['metadata'], rest = {}) => ({
     ...reply(metadata, rest),

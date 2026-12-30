@@ -163,6 +163,7 @@ export interface ListedReply extends ReplyUsage {
   isPictureUncounted: boolean;
   /** Stopped or failed before its tokens were reported. */
   isUncounted: boolean;
+  hadMemories: boolean;
 }
 
 type ListedMessage = StatsMessage & {
@@ -188,6 +189,7 @@ export const listReplyUsage = (messages: readonly ListedMessage[]): ListedReply[
         getPromptName(asked?.content ?? '') ?? asked?.imageAttachments?.[0]?.name ?? 'Reply',
       isPictureUncounted: Boolean(message.metadata.imageUsageUnreported),
       isUncounted: isUncounted(message),
+      hadMemories: Boolean(message.metadata.hadMemories),
     };
   });
 };

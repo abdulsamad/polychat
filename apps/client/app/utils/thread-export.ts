@@ -212,8 +212,8 @@ export const isExported = ({ metadata: { requestState } }: IMessage) =>
 
 /**
  * The thinking that may leave with a chat. It can quote the instructions of the person's own
- * assistant, or the instructions, files and other chats of a project, so with those it stays out, and
- * so does that of a reply that doesn't say who wrote it.
+ * assistant, the instructions, files and other chats of a project, or the person's memories, so with
+ * those it stays out, and so does that of a reply that doesn't say who wrote it.
  */
 export const getExportedThinking = ({ role, reasoning, metadata }: IMessage) =>
   role === 'assistant' &&
@@ -223,6 +223,7 @@ export const getExportedThinking = ({ role, reasoning, metadata }: IMessage) =>
   !metadata.hadProjectInstructions &&
   !metadata.hadProjectFiles &&
   !metadata.hadProjectSearch &&
+  !metadata.hadMemories &&
   reasoning?.trim()
     ? reasoning
     : undefined;

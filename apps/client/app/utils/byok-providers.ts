@@ -612,6 +612,7 @@ export const streamByokText = async ({
   idsWithoutPictures,
   customInstructions,
   projectInstructions,
+  memories,
   getProjectText,
   modelConfig,
   maxOutputTokens,
@@ -648,6 +649,7 @@ export const streamByokText = async ({
   idsWithoutPictures?: ReadonlySet<string>;
   customInstructions?: string;
   projectInstructions?: string;
+  memories?: string[];
   /** The text of the project's files, which goes before everything else in the chat. */
   getProjectText?: (runsPython: boolean) => Promise<string>;
   modelConfig?: IBaseModelConfig;
@@ -679,7 +681,8 @@ export const streamByokText = async ({
     customInstructions,
     modelConfig,
     today,
-    projectInstructions
+    projectInstructions,
+    memories
   );
   const providerName = providerForModel(model, provider);
   // Leave out what the model ignores (some providers reject it) and stay within its reply limit.
