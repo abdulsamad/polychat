@@ -14,10 +14,13 @@ import {
   getForkLineage,
   getForkLinksByMessage,
   getForkName,
+  getForksOf,
+  getForksToExport,
   getNameFromPrompt,
   getListedForkName,
   groupThreadsByRoot,
   isUntouchedChat,
+  relinkForks,
 } from './thread-forks';
 
 const message = (
@@ -270,4 +273,88 @@ test("a fork joins its source's project, and the family is found from any of its
   }
   // Its first chat is gone.
   assert.deepEqual(getFamilyIds([second, first], first.id), new Set([first.id, second.id]));
+});
+
+test('the forks of a chat are those made from it or from its forks', () => {
+  const root = named('Trip');
+  const from = (source: ReturnType<typeof named>) => createFork(source, chat, 'a1')!.thread;
+  const one = from(root);
+  const two = from(one);
+  const three = from(two);
+  // At the depth limit this is a sibling of `three`, but it was made from it.
+  const sibling = from(three);
+  const other = named('Other');
+  const all = [sibling, three, two, one, other, root];
+  const idsOf = (chats: typeof all, { id }: typeof root) => getForksOf(chats, id).map((c) => c.id);
+  assert.deepEqual(idsOf(all, root), [sibling.id, three.id, two.id, one.id]);
+  assert.deepEqual(idsOf(all, two), [sibling.id, three.id]);
+  assert.deepEqual(idsOf(all, three), [sibling.id]);
+  assert.deepEqual(idsOf(all, other), []);
+  // With the forks between them deleted, only the root still knows.
+  assert.deepEqual(idsOf([three, root], root), [three.id]);
+  assert.deepEqual(idsOf([three, one, root], one), []);
+});
+
+test('incognito forks are counted, and never handed to an export', () => {
+  const root = named('Trip');
+  const saved = createFork(root, chat, 'a1')!.thread;
+  const incognito = createFork(root, chat, 'a1', { incognito: true })!.thread;
+  const nested = createFork(incognito, chat, 'a1')!.thread;
+  const { forks, incognitoForkCount } = getForksToExport([incognito, nested, saved, root], root.id);
+  assert.deepEqual(
+    forks.map(({ id }) => id),
+    [saved.id]
+  );
+  assert.equal(incognitoForkCount, 2);
+});
+
+test('forks from a file are linked anew under the chat they came with', () => {
+  let count = 0;
+  const newId = () => `gone-${(count += 1)}`;
+  const relink = (links: Record<string, { parentId: string; sourceId: string } | undefined>) =>
+    relinkForks(
+      { id: 'ROOT', exportedId: 'root' },
+      Object.entries(links).map(([exportedId, link]) => ({
+        id: exportedId.toUpperCase(),
+        exportedId,
+        link,
+      })),
+      newId
+    ).map(({ rootId, parentId, sourceId, depth }) => {
+      assert.equal(rootId, 'ROOT');
+      return `${parentId} ${sourceId} ${depth}`;
+    });
+
+  // A fork can come before the one it was made from.
+  assert.deepEqual(
+    relink({
+      c: { parentId: 'b', sourceId: 'c2' },
+      b: { parentId: 'a', sourceId: 'a' },
+      a: { parentId: 'root', sourceId: 'root' },
+      c2: { parentId: 'b', sourceId: 'b' },
+    }),
+    ['B C2 3', 'A A 2', 'ROOT ROOT 1', 'B B 3']
+  );
+  // The exported chat was itself at the limit: what was made from it was its sibling, now its fork.
+  assert.deepEqual(
+    relink({
+      a: { parentId: 'not-here', sourceId: 'root' },
+      b: { parentId: 'not-here', sourceId: 'a' },
+      c: { parentId: 'not-here', sourceId: 'b' },
+      d: { parentId: 'not-here', sourceId: 'c' },
+    }),
+    ['ROOT ROOT 1', 'A A 2', 'B B 3', 'B C 3']
+  );
+  // Made from a fork that was deleted since, which the breadcrumb still shows.
+  assert.deepEqual(relink({ a: { parentId: 'x', sourceId: 'x' } }), ['gone-2 gone-1 2']);
+  // Links that are missing or go in circles.
+  assert.deepEqual(
+    relink({
+      a: undefined,
+      b: { parentId: 'b', sourceId: 'b' },
+      c: { parentId: 'd', sourceId: 'd' },
+      d: { parentId: 'c', sourceId: 'c' },
+    }),
+    ['ROOT ROOT 1', 'ROOT ROOT 1', 'D D 2', 'ROOT C 1']
+  );
 });

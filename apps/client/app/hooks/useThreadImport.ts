@@ -26,16 +26,21 @@ import {
   updateThreads,
 } from '@/utils/storage';
 import { isTouchDevice, readFileAsDataUrl } from '@/utils';
+import { countForks } from '@/utils/thread-forks';
 import {
   isBackupFile,
   isJsonFile,
   MAX_IMPORT_MB,
   MAX_TOUCH_IMPORT_MB,
   parseThreadExport,
+  type ForkImport,
+  type ThreadImport,
   type ThreadImportResult,
 } from '@/utils/thread-import';
 
-type Imported = { name: string; thread: IThreads[number]; messages: IMessage[] };
+type ImportedChat = { thread: IThreads[number]; messages: IMessage[] };
+/** What one file held. */
+type Imported = ImportedChat & { name: string; forks: ImportedChat[] };
 
 const MAX_LISTED_SKIPS = 2;
 
@@ -96,9 +101,10 @@ const readFile = async (file: File): Promise<ThreadImportResult> => {
 
 /**
  * Imports chats exported as JSON, each as a new chat of its own: never merged with or replacing
- * one already here, and without the fork links, pin or incognito it had. One chat opens; several
- * offer to open the first. A toast says what came in and what was skipped, and why. `onDone` runs
- * before that toast, so whatever started the import (the phone's sidebar sheet) can close first.
+ * one already here, and without the pin or incognito it had. Forks in its file come in under it. One
+ * chat opens; several offer to open the first. A toast says what came in and what was skipped, and
+ * why. `onDone` runs before that toast, so whatever started the import (the phone's sidebar sheet)
+ * can close first.
  */
 export const useThreadImport = ({ onDone }: { onDone?: () => void } = {}) => {
   const store = useStore();
@@ -121,10 +127,43 @@ export const useThreadImport = ({ onDone }: { onDone?: () => void } = {}) => {
       const results: ThreadImportResult[] = [];
       for (const file of files) {
         const result = await readFile(file);
-        if (result.ok) result.chat.messages = await embedExampleFiles(result.chat.messages);
+        if (result.ok) {
+          for (const chat of [result.chat, ...result.forks]) {
+            chat.messages = await embedExampleFiles(chat.messages);
+          }
+        }
         results.push(result);
       }
       if (isStale()) return;
+
+      // One time for all, so forks keep the order of their file.
+      const timestamp = Date.now();
+      const toChat = (chat: ThreadImport | ForkImport): ImportedChat => {
+        const base = getDefaultThread(chat.settings);
+        // The file only names its assistant: the chat uses it when it is saved here too.
+        const profile = getActiveProfile(store.get(assistantsAtom), base.settings);
+        if (profile !== base.settings.profile) {
+          base.settings = { ...base.settings, profile, assistant: undefined };
+        }
+        return {
+          thread: {
+            ...base,
+            id: chat.id,
+            metadata: {
+              ...base.metadata,
+              // Its forks are listed under it.
+              name: 'fork' in chat ? chat.name : `${chat.name} (imported)`,
+              nameSource: 'custom',
+              timestamp,
+              // Read back through getThreads, which migrates an older export's settings.
+              version: Math.min(chat.version ?? THREAD_VERSION, THREAD_VERSION),
+              ...('fork' in chat && { fork: chat.fork }),
+            },
+          },
+          // A video the provider had already taken is not offered as a Retry, which bills another.
+          messages: interruptPendingRequests({ chat: chat.messages }).chat,
+        };
+      };
 
       const imported: Imported[] = [];
       const skipped: string[] = [];
@@ -133,39 +172,20 @@ export const useThreadImport = ({ onDone }: { onDone?: () => void } = {}) => {
           skipped.push(`${files[index].name} ${result.reason}`);
           return;
         }
-        const { name, settings, version, messages } = result.chat;
-        const base = getDefaultThread(settings);
-        // The file only names its assistant: the chat uses it when it is saved here too.
-        const profile = getActiveProfile(store.get(assistantsAtom), base.settings);
-        if (profile !== base.settings.profile) {
-          base.settings = { ...base.settings, profile, assistant: undefined };
-        }
-        imported.push({
-          name,
-          thread: {
-            ...base,
-            metadata: {
-              ...base.metadata,
-              name: `${name} (imported)`,
-              nameSource: 'custom',
-              // Read back through getThreads, which migrates an older export's settings.
-              version: Math.min(version ?? THREAD_VERSION, THREAD_VERSION),
-            },
-          },
-          // A video the provider had already taken is not offered as a Retry, which bills another.
-          messages: interruptPendingRequests({ chat: messages }).chat,
-        });
+        const { chat, forks } = result;
+        imported.push({ ...toChat(chat), name: chat.name, forks: forks.map(toChat) });
       });
+      const chats = imported.flatMap(({ forks, ...chat }): ImportedChat[] => [chat, ...forks]);
 
       if (imported.length) {
-        const ids = new Set<string>(imported.map(({ thread }) => thread.id));
+        const ids = new Set<string>(chats.map(({ thread }) => thread.id));
         try {
           store.set(threadMessagesAtom, (current) => ({
             ...current,
-            ...Object.fromEntries(imported.map(({ thread, messages }) => [thread.id, messages])),
+            ...Object.fromEntries(chats.map(({ thread, messages }) => [thread.id, messages])),
           }));
           await enqueuePersistence(() =>
-            updateThreads((threads) => [...imported.map(({ thread }) => thread), ...threads])
+            updateThreads((threads) => [...chats.map(({ thread }) => thread), ...threads])
           );
           // Messages on disk too, so the chat opens from storage like any other. The message save
           // reports no failure of its own (a full disk, say), so what is stored is checked.
@@ -197,6 +217,7 @@ export const useThreadImport = ({ onDone }: { onDone?: () => void } = {}) => {
       const open = (thread: IThreads[number]) => {
         if (!isStale()) navigate(`/${thread.id}`);
       };
+      const forkCount = chats.length - imported.length;
       const skippedDetail = skipped.length ? `Skipped: ${describeSkipped(skipped)}` : undefined;
 
       if (!imported.length) {
@@ -205,15 +226,21 @@ export const useThreadImport = ({ onDone }: { onDone?: () => void } = {}) => {
         });
       } else if (imported.length === 1) {
         open(imported[0].thread);
-        toast.success(`Imported "${imported[0].name}"`, { description: skippedDetail });
+        toast.success(
+          `Imported "${imported[0].name}"${forkCount ? ` and its ${countForks(forkCount)}` : ''}`,
+          { description: skippedDetail }
+        );
       } else {
-        toast.success(`Imported ${imported.length} chats`, {
-          description: skippedDetail,
-          action: {
-            label: `Open "${shortName(imported[0].name)}"`,
-            onClick: () => open(imported[0].thread),
-          },
-        });
+        toast.success(
+          `Imported ${imported.length} chats${forkCount ? ` and ${forkCount === 1 ? '1 fork' : countForks(forkCount)}` : ''}`,
+          {
+            description: skippedDetail,
+            action: {
+              label: `Open "${shortName(imported[0].name)}"`,
+              onClick: () => open(imported[0].thread),
+            },
+          }
+        );
       }
     },
     [navigate, onDone, store]

@@ -3,12 +3,13 @@ import { supportedModels, type PythonRun } from 'utils';
 
 import type { IMessage, IThreads } from '@/store';
 import { downloadBlob } from '@/utils';
-import { isHostedClip } from '@/utils/demo-files';
+import { isSameContent } from '@/utils/backup/section';
+import { DemoFileError, isHostedClip } from '@/utils/demo-files';
 import { toLinkText } from '@/utils/export-folder';
 import { getChartName, getChartTable } from '@/utils/python/chart-format';
 import { getReplyAnswer } from './reply-steps';
 import { getMissingFiles, withFiles } from '@/utils/stored-files';
-import { MAX_IMPORT_MB } from '@/utils/thread-import';
+import { MAX_IMPORT_FORKS, MAX_IMPORT_MB } from '@/utils/thread-import';
 
 // Hosted models have a display name in the catalog. Models from the person's own keys keep their
 // id, as the chat shows it: looking their names up would ask every provider for its model list.
@@ -140,38 +141,127 @@ const hasExpiringVideo = (message: IMessage) =>
   (message.video_url.status ?? 'ready') === 'ready' &&
   !isHostedClip(message.video_url.url);
 
+export interface ExportedChat {
+  thread: IThreads[number];
+  messages: readonly IMessage[];
+}
+
+export interface ThreadJson {
+  file: Blob;
+  /** Files this browser no longer has. */
+  missingFiles: number;
+  /** Finished videos with a link that can expire. */
+  videos: number;
+  /** Why the file can't be imported again. */
+  importProblem?: 'empty' | 'forks' | 'size';
+}
+
+/** A chat's record, without which project it is in. */
+const toJsonRecord = (thread: ExportedChat['thread']) => {
+  const { projectId: _project, ...metadata } = thread.metadata;
+  const { searchAllowedIn: _allowedIn, ...modelConfig } = thread.settings.modelConfig;
+  return { ...thread, metadata, settings: { ...thread.settings, modelConfig } };
+};
+
 /**
  * Everything stored for the chat but which project it is in: its record (settings and metadata) and its
- * messages, with their files in them. Videos stay out: only their links are in it. Resolves to how many
- * files this browser no longer has, and how many finished videos have a link that can expire.
+ * messages, with their files in them, and the same for the forks given. A message a fork copied is
+ * only its id when the file has it already, or each fork would hold every shared file again. Videos
+ * stay out: only their links are in it.
  */
+export const makeThreadJson = async (
+  chat: ExportedChat,
+  forks: readonly ExportedChat[] = [],
+  signal?: AbortSignal
+): Promise<ThreadJson> => {
+  // The first message written under each id, which is the one an id stands for.
+  const written = new Map<string, { stored: IMessage; whole: IMessage }>();
+  const wholeMessages: IMessage[] = [];
+
+  const toJsonChat = async ({ thread, messages }: ExportedChat, isFork: boolean) => {
+    const listed: (IMessage | string)[] = [];
+    for (const message of messages) {
+      signal?.throwIfAborted();
+      const earlier = written.get(message.id);
+      if (isFork && earlier && isSameContent(earlier.stored, message)) {
+        listed.push(message.id);
+        continue;
+      }
+      const [whole] = (await withFiles([message])).map(withSourceTitles);
+      // One copy can have a file in it that the other only points to.
+      if (isFork && earlier && isSameContent(earlier.whole, whole)) {
+        listed.push(message.id);
+        continue;
+      }
+      if (!earlier) written.set(message.id, { stored: message, whole });
+      wholeMessages.push(whole);
+      listed.push(whole);
+    }
+    return { thread: toJsonRecord(thread), messages: listed };
+  };
+
+  const main = await toJsonChat(chat, false);
+  const others: Awaited<ReturnType<typeof toJsonChat>>[] = [];
+  for (const fork of forks) others.push(await toJsonChat(fork, true));
+  signal?.throwIfAborted();
+  const file = new Blob(
+    [JSON.stringify({ ...main, ...(others.length && { forks: others }) }, null, 2)],
+    { type: 'application/json;charset=utf-8' }
+  );
+  const importProblem = !chat.messages.length
+    ? 'empty'
+    : forks.length > MAX_IMPORT_FORKS
+      ? 'forks'
+      : file.size > MAX_IMPORT_MB * 1024 * 1024
+        ? 'size'
+        : undefined;
+  return {
+    file,
+    missingFiles: getMissingFiles(wholeMessages).length,
+    // By id: a copy that was changed since still has the same video.
+    videos: new Set(wholeMessages.filter(hasExpiringVideo).map(({ id }) => id)).size,
+    ...(importProblem && { importProblem }),
+  };
+};
+
 export const exportThreadJson = async (
   name: string,
   thread: IThreads[number],
   messages: readonly IMessage[]
 ) => {
-  const whole = (await withFiles(messages)).map(withSourceTitles);
-  const { projectId: _project, ...metadata } = thread.metadata;
-  const { searchAllowedIn: _allowedIn, ...modelConfig } = thread.settings.modelConfig;
-  const record = { ...thread, metadata, settings: { ...thread.settings, modelConfig } };
-  const file = new Blob([JSON.stringify({ thread: record, messages: whole }, null, 2)], {
-    type: 'application/json;charset=utf-8',
-  });
-  downloadBlob(file, getExportFileName(name, 'json'));
-  return {
-    missingFiles: getMissingFiles(whole).length,
-    videos: messages.filter(hasExpiringVideo).length,
-    canImport: file.size <= MAX_IMPORT_MB * 1024 * 1024,
-  };
+  const { file, ...result } = await makeThreadJson({ thread, messages });
+  saveThreadFile(name, file, 'json');
+  return result;
+};
+
+interface JsonExportContext {
+  /** Whether Settings > Backup includes this chat. */
+  isBackedUp: boolean;
+  hasForks?: boolean;
+}
+
+/** Why a JSON export failed, where that is known, and whether trying again can help. */
+export const getJsonExportProblem = (
+  error: unknown,
+  { isBackedUp, hasForks = false }: JsonExportContext
+): { text?: string; canRetry: boolean } => {
+  // Text can only be so long, and every file is in it.
+  if (error instanceof RangeError) {
+    const text = hasForks
+      ? `This is too large for one JSON file. Leave out the forks${isBackedUp ? ', or save everything with Settings > Backup' : ''}.`
+      : `This chat's attachments are too large for one JSON file.${isBackedUp ? ' Settings > Backup can save them.' : ''}`;
+    return { text, canRetry: false };
+  }
+  return { text: error instanceof DemoFileError ? error.message : undefined, canRetry: true };
 };
 
 /**
- * What to say after a JSON export, if anything. One note for everything: of several toasts, only the
- * front one can be read. `isBackedUp`: whether Settings > Backup includes this chat.
+ * What to say about a JSON export, if anything. One note for everything: of several toasts, only the
+ * front one can be read.
  */
 export const getJsonExportNote = (
-  { missingFiles, videos, canImport }: Awaited<ReturnType<typeof exportThreadJson>>,
-  isBackedUp: boolean
+  { missingFiles, videos, importProblem }: Omit<ThreadJson, 'file'>,
+  { isBackedUp, hasForks = false }: JsonExportContext
 ) => {
   const notes: string[][] = [];
   if (missingFiles) {
@@ -181,11 +271,27 @@ export const getJsonExportNote = (
         : `${missingFiles} files are no longer in this browser, so they aren't in the export`,
     ]);
   }
-  if (!canImport) {
+  if (importProblem === 'empty') {
     notes.push([
-      'This export is too large to import again',
+      "This chat has no messages, so its file can't be imported",
+      ...(hasForks ? ['Export its forks on their own instead.'] : []),
+    ]);
+  }
+  if (importProblem === 'forks') {
+    notes.push([
+      'This file has too many forks to import again',
+      `Imports take up to ${MAX_IMPORT_FORKS}.`,
+    ]);
+  }
+  if (importProblem === 'size') {
+    notes.push([
+      `This ${hasForks ? 'file' : 'export'} is too large to import again`,
       `On a computer, imports take up to ${MAX_IMPORT_MB} MB.`,
-      ...(isBackedUp ? ['To move this chat, use Settings > Backup.'] : []),
+      ...(hasForks
+        ? [`Leave out the forks${isBackedUp ? ', or move everything with Settings > Backup' : ''}.`]
+        : isBackedUp
+          ? ['To move this chat, use Settings > Backup.']
+          : []),
     ]);
   }
   if (videos) {
@@ -202,7 +308,7 @@ export const getJsonExportNote = (
     description:
       [...details, ...others.flatMap(([first, ...rest]) => [`${first}.`, ...rest])].join(' ') ||
       undefined,
-    isWarning: Boolean(missingFiles) || !canImport,
+    isWarning: Boolean(missingFiles || importProblem),
   };
 };
 
@@ -272,5 +378,8 @@ export const prepareThreadMarkdown = async (
   return prepareMarkdown(name, whole, signal);
 };
 
-export const saveThreadFile = (name: string, file: Blob, extension: 'html' | 'md' | 'zip') =>
-  downloadBlob(file, getExportFileName(name, extension));
+export const saveThreadFile = (
+  name: string,
+  file: Blob,
+  extension: 'html' | 'json' | 'md' | 'zip'
+) => downloadBlob(file, getExportFileName(name, extension));

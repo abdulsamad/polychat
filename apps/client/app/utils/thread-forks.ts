@@ -1,6 +1,12 @@
 import type { enabledModelsType } from 'utils';
 
-import { getDefaultThread, type IMessage, type IThread, type ThreadId } from '@/store';
+import {
+  getDefaultThread,
+  type IMessage,
+  type IThread,
+  type IThreadFork,
+  type ThreadId,
+} from '@/store';
 import { getPromptName } from '@/utils/prompt-name';
 
 type Thread = IThread<enabledModelsType>;
@@ -34,6 +40,9 @@ export const getListedForkName = (name: string) => {
   const match = NUMBERED_FORK_NAME.exec(name);
   return match ? `Fork ${match[1]}` : name;
 };
+
+/** "fork" or "2 forks", after "its". */
+export const countForks = (count: number) => (count === 1 ? 'fork' : `${count} forks`);
 
 export const isNumberedForkName = (name: string) => NUMBERED_FORK_NAME.test(name);
 
@@ -128,6 +137,82 @@ export const getFamilyIds = (threads: readonly Thread[], threadId: ThreadId) => 
   return new Set<ThreadId>([threadId, ...family.map(({ id }) => id)]);
 };
 
+/**
+ * The chats forked from this one, and from those in turn, in the order of `threads`. Once a fork
+ * between them is deleted, only the root still knows of those made from it.
+ */
+export const getForksOf = (threads: readonly Thread[], threadId: ThreadId) => {
+  const ids = new Set<ThreadId>([threadId]);
+  for (let size = 0; size !== ids.size;) {
+    size = ids.size;
+    threads.forEach(({ id, metadata: { fork } }) => {
+      if (fork && (fork.rootId === threadId || ids.has(fork.parentId) || ids.has(fork.sourceId))) {
+        ids.add(id);
+      }
+    });
+  }
+  return threads.filter(({ id }) => id !== threadId && ids.has(id));
+};
+
+/** Those an export of the chat may hold, and how many incognito ones stay out of it. */
+export const getForksToExport = (threads: readonly Thread[], threadId: ThreadId) => {
+  const all = getForksOf(threads, threadId);
+  const forks = all.filter(({ metadata }) => !metadata.incognito);
+  return { forks, incognitoForkCount: all.length - forks.length };
+};
+
+interface ExportedFork {
+  /** Its new id, and the one it had in the file. */
+  id: ThreadId;
+  exportedId?: string;
+  link?: Pick<IThreadFork, 'parentId' | 'sourceId'>;
+}
+
+/**
+ * The links of forks read from a file, with the new ids, in the same order. The exported chat becomes
+ * their root, even if it was a fork itself, so depths are counted anew. A chat that isn't in the file
+ * gets an id nothing has, which shows as a chat that is gone.
+ */
+export const relinkForks = (
+  root: Omit<ExportedFork, 'link'>,
+  forks: readonly ExportedFork[],
+  newId: () => string
+): Omit<IThreadFork, 'messageId'>[] => {
+  type Links = Omit<IThreadFork, 'messageId'>;
+  const underRoot: Links = { rootId: root.id, parentId: root.id, sourceId: root.id, depth: 1 };
+  const byExportedId = new Map(forks.map((fork) => [fork.exportedId, fork]));
+  // null while it is being read, which is where a loop of links is cut.
+  const read = new Map<ExportedFork, Links | null>();
+
+  const relink = (fork: ExportedFork): Links => {
+    const known = read.get(fork);
+    if (known) return known;
+    read.set(fork, null);
+    const { link } = fork;
+    const find = (exportedId: string) =>
+      exportedId === root.exportedId ? root : byExportedId.get(exportedId);
+    const source = link && link.sourceId !== fork.exportedId ? find(link.sourceId) : root;
+    const parent = link ? (find(link.parentId) ?? source) : root;
+    const sourceId = source?.id ?? newId();
+    let links: Links;
+    if (!parent) {
+      links = { rootId: root.id, parentId: newId(), sourceId, depth: 2 };
+    } else if (parent === root || read.get(parent) === null) {
+      links = { ...underRoot, sourceId };
+    } else {
+      const { parentId, depth } = relink(parent);
+      links =
+        depth >= MAX_FORK_DEPTH
+          ? { rootId: root.id, parentId, sourceId, depth }
+          : { rootId: root.id, parentId: parent.id, sourceId, depth: depth + 1 };
+    }
+    read.set(fork, links);
+    return links;
+  };
+
+  return forks.map(relink);
+};
+
 /** One sidebar row and the forks grouped under it, newest first. */
 export interface ThreadGroup {
   thread: Thread;
@@ -146,7 +231,9 @@ export const groupThreadsByRoot = (threads: readonly Thread[]): ThreadGroup[] =>
   threads.forEach((thread) => {
     const rootId = thread.metadata.fork?.rootId;
     if (rootId && ids.has(rootId)) {
-      forksByRoot.set(rootId, [...(forksByRoot.get(rootId) || []), thread]);
+      const forks = forksByRoot.get(rootId);
+      if (forks) forks.push(thread);
+      else forksByRoot.set(rootId, [thread]);
     } else {
       groups.push({ thread, forks: [] });
     }
