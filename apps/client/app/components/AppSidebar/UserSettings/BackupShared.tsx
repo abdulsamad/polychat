@@ -139,14 +139,25 @@ export const ContentRow = ({ label, content, detail }: ContentRowProps) => (
 interface ChoiceRowProps {
   isChecked: boolean;
   onChange: (isChecked: boolean) => void;
+  /** Ids of its name and of what explains it, or all its text is read as its name. */
+  labelledBy?: string;
+  describedBy?: string;
   children: ReactNode;
 }
 
-export const ChoiceRow = ({ isChecked, onChange, children }: ChoiceRowProps) => (
+export const ChoiceRow = ({
+  isChecked,
+  onChange,
+  labelledBy,
+  describedBy,
+  children,
+}: ChoiceRowProps) => (
   <li>
     <label className="flex cursor-pointer items-start gap-3 px-3 py-2.5 pointer-coarse:py-3">
       <Checkbox
-        className="mt-0.5"
+        className="mt-0.5 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+        aria-labelledby={labelledBy}
+        aria-describedby={describedBy}
         checked={isChecked}
         onCheckedChange={(checked) => onChange(checked === true)}
       />

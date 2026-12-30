@@ -21,7 +21,9 @@ import type {
   IMessage,
   IMessageCommons,
   IMessageUsage,
+  IThreadFork,
   IThreadSettings,
+  IThreads,
   IVideoMessage,
 } from '@/store';
 import { MAX_ASSISTANT_NAME, type AssistantRef } from '@/utils/assistants';
@@ -32,10 +34,11 @@ import { pythonRunSchema } from '@/utils/python/results';
 import type { ReplyCost } from '@/utils/reply-cost';
 import type { SavedReplyRequest } from '@/utils/reply-requests';
 import { isFileId } from '@/utils/stored-files';
+import { relinkForks } from '@/utils/thread-forks';
 
 /**
- * Reads a chat exported as JSON (`exportThreadJson`: `{ thread, messages }`) back in as a new,
- * standalone chat. The file comes from anywhere, so it is checked like any outside input: links
+ * Reads a chat exported as JSON (`makeThreadJson`: `{ thread, messages, forks? }`) back in as a new,
+ * standalone chat, with the forks that came along under it. The file comes from anywhere, so it is checked like any outside input: links
  * that could run script are refused, and settings this version doesn't know fall back to defaults.
  * Run `utils/thread-import.test.ts` (see its header) after changing it.
  */
@@ -43,6 +46,9 @@ import { isFileId } from '@/utils/stored-files';
 /** In MB. On a computer it holds a chat with one file at the size limit, a third larger as text. */
 export const MAX_IMPORT_MB = 150;
 export const MAX_TOUCH_IMPORT_MB = 50;
+
+/** Far more than anyone makes of one chat. A small file could otherwise fill the sidebar for good. */
+export const MAX_IMPORT_FORKS = 500;
 
 /** The most a reply can find itself: 3 searches of 10. They load as the chat opens. */
 const MAX_FOUND_IMAGES = 30;
@@ -53,8 +59,10 @@ const MAX_PYTHON_RUNS = 500;
 /** Far more than a reply makes: each run of Python is one, and so is each picture. */
 const MAX_REQUESTS = 1000;
 
-/** The chat a file holds, before it gets an id and a record of its own. */
+/** A chat a file holds, before it gets a record of its own. */
 export interface ThreadImport {
+  /** New, as are its messages' ids: the file may be imported twice. */
+  id: IThreads[number]['id'];
   name: string;
   settings: Partial<IThreadSettings<string>>;
   /** The export's record version, so reading it migrates old settings like any stored chat. */
@@ -62,7 +70,12 @@ export interface ThreadImport {
   messages: IMessage[];
 }
 
-export type ThreadImportResult = { ok: true; chat: ThreadImport } | { ok: false; reason: string };
+export interface ForkImport extends ThreadImport {
+  fork: IThreadFork;
+}
+
+export type ThreadImportResult =
+  { ok: true; chat: ThreadImport; forks: ForkImport[] } | { ok: false; reason: string };
 
 const isWebUrl = (url: string) => /^https?:\/\//i.test(url.trim());
 // The app's own files, as the example chats use (/demo/...), but not another site's (//host).
@@ -334,11 +347,21 @@ export const settingsSchema = z.looseObject({
 
 const chatExport = z.object({
   thread: z.looseObject({
+    id: optional(z.string()),
     settings: settingsSchema,
-    metadata: z.looseObject({ name: z.string(), version: optional(z.number()) }),
+    metadata: z.looseObject({
+      name: z.string(),
+      version: optional(z.number()),
+      fork: optional(
+        z.object({ parentId: z.string(), sourceId: z.string(), messageId: z.string() })
+      ),
+    }),
   }),
   messages: z.array(messageSchema),
 });
+// A message the file has already is only its id.
+const forkExport = chatExport.extend({ messages: z.array(z.union([z.string(), messageSchema])) });
+const fileSchema = chatExport.extend({ forks: z.array(forkExport).optional() });
 
 const hostedModelNames = new Set<string>(supportedModels.map(({ name }) => name));
 
@@ -457,7 +480,7 @@ const withNewPictureIds = (message: IMessage, newIds: ReadonlyMap<unknown, strin
   };
 };
 
-/** The chat in an exported file's text, or why it can't be imported. */
+/** The chat in an exported file's text, and its forks, or why it can't be imported. */
 export const parseThreadExport = (
   text: string,
   newId: () => string = () => crypto.randomUUID()
@@ -468,23 +491,85 @@ export const parseThreadExport = (
   } catch {
     return { ok: false, reason: "isn't valid JSON" };
   }
-  const parsed = chatExport.safeParse(json);
+  type Exported = { messages: { id?: unknown }[]; forks?: Exported[] };
+  const raw = json as Exported;
+  if (Array.isArray(raw?.forks) && raw.forks.length > MAX_IMPORT_FORKS) {
+    return { ok: false, reason: `has more than ${MAX_IMPORT_FORKS} forks` };
+  }
+  const parsed = fileSchema.safeParse(json);
   if (!parsed.success) return { ok: false, reason: "isn't a PolyChat chat export" };
-  const { thread, messages } = parsed.data;
-  if (!messages.length) return { ok: false, reason: 'has no messages' };
-  const read = messages.map((item) => withoutProjectSources(readMessage(item, newId)));
-  const { messages: exported } = json as { messages: { id?: unknown }[] };
-  const newIds = new Map(exported.map(({ id }, at) => [id, read[at].id]));
+  const { forks: exportedForks = [], ...main } = parsed.data;
+  if (!main.messages.length) return { ok: false, reason: 'has no messages' };
 
-  return {
-    ok: true,
-    chat: {
+  type Message = z.infer<typeof messageSchema>;
+  const written = new Map<unknown, Message>();
+  const rawChats = [raw, ...(raw.forks ?? [])];
+  const listed = [main, ...exportedForks].map(({ messages }, chatAt) =>
+    messages.map((message, at) => {
+      if (typeof message === 'string') return { exportedId: message };
+      const exportedId = rawChats[chatAt].messages[at].id;
+      if (!written.has(exportedId)) written.set(exportedId, message);
+      return { exportedId, message };
+    })
+  );
+
+  // One for the whole file: a fork's copied messages share their ids with the chat they are from.
+  const newIds = new Map<unknown, string>();
+  const readChat = (
+    { thread }: Pick<z.infer<typeof chatExport>, 'thread'>,
+    messages: { exportedId: unknown; message: Message }[]
+  ): ThreadImport => {
+    const used = new Set<string>();
+    const read = messages.map(({ exportedId, message }) => {
+      const known = newIds.get(exportedId);
+      const id = known && !used.has(known) ? known : newId();
+      used.add(id);
+      if (!known && typeof exportedId === 'string') newIds.set(exportedId, id);
+      return withoutProjectSources(readMessage(message, () => id));
+    });
+    return {
+      id: newId() as ThreadImport['id'],
       // Importing an imported chat again doesn't stack the suffix.
       name: thread.metadata.name.replace(/\s*\(imported\)$/, '').trim() || 'Chat',
       settings: readSettings(thread.settings),
       version: thread.metadata.version,
       messages: read.map((message) => withNewPictureIds(message, newIds)),
-    },
+    };
+  };
+
+  const [mainMessages, ...forkMessages] = listed.map((messages) =>
+    messages.flatMap(({ exportedId, message = written.get(exportedId) }) =>
+      message ? [{ exportedId, message }] : []
+    )
+  );
+  if (forkMessages.some((messages, at) => messages.length < exportedForks[at].messages.length)) {
+    return { ok: false, reason: 'is missing some of its messages' };
+  }
+  const chat = readChat(main, mainMessages);
+  const forks = exportedForks.flatMap((item, at) =>
+    forkMessages[at].length
+      ? [
+          {
+            chat: readChat(item, forkMessages[at]),
+            exportedId: item.thread.id,
+            link: item.thread.metadata.fork,
+          },
+        ]
+      : []
+  );
+  const links = relinkForks(
+    { id: chat.id, exportedId: main.thread.id },
+    forks.map(({ chat: { id }, exportedId, link }) => ({ id, exportedId, link })),
+    newId
+  );
+
+  return {
+    ok: true,
+    chat,
+    forks: forks.map(({ chat: fork, link }, at) => ({
+      ...fork,
+      fork: { ...links[at], messageId: newIds.get(link?.messageId) ?? newId() },
+    })),
   };
 };
 
