@@ -70,4 +70,26 @@ test('it names what to add', () => {
     'Add your OpenAI key to use this model, or pick another one.'
   );
   assert.match(describeMissingKey('ollama'), /^Add your Ollama address /);
+  // Picking another model doesn't help one on hold.
+  assert.equal(
+    describeMissingKey('openai', true),
+    'The prompt on hold needs your OpenAI key. Add it, or cancel that prompt.'
+  );
+});
+
+test('an old chat on a model no longer offered asks for the key of its maker', async () => {
+  await isProviderConfigured('old', 'openai');
+  for (const [model, provider] of [
+    ['gemini-1.5-flash', 'google'],
+    ['nano-banana-pro-preview', 'google'],
+    ['gpt-4o-mini', 'openai'],
+    ['dall-e-3', 'openai'],
+    ['claude-sonnet-5', 'anthropic'],
+    ['mistral-large-latest', 'mistral'],
+    ['deepseek-chat', 'deepseek'],
+    ['a-model-nobody-knows', 'openrouter'],
+  ]) {
+    const old = { model } as Parameters<typeof getMissingKeyProvider>[1];
+    assert.equal(getMissingKeyProvider('old', old), provider, model);
+  }
 });
