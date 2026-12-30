@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { defaultModel, imageDimensions } from 'utils';
 import { createDemoWorkspace } from './demo-threads';
-import { isBackupFile, isJsonFile, parseThreadExport } from './thread-import';
+import { isBackupFile, isJsonFile, MAX_IMPORT_FORKS, parseThreadExport } from './thread-import';
 
 const prompt = {
   id: 'p1',
@@ -83,6 +83,79 @@ test('reads an export into a standalone chat with new message ids', () => {
   assert.equal(chat.messages.length, 2);
   assert.notEqual(chat.messages[0].id, 'p1');
   assert.notEqual(chat.messages[0].id, chat.messages[1].id);
+});
+
+test('a chat exported alone has no forks, and forks that are not chats refuse the file', () => {
+  const read = (forks: unknown) =>
+    parseThreadExport(JSON.stringify({ ...JSON.parse(exported()), forks }), newId);
+  const alone = parseThreadExport(exported(), newId);
+  assert.ok(alone.ok);
+  assert.deepEqual(alone.forks, []);
+  assert.equal(read([{ thread: 'x' }]).ok, false);
+
+  const fork = JSON.parse(exported());
+  const both = read([fork, { ...fork, messages: [] }]);
+  assert.ok(both.ok);
+  assert.equal(both.forks.length, 1);
+  // Its messages are checked like the chat's own.
+  assert.deepEqual(both.forks[0].messages[1].sources, [
+    { url: 'https://example.com', title: 'Example' },
+  ]);
+});
+
+test('a file that names a message it lacks, or has too many forks, is refused with a reason', () => {
+  const file = JSON.parse(exported());
+  const read = (forks: unknown[]) => parseThreadExport(JSON.stringify({ ...file, forks }), newId);
+  const both = read([{ ...file, messages: ['p1', reply] }]);
+  assert.ok(both.ok);
+  assert.equal(both.forks[0].messages[0].content, prompt.content);
+  assert.equal(both.forks[0].messages[0].id, both.chat.messages[0].id);
+  assert.deepEqual(read([{ ...file, messages: ['p1', 'gone'] }]), {
+    ok: false,
+    reason: 'is missing some of its messages',
+  });
+  assert.deepEqual(read(Array(MAX_IMPORT_FORKS + 1).fill(file)), {
+    ok: false,
+    reason: `has more than ${MAX_IMPORT_FORKS} forks`,
+  });
+  assert.deepEqual(read([{ ...file, messages: ['p1', 'p1'] }]), {
+    ok: false,
+    reason: 'has a fork that repeats a message',
+  });
+  // Only a fork can name one: the chat itself comes first.
+  assert.equal(parseThreadExport(JSON.stringify({ ...file, messages: ['p1'] }), newId).ok, false);
+});
+
+test('a small file cannot unpack into a huge one, while shared files are free', () => {
+  const read = (message: object, forks: number) => {
+    const file = { ...JSON.parse(exported()), messages: [message] };
+    const fork = { ...file, messages: ['p1'] };
+    return parseThreadExport(JSON.stringify({ ...file, forks: Array(forks).fill(fork) }), newId);
+  };
+  const long = { ...prompt, content: 'x'.repeat(1024 * 1024) };
+  assert.equal(read(long, 20).ok, true);
+  assert.deepEqual(read(long, MAX_IMPORT_FORKS), {
+    ok: false,
+    reason: 'has forks that are too large',
+  });
+  const dataUrl = `data:image/png;base64,${'A'.repeat(1024 * 1024)}`;
+  const picture = { id: 'p', name: 'a.png', mediaType: 'image/png', size: 1, dataUrl };
+  const withPicture = (url: string) => ({
+    ...prompt,
+    imageAttachments: [{ ...picture, dataUrl: url }],
+  });
+  assert.equal(read(withPicture(dataUrl), MAX_IMPORT_FORKS).ok, true);
+  // These are stored in every message: one that is no file, and a video.
+  assert.equal(read(withPicture(`${dataUrl}!`), MAX_IMPORT_FORKS).ok, false);
+  const video_url = { url: dataUrl.replace('image/png', 'video/mp4'), status: 'ready' };
+  const video = { ...prompt, type: 'video_url', video_url };
+  assert.equal(read(video, MAX_IMPORT_FORKS).ok, false);
+});
+
+test('messages that repeat an id in one chat still get their own', () => {
+  const result = parseThreadExport(exported({}, [prompt, { ...reply, id: 'p1' }]), newId);
+  assert.ok(result.ok);
+  assert.notEqual(result.chat.messages[0].id, result.chat.messages[1].id);
 });
 
 test('a reply that had memories still says so', () => {

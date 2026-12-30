@@ -43,7 +43,6 @@ import {
 import { format } from 'date-fns';
 import { toast } from 'sonner';
 import { BUSY_ELSEWHERE_REFUSAL } from '@/utils/chat-tab-locks';
-import { DemoFileError } from '@/utils/demo-files';
 
 import type { Route } from '@/react-router/types/root';
 import {
@@ -81,6 +80,7 @@ import {
   exportThreadMarkdown,
   formatThreadForSharing,
   getJsonExportNote,
+  getJsonExportProblem,
   hasMediaToSave,
 } from '@/utils/thread-export';
 import { cn, isTouchDevice } from '@/utils';
@@ -88,6 +88,8 @@ import { getMessageLink } from '@/utils/message-link';
 import { groupByDate } from '@/utils/chat-dates';
 import { getDeviceStorage, type StoredKeyName } from '@/utils/storage-keys';
 import {
+  getForksOf,
+  getForksToExport,
   getListedForkName,
   groupThreadsByRoot,
   isNumberedForkName,
@@ -142,8 +144,9 @@ import ExportItem from '@/components/ExportItem';
 import { flatTitle } from '@/components/SettingsCard';
 import DeleteProject from '@/components/Projects/DeleteProject';
 
+import ExportJsonDialog, { type JsonExport } from './ExportJsonDialog';
 import ExportMarkdownDialog, { type MarkdownExport } from './ExportMarkdownDialog';
-import ExportPageDialog, { type PageExport } from './ExportPageDialog';
+import ExportPageDialog, { describeForksLeftOut, type PageExport } from './ExportPageDialog';
 import { focusMovedChat, getMoreButton } from './chat-row';
 import SearchResultsMotion, { getListViewport } from './SearchResultsMotion';
 
@@ -316,6 +319,7 @@ const ThreadsList = () => {
   const [projectToDelete, setProjectToDelete] = useState<{ project: Project; open: boolean }>();
   const [pageExport, setPageExport] = useState<PageExport | null>(null);
   const [markdownExport, setMarkdownExport] = useState<MarkdownExport | null>(null);
+  const [jsonExport, setJsonExport] = useState<JsonExport | null>(null);
   const [threadToRename, setThreadToRename] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const renameInputRef = useRef<HTMLInputElement>(null);
@@ -738,6 +742,74 @@ const ThreadsList = () => {
     [store]
   );
 
+  /** Every chat as it is now: another tab may have forked one since the list was read. */
+  const readAllThreads = async () => {
+    try {
+      const { chats } = await readRecords();
+      const incognito = store.get(incognitoThreadsAtom);
+      const incognitoIds = new Set(incognito.map(({ id }) => id));
+      return [...incognito, ...chats.filter(({ id }) => !incognitoIds.has(id))];
+    } catch (error) {
+      console.error('Failed to read the chats:', error);
+      return threads;
+    }
+  };
+
+  /** The open chat's own record: the list does not reload on settings changes. */
+  const getRecord = (item: IThreads[number]) =>
+    thread?.id === item.id ? withOwnModel(thread) : item;
+
+  const exportJson = async (item: IThreads[number], name: string, messages: IMessage[]) => {
+    const isBackedUp = !item.metadata.incognito && !item.metadata.isDemo;
+    const { forks, incognitoForkCount } = getForksToExport(await readAllThreads(), item.id);
+    // One that can't be read doesn't keep the others in.
+    const loaded = await Promise.allSettled(forks.map(({ id }) => store.set(loadChatAtom, id)));
+    const readForks = forks.flatMap((fork, index) => {
+      const result = loaded[index];
+      return result.status === 'fulfilled' && result.value.length
+        ? [{ thread: getRecord(fork), messages: result.value }]
+        : [];
+    });
+    const unreadForkCount = loaded.filter(({ status }) => status === 'rejected').length;
+    if (readForks.length || incognitoForkCount || unreadForkCount) {
+      setJsonExport({
+        exportId: crypto.randomUUID(),
+        name,
+        thread: getRecord(item),
+        messages,
+        forks: readForks,
+        incognitoForkCount,
+        unreadForkCount,
+        isBackedUp,
+      });
+      return;
+    }
+    try {
+      const result = await exportThreadJson(name, getRecord(item), messages);
+      showExportNote(getJsonExportNote(result, { isBackedUp }));
+    } catch (error) {
+      console.error('Failed to export the chat as JSON:', error);
+      toast.error("Couldn't export this chat", {
+        description: getJsonExportProblem(error, { isBackedUp }).text,
+      });
+    }
+  };
+
+  const exportMarkdown = async (threadId: string, name: string, messages: IMessage[]) => {
+    const forkCount = getForksOf(await readAllThreads(), threadId).length;
+    if (hasMediaToSave(messages)) {
+      setMarkdownExport({ name, messages, forkCount });
+      return;
+    }
+    exportThreadMarkdown(name, messages);
+    if (forkCount) {
+      toast.success('Your Markdown file is ready', {
+        description: describeForksLeftOut({ count: forkCount }),
+        duration: 10_000,
+      });
+    }
+  };
+
   // Chats live in this browser, so sharing sends the conversation as text rather than a link.
   const shareThread = useCallback(async (name: string, messages: IMessage[]) => {
     const text = formatThreadForSharing(name, messages);
@@ -798,7 +870,6 @@ const ThreadsList = () => {
     // A numbered fork's name already says so.
     const forkOf = isListedFork && root && !isNumberedForkName(name) ? root.metadata.name : null;
     const project = findProject(projects, item.metadata);
-    const isBackedUp = !incognito && !isDemo;
 
     const renderMenuItems = (Menu: MenuParts) => (
       <>
@@ -886,13 +957,15 @@ const ThreadsList = () => {
               format="HTML"
               onSelect={() => {
                 returnFocusIdRef.current = id;
-                void withMessages(id, (messages) =>
+                void withMessages(id, async (messages) => {
+                  const forkCount = getForksOf(await readAllThreads(), id).length;
                   setPageExport({
                     name: displayName,
                     thread: thread?.id === id ? thread : item,
                     messages,
-                  })
-                );
+                    forkCount,
+                  });
+                });
               }}>
               A page anyone can open
             </ExportItem>
@@ -901,40 +974,17 @@ const ThreadsList = () => {
               format="Markdown"
               onSelect={() => {
                 returnFocusIdRef.current = id;
-                void withMessages(id, (messages) =>
-                  hasMediaToSave(messages)
-                    ? setMarkdownExport({ name: displayName, messages })
-                    : exportThreadMarkdown(displayName, messages)
-                );
+                void withMessages(id, (messages) => exportMarkdown(id, displayName, messages));
               }}>
               Text for notes and documents
             </ExportItem>
             <ExportItem
               Item={Menu.Item}
               format="JSON"
-              onSelect={() =>
-                // The open chat's own record: the list does not reload on settings changes.
-                void withMessages(id, (messages) =>
-                  exportThreadJson(
-                    displayName,
-                    thread?.id === id ? withOwnModel(thread) : item,
-                    messages
-                  )
-                    .then((result) => showExportNote(getJsonExportNote(result, isBackedUp)))
-                    .catch((error: unknown) => {
-                      console.error('Failed to export the chat as JSON:', error);
-                      toast.error("Couldn't export this chat", {
-                        // Text can only be so long, and every file is in it.
-                        description:
-                          error instanceof RangeError
-                            ? `Its files are too large for one JSON file.${isBackedUp ? ' Settings > Backup can save them.' : ''}`
-                            : error instanceof DemoFileError
-                              ? error.message
-                              : undefined,
-                      });
-                    })
-                )
-              }>
+              onSelect={() => {
+                returnFocusIdRef.current = id;
+                void withMessages(id, (messages) => exportJson(item, displayName, messages));
+              }}>
               A copy you can import later
             </ExportItem>
           </Menu.SubContent>
@@ -1622,6 +1672,14 @@ const ThreadsList = () => {
         <ExportMarkdownDialog
           chat={markdownExport}
           onClose={() => setMarkdownExport(null)}
+          onCloseAutoFocus={returnFocusToChat}
+        />
+      )}
+      {jsonExport && (
+        <ExportJsonDialog
+          key={jsonExport.exportId}
+          chat={jsonExport}
+          onClose={() => setJsonExport(null)}
           onCloseAutoFocus={returnFocusToChat}
         />
       )}

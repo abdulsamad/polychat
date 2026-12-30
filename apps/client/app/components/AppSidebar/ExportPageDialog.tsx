@@ -20,6 +20,7 @@ export interface PageExport {
   name: string;
   thread: IThreads[number];
   messages: readonly IMessage[];
+  forkCount: number;
 }
 
 interface ExportPageDialogProps {
@@ -41,6 +42,22 @@ export const listNames = (names: readonly string[]) => {
   const last = isCut ? `${names.length - MAX_NAMED_FILES} more` : names.at(-1);
   return [named.join(', '), last].filter(Boolean).join(' and ');
 };
+
+interface ForksLeftOutProps {
+  count: number;
+  isIncognito?: boolean;
+}
+
+/** A fork is a chat of its own, so a file of one chat lacks what was written in its forks. */
+export const describeForksLeftOut = ({ count, isIncognito }: ForksLeftOutProps) => {
+  const kind = isIncognito ? 'incognito ' : '';
+  return count === 1
+    ? `Its ${kind}fork isn't included. You can export it on its own.`
+    : `Its ${count} ${kind}forks aren't included. You can export each one on its own.`;
+};
+
+export const ForksLeftOut = (props: ForksLeftOutProps) =>
+  props.count > 0 && <p className="text-sm">{describeForksLeftOut(props)}</p>;
 
 /** Part of the app didn't arrive, which trying again can't fix in a tab from before a deploy. */
 export const ExportLoadFailure = () => (
@@ -302,6 +319,7 @@ const ExportPageDialog = ({ chat, onClose, onCloseAutoFocus }: ExportPageDialogP
                 ))}
               </div>
             )}
+            <ForksLeftOut count={chat.forkCount} />
             {page.missing.length > 0 && (
               <p className="text-sm [overflow-wrap:anywhere]">
                 {page.missing.length === 1
