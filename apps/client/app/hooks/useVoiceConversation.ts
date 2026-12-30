@@ -5,8 +5,9 @@ import { toast } from 'sonner';
 import { threadAtom, voiceConversationAtom } from '@/store';
 import { PROBLEM_TEXT } from '@/hooks/useSpeech';
 import useScreenWakeLock from '@/hooks/useScreenWakeLock';
-import { allowReadingLater, canReadAloud, stopReading } from '@/utils/read-aloud';
+import { stopReading } from '@/utils/read-aloud';
 import { speechEngine } from '@/utils/speech-to-text';
+import { voiceEngine } from '@/utils/text-to-speech';
 import { startConversation, type ConversationControls } from '@/utils/voice-conversation';
 
 interface Options {
@@ -32,7 +33,8 @@ const useVoiceConversation = (options: Options) => {
     optionsRef.current = options;
   });
 
-  const isAvailable = options.isTextModel && speechEngine.isSupported() && canReadAloud();
+  const isAvailable =
+    options.isTextModel && speechEngine.isSupported() && voiceEngine.isSupported();
   const isOn = conversation !== null;
   useScreenWakeLock(isOn && conversation.phase !== 'paused');
 
@@ -49,7 +51,7 @@ const useVoiceConversation = (options: Options) => {
     if (controlsRef.current || isStartingRef.current || !threadId) return;
     // Or the microphone hears what is being read.
     stopReading();
-    allowReadingLater();
+    voiceEngine.allowLater();
     isStartingRef.current = true;
     const isUnlocked = await optionsRef.current.unlock().finally(() => {
       isStartingRef.current = false;
@@ -67,6 +69,10 @@ const useVoiceConversation = (options: Options) => {
           toast.info('The conversation ended, as nothing was heard.', { id: 'voice-input' });
         } else if (problem === 'reply-failed') {
           toast.info('The conversation ended, as the reply failed.', { id: 'voice-input' });
+        } else if (problem === 'reply-not-read') {
+          toast.error("The conversation ended, as the reply couldn't be read aloud.", {
+            id: 'voice-input',
+          });
         } else if (problem) toast.error(PROBLEM_TEXT[problem], { id: 'voice-input' });
       },
     });
