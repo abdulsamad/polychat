@@ -2,6 +2,7 @@ import {
   memo,
   useCallback,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ElementType,
@@ -19,7 +20,8 @@ import useSentContext from '@/hooks/useSentContext';
 import { threadAtom } from '@/store';
 import { chatUsageAtom, endedMessagesAtom, settledUsageAtom } from '@/store/chat-usage';
 import { cn } from '@/utils';
-import { getLiveStats } from '@/utils/live-usage';
+import { getLiveModels, getLiveStats } from '@/utils/live-usage';
+import { hasPictureOfOther, type ModelUsage } from '@/utils/model-usage';
 import { formatReplyPrice } from '@/utils/reply-requests';
 import {
   findMostExpensive,
@@ -35,6 +37,7 @@ import {
   type ThreadStats,
 } from '@/utils/thread-stats';
 import { count, InfoNotes, ROW_ID, RowButton, Section, SmallNote, Tag, TokenRows } from './parts';
+import ModelList, { getModelRow } from './ModelList';
 import ReplyList from './ReplyList';
 import RequestList, { ModelName, RequestId } from './RequestList';
 import TimeBar, { getTimeParts } from './TimeBar';
@@ -198,6 +201,8 @@ const ReplyDetails = ({
   const { tokens, ms, credits, requests } = reply;
   const listed = getListedRequests(reply);
   const [only] = listed.length ? [] : requests;
+  // An example names its model in the chat, which isn't always the one saved with it.
+  const model = hasPrice ? reply.model : undefined;
 
   return (
     <>
@@ -220,9 +225,14 @@ const ReplyDetails = ({
       {hasPrice && reply.price && <ReplyPrice price={reply.price} />}
       {ms !== undefined && <ReplyTime reply={reply} ms={ms} />}
       {credits !== undefined && <Credits credits={credits} />}
-      {reply.hadMemories && (
-        <dl className="border-t border-border/70 px-4 py-3">
-          <Fact name="Also sent">Your memories</Fact>
+      {(model || reply.hadMemories) && (
+        <dl className="grid gap-1.5 border-t border-border/70 px-4 py-3">
+          {model && (
+            <Fact name="Model">
+              <span className="[overflow-wrap:anywhere]">{model}</span>
+            </Fact>
+          )}
+          {reply.hadMemories && <Fact name="Also sent">Your memories</Fact>}
         </dl>
       )}
       {onJump && <RowButton icon={MessageSquareIcon} label="Show in chat" onOpen={onJump} />}
@@ -238,7 +248,7 @@ const ReplyDetails = ({
         <section className="grid gap-2 border-t border-border/70 px-4 pt-3 pb-3.5">
           <div className="flex flex-wrap items-baseline justify-between gap-x-4">
             <h3 className="text-muted-foreground">Request ID</h3>
-            {only.model && <ModelName>{only.model}</ModelName>}
+            {only.model && only.model !== model && <ModelName>{only.model}</ModelName>}
           </div>
           <RequestId id={only.id} label="Request ID" />
         </section>
@@ -273,14 +283,27 @@ const SeenFact = ({ seen }: { seen: NonNullable<Seen> }) => (
   </dl>
 );
 
+const Unlisted = ({ replies }: { replies: number }) =>
+  replies > 0 && (
+    <div className="border-t border-border/70 px-4 py-3">
+      <SmallNote>
+        {replies === 1
+          ? "1 reply isn't listed, as nothing is known of what it used."
+          : `${formatExactTokens(replies)} replies aren't listed, as nothing is known of what they used.`}
+      </SmallNote>
+    </div>
+  );
+
 /** Kept, as every page is drawn again when one opens and a long chat has hundreds of rows. */
 const ChatMore = memo(function ChatMore({
   usage,
   hasPrice,
+  hasModels,
   seen,
   onShow,
 }: {
   usage: ChatUsage;
+  hasModels: boolean;
   hasPrice: boolean;
   seen: Seen;
   onShow: (id: string, row: string) => void;
@@ -306,17 +329,46 @@ const ChatMore = memo(function ChatMore({
         replies={replies}
         hasUnlisted={unlisted > 0}
         isPaid={hasPrice && Boolean(cost?.usd)}
+        showsModel={hasModels}
         onShow={onShow}
       />
-      {unlisted > 0 && (
-        <div className="border-t border-border/70 px-4 py-3">
+      <Unlisted replies={unlisted} />
+    </>
+  );
+});
+
+/** The replies of one of the chat's models. */
+const ModelReplies = memo(function ModelReplies({
+  usage: { model, replies: replyCount, cost },
+  replies,
+  onShow,
+}: {
+  usage: ModelUsage;
+  replies: ListedReply[];
+  onShow: (id: string, row: string) => void;
+}) {
+  const own = useMemo(() => replies.filter((reply) => reply.model === model), [replies, model]);
+  const unlisted = replyCount - own.length;
+  const withPictures = own.filter(hasPictureOfOther).length;
+  return (
+    <>
+      {withPictures > 0 && (
+        <div className="border-b border-border/70 px-4 py-3">
           <SmallNote>
-            {unlisted === 1
-              ? "1 reply isn't listed, as nothing is known of what it used."
-              : `${formatExactTokens(unlisted)} replies aren't listed, as nothing is known of what they used.`}
+            {withPictures === 1
+              ? "1 reply includes a picture another model made. It counts for that model, not in this one's total."
+              : `${formatExactTokens(withPictures)} replies include pictures another model made. They count for that model, not in this one's total.`}
           </SmallNote>
         </div>
       )}
+      <ReplyList
+        replies={own}
+        hasUnlisted={unlisted > 0}
+        isPaid={Boolean(cost?.usd)}
+        showsModel={false}
+        onShow={onShow}
+      />
+      <Unlisted replies={unlisted} />
     </>
   );
 });
@@ -365,17 +417,24 @@ const ChatTime = ({
 const ChatDetails = ({
   usage,
   liveStats,
+  models,
+  liveModel,
   hasPrice,
   seen,
   onShow,
+  onShowModel,
   onMore,
 }: {
   usage: ChatUsage;
   /** The chat's figures with those of the reply being written, which `usage` leaves out. */
   liveStats?: ThreadStats;
+  /** Empty with fewer than two. */
+  models: readonly ModelUsage[];
+  liveModel?: string;
   hasPrice: boolean;
   seen: Seen;
   onShow: (id: string, row: string) => void;
+  onShowModel: (model: string) => void;
   onMore: () => void;
 }) => {
   const { replies } = usage;
@@ -439,6 +498,14 @@ const ChatDetails = ({
           )}
         </Section>
       )}
+      {models.length > 0 && (
+        <ModelList
+          models={models}
+          liveModel={liveModel}
+          listedModels={new Set(replies.map(({ model }) => model))}
+          onShow={onShowModel}
+        />
+      )}
       {stats.timedReplies > 0 && (
         <ChatTime stats={stats} replyCount={replyCount} isLive={Boolean(liveStats)} />
       )}
@@ -471,13 +538,15 @@ const ChatDetails = ({
 /** A page of the card: the chat or one reply, or what is behind that. */
 export interface UsagePage {
   replyId?: string;
+  /** The replies of this one. */
+  model?: string;
   isMore?: boolean;
   /** The row pressed on it, once another page is open over it. */
   row?: string;
 }
 
-const getPageKey = ({ replyId, isMore }: UsagePage, index: number) =>
-  `${index} ${replyId ?? 'chat'} ${isMore ? 'more' : ''}`;
+const getPageKey = ({ replyId, model, isMore }: UsagePage, index: number) =>
+  `${index} ${replyId ?? model ?? 'chat'} ${isMore ? 'more' : ''}`;
 
 const PageView = ({
   position,
@@ -554,6 +623,9 @@ const UsageDetails = ({
   const seen = useSentContext();
   // The example chats were not the person's own run, so they have no price.
   const hasPrice = !useAtomValue(threadAtom)?.metadata.isDemo;
+  const allModels = live ? getLiveModels(messages, live) : usage.models;
+  const models = hasPrice && allModels.length > 1 ? allModels : [];
+  const hasReplyModels = models.filter(({ replies }) => replies).length > 1;
   const rootRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -614,23 +686,31 @@ const UsageDetails = ({
     const isMore = Boolean(
       page.isMore && (reply ? listed.length : !page.replyId && usage.replyCount > 1)
     );
+    const model = page.model && usage.models.find((one) => one.model === page.model);
     const about = reply ? 'This reply' : 'This chat';
     const more = isMore && (reply ? count(listed.length, 'request') : 'Every reply');
     return {
       key: getPageKey(page, index),
       reply,
+      model,
       isMore,
-      title: more || about,
+      title: model ? model.model : more || about,
       about: reply
         ? reply.question
-        : more
-          ? `${about}, ${replyCount}`
-          : !live
-            ? replyCount
-            : usage.replyCount
-              ? `${replyCount}, writing another`
-              : 'Writing a reply',
-      backLabel: isMore ? 'every reply' : about.toLowerCase(),
+        : model
+          ? `${about}, ${count(model.replies, 'reply', 'replies')} of ${formatExactTokens(usage.replyCount)}`
+          : more
+            ? `${about}, ${replyCount}`
+            : !live
+              ? replyCount
+              : usage.replyCount
+                ? `${replyCount}, writing another`
+                : 'Writing a reply',
+      backLabel: model
+        ? `the replies of ${model.model}`
+        : isMore
+          ? 'every reply'
+          : about.toLowerCase(),
     };
   });
   // Its figures are the chat's, so a page between them would say all of it twice.
@@ -646,6 +726,7 @@ const UsageDetails = ({
     (replyId: string, row: string) => openRef.current({ replyId }, row),
     []
   );
+  const openModel = (model: string) => open({ model }, getModelRow(model));
   const openMore = () => open({ replyId: views[depth].reply?.id, isMore: true }, MORE_ROW);
 
   return (
@@ -687,7 +768,7 @@ const UsageDetails = ({
                 <HeaderLine position={position} index={index} lines={titles}>
                   <Heading
                     {...(isOpen && { ref: titleRef, tabIndex: -1, 'data-usage-title': true })}
-                    className="text-[0.9375rem] leading-5 font-semibold tracking-normal outline-none">
+                    className="truncate text-[0.9375rem] leading-5 font-semibold tracking-normal outline-none">
                     {title}
                   </Heading>
                 </HeaderLine>
@@ -709,7 +790,7 @@ const UsageDetails = ({
         </Button>
       </div>
       <div ref={boxRef} className="relative overflow-clip">
-        {views.map(({ key, reply, isMore }, index) => (
+        {views.map(({ key, reply, model, isMore }, index) => (
           <PageView key={key} position={position} index={index} isOpen={index === depth}>
             {reply ? (
               isMore ? (
@@ -722,6 +803,8 @@ const UsageDetails = ({
                   onMore={openMore}
                 />
               )
+            ) : model ? (
+              <ModelReplies usage={model} replies={usage.replies} onShow={openReply} />
             ) : onlyReply ? (
               <>
                 <ReplyDetails
@@ -732,14 +815,23 @@ const UsageDetails = ({
                 {seen && <SeenFact seen={seen} />}
               </>
             ) : isMore ? (
-              <ChatMore usage={usage} hasPrice={hasPrice} seen={seen} onShow={openReply} />
+              <ChatMore
+                usage={usage}
+                hasPrice={hasPrice}
+                hasModels={hasReplyModels}
+                seen={seen}
+                onShow={openReply}
+              />
             ) : (
               <ChatDetails
                 usage={usage}
                 liveStats={liveStats}
+                models={models}
+                liveModel={live?.model}
                 hasPrice={hasPrice}
                 seen={seen}
                 onShow={openReply}
+                onShowModel={openModel}
                 onMore={openMore}
               />
             )}

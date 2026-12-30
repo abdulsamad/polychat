@@ -97,6 +97,7 @@ const ReplyList = ({
   replies,
   hasUnlisted,
   isPaid,
+  showsModel,
   onShow,
 }: {
   replies: ListedReply[];
@@ -104,6 +105,7 @@ const ReplyList = ({
   hasUnlisted: boolean;
   /** Prices in a chat that has any, and tokens otherwise. */
   isPaid: boolean;
+  showsModel: boolean;
   onShow: (id: string, row: string) => void;
 }) => {
   const [order, setOrder] = useState<ReplyOrder>('newest');
@@ -192,6 +194,13 @@ const ReplyList = ({
                 <span className="block truncate font-medium">{reply.question}</span>
                 <span className="block truncate text-xs text-muted-foreground tabular-nums">
                   {others.flatMap((measure) => describe(reply, measure) ?? []).join(' · ')}
+                  {showsModel && reply.model && (
+                    // On a line of its own where it would be cut to nothing.
+                    <span className="@max-[26rem]:block @max-[26rem]:truncate">
+                      <span className="@max-[26rem]:hidden"> · </span>
+                      {reply.model}
+                    </span>
+                  )}
                 </span>
               </span>
               <span
