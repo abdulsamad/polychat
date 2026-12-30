@@ -1,8 +1,13 @@
-import type { enabledModelsType, modelProviderType } from 'utils';
+import {
+  isHostedModel,
+  modelProviderLabels,
+  type enabledModelsType,
+  type modelProviderType,
+} from 'utils';
 
 import type { ChatJob, IThreadSettings } from '@/store';
 import { providerForModel } from './byok-providers';
-import { getProviderKeyStatus, type VaultKeyId } from './byok-vault';
+import { areSavedKeysKnown, getProviderKeyStatus, type VaultKeyId } from './byok-vault';
 import type { CompareSlotSettings } from './storage';
 import {
   getAllowedWebAccess,
@@ -40,6 +45,34 @@ export const getRequestKeys = (
 /** Whether any key the chat's next request uses is saved but still locked. */
 export const hasLockedRequestKey = (...args: Parameters<typeof getRequestKeys>) =>
   getRequestKeys(...args).some((key) => getProviderKeyStatus(args[0], key) === 'locked');
+
+/**
+ * The provider whose key the chat's model can't answer without, when that key isn't here: one used
+ * without saving is gone after a reload. Only free text models go without a key.
+ */
+export const getMissingKeyProvider = (
+  accountId: string,
+  {
+    model,
+    modelProvider,
+    modelType,
+  }: Pick<IThreadSettings<enabledModelsType>, 'model' | 'modelProvider' | 'modelType'>
+): modelProviderType | undefined => {
+  const provider = providerForModel(model, modelProvider);
+  // Until the saved keys are known, one that is only locked looks missing.
+  if (!areSavedKeysKnown(accountId)) return undefined;
+  if (getProviderKeyStatus(accountId, provider) !== 'missing') return undefined;
+  const isFree = (modelType ?? 'text') === 'text' && isHostedModel(model, 'text');
+  return isFree ? undefined : provider;
+};
+
+/** A prompt on hold keeps the model it was sent with, so picking another doesn't help it. */
+export const describeMissingKey = (provider: modelProviderType, isOnHold = false) => {
+  const key = `your ${modelProviderLabels[provider]} ${provider === 'ollama' ? 'address' : 'key'}`;
+  return isOnHold
+    ? `The prompt on hold needs ${key}. Add it, or cancel that prompt.`
+    : `Add ${key} to use this model, or pick another one.`;
+};
 
 type ToolArgs = [
   accountId: string,

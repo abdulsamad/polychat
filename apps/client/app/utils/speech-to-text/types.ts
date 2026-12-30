@@ -1,0 +1,31 @@
+export type SpeechProblem =
+  | 'blocked'
+  | 'failed'
+  | 'language'
+  | 'no-microphone'
+  | 'nothing-heard'
+  | 'turned-off'
+  | 'unreachable';
+
+export interface SpeechResult {
+  /** What was heard, also when a problem cut it short. */
+  text: string;
+  problem?: SpeechProblem;
+}
+
+export interface SpeechSession {
+  /**
+   * Settles once: after `stop`, or when the engine ends by itself. Failures are a `problem`, never
+   * a rejection, and it must not stay open once `stop` was called.
+   */
+  result: Promise<SpeechResult>;
+  /** Frees the microphone and turns what was said into text. */
+  stop: () => void;
+}
+
+/** One way of turning speech into text. It owns the microphone from `listen` to the result. */
+export interface SpeechEngine {
+  isSupported: () => boolean;
+  /** Call it from a press, or browsers may refuse the microphone. `language` is a BCP 47 tag. */
+  listen: (language: string) => SpeechSession;
+}
