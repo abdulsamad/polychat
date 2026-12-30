@@ -31,6 +31,8 @@ export const composerAtom = atom<{
   model?: ModelOption;
   /** Attaches a picture of the chat for the next message to change. Unset where nothing can. */
   editPicture?: (picture: ImageAttachment) => void;
+  /** Its spoken conversation. Unset where the browser or the model can't have one. */
+  conversation?: { isOn: boolean; toggle: () => void };
   /** The files its starter tasks can open. Unset until the model is known. */
   taskAccept?: TaskAccept;
   /** Opens the task's file or starts its message. Call it within the press, or no file can open. */

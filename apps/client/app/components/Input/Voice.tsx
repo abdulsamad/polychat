@@ -20,8 +20,8 @@ const Voice = ({ status, start, stop }: VoiceProps) => {
   const label = isTranscribing
     ? 'Turning speech into text'
     : isListening
-      ? 'Stop voice input'
-      : 'Start voice input';
+      ? 'Stop dictating'
+      : 'Dictate a message';
 
   return (
     <Button

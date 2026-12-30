@@ -25,6 +25,7 @@ import {
   pictureQuestionsAtom,
   removeThreadMessageAtom,
   upsertThreadMessageAtom,
+  voiceConversationAtom,
 } from '@/store';
 import { liveRepliesAtom } from '@/store/chat-usage';
 import { readMemoriesToSend } from '@/store/memories';
@@ -82,6 +83,7 @@ import { readReplyPart, REPLY_IDLE_MESSAGE } from '@/utils/reply-stream';
 import { markStartedToastAsSeen } from '@/utils/storage';
 import { getAnonymousWorkspaceAccount, saveVideo } from '@/utils/storage';
 import { useByokModelAvailability } from './useByokModelAvailability';
+import { SPOKEN_REPLY_NOTE } from '@/utils/voice-conversation';
 import useSpeechSynthesis from './useSpeechSynthesis';
 
 const STREAM_UPDATE_INTERVAL_MS = 60;
@@ -178,6 +180,8 @@ const useHandleChatResponse = () => {
       ...(projectInstructions && { hadProjectInstructions: true as const }),
       ...(projectFiles.length && { hadProjectFiles: true as const }),
     };
+    const isInConversation = () => store.get(voiceConversationAtom)?.threadId === thread.id;
+    const wasInConversation = isInConversation();
     let isSharedApiRequest = true;
     const isImageModel =
       thread.settings.modelType === 'image' ||
@@ -465,12 +469,16 @@ const useHandleChatResponse = () => {
           !pythonFiles && thread.settings.profile !== 'grammar-corrector'
             ? getNoteOnRun(askedText.length, chatFiles, askedFiles)
             : '';
-        const sentPrompt = `${askedText}${note}`;
+        const spokenNote =
+          isInConversation() && thread.settings.profile !== 'grammar-corrector'
+            ? SPOKEN_REPLY_NOTE
+            : '';
+        const sentPrompt = `${askedText}${note}${spokenNote}`;
 
         const projectText = { names: chatFiles.names, notInPython };
         const hostedProjectChars = getHostedProjectChars(
           countPromptChars(askedText),
-          note,
+          `${note}${spokenNote}`,
           askedFiles
         );
         if (projectReads.length && !apiKey && hostedProjectChars < MIN_PROJECT_CHARS) {
@@ -893,11 +901,15 @@ const useHandleChatResponse = () => {
 
               // Feedback
               navigator.vibrate?.(100);
-              play();
+              // A conversation is saying the reply already.
+              if (!isInConversation()) play();
               console.log('%cDONE', 'font-size:12px;font-weight:bold;color:aqua');
               // Only in the chat on screen: speaking cuts off whatever is being read there.
               if (
                 thread.settings.isTextToSpeechEnabled &&
+                // Ended since, it goes on in silence.
+                !wasInConversation &&
+                !isInConversation() &&
                 window.location.pathname === `/${thread.id}`
               ) {
                 speak(
