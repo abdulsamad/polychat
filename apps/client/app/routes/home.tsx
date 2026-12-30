@@ -74,7 +74,14 @@ import {
   hasOutdatedDemoThreads,
 } from '@/utils/demo-threads';
 import { findProject } from '@/utils/projects';
-import { getProviderKey, getVaultSnapshot, hasLockedKeys } from '@/utils/byok-vault';
+import { providerForModel } from '@/utils/byok-providers';
+import {
+  getProviderKey,
+  getProviderKeyStatus,
+  getVaultSnapshot,
+  hasLockedKeys,
+  isProviderConfigured,
+} from '@/utils/byok-vault';
 import { isStorageOutdated, noteFailedSave } from '@/utils/save-status';
 import { abortAllStreams } from '@/utils/chat-stream-registry';
 import { wasIncognitoChat } from '@/utils/incognito-session';
@@ -150,11 +157,39 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
           (model) => !model.disabled && Boolean(getProviderKey(workspaceAccountId, model.provider))
         )
       : undefined;
+  const openThreadId = thread?.id;
+  const openProvider =
+    thread && providerForModel(thread.settings.model, thread.settings.modelProvider);
+  const isEmptyChat = Boolean(openThreadId && !messagesByThread[openThreadId]?.length);
   useEffect(() => {
-    if (byokFallbackModel) {
+    if (!byokFallbackModel || !openProvider) return;
+    let isCurrent = true;
+    const moveChat = () =>
       selectThreadModel({ name: byokFallbackModel.name, option: byokFallbackModel });
+    if (isEmptyChat) {
+      moveChat();
+      return;
     }
-  }, [byokFallbackModel, selectThreadModel]);
+    // A chat whose key is only locked keeps its model. This waits until the saved keys are known.
+    isProviderConfigured(workspaceAccountId, openProvider).then(
+      () => {
+        if (!isCurrent || store.get(threadAtom)?.id !== openThreadId) return;
+        if (getProviderKeyStatus(workspaceAccountId, openProvider) === 'missing') moveChat();
+      },
+      (error) => console.error('Failed to look for saved keys', error)
+    );
+    return () => {
+      isCurrent = false;
+    };
+  }, [
+    byokFallbackModel,
+    isEmptyChat,
+    openProvider,
+    openThreadId,
+    selectThreadModel,
+    store,
+    workspaceAccountId,
+  ]);
 
   const openKeySettings = (provider: modelProviderType | 'any' = 'any') => {
     setByokProviderRequest(provider);
