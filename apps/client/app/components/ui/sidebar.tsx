@@ -361,7 +361,7 @@ function Sidebar({
 }
 
 function SidebarTrigger({ className, onClick, ...props }: React.ComponentProps<typeof Button>) {
-  const { toggleSidebar } = useSidebar();
+  const { open, toggleSidebar } = useSidebar();
 
   return (
     <Button
@@ -375,7 +375,7 @@ function SidebarTrigger({ className, onClick, ...props }: React.ComponentProps<t
         toggleSidebar();
       }}
       {...props}>
-      <PanelLeftIcon />
+      <PanelLeftIcon className="move-panel" data-closed={open ? undefined : ''} />
       <span className="sr-only">Toggle Sidebar</span>
     </Button>
   );

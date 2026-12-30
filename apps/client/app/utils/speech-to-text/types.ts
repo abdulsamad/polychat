@@ -28,6 +28,11 @@ export interface ListenOptions {
   untilPause?: boolean;
   /** Gets everything heard so far, each time there is more. Its last words may still change. */
   onText?: (text: string) => void;
+  /**
+   * Gets how loud the voice is, 0 to 1, many times a second, and 0 at the end. An engine that
+   * can't measure it says when words come in instead.
+   */
+  onLevel?: (level: number) => void;
 }
 
 /** One way of turning speech into text. It owns the microphone from `listen` to the result. */

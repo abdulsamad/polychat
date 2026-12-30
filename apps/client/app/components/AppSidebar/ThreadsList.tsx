@@ -1345,7 +1345,7 @@ const ThreadsList = () => {
               setOpenMobile(false);
               setProjectForm({});
             }}>
-            <FolderPlusIcon />
+            <FolderPlusIcon className="icon-move pointed:scale-110" />
           </Button>
         )}
         {(canSearch || isSearchOpen) && (
@@ -1389,7 +1389,7 @@ const ThreadsList = () => {
                 'relative rounded-xl text-muted-foreground pointer-coarse:size-11',
                 isSearchOpen && 'hover:bg-transparent'
               )}>
-              <SearchIcon className="chat-search-icon" />
+              <SearchIcon className="chat-search-icon pointed:scale-110" />
               <XIcon className="chat-search-icon" />
             </Button>
           </>

@@ -52,7 +52,7 @@ const CopyButton = ({ text, label, className }: CopyButtonProps) => {
       <span className="relative flex size-3.5" aria-hidden="true">
         <CopyIcon
           className={clsx(
-            'absolute size-3.5 transition-[opacity,scale] duration-150 ease-[var(--ease-out)]',
+            'move-copy absolute size-3.5 transition-[opacity,scale] duration-150 ease-[var(--ease-out)]',
             copied ? 'scale-50 opacity-0' : 'scale-100 opacity-100'
           )}
         />

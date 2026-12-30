@@ -1,10 +1,12 @@
 import { useState, type Ref } from 'react';
-import { AudioLinesIcon, MicIcon, PauseIcon, XIcon } from 'lucide-react';
+import { PauseIcon, XIcon } from 'lucide-react';
 
 import type { VoiceConversation } from '@/store';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible';
 import { Spinner } from '@/components/ui/spinner';
+import VoiceBars, { VoiceGlow } from '@/components/VoiceBars';
+import { cn } from '@/utils';
 
 const phases = {
   listening: { label: 'Listening', hint: "Pause when you're done, and it's sent." },
@@ -36,18 +38,17 @@ const VoiceConversationBar = ({ conversation, onInterrupt, onEnd, endButtonRef }
       <CollapsibleContent className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 px-1.5 pt-1 pb-2 @md:gap-x-3 @md:gap-y-0">
         <span
           aria-hidden="true"
-          className="relative flex size-9 items-center justify-center rounded-full bg-primary/10 text-primary @md:row-span-2">
-          {phase === 'listening' && (
-            <span className="absolute inset-0 rounded-full bg-primary/20 motion-safe:animate-ping" />
-          )}
-          {phase === 'listening' ? (
-            <MicIcon className="size-4" />
-          ) : phase === 'thinking' ? (
+          className={cn(
+            'relative isolate flex size-9 items-center justify-center rounded-full transition-colors duration-200 @md:row-span-2',
+            phase === 'speaking' ? 'bg-foreground/10 text-foreground' : 'bg-primary/10 text-primary'
+          )}>
+          {phase === 'listening' && <VoiceGlow />}
+          {phase === 'thinking' ? (
             <Spinner />
           ) : phase === 'paused' ? (
             <PauseIcon className="size-4" />
           ) : (
-            <AudioLinesIcon className="size-4" />
+            <VoiceBars mode={phase} />
           )}
         </span>
         <p className="text-sm font-medium">{isHearing ? 'Pause to send' : phases[phase].label}</p>

@@ -19,6 +19,7 @@ import { getVoiceOptions, startReading, stopReading } from '@/utils/read-aloud';
 import { takeSpeech } from '@/utils/speech-text';
 import { speechEngine, type SpeechProblem, type SpeechResult } from '@/utils/speech-to-text';
 import type { VoiceProblem } from '@/utils/text-to-speech';
+import { voiceLevel } from '@/utils/voice-level';
 
 type Store = ReturnType<typeof createStore>;
 
@@ -136,6 +137,7 @@ export const startConversation = ({
       show('listening');
       const session = speechEngine.listen(getTag(), {
         untilPause: true,
+        onLevel: (level) => voiceLevel.set(level),
         onText: (text) => {
           if (!isListening) return;
           heard = text;

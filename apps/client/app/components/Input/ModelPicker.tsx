@@ -82,7 +82,10 @@ const ModelPicker = ({ models, selectedModel }: ModelPickerProps) => {
               </Glide>
             </AnimatePresence>
             <Glide {...STAYS} className="flex">
-              <ChevronDownIcon className="size-3.5 opacity-70" aria-hidden="true" />
+              <ChevronDownIcon
+                className="icon-move size-3.5 opacity-70 pointed:translate-y-0.5"
+                aria-hidden="true"
+              />
             </Glide>
           </span>
         </Button>
