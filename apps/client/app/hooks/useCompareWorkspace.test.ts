@@ -214,7 +214,12 @@ test('signing out and in again keeps the messages', async () => {
 
   clerk.signIn(null);
   await until(() => Boolean(page?.isReady) && page?.accountId !== 'ann', 'signed out');
-  assert.deepEqual(store.get(threadMessagesAtom), {});
+  // The page may have added the example chats by now, and nothing of ann's is among them.
+  const open = Object.keys(store.get(threadMessagesAtom));
+  assert.deepEqual(
+    open.filter((id) => id in before),
+    []
+  );
   clerk.signIn('ann');
   await opened('ann');
   assert.deepEqual(await readAll('ann'), before);
