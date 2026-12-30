@@ -16,6 +16,7 @@ import {
   collectMovieBlobKeys,
   createMovieUniverse,
   emptyMovieWorld,
+  findLanguage,
   MOVIE_SCHEMA_VERSION,
   profiles,
 } from 'utils';
@@ -162,7 +163,12 @@ const clearList = async (table: db.ListTable) => {
   if (activeWorkspaceAccount) await db.updateList(activeWorkspaceAccount, table, () => []);
 };
 
-export const getConfig = () => readSetting<IConfig>(settingsKey);
+export const getConfig = async () => {
+  const config = await readSetting<IConfig>(settingsKey);
+  // Languages were saved with a region once, as `en-IN`.
+  const language = config?.language && findLanguage(config.language)?.code;
+  return config && language ? { ...config, language } : config;
+};
 
 export const setConfig = (config: IConfig) => writeSetting(settingsKey, config);
 
@@ -822,7 +828,11 @@ const arrayOrEmpty = <T>(value: unknown): T[] => (Array.isArray(value) ? (value 
 
 /** Records saved before a field existed get its default. */
 const withDefaults = (universe: MovieUniverse) =>
-  createMovieUniverse({ ...universe, now: universe.createdAt });
+  createMovieUniverse({
+    ...universe,
+    language: findLanguage(universe.language ?? '')?.code ?? 'en',
+    now: universe.createdAt,
+  });
 
 export const getMovieUniverses = async (): Promise<MovieUniverse[]> => {
   return (await readList<MovieUniverse>('movieUniverses')).map(withDefaults);

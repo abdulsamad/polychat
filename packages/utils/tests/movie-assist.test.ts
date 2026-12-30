@@ -165,7 +165,7 @@ const context = (fields: Partial<MovieAssistContext['story']> = {}): MovieAssist
     id: 'u',
     now: 1,
     name: 'Sheru Bhai Universe',
-    language: 'hi-IN',
+    language: 'hi',
   }),
   world: world(),
   story: createMovieStory({ id: 's', universeId: 'u', now: 1, title: 'The ring', ...fields }),

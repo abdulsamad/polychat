@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { languages } from './languages';
+import { findLanguage, languages } from './languages';
 import { cleanMemory, supportedModels, profiles, reasoningLevels } from './models';
 
 const enumFrom = <T extends string>(values: readonly T[]) => z.enum(values as [T, ...T[]]);
@@ -9,7 +9,10 @@ export const modelSchema = enumFrom(supportedModels.map(({ name }) => name));
 // BYOK providers expose image model IDs at runtime, so this cannot be a
 // build-time enum. The server still applies its curated-model check.
 export const imageModelSchema = z.string().trim().min(1).max(200);
-export const languageSchema = enumFrom(languages.map(({ code }) => code));
+export const languageSchema = z
+  .string()
+  .transform((code) => findLanguage(code)?.code)
+  .pipe(enumFrom(languages.map(({ code }) => code)));
 export const profileSchema = enumFrom(profiles.map(({ code }) => code));
 
 /** The most text one message in a chat request may carry. */

@@ -46,9 +46,14 @@ const LanguageSection = ({ sectionRef, onSaved }: LanguageSectionProps) => {
           <SelectValue placeholder="Language" />
         </SelectTrigger>
         <SelectContent>
-          {languages.map(({ code, text }) => (
-            <SelectItem key={code} value={code}>
-              {text}
+          {languages.map(({ code, text, nativeText }) => (
+            <SelectItem key={code} value={code} textValue={text}>
+              {text}{' '}
+              {nativeText !== text && (
+                <bdi lang={code} className="ml-1 text-muted-foreground">
+                  {nativeText}
+                </bdi>
+              )}
             </SelectItem>
           ))}
         </SelectContent>

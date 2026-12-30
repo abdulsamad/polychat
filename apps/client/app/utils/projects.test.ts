@@ -358,13 +358,13 @@ test('deleting all chats keeps projects, and deleting everything does not', asyn
 test("a project's instructions follow the assistant's, and nothing changes without them", () => {
   const today = '2026-12-27';
   for (const { code } of profiles) {
-    const plain = getAssistantConfig(code, 'en-US', 'Be brief.', {}, today);
+    const plain = getAssistantConfig(code, 'en', 'Be brief.', {}, today);
     for (const none of [undefined, '', ' \n']) {
-      assert.deepEqual(getAssistantConfig(code, 'en-US', 'Be brief.', {}, today, none), plain);
+      assert.deepEqual(getAssistantConfig(code, 'en', 'Be brief.', {}, today, none), plain);
     }
     const { prompt, ...rest } = getAssistantConfig(
       code,
-      'en-US',
+      'en',
       'Be brief.',
       {},
       today,

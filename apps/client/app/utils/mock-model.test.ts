@@ -36,7 +36,7 @@ const ask = (scenario: MockScenario, options: Partial<Options> = {}) =>
     provider: 'openai',
     apiKey: 'mock',
     profile: 'normal',
-    language: 'en-US' as Options['language'],
+    language: 'en' as Options['language'],
     prompt: 'Hello',
     ...options,
   });

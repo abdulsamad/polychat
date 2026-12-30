@@ -70,7 +70,7 @@ const context = (overrides: Partial<MovieSceneContext> = {}): MovieSceneContext 
   const universe = createMovieUniverse({
     id: 'u',
     now: 1,
-    language: 'hi-IN',
+    language: 'hi',
     styleBlock: 'Premium 3D animated film.',
     defaults: {
       draftModel: 'test/video-model',

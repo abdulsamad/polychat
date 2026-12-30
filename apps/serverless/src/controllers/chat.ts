@@ -115,7 +115,7 @@ const chat = async (c: Context<AppContext>) => {
     const {
       prompt,
       messages,
-      language = 'en-US',
+      language = 'en',
       profile = 'normal',
       model,
       imageAttachments = [],

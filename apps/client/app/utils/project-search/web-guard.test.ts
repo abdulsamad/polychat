@@ -285,7 +285,7 @@ const run = async (
     provider,
     apiKey: provider === 'ollama' ? 'http://localhost:11434' : 'test-not-a-real-key',
     profile: 'normal',
-    language: 'en-US',
+    language: 'en',
     prompt: 'What does https://example.com/post say about our refunds?',
     modelConfig: { webSearch: true },
     webAccess: getWebAccess(provider, model, true),
