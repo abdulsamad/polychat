@@ -100,6 +100,7 @@ import { isUntouchedChat } from '@/utils/thread-forks';
 import ComposerPlace from '@/components/ComposerPlace';
 import Input from '@/components/Input';
 import MessageSelectionBar from '@/components/MessageSelectionBar';
+import { getDisplayName } from '@/components/ModelCombobox';
 import Thread from '@/components/Thread';
 import WorkspaceLoading from '@/components/WorkspaceLoading';
 import Loading from '@/loading';
@@ -819,7 +820,25 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
                         onClick={() => void requestUnlock()}>
                         Unlock them
                       </button>{' '}
-                      to chat privately.
+                      to chat privately
+                      {byokFallbackModel && (
+                        <>
+                          , or{' '}
+                          <button
+                            type="button"
+                            className="rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            onClick={() =>
+                              selectThreadModel({
+                                name: byokFallbackModel.name,
+                                option: byokFallbackModel,
+                              })
+                            }>
+                            use {getDisplayName(byokFallbackModel)}
+                          </button>{' '}
+                          instead
+                        </>
+                      )}
+                      .
                     </>
                   ) : demoKeyModel ? (
                     <>

@@ -4,7 +4,7 @@ import { PlusIcon } from 'lucide-react';
 
 import { profileGroups, type enabledModelsType, type profilesType } from 'utils';
 
-import { assistantsAtom, type IThreadSettings } from '@/store';
+import { assistantDraftsAtom, assistantsAtom, type IThreadSettings } from '@/store';
 import { findAssistant, getActiveProfile, type Assistant } from '@/utils/assistants';
 import { cn } from '@/utils';
 import {
@@ -33,8 +33,8 @@ interface AssistantSelectProps extends Omit<ComponentProps<typeof SelectTrigger>
   /** What the button says, where that isn't the name in the list. */
   label?: ReactNode;
   align?: ComponentProps<typeof SelectContent>['align'];
-  /** An entry above the list that starts something instead of picking someone. */
-  newEntry?: { label: string; onPress: () => void };
+  /** Adds an entry above the list that opens the form for a new assistant. */
+  onNew?: () => void;
 }
 
 /** The person's assistants, then the built-in ones. */
@@ -45,11 +45,13 @@ const AssistantSelect = ({
   onPickProfile,
   label,
   align,
-  newEntry,
+  onNew,
   ...trigger
 }: AssistantSelectProps) => {
   const assistants = useAtomValue(assistantsAtom);
   const assistant = findAssistant(assistants, settings);
+  const hasNewDraft = Boolean(useAtomValue(assistantDraftsAtom)['']);
+  const newLabel = hasNewDraft ? 'Continue new assistant' : 'New assistant';
   const isNewPressed = useRef(false);
 
   return (
@@ -74,23 +76,23 @@ const AssistantSelect = ({
         align={align}
         className={cn(
           'max-w-(--radix-select-content-available-width)',
-          newEntry && '[&_[role=option]]:scroll-mt-14'
+          onNew && '[&_[role=option]]:scroll-mt-14'
         )}
         onCloseAutoFocus={() => {
           // Only now: two layers changing places at once would fight over the focus.
-          if (isNewPressed.current) newEntry?.onPress();
+          if (isNewPressed.current) onNew?.();
           isNewPressed.current = false;
         }}>
-        {newEntry && (
+        {onNew && (
           // The list opens at the one in use, which can be far down.
           <div className="sticky -top-1 z-10 -mx-1 -mt-1 bg-popover px-1 pt-1">
             <SelectItem
               value={NEW_VALUE}
-              textValue={newEntry.label}
+              textValue={newLabel}
               className={cn(ITEM, 'font-medium text-primary')}>
               <span className="flex items-center gap-2">
                 <PlusIcon aria-hidden="true" className="size-4 shrink-0" />
-                {newEntry.label}
+                {newLabel}
                 <span className="sr-only">(opens a form)</span>
               </span>
             </SelectItem>

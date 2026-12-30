@@ -83,6 +83,16 @@ export const getDeletedAssistantName = (
     ? settings.assistant?.name
     : undefined;
 
+/** Says what answers in place of a deleted assistant. `who` ends in its verb. */
+export const getDeletedAssistantText = (
+  assistants: readonly Assistant[],
+  settings: AssistantSettings,
+  who = 'this chat uses'
+) => {
+  const name = getDeletedAssistantName(assistants, settings);
+  return name && `${name} was deleted, so ${who} Normal.`;
+};
+
 export const sortAssistants = (assistants: readonly Assistant[]) =>
   [...assistants].sort((a, b) => b.createdAt - a.createdAt);
 
