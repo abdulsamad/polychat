@@ -869,6 +869,11 @@
   white-space: nowrap;
 }
 
+/* `ComposerHints` draws over it. Only see-through, so it stays there for screen readers. */
+.composer-hints[data-hinting] .tiptap p.is-editor-empty:first-child::before {
+  opacity: 0;
+}
+
 .composer-editor {
   box-sizing: border-box;
   min-block-size: 2.75rem;

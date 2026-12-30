@@ -301,11 +301,8 @@ const ExportMessage = ({ message, thread, anchor, files, includeThinking }: Expo
           ) : (
             <div
               className={clsx(
-                'flex min-w-0 flex-col gap-2',
-                isUser ? 'items-end' : 'items-start',
-                isUser && imageAttachments?.length
-                  ? 'w-fit max-w-full rounded-2xl bg-muted/30 p-1.5 has-[.message_figure]:w-full'
-                  : 'w-full'
+                'flex w-full min-w-0 flex-col gap-2',
+                isUser ? 'items-end' : 'items-start'
               )}>
               {!isUser && (
                 <ReplySteps runs={pythonRuns} reasoning={thinking} lines={answer.lines} />

@@ -74,6 +74,7 @@ import {
 } from '@/store';
 import { deleteStoredChatsAtom } from '@/store/delete-chats';
 import { movedChatAtom, projectFormAtom, projectsAtom } from '@/store/projects';
+import { noteRemovedChats } from '@/utils/tab-chats';
 import { splitByTerms, type ThreadSearchResult } from '@/utils/thread-search';
 import {
   exportThreadJson,
@@ -195,7 +196,10 @@ const MoreMenu = ({ name, children }: { name: string; children: ReactNode }) => 
       <DropdownMenuContent
         align="start"
         onPointerDown={(event) => event.preventDefault()}
-        onContextMenu={(event) => event.stopPropagation()}>
+        onContextMenu={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+        }}>
         {children}
       </DropdownMenuContent>
     </DropdownMenu>
@@ -559,6 +563,7 @@ const ThreadsList = () => {
           setOpenMobile(false);
         }
         // Messages first: once the record is gone, the message save no longer filters its id.
+        noteRemovedChats(new Set([threadId]));
         removeThreadMessages(threadId);
         setIncognitoThreads((current) => current.filter(({ id }) => id !== threadId));
         setThread((current) => (current?.id === threadId ? null : current));
@@ -949,7 +954,8 @@ const ThreadsList = () => {
 
     return (
       <ContextMenu key={id}>
-        <ContextMenuTrigger asChild>
+        {/* While renaming, right-click and long press open the field's own menu, with Paste. */}
+        <ContextMenuTrigger asChild disabled={threadToRename === id}>
           <SidebarMenuItem
             data-thread-id={id}
             className={clsx(

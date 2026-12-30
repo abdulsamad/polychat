@@ -18,6 +18,7 @@ import {
   removeUnusedFiles,
   removeVideosOf,
 } from '@/utils/storage';
+import { noteRemovedChats } from '@/utils/tab-chats';
 
 /**
  * Deletes the stored chats `choose` names, with their messages and the videos and files only they
@@ -36,6 +37,7 @@ export const deleteStoredChatsAtom = atom(
         hasDemo = stored.some(({ id, metadata }) => metadata.isDemo && deletedIds.has(id));
         return ids;
       });
+      noteRemovedChats(deletedIds);
       // Without its messages it would pass for a new chat, and be used as one.
       const open = get(threadAtom);
       if (open && open.id !== pageId && deletedIds.has(open.id)) set(threadAtom, null);

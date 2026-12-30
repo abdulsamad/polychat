@@ -10,6 +10,9 @@ type IndexedPath = (typeof INDEXED_PATHS)[number];
 /** An absolute address on the production domain, which link previews and sitemaps require. */
 export const siteUrl = (path: string) => new URL(path, POLYCHAT_APP_URL).href;
 
+/** The home page's title, which chats have until they are named in the tab (`usePageTitle`). */
+export const HOME_TITLE = `AI Chat App for Gemini, GPT, Claude and More | ${POLYCHAT_APP_NAME}`;
+
 const ogImage = siteUrl('/og-image.jpg');
 
 /**

@@ -2,6 +2,7 @@ import { lazy, memo, Suspense, useEffect, useRef, useState } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
 import { toast } from 'sonner';
 
+import { isPageCovered } from '@/utils/page-covered';
 import { isPaletteShortcut } from '@/utils/palette-shortcut';
 
 const loadPalette = () => import('./Palette');
@@ -21,10 +22,6 @@ const PaletteFailed = ({ isOpen, onClose }: PaletteFailedProps) => {
   }, [isOpen, onClose]);
   return null;
 };
-
-/** A dialog, sheet or menu hides the page behind it from assistive technology while it is open. */
-const isPageCovered = () =>
-  Boolean(document.querySelector('main')?.closest('[aria-hidden="true"], [inert]'));
 
 /** Cmd+K on a Mac and Ctrl+K elsewhere. What it opens loads once the page has settled. */
 const CommandPalette = () => {

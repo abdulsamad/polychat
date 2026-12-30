@@ -33,6 +33,16 @@ const SIDEBAR_KEYBOARD_SHORTCUT = 'b';
 const OPEN_SWIPE_START = 28;
 const OPEN_SWIPE_END = 96;
 
+/**
+ * Chat rows have a menu of their own, so the browser's beside it looks like a mistake. It stays in
+ * text fields, where people paste. What opens from the sidebar sends its events here too.
+ */
+const keepBrowserMenuOut = (event: React.MouseEvent<HTMLElement>) => {
+  const { currentTarget, target } = event;
+  if (!(target instanceof Element) || !currentTarget.contains(target)) return;
+  if (!target.closest('input, textarea, [contenteditable]')) event.preventDefault();
+};
+
 /** Whether the touch is on something that scrolls sideways itself, such as code or a table. */
 const scrollsSideways = (target: Element) => {
   for (let element: Element | null = target; element; element = element.parentElement) {
@@ -282,12 +292,13 @@ function Sidebar({
           data-sidebar="sidebar"
           data-slot="sidebar"
           data-mobile="true"
-          className="bg-sidebar text-sidebar-foreground w-(--sidebar-width) p-0 shadow-lg pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)] [&>button]:hidden"
+          className="bg-sidebar text-sidebar-foreground w-(--sidebar-width) p-0 shadow-lg [-webkit-touch-callout:none] pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)] [&>button]:hidden"
           style={
             {
               '--sidebar-width': SIDEBAR_WIDTH_MOBILE,
             } as React.CSSProperties
           }
+          onContextMenu={keepBrowserMenuOut}
           onTouchStart={handleMobileTouchStart}
           onTouchEnd={handleMobileTouchEnd}
           // Radix sees Escape before the field does, so a field that clears on it says so.
@@ -352,7 +363,8 @@ function Sidebar({
         <div
           ref={panelRef}
           data-sidebar="sidebar"
-          className="bg-(--glass-bar) group-data-[variant=floating]:border-sidebar-border flex h-full w-full flex-col group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:border group-data-[variant=floating]:shadow-sm">
+          onContextMenu={keepBrowserMenuOut}
+          className="bg-(--glass-bar) [-webkit-touch-callout:none] group-data-[variant=floating]:border-sidebar-border flex h-full w-full flex-col group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:border group-data-[variant=floating]:shadow-sm">
           {children}
         </div>
       </div>
