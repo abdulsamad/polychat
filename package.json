@@ -2,7 +2,7 @@
   "name": "polychat",
   "version": "1.0.0",
   "private": true,
-  "license": "UNLICENSE",
+  "license": "UNLICENSED",
   "scripts": {
     "build": "turbo run build",
     "lint": "turbo run lint",
