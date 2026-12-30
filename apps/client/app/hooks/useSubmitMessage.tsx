@@ -9,6 +9,7 @@ import { DemoFileError } from '@/utils/demo-files';
 import { isTurnTaken, takeTurn } from '@/utils/take-turn';
 
 import {
+  getDefaultThreadName,
   assistantsAtom,
   byokProviderRequestAtom,
   cancelQueuedChatJobAtom,
@@ -239,6 +240,7 @@ const useSubmitMessage = () => {
       const id = crypto.randomUUID();
       const assistantMessageId = crypto.randomUUID();
       const createdAt = getTime(new Date());
+      const isFirstMessage = isNewPrompt && !store.get(messagesAtom).length;
       const assistants = store.get(assistantsAtom);
       const assistant = findAssistant(assistants, requestSettings);
       const project = store.get(threadProjectAtom);
@@ -276,8 +278,7 @@ const useSubmitMessage = () => {
           // An edited first message also has no history, but its chat had content before. One
           // sent again in place (`retry`) with nothing before it is still the first thing asked,
           // so cancelling it empties the chat like any first prompt.
-          isFirstPrompt:
-            !history.length && (retry ? true : isNewPrompt && !store.get(messagesAtom).length),
+          isFirstPrompt: !history.length && (Boolean(retry) || isFirstMessage),
         },
         { ahead: Boolean(retry), afterPrompt: retry?.after }
       );
@@ -288,6 +289,24 @@ const useSubmitMessage = () => {
         if (switchTo) {
           setThread((current) =>
             current?.id === thread.id ? { ...current, settings: requestSettings } : current
+          );
+        }
+        if (isFirstMessage) {
+          // An empty chat can stay open for days: it begins now, and the list goes by this date. So
+          // does the name of one that only gets a file.
+          setThread((current) =>
+            current?.id === thread.id
+              ? {
+                  ...current,
+                  metadata: {
+                    ...current.metadata,
+                    timestamp: createdAt,
+                    ...(current.metadata.nameSource === 'default' && {
+                      name: getDefaultThreadName(new Date(createdAt)),
+                    }),
+                  },
+                }
+              : current
           );
         }
         if (promptName) {
@@ -316,39 +335,39 @@ const useSubmitMessage = () => {
     ]
   );
 
-  /** What a waiting prompt's request uses: the settings and files it was sent with. */
-  const getWaitingRequest = useCallback(
+  /** The keys of a waiting prompt's request, by the settings and files it was sent with. */
+  const getWaitingKeys = useCallback(
     ({ thread: { settings, metadata }, projectFiles }: ChatJob) =>
-      [
+      getRequestKeys(
         accountId,
         settings,
         findModel(settings.model)?.supportsTools,
-        getProjectWithFiles(metadata.projectId, projectFiles),
-      ] as const,
+        getProjectWithFiles(metadata.projectId, projectFiles)
+      ),
     [accountId, findModel]
   );
 
   /**
-   * Unlocks the saved keys that the thread's request uses, and those of a prompt on hold, which goes
-   * out before it; false if one is missing or stays locked.
+   * Unlocks the saved keys that the thread's request uses, and those of the prompts on hold, which go
+   * out before it, all at once. False if they stay locked, or if the first prompt on hold or the
+   * thread's own model lacks its key: a later prompt fails by itself when its turn comes.
    */
   const unlockThreadKey = useCallback(async () => {
     if (!thread) return true;
-    const onHold = store.get(threadQueuePausedAtom) && store.get(threadQueuedJobsAtom)[0];
-    if (onHold) {
-      if (isRefused(onHold.thread.settings, true)) return false;
-      if (!(await unlockProviders(getRequestKeys(...getWaitingRequest(onHold))))) return false;
-    }
+    const onHold = store.get(threadQueuePausedAtom) ? store.get(threadQueuedJobsAtom) : [];
+    // Both before the unlock, which would be asked for nothing.
+    if (onHold[0] && isRefused(onHold[0].thread.settings, true)) return false;
     if (isRefused(thread.settings)) return false;
-    return unlockProviders(
-      getRequestKeys(
+    return unlockProviders([
+      ...onHold.flatMap(getWaitingKeys),
+      ...getRequestKeys(
         accountId,
         thread.settings,
         findModel(thread.settings.model)?.supportsTools,
         store.get(projectWithFilesAtom)
-      )
-    );
-  }, [accountId, findModel, getWaitingRequest, isRefused, store, thread, unlockProviders]);
+      ),
+    ]);
+  }, [accountId, findModel, getWaitingKeys, isRefused, store, thread, unlockProviders]);
 
   /**
    * Sends a user message again, as written or with `content` in its place, with the thread's
@@ -803,15 +822,14 @@ const useSubmitMessage = () => {
   const resumeQueue = useCallback(() => {
     const next = queuedJobs[0];
     if (!thread || !next) return;
-    // The prompt goes out with the settings it was sent with. A saved key locked since then (the
-    // Lock button, say) asks to unlock from this press, rather than
-    // failing once sent.
-    const { settings } = next.thread;
-    if (isRefused(settings, true)) return;
-    const request = getWaitingRequest(next);
-    if (hasLockedRequestKey(...request)) {
+    // The prompts go out with the settings they were sent with, one after another. A saved key
+    // locked since then (the Lock button, say) asks to unlock from this press, rather than failing
+    // once sent.
+    if (isRefused(next.thread.settings, true)) return;
+    const keys = queuedJobs.flatMap(getWaitingKeys);
+    if (keys.some((key) => getProviderKeyStatus(accountId, key) === 'locked')) {
       const threadId = thread.id;
-      unlockProviders(getRequestKeys(...request)).then(
+      unlockProviders(keys).then(
         (unlocked) => unlocked && resumeChatQueue(threadId),
         () => {
           // The unlock prompt reports its own problems.
@@ -820,7 +838,7 @@ const useSubmitMessage = () => {
       return;
     }
     resumeChatQueue(thread.id);
-  }, [getWaitingRequest, isRefused, queuedJobs, resumeChatQueue, thread, unlockProviders]);
+  }, [accountId, getWaitingKeys, isRefused, queuedJobs, resumeChatQueue, thread, unlockProviders]);
 
   return {
     isChatLoading,

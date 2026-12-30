@@ -47,9 +47,6 @@ export const MAX_ASSISTANT_INSTRUCTIONS = 4000;
  */
 export const LEGACY_ASSISTANT_ID = 'custom';
 
-/** How many the row above an empty chat shows before "More". */
-const MAX_ROW_ASSISTANTS = 5;
-
 export const emptyAssistantDraft: AssistantDraft = { name: '', instructions: '' };
 
 /** Unsaved text, with the saved version an edit started from. */
@@ -88,13 +85,6 @@ export const getDeletedAssistantName = (
 
 export const sortAssistants = (assistants: readonly Assistant[]) =>
   [...assistants].sort((a, b) => b.createdAt - a.createdAt);
-
-/** The newest few, with `keptId` in the last place when it is an older one. */
-export const getRowAssistants = (assistants: readonly Assistant[], keptId?: string) => {
-  const newest = assistants.slice(0, MAX_ROW_ASSISTANTS);
-  const kept = assistants.slice(MAX_ROW_ASSISTANTS).find(({ id }) => id === keptId);
-  return kept ? [...newest.slice(0, -1), kept] : newest;
-};
 
 export interface AssistantProblems {
   name?: string;

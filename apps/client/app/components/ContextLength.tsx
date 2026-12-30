@@ -1,6 +1,7 @@
 import { useId } from 'react';
 
 import SegmentedControl from '@/components/SegmentedControl';
+import SettingRow from '@/components/SettingRow';
 import { cn } from '@/utils';
 import {
   CONTEXT_MESSAGE_LIMITS,
@@ -18,6 +19,8 @@ interface ContextLengthProps {
    * number and locked, and comes back once the chat moves to a model on the user's own key.
    */
   freeModel?: boolean;
+  /** One line that stays in place, locked, while context is off: for the chat's own panel. */
+  isFlat?: boolean;
 }
 
 const options = CONTEXT_MESSAGE_LIMITS.map((option) => ({
@@ -30,11 +33,51 @@ const options = CONTEXT_MESSAGE_LIMITS.map((option) => ({
  * How many earlier messages context sends, a setting for models on the user's own key. Reveals
  * with the toggle above it.
  */
-const ContextLength = ({ open, value, onChange, freeModel = false }: ContextLengthProps) => {
+const ContextLength = ({
+  open,
+  value,
+  onChange,
+  freeModel = false,
+  isFlat = false,
+}: ContextLengthProps) => {
   const labelId = useId();
   const captionId = useId();
   // A free model sends the cap whatever is chosen, so show what it actually sends.
   const shown: ContextMessageLimit = freeModel ? HOSTED_CONTEXT_MESSAGES : value;
+
+  if (isFlat) {
+    const off = "Off: replies don't see earlier messages.";
+    const captionFor = (limit: ContextMessageLimit) =>
+      freeModel
+        ? `Free models always remember the last ${HOSTED_CONTEXT_MESSAGES}.`
+        : limit === 'all'
+          ? "The whole chat can outgrow a model's limit."
+          : 'The oldest are dropped a few at a time.';
+
+    return (
+      <SettingRow
+        isFlat
+        label={
+          <>
+            Messages<span className="sr-only"> to remember</span>
+          </>
+        }
+        labelId={labelId}
+        caption={open ? captionFor(value) : off}
+        otherCaptions={[off, ...CONTEXT_MESSAGE_LIMITS.map(captionFor)]}
+        captionId={captionId}>
+        <SegmentedControl
+          options={options}
+          value={shown}
+          onChange={onChange}
+          disabled={freeModel || !open}
+          labelledBy={labelId}
+          describedBy={captionId}
+          isCompact
+        />
+      </SettingRow>
+    );
+  }
 
   return (
     <div

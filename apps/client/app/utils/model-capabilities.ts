@@ -154,7 +154,53 @@ export interface ListedModelLimits {
   supportedParameters?: readonly string[];
 }
 
-const offOnly = 'This model uses temperature only with Thinking set to Off.';
+type SamplingIgnored =
+  | 'thinking-off-only'
+  | 'model-sets'
+  | 'always-thinks'
+  | 'claude-thinking-off-only'
+  | 'claude-thinking-off-only-top-p'
+  | 'claude-thinks'
+  | 'claude-thinks-top-p'
+  | 'claude-top-p'
+  | 'deepseek-thinks'
+  | 'no-temperature'
+  | 'no-top-p';
+
+const claudeOffOnly = 'This model uses temperature only with Thinking set to Off.';
+const claudeThinks = 'Claude sets its own temperature and top P while it thinks.';
+
+export const ignoredSamplingText: Record<SamplingIgnored, string> = {
+  'thinking-off-only': 'This model uses temperature and top P only with Thinking set to Off.',
+  'model-sets': 'This model sets its own temperature and top P.',
+  'always-thinks': 'This model always thinks, so it sets its own temperature and top P.',
+  'claude-thinking-off-only': claudeOffOnly,
+  'claude-thinking-off-only-top-p': claudeOffOnly,
+  'claude-thinks': claudeThinks,
+  'claude-thinks-top-p': claudeThinks,
+  'claude-top-p': 'Claude uses temperature, so top P has no effect.',
+  'deepseek-thinks': 'DeepSeek ignores temperature and top P while it thinks. Set Thinking to Off.',
+  'no-temperature': 'This model does not take a temperature.',
+  'no-top-p': 'This model does not take top P.',
+};
+
+// Claude never gets top P, whatever it thinks, so its row doesn't suggest that Off would help.
+const claudeTopPShort = 'Not used with Temperature.';
+
+/** The same beside each control, in the chat's own panel. */
+export const ignoredSamplingShort: Record<SamplingIgnored, string> = {
+  'thinking-off-only': 'Only with Thinking off.',
+  'model-sets': 'Set by the model.',
+  'always-thinks': 'Set by the model.',
+  'claude-thinking-off-only': 'Only with Thinking off.',
+  'claude-thinking-off-only-top-p': claudeTopPShort,
+  'claude-thinks': 'Set by the model while it thinks.',
+  'claude-thinks-top-p': claudeTopPShort,
+  'claude-top-p': claudeTopPShort,
+  'deepseek-thinks': 'Only with Thinking off.',
+  'no-temperature': 'Not on this model.',
+  'no-top-p': 'Not on this model.',
+};
 
 /**
  * Sampling settings this model ignores, each with the reason to show by its control. The
@@ -165,7 +211,7 @@ export const getIgnoredSampling = (
   modelId: string,
   reasoning?: ReasoningLevel,
   listed?: ListedModelLimits
-): { temperature?: string; topP?: string } => {
+): { temperature?: SamplingIgnored; topP?: SamplingIgnored } => {
   const id = modelId.toLowerCase();
   const thinkingOff = reasoning === 'none';
 
@@ -175,39 +221,35 @@ export const getIgnoredSampling = (
     const samplingWhenOff =
       version !== undefined && version.major === 5 && version.minor >= 1 && !/^o\d/.test(id);
     if (samplingWhenOff && (thinkingOff || isGptWithoutToolReasoning(id))) return {};
-    const reason = samplingWhenOff
-      ? 'This model uses temperature and top P only with Thinking set to Off.'
-      : 'This model sets its own temperature and top P.';
+    const reason = samplingWhenOff ? 'thinking-off-only' : 'model-sets';
     return { temperature: reason, topP: reason };
   }
 
   if (provider === 'anthropic') {
     if (claudeAlwaysThinks.test(id)) {
-      const reason = 'This model always thinks, so it sets its own temperature and top P.';
-      return { temperature: reason, topP: reason };
+      return { temperature: 'always-thinks', topP: 'always-thinks' };
     }
     if (claudeSamplingWithoutThinking.test(id) && !thinkingOff) {
-      return { temperature: offOnly, topP: offOnly };
+      return {
+        temperature: 'claude-thinking-off-only',
+        topP: 'claude-thinking-off-only-top-p',
+      };
     }
     if (reasoning && !thinkingOff) {
-      const reason = 'Claude sets its own temperature and top P while it thinks.';
-      return { temperature: reason, topP: reason };
+      return { temperature: 'claude-thinks', topP: 'claude-thinks-top-p' };
     }
-    return { topP: 'Claude uses temperature, so top P has no effect.' };
+    return { topP: 'claude-top-p' };
   }
 
   if (provider === 'deepseek' && hasReasoningModelId('deepseek', id) && !thinkingOff) {
-    const reason = 'DeepSeek ignores temperature and top P while it thinks. Set Thinking to Off.';
-    return { temperature: reason, topP: reason };
+    return { temperature: 'deepseek-thinks', topP: 'deepseek-thinks' };
   }
 
   const accepted = listed?.supportedParameters;
   if (accepted) {
     return {
-      ...(!accepted.includes('temperature') && {
-        temperature: 'This model does not take a temperature.',
-      }),
-      ...(!accepted.includes('top_p') && { topP: 'This model does not take top P.' }),
+      ...(!accepted.includes('temperature') && { temperature: 'no-temperature' }),
+      ...(!accepted.includes('top_p') && { topP: 'no-top-p' }),
     };
   }
   return {};
@@ -420,6 +462,14 @@ export const describeWebHeldBack = (webAccess: WebAccess, service: WebSearchServ
   return `This project has files, so web search is off${off}. Hidden text in a file could trick the model into putting private details in a search${address}. Turn it on only if you trust the files.`;
 };
 
+/** The same risk while search is on beside a project's files. */
+export const describeWebBesideFiles = (webAccess: WebAccess, service: WebSearchService) => {
+  const [on, address] = canOpenLinks(webAccess, service)
+    ? [', so links are opened too', ' or link']
+    : ['', ''];
+  return `This project has files, and web search is on${on}. Hidden text in a file could trick the model into putting private details in a search${address}. Keep it on only if you trust the files.`;
+};
+
 /**
  * Whether a chat searches the web. Unless the chat says otherwise, it does with a model that has
  * its own search, or once Firecrawl was picked for it: Firecrawl never starts by itself, since it
@@ -492,6 +542,15 @@ export const searchUnavailableText: Record<SearchUnavailable, string> = {
   'firecrawl-only': 'This model has no web search of its own. Firecrawl can search for it.',
 };
 
+/** The same in one short line, for the chat's own panel, which has the full text behind an icon. */
+export const searchUnavailableShort: Record<SearchUnavailable, string> = {
+  'free-model': "Free models can't search or open links.",
+  'always-searches': 'Always on. The provider may charge per search.',
+  'no-search': searchUnavailableText['no-search'],
+  'firecrawl-key': searchUnavailableText['firecrawl-key'],
+  'firecrawl-only': 'This model needs Firecrawl to search.',
+};
+
 /** Why web search can't be switched in a chat, or undefined when it can. */
 export const getSearchUnavailable = ({
   hasOwnKey,
@@ -524,6 +583,15 @@ export const pythonUnavailableText: Record<PythonUnavailable, string> = {
   'no-tools': "This model can't run code.",
   profile: "This profile only returns revised text, so it doesn't run code.",
   'web-search': "This model can't run code while web search is on.",
+};
+
+export const pythonShort = 'Works out numbers, reads files, makes charts.';
+
+export const pythonUnavailableShort: Record<PythonUnavailable, string> = {
+  'free-model': "Free models can't. Press Run on their code.",
+  'no-tools': pythonUnavailableText['no-tools'],
+  profile: 'This assistant only returns revised text.',
+  'web-search': `${pythonShort} Not with the model's own search on.`,
 };
 
 /**
@@ -574,6 +642,16 @@ export const imageSearchUnavailableText: Record<ImageSearchUnavailable, string> 
   'firecrawl-key':
     'Shows pictures from the web in replies when you ask for them. Needs your Firecrawl key.',
   'project-files': 'This project has files, so finding pictures waits until web search is on.',
+};
+
+export const imageSearchUnavailableShort: Record<ImageSearchUnavailable, string> = {
+  'free-model': "Free models can't find pictures.",
+  'no-tools': imageSearchUnavailableText['no-tools'],
+  profile: 'This assistant only returns revised text.',
+  'web-search':
+    "When you ask, but not while this model's own search is on. Uses Firecrawl credits.",
+  'firecrawl-key': 'Needs your Firecrawl key.',
+  'project-files': 'This project has files: waits for web search.',
 };
 
 /**

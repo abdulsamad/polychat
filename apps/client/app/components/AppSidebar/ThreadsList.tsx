@@ -82,8 +82,9 @@ import {
   getJsonExportNote,
   hasMediaToSave,
 } from '@/utils/thread-export';
-import { isTouchDevice } from '@/utils';
+import { cn, isTouchDevice } from '@/utils';
 import { getMessageLink } from '@/utils/message-link';
+import { groupByDate } from '@/utils/chat-dates';
 import { getDeviceStorage, type StoredKeyName } from '@/utils/storage-keys';
 import {
   getListedForkName,
@@ -96,6 +97,7 @@ import { useBackDismiss } from '@/hooks/useBackDismiss';
 import { useChatSearch } from '@/hooks/useChatSearch';
 import { useProjects } from '@/hooks/useProjects';
 import { useThreadForks } from '@/hooks/useThreadForks';
+import { useToday } from '@/hooks/useToday';
 import { getActiveWorkspaceAccount } from '@/utils/storage';
 import { findProject, sortProjectChats, type Project } from '@/utils/projects';
 import { Button } from '@/components/ui/button';
@@ -136,6 +138,7 @@ import {
 
 import DeleteAlert from './DeleteAlert';
 import ExportItem from '@/components/ExportItem';
+import { flatTitle } from '@/components/SettingsCard';
 import DeleteProject from '@/components/Projects/DeleteProject';
 
 import ExportMarkdownDialog, { type MarkdownExport } from './ExportMarkdownDialog';
@@ -257,9 +260,12 @@ const MORE_BUTTON_ROOM = clsx(
   'group-has-[button[data-state=open]]/chat:bg-sidebar-accent group-has-[button[data-state=open]]/chat:shadow-[inset_0_0_0_1px_hsl(var(--sidebar-ring)/0.4)]'
 );
 
+const GROUP_LABEL = cn(flatTitle, 'pointer-coarse:h-9');
 /** The heading of a group that folds. */
-const GROUP_TOGGLE =
-  'w-full justify-between hover:bg-sidebar-accent hover:text-sidebar-foreground pointer-coarse:h-11';
+const GROUP_TOGGLE = cn(
+  flatTitle,
+  'w-full justify-between hover:bg-sidebar-accent hover:text-sidebar-foreground pointer-coarse:h-11'
+);
 
 /** How many projects show before "Show all", so they don't push the chats off the screen. */
 const PROJECTS_SHOWN = 5;
@@ -446,9 +452,13 @@ const ThreadsList = () => {
   const shownProjects = canFoldProjects && !areAllProjectsShown ? firstProjects : projectGroups;
   // Pinned chats wait above the rest with their forks; search lists matches on their own.
   const pinnedGroups = searchResults ? [] : groups.filter(({ thread }) => thread.metadata.pinned);
-  const chatGroups = searchResults
-    ? groups
-    : groups.filter(({ thread }) => !thread.metadata.pinned);
+  const today = useToday();
+  const dateGroups = searchResults
+    ? []
+    : groupByDate(
+        groups.filter(({ thread }) => !thread.metadata.pinned),
+        today
+      );
   const isExamplesOpen = examplesOpen ?? exampleThreads.some(({ id }) => id === params.threadId);
   const resultsById = new Map<string, ThreadSearchResult>(
     searchResults?.map((result) => [result.id, result])
@@ -900,7 +910,11 @@ const ThreadsList = () => {
               onSelect={() =>
                 // The open chat's own record: the list does not reload on settings changes.
                 void withMessages(id, (messages) =>
-                  exportThreadJson(displayName, thread?.id === id ? withOwnModel(thread) : item, messages)
+                  exportThreadJson(
+                    displayName,
+                    thread?.id === id ? withOwnModel(thread) : item,
+                    messages
+                  )
                     .then((result) => showExportNote(getJsonExportNote(result, isBackedUp)))
                     .catch((error: unknown) => {
                       console.error('Failed to export the chat as JSON:', error);
@@ -1307,7 +1321,7 @@ const ThreadsList = () => {
   };
 
   const header = (
-    <div className="relative z-10 shrink-0 p-1 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-2 after:bg-linear-to-b after:from-card after:to-transparent">
+    <div className="relative z-10 shrink-0 px-2 pt-2 pb-1 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-2 after:bg-linear-to-b after:from-sidebar after:to-transparent">
       <div
         className="chat-search relative flex h-9 items-center pointer-coarse:h-11"
         data-open={isSearchOpen ? '' : undefined}
@@ -1436,7 +1450,7 @@ const ThreadsList = () => {
       <ScrollArea ref={listRef} className="threads-scroll min-h-0 flex-1 overflow-hidden">
         {projectGroups.length > 0 && (
           <Collapsible open={areProjectsOpen} onOpenChange={foldProjects} asChild>
-            <SidebarGroup className="px-1">
+            <SidebarGroup>
               <SidebarGroupLabel asChild>
                 <CollapsibleTrigger data-projects-toggle="" className={GROUP_TOGGLE}>
                   <span className="flex items-center gap-2">
@@ -1495,122 +1509,81 @@ const ThreadsList = () => {
           </Collapsible>
         )}
         {pinnedGroups.length > 0 && (
-          <SidebarGroup className="px-1">
-            <SidebarGroupLabel>Pinned</SidebarGroupLabel>
+          <SidebarGroup>
+            <SidebarGroupLabel asChild className={GROUP_LABEL}>
+              <h3>Pinned</h3>
+            </SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu>{pinnedGroups.map(renderGroup)}</SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>
         )}
-        <SidebarGroup
-          className={clsx('px-1', hasLoaded && !chatGroups.length && !searchResults && 'py-0')}>
-          {(searchResults ||
-            (pinnedGroups.length + projectGroups.length > 0 && chatGroups.length > 0)) && (
-            <SidebarGroupLabel className="justify-between">
-              {searchResults ? (isSimilarOnly ? 'Similar titles' : 'Results') : 'Recent'}
-              {searchResults && searchResults.length > 0 && (
+        {dateGroups.map(({ label, groups: chats }) => (
+          <SidebarGroup key={label}>
+            <SidebarGroupLabel asChild className={GROUP_LABEL}>
+              <h3>{label}</h3>
+            </SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>{chats.map(renderGroup)}</SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        ))}
+        {/* Placeholders only until the first load; a reload keeps the current list. */}
+        {isPending && !hasLoaded && (
+          <SidebarGroup>
+            <SidebarMenu>
+              {Array.from({ length: 5 }).map((_, i) => (
+                <SidebarMenuItem key={i} className="flex w-full">
+                  <div className="w-full animate-pulse flex items-center gap-3 p-2 rounded-xl bg-muted">
+                    <div className="flex-1">
+                      <div className="h-3 w-full rounded-md bg-muted-foreground/10 dark:bg-muted-foreground/20"></div>
+                    </div>
+                  </div>
+                </SidebarMenuItem>
+              ))}
+            </SidebarMenu>
+          </SidebarGroup>
+        )}
+        {searchResults && (
+          <SidebarGroup>
+            <SidebarGroupLabel className={cn(GROUP_LABEL, 'justify-between')}>
+              {isSimilarOnly ? 'Similar titles' : 'Results'}
+              {searchResults.length > 0 && (
                 <span aria-hidden="true" className="tabular-nums">
                   {searchResults.length}
                 </span>
               )}
             </SidebarGroupLabel>
-          )}
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {/* Placeholders only until the first load; a reload keeps the current list. */}
-              {isPending && !hasLoaded
-                ? Array.from({ length: 5 }).map((_, i) => (
-                    <SidebarMenuItem key={i} className="flex w-full">
-                      <div className="w-full animate-pulse flex items-center gap-3 p-2 rounded-xl bg-muted">
-                        <div className="flex-1">
-                          <div className="h-3 w-full rounded-md bg-muted-foreground/10 dark:bg-muted-foreground/20"></div>
-                        </div>
-                      </div>
-                    </SidebarMenuItem>
-                  ))
-                : chatGroups.map(renderGroup)}
-            </SidebarMenu>
-            {searchResults && areChatsLoading && (
-              <p aria-hidden="true" className="px-2 py-3 text-center text-xs text-muted-foreground">
-                {STILL_LOADING}...
-              </p>
-            )}
-            {searchResults && !searchResults.length && !areChatsLoading && (
-              <div className="flex flex-col items-center gap-2 px-4 py-8 text-center motion-safe:animate-in motion-safe:fade-in motion-safe:duration-150">
-                <SearchIcon aria-hidden="true" className="size-6 text-muted-foreground/60" />
-                <p className="line-clamp-3 max-w-full text-sm wrap-anywhere text-muted-foreground">
-                  No chats match &ldquo;{query.trim()}&rdquo;
+            <SidebarGroupContent>
+              <SidebarMenu>{groups.map(renderGroup)}</SidebarMenu>
+              {areChatsLoading && (
+                <p
+                  aria-hidden="true"
+                  className="px-2 py-3 text-center text-xs text-muted-foreground">
+                  {STILL_LOADING}...
                 </p>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="pointer-coarse:h-11"
-                  onClick={clearSearch}>
-                  Clear search
-                </Button>
-              </div>
-            )}
-            {pageExport && (
-              <ExportPageDialog
-                chat={pageExport}
-                onClose={() => setPageExport(null)}
-                onCloseAutoFocus={returnFocusToChat}
-              />
-            )}
-            {markdownExport && (
-              <ExportMarkdownDialog
-                chat={markdownExport}
-                onClose={() => setMarkdownExport(null)}
-                onCloseAutoFocus={returnFocusToChat}
-              />
-            )}
-            {projectToDelete && (
-              <DeleteProject
-                // As it is now, for Undo: another tab may have edited it since.
-                project={
-                  projects.find(({ id }) => id === projectToDelete.project.id) ??
-                  projectToDelete.project
-                }
-                chats={threads.filter(({ metadata }) =>
-                  findProject([projectToDelete.project], metadata)
-                )}
-                open={projectToDelete.open}
-                onOpenChange={(open) => setProjectToDelete({ ...projectToDelete, open })}
-              />
-            )}
-            <DeleteAlert
-              open={threadToDelete !== null}
-              isDemo={threads.some(({ id, metadata }) => id === threadToDelete && metadata.isDemo)}
-              forkCount={
-                threads.filter(
-                  ({ metadata: { fork } }) =>
-                    fork && (fork.rootId === threadToDelete || fork.parentId === threadToDelete)
-                ).length
-              }
-              onOpenChange={(open) => {
-                if (!open) setThreadToDelete(null);
-              }}
-              name={threads.find(({ id }) => id === threadToDelete)?.metadata.name}
-              onCloseAutoFocus={returnFocusToChat}
-              onDelete={(deleteAllDemo) => {
-                // This chat's row goes, so focus moves to the one after it, or before.
-                const rows = [...document.querySelectorAll<HTMLElement>('[data-thread-id]')];
-                const index = rows.findIndex((row) => row.dataset.threadId === threadToDelete);
-                returnFocusIdRef.current = (rows[index + 1] ?? rows[index - 1])?.dataset.threadId;
-                if (!threadToDelete) return;
-                deleteChats(threadToDelete, deleteAllDemo).catch((error) => {
-                  console.error('Failed to delete chat:', error);
-                  toast.error("Couldn't delete the chat");
-                  refreshThreads();
-                });
-                setThreadToDelete(null);
-              }}
-            />
-          </SidebarGroupContent>
-        </SidebarGroup>
+              )}
+              {!searchResults.length && !areChatsLoading && (
+                <div className="flex flex-col items-center gap-2 px-4 py-8 text-center motion-safe:animate-in motion-safe:fade-in motion-safe:duration-150">
+                  <SearchIcon aria-hidden="true" className="size-6 text-muted-foreground/60" />
+                  <p className="line-clamp-3 max-w-full text-sm wrap-anywhere text-muted-foreground">
+                    No chats match &ldquo;{query.trim()}&rdquo;
+                  </p>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="pointer-coarse:h-11"
+                    onClick={clearSearch}>
+                    Clear search
+                  </Button>
+                </div>
+              )}
+            </SidebarGroupContent>
+          </SidebarGroup>
+        )}
         {exampleThreads.length > 0 && (
           <Collapsible open={isExamplesOpen} onOpenChange={setExamplesOpen} asChild>
-            <SidebarGroup className="px-1">
+            <SidebarGroup>
               <SidebarGroupLabel asChild>
                 <CollapsibleTrigger className={GROUP_TOGGLE}>
                   Examples
@@ -1632,6 +1605,59 @@ const ThreadsList = () => {
           </Collapsible>
         )}
       </ScrollArea>
+      {pageExport && (
+        <ExportPageDialog
+          chat={pageExport}
+          onClose={() => setPageExport(null)}
+          onCloseAutoFocus={returnFocusToChat}
+        />
+      )}
+      {markdownExport && (
+        <ExportMarkdownDialog
+          chat={markdownExport}
+          onClose={() => setMarkdownExport(null)}
+          onCloseAutoFocus={returnFocusToChat}
+        />
+      )}
+      {projectToDelete && (
+        <DeleteProject
+          // As it is now, for Undo: another tab may have edited it since.
+          project={
+            projects.find(({ id }) => id === projectToDelete.project.id) ?? projectToDelete.project
+          }
+          chats={threads.filter(({ metadata }) => findProject([projectToDelete.project], metadata))}
+          open={projectToDelete.open}
+          onOpenChange={(open) => setProjectToDelete({ ...projectToDelete, open })}
+        />
+      )}
+      <DeleteAlert
+        open={threadToDelete !== null}
+        isDemo={threads.some(({ id, metadata }) => id === threadToDelete && metadata.isDemo)}
+        forkCount={
+          threads.filter(
+            ({ metadata: { fork } }) =>
+              fork && (fork.rootId === threadToDelete || fork.parentId === threadToDelete)
+          ).length
+        }
+        onOpenChange={(open) => {
+          if (!open) setThreadToDelete(null);
+        }}
+        name={threads.find(({ id }) => id === threadToDelete)?.metadata.name}
+        onCloseAutoFocus={returnFocusToChat}
+        onDelete={(deleteAllDemo) => {
+          // This chat's row goes, so focus moves to the one after it, or before.
+          const rows = [...document.querySelectorAll<HTMLElement>('[data-thread-id]')];
+          const index = rows.findIndex((row) => row.dataset.threadId === threadToDelete);
+          returnFocusIdRef.current = (rows[index + 1] ?? rows[index - 1])?.dataset.threadId;
+          if (!threadToDelete) return;
+          deleteChats(threadToDelete, deleteAllDemo).catch((error) => {
+            console.error('Failed to delete chat:', error);
+            toast.error("Couldn't delete the chat");
+            refreshThreads();
+          });
+          setThreadToDelete(null);
+        }}
+      />
     </>
   );
 };
