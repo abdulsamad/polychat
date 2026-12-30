@@ -127,6 +127,15 @@ const keptDraftFilesAtom = atom<Record<string, ImageAttachment>>({});
 // Chats
 
 export const speechPlaybackAtom = atom(false);
+export interface VoiceConversation {
+  threadId: ThreadId;
+  /** Paused while the composer holds text, which speech would otherwise send unfinished. */
+  phase: 'listening' | 'paused' | 'thinking' | 'speaking';
+  /** What was heard of the prompt being said. */
+  heard: string;
+}
+/** The spoken conversation that is on, in the open chat. In memory only. */
+export const voiceConversationAtom = atom<VoiceConversation | null>(null);
 export const threadSettingsOpenAtom = atom(false);
 /** Whether Compare, while it is open, has a model of Ollama picked. Null on other pages. */
 export const compareHasOllamaAtom = atom<boolean | null>(null);

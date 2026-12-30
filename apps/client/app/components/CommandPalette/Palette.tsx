@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { useLocation, useMatch, useNavigate } from 'react-router';
 import { useAtomValue, useSetAtom } from 'jotai';
 import {
+  AudioLinesIcon,
   BoxIcon,
   Columns3Icon,
   GlobeIcon,
@@ -142,6 +143,17 @@ const useActions = (): Action[] => {
             detail: composer.model ? getDisplayName(composer.model) : thread.settings.model,
             run: () => setModelPickerOpen(true),
           },
+          ...(composer.conversation
+            ? [
+                {
+                  id: 'conversation',
+                  label: `${composer.conversation.isOn ? 'End' : 'Start'} voice conversation`,
+                  keywords: 'talk speak call microphone hands-free',
+                  icon: AudioLinesIcon,
+                  run: composer.conversation.toggle,
+                },
+              ]
+            : []),
           toolAction(tools.search, {
             id: 'search',
             name: 'web search',

@@ -8,7 +8,7 @@ import { appendToDraft, textToEditorHtml } from '@/utils/editor-html';
 import { getActiveWorkspaceAccount } from '@/utils/storage';
 import { speechEngine, type SpeechProblem, type SpeechSession } from '@/utils/speech-to-text';
 
-const PROBLEM_TEXT: Record<SpeechProblem, string> = {
+export const PROBLEM_TEXT: Record<SpeechProblem, string> = {
   blocked: "The microphone is blocked. Allow it for this site in your browser's settings.",
   failed: "Voice input didn't work. Try again.",
   language: "Voice input doesn't support your language here. You can change it in Settings.",
