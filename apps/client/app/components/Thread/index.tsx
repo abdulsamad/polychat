@@ -533,16 +533,14 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
     <CodeRunContext value={codeRunSource}>
       <ChatViewers messages={messages} chatId={threadId} onAsk={codeRunSource.addToMessage}>
         <div className={clsx('relative min-w-0', className)}>
-          <ScrollArea
-            ref={rootRef}
-            className="thread-scroll box-border h-full min-w-0 px-2 sm:px-4 lg:px-7">
+          <ScrollArea ref={rootRef} className="thread-scroll box-border h-full min-w-0">
             <div
               ref={contentRef}
               className={clsx(
                 // Holds its own hidden status lines, which could otherwise scroll the box around the thread.
-                // The side padding is the last 4px of the thread's own, kept inside the clip so focus
-                // rings aren't cut.
-                'relative mx-auto w-full min-w-0 max-w-[64.5rem] flex-1 overflow-x-clip px-1 pb-5',
+                // The side padding is inside the clip, so focus rings aren't cut and the examples
+                // can scroll to the edge of the screen.
+                'relative mx-auto w-full min-w-0 max-w-[68rem] flex-1 overflow-x-clip px-3 pb-5 sm:px-5 lg:px-8',
                 // Messages stay in block flow so their margins collapse; the empty state fills the height.
                 !hasMessages && 'flex flex-col'
               )}>
@@ -740,7 +738,7 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
                   variant="outline"
                   size="icon"
                   title="Jump to latest message"
-                  className="pointer-events-auto size-9 rounded-full border-border/70 bg-background/85 shadow-md backdrop-blur-md active:scale-[0.97] pointer-coarse:size-11"
+                  className="pointer-events-auto size-9 rounded-full border-border/70 bg-popover shadow-md active:scale-[0.97] pointer-coarse:size-11"
                   onClick={jumpToLatest}>
                   <ArrowDownIcon className="size-4" />
                   <span className="sr-only">Jump to latest message</span>

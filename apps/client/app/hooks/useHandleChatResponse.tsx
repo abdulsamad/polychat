@@ -84,6 +84,7 @@ import { markStartedToastAsSeen } from '@/utils/storage';
 import { getAnonymousWorkspaceAccount, saveVideo } from '@/utils/storage';
 import { useByokModelAvailability } from './useByokModelAvailability';
 import { SPOKEN_REPLY_NOTE } from '@/utils/voice-conversation';
+import { getNextWebStatus, NO_WEB_STATUS } from '@/utils/web-status';
 import useSpeechSynthesis from './useSpeechSynthesis';
 
 const STREAM_UPDATE_INTERVAL_MS = 60;
@@ -684,7 +685,7 @@ const useHandleChatResponse = () => {
               : 'no-key'
             : undefined;
         const searchService = firecrawlKey ? ('firecrawl' as const) : undefined;
-        let webActivity: IMessage['webActivity'];
+        let webStatus = NO_WEB_STATUS;
         let wroteStreamingMessage = false;
         let reasoningComplete = false;
         let responseMetadata: Extract<ChatStreamPart, { type: 'metadata' }> | undefined;
@@ -819,7 +820,7 @@ const useHandleChatResponse = () => {
                 ...(webProblem ? { webProblem } : {}),
                 ...(arePicturesLeftOut ? { arePicturesLeftOut } : {}),
                 ...(wereRefused ? { wereRefused } : {}),
-                ...(webActivity ? { webActivity } : {}),
+                ...(webStatus.shown ? { webActivity: webStatus.shown } : {}),
                 ...(projectSearch.queries.length ? { projectSearch } : {}),
                 ...(projectActivity ? { projectActivity } : {}),
                 metadata: {
@@ -860,8 +861,10 @@ const useHandleChatResponse = () => {
             fileAttachments.length ||
             foundImages.length ||
             pythonRuns.length ||
-            // Its searches were billed, so the reply stays to show it.
+            // Its searches were billed, so the reply stays to show them.
             firecrawlCredits ||
+            sources.length ||
+            searchQueries.length ||
             requests.length ||
             responseMetadata
           )
@@ -925,6 +928,7 @@ const useHandleChatResponse = () => {
             }
 
             const part = value as ChatStreamPart;
+            webStatus = getNextWebStatus(webStatus, part);
             if (part.type === 'phase') clock.enter(part.phase);
             else if (part.type === 'reasoning') {
               clock.enter('thinking');
@@ -940,7 +944,6 @@ const useHandleChatResponse = () => {
             } else if (part.type === 'text') {
               clock.enter('writing');
               if (reasoning) reasoningComplete = true;
-              webActivity = undefined;
               ttftMs ??= getElapsedMs();
               content += part.text;
               scheduleMessageUpdate();
@@ -990,7 +993,6 @@ const useHandleChatResponse = () => {
               firecrawlCredits += part.credits;
               scheduleMessageUpdate();
             } else if (part.type === 'web-activity') {
-              webActivity = part.activity && { activity: part.activity, detail: part.detail };
               scheduleMessageUpdate();
             } else if (part.type === 'search-query') {
               if (part.service) firecrawlQueries = [...firecrawlQueries, part.query];

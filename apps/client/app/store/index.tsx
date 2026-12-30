@@ -58,6 +58,7 @@ import {
   type ContextMessageLimit,
 } from '@/utils/chat-context';
 import { forgetNewChat, rememberNewChat } from '@/utils/new-chat-session';
+import { noteOpenChat, wasRemovedHere } from '@/utils/tab-chats';
 import { canModelReadFiles, wereItsPagesRefused } from '@/utils/message-actions';
 import { getPromptName } from '@/utils/prompt-name';
 import {
@@ -199,7 +200,8 @@ export interface IMessageCommons {
   /** Where the reply cites its sources, as positions in `content`. */
   citations?: ChatCitation[];
   /** What the reply is doing on the web right now. Only set while it streams. */
-  webActivity?: { activity: WebActivity; detail?: string };
+  /** `results`: it has searched or read, and what comes next hasn't begun. */
+  webActivity?: { activity: WebActivity | 'results'; detail?: string };
   /** What the reply looked up in its chat's project. */
   projectSearch?: ReplyProjectSearch;
   /** Only set while the reply streams. */
@@ -2392,9 +2394,11 @@ export const newChatSessionEffect = atomEffect((get) => {
   const hasMessages = get(openThreadHasMessagesAtom);
   if (!thread || !get(workspaceReadyAtom)) return;
 
+  noteOpenChat(getActiveWorkspaceAccount(), thread.id, !hasMessages);
   const { incognito, isDemo, fork } = thread.metadata;
-  if (hasMessages || incognito || isDemo || fork) forgetNewChat(thread.id);
-  else rememberNewChat(getActiveWorkspaceAccount(), thread);
+  if (hasMessages || incognito || isDemo || fork || wasRemovedHere(thread.id)) {
+    forgetNewChat(thread.id);
+  } else rememberNewChat(getActiveWorkspaceAccount(), thread);
 });
 
 // The tab keeps its waiting prompts so a reload can restore them. Incognito chats end on reload

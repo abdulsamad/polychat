@@ -74,6 +74,7 @@ export const PythonStatus = ({
   idleLabel,
   title,
   isAnnounced,
+  className,
 }: {
   /** Absent while a reply does something else between runs, which `idleLabel` says. */
   progress?: PythonProgress;
@@ -81,8 +82,13 @@ export const PythonStatus = ({
   /** What the running code is for. */
   title?: string;
   isAnnounced: boolean;
+  className?: string;
 }) => (
-  <div className="flex w-full max-w-[24rem] min-w-0 flex-col gap-1.5 text-xs text-muted-foreground">
+  <div
+    className={cn(
+      'flex w-full max-w-[24rem] min-w-0 flex-col gap-1.5 text-xs text-muted-foreground',
+      className
+    )}>
     <p className="flex min-w-0 items-center gap-2">
       <Spinner aria-hidden="true" className="size-3.5 shrink-0" />
       {/* Only the step is announced: the count would be read out many times a second. */}

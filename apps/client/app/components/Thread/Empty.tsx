@@ -22,8 +22,8 @@ import {
   threadAtom,
   threadSettingsOpenAtom,
 } from '@/store';
+import { useCanChat } from '@/hooks/useCanChat';
 import { getActiveProfile, getDeletedAssistantText } from '@/utils/assistants';
-import { getPaletteShortcut } from '@/utils/palette-shortcut';
 import { getStarterTasks, type StarterTask } from '@/utils/starter-tasks';
 import { cn } from '@/utils';
 import AssistantNoticeText from '@/components/AssistantNoticeText';
@@ -51,14 +51,14 @@ const taskIcons: Record<StarterTask['id'], LucideIcon> = {
 
 interface EmptyTip {
   before: string;
-  link?: string;
+  link: string;
   after: string;
-  target?: 'thread' | 'byok';
+  target: 'thread' | 'byok';
 }
 
 const emptyTips: readonly EmptyTip[] = [
   {
-    before: 'Turn on text-to-speech from ',
+    before: 'Have replies read aloud. Turn it on in ',
     link: 'chat settings',
     after: '.',
     target: 'thread',
@@ -69,9 +69,6 @@ const emptyTips: readonly EmptyTip[] = [
     after: '.',
     target: 'byok',
   },
-  { before: 'Type / in the message box for commands, such as /model or /search.', after: '' },
-  // The tips aren't shown on phones, which have no such keys.
-  { before: `Press ${getPaletteShortcut()} to find a chat or an action.`, after: '' },
 ];
 
 // The wave greets once per tab; new chats after that start still instead of waving every time.
@@ -107,6 +104,7 @@ const Empty = ({ name, showHints, models, findModel }: IEmpty) => {
 
   const { isChatLoading, isQueued, submitMessage } = useSubmitMessage();
   const isIncognito = Boolean(thread?.metadata.incognito);
+  const { hasAnyKey } = useCanChat();
 
   const profileInfo = profiles.find(({ code }) => code === profile);
   const prompts: readonly string[] = (isText && profileInfo?.hints) || [];
@@ -117,8 +115,11 @@ const Empty = ({ name, showHints, models, findModel }: IEmpty) => {
       ? 'Follows the instructions you wrote.'
       : profileInfo?.description;
   const [randomTip, setTip] = useState(emptyTips[0]);
-  // Only a text model has something to read aloud.
-  const tip = isText || randomTip.target !== 'thread' ? randomTip : emptyTips[1];
+  // Only what isn't done yet, and only a text model has something to read aloud.
+  const tips = emptyTips.filter(({ target }) =>
+    target === 'thread' ? isText && !thread?.settings.isTextToSpeechEnabled : !hasAnyKey
+  );
+  const tip = tips.includes(randomTip) ? randomTip : tips[0];
   const [shouldWave] = useState(() => !hasWaved());
 
   useEffect(() => {
@@ -135,31 +136,29 @@ const Empty = ({ name, showHints, models, findModel }: IEmpty) => {
   }, []);
 
   const hasCards = tasks.length + prompts.length > 0;
-  const tipLine = showHints && (
+  const tipLine = showHints && tip && (
     <p
       className={clsx(
         'mx-auto hidden max-w-2xl px-4 text-center text-xs leading-5 text-muted-foreground sm:block sm:text-sm',
         hasCards ? 'mt-8' : 'mt-5'
       )}>
       Tip: {tip.before}
-      {tip.link && (
-        <Button
-          type="button"
-          variant="link"
-          className="h-auto p-0 text-inherit underline underline-offset-2"
-          onClick={() => {
-            if (tip.target === 'thread') {
-              setThreadSettingsOpen(true);
-              return;
-            }
+      <Button
+        type="button"
+        variant="link"
+        className="h-auto p-0 text-inherit underline underline-offset-2"
+        onClick={() => {
+          if (tip.target === 'thread') {
+            setThreadSettingsOpen(true);
+            return;
+          }
 
-            // The tip is about pasting a key, so Settings opens at the key field.
-            setByokProviderRequest('any');
-            openSettings('byok');
-          }}>
-          {tip.link}
-        </Button>
-      )}
+          // The tip is about pasting a key, so Settings opens at the key field.
+          setByokProviderRequest('any');
+          openSettings('byok');
+        }}>
+        {tip.link}
+      </Button>
       {tip.after}
     </p>
   );
@@ -196,8 +195,8 @@ const Empty = ({ name, showHints, models, findModel }: IEmpty) => {
     return (
       <div
         data-start-page
-        className="flex flex-1 flex-col items-center px-1 py-6 sm:justify-center sm:px-4 sm:py-8">
-        <div className="flex w-full max-w-3xl flex-1 flex-col items-center justify-center text-center sm:flex-none">
+        className="flex flex-1 flex-col items-center justify-center px-1 py-6 sm:px-4 sm:py-8">
+        <div className="flex w-full max-w-3xl flex-col items-center text-center">
           {greeting}
           <p className="mx-auto mt-4 max-w-2xl text-muted-foreground sm:mt-6">
             Chat with many AI models in one place.

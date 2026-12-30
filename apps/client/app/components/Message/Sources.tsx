@@ -1,6 +1,13 @@
-import { useId, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { useAtomValue, useSetAtom } from 'jotai';
-import { AlertCircleIcon } from 'lucide-react';
+import {
+  AlertCircleIcon,
+  ChevronDownIcon,
+  FolderSearchIcon,
+  GlobeIcon,
+  SearchIcon,
+} from 'lucide-react';
 import type {
   ChatSource,
   ProjectActivity,
@@ -13,25 +20,30 @@ import type {
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { PICTURES_LEFT_OUT_TEXT } from '@/utils/document-pictures/describe';
 import { cn } from '@/utils';
+import { keepOpeningInView } from '@/utils/opening-view';
+import { describeSourcesBox } from '@/utils/sources-title';
 import { FIRECRAWL_BILLING_URL } from '@/utils/firecrawl';
 import { toWebSearchChange } from '@/utils/model-capabilities';
 import { threadAtom, threadBusyElsewhereAtom, updateThreadSettingsAtom } from '@/store';
 import useOpenByokSettings from '@/hooks/useOpenByokSettings';
 import { Button } from '@/components/ui/button';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Spinner } from '@/components/ui/spinner';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { numberProjectSources, ProjectSourcePill } from './ProjectSources';
+import { nameProjectSource, numberProjectSources, ProjectSourceRow } from './ProjectSources';
 import { Fold } from './ReplySteps';
-import { highlightHandlers, markerClassName, pillClassName } from './source-parts';
+import {
+  highlightHandlers,
+  markerClassName,
+  rowClassName,
+  rowMarkClassName,
+  rowNameClassName,
+} from './source-parts';
+import { FIRST_STATUS } from './ReplyStatus';
 import { useIsStaticExport } from './static-export';
 
-/** How many sources show before "more", so a long search does not bury the reply. */
-const VISIBLE_SOURCES = 4;
-/**
- * Search queries named before "+N more". One, so a phone that cuts the line never hides a query
- * the count leaves out.
- */
-const NAMED_QUERIES = 1;
+/** How many rows an opened list starts with, so a long search doesn't bury what comes after it. */
+const FIRST_SOURCES = 8;
 
 // Google links its search results through a redirect, so its host says nothing about the page.
 const redirectHosts = new Set(['vertexaisearch.cloud.google.com']);
@@ -67,8 +79,8 @@ export type NumberedSource = NonNullable<ReturnType<typeof describeSource>> & {
 };
 
 /**
- * The sources that can be shown, numbered in order. The pills and the citation markers both number
- * from here, so a marker always matches its pill.
+ * The sources that can be shown, numbered in order. The rows and the citation markers both number
+ * from here, so a marker always matches its row.
  */
 export const describeSources = (sources: ChatSource[]): NumberedSource[] =>
   sources
@@ -78,7 +90,7 @@ export const describeSources = (sources: ChatSource[]): NumberedSource[] =>
     })
     .map((source, index) => ({ ...source, number: index + 1 }));
 
-/** A numbered marker after the text a source backs up, opening that source like its pill. */
+/** A numbered marker after the text a source backs up, opening that source like its row. */
 export const CitationMarker = (source: {
   number: number;
   href: string;
@@ -124,32 +136,81 @@ const shortQuery = (query: string) => (query.length > 60 ? `${query.slice(0, 57)
 
 const quoteQueries = (queries: string[]) => queries.map((query) => `"${query}"`).join(', ');
 
-/**
- * The line names the first queries, cut to fit while "+N more" stays in view; the title and screen
- * readers get every one.
- */
-const SearchedFor = ({ label, queries }: { label: string; queries: string[] }) => {
+/** Every query, whole: the box they are in is only open for someone who asked. */
+const SearchedFor = ({ label, queries }: { label: string; queries: string[] }) => (
+  <p className="flex gap-2 px-2.5 py-2 text-xs leading-5 text-muted-foreground">
+    <span className={cn(rowMarkClassName, 'h-5 items-center')}>
+      <SearchIcon className="size-3.5" aria-hidden="true" />
+    </span>
+    <span dir="auto" className="min-w-0 [overflow-wrap:anywhere]">
+      {label} {quoteQueries(queries)}
+    </span>
+  </p>
+);
+
+const WebSourceRow = ({ href, label, host, number }: NumberedSource) => (
+  <a
+    href={href}
+    data-source-number={number}
+    {...highlightHandlers}
+    target="_blank"
+    rel="noopener noreferrer"
+    referrerPolicy="no-referrer"
+    title={`${label}\n${href}`}
+    className={rowClassName}>
+    {/* The number the reply's citation markers use. */}
+    <span className={rowMarkClassName}>{number}</span>
+    <bdi className={rowNameClassName}>{label}</bdi>
+    {host && <span className="max-w-[40%] shrink-0 truncate text-muted-foreground">{host}</span>}
+  </a>
+);
+
+const rowsClassName = 'divide-y divide-border/60';
+
+const SourceRows = ({ rows }: { rows: ReactNode[] }) => {
+  const [isWhole, setIsWhole] = useState(false);
+  const restRef = useRef<HTMLUListElement>(null);
+  const isKeyPress = useRef(false);
   const isStaticExport = useIsStaticExport();
-  // An exported file has no title tooltip on touch, so it names every query.
-  const namedQueries = isStaticExport ? queries.length : NAMED_QUERIES;
-  const unnamedQueries = queries.length - namedQueries;
+  const toItems = (shown: ReactNode[]) => shown.map((row, index) => <li key={index}>{row}</li>);
+  // A button for one or two rows is not worth the press, and an exported file has no script for it.
+  if (isStaticExport || rows.length <= FIRST_SOURCES + 2) {
+    return <ul className={rowsClassName}>{toItems(rows)}</ul>;
+  }
   return (
-    <p
-      className="mb-1.5 flex min-w-0 gap-1 text-xs text-muted-foreground"
-      title={quoteQueries(queries)}>
-      <span aria-hidden="true" className={cn('min-w-0', !isStaticExport && 'truncate')}>
-        {label}{' '}
-        {quoteQueries(isStaticExport ? queries : queries.slice(0, namedQueries).map(shortQuery))}
-      </span>
-      {unnamedQueries > 0 && (
-        <span aria-hidden="true" className="shrink-0">
-          +{unnamedQueries} more
+    <Collapsible
+      open={isWhole}
+      onOpenChange={(opens) => {
+        flushSync(() => setIsWhole(opens));
+        // The button moves below the new rows, and a keyboard reader goes on with those.
+        if (opens && isKeyPress.current) {
+          restRef.current?.querySelector<HTMLElement>('a, button')?.focus({ preventScroll: true });
+        }
+      }}
+      className={rowsClassName}>
+      <ul className={rowsClassName}>{toItems(rows.slice(0, FIRST_SOURCES))}</ul>
+      <CollapsibleContent>
+        <ul ref={restRef} className={rowsClassName}>
+          {toItems(rows.slice(FIRST_SOURCES))}
+        </ul>
+      </CollapsibleContent>
+      <CollapsibleTrigger
+        onClickCapture={({ detail }) => {
+          isKeyPress.current = detail === 0;
+        }}
+        className={cn(rowClassName, 'text-muted-foreground')}>
+        <span className={rowMarkClassName}>
+          <ChevronDownIcon
+            className={cn(
+              'size-3.5 transition-transform duration-150 motion-reduce:transition-none',
+              isWhole && 'rotate-180'
+            )}
+            aria-hidden="true"
+          />
         </span>
-      )}
-      <span className="sr-only">
-        {label} {quoteQueries(queries)}
-      </span>
-    </p>
+        {isWhole ? 'Show fewer' : `Show all ${rows.length}`}
+      </CollapsibleTrigger>
+    </Collapsible>
   );
 };
 
@@ -160,7 +221,7 @@ export const Sources = ({
   firecrawlQueries = [],
   service,
   projectSearch,
-  isSearchingProject = false,
+  isNew = false,
 }: {
   sources?: ChatSource[];
   queries?: string[];
@@ -169,116 +230,96 @@ export const Sources = ({
   /** Named when the search ran somewhere other than the model's own provider. */
   service?: 'firecrawl';
   projectSearch?: ReplyProjectSearch;
-  /** Its status says what for. */
-  isSearchingProject?: boolean;
+  /** The reply was written while the chat was open, so they fade in under it. */
+  isNew?: boolean;
 }) => {
-  const [expanded, setExpanded] = useState(false);
   const isStaticExport = useIsStaticExport();
-  const listId = useId();
+  const boxRef = useRef<HTMLElement>(null);
   const links = describeSources(sources);
-  const projectQueries = isSearchingProject ? [] : (projectSearch?.queries ?? []);
+  const projectQueries = projectSearch?.queries ?? [];
   const found = projectSearch?.sources ?? [];
   const isCited = Boolean(projectSearch?.citations?.length);
-  const pills = [
-    ...links.map(({ href, label, host, number }) => (
-      <a
-        href={href}
-        data-source-number={number}
-        {...highlightHandlers}
-        target="_blank"
-        rel="noopener noreferrer"
-        referrerPolicy="no-referrer"
-        title={href}
-        className={pillClassName}>
-        {/* The number the reply's citation markers use. */}
-        <span className="shrink-0 font-medium tabular-nums text-muted-foreground">{number}</span>
-        <span className="min-w-0 truncate">{label}</span>
-        {host && (
-          <span className="max-w-[8rem] shrink-0 truncate text-muted-foreground">{host}</span>
-        )}
-      </a>
-    )),
-    ...numberProjectSources(isCited ? found : [], links.length).map((source) => (
-      <ProjectSourcePill {...source} />
-    )),
-  ];
+  const cited = isCited ? found : [];
   const uncited = isCited ? [] : found;
-  if (
-    !pills.length &&
-    !queries.length &&
-    !firecrawlQueries.length &&
-    !projectQueries.length &&
-    !uncited.length
-  )
-    return null;
-  // A button that would reveal a single source is not worth the click: show it instead.
-  // An exported file has no script for the toggle, so it lists them all.
-  const collapsible = !isStaticExport && pills.length > VISIBLE_SOURCES + 1;
-  const shown = collapsible && !expanded ? pills.slice(0, VISIBLE_SOURCES) : pills;
+  const count = links.length + cited.length;
+  const allQueries = [...queries, ...firecrawlQueries, ...projectQueries];
+  if (!count && !uncited.length && !allQueries.length) return null;
+
+  const rows = [
+    ...links.map((link) => <WebSourceRow {...link} />),
+    ...numberProjectSources(cited, links.length).map((source) => <ProjectSourceRow {...source} />),
+  ];
+  const isOnWeb = links.length > 0 || queries.length > 0 || firecrawlQueries.length > 0;
+  const Icon = isOnWeb ? GlobeIcon : FolderSearchIcon;
+  const { title, names } = describeSourcesBox({
+    cited: [...links.map(({ host, label }) => host ?? label), ...cited.map(nameProjectSource)],
+    uncited: uncited.map(nameProjectSource),
+    webQueries: [...queries, ...firecrawlQueries],
+    projectQueries,
+    problem: projectSearch?.problem,
+  });
 
   return (
-    <section aria-label="Sources" className="w-full max-w-[48rem]">
-      {pills.length > 0 && (
-        <p className="mb-1 text-xs font-medium text-muted-foreground">Sources ({pills.length})</p>
-      )}
-      {queries.length > 0 && (
-        <SearchedFor
-          label={service ? 'Searched with Firecrawl for' : 'Searched for'}
-          queries={queries}
-        />
-      )}
-      {firecrawlQueries.length > 0 && (
-        <SearchedFor label="Searched with Firecrawl for" queries={firecrawlQueries} />
-      )}
-      {projectQueries.length > 0 && (
-        <SearchedFor
-          label={
-            projectSearch?.problem === 'failed' && !found.length
-              ? 'Tried to search this project for'
-              : 'Searched this project for'
-          }
-          queries={projectQueries}
-        />
-      )}
-      {pills.length > 0 && (
-        <ul id={listId} className="flex flex-wrap gap-1.5">
-          {shown.map((pill, index) => (
-            <li key={index} className="min-w-0 max-w-full">
-              {pill}
-            </li>
-          ))}
-          {collapsible && (
-            <li>
-              <button
-                type="button"
-                aria-expanded={expanded}
-                aria-controls={listId}
-                onClick={() => setExpanded((value) => !value)}
-                data-sources-toggle
-                className="flex min-h-7 pointer-coarse:min-h-11 items-center rounded-full px-2.5 py-1 text-xs text-muted-foreground hover:bg-accent/45 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60">
-                {expanded ? 'Show fewer' : `${pills.length - VISIBLE_SOURCES} more`}
-              </button>
-            </li>
-          )}
-        </ul>
-      )}
-      {uncited.length > 0 && (
-        <Fold
-          className="mt-1.5"
-          triggerClassName="-ml-1 w-fit rounded-md px-1 py-1"
-          contentClassName="pt-1.5"
-          heading={
-            <span data-sources-toggle>Found in this project, not cited ({uncited.length})</span>
-          }>
-          <ul className="flex flex-wrap gap-1.5">
-            {uncited.map((source) => (
-              <li key={source.mark} className="min-w-0 max-w-full">
-                <ProjectSourcePill source={source} />
-              </li>
-            ))}
-          </ul>
-        </Fold>
-      )}
+    <section
+      ref={boxRef}
+      aria-label="Sources"
+      className={cn('mt-1.5 w-full max-w-[48rem] min-w-0', isNew && 'step-entry')}>
+      <Fold
+        // Open in a file, so that a printed one has them.
+        onOpenChange={(opens) => {
+          if (opens && boxRef.current) keepOpeningInView(boxRef.current);
+        }}
+        defaultOpen={isStaticExport}
+        className="overflow-clip rounded-lg border border-border/70 bg-muted/20"
+        triggerClassName="min-h-8 bg-muted/20 px-2.5 py-1.5"
+        contentClassName={cn('border-t border-border/70', rowsClassName)}
+        heading={
+          <>
+            <Icon className="size-3.5 shrink-0 text-primary/75" aria-hidden="true" />
+            <span data-sources-toggle className="shrink-0 font-medium text-foreground/75">
+              {title}
+            </span>
+            {/* Inside is all of it again. It keeps its place, so nothing moves. */}
+            <bdi className="min-w-0 flex-1 truncate transition-opacity duration-150 group-data-[state=open]/fold:opacity-0 motion-reduce:transition-none [[open]>summary_&]:opacity-0">
+              {names.join(', ')}
+            </bdi>
+          </>
+        }>
+        {queries.length > 0 && (
+          <SearchedFor
+            label={service ? 'Searched with Firecrawl for' : 'Searched for'}
+            queries={queries}
+          />
+        )}
+        {firecrawlQueries.length > 0 && (
+          <SearchedFor label="Searched with Firecrawl for" queries={firecrawlQueries} />
+        )}
+        {projectQueries.length > 0 && (
+          <SearchedFor
+            label={
+              projectSearch?.problem === 'failed' && !found.length
+                ? 'Tried to search this project for'
+                : 'Searched this project for'
+            }
+            queries={projectQueries}
+          />
+        )}
+        {rows.length > 0 && <SourceRows rows={rows} />}
+        {uncited.length > 0 && (
+          <div className={rowsClassName}>
+            {count > 0 && (
+              <p className="px-2.5 py-2 text-xs text-muted-foreground">
+                Found in this project, not cited
+              </p>
+            )}
+            <SourceRows
+              rows={uncited.map((source) => (
+                <ProjectSourceRow source={source} />
+              ))}
+            />
+          </div>
+        )}
+      </Fold>
     </section>
   );
 };
@@ -286,7 +327,12 @@ export const Sources = ({
 const noticeClassName =
   'w-full max-w-[40rem] border-border/70 bg-muted/40 px-3 py-2 text-xs text-muted-foreground [&>svg]:left-3 [&>svg]:top-2.5 [&>svg]:size-3.5 [&>svg~*]:pl-5';
 
-const describeActivity = (activity: WebActivity, detail?: string) => {
+const describeActivity = (activity: WebActivity | 'results', detail?: string, sourceCount = 0) => {
+  if (activity === 'results') {
+    if (!sourceCount) return 'Thinking';
+    return `Going through ${sourceCount} ${sourceCount === 1 ? 'source' : 'sources'}`;
+  }
+  if (activity === 'thinking') return 'Thinking';
   if (activity === 'search') {
     return detail ? `Searching the web for "${shortQuery(detail)}"` : 'Searching the web';
   }
@@ -296,10 +342,23 @@ const describeActivity = (activity: WebActivity, detail?: string) => {
   return detail ? `Reading ${hostOf(detail)}` : 'Reading the linked page';
 };
 
-const ActivityStatus = ({ children }: { children: string }) => (
-  <p role="status" className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+const ActivityStatus = ({ children, announced }: { children: string; announced?: string }) => (
+  <p
+    className={cn(
+      'flex min-w-0 max-w-full items-center gap-2 text-xs text-muted-foreground',
+      FIRST_STATUS
+    )}>
     <Spinner aria-hidden="true" className="size-3.5 shrink-0" />
-    <span className="truncate">{children}</span>
+    {/* A count that goes up would be read out, and settle in, each time. */}
+    <span
+      key={announced ?? children}
+      aria-hidden="true"
+      className="step-entry min-w-0 truncate tabular-nums">
+      {children}
+    </span>
+    <span role="status" className="sr-only">
+      {announced ?? children}
+    </span>
   </p>
 );
 
@@ -307,10 +366,18 @@ const ActivityStatus = ({ children }: { children: string }) => (
 export const WebActivityStatus = ({
   activity,
   detail,
+  sourceCount,
 }: {
-  activity: WebActivity;
+  activity: WebActivity | 'results';
   detail?: string;
-}) => <ActivityStatus>{describeActivity(activity, detail)}</ActivityStatus>;
+  /** Found so far. They are listed once the reply is done. */
+  sourceCount?: number;
+}) => (
+  <ActivityStatus
+    announced={activity === 'results' && sourceCount ? 'Going through the sources' : undefined}>
+    {describeActivity(activity, detail, sourceCount)}
+  </ActivityStatus>
+);
 
 export const ProjectSearchStatus = ({ activity }: { activity: ProjectActivity }) => (
   <ActivityStatus>
