@@ -57,6 +57,7 @@ import ConfirmActionDialog from '@/components/AppSidebar/UserSettings/ConfirmAct
 import DangerZoneSection from '@/components/AppSidebar/UserSettings/DangerZoneSection';
 import LanguageSection from '@/components/AppSidebar/UserSettings/LanguageSection';
 import MemoriesSection from '@/components/AppSidebar/UserSettings/MemoriesSection';
+import ReadAloudSection from '@/components/AppSidebar/UserSettings/ReadAloudSection';
 import {
   readSettingsPage,
   readSettingsSection,
@@ -126,6 +127,7 @@ const UserSettingsDialog = ({
   const byokRef = useRef<HTMLElement>(null);
   const toolsRef = useRef<HTMLElement>(null);
   const languageRef = useRef<HTMLElement>(null);
+  const readAloudRef = useRef<HTMLElement>(null);
   const memoriesRef = useRef<HTMLElement>(null);
   const defaultsRef = useRef<HTMLElement>(null);
   const chatsRef = useRef<HTMLElement>(null);
@@ -224,6 +226,7 @@ const UserSettingsDialog = ({
         byok: byokRef,
         tools: toolsRef,
         language: languageRef,
+        'read-aloud': readAloudRef,
         memories: memoriesRef,
         defaults: defaultsRef,
         chats: chatsRef,
@@ -435,6 +438,7 @@ const UserSettingsDialog = ({
         <AppearanceSection sectionRef={appearanceRef} onSaved={showSaved} />
         <LanguageSection sectionRef={languageRef} onSaved={showStored} />
         <MemoriesSection sectionRef={memoriesRef} onSaved={showStored} />
+        <ReadAloudSection sectionRef={readAloudRef} onSaved={showStored} />
       </SettingsPagePanel>
       <SettingsPagePanel id="keys" current={page}>
         <ByokKeysSection sectionRef={byokRef} byok={byok} />

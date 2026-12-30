@@ -357,6 +357,9 @@ const fillWorkspace = async () => {
     language: 'hi-IN',
     customInstructions: 'Old text',
     usesMemories: false,
+    readAloudLanguage: 'es-MX',
+    readAloudVoice: 'Paulina',
+    readAloudSpeed: 1.5,
   });
   await setUserSettings(
     getDefaultThread({ model: 'claude-x', modelProvider: 'anthropic', showDetailedUsage: true })
@@ -394,6 +397,9 @@ const snapshot = async () => {
     language: (await getConfig())?.language,
     defaults: await getUserSettings(),
     usesMemories: (await getConfig())?.usesMemories,
+    readAloudLanguage: (await getConfig())?.readAloudLanguage,
+    readAloudVoice: (await getConfig())?.readAloudVoice,
+    readAloudSpeed: (await getConfig())?.readAloudSpeed,
     assistants: await updateAssistants(),
     memories: await updateMemories(),
     projects: await updateProjects(),
@@ -478,7 +484,7 @@ test('everything comes back in another browser', async () => {
   assert.deepEqual(
     Object.fromEntries(summary.contents.map(({ id: section, content }) => [section, content])),
     {
-      settings: 'Look, language and how new chats begin',
+      settings: 'Look, language, voice and how new chats begin',
       assistants: '1 assistant',
       memories: '1 memory',
       projects: '1 project',
@@ -1982,15 +1988,26 @@ test('settings are read one by one', async () => {
 
   // An older version's image size, and no quality at all.
   const some = await restoreSettings(
-    { config: { language: 'hi-IN', imageSize: '512x512', style: 'bold' }, theme: 'dark' },
+    {
+      config: {
+        language: 'hi-IN',
+        imageSize: '512x512',
+        style: 'bold',
+        readAloudLanguage: '<b>',
+        readAloudSpeed: 90,
+      },
+      theme: 'dark',
+    },
     'third'
   );
   assert.equal(summaries(some).settings, 'Restored');
-  assert.equal(notesOf(some).settings, "1 setting couldn't be read and stayed out.");
+  assert.equal(notesOf(some).settings, "3 settings couldn't be read and stayed out.");
   const config = await getConfig();
   assert.equal(config?.language, 'hi-IN');
   assert.equal(config?.quality, defaultConfig.quality);
   assert.equal(config?.style, defaultConfig.style);
+  assert.equal(config?.readAloudLanguage, defaultConfig.readAloudLanguage);
+  assert.equal(config?.readAloudSpeed, defaultConfig.readAloudSpeed);
 });
 
 test('the tab that restored loads it once, and other tabs once too', async () => {
