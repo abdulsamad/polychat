@@ -8,6 +8,7 @@ import {
   LanguagesIcon,
   MonitorIcon,
   MoonIcon,
+  NotebookPenIcon,
   Settings2Icon,
   SlidersHorizontalIcon,
   SunIcon,
@@ -32,7 +33,7 @@ const themes = [
 
 /** What a chat's settings and the defaults for new ones both hold. */
 const CHAT_KEYWORDS =
-  'model assistant temperature top p context memory speak results aloud detailed usage bar tokens input output prices cost time speed credits';
+  'model assistant temperature top p context history earlier messages speak results aloud detailed usage bar tokens input output prices cost time speed credits';
 
 /** The parts of Settings. All but the theme only open their place there. */
 export const useSettingsActions = (): Action[] => {
@@ -75,6 +76,13 @@ export const useSettingsActions = (): Action[] => {
       icon: LanguagesIcon,
       detail: languages.find(({ code }) => code === language)?.text,
       run: () => openSettings('language'),
+    },
+    {
+      id: 'memories',
+      label: 'Memories',
+      keywords: 'memory remember about me personal facts',
+      icon: NotebookPenIcon,
+      run: () => openSettings('memories'),
     },
     {
       id: 'assistants',

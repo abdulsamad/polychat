@@ -597,6 +597,50 @@ test("a project's instructions reach every provider, and without them nothing ch
   }
 });
 
+test('memories reach every provider the same on every turn, and without them nothing changes', async () => {
+  for (const [provider, model] of [
+    ['openai', 'gpt-6.2-sol'],
+    ['anthropic', 'claude-opus-5-5'],
+    ['google', 'gemini-3.8-flash'],
+    ['openrouter', 'openai/gpt-5'],
+  ] as const) {
+    const send = async (rest: object) => {
+      const calls = stubFetch(() => textReply('Hi'));
+      await readAll(await webChat(provider, model, rest)).catch(() => []);
+      return JSON.stringify(calls[0].body);
+    };
+    const plain = await send({});
+    const memories = ['I drink tea.', 'I live in Pune.'];
+    const sent = await send({ memories });
+    assert.ok(sent.includes(JSON.stringify('- "I drink tea."\n- "I live in Pune."').slice(1, -1)));
+    assert.equal(await send({ memories }), sent, provider);
+    assert.equal(await send({ memories: undefined }), plain, provider);
+    assert.equal(await send({ memories: [] }), plain, provider);
+    assert.doesNotMatch(plain, /memor(y|ies) for all/);
+  }
+});
+
+test('free models get memories in a field of their own, and without them the same bytes', async () => {
+  const send = async (rest: object) => {
+    const calls = stubFetch(() => new Response(null, { status: 500 }));
+    await getGeneratedText({
+      model: 'gemini-3.8-flash',
+      prompt: 'Hi',
+      profile: 'normal',
+      language: 'en-US',
+      getToken: async () => 'token',
+      ...rest,
+    } as never).catch(() => undefined);
+    return calls[0].body;
+  };
+  const plain = await send({});
+  assert.ok(!('memories' in plain));
+  assert.equal(JSON.stringify(await send({ memories: undefined })), JSON.stringify(plain));
+  const { memories, ...others } = await send({ memories: ['I drink tea.'] });
+  assert.deepEqual(memories, ['I drink tea.']);
+  assert.deepEqual(others, plain);
+});
+
 test('free models get the instructions in a field of their own, only when there are some', async () => {
   const send = async (rest: object) => {
     const calls = stubFetch(() => new Response(null, { status: 500 }));

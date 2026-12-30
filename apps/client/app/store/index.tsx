@@ -141,6 +141,7 @@ export const userSettingsScrollTargets = [
   'byok',
   'tools',
   'language',
+  'memories',
   'defaults',
   'chats',
   'backup',
@@ -214,6 +215,8 @@ export interface IMessageCommons {
     hadProjectFiles?: true;
     /** The same for what it found in the project's files and other chats. */
     hadProjectSearch?: true;
+    /** The same for the person's memories. */
+    hadMemories?: true;
     timestamp: number;
     model: enabledModelsType;
     usage?: IMessageUsage;
@@ -2787,6 +2790,9 @@ export interface IConfig {
   style: 'vivid' | 'natural';
   /** From before assistants could be saved. Only prompts queued back then still use it. */
   customInstructions: string;
+  usesMemories: boolean;
+  /** Free models get them only with this on as well. */
+  sharesMemoriesWithFreeModels: boolean;
 }
 
 export const defaultConfig: IConfig = {
@@ -2795,6 +2801,8 @@ export const defaultConfig: IConfig = {
   quality: 'standard',
   style: 'vivid',
   customInstructions: '',
+  usesMemories: true,
+  sharesMemoriesWithFreeModels: false,
 };
 
 export const configAtom = atom<IConfig>(defaultConfig);

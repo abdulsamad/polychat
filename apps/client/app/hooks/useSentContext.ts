@@ -5,6 +5,7 @@ import {
   assistantsAtom,
   chatReaderAtom,
   composerAttachmentsAtom,
+  configAtom,
   documentMessageAtom,
   readingFilesAtom,
   settledMessagesAtom,
@@ -13,10 +14,12 @@ import {
   threadLoadingAtom,
   threadQueuedJobAtom,
 } from '@/store';
+import { memoriesAtom } from '@/store/memories';
 import { projectWithFilesAtom } from '@/store/projects';
 import { useMissingFiles } from '@/hooks/useIsFileMissing';
 import { getActiveProfile } from '@/utils/assistants';
 import { getContextMessageLimit } from '@/utils/chat-context';
+import { getsMemories } from '@/utils/memories';
 import { sortEarlierFiles, wereItsPagesRefused } from '@/utils/message-actions';
 import { describeSentContext } from '@/utils/sent-context';
 import { isKeptHere } from '@/utils/stored-files';
@@ -36,6 +39,8 @@ const useSentContext = () => {
   const isReadingFiles = useAtomValue(readingFilesAtom).length > 0;
   const assistants = useAtomValue(assistantsAtom);
   const hasProjectFiles = Boolean(useAtomValue(projectWithFilesAtom));
+  const memories = useAtomValue(memoriesAtom);
+  const config = useAtomValue(configAtom);
   const isReplying = useAtomValue(threadLoadingAtom);
   const isQueued = Boolean(useAtomValue(threadQueuedJobAtom));
   const isBusyElsewhere = useAtomValue(threadBusyElsewhereAtom);
@@ -53,6 +58,8 @@ const useSentContext = () => {
       maxMessages: getContextMessageLimit(settings.contextMessageLimit),
       hasProjectFiles:
         hasProjectFiles && usesProjectInstructions(getActiveProfile(assistants, settings)),
+      memoryCount:
+        Array.isArray(memories) && getsMemories(thread, config, isFree) ? memories.length : 0,
       pickFiles: (files, message, history) =>
         sortEarlierFiles(
           model,
@@ -64,7 +71,18 @@ const useSentContext = () => {
           }
         ).sent,
     });
-  }, [assistants, attached, hasProjectFiles, isKnown, messages, missingIds, reader, thread]);
+  }, [
+    assistants,
+    attached,
+    config,
+    hasProjectFiles,
+    isKnown,
+    memories,
+    messages,
+    missingIds,
+    reader,
+    thread,
+  ]);
 };
 
 export default useSentContext;

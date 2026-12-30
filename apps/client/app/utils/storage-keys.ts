@@ -9,6 +9,7 @@ export const backupSectionIds = [
   'settings',
   // Before the chats that use them.
   'assistants',
+  'memories',
   'projects',
   'saved-reports',
   'chats',
@@ -79,6 +80,7 @@ export const storedTables = {
   /** One row per setting. Each name is in `storedKeys`, with a decision of its own. */
   settings: { schema: '[account+id]', section: 'settings' },
   assistants: { schema: '[account+id]', section: 'assistants' },
+  memories: { schema: '[account+id]', section: 'memories' },
   projects: { schema: '[account+id]', section: 'projects' },
   savedReports: { schema: '[account+id]', section: 'saved-reports' },
   compareRuns: { schema: '[account+id]', section: 'compare-runs' },

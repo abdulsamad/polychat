@@ -20,12 +20,15 @@ import {
   workspaceReadyAtom,
   type AssistantForm,
 } from '@/store';
+import { memoryDraftAtom, memoryEditsAtom, settleMemoriesAtom } from '@/store/memories';
 import {
   findAssistant,
   getActiveProfile,
   toAssistantSettings,
   type Assistant,
 } from '@/utils/assistants';
+import { OWN_ESCAPE_ATTRIBUTE } from '@/utils/back-dismiss';
+import { isEditChanged } from '@/utils/memories';
 import { restoreReportAtom, runningRestoreAtom } from '@/utils/backup/running-restore';
 import { useAssistantPicker } from '@/hooks/useAssistantPicker';
 import { useReturnFocus } from '@/hooks/useReturnFocus';
@@ -53,6 +56,7 @@ import ChatsSection from '@/components/AppSidebar/UserSettings/ChatsSection';
 import ConfirmActionDialog from '@/components/AppSidebar/UserSettings/ConfirmActionDialog';
 import DangerZoneSection from '@/components/AppSidebar/UserSettings/DangerZoneSection';
 import LanguageSection from '@/components/AppSidebar/UserSettings/LanguageSection';
+import MemoriesSection from '@/components/AppSidebar/UserSettings/MemoriesSection';
 import {
   readSettingsPage,
   readSettingsSection,
@@ -122,6 +126,7 @@ const UserSettingsDialog = ({
   const byokRef = useRef<HTMLElement>(null);
   const toolsRef = useRef<HTMLElement>(null);
   const languageRef = useRef<HTMLElement>(null);
+  const memoriesRef = useRef<HTMLElement>(null);
   const defaultsRef = useRef<HTMLElement>(null);
   const chatsRef = useRef<HTMLElement>(null);
   const backupRef = useRef<HTMLElement>(null);
@@ -219,6 +224,7 @@ const UserSettingsDialog = ({
         byok: byokRef,
         tools: toolsRef,
         language: languageRef,
+        memories: memoriesRef,
         defaults: defaultsRef,
         chats: chatsRef,
         backup: backupRef,
@@ -311,6 +317,7 @@ const UserSettingsDialog = ({
   );
   const handleContentUnmount = () => {
     onContentUnmount?.();
+    if (!isOpenRef.current) store.set(settleMemoriesAtom);
     if (returnsToChat.current && !isOpenRef.current) {
       focusChatAfterForm(returnsToChat.current.savedId);
       returnsToChat.current = null;
@@ -400,16 +407,23 @@ const UserSettingsDialog = ({
 
   const savesItself = settingsPages.find(({ id }) => id === page)?.savesItself;
   const hasUnsavedKey = page === 'keys' && Boolean(byok.apiKey.trim() || byok.toolKey.trim());
+  const hasUnsavedMemory = Boolean(useAtomValue(memoryDraftAtom).trim()) && page === 'general';
+  const hasUnsavedEdit = useAtomValue(memoryEditsAtom).some(isEditChanged) && page === 'general';
   const note = hasUnsavedKey
     ? "The key you typed isn't added yet"
-    : savesItself
-      ? 'Changes save automatically'
-      : undefined;
+    : hasUnsavedEdit
+      ? "Your edit isn't saved yet"
+      : hasUnsavedMemory
+        ? "The memory you typed isn't added yet"
+        : savesItself
+          ? 'Changes save automatically'
+          : undefined;
 
   const search = <SettingsSearch query={query} onQueryChange={setQuery} onPick={showFound} />;
 
-  // Escape empties the search before it closes Settings.
+  // Escape cancels an edit in the page, or empties the search, before it closes Settings.
   const handleEscape = (event: KeyboardEvent) => {
+    if (document.activeElement?.closest(`[${OWN_ESCAPE_ATTRIBUTE}]`)) return event.preventDefault();
     if (!query || !document.activeElement?.matches('[data-settings-search]')) return;
     event.preventDefault();
     setQuery('');
@@ -420,6 +434,7 @@ const UserSettingsDialog = ({
       <SettingsPagePanel id="general" current={page}>
         <AppearanceSection sectionRef={appearanceRef} onSaved={showSaved} />
         <LanguageSection sectionRef={languageRef} onSaved={showStored} />
+        <MemoriesSection sectionRef={memoriesRef} onSaved={showStored} />
       </SettingsPagePanel>
       <SettingsPagePanel id="keys" current={page}>
         <ByokKeysSection sectionRef={byokRef} byok={byok} />
@@ -534,8 +549,9 @@ const UserSettingsDialog = ({
           <div hidden={isSearching} data-settings-pages className="min-h-0 flex-1">
             {panels}
           </div>
-          {/* Gone while a field on a page has the keyboard open, which leaves little room. */}
-          <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border/60 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] group-has-[[data-settings-pages]_:is(input,textarea):focus]/settings:hidden short:sr-only">
+          {/* Gone while a field on a page has the keyboard open, which leaves little room. It is back a
+              moment later, or it would take the tap that left the field. Not `hidden`, which can't wait. */}
+          <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border/60 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] [transition:position_0s_300ms_allow-discrete,visibility_0s_300ms] group-has-[[data-settings-pages]_:is(input,textarea):focus]/settings:invisible group-has-[[data-settings-pages]_:is(input,textarea):focus]/settings:absolute group-has-[[data-settings-pages]_:is(input,textarea):focus]/settings:[transition:none] short:sr-only">
             <SavedStatus saved={saved} note={note} />
             <Button
               type="button"

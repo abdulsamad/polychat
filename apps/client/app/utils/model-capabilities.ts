@@ -289,6 +289,15 @@ const supportsOpenAiWebSearch = (modelId: string) => {
   return gpt5OrLater.test(id) || /^gpt-4o|^gpt-4\.1/.test(id) || /^o3(?!-mini)|^o4/.test(id);
 };
 
+/** Free on OpenRouter whoever's key it is: its free router, and the `:free` version of a model. */
+export const isFreeOpenRouterModel = ({
+  model,
+  modelProvider,
+}: {
+  model: string;
+  modelProvider?: modelProviderType;
+}) => model === 'openrouter/free' || (modelProvider === 'openrouter' && /:free$/i.test(model));
+
 /** DeepSeek's Responses API takes the web search tool on its Pro models and ignores it on Flash. */
 const supportsDeepSeekWebSearch = (modelId: string) =>
   /^deepseek-v\d+(?:\.\d+)?-pro$/i.test(modelId);
