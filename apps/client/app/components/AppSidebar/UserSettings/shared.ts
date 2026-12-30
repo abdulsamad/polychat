@@ -1,5 +1,7 @@
 import type { ByokProvider, VaultKeyId } from '@/utils/byok-vault';
 
+export const GOOGLE_KEYS_URL = 'https://aistudio.google.com/apikey';
+
 export const byokProviders: Array<{ id: ByokProvider; label: string }> = [
   { id: 'google', label: 'Google Gemini' },
   { id: 'openai', label: 'OpenAI' },

@@ -2801,6 +2801,22 @@ test('failures that search did not cause are reported, not tried without it', as
   }
 });
 
+test('a limit that stays without search says what a free Google key may be out of', async () => {
+  const calls = stubFetch(() => refusal(429));
+  const errorOf = async (provider: 'google' | 'anthropic') => {
+    const last = (await readAll(await webChat(provider, 'limited-day', { webSearch: true }))).at(
+      -1
+    );
+    return last?.type === 'error' ? last.error : undefined;
+  };
+  assert.equal(
+    await errorOf('google'),
+    'Google Gemini is limiting requests. Wait a moment, then retry. If your key is free, its daily limit may be used up, or this model may need billing turned on at Google.'
+  );
+  assert.equal(calls.length, 2);
+  assert.doesNotMatch((await errorOf('anthropic')) ?? '', /free/);
+});
+
 const picturesOf = (parts: ChatStreamPart[]) =>
   parts.flatMap((part) => (part.type === 'document-pictures' ? [part.state] : []));
 type ReadPictures = NonNullable<Parameters<typeof streamByokText>[0]['readPictures']>;

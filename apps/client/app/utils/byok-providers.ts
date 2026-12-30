@@ -514,7 +514,14 @@ const describeProviderError = (
       `This message is too large for ${label}. Shorten it, or ${sentAgain ? `leave out ${sentAgain}` : 'attach less'}.`
     );
   }
-  if (status === 429) return `${label} is limiting requests. Wait a moment, then retry.`;
+  if (status === 429) {
+    // Waiting a moment doesn't help a free key whose day is used up. Which limit it was isn't read.
+    const freeKeyHint =
+      provider === 'google'
+        ? ' If your key is free, its daily limit may be used up, or this model may need billing turned on at Google.'
+        : '';
+    return `${label} is limiting requests. Wait a moment, then retry.${freeKeyHint}`;
+  }
   if (status === 404) return `${label} couldn't find this model, or your key can't use it.`;
   // Bad requests carry the provider's own explanation, such as a model that cannot read images.
   const detail = status === 400 && error instanceof Error ? error.message.slice(0, 200) : '';
