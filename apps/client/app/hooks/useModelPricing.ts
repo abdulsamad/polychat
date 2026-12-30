@@ -4,10 +4,11 @@ import type { modelProviderType } from 'utils';
 import { loadPriceTable, resolveModelPrice, type PriceTable } from '@/utils/model-pricing';
 
 /** Public model prices for cost estimates. Until they load (or if they fail) no price resolves. */
-const useModelPricing = () => {
+const useModelPricing = (isNeeded = true) => {
   const [table, setTable] = useState<PriceTable | null>(null);
 
   useEffect(() => {
+    if (!isNeeded) return;
     let active = true;
     loadPriceTable()
       .then((prices) => {
@@ -19,7 +20,7 @@ const useModelPricing = () => {
     return () => {
       active = false;
     };
-  }, []);
+  }, [isNeeded]);
 
   const getPrice = useCallback(
     (model: string, provider: modelProviderType) =>
@@ -27,7 +28,7 @@ const useModelPricing = () => {
     [table]
   );
 
-  return { getPrice, hasPrices: table !== null };
+  return { getPrice, prices: table, hasPrices: table !== null };
 };
 
 export default useModelPricing;
