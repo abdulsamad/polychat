@@ -118,8 +118,38 @@ test('a file that names a message it lacks, or has too many forks, is refused wi
     ok: false,
     reason: `has more than ${MAX_IMPORT_FORKS} forks`,
   });
+  assert.deepEqual(read([{ ...file, messages: ['p1', 'p1'] }]), {
+    ok: false,
+    reason: 'has a fork that repeats a message',
+  });
   // Only a fork can name one: the chat itself comes first.
   assert.equal(parseThreadExport(JSON.stringify({ ...file, messages: ['p1'] }), newId).ok, false);
+});
+
+test('a small file cannot unpack into a huge one, while shared files are free', () => {
+  const read = (message: object, forks: number) => {
+    const file = { ...JSON.parse(exported()), messages: [message] };
+    const fork = { ...file, messages: ['p1'] };
+    return parseThreadExport(JSON.stringify({ ...file, forks: Array(forks).fill(fork) }), newId);
+  };
+  const long = { ...prompt, content: 'x'.repeat(1024 * 1024) };
+  assert.equal(read(long, 20).ok, true);
+  assert.deepEqual(read(long, MAX_IMPORT_FORKS), {
+    ok: false,
+    reason: 'has forks that are too large',
+  });
+  const dataUrl = `data:image/png;base64,${'A'.repeat(1024 * 1024)}`;
+  const picture = { id: 'p', name: 'a.png', mediaType: 'image/png', size: 1, dataUrl };
+  const withPicture = (url: string) => ({
+    ...prompt,
+    imageAttachments: [{ ...picture, dataUrl: url }],
+  });
+  assert.equal(read(withPicture(dataUrl), MAX_IMPORT_FORKS).ok, true);
+  // These are stored in every message: one that is no file, and a video.
+  assert.equal(read(withPicture(`${dataUrl}!`), MAX_IMPORT_FORKS).ok, false);
+  const video_url = { url: dataUrl.replace('image/png', 'video/mp4'), status: 'ready' };
+  const video = { ...prompt, type: 'video_url', video_url };
+  assert.equal(read(video, MAX_IMPORT_FORKS).ok, false);
 });
 
 test('messages that repeat an id in one chat still get their own', () => {

@@ -581,3 +581,16 @@ test('an export that cannot come back says why, and one that was stopped makes n
     name: 'AbortError',
   });
 });
+
+test('forks that copy more than an import takes are called too large', async () => {
+  const metadata = { timestamp: 1, model: 'claude-x', profile: null };
+  const content = 'x'.repeat(1024 * 1024);
+  const messages = [
+    { id: 'a', role: 'assistant', type: 'text', content, metadata },
+  ] as unknown as IMessage[];
+  const thread = getDefaultThread();
+  const make = (count: number) =>
+    makeThreadJson({ thread, messages }, Array(count).fill({ thread, messages }));
+  assert.equal((await make(3)).importProblem, undefined);
+  assert.equal((await make(160)).importProblem, 'size');
+});

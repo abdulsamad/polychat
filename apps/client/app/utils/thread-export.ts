@@ -9,7 +9,12 @@ import { toLinkText } from '@/utils/export-folder';
 import { getChartName, getChartTable } from '@/utils/python/chart-format';
 import { getReplyAnswer } from './reply-steps';
 import { getMissingFiles, withFiles } from '@/utils/stored-files';
-import { MAX_IMPORT_FORKS, MAX_IMPORT_MB } from '@/utils/thread-import';
+import {
+  getCopiedChars,
+  MAX_COPIED_CHARS,
+  MAX_IMPORT_FORKS,
+  MAX_IMPORT_MB,
+} from '@/utils/thread-import';
 
 // Hosted models have a display name in the catalog. Models from the person's own keys keep their
 // id, as the chat shows it: looking their names up would ask every provider for its model list.
@@ -175,8 +180,14 @@ export const makeThreadJson = async (
   signal?: AbortSignal
 ): Promise<ThreadJson> => {
   // The first message written under each id, which is the one an id stands for.
-  const written = new Map<string, { stored: IMessage; whole: IMessage }>();
+  const written = new Map<string, { stored: IMessage; whole: IMessage; chars?: number }>();
   const wholeMessages: IMessage[] = [];
+  let copied = 0;
+  const nameCopy = (original: { whole: IMessage; chars?: number }) => {
+    original.chars ??= getCopiedChars(original.whole);
+    copied += original.chars;
+    return original.whole.id;
+  };
 
   const toJsonChat = async ({ thread, messages }: ExportedChat, isFork: boolean) => {
     const listed: (IMessage | string)[] = [];
@@ -184,13 +195,13 @@ export const makeThreadJson = async (
       signal?.throwIfAborted();
       const earlier = written.get(message.id);
       if (isFork && earlier && isSameContent(earlier.stored, message)) {
-        listed.push(message.id);
+        listed.push(nameCopy(earlier));
         continue;
       }
       const [whole] = (await withFiles([message])).map(withSourceTitles);
       // One copy can have a file in it that the other only points to.
       if (isFork && earlier && isSameContent(earlier.whole, whole)) {
-        listed.push(message.id);
+        listed.push(nameCopy(earlier));
         continue;
       }
       if (!earlier) written.set(message.id, { stored: message, whole });
@@ -212,7 +223,7 @@ export const makeThreadJson = async (
     ? 'empty'
     : forks.length > MAX_IMPORT_FORKS
       ? 'forks'
-      : file.size > MAX_IMPORT_MB * 1024 * 1024
+      : file.size > MAX_IMPORT_MB * 1024 * 1024 || copied > MAX_COPIED_CHARS
         ? 'size'
         : undefined;
   return {
