@@ -790,7 +790,6 @@ const PickerShell = ({
           {trigger}
         </DrawerTrigger>
         <DrawerContent
-          data-model-combobox-popover
           onCloseAutoFocus={onClosed}
           className="h-[min(85dvh,40rem)] rounded-t-2xl pb-[env(safe-area-inset-bottom)]">
           <DrawerHeader className="flex items-center gap-2 px-4 pt-3 pb-2 text-left">
@@ -817,7 +816,6 @@ const PickerShell = ({
           popoverClassName
         )}
         data-vaul-no-drag
-        data-model-combobox-popover
         onCloseAutoFocus={onClosed}
         collisionPadding={8}
         align={align}>

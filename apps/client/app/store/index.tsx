@@ -462,11 +462,7 @@ export const showPreviousReplyAtom = atom(null, (get, set) => {
   const kept = get(threadPreviousReplyAtom);
   if (!thread || !kept) return false;
   const own = withOwnModel(thread).settings;
-  const { messages, settings, previous } = swapPreviousReply(
-    kept,
-    get(messagesAtom),
-    own
-  );
+  const { messages, settings, previous } = swapPreviousReply(kept, get(messagesAtom), own);
   set(threadMessagesAtom, { ...get(threadMessagesAtom), [thread.id]: messages });
   set(previousRepliesAtom, { ...get(previousRepliesAtom), [thread.id]: previous });
   if (settings !== own) set(threadAtom, { ...thread, settings });
@@ -997,7 +993,7 @@ export const hasIncognitoMessagesAtom = atom((get) => get(incognitoIdsWithMessag
  * Whether the open chat has any messages. A chat is kept, in storage or in the incognito list,
  * only from its first message: until then the open chat is its only copy.
  */
-const openThreadHasMessagesAtom = atom((get) => {
+export const openThreadHasMessagesAtom = atom((get) => {
   const thread = get(threadAtom);
   return Boolean(thread && get(threadMessagesAtom)[thread.id]?.length);
 });

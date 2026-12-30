@@ -5,7 +5,12 @@ import { PlusIcon } from 'lucide-react';
 import { profileGroups, type enabledModelsType, type profilesType } from 'utils';
 
 import { assistantDraftsAtom, assistantsAtom, type IThreadSettings } from '@/store';
-import { findAssistant, getActiveProfile, type Assistant } from '@/utils/assistants';
+import {
+  findAssistant,
+  getActiveProfile,
+  getDeletedAssistantName,
+  type Assistant,
+} from '@/utils/assistants';
 import { cn } from '@/utils';
 import {
   Select,
@@ -21,6 +26,8 @@ import {
 /** Tells a saved assistant's id from a built-in profile's code. */
 const ASSISTANT_VALUE = 'assistant:';
 const NEW_VALUE = 'new';
+/** Matches no entry: Normal answers for a deleted assistant, and picking it has to count. */
+const DELETED_VALUE = 'deleted';
 /** Custom only carries a saved assistant's instructions. */
 const builtInGroups = profileGroups.filter(([category]) => category !== 'personal');
 
@@ -52,13 +59,18 @@ const AssistantSelect = ({
   const assistant = findAssistant(assistants, settings);
   const hasNewDraft = Boolean(useAtomValue(assistantDraftsAtom)['']);
   const newLabel = hasNewDraft ? 'Continue new assistant' : 'New assistant';
+  const isDeleted = getDeletedAssistantName(assistants, settings) !== undefined;
   const isNewPressed = useRef(false);
 
   return (
     <Select
       disabled={disabled}
       value={
-        assistant ? `${ASSISTANT_VALUE}${assistant.id}` : getActiveProfile(assistants, settings)
+        isDeleted
+          ? DELETED_VALUE
+          : assistant
+            ? `${ASSISTANT_VALUE}${assistant.id}`
+            : getActiveProfile(assistants, settings)
       }
       onValueChange={(value) => {
         if (value === NEW_VALUE) {
@@ -70,7 +82,9 @@ const AssistantSelect = ({
         else onPickProfile(value as profilesType);
       }}>
       <SelectTrigger {...trigger}>
-        <SelectValue placeholder="Assistant">{label}</SelectValue>
+        <SelectValue placeholder="Assistant">
+          {label ?? (isDeleted ? 'Normal' : undefined)}
+        </SelectValue>
       </SelectTrigger>
       <SelectContent
         align={align}

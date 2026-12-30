@@ -7,6 +7,7 @@ import {
   assistantFormAtom,
   byokProviderRequestAtom,
   messagesAtom,
+  openThreadHasMessagesAtom,
   threadAssistantNoticeAtom,
   threadAtom,
   updateThreadSettingsAtom,
@@ -47,7 +48,7 @@ const SettingsDropdown = () => {
     useState<UserSettingsScrollTarget | null>(null);
 
   const setAssistantForm = useSetAtom(assistantFormAtom);
-  const hasMessages = useAtomValue(messagesAtom).length > 0;
+  const hasMessages = useAtomValue(openThreadHasMessagesAtom);
   const getKeyStatus = useProviderKeyStatus();
   const assistantNotice = useAtomValue(threadAssistantNoticeAtom);
   const { pickForChat, pickProfileForChat } = useAssistantPicker(availability);
@@ -144,7 +145,12 @@ const SettingsDropdown = () => {
         onOpenChange={setThreadSettingsOpen}
         shouldScaleBackground={false}>
         <DrawerTrigger asChild>{trigger}</DrawerTrigger>
-        <DrawerContent className="max-h-[88dvh] rounded-t-2xl border-t border-border/70 bg-background p-0 [&>div:first-child]:mt-3 [&>div:first-child]:mb-1 [&>div:first-child]:h-1.5 [&>div:first-child]:w-10">
+        <DrawerContent
+          // Vaul leaves the focus on the page behind.
+          onOpenAutoFocus={({ currentTarget }) =>
+            (currentTarget as HTMLElement).focus({ preventScroll: true })
+          }
+          className="outline-none max-h-[88dvh] rounded-t-2xl border-t border-border/70 bg-background p-0 [&>div:first-child]:mt-3 [&>div:first-child]:mb-1 [&>div:first-child]:h-1.5 [&>div:first-child]:w-10">
           <DrawerHeader className="sr-only">
             <DrawerTitle>Chat settings</DrawerTitle>
             <DrawerDescription>{summary}</DrawerDescription>
