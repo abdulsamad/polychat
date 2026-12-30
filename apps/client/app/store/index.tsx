@@ -2867,7 +2867,7 @@ export interface IConfig {
 }
 
 export const defaultConfig: IConfig = {
-  language: 'en-IN',
+  language: 'en',
   imageSize: '1024x1024',
   quality: 'standard',
   style: 'vivid',

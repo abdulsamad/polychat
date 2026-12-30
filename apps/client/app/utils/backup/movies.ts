@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import {
   collectMovieBlobKeys,
-  languages,
+  languageSchema,
   type MovieAiAssistMode,
   type MovieAiCall,
   type MovieAiDecision,
@@ -174,7 +174,7 @@ const universe = exact<MovieUniverse>({
   description: string,
   styleBlock: string,
   negativesLine: string,
-  language: z.enum(languages.map(({ code }) => code) as [MovieUniverse['language']]),
+  language: languageSchema,
   defaults: exact<MovieRenderDefaults>(renderDefaults),
   ai: aiSettings,
   requireDraftBeforeFinal: boolean,

@@ -1,3 +1,4 @@
+import { findLanguage } from './languages';
 import { ToolChoice, ToolSet } from 'ai';
 
 import {
@@ -213,7 +214,7 @@ const getMemoriesNote = (memories: readonly string[], hasProject: boolean) =>
  */
 export const getAssistantConfig = (
   profile: profilesType,
-  language: supportedLanguagesType = 'en-US',
+  language: supportedLanguagesType = 'en',
   customInstructions = '',
   overrides?: GenerationOverrides,
   /** The person's date, as YYYY-MM-DD. */
@@ -275,15 +276,16 @@ const DIRECT_REPLY_NOTE =
 
 const getProfileConfig = (
   profile: profilesType,
-  language: supportedLanguagesType = 'en-US',
+  language: supportedLanguagesType = 'en',
   customInstructions = '',
   today?: string
 ): SystemPromptConfig => {
   // The translator would only be distracted by them.
   const isTranslator = profile === 'grammar-corrector';
+  const languageName = findLanguage(language)?.text ?? language;
   const appNotes = isTranslator ? '' : ` ${DIRECT_REPLY_NOTE} ${HTML_PREVIEW_NOTE}`;
   const dateNote = today && !isTranslator ? ` ${getDateNote(today)}` : '';
-  const basePromptString = `Respond in ${language} unless the user explicitly requests another language. Be accurate, concise, and transparent about uncertainty. Do not invent facts, sources, or capabilities.${appNotes}${dateNote}`;
+  const basePromptString = `Respond in ${languageName} unless the user explicitly requests another language. Be accurate, concise, and transparent about uncertainty. Do not invent facts, sources, or capabilities.${appNotes}${dateNote}`;
 
   const defaultConfig: Omit<SystemPromptConfig, 'prompt'> = {
     temperature: 0.5,
@@ -317,7 +319,7 @@ const getProfileConfig = (
     case 'grammar-corrector':
       return {
         ...defaultConfig,
-        prompt: `Act as a careful ${language} editor and translator. Detect the input language, preserve meaning and tone, and return a natural corrected or translated version in ${language}. Return only the revised text unless the user asks for an explanation. ${basePromptString}`,
+        prompt: `Act as a careful ${languageName} editor and translator. Detect the input language, preserve meaning and tone, and return a natural corrected or translated version in ${languageName}. Return only the revised text unless the user asks for an explanation. ${basePromptString}`,
         temperature: 0.3,
       };
 

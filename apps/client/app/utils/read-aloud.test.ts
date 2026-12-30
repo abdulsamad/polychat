@@ -45,7 +45,7 @@ afterEach(() => {
 });
 
 test('reads in the response language, unless another is picked', () => {
-  assert.equal(getVoiceOptions({ ...defaultConfig, language: 'en-UK' }).language, 'en-GB');
+  assert.equal(getVoiceOptions({ ...defaultConfig, language: 'hi' }).language, 'hi-IN');
   assert.equal(getVoiceOptions({ ...defaultConfig, readAloudLanguage: 'es-MX' }).language, 'es-MX');
 });
 

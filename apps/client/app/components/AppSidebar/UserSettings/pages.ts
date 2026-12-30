@@ -13,6 +13,9 @@ import { userSettingsScrollTargets, type UserSettingsScrollTarget } from '@/stor
 import { builtInProfiles } from '@/utils/assistants';
 import { startsWords } from '@/utils/match-words';
 
+/** What people may type to find the response language. */
+export const languageKeywords = `${languages.map(({ text, nativeText }) => `${text} ${nativeText}`).join(' ')} 中文 Mandarin Farsi Tagalog`;
+
 export type SettingsPageId = 'general' | 'keys' | 'defaults' | 'assistants' | 'data';
 
 export interface SettingsPage {
@@ -131,7 +134,7 @@ const entries: SettingsEntry[] = [
   {
     label: 'Response language',
     section: 'language',
-    keywords: `translate ${languages.map(({ text }) => text).join(' ')}`,
+    keywords: `translate ${languageKeywords}`,
   },
   {
     label: 'Memories',

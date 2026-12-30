@@ -42,7 +42,7 @@ export const createMovieUniverse = ({
   description: '',
   styleBlock: '',
   negativesLine: DEFAULT_MOVIE_NEGATIVES,
-  language: 'en-IN',
+  language: 'en',
   isTemplate: false,
   requireDraftBeforeFinal: true,
   ...fields,

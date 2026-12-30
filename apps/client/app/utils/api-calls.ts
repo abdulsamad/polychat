@@ -208,7 +208,7 @@ export const getGeneratedText = async ({
         memories,
         getProjectText,
         modelConfig,
-        language: (language || 'en-US') as Parameters<typeof streamByokText>[0]['language'],
+        language: (language || 'en') as Parameters<typeof streamByokText>[0]['language'],
         prompt,
         messages,
         imageAttachments,

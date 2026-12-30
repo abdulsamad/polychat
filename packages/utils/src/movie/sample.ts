@@ -521,7 +521,7 @@ export const createHalcyonGuardSample = (
       'Sample superhero universe: a young team protecting Port Meridian from a villain who redraws the city.',
     styleBlock:
       'Premium stylized 3D animated superhero feature film, iconic heroic character designs, bold comic-book colors, cinematic lighting.',
-    language: 'en-US',
+    language: 'en',
     defaults: {
       draftModel: null,
       finalModel: null,
