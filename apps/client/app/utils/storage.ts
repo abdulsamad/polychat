@@ -28,6 +28,7 @@ import type {
   IVideoMessage,
 } from '@/store';
 import type { Assistant } from '@/utils/assistants';
+import type { Memory } from '@/utils/memories';
 import type { Project } from '@/utils/projects';
 import * as db from '@/utils/db';
 import { collectFileIds, hashFile } from '@/utils/file-ids';
@@ -173,6 +174,11 @@ export const updateAssistants = async (
   change?: (assistants: Assistant[]) => Assistant[]
 ): Promise<Assistant[]> =>
   change ? updateList('assistants', change) : readList<Assistant>('assistants');
+
+/** The account's memories, as `updateAssistants` does it. */
+export const updateMemories = async (
+  change?: (memories: Memory[]) => Memory[]
+): Promise<Memory[]> => (change ? updateList('memories', change) : readList<Memory>('memories'));
 
 /** The account's projects, as `updateAssistants` does it. `fileIds` are files just stored for them. */
 export const updateProjects = async (

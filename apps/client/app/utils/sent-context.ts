@@ -15,6 +15,8 @@ export interface ContextRules {
   isMultiTurn: boolean;
   maxMessages: ContextMessageLimit;
   hasProjectFiles: boolean;
+  /** How many of the person's memories go along. */
+  memoryCount: number;
   /** Which files of the document's message go again, by the rule that requests use. */
   pickFiles: (
     files: ImageAttachment[],
@@ -27,11 +29,17 @@ export interface ContextRules {
 export const describeSentContext = (
   messages: readonly IMessage[],
   asked: ImageAttachment[],
-  { isHosted, isMultiTurn, maxMessages, hasProjectFiles, pickFiles }: ContextRules
+  { isHosted, isMultiTurn, maxMessages, hasProjectFiles, memoryCount, pickFiles }: ContextRules
 ) => {
   const projectFiles = hasProjectFiles && "files from this chat's project";
-  const join = (...parts: (string | false | 0)[]) => parts.filter(Boolean).join(', and ');
-  if (!isMultiTurn) return join('Only your next message', projectFiles);
+  const memories =
+    memoryCount > 0 && (memoryCount === 1 ? 'your memory' : `your ${memoryCount} memories`);
+  const join = (...parts: (string | false | 0)[]) => {
+    const named = parts.filter((part) => typeof part === 'string');
+    if (named.length < 3) return named.join(', and ');
+    return `${named.slice(0, -1).join(', ')} and ${named.at(-1)}`;
+  };
+  if (!isMultiTurn) return join('Only your next message', projectFiles, memories);
 
   const history = messages.filter(
     ({ type, metadata }) => type === 'text' && metadata.requestState !== 'unsent'
@@ -64,6 +72,7 @@ export const describeSentContext = (
         ? `The one ${kind}`
         : `All ${count} ${kind}s`,
     documents && (documents === 1 ? 'your document' : `your ${documents} documents`),
-    projectFiles
+    projectFiles,
+    memories
   );
 };

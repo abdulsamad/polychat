@@ -1582,6 +1582,7 @@ const Compare = () => {
                     />
                   </div>
                   <VaultLockedChip
+                    glides={false}
                     providers={
                       isFollowingUp
                         ? (run?.columns ?? []).map(({ provider }) => provider)

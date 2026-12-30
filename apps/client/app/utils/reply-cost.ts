@@ -1,6 +1,6 @@
 import type { ChatResponseMetadata, modelProviderType } from 'utils';
 import { resultCost } from './compare-metrics';
-import { loadPriceTable, resolveModelPrice, type ModelPrice } from './model-pricing';
+import { loadPricesInTime, resolveModelPrice, type ModelPrice } from './model-pricing';
 
 /** What a reply cost the person, saved with it so later price changes leave it alone. */
 export interface ReplyCost {
@@ -9,9 +9,6 @@ export interface ReplyCost {
   isEstimate?: true;
 }
 
-/** How long after a request a reply may still wait for the price list. */
-const PRICE_WAIT_MS = 10_000;
-
 /** The public price for a reply's estimate. OpenRouter reports the real cost, so it needs none. */
 export const loadReplyPrice = async (
   model: string,
@@ -19,14 +16,8 @@ export const loadReplyPrice = async (
 ): Promise<ModelPrice | undefined> => {
   if (provider === 'openrouter') return undefined;
   if (provider === 'ollama') return resolveModelPrice({}, model, provider);
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const tooLate = new Promise<undefined>((resolve) => {
-    timer = setTimeout(() => resolve(undefined), PRICE_WAIT_MS);
-  });
-  const price = loadPriceTable()
-    .then((table) => resolveModelPrice(table, model, provider))
-    .catch(() => undefined);
-  return Promise.race([price, tooLate]).finally(() => clearTimeout(timer));
+  const prices = await loadPricesInTime();
+  return prices && resolveModelPrice(prices, model, provider);
 };
 
 /** Undefined when it isn't known, which is never the same as free. */
