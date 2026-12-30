@@ -1,4 +1,5 @@
 import { browserSpeechEngine } from './browser-engine';
+import { deviceSpeechEngine } from './tinyasr/engine';
 import type { SpeechEngine } from './types';
 
 export type {
@@ -9,5 +10,19 @@ export type {
   SpeechSession,
 } from './types';
 
-/** The engine voice input uses. Another one is chosen here and nowhere else. */
-export const speechEngine: SpeechEngine = browserSpeechEngine;
+/** Languages can only be told apart by the models a person downloaded. */
+export const canFindLanguage = deviceSpeechEngine.isSupported;
+
+/**
+ * The engine voice input uses: the model a person downloaded for the language, or else the browser's
+ * own recognition. Engines are chosen here and nowhere else.
+ */
+export const speechEngine: SpeechEngine = {
+  isSupported: (language) =>
+    deviceSpeechEngine.isSupported(language) || browserSpeechEngine.isSupported(language),
+  listen: (language, options) =>
+    (deviceSpeechEngine.isSupported(language) ? deviceSpeechEngine : browserSpeechEngine).listen(
+      language,
+      options
+    ),
+};

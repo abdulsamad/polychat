@@ -107,7 +107,9 @@ export const getLanguageTag = (code: string, browserTags = navigator.languages) 
       // Some, as en-001, name a part of the world.
       if (!/^[A-Z]{2}$/.test(locale.region ?? '')) return [];
       const { language, script, region } = locale.maximize();
-      return language === wanted.language && script === wanted.script ? [region] : [];
+      // zh-Hans-HK is no use without its script: zh-HK would mean the other one.
+      const isWanted = new Intl.Locale(`${language}-${region}`).maximize().script === wanted.script;
+      return language === wanted.language && script === wanted.script && isWanted ? [region] : [];
     } catch {
       return [];
     }

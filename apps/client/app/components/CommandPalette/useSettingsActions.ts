@@ -6,6 +6,7 @@ import {
   ImportIcon,
   KeyRoundIcon,
   LanguagesIcon,
+  MicIcon,
   MonitorIcon,
   MoonIcon,
   NotebookPenIcon,
@@ -88,6 +89,13 @@ export const useSettingsActions = (): Action[] => {
       keywords: 'memory remember about me personal facts',
       icon: NotebookPenIcon,
       run: () => openSettings('memories'),
+    },
+    {
+      id: 'voice-input',
+      label: 'Voice input',
+      keywords: 'better language packs dictate dictation microphone speech to text offline download',
+      icon: MicIcon,
+      run: () => openSettings('voice-input'),
     },
     {
       id: 'read-aloud',

@@ -16,6 +16,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import useCustomTiptapEditor from '@/hooks/useCustomEditor';
 import useSpeech from '@/hooks/useSpeech';
 import useVoiceConversation from '@/hooks/useVoiceConversation';
+import { useCanListen } from '@/hooks/useVoicePacks';
 import {
   threadActiveJobAtom,
   editorAtom,
@@ -30,7 +31,6 @@ import { PLAIN_PLACEHOLDER } from '@/utils/composer-hints';
 import { appendToDraft, textToEditorHtml } from '@/utils/editor-html';
 import { getAnonymousWorkspaceAccount } from '@/utils/storage';
 import { getShownKeys } from '@/utils/request-keys';
-import { speechEngine } from '@/utils/speech-to-text';
 import { ANY_TASK_FILE, type StarterTask } from '@/utils/starter-tasks';
 import { hasWebLink } from '@/utils/web-links';
 import { composerAtom } from '@/hooks/useChatTools';
@@ -40,6 +40,7 @@ import FreeModelNotice from '@/components/FreeModelNotice';
 import Glide, { STAYS } from '@/components/Glide';
 import ComposerHints from '@/components/Input/ComposerHints';
 import Voice from '@/components/Input/Voice';
+import DictatedText from '@/components/Input/DictatedText';
 import VoiceConversationBar from '@/components/Input/VoiceConversation';
 import VoiceBars from '@/components/VoiceBars';
 import { Button } from '@/components/ui/button';
@@ -203,9 +204,9 @@ const Text = () => {
   }, []);
   const isReading = readingFiles.length > 0;
   const hasDraft = hasText || isReading || imageAttachments.length > 0;
+  const canListen = useCanListen();
   // Stays while it is in use, so typing meanwhile doesn't lose what is being said.
-  const showVoice =
-    speech.status !== 'idle' || (!hasDraft && !isTalking && speechEngine.isSupported());
+  const showVoice = speech.status !== 'idle' || (!hasDraft && !isTalking && canListen);
   const showTalk =
     canTalk && !isTalking && !hasText && !isReading && !isChatLoading && speech.status === 'idle';
   const isQueuePaused = useAtomValue(threadQueuePausedAtom);
@@ -302,7 +303,9 @@ const Text = () => {
             !isTalking
           }
           searchesWeb={searchesWeb}>
-          <EditorContent editor={editor} className="min-w-0" />
+          <DictatedText>
+            <EditorContent editor={editor} className="min-w-0" />
+          </DictatedText>
         </ComposerHints>
         {(imageAttachments.length > 0 || isReading) && (
           <ul className="flex min-w-0 flex-wrap gap-2 px-1 pb-0.5" aria-label="Attached files">

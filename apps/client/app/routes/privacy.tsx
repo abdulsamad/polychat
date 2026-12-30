@@ -61,9 +61,9 @@ const Privacy = () => (
       <p>
         Your browser also keeps PolyChat&apos;s own code, fonts and icons, so the app opens faster.
         It keeps the parts of Python that code has used too, so code starts sooner and runs without
-        a connection. Nothing you write is in any of them. Your browser also remembers which account
-        was last used here, so your chats open without a connection. Once you log out in PolyChat on
-        this browser, they don&apos;t.
+        a connection, and the voice input you download in Settings. Nothing you write or say is in
+        any of them. Your browser also remembers which account was last used here, so your chats
+        open without a connection. Once you log out in PolyChat on this browser, they don&apos;t.
       </p>
       <p>
         API keys you save are encrypted and locked with your passkey or passphrase. A key you use
@@ -150,9 +150,17 @@ const Privacy = () => (
         </li>
         <li>
           Voice input and read aloud use your browser&apos;s own speech features. Some browsers send
-          the audio or text to the company that makes them. In a voice conversation, what you say is
-          sent to the chat&apos;s model as soon as you pause. PolyChat itself only measures how loud
-          you are, to draw the sound wave. That stays in your browser and isn&apos;t recorded.
+          the audio or text to the company that makes them. If you download better voice input in
+          Settings, speech in the languages of that download is turned into text on your device
+          instead, by TinyASR, a speech model made by Telegram. The audio isn&apos;t kept or sent to
+          anyone, Telegram included. That download comes from{' '}
+          <ExternalLink href="https://huggingface.co/privacy">Hugging Face</ExternalLink> or{' '}
+          <ExternalLink href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">
+            GitHub
+          </ExternalLink>
+          , which see your IP address. In a voice conversation, what you say is sent to the
+          chat&apos;s model as soon as you pause. PolyChat itself only measures how loud you are, to
+          draw the sound wave. That stays in your browser and isn&apos;t recorded.
         </li>
         <li>
           Python runs in your browser. A model that can run it gets the start of your data file and

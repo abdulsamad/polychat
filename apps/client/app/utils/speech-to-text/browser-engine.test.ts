@@ -69,11 +69,11 @@ afterEach(() => {
 });
 
 test('is supported only where the browser has recognition', () => {
-  assert.equal(browserSpeechEngine.isSupported(), true);
+  assert.equal(browserSpeechEngine.isSupported('en-US'), true);
   Object.assign(globalThis, { window: {} });
-  assert.equal(browserSpeechEngine.isSupported(), false);
+  assert.equal(browserSpeechEngine.isSupported('en-US'), false);
   Reflect.deleteProperty(globalThis, 'window');
-  assert.equal(browserSpeechEngine.isSupported(), false);
+  assert.equal(browserSpeechEngine.isSupported('en-US'), false);
 });
 
 test('gives everything that was said until stop, each phrase once', async () => {

@@ -358,6 +358,7 @@ const fillWorkspace = async () => {
     language: 'hi',
     customInstructions: 'Old text',
     usesMemories: false,
+    voiceInputLanguage: 'detect',
     readAloudLanguage: 'es-MX',
     readAloudVoice: 'Paulina',
     readAloudSpeed: 1.5,
@@ -398,6 +399,7 @@ const snapshot = async () => {
     language: (await getConfig())?.language,
     defaults: await getUserSettings(),
     usesMemories: (await getConfig())?.usesMemories,
+    voiceInputLanguage: (await getConfig())?.voiceInputLanguage,
     readAloudLanguage: (await getConfig())?.readAloudLanguage,
     readAloudVoice: (await getConfig())?.readAloudVoice,
     readAloudSpeed: (await getConfig())?.readAloudSpeed,
@@ -2041,6 +2043,7 @@ test('settings are read one by one', async () => {
         language: 'hi',
         imageSize: '512x512',
         style: 'bold',
+        voiceInputLanguage: '<b>',
         readAloudLanguage: '<b>',
         readAloudSpeed: 90,
       },
@@ -2049,7 +2052,7 @@ test('settings are read one by one', async () => {
     'third'
   );
   assert.equal(summaries(some).settings, 'Restored');
-  assert.equal(notesOf(some).settings, "3 settings couldn't be read and stayed out.");
+  assert.equal(notesOf(some).settings, "4 settings couldn't be read and stayed out.");
   const config = await getConfig();
   assert.equal(config?.language, 'hi');
   assert.equal(config?.quality, defaultConfig.quality);

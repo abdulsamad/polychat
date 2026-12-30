@@ -80,6 +80,7 @@ export const settingsPages: SettingsPage[] = [
 const pageOfSection: Record<UserSettingsScrollTarget, SettingsPageId> = {
   appearance: 'general',
   language: 'general',
+  'voice-input': 'general',
   'read-aloud': 'general',
   memories: 'general',
   byok: 'keys',
@@ -140,6 +141,12 @@ const entries: SettingsEntry[] = [
     label: 'Memories',
     section: 'memories',
     keywords: 'memory remember about me personal facts preferences free models',
+  },
+  {
+    label: 'Voice input',
+    section: 'voice-input',
+    keywords:
+      'better language packs languages dictate dictation microphone mic speech to text stt recognition offline model download tinyasr',
   },
   {
     label: 'Read aloud',
