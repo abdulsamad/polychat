@@ -26,7 +26,10 @@ The provider you choose still receives your prompts and bills your key as usual.
 
 Free models run on PolyChat's keys, through PolyChat's server. Their providers may review what
 you send and use it to improve their products, so don't share private information with them. The
-app says so above the message box while a free model is picked.
+app says so above the message box while a free model is picked. Memories go to them only if you
+turn on **Also with free models** under **Settings > General**. That covers OpenRouter's free models
+on your own key too: its free router, models whose id ends in `:free`, and any it lists at no cost.
+If the price of an OpenRouter model can't be checked, your memories stay out.
 
 ### Vault encryption
 

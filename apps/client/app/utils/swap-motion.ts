@@ -4,6 +4,9 @@ const EASE_OUT = [0.23, 1, 0.32, 1] as const;
 export const LEAVE = { duration: 0.16, ease: EASE_OUT };
 export const ENTER = { duration: 0.26, delay: 0.05, ease: EASE_OUT };
 
+/** For what stays in a row as the rest of it changes: quick, as it is seen many times a day. */
+export const SLIDE = { duration: 0.24, ease: EASE_OUT };
+
 /** For one thing that stays and takes another size, with what is in it. */
 export const MORPH = { duration: 0.5, ease: EASE_OUT };
 

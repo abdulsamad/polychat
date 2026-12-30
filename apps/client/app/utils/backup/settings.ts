@@ -10,7 +10,13 @@ import {
   type IConfig,
   type IThreadSettings,
 } from '@/store';
-import { getConfig, getUserSettings, setConfig, setUserSettings } from '@/utils/storage';
+import {
+  getConfig,
+  getUserSettings,
+  setConfig,
+  setUserSettings,
+  updateMemories,
+} from '@/utils/storage';
 import { getDeviceStorage } from '@/utils/storage-keys';
 import { optional, readSettings, settingsSchema } from '@/utils/thread-import';
 
@@ -54,6 +60,8 @@ const schema = exact<SavedSettings>({
       imageSize: optional(text<ImageSizeType>()),
       quality: optional(oneOf<SavedConfig['quality']>({ standard: true, hd: true })),
       style: optional(oneOf<SavedConfig['style']>({ vivid: true, natural: true })),
+      usesMemories: optional(z.boolean()),
+      sharesMemoriesWithFreeModels: optional(z.boolean()),
     })
   ),
   chatDefaults: optional(
@@ -137,11 +145,18 @@ export const settingsSection = defineSection<SettingsItem>({
   getLost,
   replaces: {
     question: 'Use the settings from this file',
-    hint: 'Replaces your look, language and new chat defaults.',
+    hint: 'Replaces your look, language, memory switches and new chat defaults.',
     hasNothingToLose: async () => {
       const { config, chatDefaults, theme = 'system', compareBlind = '0' } = await readCurrent();
       const { customInstructions: _instructions, ...defaults } = defaultConfig;
+      // The file may let free models have them. In a new browser there are none, and the switch
+      // comes along with those of the file.
+      const hasMemories = await updateMemories().then(
+        ({ length }) => length > 0,
+        () => true
+      );
       return (
+        !hasMemories &&
         JSON.stringify(config) === JSON.stringify(defaults) &&
         !chatDefaults &&
         theme === 'system' &&

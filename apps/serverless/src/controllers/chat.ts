@@ -4,7 +4,6 @@ import { streamText, APICallError, type ModelMessage } from 'ai';
 import {
   DEFAULT_MAX_TOKENS,
   chatRequestSchema,
-  getAssistantConfig,
   getHostedReasoning,
   getReportedCostUsd,
   getToday,
@@ -15,6 +14,7 @@ import {
 
 import { modelFactory } from '@models/factory';
 import { AppContext } from '@/index';
+import { getChatConfig } from '../utils/chat-config';
 import { readJsonBody } from '../utils/request';
 
 const MAX_CHAT_REQUEST_BYTES = 8 * 1024 * 1024;
@@ -117,10 +117,7 @@ const chat = async (c: Context<AppContext>) => {
       messages,
       language = 'en-US',
       profile = 'normal',
-      customInstructions,
-      projectInstructions,
       model,
-      modelConfig,
       imageAttachments = [],
       maxRetries,
       // An app from before this field sends none. The server's own date can be a day off.
@@ -151,14 +148,7 @@ const chat = async (c: Context<AppContext>) => {
     );
 
     const modelInstance = modelFactory.createModel(model);
-    const config = getAssistantConfig(
-      profile as Parameters<typeof getAssistantConfig>[0],
-      language,
-      customInstructions,
-      modelConfig,
-      today,
-      projectInstructions
-    );
+    const config = getChatConfig({ ...parsed.data, profile, language, today });
 
     // Hosted thinking models think at Low at most; the others get no thinking setting.
     const reasoning = supportedTextModels.find(({ name }) => name === model)?.supportsReasoning

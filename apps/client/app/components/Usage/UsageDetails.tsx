@@ -220,6 +220,11 @@ const ReplyDetails = ({
       {hasPrice && reply.price && <ReplyPrice price={reply.price} />}
       {ms !== undefined && <ReplyTime reply={reply} ms={ms} />}
       {credits !== undefined && <Credits credits={credits} />}
+      {reply.hadMemories && (
+        <dl className="border-t border-border/70 px-4 py-3">
+          <Fact name="Also sent">Your memories</Fact>
+        </dl>
+      )}
       {onJump && <RowButton icon={MessageSquareIcon} label="Show in chat" onOpen={onJump} />}
       {listed.length > 0 && (
         <RowButton

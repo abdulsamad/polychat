@@ -27,6 +27,7 @@ Start free or bring your own API keys. Your chats stay in your browser.
 - **Attach files** - Images, PDF, Word, PowerPoint, Excel, CSV, JSON, Parquet and text.
 - **Create images and video** - Video needs an OpenRouter key, and its price shows first where the model lists one.
 - **Search the web** - With your model's own search or your [Firecrawl](https://www.firecrawl.dev) key. [Web search and tools](docs/web-search.md)
+- **Tell it once** - Save up to 30 short memories, such as what you do or how you like answers, and your chats know them. They stay in your browser, and free models get them only if you say so.
 - **Group chats in projects** - Keep chats about one subject together, with instructions and files they all share. On your own key, models can search a project's files and other chats, and link what they used.
 - **Keep your work** - Export a chat as one HTML page, or back up everything to one file.
 

@@ -22,7 +22,7 @@ const ByokHint = () => {
         <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
           <p className="text-muted-foreground">
             Want more? Your own key adds more models, image and video generation, web search, and
-            longer chat memory.
+            longer chat history.
           </p>
           <Button type="button" size="sm" variant="outline" onClick={openByokSettings}>
             Add your own key
