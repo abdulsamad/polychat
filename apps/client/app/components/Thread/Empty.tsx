@@ -22,7 +22,7 @@ import {
   threadAtom,
   threadSettingsOpenAtom,
 } from '@/store';
-import { getActiveProfile } from '@/utils/assistants';
+import { getActiveProfile, getDeletedAssistantText } from '@/utils/assistants';
 import { getPaletteShortcut } from '@/utils/palette-shortcut';
 import { getStarterTasks, type StarterTask } from '@/utils/starter-tasks';
 import { cn } from '@/utils';
@@ -98,7 +98,9 @@ const Empty = ({ name, showHints, models, findModel }: IEmpty) => {
   const modelType =
     (thread && findModel(thread.settings.model)?.type) ?? thread?.settings.modelType ?? 'text';
   const isText = modelType === 'text';
-  const notice = useAtomValue(threadAssistantNoticeAtom);
+  const pickNotice = useAtomValue(threadAssistantNoticeAtom);
+  const deletedText = thread && isText && getDeletedAssistantText(assistants, thread.settings);
+  const notice = deletedText ? { text: deletedText } : pickNotice;
   const setThreadSettingsOpen = useSetAtom(threadSettingsOpenAtom);
   const { openSettings } = useSettingsPanel();
   const setByokProviderRequest = useSetAtom(byokProviderRequestAtom);
