@@ -16,6 +16,8 @@ interface Options {
   /** Asks for a locked key first, so that nothing asks for one while the person speaks. */
   unlock: () => Promise<boolean>;
   stopReply: () => void;
+  /** Puts words that weren't sent in the composer. */
+  keep: (text: string) => void;
 }
 
 /** The open chat's spoken conversation. It ends when the composer or the chat is left. */
@@ -34,8 +36,12 @@ const useVoiceConversation = (options: Options) => {
   const isOn = conversation !== null;
   useScreenWakeLock(isOn && conversation.phase !== 'paused');
 
-  const end = useCallback(() => {
+  const leave = useCallback(() => {
     controlsRef.current?.end();
+    controlsRef.current = null;
+  }, []);
+  const end = useCallback(() => {
+    controlsRef.current?.end(true);
     controlsRef.current = null;
   }, []);
 
@@ -54,24 +60,28 @@ const useVoiceConversation = (options: Options) => {
       threadId,
       send: async (text) => store.get(threadAtom)?.id === threadId && optionsRef.current.send(text),
       stopReply: () => optionsRef.current.stopReply(),
+      keep: (text) => optionsRef.current.keep(text),
       onEnd: (problem) => {
         controlsRef.current = null;
         if (problem === 'nothing-heard') {
           toast.info('The conversation ended, as nothing was heard.', { id: 'voice-input' });
+        } else if (problem === 'reply-failed') {
+          toast.info('The conversation ended, as the reply failed.', { id: 'voice-input' });
         } else if (problem) toast.error(PROBLEM_TEXT[problem], { id: 'voice-input' });
       },
     });
   }, [store, threadId]);
 
   const interrupt = useCallback(() => controlsRef.current?.interrupt(), []);
+  const sendNow = useCallback(() => controlsRef.current?.sendNow() ?? false, []);
   const stop = useCallback(() => controlsRef.current?.stop(), []);
 
-  useEffect(() => end, [end, threadId]);
+  useEffect(() => leave, [leave, threadId]);
   useEffect(() => {
-    if (!isAvailable) end();
-  }, [end, isAvailable]);
+    if (!isAvailable) leave();
+  }, [isAvailable, leave]);
 
-  return { conversation, isAvailable, isOn, start, interrupt, stop, end };
+  return { conversation, isAvailable, isOn, start, interrupt, sendNow, stop, end };
 };
 
 export default useVoiceConversation;

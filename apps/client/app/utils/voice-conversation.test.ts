@@ -53,6 +53,7 @@ const setUp = () => {
   const store = createStore();
   const sent: string[] = [];
   const ended: unknown[] = [];
+  const kept: string[] = [];
   let count = 0;
   let isRefused = false;
   let isFull = false;
@@ -79,11 +80,13 @@ const setUp = () => {
       return true;
     },
     stopReply,
+    keep: (text) => kept.push(text),
     onEnd: (problem) => ended.push(problem),
   });
   return {
     store,
     sent,
+    kept,
     ended,
     controls,
     stopReply,
@@ -220,7 +223,7 @@ test('ends by itself when nothing is said, the prompt is refused or the reply fa
   failed.store.set(threadChatErrorsAtom, { [threadId]: { message: 'No' } as never });
   failed.endReply();
   await settle();
-  assert.deepEqual(failed.ended, [undefined]);
+  assert.deepEqual(failed.ended, ['reply-failed']);
   assert.equal(failed.getPhase(), undefined);
 });
 
@@ -301,7 +304,7 @@ test('listens while prompts are on hold, and reads their replies once they go', 
 });
 
 test('a half-typed message is never sent by speech', async () => {
-  const { store, controls, sent, getPhase } = setUp();
+  const { store, controls, sent, kept, getPhase } = setUp();
   await settle();
   recognitions[0].hear('and this');
   store.set(editorAtom, '<p>half a mess</p>');
@@ -309,6 +312,7 @@ test('a half-typed message is never sent by speech', async () => {
   await settle();
   assert.deepEqual(sent, []);
   assert.equal(getPhase(), 'paused');
+  assert.deepEqual(kept, ['and this']);
   assert.equal(recognitions.length, 1);
   store.set(editorAtom, '<p></p>');
   await settle();
@@ -327,4 +331,30 @@ test('goes on when the browser never says that it finished speaking', async () =
   await settle();
   assert.equal(getPhase(), 'listening');
   controls.end();
+});
+
+test('sends at once when asked, and only if something was said', async () => {
+  const { controls, sent, kept } = setUp();
+  await settle();
+  assert.equal(controls.sendNow(), false);
+  recognitions[0].hear('right now');
+  assert.equal(controls.sendNow(), true);
+  await settle();
+  assert.deepEqual(sent, ['right now']);
+  assert.equal(controls.sendNow(), false);
+  controls.end(true);
+  assert.deepEqual(kept, []);
+});
+
+test('ending keeps the words that were not sent, and leaving the chat does not', async () => {
+  const ended = setUp();
+  await settle();
+  recognitions[0].hear('keep me');
+  ended.controls.end(true);
+  assert.deepEqual(ended.kept, ['keep me']);
+  const left = setUp();
+  await settle();
+  recognitions[1].hear('not here');
+  left.controls.end();
+  assert.deepEqual(left.kept, []);
 });

@@ -129,6 +129,8 @@ const useCustomEditor = (speech: ReturnType<typeof useSpeech>) => {
   const setWaitingFiles = useSetAtom(waitingFilesAtom);
   const setPromptChars = useSetAtom(promptCharsAtom);
   const isUnlocking = useRef(false);
+  /** Set by the composer's conversation: sends what is being said, if anything. */
+  const sendSpeechNowRef = useRef<() => boolean>(() => false);
   /** Slash commands get a key first. */
   const handleKeyRef = useRef<(event: KeyboardEvent) => boolean>(() => false);
   const store = useStore();
@@ -522,6 +524,8 @@ const useCustomEditor = (speech: ReturnType<typeof useSpeech>) => {
         stopSpeech();
         return false;
       }
+      // The same in a conversation, which then sends it itself.
+      if (sendSpeechNowRef.current()) return false;
       // Enter pressed again during the unlock would send the message twice once it is done.
       if (!editor || isUnlocking.current || !readMessage()) return false;
       const chatId = store.get(threadAtom)?.id;
@@ -581,6 +585,22 @@ const useCustomEditor = (speech: ReturnType<typeof useSpeech>) => {
       submitMessage,
       unlockThreadKey,
     ]
+  );
+
+  /** Puts spoken words before what is being typed, without moving the caret from it. */
+  const keepSpoken = useCallback(
+    (text: string) => {
+      if (!editor || editor.isDestroyed) return;
+      const isInline = editor.state.doc.firstChild?.type.name === 'paragraph';
+      editor.commands.insertContentAt(
+        isInline ? 1 : 0,
+        isInline
+          ? { type: 'text', text: `${text} ` }
+          : { type: 'paragraph', content: [{ type: 'text', text }] },
+        { updateSelection: false }
+      );
+    },
+    [editor]
   );
 
   /** Sends what the composer holds with this after it. It stays there if it can't go. */
@@ -817,6 +837,7 @@ const useCustomEditor = (speech: ReturnType<typeof useSpeech>) => {
   return {
     editor,
     handleKeyRef,
+    sendSpeechNowRef,
     // The composer's model picker reads these, so the page runs one fewer model discovery.
     models,
     isListing,
@@ -826,6 +847,7 @@ const useCustomEditor = (speech: ReturnType<typeof useSpeech>) => {
     isFreeModel,
     handleSubmit,
     sendSpoken,
+    keepSpoken,
     unlockThreadKey,
     isChatLoading,
     stopChat,

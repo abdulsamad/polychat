@@ -32,8 +32,10 @@ interface ConversationOptions {
   send: (text: string) => Promise<boolean>;
   /** Stops the reply that is being written. */
   stopReply: () => void;
-  /** It ended by itself, because of a problem with the speech if there is one. */
-  onEnd: (problem?: SpeechProblem) => void;
+  /** Takes words that were heard but won't be sent, so they aren't lost. */
+  keep: (text: string) => void;
+  /** It ended by itself. A refused prompt has no problem here, as it was told already. */
+  onEnd: (problem?: SpeechProblem | 'reply-failed') => void;
 }
 
 export interface ConversationControls {
@@ -41,8 +43,10 @@ export interface ConversationControls {
   interrupt: () => void;
   /** Stops the reply being written, whether or not it is the one being read. */
   stop: () => void;
+  /** Sends what was said without waiting for the pause. False if there is nothing to send. */
+  sendNow: () => boolean;
   /** Ends it. A reply being written goes on, in silence. */
-  end: () => void;
+  end: (keepsWords?: boolean) => void;
 }
 
 /**
@@ -55,18 +59,21 @@ export const startConversation = ({
   threadId,
   send,
   stopReply,
+  keep,
   onEnd,
 }: ConversationOptions): ConversationControls => {
   let isOver = false;
   /** Ends the step it is in. */
   let cutShort = () => {};
+  let sendNow = () => false;
+  let heard = '';
   /** Read or cut short, though a stopped reply takes a moment to end. */
   const done = new Set<ChatJob['id']>();
   /** The prompt whose reply is waited for or read. */
   let awaited: ChatJob | undefined;
   let spokenJobId: ChatJob['id'] | undefined;
   const getTag = () => getLanguageTag(store.get(configAtom).language);
-  const show = (phase: VoiceConversation['phase'], heard = '') => {
+  const show = (phase: VoiceConversation['phase']) => {
     if (!isOver) store.set(voiceConversationAtom, { threadId, phase, heard });
   };
 
@@ -121,16 +128,21 @@ export const startConversation = ({
   const listen = () =>
     new Promise<SpeechResult>((resolve) => {
       let isListening = true;
+      let isSending = false;
       show('listening');
       const session = speechEngine.listen(getTag(), {
         untilPause: true,
         onText: (text) => {
-          if (isListening) show('listening', text);
+          if (!isListening) return;
+          heard = text;
+          if (!isSending) show('listening');
         },
       });
       const settle = (result: SpeechResult) => {
         if (!isListening) return;
         isListening = false;
+        heard = '';
+        sendNow = () => false;
         stops.forEach((stop) => stop());
         document.removeEventListener('visibilitychange', cutShort);
         resolve(result);
@@ -139,12 +151,22 @@ export const startConversation = ({
         settle({ text: '' });
         session.stop();
       };
+      sendNow = () => {
+        if (!heard || isSending) return isSending;
+        isSending = true;
+        show('thinking');
+        session.stop();
+        return true;
+      };
       const stops = [
         watchJobs(() => {
           if (getJob()) cutShort();
         }),
         store.sub(editorAtom, () => {
-          if (isTyping()) cutShort();
+          if (!isTyping()) return;
+          const words = heard;
+          cutShort();
+          if (words) keep(words);
         }),
       ];
       // Nobody expects a page they left to listen and send.
@@ -184,13 +206,15 @@ export const startConversation = ({
       read();
     });
 
-  const end = () => {
+  const end = (keepsWords = false) => {
     if (isOver) return;
+    const words = heard;
     isOver = true;
     cutShort();
     store.set(voiceConversationAtom, null);
+    if (keepsWords && words) keep(words);
   };
-  const finish = (problem?: SpeechProblem) => {
+  const finish = (problem?: SpeechProblem | 'reply-failed') => {
     if (isOver) return;
     end();
     onEnd(problem);
@@ -201,7 +225,7 @@ export const startConversation = ({
       const job = getJob();
       if (job) {
         await answer(job);
-        if (store.get(threadChatErrorsAtom)[threadId]) return finish();
+        if (store.get(threadChatErrorsAtom)[threadId]) return finish('reply-failed');
         continue;
       }
       await untilReady();
@@ -237,6 +261,7 @@ export const startConversation = ({
       stopReply();
       if (awaited) cutShort();
     },
+    sendNow: () => sendNow(),
     end,
   };
 };
