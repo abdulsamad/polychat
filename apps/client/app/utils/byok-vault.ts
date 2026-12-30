@@ -693,6 +693,8 @@ export const isProviderConfigured = async (accountId: string, provider: VaultKey
 };
 export const isProviderConfiguredSync = (accountId: string, provider: VaultKeyId) =>
   configuredProviders.get(accountId)?.has(provider) ?? false;
+/** Until then, a key that is only locked looks missing. */
+export const areSavedKeysKnown = (accountId: string) => configuredProviders.has(accountId);
 export type ProviderKeyStatus = 'ready' | 'locked' | 'missing';
 /** Ready to use now, saved in a vault that is still locked, or never added. */
 export const getProviderKeyStatus = (accountId: string, provider: VaultKeyId): ProviderKeyStatus =>
@@ -717,7 +719,7 @@ export const resetVault = (accountId: string) =>
     const envelope = await readEnvelope(accountId).catch(() => null);
     await vaultStore.delete(storageKey(accountId));
     await vaultStore.delete(metadataKey(accountId));
-    configuredProviders.delete(accountId);
+    configuredProviders.set(accountId, new Set());
     envelope?.passkeys.forEach((entry) => forgetPasskey(decode(entry.credentialId)));
     if (activeAccount === accountId) lockSavedKeys();
   });

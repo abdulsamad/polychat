@@ -66,6 +66,7 @@ import {
   threadsRefreshAtom,
   waitForPersistence,
   noteStoredChat,
+  withOwnModel,
   readRecords,
   saveChatMetadata,
   withUnsavedChats,
@@ -899,7 +900,7 @@ const ThreadsList = () => {
               onSelect={() =>
                 // The open chat's own record: the list does not reload on settings changes.
                 void withMessages(id, (messages) =>
-                  exportThreadJson(displayName, thread?.id === id ? thread : item, messages)
+                  exportThreadJson(displayName, thread?.id === id ? withOwnModel(thread) : item, messages)
                     .then((result) => showExportNote(getJsonExportNote(result, isBackedUp)))
                     .catch((error: unknown) => {
                       console.error('Failed to export the chat as JSON:', error);
