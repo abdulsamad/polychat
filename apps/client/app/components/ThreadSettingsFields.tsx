@@ -634,7 +634,7 @@ const ThreadSettingsFields = ({
           <div
             className={cn(
               'grid grid-cols-[minmax(0,1fr)] content-start',
-              isFlat ? 'gap-1.5' : 'gap-2'
+              isFlat ? 'gap-3' : 'gap-2'
             )}>
             <label htmlFor={id('model')} className={fieldLabel}>
               Model
@@ -657,7 +657,7 @@ const ThreadSettingsFields = ({
             <div
               className={cn(
                 'grid grid-cols-[minmax(0,1fr)] content-start [&>p:empty]:absolute',
-                isFlat ? 'gap-1.5' : 'gap-2'
+                isFlat ? 'gap-3' : 'gap-2'
               )}>
               {isFlat ? (
                 <div className="flex items-center justify-between gap-3">
