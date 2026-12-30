@@ -34,8 +34,15 @@ const getScore = (voice: SpeechSynthesisVoice) => {
 /** "Eddy (English (United States))" and "Microsoft Ravi - English (India)" name the language too. */
 const LANGUAGE_IN_NAME = / \([^()]+ \([^()]+\)\)$| - [^()]+ \([^()]+\)$/;
 
-/** Some Android phones write en_US. */
-const getTag = (lang: string) => lang.replaceAll('_', '-');
+/** Some Android phones write en_US, and older names of a language, as iw for Hebrew. */
+const getTag = (lang: string) => {
+  const tag = lang.replaceAll('_', '-').replace(/^no\b/i, 'nb');
+  try {
+    return new Intl.Locale(tag).toString();
+  } catch {
+    return tag;
+  }
+};
 
 const readVoices = (voices: SpeechSynthesisVoice[]) => {
   const read = new Map<string, Voice>();

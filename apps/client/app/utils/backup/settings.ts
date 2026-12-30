@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { languages, type enabledModelsType, type ImageSizeType } from 'utils';
+import { languageSchema, type enabledModelsType, type ImageSizeType } from 'utils';
 
 import {
   defaultConfig,
@@ -55,9 +55,7 @@ const schema = exact<SavedSettings>({
   // One by one: a value from an older version must not cost the others.
   config: optional(
     exact<Partial<SavedConfig>>({
-      language: optional(
-        z.enum(languages.map(({ code }) => code) as [NonNullable<SavedConfig['language']>])
-      ),
+      language: optional(languageSchema),
       imageSize: optional(text<ImageSizeType>()),
       quality: optional(oneOf<SavedConfig['quality']>({ standard: true, hd: true })),
       style: optional(oneOf<SavedConfig['style']>({ vivid: true, natural: true })),

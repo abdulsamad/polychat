@@ -107,6 +107,25 @@ test('lists names without their language, tags as they should be, and no voice t
   assert.equal(findVoice(browserVoiceEngine.getVoices(), 'en-IN', picked)?.id, samantha.id);
 });
 
+test('finds voices whose tag has an older name of the language', () => {
+  voices = [
+    voice('Carmit', 'iw_IL'),
+    voice('Damayanti', 'in_ID'),
+    voice('Rosa', 'tl_PH'),
+    voice('Nora', 'no_NO'),
+    voice('Sinji', 'zh-HK'),
+    voice('Tingting', 'cmn-CN'),
+    voice('Odd', ''),
+  ];
+  assert.deepEqual(['he-IL', 'id-ID', 'fil-PH', 'nb-NO', 'zh-CN'].map(getAutomatic), [
+    'Carmit',
+    'Damayanti',
+    'Rosa',
+    'Nora',
+    'Tingting',
+  ]);
+});
+
 test('a picked voice is used only for its language', () => {
   const listed = browserVoiceEngine.getVoices();
   assert.equal(findVoice(listed, 'es-ES', 'Paulina')?.name, 'Paulina');

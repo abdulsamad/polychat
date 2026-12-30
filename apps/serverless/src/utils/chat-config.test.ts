@@ -8,7 +8,7 @@ test("the user's texts in a request reach the instructions", () => {
   const read = (texts: object) =>
     getChatConfig({
       profile: 'custom',
-      language: 'en-US',
+      language: 'en',
       today: '2026-12-30',
       ...chatRequestSchema.parse({ model: 'openrouter/free', prompt: 'Hi', ...texts }),
     }).prompt;

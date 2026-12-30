@@ -1,4 +1,4 @@
-import { languages } from '../languages';
+import { findLanguage } from '../languages';
 import type { VideoModelCapabilities } from '../models';
 import { MAX_VIDEO_INPUT_REFERENCES, MAX_VIDEO_PROMPT_CHARS } from '../schemas';
 import {
@@ -161,8 +161,7 @@ export const selectSceneReferences = (
   return { sent: candidates.slice(0, max), dropped: candidates.slice(max) };
 };
 
-export const languageName = (code: string) =>
-  languages.find((language) => language.code === code)?.text ?? code;
+export const languageName = (code: string) => findLanguage(code)?.text ?? code;
 
 const speakerName = (
   speaker: MovieScene['dialogue'][number]['speaker'],

@@ -73,7 +73,7 @@ const send = async (file: ImageAttachment, model: ModelOption, pythonName?: stri
     readsPdfs: Boolean(model.supportsFiles),
     apiKey: 'test',
     profile: 'normal',
-    language: 'en-US',
+    language: 'en',
     prompt: 'Look',
     maxRetries: 0,
     imageAttachments: [file],
