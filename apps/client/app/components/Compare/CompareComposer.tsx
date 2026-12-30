@@ -204,7 +204,7 @@ const CompareComposer = ({
         onSubmit={handleSubmit}
         aria-label="Compare prompt"
         data-file-drop={fileDrop ? (fileDrop.refused ? 'refuse' : 'accept') : undefined}
-        className="file-drop-target relative flex min-w-0 flex-col gap-2 rounded-[1.4rem] border border-input bg-card/95 p-2 shadow-[0_12px_36px_hsl(var(--foreground)/0.08)] focus-within:border-ring focus-within:shadow-[0_0_0_3px_hsl(var(--ring)/0.18)]">
+        className="file-drop-target glass-light relative flex min-w-0 flex-col gap-2 rounded-[1.4rem] border border-input bg-(--glass-field) p-2 shadow-[var(--glass-shine),0_12px_36px_hsl(225_60%_10%/0.1)] focus-within:border-ring focus-within:shadow-[0_0_0_3px_hsl(var(--ring)/0.18)]">
         {children}
         {followUp && (
           <div className="flex min-w-0 items-center gap-2 px-1 duration-150 ease-[var(--ease-out)] animate-in fade-in-0">

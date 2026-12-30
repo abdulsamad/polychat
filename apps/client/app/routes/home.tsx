@@ -714,8 +714,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
         <section className="file-drop-recede isolate min-h-0 min-w-0 flex-1">
           <Thread className="h-full" findModel={findModel} models={models} />
         </section>
-        {/* A soft fade, not a hairline, marks where the thread scrolls under the composer. */}
-        <section className="relative shrink-0 bg-background px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] before:pointer-events-none before:absolute before:inset-x-0 before:-top-6 before:h-6 before:bg-linear-to-t before:from-background before:to-transparent sm:px-5 sm:pt-3">
+        <section className="relative shrink-0 px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5 sm:pt-3">
           {/* An empty incognito chat says so in its greeting; the bar takes over once it has messages. */}
           {thread?.metadata.incognito &&
             Boolean(messagesByThread[thread.id]?.length) &&

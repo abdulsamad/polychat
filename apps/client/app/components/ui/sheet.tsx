@@ -23,7 +23,7 @@ const SheetOverlay = React.forwardRef<
   <SheetPrimitive.Overlay
     data-sheet="overlay"
     className={cn(
-      "fixed inset-0 z-50 bg-black/80 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 duration-[250ms] ease-[var(--ease-out)]",
+      "fixed inset-0 z-50 bg-(--glass-overlay) data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 duration-[250ms] ease-[var(--ease-out)]",
       className
     )}
     {...props}
@@ -33,7 +33,7 @@ const SheetOverlay = React.forwardRef<
 SheetOverlay.displayName = SheetPrimitive.Overlay.displayName
 
 const sheetVariants = cva(
-  "fixed z-50 gap-4 bg-background p-6 shadow-lg ease-[var(--ease-drawer)] data-[state=closed]:duration-[250ms] data-[state=open]:duration-[250ms] data-[state=open]:animate-in data-[state=closed]:animate-out",
+  "fixed z-50 gap-4 glass-window max-sm:[--glass-blur:none] max-sm:[--glass-window:hsl(var(--background))] p-6 ease-[var(--ease-drawer)] data-[state=closed]:duration-[250ms] data-[state=open]:duration-[250ms] data-[state=open]:animate-in data-[state=closed]:animate-out",
   {
     variants: {
       side: {

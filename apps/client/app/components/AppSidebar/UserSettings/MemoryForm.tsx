@@ -153,7 +153,7 @@ const MemoryForm = ({ memories, id, text, onTextChange, onSave, onCancel }: Memo
           cn(message && `${fieldId}-message`, !isEdit && `${fieldId}-hint`) || undefined
         }
         className={cn(
-          '[field-sizing:content] max-h-48 resize-none bg-background/70 [overflow-wrap:anywhere] short:max-h-24 aria-[invalid=true]:border-destructive',
+          '[field-sizing:content] max-h-48 resize-none bg-(--glass-inset) [overflow-wrap:anywhere] short:max-h-24 aria-[invalid=true]:border-destructive',
           isEdit ? 'min-h-10 pointer-coarse:min-h-11' : 'min-h-[4.125rem]'
         )}
         onChange={(event) => {

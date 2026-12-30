@@ -1321,7 +1321,7 @@ const ThreadsList = () => {
   };
 
   const header = (
-    <div className="relative z-10 shrink-0 px-2 pt-2 pb-1 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-2 after:bg-linear-to-b after:from-sidebar after:to-transparent">
+    <div className="relative z-10 shrink-0 px-2 pt-2 pb-1">
       <div
         className="chat-search relative flex h-9 items-center pointer-coarse:h-11"
         data-open={isSearchOpen ? '' : undefined}

@@ -28,7 +28,7 @@ const ProjectSearchSwitch = ({ project }: { project: Project }) => {
   return (
     <label
       htmlFor={id}
-      className="flex min-h-11 cursor-pointer items-center justify-between gap-4 rounded-xl border border-border/70 bg-card px-4 py-3">
+      className="flex min-h-11 cursor-pointer items-center justify-between gap-4 rounded-xl border border-(--glass-line) bg-(--glass-tint) px-4 py-3">
       <span className="grid gap-1.5">
         <span id={`${id}-title`} className="text-sm font-medium">
           Let models search this project

@@ -52,7 +52,7 @@ const shownSliders = sliders.filter(({ adjusts }) => voiceEngine.canAdjust[adjus
 const row = 'flex flex-wrap items-center justify-between gap-x-6 gap-y-2 sm:flex-nowrap';
 // Breaking anywhere is what lets a long name end in an ellipsis before the arrow.
 const trigger =
-  'w-full shrink-0 bg-background/70 sm:w-72 pointer-coarse:h-11 [&>span]:whitespace-normal [&>span]:break-all [&>span]:text-left [&>svg]:shrink-0';
+  'w-full shrink-0 bg-(--glass-inset) sm:w-72 pointer-coarse:h-11 [&>span]:whitespace-normal [&>span]:break-all [&>span]:text-left [&>svg]:shrink-0';
 const list = 'max-w-[var(--radix-select-content-available-width)]';
 const note = 'text-xs text-pretty text-muted-foreground';
 

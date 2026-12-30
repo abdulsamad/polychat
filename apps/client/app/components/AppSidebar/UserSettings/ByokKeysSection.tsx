@@ -69,7 +69,7 @@ const UnlockMethods = ({ byok }: { byok: ByokSettings }) => {
   const isAddingPasskey = passkeyStep.status === 'pending' && passkeyStep.forVault === 'existing';
 
   return (
-    <div className="mb-4 grid grid-cols-[minmax(0,1fr)] gap-2 rounded-lg border border-border/60 bg-background/60 p-3">
+    <div className="mb-4 grid grid-cols-[minmax(0,1fr)] gap-2 rounded-lg border border-border/60 bg-(--glass-inset) p-3">
       <p className="text-xs font-medium text-foreground">Unlock with</p>
       {passkeys.map(({ id, label, createdAt, canRemove }) => (
         <div
@@ -180,7 +180,7 @@ const OpenRouterConnect = ({ byok }: { byok: ByokSettings }) => {
 
   if (!openRouterKey) {
     return (
-      <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-border/60 bg-background/60 p-3">
+      <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-border/60 bg-(--glass-inset) p-3">
         <BrandLogo brand="openrouter" className="size-5" />
         <div className="min-w-0 flex-1 basis-40">
           <p className="text-sm font-medium">Connect OpenRouter</p>
@@ -226,7 +226,7 @@ const OpenRouterConnect = ({ byok }: { byok: ByokSettings }) => {
       role="group"
       aria-labelledby={`${id}-title`}
       aria-describedby={`${id}-status`}
-      className="mb-4 grid gap-3 rounded-lg border border-border/60 bg-background/60 p-3 outline-none">
+      className="mb-4 grid gap-3 rounded-lg border border-border/60 bg-(--glass-inset) p-3 outline-none">
       <div className="flex items-center gap-3">
         <BrandLogo brand="openrouter" className="size-5" />
         <div className="min-w-0 flex-1">
@@ -357,7 +357,7 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
       title="Bring your own keys"
       description="Your keys stay on this device and go straight to the provider.">
       {addedCount ? (
-        <div className="mb-4 rounded-lg border border-border/60 bg-background/60 p-3">
+        <div className="mb-4 rounded-lg border border-border/60 bg-(--glass-inset) p-3">
           <div className="mb-2 flex items-center justify-between gap-3">
             <p className="text-xs font-medium text-foreground">Added provider keys</p>
             <span className="text-[11px] text-muted-foreground">{addedCount} configured</span>
@@ -414,7 +414,7 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
       {vaultExists && !vaultUnlocked ? (
         <div
           data-unlock-panel
-          className="mb-4 rounded-lg border border-border/60 bg-background/60 p-3">
+          className="mb-4 rounded-lg border border-border/60 bg-(--glass-inset) p-3">
           <p className="mb-2 flex items-center gap-2 text-xs font-medium text-foreground">
             <LockKeyholeIcon aria-hidden="true" className="size-3.5" />
             Your saved keys are locked
@@ -458,7 +458,7 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
 
       <div className="grid gap-3 sm:grid-cols-[11rem_1fr]">
         <Select value={provider} onValueChange={(value) => pickProvider(value as ByokProvider)}>
-          <SelectTrigger aria-label="Key provider" className="bg-background/70">
+          <SelectTrigger aria-label="Key provider" className="bg-(--glass-inset)">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -520,7 +520,7 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
           {ollamaOriginsCommand ? (
             <>
               <p>Ollama only answers sites it trusts. Start it with:</p>
-              <div className="flex items-center gap-1 rounded-md border border-border/60 bg-background/70 py-1 pl-2.5 pr-1">
+              <div className="flex items-center gap-1 rounded-md border border-border/60 bg-(--glass-inset) py-1 pl-2.5 pr-1">
                 <code className="min-w-0 flex-1 break-all font-mono text-[11px] text-foreground">
                   {ollamaOriginsCommand}
                 </code>
