@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { focusOnceOpen } from '@/utils/focus-once-open';
+import { ignoreStrayPresses } from '@/utils/ignore-stray-presses';
 import {
   getVaultUnlockMethods,
   subscribeVault,
@@ -20,7 +21,7 @@ import {
 
 interface VaultUnlockPanelProps {
   accountId: string;
-  /** False while a dismissed dialog animates out, so a check still running unlocks nothing. */
+  /** False once what holds the panel is closing, so a check still running unlocks nothing. */
   isOpen?: boolean;
   /** Why a passkey prompt that already ran did not unlock. */
   initialError?: VaultError;
@@ -33,6 +34,7 @@ interface VaultUnlockPanelProps {
 }
 
 const AUTO_CHECK_DELAY = 400;
+const NON_EDITING_KEYS = new Set(['Tab', 'Shift', 'Control', 'Alt', 'Meta', 'Escape']);
 
 // A spinner that appears only when the wait is long enough to notice.
 const useDelayedFlag = (active: boolean, delay = 300) => {
@@ -134,13 +136,17 @@ const VaultUnlockPanel = ({
     return cancelAutoCheck;
   }, [accountId, isOpen]);
 
-  const finish = (afterPasskeyFailure: boolean) => {
+  const finish = (method: 'passkey' | 'passphrase', afterPasskeyFailure = false) => {
     setPassphrase('');
     onUnlocked?.();
-    if (afterPasskeyFailure && onOpenSettings) {
+    // Settings shows and announces the change itself: toasts can't be read or pressed there.
+    if (!onOpenSettings || method === 'passkey') return;
+    if (afterPasskeyFailure) {
       toast('Unlocked with your passphrase', {
         action: { label: 'Set up passkey', onClick: onOpenSettings },
       });
+    } else {
+      toast.success('Keys unlocked');
     }
   };
 
@@ -150,7 +156,7 @@ const VaultUnlockPanel = ({
     setPending('passkey');
     try {
       await unlockWithPasskey(accountId);
-      finish(false);
+      finish('passkey');
     } catch (caught) {
       const next = toVaultError(caught);
       if (next.code === 'busy') return;
@@ -163,9 +169,10 @@ const VaultUnlockPanel = ({
 
   const scheduleAutoCheck = (value: string) => {
     cancelAutoCheck();
-    if (!value || !hasInteracted.current) return;
+    if (pending || !value || !hasInteracted.current) return;
     const check = new AbortController();
     autoCheck.current = check;
+    const field = passphraseRef.current;
     const afterPasskeyFailure = hasPasskey && passkeyDead;
     const timer = window.setTimeout(async () => {
       try {
@@ -174,8 +181,8 @@ const VaultUnlockPanel = ({
         // Still typing, as far as we know. Submitting says what is wrong.
         return;
       }
-      if (!afterPasskeyFailure || !onOpenSettings) toast.success('Keys unlocked');
-      finish(afterPasskeyFailure);
+      ignoreStrayPresses(field);
+      finish('passphrase', afterPasskeyFailure);
     }, AUTO_CHECK_DELAY);
     check.signal.addEventListener('abort', () => window.clearTimeout(timer));
   };
@@ -187,7 +194,7 @@ const VaultUnlockPanel = ({
     const afterPasskeyFailure = hasPasskey && passkeyDead;
     try {
       await unlockWithPassphrase(accountId, passphrase);
-      finish(afterPasskeyFailure);
+      finish('passphrase', afterPasskeyFailure);
     } catch (caught) {
       setError(toVaultError(caught));
       passphraseRef.current?.select();
@@ -246,12 +253,18 @@ const VaultUnlockPanel = ({
               ref={passphraseRef}
               type="password"
               value={passphrase}
-              // Password managers send events of their own, which are not trusted.
               onPointerDown={(event) => {
                 if (event.isTrusted) hasInteracted.current = true;
               }}
+              // Extensions fill with untrusted events. Chromium's own autofill sends a trusted
+              // keydown, but a plain Event rather than a KeyboardEvent.
               onKeyDown={(event) => {
-                if (event.isTrusted && event.key !== 'Tab') hasInteracted.current = true;
+                if (
+                  event.isTrusted &&
+                  event.nativeEvent instanceof KeyboardEvent &&
+                  !NON_EDITING_KEYS.has(event.key)
+                )
+                  hasInteracted.current = true;
               }}
               onChange={(event) => {
                 setPassphrase(event.target.value);
