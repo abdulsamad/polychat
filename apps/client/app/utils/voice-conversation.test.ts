@@ -21,6 +21,7 @@ const threadId = 'chat';
 let recognitions: FakeRecognition[];
 let said: string[];
 let endUtterance: (() => void) | undefined;
+let failUtterance: (error: string) => void;
 let page: EventTarget & { hidden: boolean };
 
 class FakeRecognition {
@@ -44,6 +45,7 @@ class FakeRecognition {
 
 class FakeUtterance {
   onend?: () => void;
+  onerror?: (event: { error: string }) => void;
   constructor(readonly text: string) {}
 }
 
@@ -125,6 +127,7 @@ beforeEach(() => {
     speak: (utterance: FakeUtterance) => {
       said.push(utterance.text);
       endUtterance = () => utterance.onend?.();
+      failUtterance = (error) => utterance.onerror?.({ error });
     },
   };
   Object.assign(globalThis, {
@@ -154,6 +157,7 @@ test('sends at a pause, reads the reply while it is written, then listens again'
   // One at a time, and not listening until the last is said.
   assert.deepEqual(said, ['Fine.']);
   endUtterance?.();
+  await settle();
   assert.deepEqual(said, ['Fine.', 'And you']);
   assert.equal(recognitions.length, 1);
   endUtterance?.();
@@ -192,6 +196,17 @@ test('what is discarded is not sent', async () => {
   assert.equal(store.get(voiceConversationAtom)?.heard, '');
   assert.equal(recognitions.length, 2);
   controls.end();
+});
+
+test('ends, and says why, when the reply could not be read aloud', async () => {
+  const { speak, write, ended, sent } = setUp();
+  await speak('hello');
+  write('Hi. And');
+  failUtterance('not-allowed');
+  await settle();
+  assert.deepEqual(ended, ['reply-not-read']);
+  assert.equal(recognitions.length, 1);
+  assert.deepEqual(sent, ['hello']);
 });
 
 test('a typed prompt is answered aloud too', async () => {
