@@ -20,6 +20,8 @@ import {
 
 interface VaultUnlockPanelProps {
   accountId: string;
+  /** False while a dismissed dialog animates out, so a check still running unlocks nothing. */
+  isOpen?: boolean;
   /** Why a passkey prompt that already ran did not unlock. */
   initialError?: VaultError;
   onUnlocked?: () => void;
@@ -29,6 +31,8 @@ interface VaultUnlockPanelProps {
   autoFocus?: boolean;
   className?: string;
 }
+
+const AUTO_CHECK_DELAY = 400;
 
 // A spinner that appears only when the wait is long enough to notice.
 const useDelayedFlag = (active: boolean, delay = 300) => {
@@ -76,10 +80,12 @@ const describeError = (error: VaultError, cancelCount: number, hasPassphrase: bo
 
 /**
  * Unlocks saved keys with a passkey or the passphrase. The two never mix: the passphrase path
- * never starts a passkey prompt.
+ * never starts a passkey prompt. A correct passphrase unlocks as it is typed; a wrong one is
+ * reported only when submitted.
  */
 const VaultUnlockPanel = ({
   accountId,
+  isOpen = true,
   initialError,
   onUnlocked,
   onOpenSettings,
@@ -93,6 +99,9 @@ const VaultUnlockPanel = ({
   const [passphrase, setPassphrase] = useState('');
   const [choosePassphrase, setChoosePassphrase] = useState(false);
   const passphraseRef = useRef<HTMLInputElement>(null);
+  // A password manager can fill the field unasked, which must not unlock anything by itself.
+  const hasInteracted = useRef(false);
+  const autoCheck = useRef<AbortController | null>(null);
   const messageId = useId();
   const [fieldScope, animateField] = useAnimate<HTMLDivElement>();
   const reduceMotion = useReducedMotion();
@@ -115,6 +124,16 @@ const VaultUnlockPanel = ({
       return focusOnceOpen(passphraseRef.current);
   }, [showPassphraseField]);
 
+  const cancelAutoCheck = () => {
+    autoCheck.current?.abort();
+    autoCheck.current = null;
+  };
+
+  useEffect(() => {
+    if (!isOpen) cancelAutoCheck();
+    return cancelAutoCheck;
+  }, [accountId, isOpen]);
+
   const finish = (afterPasskeyFailure: boolean) => {
     setPassphrase('');
     onUnlocked?.();
@@ -127,6 +146,7 @@ const VaultUnlockPanel = ({
 
   const unlockPasskey = async () => {
     if (pending) return;
+    cancelAutoCheck();
     setPending('passkey');
     try {
       await unlockWithPasskey(accountId);
@@ -141,8 +161,28 @@ const VaultUnlockPanel = ({
     }
   };
 
+  const scheduleAutoCheck = (value: string) => {
+    cancelAutoCheck();
+    if (!value || !hasInteracted.current) return;
+    const check = new AbortController();
+    autoCheck.current = check;
+    const afterPasskeyFailure = hasPasskey && passkeyDead;
+    const timer = window.setTimeout(async () => {
+      try {
+        await unlockWithPassphrase(accountId, value, check.signal);
+      } catch {
+        // Still typing, as far as we know. Submitting says what is wrong.
+        return;
+      }
+      if (!afterPasskeyFailure || !onOpenSettings) toast.success('Keys unlocked');
+      finish(afterPasskeyFailure);
+    }, AUTO_CHECK_DELAY);
+    check.signal.addEventListener('abort', () => window.clearTimeout(timer));
+  };
+
   const unlockPassphrase = async () => {
     if (pending || !passphrase) return;
+    cancelAutoCheck();
     setPending('passphrase');
     const afterPasskeyFailure = hasPasskey && passkeyDead;
     try {
@@ -206,9 +246,17 @@ const VaultUnlockPanel = ({
               ref={passphraseRef}
               type="password"
               value={passphrase}
+              // Password managers send events of their own, which are not trusted.
+              onPointerDown={(event) => {
+                if (event.isTrusted) hasInteracted.current = true;
+              }}
+              onKeyDown={(event) => {
+                if (event.isTrusted && event.key !== 'Tab') hasInteracted.current = true;
+              }}
               onChange={(event) => {
                 setPassphrase(event.target.value);
                 if (error?.code === 'wrong-passphrase') setError(undefined);
+                scheduleAutoCheck(event.target.value);
               }}
               placeholder="Passphrase"
               aria-label="Passphrase"

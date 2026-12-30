@@ -65,6 +65,7 @@ const VaultUnlockDialog = () => {
       key={shown.id}
       accountId={shown.accountId}
       initialError={shown.error}
+      isOpen={Boolean(request)}
       onUnlocked={() => finish(true)}
       onOpenSettings={openSettings}
     />
