@@ -158,7 +158,7 @@ export interface ThreadJson {
   /** Finished videos with a link that can expire. */
   videos: number;
   /** Why the file can't be imported again. */
-  importProblem?: 'empty' | 'forks' | 'size';
+  importProblem?: 'empty' | 'forks' | 'size' | 'copies';
 }
 
 /** A chat's record, without which project it is in. */
@@ -223,9 +223,11 @@ export const makeThreadJson = async (
     ? 'empty'
     : forks.length > MAX_IMPORT_FORKS
       ? 'forks'
-      : file.size > MAX_IMPORT_MB * 1024 * 1024 || copied > MAX_COPIED_CHARS
+      : file.size > MAX_IMPORT_MB * 1024 * 1024
         ? 'size'
-        : undefined;
+        : copied > MAX_COPIED_CHARS
+          ? 'copies'
+          : undefined;
   return {
     file,
     missingFiles: getMissingFiles(wholeMessages).length,
@@ -292,6 +294,12 @@ export const getJsonExportNote = (
     notes.push([
       'This file has too many forks to import again',
       `Imports take up to ${MAX_IMPORT_FORKS}.`,
+    ]);
+  }
+  if (importProblem === 'copies') {
+    notes.push([
+      'Its forks repeat too much text for this file to be imported again',
+      `Leave out the forks${isBackedUp ? ', or move everything with Settings > Backup' : ''}.`,
     ]);
   }
   if (importProblem === 'size') {

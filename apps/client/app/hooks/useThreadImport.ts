@@ -51,11 +51,30 @@ const describeSkipped = (skipped: readonly string[]) => {
   return `${formatList(more ? [...listed, `${more} more`] : listed)}.`;
 };
 
+/** Reads an example's file once, however many messages and forks name it. */
+const createExampleReader = () => {
+  const files = new Map<string, Promise<{ type: string; dataUrl: string } | null>>();
+  return (address: string) => {
+    let file = files.get(address);
+    if (!file) {
+      file = fetch(address)
+        .then((response) => response.blob())
+        .then(async (blob) => ({ type: blob.type, dataUrl: await readFileAsDataUrl(blob) }))
+        .catch(() => null);
+      files.set(address, file);
+    }
+    return file;
+  };
+};
+
 /**
  * An example chat names its files by their address on this site. A model is sent the file itself, so
  * a chat made from one needs its content. A missing file is answered with a page, hence the check.
  */
-const embedExampleFiles = (messages: readonly IMessage[]) =>
+const embedExampleFiles = (
+  messages: readonly IMessage[],
+  readExample: ReturnType<typeof createExampleReader>
+) =>
   Promise.all(
     messages.map(async (message) => {
       if (!message.imageAttachments?.some(({ dataUrl }) => dataUrl.startsWith('/demo/'))) {
@@ -64,13 +83,8 @@ const embedExampleFiles = (messages: readonly IMessage[]) =>
       const imageAttachments = await Promise.all(
         message.imageAttachments.map(async (file) => {
           if (!file.dataUrl.startsWith('/demo/')) return file;
-          try {
-            const blob = await (await fetch(file.dataUrl)).blob();
-            if (blob.type !== file.mediaType) return file;
-            return { ...file, dataUrl: await readFileAsDataUrl(blob) };
-          } catch {
-            return file;
-          }
+          const example = await readExample(file.dataUrl);
+          return example?.type === file.mediaType ? { ...file, dataUrl: example.dataUrl } : file;
         })
       );
       return { ...message, imageAttachments };
@@ -125,11 +139,12 @@ export const useThreadImport = ({ onDone }: { onDone?: () => void } = {}) => {
       const isStale = () => getActiveWorkspaceAccount() !== accountId;
       // One at a time, so several large files are never all in memory at once.
       const results: ThreadImportResult[] = [];
+      const readExample = createExampleReader();
       for (const file of files) {
         const result = await readFile(file);
         if (result.ok) {
           for (const chat of [result.chat, ...result.forks]) {
-            chat.messages = await embedExampleFiles(chat.messages);
+            chat.messages = await embedExampleFiles(chat.messages, readExample);
           }
         }
         results.push(result);

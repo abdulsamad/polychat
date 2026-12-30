@@ -24,6 +24,8 @@ import {
 
 /** A chat with forks, as they were when its export was asked for. */
 export interface JsonExport extends ExportedChat {
+  /** Its own for each export, as the key of the window: a file made for one is never saved as another. */
+  exportId: string;
   name: string;
   forks: readonly ExportedChat[];
   /** Forks that are never put in the file with it. */
@@ -38,7 +40,7 @@ interface ExportJsonDialogProps {
   onCloseAutoFocus: (event: Event) => void;
 }
 
-/** Mount it anew for each export of a chat with forks. Closing it ends the work. */
+/** Mount it anew for each export (`exportId`). Closing it ends the work. */
 const ExportJsonDialog = ({ chat, onClose, onCloseAutoFocus }: ExportJsonDialogProps) => {
   const { name, forks, incognitoForkCount, unreadForkCount, isBackedUp } = chat;
   const [includeForks, setIncludeForks] = useState(forks.length > 0);
