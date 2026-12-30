@@ -471,7 +471,9 @@ const describeProviderError = (
   thrown: unknown,
   pdfs: readonly ImageAttachment[] = [],
   /** Documents of an earlier message that went along. They can be left out in the composer. */
-  [document, ...others]: readonly ImageAttachment[] = []
+  [document, ...others]: readonly ImageAttachment[] = [],
+  /** The provider took the request and began to answer, so its key and address work. */
+  hasBegun = false
 ) => {
   const label = modelProviderLabels[provider];
   const error = RetryError.isInstance(thrown) ? thrown.lastError : thrown;
@@ -480,6 +482,7 @@ const describeProviderError = (
     document && `${document.name}${others.length ? ` and ${others.length} more` : ''}`;
 
   if (status === undefined) {
+    if (hasBegun) return `${label} stopped before the reply was done. Try again.`;
     // Some providers (OpenAI) leave CORS headers off error responses, so the browser reports
     // a rejected key as a network failure.
     if (provider !== 'ollama') {
@@ -1721,7 +1724,14 @@ export const streamByokText = async ({
             type: 'error',
             error: lateWebCall.signal.aborted
               ? LATE_WEB_CALL
-              : describeProviderError(providerName, apiKey, error, refusedPdfs, sentAgain),
+              : describeProviderError(
+                  providerName,
+                  apiKey,
+                  error,
+                  refusedPdfs,
+                  sentAgain,
+                  hasBegun
+                ),
           });
           break;
         }
