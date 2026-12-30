@@ -1,4 +1,5 @@
 import { createHostedFiles, type HostedFile } from '@/utils/hosted-files';
+import { getDeviceStorage } from '@/utils/storage-keys';
 import source from './files.json';
 
 /*
@@ -63,6 +64,31 @@ export const findVoicePack = (language: string) => {
   return undefined;
 };
 
+/** For where site storage is blocked. */
+let chosenHere: string[] = [];
+const readChosen = (): string[] => {
+  try {
+    const names: unknown = JSON.parse(getDeviceStorage().getItem('voice-packs-chosen') ?? '[]');
+    return Array.isArray(names) ? names : [];
+  } catch {
+    return chosenHere;
+  }
+};
+const writeChosen = (names: readonly string[]) => {
+  chosenHere = [...new Set(names)];
+  try {
+    getDeviceStorage().setItem('voice-packs-chosen', JSON.stringify(chosenHere));
+  } catch {
+    // It holds until the page is left.
+  }
+};
+/**
+ * Whether a person wants this pack used, also when its files are gone: their voice then must not go
+ * to the browser's recognition, which may send it away, until they say so.
+ */
+export const isPackChosen = ({ file }: VoicePack) => readChosen().includes(file.name);
+export const forgetChosenPacks = () => writeChosen([]);
+
 export const isPackKept = ({ file }: VoicePack) => state.kept.has(file.name);
 
 export type Voice = NonNullable<ReturnType<typeof findVoicePack>>;
@@ -91,7 +117,9 @@ export const checkPacks = async () => {
   if (!canRunVoicePacks()) return;
   const names = await files.getKeptNames([...sharedModels, ...voicePacks.map(({ file }) => file)]);
   const hasShared = sharedModels.every(({ name }) => names.delete(name));
-  update({ kept: hasShared ? names : new Set() });
+  const kept = hasShared ? names : new Set<string>();
+  if (kept.size) writeChosen([...readChosen(), ...kept]);
+  update({ kept });
 };
 
 /** Never downloads a pack. The engine is the app's own, so an update of it is fetched when needed. */
@@ -129,6 +157,7 @@ export const downloadPack = async (
   tryOut: (pack: VoicePack, signal: AbortSignal) => Promise<unknown>
 ) => {
   if (downloading) return false;
+  const wasChosen = isPackChosen(pack);
   const controller = new AbortController();
   downloading = controller;
   const { signal } = controller;
@@ -151,7 +180,8 @@ export const downloadPack = async (
   } catch (error) {
     if (!signal.aborted) console.error('The voice pack could not be added:', error);
     update({ download: undefined, problem: signal.aborted ? undefined : { pack, kind } });
-    await removePack(pack);
+    await deletePack(pack);
+    if (!wasChosen) unchoose(pack);
     return false;
   } finally {
     downloading = undefined;
@@ -160,12 +190,23 @@ export const downloadPack = async (
 
 export const stopPackDownload = () => downloading?.abort();
 
+const unchoose = ({ file }: VoicePack) => {
+  writeChosen(readChosen().filter((name) => name !== file.name));
+  update({});
+};
+
 /** The last pack takes the parts that all of them share with it. */
-export const removePack = async (pack: VoicePack) => {
+const deletePack = async (pack: VoicePack) => {
   const kept = new Set([...state.kept].filter((name) => name !== pack.file.name));
   const isLast = !kept.size && !state.download;
   update({ kept });
   await files.remove(pack.file).catch(() => undefined);
   if (isLast) await Promise.all([engine, ...sharedModels].map(files.remove)).catch(() => undefined);
   await checkPacks();
+};
+
+/** Also turns it off, so that the browser's own recognition is used again. */
+export const removePack = async (pack: VoicePack) => {
+  unchoose(pack);
+  await deletePack(pack);
 };

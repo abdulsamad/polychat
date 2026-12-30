@@ -2,7 +2,14 @@ import { createLevelReader } from '../mic-level';
 import type { SpeechEngine, SpeechProblem, SpeechResult } from '../types';
 import { createLanguageFinder } from './language-finder';
 import { openMicrophone } from './microphone';
-import { canRunVoicePacks, findVoicePack, getKeptVoices, isPackKept, type Voice } from './packs';
+import {
+  canRunVoicePacks,
+  findVoicePack,
+  getKeptVoices,
+  isPackChosen,
+  isPackKept,
+  type Voice,
+} from './packs';
 import { getRecognizer, type Recording } from './recognizer';
 
 /** As the browser's own recognition does it (`browser-engine.ts`). */
@@ -30,7 +37,7 @@ let lastFound: Voice | undefined;
 export const deviceSpeechEngine: SpeechEngine = {
   isSupported: (language) => {
     const found = canRunVoicePacks() && findVoicePack(language);
-    return Boolean(found && isPackKept(found.pack));
+    return Boolean(found && isPackChosen(found.pack));
   },
   listen: (language, { untilPause = false, findLanguage = false, onText, onLevel } = {}) => {
     const first = findLanguage && isKept(lastFound) ? lastFound : findVoicePack(language);
@@ -97,7 +104,7 @@ export const deviceSpeechEngine: SpeechEngine = {
           finish();
         },
         onFailed: () => {
-          if (isCurrent()) finish('failed');
+          if (isCurrent()) finish(isPackKept(voice.pack) ? 'failed' : 'download-gone');
         },
       });
       recording = own;
