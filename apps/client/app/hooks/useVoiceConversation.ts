@@ -69,6 +69,10 @@ const useVoiceConversation = (options: Options) => {
           toast.info('The conversation ended, as nothing was heard.', { id: 'voice-input' });
         } else if (problem === 'reply-failed') {
           toast.info('The conversation ended, as the reply failed.', { id: 'voice-input' });
+        } else if (problem === 'reply-not-read') {
+          toast.error("The conversation ended, as the reply couldn't be read aloud.", {
+            id: 'voice-input',
+          });
         } else if (problem) toast.error(PROBLEM_TEXT[problem], { id: 'voice-input' });
       },
     });

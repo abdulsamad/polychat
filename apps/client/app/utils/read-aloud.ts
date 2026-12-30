@@ -68,13 +68,13 @@ export const startReading = (
     if (isOver) return;
     isOver = true;
     stopActive = undefined;
+    output.stop();
     onEnd(hasSpoken ? undefined : problem);
   };
   const stop = () => {
     if (isOver) return;
     problem = undefined;
     end();
-    output.stop();
   };
   stopActive = stop;
 

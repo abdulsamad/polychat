@@ -82,18 +82,18 @@ export const useSettingsActions = (): Action[] => {
       run: () => openSettings('language'),
     },
     {
-      id: 'read-aloud',
-      label: 'Read aloud',
-      keywords: 'voice speech text to speech tts speak accent speed pitch',
-      icon: Volume2Icon,
-      run: () => openSettings('read-aloud'),
-    },
-    {
       id: 'memories',
       label: 'Memories',
       keywords: 'memory remember about me personal facts',
       icon: NotebookPenIcon,
       run: () => openSettings('memories'),
+    },
+    {
+      id: 'read-aloud',
+      label: 'Read aloud',
+      keywords: 'voice speech text to speech tts speak accent speed pitch sound audio listen',
+      icon: Volume2Icon,
+      run: () => openSettings('read-aloud'),
     },
     {
       id: 'assistants',

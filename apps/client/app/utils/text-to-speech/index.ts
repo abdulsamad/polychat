@@ -9,7 +9,7 @@ export type {
   VoiceOutput,
   VoiceProblem,
 } from './types';
-export { AUTOMATIC, findVoice, getVoicesFor } from './voices';
+export { AUTOMATIC, findVoice, getVoicesFor, isVoice } from './voices';
 
 /** The engine that reads aloud. Another one is chosen here and nowhere else. */
 export const voiceEngine: VoiceEngine = browserVoiceEngine;

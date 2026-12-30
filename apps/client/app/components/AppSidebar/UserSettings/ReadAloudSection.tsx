@@ -2,9 +2,14 @@ import { useEffect, useId, useMemo, useRef, useState, type Ref } from 'react';
 import { useAtom, useAtomValue } from 'jotai';
 import { SquareIcon, Volume2Icon } from 'lucide-react';
 
-import { configAtom, enqueuePersistence, voiceConversationAtom, type IConfig } from '@/store';
+import {
+  configAtom,
+  enqueuePersistence,
+  voiceConversationAtom,
+  voiceInputAtom,
+  type IConfig,
+} from '@/store';
 import { useVoices } from '@/hooks/useVoices';
-import { cn } from '@/utils';
 import {
   getVoiceOptions,
   READ_ALOUD_MAX,
@@ -18,7 +23,9 @@ import {
   AUTOMATIC,
   findVoice,
   getVoicesFor,
+  isVoice,
   voiceEngine,
+  type Voice,
   type VoiceProblem,
 } from '@/utils/text-to-speech';
 import { getLanguageName, getVoiceSample } from '@/utils/voice-sample';
@@ -36,12 +43,37 @@ import {
 } from '@/components/ui/select';
 
 const sliders = [
-  { key: 'readAloudSpeed', label: 'Speed', ends: ['Slower', 'Faster'] },
-  { key: 'readAloudPitch', label: 'Pitch', ends: ['Deeper', 'Higher'] },
+  { key: 'readAloudSpeed', adjusts: 'speed', label: 'Speed', ends: ['Slower', 'Faster'] },
+  { key: 'readAloudPitch', adjusts: 'pitch', label: 'Pitch', ends: ['Deeper', 'Higher'] },
 ] as const;
 
-const row = 'flex flex-wrap items-center justify-between gap-x-6 gap-y-2';
-const trigger = 'w-full bg-background/70 sm:w-72 pointer-coarse:h-11';
+const shownSliders = sliders.filter(({ adjusts }) => voiceEngine.canAdjust[adjusts]);
+
+const row = 'flex flex-wrap items-center justify-between gap-x-6 gap-y-2 sm:flex-nowrap';
+// Breaking anywhere is what lets a long name end in an ellipsis before the arrow.
+const trigger =
+  'w-full shrink-0 bg-background/70 sm:w-72 pointer-coarse:h-11 [&>span]:whitespace-normal [&>span]:break-all [&>span]:text-left [&>svg]:shrink-0';
+const list = 'max-w-[var(--radix-select-content-available-width)]';
+const note = 'text-xs text-pretty text-muted-foreground';
+
+/** A voice's name, with its language where the same name is there twice. */
+const getLabel = ({ name, language, isOnline }: Voice, others: Voice[]) => {
+  const isRepeated = others.filter((other) => other.name === name).length > 1;
+  const label = isRepeated && language ? `${name} - ${getLanguageName(language)}` : name;
+  return isOnline && !/\bonline\b/i.test(name) ? `${label} (online)` : label;
+};
+
+/** By accent, with the joke and robotic voices of all of them at the end. */
+const groupVoices = (voices: Voice[]) => {
+  const good = voices.filter(({ isNovelty }) => !isNovelty);
+  return [
+    ...[...new Set(good.map(({ language }) => language))].map((accent) => ({
+      title: accent ? getLanguageName(accent) : 'Any language',
+      options: good.filter(({ language }) => language === accent),
+    })),
+    { title: 'Novelty and robotic', options: voices.filter(({ isNovelty }) => isNovelty) },
+  ].filter(({ options }) => options.length > 0);
+};
 
 interface ReadAloudSectionProps {
   sectionRef: Ref<HTMLElement>;
@@ -52,6 +84,7 @@ interface ReadAloudSectionProps {
 const ReadAloudSection = ({ sectionRef, onSaved }: ReadAloudSectionProps) => {
   const [config, setConfig] = useAtom(configAtom);
   const isInConversation = useAtomValue(voiceConversationAtom) !== null;
+  const isDictating = useAtomValue(voiceInputAtom) !== 'idle';
   const voices = useVoices();
   const id = useId();
   const [isPlaying, setIsPlaying] = useState(false);
@@ -60,7 +93,7 @@ const ReadAloudSection = ({ sectionRef, onSaved }: ReadAloudSectionProps) => {
   useEffect(() => () => sampleRef.current?.stop(), []);
 
   const { language } = getVoiceOptions(config);
-  const languageName = getLanguageName(language);
+  const languageName = getLanguageName(language.split('-')[0]);
   const languages = useMemo(
     () =>
       [
@@ -75,9 +108,9 @@ const ReadAloudSection = ({ sectionRef, onSaved }: ReadAloudSectionProps) => {
     [config.readAloudLanguage, voices]
   );
   const speaking = useMemo(() => getVoicesFor(voices, language), [voices, language]);
-  const accents = [...new Set(speaking.map((voice) => voice.language))];
+  const groups = useMemo(() => groupVoices(speaking), [speaking]);
   const used = findVoice(voices, language, config.readAloudVoice);
-  const isPicked = used?.id === config.readAloudVoice;
+  const isPicked = used && isVoice(used, config.readAloudVoice);
   const automatic = speaking[0];
 
   if (!voiceEngine.isSupported()) return null;
@@ -113,16 +146,24 @@ const ReadAloudSection = ({ sectionRef, onSaved }: ReadAloudSectionProps) => {
       hasRows>
       {languages.length > 0 && (
         <div className={row}>
-          <label htmlFor={`${id}-language`} className="text-sm font-medium">
-            Spoken language
-          </label>
+          <span className="grid gap-1">
+            <label htmlFor={`${id}-language`} className="text-sm font-medium">
+              Spoken language
+            </label>
+            <span id={`${id}-language-note`} className={note}>
+              Changes the voice, not the replies.
+            </span>
+          </span>
           <Select
             value={config.readAloudLanguage}
             onValueChange={(readAloudLanguage) => void change({ readAloudLanguage })}>
-            <SelectTrigger id={`${id}-language`} className={trigger}>
+            <SelectTrigger
+              id={`${id}-language`}
+              aria-describedby={`${id}-language-note`}
+              className={trigger}>
               <SelectValue />
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent className={list}>
               <SelectItem value={AUTOMATIC}>Same as responses</SelectItem>
               {languages.map(({ tag, name }) => (
                 <SelectItem key={tag} value={tag}>
@@ -133,80 +174,80 @@ const ReadAloudSection = ({ sectionRef, onSaved }: ReadAloudSectionProps) => {
           </Select>
         </div>
       )}
-      <div className={cn(row, 'sm:flex-nowrap')}>
+      <div className={row}>
         <span className="grid gap-1">
           <label htmlFor={`${id}-voice`} className="text-sm font-medium">
             Voice
           </label>
-          <span id={`${id}-voice-note`} className="text-xs text-pretty text-muted-foreground">
+          <span id={`${id}-voice-note`} className={note}>
             {!used
-              ? `This browser lists no voice for ${languageName}, so it may sound wrong or stay silent.`
+              ? `No ${languageName} voice in this browser.`
               : used.isOnline
-                ? 'An online voice: what it reads is sent to the company that makes it.'
+                ? 'Online: its maker gets the text.'
                 : 'Made on this device.'}
           </span>
         </span>
         <Select
-          value={isPicked ? config.readAloudVoice : AUTOMATIC}
+          value={isPicked ? used.id : AUTOMATIC}
           onValueChange={(readAloudVoice) => void change({ readAloudVoice })}>
           <SelectTrigger
             id={`${id}-voice`}
             aria-describedby={`${id}-voice-note`}
-            className={cn(trigger, 'shrink-0')}>
+            className={trigger}>
             <SelectValue />
           </SelectTrigger>
-          <SelectContent>
+          <SelectContent className={list}>
             <SelectItem value={AUTOMATIC}>
               {automatic ? `Automatic (${automatic.name})` : 'Automatic'}
             </SelectItem>
-            {accents.map((accent) => (
-              <SelectGroup key={accent ?? AUTOMATIC}>
-                <SelectLabel className="text-xs text-muted-foreground">
-                  {accent ? getLanguageName(accent) : 'Any language'}
-                </SelectLabel>
-                {speaking
-                  .filter((voice) => voice.language === accent)
-                  .map((voice) => (
-                    <SelectItem key={voice.id} value={voice.id}>
-                      {voice.isOnline ? `${voice.name} (online)` : voice.name}
-                    </SelectItem>
-                  ))}
+            {groups.map(({ title, options }) => (
+              <SelectGroup key={title}>
+                <SelectLabel className="text-xs text-muted-foreground">{title}</SelectLabel>
+                {options.map((voice) => (
+                  <SelectItem key={voice.id} value={voice.id}>
+                    {getLabel(voice, options)}
+                  </SelectItem>
+                ))}
               </SelectGroup>
             ))}
           </SelectContent>
         </Select>
       </div>
-      <div className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
-        {sliders.map(({ key, label, ends }) => (
-          <SamplingSlider
-            key={key}
-            label={label}
-            value={config[key] === 1 ? undefined : config[key]}
-            autoValue={1}
-            autoSource="the voice"
-            min={READ_ALOUD_MIN}
-            max={READ_ALOUD_MAX}
-            step={0.1}
-            decimals={1}
-            ends={ends}
-            onChange={(value = 1) => void change({ [key]: value })}
-          />
-        ))}
-      </div>
+      {shownSliders.length > 0 && (
+        <div className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
+          {shownSliders.map(({ key, label, ends }) => (
+            <SamplingSlider
+              key={key}
+              label={label}
+              value={config[key] === 1 ? undefined : config[key]}
+              autoValue={1}
+              autoSource="the voice"
+              min={READ_ALOUD_MIN}
+              max={READ_ALOUD_MAX}
+              step={0.1}
+              decimals={1}
+              ends={ends}
+              onChange={(value = 1) => void change({ [key]: value })}
+            />
+          ))}
+        </div>
+      )}
       <div className={row}>
-        <p role="status" className="min-w-0 flex-1 text-xs text-pretty text-muted-foreground">
+        <p role="status" className={`min-w-0 flex-1 ${note}`}>
           {isInConversation
             ? 'End the voice conversation to hear a sample.'
-            : problem
-              ? READ_ALOUD_PROBLEM_TEXT[problem]
-              : 'Turn on "Speak results" in a chat to hear its replies.'}
+            : isDictating
+              ? 'Finish your voice input to hear a sample.'
+              : problem
+                ? READ_ALOUD_PROBLEM_TEXT[problem]
+                : 'Turn on "Speak results" in a chat to hear its replies.'}
         </p>
-        {/* A conversation listens, and would take the sample for what the person says. */}
+        {/* The microphone would take the sample for what the person says. */}
         <Button
           type="button"
           variant="outline"
-          className="pointer-coarse:h-11"
-          disabled={isInConversation}
+          className="min-w-36 pointer-coarse:h-11"
+          disabled={isInConversation || isDictating}
           onClick={playSample}>
           {isPlaying ? (
             <SquareIcon aria-hidden="true" className="size-4" />

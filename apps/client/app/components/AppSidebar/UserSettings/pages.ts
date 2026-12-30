@@ -33,7 +33,7 @@ export const settingsPages: SettingsPage[] = [
     id: 'general',
     label: 'General',
     shortLabel: 'General',
-    contents: 'Language, voice, memories',
+    contents: 'Language, memories, voice',
     description:
       'How PolyChat looks and sounds, the language it answers in, and what it remembers.',
     icon: SlidersHorizontalIcon,
@@ -134,14 +134,15 @@ const entries: SettingsEntry[] = [
     keywords: `translate ${languages.map(({ text }) => text).join(' ')}`,
   },
   {
-    label: 'Read aloud',
-    section: 'read-aloud',
-    keywords: 'voice speech text to speech tts speak language accent speed rate pitch',
-  },
-  {
     label: 'Memories',
     section: 'memories',
     keywords: 'memory remember about me personal facts preferences free models',
+  },
+  {
+    label: 'Read aloud',
+    section: 'read-aloud',
+    keywords:
+      'voice speech text to speech tts speak language accent speed rate pitch sound audio listen',
   },
   {
     label: 'Provider keys',

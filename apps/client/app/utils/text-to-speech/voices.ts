@@ -15,8 +15,11 @@ export const getVoicesFor = (voices: Voice[], language: string) => {
   return [...speaking.filter(isExact), ...speaking.filter((voice) => !isExact(voice))];
 };
 
+export const isVoice = ({ id, otherIds }: Voice, picked: string) =>
+  id === picked || Boolean(otherIds?.includes(picked));
+
 /** The voice that is used: the one picked if it can say the language, else the best that can. */
 export const findVoice = (voices: Voice[], language: string, id: string): Voice | undefined => {
   const speaking = getVoicesFor(voices, language);
-  return speaking.find((voice) => voice.id === id) ?? speaking[0];
+  return speaking.find((voice) => isVoice(voice, id)) ?? speaking[0];
 };

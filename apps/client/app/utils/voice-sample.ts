@@ -13,7 +13,8 @@ export const getLanguageName = (tag: string, shownIn = 'en') => {
       type: 'language',
       languageDisplay: 'standard',
     });
-    return names.of(tag) ?? tag;
+    // 001 is the whole world, which would be shown as a number.
+    return names.of(tag.replace(/-001$/, '')) ?? tag;
   } catch {
     // Not a tag the browser can read.
     return tag;

@@ -18,12 +18,16 @@ import { getLanguageTag } from '@/utils';
 import { getVoiceOptions, startReading, stopReading } from '@/utils/read-aloud';
 import { takeSpeech } from '@/utils/speech-text';
 import { speechEngine, type SpeechProblem, type SpeechResult } from '@/utils/speech-to-text';
+import type { VoiceProblem } from '@/utils/text-to-speech';
 
 type Store = ReturnType<typeof createStore>;
 
 /** Goes with a prompt sent while a conversation is on, so its reply is good to listen to. */
 export const SPOKEN_REPLY_NOTE =
   '\n\n(The user is speaking and your reply will be read aloud. Answer as in a conversation: short, in plain sentences, without tables, lists or code unless they ask for them. Speech recognition may have misheard a word.)';
+
+/** Beside those of listening: what went wrong with the reply. */
+export type ConversationProblem = SpeechProblem | 'reply-failed' | 'reply-not-read';
 
 interface ConversationOptions {
   store: Store;
@@ -35,7 +39,7 @@ interface ConversationOptions {
   /** Takes words that were heard but won't be sent, so they aren't lost. */
   keep: (text: string) => void;
   /** It ended by itself. A refused prompt has no problem here, as it was told already. */
-  onEnd: (problem?: SpeechProblem | 'reply-failed') => void;
+  onEnd: (problem?: ConversationProblem) => void;
 }
 
 export interface ConversationControls {
@@ -174,18 +178,18 @@ export const startConversation = ({
       void session.result.then(settle);
     });
 
-  /** Reads the reply aloud as it is written, and resolves once all is said. */
+  /** Reads the reply aloud as it is written. Resolves once all is said, or why nothing was. */
   const answer = (job: ChatJob) =>
-    new Promise<void>((resolve) => {
+    new Promise<VoiceProblem | undefined>((resolve) => {
       show('thinking');
       awaited = job;
       let next = 0;
       const stops: (() => void)[] = [];
-      const reading = startReading(getVoiceOptions(store.get(configAtom)), () => {
+      const reading = startReading(getVoiceOptions(store.get(configAtom)), (problem) => {
         stops.forEach((stop) => stop());
         awaited = undefined;
         done.add(job.id);
-        resolve();
+        resolve(problem);
       });
       cutShort = stopReading;
       const read = () => {
@@ -214,7 +218,7 @@ export const startConversation = ({
     store.set(voiceConversationAtom, null);
     if (keepsWords && words) keep(words);
   };
-  const finish = (problem?: SpeechProblem | 'reply-failed') => {
+  const finish = (problem?: ConversationProblem) => {
     if (isOver) return;
     end();
     onEnd(problem);
@@ -224,8 +228,9 @@ export const startConversation = ({
     while (!isOver) {
       const job = getJob();
       if (job) {
-        await answer(job);
+        const problem = await answer(job);
         if (store.get(threadChatErrorsAtom)[threadId]) return finish('reply-failed');
+        if (problem) return finish('reply-not-read');
         continue;
       }
       await untilReady();
