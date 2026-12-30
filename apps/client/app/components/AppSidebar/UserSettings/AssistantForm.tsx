@@ -172,7 +172,7 @@ const AssistantForm = ({
           required
           aria-invalid={Boolean(nameError)}
           aria-describedby={nameError ? `${idPrefix}-name-error` : undefined}
-          className="bg-background/70 aria-[invalid=true]:border-destructive pointer-coarse:h-11"
+          className="bg-(--glass-inset) aria-[invalid=true]:border-destructive pointer-coarse:h-11"
           onChange={(event) => update({ name: event.target.value })}
         />
         {nameError && (
@@ -194,7 +194,7 @@ const AssistantForm = ({
           required
           aria-invalid={Boolean(instructionsError)}
           aria-describedby={`${instructionsError ? `${idPrefix}-instructions-error ` : ''}${idPrefix}-instructions-help`}
-          className="max-h-[45dvh] min-h-32 resize-y bg-background/70 aria-[invalid=true]:border-destructive"
+          className="max-h-[45dvh] min-h-32 resize-y bg-(--glass-inset) aria-[invalid=true]:border-destructive"
           onChange={(event) => update({ instructions: event.target.value })}
         />
         {instructionsError && (
@@ -239,7 +239,7 @@ const AssistantForm = ({
               variant="outline"
               role="combobox"
               aria-describedby={draft.model ? `${idPrefix}-model-help` : undefined}
-              className="w-full justify-between bg-background/70 font-normal pointer-coarse:h-11">
+              className="w-full justify-between bg-(--glass-inset) font-normal pointer-coarse:h-11">
               <span className="flex min-w-0 items-center gap-2">
                 {draft.model && <ModelLogo model={listedModel ?? draft.model} />}
                 <span className={cn('truncate', !draft.model && 'text-muted-foreground')}>

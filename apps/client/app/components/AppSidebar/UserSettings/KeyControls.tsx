@@ -114,7 +114,7 @@ export const PassphraseForm = ({
 
 /** The second press for passkeys whose manager returns their secret only on sign-in. */
 export const PasskeyConfirm = ({ byok }: { byok: ByokSettings }) => (
-  <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border/60 bg-background/60 p-3">
+  <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border/60 bg-(--glass-inset) p-3">
     <p className="mr-auto text-sm">One more tap to finish.</p>
     <Button
       type="button"
@@ -208,7 +208,7 @@ export const KeyNoticeBox = ({ notice }: { notice: KeyNotice }) => (
       'mb-4 flex items-start gap-2 rounded-lg border px-3 py-2 text-sm',
       notice.tone === 'warning'
         ? 'border-amber-500/40 bg-amber-500/10'
-        : 'border-border/60 bg-background/60'
+        : 'border-border/60 bg-(--glass-inset)'
     )}>
     {notice.tone === 'warning' ? (
       <AlertTriangleIcon
@@ -240,7 +240,7 @@ export const RemovedKeyRow = ({
 }) => {
   const id = useId();
   return (
-    <div className="mb-4 flex items-center gap-3 rounded-lg border border-border/60 bg-background/60 py-2 pl-3 pr-2">
+    <div className="mb-4 flex items-center gap-3 rounded-lg border border-border/60 bg-(--glass-inset) py-2 pl-3 pr-2">
       <p id={id} className="min-w-0 flex-1 text-sm text-muted-foreground">
         {text}
       </p>

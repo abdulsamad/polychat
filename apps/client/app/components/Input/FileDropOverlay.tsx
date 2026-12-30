@@ -29,7 +29,7 @@ const FileDropOverlay = ({
           // Pointer-only feedback; the attach button stays the accessible way to add files.
           aria-hidden="true"
           className={cn(
-            'file-drop-overlay pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-3 rounded-[inherit] bg-card/95 px-4 backdrop-blur-sm',
+            'file-drop-overlay pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-3 rounded-[inherit] bg-card/95 px-4 dark:bg-accent/95 backdrop-blur-sm',
             className
           )}
           initial={hidden}

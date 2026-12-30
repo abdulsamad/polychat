@@ -289,7 +289,7 @@ export const PaneSetupCard = memo(
               {canEdit && (
                 <span
                   aria-hidden="true"
-                  className="mt-0.5 inline-flex h-8 items-center gap-1 rounded-full border bg-background pr-2.5 pl-3.5 text-xs font-medium text-foreground shadow-xs transition-[border-color] duration-150 ease-[var(--ease-out)] group-hover/model:border-primary/50 group-data-[state=open]/model:border-primary/50 motion-reduce:transition-none">
+                  className="mt-0.5 inline-flex h-8 items-center gap-1 rounded-full border bg-(--glass-inset) pr-2.5 pl-3.5 text-xs font-medium text-foreground shadow-xs transition-[border-color] duration-150 ease-[var(--ease-out)] group-hover/model:border-primary/50 group-data-[state=open]/model:border-primary/50 motion-reduce:transition-none">
                   Change
                   <ChevronDownIcon className="size-3.5 text-muted-foreground" />
                 </span>

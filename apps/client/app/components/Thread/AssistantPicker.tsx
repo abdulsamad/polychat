@@ -36,7 +36,7 @@ const AssistantPicker = ({ thread, availability }: AssistantPickerProps) => {
       // The form gives focus back here, saved or not.
       data-assistant={assistant?.id}
       data-new-assistant
-      className="w-auto max-w-full gap-2 rounded-full bg-card/70 pr-3 pl-4 font-medium hover:bg-accent/70 focus:ring-0 focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 [&>span]:whitespace-normal [&>span]:break-all [&>svg]:shrink-0"
+      className="glass-light relative w-auto max-w-full gap-2 rounded-full bg-(--glass-tint) pr-3 pl-4 font-medium hover:bg-(--glass-tint-hover) focus:ring-0 focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 [&>span]:whitespace-normal [&>span]:break-all [&>svg]:shrink-0"
       onNew={() => {
         setForm({ threadId: thread.id, focus: true });
         openSettings('assistants');

@@ -12,7 +12,7 @@
     --card: 0 0% 100%;
     --card-foreground: 219 38% 15%;
 
-    --popover: 0 0% 100%;
+    --popover: 220 50% 99%;
     --popover-foreground: 219 38% 15%;
 
     --primary: 247 64% 59%;
@@ -24,7 +24,8 @@
     --secondary-foreground: 219 38% 15%;
 
     --muted: 216 38% 95%;
-    --muted-foreground: 220 15% 42%;
+    /* Dark enough for small words on the glow and on glass over a dark picture. */
+    --muted-foreground: 220 18% 34%;
 
     --accent: 246 100% 95%;
     --accent-foreground: 247 48% 38%;
@@ -52,6 +53,25 @@
     --sidebar-accent-foreground: 247 48% 38%;
     --sidebar-border: 218 25% 86%;
     --sidebar-ring: 247 64% 59%;
+
+    /* The glow behind the page, and the see-through surfaces over it (`docs/agents/ui.md`). */
+    --glow-a: 247 80% 62%;
+    --glow-b: 215 85% 62%;
+    --glow-strength: 0.09;
+    --glow-strength-home: 0.16;
+    --glass-panel: hsl(220 50% 99% / 0.86);
+    --glass-window: hsl(220 50% 99% / 0.92);
+    --glass-tint: hsl(0 0% 100% / 0.62);
+    --glass-tint-hover: hsl(247 100% 97% / 0.9);
+    --glass-field: hsl(0 0% 100% / 0.82);
+    --glass-inset: hsl(var(--background) / 0.7);
+    --glass-bar: hsl(0 0% 100% / 0.4);
+    --glass-line: hsl(230 35% 40% / 0.16);
+    --glass-shine: inset 0 1px 0 hsl(0 0% 100% / 0.9);
+    --glass-shadow: 0 24px 64px hsl(230 40% 25% / 0.18), 0 2px 8px hsl(230 40% 25% / 0.08);
+    --glass-overlay: hsl(225 35% 20% / 0.32);
+    --light-rim: hsl(247 85% 62% / 0.5);
+    --light-sheen: hsl(247 90% 68% / 0.09);
 
     --chart-1: 247 64% 59%;
     --chart-2: 173 58% 36%;
@@ -92,7 +112,7 @@
 
     --primary: 247 72% 62%;
     --primary-foreground: 0 0% 100%;
-    --primary-text: 247 90% 76%;
+    --primary-text: 247 90% 79%;
 
     --secondary: 219 38% 15%;
     --secondary-foreground: 228 100% 98%;
@@ -125,6 +145,24 @@
     --sidebar-border: 219 29% 18%;
     --sidebar-ring: 247 100% 74%;
 
+    --glow-a: 247 75% 60%;
+    --glow-b: 226 75% 55%;
+    --glow-strength: 0.15;
+    --glow-strength-home: 0.26;
+    --glass-panel: hsl(226 36% 12% / 0.84);
+    --glass-window: hsl(226 36% 12% / 0.74);
+    --glass-tint: hsl(230 60% 82% / 0.07);
+    --glass-tint-hover: hsl(240 70% 82% / 0.13);
+    --glass-field: hsl(230 50% 80% / 0.1);
+    --glass-inset: var(--glass-tint);
+    --glass-bar: hsl(228 50% 30% / 0.14);
+    --glass-line: hsl(230 60% 85% / 0.14);
+    --glass-shine: inset 0 1px 0 hsl(230 80% 92% / 0.1);
+    --glass-shadow: 0 24px 64px hsl(225 60% 2% / 0.6), 0 2px 8px hsl(225 60% 2% / 0.4);
+    --glass-overlay: hsl(225 50% 3% / 0.55);
+    --light-rim: hsl(240 100% 90% / 0.55);
+    --light-sheen: hsl(240 90% 80% / 0.1);
+
     --chart-1: 247 100% 74%;
     --chart-2: 170 55% 52%;
     --chart-3: 36 92% 60%;
@@ -141,6 +179,34 @@
     --heat-ink: #ffffff;
     --heat-ink-strong: #05070d;
     --heat-ink-swap: 54;
+  }
+
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+    :root,
+    .dark {
+      --glow-strength: 0;
+      --glow-strength-home: 0;
+      --glass-panel: hsl(var(--popover));
+      --glass-window: hsl(var(--background));
+      --glass-tint: hsl(var(--card));
+      --glass-tint-hover: hsl(var(--accent));
+      --glass-field: hsl(var(--card));
+      --glass-inset: hsl(var(--background));
+      --glass-bar: hsl(var(--sidebar));
+      --glass-line: hsl(var(--border));
+      --glass-overlay: rgb(0 0 0 / 0.8);
+      --glass-blur: none;
+      --light-rim: transparent;
+      --light-sheen: transparent;
+    }
+  }
+
+  @supports not (backdrop-filter: blur(1px)) {
+    :root,
+    .dark {
+      --glass-panel: hsl(var(--popover));
+      --glass-window: hsl(var(--background));
+    }
   }
 
   * {
@@ -490,6 +556,8 @@
 }
 
 .composer-frame[data-swapping] {
+  /* Solid, as it covers messages on its way to a lower height. */
+  background: linear-gradient(var(--glass-field) 0 0), hsl(var(--background));
   transition-property: border-color, background-color, border-radius, box-shadow, transform;
 }
 
@@ -583,6 +651,116 @@
   padding: 2rem;
 }
 
+/* Menus and panels that open over the page. A `bg-*` class passed after it makes one solid. */
+@utility glass-panel {
+  border-color: var(--glass-line);
+  background-color: var(--glass-panel);
+  box-shadow: var(--glass-shine), var(--glass-shadow);
+  backdrop-filter: var(--glass-blur, blur(28px) saturate(1.5));
+}
+
+/* Windows over a darkened page, which can be clearer. */
+@utility glass-window {
+  border-color: var(--glass-line);
+  background-color: var(--glass-window);
+  box-shadow: var(--glass-shine), var(--glass-shadow);
+  backdrop-filter: var(--glass-blur, blur(28px) saturate(1.5));
+}
+
+/* A light on the edge of the glass that follows the mouse (`hooks/useGlassLight.ts`). Needs a
+   positioned element. With reduced motion it stays at the top. */
+@utility glass-light {
+  isolation: isolate;
+
+  &::before,
+  &::after {
+    position: absolute;
+    border-radius: inherit;
+    pointer-events: none;
+    content: '';
+    opacity: 0;
+    transition: opacity 250ms var(--ease-out);
+  }
+
+  &::before {
+    inset: 0;
+    z-index: -1;
+    background: radial-gradient(
+      16rem circle at var(--light-x, 50%) var(--light-y, 0%),
+      var(--light-sheen),
+      transparent 70%
+    );
+  }
+
+  &::after {
+    inset: -1px;
+    padding: 1px;
+    background: radial-gradient(
+      11rem circle at var(--light-x, 50%) var(--light-y, 0%),
+      var(--light-rim),
+      transparent 70%
+    );
+    mask:
+      linear-gradient(#000 0 0) content-box exclude,
+      linear-gradient(#000 0 0);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover::before,
+    &:hover::after,
+    .composer-place:hover > &::before,
+    .composer-place:hover > &::after {
+      opacity: 1;
+    }
+
+    /* Nothing moves behind what is being typed. */
+    &:focus-within::before,
+    .composer-place:focus-within > &::before {
+      opacity: 0;
+    }
+  }
+}
+
+@property --glow {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
+
+/* It never moves, so it is painted once. Fainter where there is something to read. */
+@utility page-glow {
+  --glow: var(--glow-strength);
+  transition: --glow 400ms var(--ease-out);
+  background:
+    radial-gradient(
+      46rem 34rem at 12% -4% in oklab,
+      hsl(var(--glow-a) / var(--glow)),
+      hsl(var(--glow-a) / calc(var(--glow) * 0.4)) 40%,
+      hsl(var(--glow-a) / 0) 100%
+    ),
+    radial-gradient(
+      44rem 34rem at 88% 38% in oklab,
+      hsl(var(--glow-a) / calc(var(--glow) * 0.8)),
+      hsl(var(--glow-a) / calc(var(--glow) * 0.32)) 40%,
+      hsl(var(--glow-a) / 0) 100%
+    ),
+    radial-gradient(
+      52rem 30rem at 42% 104% in oklab,
+      hsl(var(--glow-b) / calc(var(--glow) * 0.95)),
+      hsl(var(--glow-b) / calc(var(--glow) * 0.38)) 40%,
+      hsl(var(--glow-b) / 0) 100%
+    ),
+    hsl(var(--background));
+
+  &:has([data-start-page]) {
+    --glow: var(--glow-strength-home);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+
 @utility debug {
   border: 1px solid red;
 }
@@ -651,6 +829,10 @@
    chat title or search snippet would push the sidebar list past its edge instead of truncating. */
 .threads-scroll [data-slot='scroll-area-viewport'] > div {
   display: block !important;
+}
+
+.threads-scroll [data-slot='scroll-area-viewport'] {
+  mask-image: linear-gradient(to bottom, transparent, black 0.5rem);
 }
 
 .chat-search-title {
@@ -794,6 +976,8 @@
 /* The thread follows new content itself, so browser scroll anchoring would only fight it. */
 .thread-scroll [data-slot='scroll-area-viewport'] {
   overflow-anchor: none;
+  /* Fades out above the composer. A color over it would show against the glow. */
+  mask-image: linear-gradient(to top, transparent, black 1.5rem);
 }
 
 /* Radix wraps content in a display: table div; a flex column keeps it full width and lets the

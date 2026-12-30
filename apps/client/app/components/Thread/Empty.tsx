@@ -194,7 +194,9 @@ const Empty = ({ name, showHints, models, findModel }: IEmpty) => {
 
   if (!showHints) {
     return (
-      <div className="flex flex-1 flex-col items-center px-1 py-6 sm:justify-center sm:px-4 sm:py-8">
+      <div
+        data-start-page
+        className="flex flex-1 flex-col items-center px-1 py-6 sm:justify-center sm:px-4 sm:py-8">
         <div className="flex w-full max-w-3xl flex-1 flex-col items-center justify-center text-center sm:flex-none">
           {greeting}
           <p className="mx-auto mt-4 max-w-2xl text-muted-foreground sm:mt-6">
@@ -209,7 +211,9 @@ const Empty = ({ name, showHints, models, findModel }: IEmpty) => {
   // What is below the picker always has the room of four tasks, so the picker stays under the pointer
   // whoever is picked. Phones keep the cards just above the composer, within thumb reach.
   return (
-    <div className="@container flex w-full flex-1 flex-col items-center px-1 py-6 text-center max-sm:[@media(max-height:700px)]:py-2.5 sm:justify-center sm:px-4 sm:py-8">
+    <div
+      data-start-page
+      className="@container flex w-full flex-1 flex-col items-center px-1 py-6 text-center max-sm:[@media(max-height:700px)]:py-2.5 sm:justify-center sm:px-4 sm:py-8">
       <div
         aria-hidden="true"
         className={clsx('flex-1 sm:hidden', isText && 'max-sm:[@media(max-height:700px)]:hidden')}

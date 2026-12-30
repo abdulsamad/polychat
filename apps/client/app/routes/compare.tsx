@@ -1415,7 +1415,7 @@ const Compare = () => {
         {isExampleRun && !hasEnoughModels && (
           <section
             aria-label="Compare your own prompt"
-            className="shrink-0 border-t border-border/70 bg-background/95 px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-center backdrop-blur-sm sm:px-5 lg:px-8 lg:pt-4 lg:pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+            className="shrink-0 border-t border-(--glass-line) bg-(--glass-bar) px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-center sm:px-5 lg:px-8 lg:pt-4 lg:pb-[max(1.25rem,env(safe-area-inset-bottom))]">
             <p className="mb-2 text-sm text-pretty text-foreground">
               Sign in or add a key to compare models on your own prompt.
             </p>
@@ -1426,7 +1426,7 @@ const Compare = () => {
         {(hasEnoughModels || (run && !isExampleRun)) && (
           <section
             aria-label="Compare setup"
-            className="shrink-0 border-t border-border/70 bg-background/95 px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm sm:px-5 lg:px-8 lg:pt-4 lg:pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+            className="shrink-0 border-t border-(--glass-line) bg-(--glass-bar) px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5 lg:px-8 lg:pt-4 lg:pb-[max(1.25rem,env(safe-area-inset-bottom))]">
             <div className="mx-auto w-full max-w-5xl min-w-0">
               {!hasEnoughModels && (
                 <p role="status" className="mb-2 px-1 text-xs text-muted-foreground">

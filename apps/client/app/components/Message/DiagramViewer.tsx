@@ -18,7 +18,7 @@ interface DiagramViewerProps {
 /** A diagram full screen, to pan and zoom. It opens fitted every time. */
 const DiagramViewer = ({ open, onOpenChange, ...image }: DiagramViewerProps) => (
   <Dialog open={open} onOpenChange={onOpenChange}>
-    <DialogContent className="flex h-[90dvh] w-[calc(100vw-2rem)] max-w-6xl flex-col gap-0 overflow-hidden p-0">
+    <DialogContent className="flex h-[90dvh] w-[calc(100vw-2rem)] max-w-6xl flex-col gap-0 overflow-hidden bg-background p-0 shadow-lg">
       <DialogTitle className="border-b px-4 py-3 pr-12 text-sm font-medium">Diagram</DialogTitle>
       <DialogDescription className="sr-only">
         Drag or use the arrow keys to move. Pinch, Ctrl and scroll, or the plus and minus keys zoom;
