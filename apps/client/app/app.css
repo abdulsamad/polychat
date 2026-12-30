@@ -55,10 +55,10 @@
     --sidebar-ring: 247 64% 59%;
 
     /* The glow behind the page, and the see-through surfaces over it (`docs/agents/ui.md`). */
-    --glow-a: 247 80% 62%;
+    --glow-a: 236 70% 62%;
     --glow-b: 215 85% 62%;
-    --glow-strength: 0.09;
-    --glow-strength-home: 0.16;
+    --glow-strength: 0.07;
+    --glow-strength-home: 0.12;
     --glass-panel: hsl(220 50% 99% / 0.86);
     --glass-window: hsl(220 50% 99% / 0.92);
     --glass-tint: hsl(0 0% 100% / 0.62);
@@ -107,7 +107,7 @@
     --card: 221 39% 11%;
     --card-foreground: 228 100% 98%;
 
-    --popover: 221 39% 11%;
+    --popover: 221 38% 9%;
     --popover-foreground: 228 100% 98%;
 
     --primary: 247 72% 62%;
@@ -145,23 +145,23 @@
     --sidebar-border: 219 29% 18%;
     --sidebar-ring: 247 100% 74%;
 
-    --glow-a: 247 75% 60%;
-    --glow-b: 226 75% 55%;
-    --glow-strength: 0.15;
-    --glow-strength-home: 0.26;
-    --glass-panel: hsl(226 36% 12% / 0.84);
-    --glass-window: hsl(226 36% 12% / 0.74);
-    --glass-tint: hsl(230 60% 82% / 0.07);
-    --glass-tint-hover: hsl(240 70% 82% / 0.13);
-    --glass-field: hsl(230 50% 80% / 0.1);
+    --glow-a: 234 60% 56%;
+    --glow-b: 220 65% 50%;
+    --glow-strength: 0.09;
+    --glow-strength-home: 0.16;
+    --glass-panel: hsl(221 38% 9% / 0.84);
+    --glass-window: hsl(221 38% 9% / 0.76);
+    --glass-tint: hsl(220 45% 82% / 0.055);
+    --glass-tint-hover: hsl(226 55% 82% / 0.1);
+    --glass-field: hsl(220 42% 80% / 0.075);
     --glass-inset: var(--glass-tint);
-    --glass-bar: hsl(228 50% 30% / 0.14);
-    --glass-line: hsl(230 60% 85% / 0.14);
+    --glass-bar: hsl(222 50% 8% / 0.35);
+    --glass-line: hsl(220 45% 85% / 0.13);
     --glass-shine: inset 0 1px 0 hsl(230 80% 92% / 0.1);
     --glass-shadow: 0 24px 64px hsl(225 60% 2% / 0.6), 0 2px 8px hsl(225 60% 2% / 0.4);
     --glass-overlay: hsl(225 50% 3% / 0.55);
-    --light-rim: hsl(240 100% 90% / 0.55);
-    --light-sheen: hsl(240 90% 80% / 0.1);
+    --light-rim: hsl(225 80% 92% / 0.5);
+    --light-sheen: hsl(225 70% 82% / 0.08);
 
     --chart-1: 247 100% 74%;
     --chart-2: 170 55% 52%;
