@@ -16,16 +16,18 @@ type StreamPart =
     ? Part
     : never;
 
+/** Short, as a phone's model button has room for about 17 letters after "Mock: ". */
 export const mockScenarios = {
   plain: 'Plain text',
   long: 'Long text',
   thinking: 'Thinking',
-  'tool-call': 'Tool call (Python)',
+  'tool-call': 'Python call',
   slow: 'Slow stream',
-  silent: 'Stops answering',
-  'rate-limit': 'Rate limit error',
-  'bad-key': 'Rejected key error',
-  'cut-off': 'Cut off halfway',
+  'reply-limit': 'Reply limit',
+  silent: 'Goes silent',
+  'cut-off': 'Cut off',
+  'rate-limit': 'Rate limit',
+  'bad-key': 'Rejected key',
 } as const;
 
 export type MockScenario = keyof typeof mockScenarios;
@@ -43,29 +45,56 @@ const getScenario = (modelId: string): MockScenario =>
 
 const PLAIN_TEXT = 'This is a scripted reply from the mock model. No provider was asked.';
 
-const LONG_TEXT = Array.from({ length: 12 }, (_, index) =>
-  [
-    `## Section ${index + 1}`,
-    'A paragraph with **bold**, *italic* and `inline code`, long enough to wrap on a narrow screen and to make the chat scroll while it arrives.',
-    '- First point\n- Second point\n- Third point',
-    `| Item | Amount |\n| --- | ---: |\n| Row ${index + 1} | ${(index + 1) * 10} |`,
-    `\`\`\`ts\nexport const section${index + 1} = () => 'a line of code that is long enough to scroll sideways on a phone';\n\`\`\``,
-  ].join('\n\n')
-).join('\n\n');
+const THINKING_TEXT = [
+  'First I look at what is being asked. It is a short question, but the answer depends on a few things that are easy to miss, so I go through them one at a time.',
+  'Then I check the numbers. The first one fits, and the second only fits if both were counted on the same day. That is worth saying, but not at length.',
+  'Last I think about how to put it. A short answer is best here, with the result first and the reason after it. Now I can write the reply.',
+].join('\n\n');
+
+/** What replies are made of that is hard to lay out, then enough plain sections to scroll. */
+const LONG_TEXT = [
+  '# Everything a reply can hold',
+  'A paragraph with **bold**, *italic* and `inline code`, and a link that can not wrap by itself: https://example.com/a/very/long/address/without/any/break/that/has/to/stay/inside/the/reply/on/a/narrow/phone',
+  '### Lists',
+  '1. First step\n   - A point inside it\n     - And one inside that\n2. Second step\n\n- [x] A task that is done\n- [ ] A task that is not',
+  '#### A fourth-level heading',
+  '> A quote, long enough to wrap on a phone so that its second line can be compared with its first.',
+  '| Region | Q1 | Q2 | Q3 | Q4 | Total | Note |\n| --- | ---: | ---: | ---: | ---: | ---: | --- |\n| North | 1,204 | 1,310 | 1,298 | 1,455 | 5,267 | A long note that has to share the row with all of the numbers before it |\n| South | 87 | 92 | 101 | 99 | 379 | Short |',
+  '| Item | Amount |\n| --- | ---: |\n| A small table | 10 |',
+  `\`\`\`ts\n${Array.from({ length: 32 }, (_, index) => `const value${index + 1} = ${index + 1}; // line ${index + 1}`).join('\n')}\nexport const wide = 'a line of code that is long enough to scroll sideways on a phone and on most desktops too';\n\`\`\``,
+  'And a formula: $$E = mc^2$$',
+  ...Array.from(
+    { length: 12 },
+    (_, index) =>
+      `## Section ${index + 1}\n\nA plain paragraph, long enough to wrap on a narrow screen and to make the chat scroll while it arrives.`
+  ),
+].join('\n\n');
 
 const start = (modelId: string): StreamPart[] => [
   { type: 'stream-start', warnings: [] },
   { type: 'response-metadata', id: 'mock-response', modelId, timestamp: new Date() },
 ];
 
-const finish = (reason: 'stop' | 'tool-calls', reasoning = 0): StreamPart => ({
-  type: 'finish',
-  finishReason: { unified: reason, raw: reason },
-  usage: {
-    inputTokens: { total: 20, noCache: 20, cacheRead: 0, cacheWrite: 0 },
-    outputTokens: { total: 10 + reasoning, text: 10, reasoning },
-  },
-});
+/** The parts and their end, with a token counted for each word. */
+const end = (
+  parts: StreamPart[],
+  reason: 'stop' | 'length' | 'tool-calls' = 'stop'
+): StreamPart[] => {
+  const count = (type: StreamPart['type']) => parts.filter((part) => part.type === type).length;
+  const text = count('text-delta') + count('tool-input-delta');
+  const reasoning = count('reasoning-delta');
+  return [
+    ...parts,
+    {
+      type: 'finish',
+      finishReason: { unified: reason, raw: reason },
+      usage: {
+        inputTokens: { total: 20, noCache: 20, cacheRead: 0, cacheWrite: 0 },
+        outputTokens: { total: text + reasoning, text, reasoning },
+      },
+    },
+  ];
+};
 
 /** A word at a time, as providers send it. */
 const toWords = (text: string) => text.match(/\s*\S+/g) ?? [];
@@ -113,20 +142,22 @@ const refuse = (statusCode: number, message: string) =>
 
 const answerToolCall = ({ prompt, tools }: StreamOptions): StreamPart[] => {
   if (prompt.at(-1)?.role === 'tool') {
-    return [...writeText('Python has run, and this is the reply after it.'), finish('stop')];
+    return end(writeText('Python has run, and this is the reply after it.'));
   }
   if (!tools?.some(({ name }) => name === 'run_python')) {
-    return [...writeText('This chat has no Python to call. Turn it on first.'), finish('stop')];
+    return end(writeText('This chat has no Python to call. Turn it on first.'));
   }
   const input = JSON.stringify({ title: 'Multiply', code: 'print(6 * 7)' });
-  return [
-    ...writeText('Let me work that out.'),
-    { type: 'tool-input-start', id: 'mock-call', toolName: 'run_python' },
-    { type: 'tool-input-delta', id: 'mock-call', delta: input },
-    { type: 'tool-input-end', id: 'mock-call' },
-    { type: 'tool-call', toolCallId: 'mock-call', toolName: 'run_python', input },
-    finish('tool-calls'),
-  ];
+  return end(
+    [
+      ...writeText('Let me work that out.'),
+      { type: 'tool-input-start', id: 'mock-call', toolName: 'run_python' },
+      { type: 'tool-input-delta', id: 'mock-call', delta: input },
+      { type: 'tool-input-end', id: 'mock-call' },
+      { type: 'tool-call', toolCallId: 'mock-call', toolName: 'run_python', input },
+    ],
+    'tool-calls'
+  );
 };
 
 const stream = (modelId: string, options: StreamOptions): ReadableStream<StreamPart> => {
@@ -139,19 +170,18 @@ const stream = (modelId: string, options: StreamOptions): ReadableStream<StreamP
 
   switch (getScenario(modelId)) {
     case 'plain':
-      return send([...writeText(PLAIN_TEXT), finish('stop')]);
+      return send(end(writeText(PLAIN_TEXT)));
     case 'long':
-      return send([...writeText(LONG_TEXT), finish('stop')], 5);
+      return send(end(writeText(LONG_TEXT)), 5);
     case 'thinking':
-      return send([
-        ...think('First I look at the question. Then I check the numbers. Now I can answer.'),
-        ...writeText(PLAIN_TEXT),
-        finish('stop', 15),
-      ]);
+      // Slow enough to look at the open thinking and to press Stop in it.
+      return send(end([...think(THINKING_TEXT), ...writeText(PLAIN_TEXT)]), 70);
     case 'tool-call':
       return send(answerToolCall(options));
     case 'slow':
-      return send([...writeText(PLAIN_TEXT), finish('stop')], 1000, 5000);
+      return send(end(writeText(PLAIN_TEXT)), 1000, 5000);
+    case 'reply-limit':
+      return send(end(writeText('This reply reached its limit before the end of'), 'length'));
     case 'silent':
       return streamThen(
         [...start(modelId), ...writeText('This reply stops in the middle of').slice(0, -1)],

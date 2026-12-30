@@ -113,7 +113,8 @@ Before handing off a change:
 2. Run `git diff --check`.
 3. Review `git status --short` for generated or accidental files.
 4. For chat UI changes, check a narrow mobile viewport, long unbroken content, composer scrolling, and code copy/download behavior.
-5. Summarize changed files, validation results, and any remaining known issue.
+5. Try a change to chats in the running app with the mock models (key `mock`, no real key needed: "Mock models" in [docs/development.md](docs/development.md)), its slow, failed and stopped replies too.
+6. Summarize changed files, validation results, and any remaining known issue.
 
 ### Don't
 
