@@ -49,8 +49,7 @@ import { useSettingsPanel } from '@/hooks/useUrlPanel';
 import ThreadsList from './ThreadsList';
 import UserSettingsDialog from './UserSettingsDialog';
 
-const PANEL = 'rounded-2xl bg-card p-1 shadow-[0_0_0_1px_hsl(var(--sidebar-border))]';
-const PANEL_ROW =
+const ROW =
   'rounded-xl transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] motion-reduce:active:scale-100 data-[active=true]:bg-accent data-[active=true]:hover:bg-accent pointer-coarse:h-11';
 
 const LEGAL_LINKS = [
@@ -173,12 +172,12 @@ const AppSidebar = () => {
       />
       <Sidebar panelRef={panelRef}>
         <FileDropOverlay className="z-20" state={importDrag && getImportDropState(importDrag)} />
-        <SidebarHeader>
-          <SidebarMenu className={PANEL}>
+        <SidebarHeader className="border-b border-sidebar-border py-3">
+          <SidebarMenu>
             <SidebarMenuItem>
               <SidebarMenuButton
                 isActive={isInNewChat}
-                className={cn(PANEL_ROW, 'h-9 font-medium')}
+                className={cn(ROW, 'h-9 font-medium')}
                 aria-current={isInNewChat ? 'page' : undefined}
                 onClick={openNewChat}>
                 <span className="-my-1 -ml-1 grid size-6 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground">
@@ -188,7 +187,7 @@ const AppSidebar = () => {
               </SidebarMenuButton>
             </SidebarMenuItem>
             <SidebarMenuItem>
-              <SidebarMenuButton asChild isActive={isCompareRoute} className={cn(PANEL_ROW, 'h-9')}>
+              <SidebarMenuButton asChild isActive={isCompareRoute} className={cn(ROW, 'h-9')}>
                 <NavLink
                   to="/compare"
                   onClick={(event) => {
@@ -212,7 +211,7 @@ const AppSidebar = () => {
             {hasSavedReports && (
               <SidebarMenuItem>
                 <SidebarMenuButton
-                  className={cn(PANEL_ROW, 'h-9')}
+                  className={cn(ROW, 'h-9')}
                   aria-haspopup="dialog"
                   onClick={() => {
                     setOpenMobile(false);
@@ -225,13 +224,11 @@ const AppSidebar = () => {
             )}
           </SidebarMenu>
         </SidebarHeader>
-        <SidebarContent className="overflow-hidden px-2 py-px">
-          <div className={cn(PANEL, 'flex min-h-0 flex-1 flex-col overflow-hidden p-0')}>
-            <ThreadsList />
-          </div>
+        <SidebarContent className="gap-0 overflow-hidden">
+          <ThreadsList />
         </SidebarContent>
-        <SidebarFooter>
-          <SidebarMenu className={cn(isLoaded && PANEL)}>
+        <SidebarFooter className="border-t border-sidebar-border pt-3">
+          <SidebarMenu>
             {/* Signed out there is no account to show, so its two actions sit in plain view.
                 Nothing until Clerk knows which, so a signed-in visitor never sees "Sign in". While an
                 account stands in for sign-in, its name isn't known and neither action works. */}
@@ -242,7 +239,7 @@ const AppSidebar = () => {
                     <SidebarMenuButton
                       size="lg"
                       className={cn(
-                        PANEL_ROW,
+                        ROW,
                         'data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground pointer-coarse:h-12'
                       )}>
                       <Avatar className="h-8 w-8 rounded-lg">
@@ -289,14 +286,14 @@ const AppSidebar = () => {
             ) : (
               <>
                 <SidebarMenuItem>
-                  <SidebarMenuButton className={PANEL_ROW} onClick={openSettings}>
+                  <SidebarMenuButton className={ROW} onClick={openSettings}>
                     <SettingsIcon />
                     <span>Settings</span>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
                 {canSignIn && (
                   <SidebarMenuItem>
-                    <SidebarMenuButton className={PANEL_ROW} onClick={signIn}>
+                    <SidebarMenuButton className={ROW} onClick={signIn}>
                       <LogInIcon />
                       <span>Sign in</span>
                     </SidebarMenuButton>

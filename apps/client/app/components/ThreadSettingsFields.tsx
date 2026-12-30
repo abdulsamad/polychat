@@ -4,7 +4,7 @@ import { useAtomValue } from 'jotai';
 import { GlobeIcon, ImagesIcon, PlusIcon, TerminalIcon, type LucideIcon } from 'lucide-react';
 
 import type { enabledModelsType, profilesType } from 'utils';
-import { getHostedReasoning, getProfileSampling, imageSizes, profileGroups, profiles } from 'utils';
+import { getHostedReasoning, getProfileSampling, imageSizes, profiles } from 'utils';
 
 import {
   assistantsAtom,
@@ -63,14 +63,13 @@ import { Input } from '@/components/ui/input';
 import {
   Select,
   SelectContent,
-  SelectGroup,
   SelectItem,
-  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import AssistantNoticeText from '@/components/AssistantNoticeText';
+import AssistantSelect from '@/components/AssistantSelect';
 import ContextLength from '@/components/ContextLength';
 import { ModelCombobox } from '@/components/ModelCombobox';
 import ReplyLimit from '@/components/ReplyLimit';
@@ -86,11 +85,6 @@ type ThreadSettings = IThreadSettings<enabledModelsType>;
 
 /** An empty field means "use the default"; 0 is a real value for temperature, top P and seed. */
 const optionalNumber = (value: string) => (value === '' ? undefined : Number(value));
-
-/** Tells a saved assistant's id from a built-in profile's code in the picker. */
-const ASSISTANT_VALUE = 'assistant:';
-/** Custom only carries a saved assistant's instructions. */
-const builtInGroups = profileGroups.filter(([category]) => category !== 'personal');
 
 const fixButton = 'h-auto justify-start p-0 text-xs';
 
@@ -673,42 +667,14 @@ const ThreadSettingsFields = ({
               ) : (
                 assistantLabel
               )}
-              <Select
+              <AssistantSelect
+                id={id('profile')}
                 disabled={disabled}
-                value={assistant ? `${ASSISTANT_VALUE}${assistant.id}` : profile}
-                onValueChange={(value) => {
-                  const picked = assistants.find(({ id }) => `${ASSISTANT_VALUE}${id}` === value);
-                  if (picked) onPickAssistant(picked);
-                  else onPickProfile(value as profilesType);
-                }}>
-                <SelectTrigger id={id('profile')} className={fieldClassName}>
-                  <SelectValue placeholder="Assistant" />
-                </SelectTrigger>
-                <SelectContent>
-                  {assistants.length > 0 && (
-                    <SelectGroup>
-                      <SelectLabel className="text-muted-foreground">Your assistants</SelectLabel>
-                      {assistants.map(({ id, name }) => (
-                        <SelectItem key={id} value={`${ASSISTANT_VALUE}${id}`}>
-                          {name}
-                        </SelectItem>
-                      ))}
-                    </SelectGroup>
-                  )}
-                  {builtInGroups.map(([category, items]) => (
-                    <SelectGroup key={category}>
-                      <SelectLabel className="text-muted-foreground capitalize">
-                        {category}
-                      </SelectLabel>
-                      {items.map(({ code, text }) => (
-                        <SelectItem key={code} value={code}>
-                          {text}
-                        </SelectItem>
-                      ))}
-                    </SelectGroup>
-                  ))}
-                </SelectContent>
-              </Select>
+                settings={settings}
+                className={fieldClassName}
+                onPickAssistant={onPickAssistant}
+                onPickProfile={onPickProfile}
+              />
               {!isFlat && assistantButtons}
               <AssistantNoticeText
                 className={isFlat ? 'pt-1' : 'px-1'}

@@ -9,6 +9,7 @@ import { DemoFileError } from '@/utils/demo-files';
 import { isTurnTaken, takeTurn } from '@/utils/take-turn';
 
 import {
+  getDefaultThreadName,
   assistantsAtom,
   cancelQueuedChatJobAtom,
   clearThreadChatErrorAtom,
@@ -212,6 +213,7 @@ const useSubmitMessage = () => {
       const id = crypto.randomUUID();
       const assistantMessageId = crypto.randomUUID();
       const createdAt = getTime(new Date());
+      const isFirstMessage = isNewPrompt && !store.get(messagesAtom).length;
       const assistants = store.get(assistantsAtom);
       const assistant = findAssistant(assistants, requestSettings);
       const project = store.get(threadProjectAtom);
@@ -249,8 +251,7 @@ const useSubmitMessage = () => {
           // An edited first message also has no history, but its chat had content before. One
           // sent again in place (`retry`) with nothing before it is still the first thing asked,
           // so cancelling it empties the chat like any first prompt.
-          isFirstPrompt:
-            !history.length && (retry ? true : isNewPrompt && !store.get(messagesAtom).length),
+          isFirstPrompt: !history.length && (Boolean(retry) || isFirstMessage),
         },
         { ahead: Boolean(retry), afterPrompt: retry?.after }
       );
@@ -261,6 +262,24 @@ const useSubmitMessage = () => {
         if (switchTo) {
           setThread((current) =>
             current?.id === thread.id ? { ...current, settings: requestSettings } : current
+          );
+        }
+        if (isFirstMessage) {
+          // An empty chat can stay open for days: it begins now, and the list goes by this date. So
+          // does the name of one that only gets a file.
+          setThread((current) =>
+            current?.id === thread.id
+              ? {
+                  ...current,
+                  metadata: {
+                    ...current.metadata,
+                    timestamp: createdAt,
+                    ...(current.metadata.nameSource === 'default' && {
+                      name: getDefaultThreadName(new Date(createdAt)),
+                    }),
+                  },
+                }
+              : current
           );
         }
         if (promptName) {

@@ -1,7 +1,15 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAtomValue, useSetAtom } from 'jotai';
 import clsx from 'clsx';
-import { HatGlassesIcon } from 'lucide-react';
+import {
+  ChartColumnIcon,
+  FileTextIcon,
+  HatGlassesIcon,
+  LanguagesIcon,
+  SendHorizonalIcon,
+  SquareTerminalIcon,
+  type LucideIcon,
+} from 'lucide-react';
 
 import { profiles } from 'utils';
 
@@ -10,19 +18,36 @@ import {
   assistantsAtom,
   byokProviderRequestAtom,
   threadAssistantAtom,
+  threadAssistantNoticeAtom,
   threadAtom,
   threadSettingsOpenAtom,
 } from '@/store';
 import { getActiveProfile } from '@/utils/assistants';
 import { getPaletteShortcut } from '@/utils/palette-shortcut';
+import { getStarterTasks, type StarterTask } from '@/utils/starter-tasks';
+import { cn } from '@/utils';
+import AssistantNoticeText from '@/components/AssistantNoticeText';
 import { Button } from '@/components/ui/button';
+import type { ModelOption } from '@/hooks/useByokModelAvailability';
+import { composerAtom } from '@/hooks/useChatTools';
 import { useSettingsPanel } from '@/hooks/useUrlPanel';
+import AssistantPicker from './AssistantPicker';
 import DemoCards from './DemoCards';
+import { START_CARD, START_CARD_ICON } from './start-card';
 
 interface IEmpty {
   name: string;
   showHints: boolean;
+  models: readonly ModelOption[];
+  findModel: (name: string) => ModelOption | undefined;
 }
+
+const taskIcons: Record<StarterTask['id'], LucideIcon> = {
+  summarize: FileTextIcon,
+  python: SquareTerminalIcon,
+  chart: ChartColumnIcon,
+  write: LanguagesIcon,
+};
 
 interface EmptyTip {
   before: string;
@@ -32,18 +57,6 @@ interface EmptyTip {
 }
 
 const emptyTips: readonly EmptyTip[] = [
-  {
-    before: 'Open ',
-    link: 'chat settings',
-    after: ' to change the assistant.',
-    target: 'thread',
-  },
-  {
-    before: 'Turn on "Remember the chat" in ',
-    link: 'chat settings',
-    after: ' so replies know what came before.',
-    target: 'thread',
-  },
   {
     before: 'Turn on text-to-speech from ',
     link: 'chat settings',
@@ -76,12 +89,16 @@ const swapClass =
   'col-start-1 row-start-1 transition-[opacity,filter] duration-150 ease-out motion-reduce:transition-none';
 const hiddenClass = 'pointer-events-none opacity-0 blur-[2px]';
 
-const Empty = ({ name, showHints }: IEmpty) => {
+const Empty = ({ name, showHints, models, findModel }: IEmpty) => {
   const thread = useAtomValue(threadAtom);
   const assistants = useAtomValue(assistantsAtom);
   const assistant = useAtomValue(threadAssistantAtom);
   const profile = thread && getActiveProfile(assistants, thread.settings);
-  const isTextModel = (thread?.settings.modelType ?? 'text') === 'text';
+  const composer = useAtomValue(composerAtom);
+  const modelType =
+    (thread && findModel(thread.settings.model)?.type) ?? thread?.settings.modelType ?? 'text';
+  const isText = modelType === 'text';
+  const notice = useAtomValue(threadAssistantNoticeAtom);
   const setThreadSettingsOpen = useSetAtom(threadSettingsOpenAtom);
   const { openSettings } = useSettingsPanel();
   const setByokProviderRequest = useSetAtom(byokProviderRequestAtom);
@@ -89,14 +106,17 @@ const Empty = ({ name, showHints }: IEmpty) => {
   const { isChatLoading, isQueued, submitMessage } = useSubmitMessage();
   const isIncognito = Boolean(thread?.metadata.incognito);
 
-  const hints = useMemo(() => profiles.find(({ code }) => code === profile)?.hints, [profile]);
-  const profileDescription = useMemo(
-    () => profiles.find(({ code }) => code === profile)?.description,
-    [profile]
-  );
-  const description =
-    assistant && isTextModel ? `Chatting with ${assistant.name}` : profileDescription;
-  const [tip, setTip] = useState(emptyTips[0]);
+  const profileInfo = profiles.find(({ code }) => code === profile);
+  const prompts: readonly string[] = (isText && profileInfo?.hints) || [];
+  const tasks = isText && profile === 'normal' ? getStarterTasks(composer?.taskAccept) : [];
+  const description = !isText
+    ? `Describe the ${modelType} you want.`
+    : assistant
+      ? 'Follows the instructions you wrote.'
+      : profileInfo?.description;
+  const [randomTip, setTip] = useState(emptyTips[0]);
+  // Only a text model has something to read aloud.
+  const tip = isText || randomTip.target !== 'thread' ? randomTip : emptyTips[1];
   const [shouldWave] = useState(() => !hasWaved());
 
   useEffect(() => {
@@ -112,117 +132,198 @@ const Empty = ({ name, showHints }: IEmpty) => {
     setTip(nextTip);
   }, []);
 
-  const showPrompts = Boolean(description && hints?.length);
-  const showDescription = showPrompts || Boolean(assistant && isTextModel);
+  const hasCards = tasks.length + prompts.length > 0;
+  const tipLine = showHints && (
+    <p
+      className={clsx(
+        'mx-auto hidden max-w-2xl px-4 text-center text-xs leading-5 text-muted-foreground sm:block sm:text-sm',
+        hasCards ? 'mt-8' : 'mt-5'
+      )}>
+      Tip: {tip.before}
+      {tip.link && (
+        <Button
+          type="button"
+          variant="link"
+          className="h-auto p-0 text-inherit underline underline-offset-2"
+          onClick={() => {
+            if (tip.target === 'thread') {
+              setThreadSettingsOpen(true);
+              return;
+            }
 
-  // Phones keep the greeting centered and the prompts just above the composer, within thumb reach.
-  return (
-    <div className="flex flex-1 flex-col items-center px-1 py-6 sm:justify-center sm:px-4 sm:py-8">
-      <div className="flex w-full max-w-3xl flex-1 flex-col items-center justify-center text-center sm:flex-none">
-        {/* The greeting and its incognito version share one cell and cross-fade, so the switch in
-            the header never moves anything here. */}
-        <h1 className="grid text-2xl font-semibold tracking-tight text-balance sm:text-3xl lg:text-4xl">
-          <span
-            aria-hidden={isIncognito || undefined}
-            className={clsx(swapClass, isIncognito && hiddenClass)}>
-            <span
-              role="img"
-              className={clsx('mr-2 inline-block origin-[70%_70%]', shouldWave && 'animate-wave')}
-              aria-hidden={true}>
-              👋
-            </span>
-            Hi <span className={clsx(name && 'capitalize')}>{name || 'there'}</span>,
-          </span>
-          <span
-            aria-hidden={!isIncognito || undefined}
-            className={clsx(
-              swapClass,
-              'inline-flex items-center justify-center gap-3',
-              !isIncognito && hiddenClass
-            )}>
-            <HatGlassesIcon aria-hidden="true" className="size-[1em] shrink-0" />
-            Incognito chat
-          </span>
-        </h1>
-        {/* Before the composer opens, say what PolyChat is; the profile only matters once chatting. */}
-        {!showHints ? (
+            // The tip is about pasting a key, so Settings opens at the key field.
+            setByokProviderRequest('any');
+            openSettings('byok');
+          }}>
+          {tip.link}
+        </Button>
+      )}
+      {tip.after}
+    </p>
+  );
+
+  const greeting = (
+    /* The greeting and its incognito version share one cell and cross-fade, so the switch in
+            the header never moves anything here. */
+    <h1 className="grid text-2xl font-semibold tracking-tight text-balance sm:text-3xl lg:text-4xl">
+      <span
+        aria-hidden={isIncognito || undefined}
+        className={clsx(swapClass, isIncognito && hiddenClass)}>
+        <span
+          role="img"
+          className={clsx('mr-2 inline-block origin-[70%_70%]', shouldWave && 'animate-wave')}
+          aria-hidden={true}>
+          👋
+        </span>
+        Hi <span className={clsx(name && 'capitalize')}>{name || 'there'}</span>,
+      </span>
+      <span
+        aria-hidden={!isIncognito || undefined}
+        className={clsx(
+          swapClass,
+          'inline-flex items-center justify-center gap-3',
+          !isIncognito && hiddenClass
+        )}>
+        <HatGlassesIcon aria-hidden="true" className="size-[1em] shrink-0" />
+        Incognito chat
+      </span>
+    </h1>
+  );
+
+  if (!showHints) {
+    return (
+      <div className="flex flex-1 flex-col items-center px-1 py-6 sm:justify-center sm:px-4 sm:py-8">
+        <div className="flex w-full max-w-3xl flex-1 flex-col items-center justify-center text-center sm:flex-none">
+          {greeting}
           <p className="mx-auto mt-4 max-w-2xl text-muted-foreground sm:mt-6">
             Chat with many AI models in one place.
           </p>
-        ) : showDescription || isIncognito ? (
-          <div className="mx-auto mt-4 grid max-w-2xl text-muted-foreground sm:mt-6">
-            {showDescription && (
-              <blockquote
-                aria-hidden={isIncognito || undefined}
-                className={clsx(
-                  swapClass,
-                  assistant ? '[overflow-wrap:anywhere]' : 'italic',
-                  isIncognito && hiddenClass
-                )}>
-                {description}
-              </blockquote>
-            )}
-            {/* With no description to swap with, the hidden line would only leave a gap. */}
-            {(showDescription || isIncognito) && (
-              <p
-                aria-hidden={!isIncognito || undefined}
-                className={clsx(swapClass, 'text-balance', !isIncognito && hiddenClass)}>
-                Not saved. Ends when this tab closes or reloads.
-              </p>
-            )}
-          </div>
-        ) : null}
+        </div>
+        <DemoCards />
       </div>
-      {/* Before someone can chat, the example chats show what a reply can be. */}
-      {!showHints && <DemoCards />}
-      {showPrompts && showHints && (
-        <section className="mt-6 w-full max-w-3xl" aria-labelledby="empty-prompts-heading">
-          <h2
-            id="empty-prompts-heading"
-            className="mb-2 text-left text-xs font-medium text-muted-foreground sm:my-3 sm:text-center sm:text-base sm:font-semibold sm:text-foreground">
-            Try a prompt
-          </h2>
-          <div className="-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-2 overflow-x-auto overscroll-x-contain px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 sm:pb-0 [&::-webkit-scrollbar]:hidden">
-            {hints!.map((hint, index) => (
-              <Button
-                key={hint}
-                style={{ animationDelay: `${index * 40}ms` }}
-                variant="outline"
-                onClick={() => void submitMessage(hint)}
-                disabled={isChatLoading || isQueued}
-                className="empty-hint-entry h-auto w-[15rem] min-w-0 shrink-0 snap-start items-start justify-start rounded-xl bg-card/70 px-3 py-3 text-left shadow-sm hover:border-primary/50 hover:bg-accent/70 sm:h-full sm:w-auto">
-                <p className="line-clamp-3 max-w-full whitespace-break-spaces [overflow-wrap:anywhere] sm:line-clamp-none">
-                  {hint}
-                </p>
-              </Button>
-            ))}
-          </div>
-        </section>
-      )}
-      {showHints && (
-        <p className="mx-auto mt-10 hidden max-w-2xl border-t border-border/60 px-4 pt-4 text-center text-xs leading-5 text-muted-foreground sm:block sm:text-sm">
-          Tip: {tip.before}
-          {tip.link && (
-            <Button
-              type="button"
-              variant="link"
-              className="h-auto p-0 text-inherit underline underline-offset-2"
-              onClick={() => {
-                if (tip.target === 'thread') {
-                  setThreadSettingsOpen(true);
-                  return;
-                }
+    );
+  }
 
-                // The tip is about pasting a key, so Settings opens at the key field.
-                setByokProviderRequest('any');
-                openSettings('byok');
-              }}>
-              {tip.link}
-            </Button>
-          )}
-          {tip.after}
-        </p>
+  // What is below the picker always has the room of four tasks, so the picker stays under the pointer
+  // whoever is picked. Phones keep the cards just above the composer, within thumb reach.
+  return (
+    <div className="@container flex w-full flex-1 flex-col items-center px-1 py-6 text-center max-sm:[@media(max-height:700px)]:py-2.5 sm:justify-center sm:px-4 sm:py-8">
+      <div
+        aria-hidden="true"
+        className={clsx('flex-1 sm:hidden', isText && 'max-sm:[@media(max-height:700px)]:hidden')}
+      />
+      {greeting}
+      {thread && isText && (
+        <div className="mt-5 max-w-full max-sm:[@media(max-height:700px)]:mt-3 sm:mt-6">
+          <AssistantPicker thread={thread} availability={{ models, findModel }} />
+        </div>
       )}
+      <div
+        className={clsx(
+          'flex w-full max-w-3xl flex-col items-center sm:flex-none',
+          isText
+            ? 'min-h-[26.5rem] flex-[4_1_0px] max-sm:[@media(max-height:700px)]:min-h-fit @min-[30.5rem]:min-h-[18.5rem]'
+            : 'flex-1'
+        )}>
+        <div className="mt-3 grid max-w-2xl max-sm:[@media(max-height:700px)]:mt-2 text-sm text-muted-foreground sm:text-base">
+          <p
+            aria-hidden={isIncognito || undefined}
+            className={clsx(swapClass, 'text-balance', isIncognito && hiddenClass)}>
+            {description}
+          </p>
+          <p
+            aria-hidden={!isIncognito || undefined}
+            className={clsx(swapClass, 'text-balance', !isIncognito && hiddenClass)}>
+            Not saved. Ends when this tab closes or reloads.
+          </p>
+        </div>
+        <AssistantNoticeText
+          notice={notice}
+          className="mt-2 text-balance"
+          onAddProviderKey={(provider) => {
+            setByokProviderRequest(provider);
+            openSettings('byok');
+          }}
+        />
+        {!hasCards && tipLine}
+        {hasCards && (
+          <section
+            aria-labelledby="start-heading"
+            className="mt-auto w-full pt-6 text-left max-sm:[@media(max-height:700px)]:pt-4 sm:mt-0 sm:pt-8">
+            {tasks.length > 0 && (
+              <>
+                <h2 id="start-heading" className="sr-only">
+                  Start with a task
+                </h2>
+                <ul role="list" className="grid grid-cols-2 gap-2.5 sm:gap-3">
+                  {tasks.map((task, index) => {
+                    const Icon = taskIcons[task.id];
+                    return (
+                      <li key={task.id} className="min-w-0">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          aria-label={task.title}
+                          aria-describedby={`task-${task.id}`}
+                          style={{ animationDelay: `${index * 40}ms` }}
+                          onClick={() => composer?.startTask(task)}
+                          className={cn(
+                            START_CARD,
+                            'w-full flex-col justify-start gap-2 max-sm:[@media(max-height:700px)]:gap-1.5 max-sm:[@media(max-height:700px)]:py-2.5 font-normal whitespace-normal @min-[30.5rem]:flex-row @min-[30.5rem]:gap-3 @min-[30.5rem]:p-4'
+                          )}>
+                          <span className={START_CARD_ICON}>
+                            <Icon aria-hidden="true" />
+                          </span>
+                          <span className="grid min-w-0 gap-1">
+                            <span className="text-sm font-medium text-foreground">
+                              {task.title}
+                            </span>
+                            <span
+                              id={`task-${task.id}`}
+                              className="text-xs text-pretty text-muted-foreground max-sm:[@media(max-height:700px)]:hidden">
+                              {task.line}
+                            </span>
+                          </span>
+                        </Button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
+            )}
+            {prompts.length > 0 && (
+              <>
+                <h2 id="start-heading" className="sr-only">
+                  Try a prompt
+                </h2>
+                <ul role="list" className="grid gap-2 sm:gap-3 @min-[30.5rem]:grid-cols-2">
+                  {prompts.map((prompt, index) => (
+                    <li key={prompt} className="min-w-0">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        style={{ animationDelay: `${index * 40}ms` }}
+                        onClick={() => void submitMessage(prompt)}
+                        disabled={isChatLoading || isQueued}
+                        className={cn(
+                          START_CARD,
+                          'w-full items-center justify-between font-normal whitespace-normal @min-[30.5rem]:px-4'
+                        )}>
+                        <span className="min-w-0 [overflow-wrap:anywhere]">{prompt}</span>
+                        <SendHorizonalIcon
+                          aria-hidden="true"
+                          className="size-3.5! text-muted-foreground"
+                        />
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </section>
+        )}
+        {hasCards && tipLine}
+      </div>
     </div>
   );
 };
