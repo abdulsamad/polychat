@@ -9,6 +9,7 @@ import {
   updateThreadSettingsAtom,
 } from '@/store';
 import { getActiveProfile } from '@/utils/assistants';
+import type { StarterTask, TaskAccept } from '@/utils/starter-tasks';
 import {
   getPythonUnavailable,
   getSearchUnavailable,
@@ -30,6 +31,10 @@ export const composerAtom = atom<{
   model?: ModelOption;
   /** Attaches a picture of the chat for the next message to change. Unset where nothing can. */
   editPicture?: (picture: ImageAttachment) => void;
+  /** The files its starter tasks can open. Unset until the model is known. */
+  taskAccept?: TaskAccept;
+  /** Opens the task's file or starts its message. Call it within the press, or no file can open. */
+  startTask: (task: StarterTask) => void;
 } | null>(null);
 
 /** Whether the composer's model picker is open, so that more than its button can open it. */
