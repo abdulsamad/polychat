@@ -19,7 +19,7 @@ import { useLocation } from 'react-router';
 import { toast } from 'sonner';
 import { languages } from 'utils';
 
-import { configAtom, threadAtom, threadSettingsOpenAtom } from '@/store';
+import { configAtom, openThreadHasMessagesAtom, threadAtom, threadSettingsOpenAtom } from '@/store';
 import { builtInProfiles } from '@/utils/assistants';
 import { useSettingsPanel } from '@/hooks/useUrlPanel';
 import { byokProviders } from '@/components/AppSidebar/UserSettings/shared';
@@ -33,13 +33,15 @@ const themes = [
 
 /** What a chat's settings and the defaults for new ones both hold. */
 const CHAT_KEYWORDS =
-  'model assistant temperature top p context history earlier messages speak results aloud detailed usage bar tokens input output prices cost time speed credits';
+  'temperature top p context history earlier messages speak results aloud detailed usage bar tokens input output prices cost time speed credits';
 
 /** The parts of Settings. All but the theme only open their place there. */
 export const useSettingsActions = (): Action[] => {
   const { theme = 'system', setTheme } = useTheme();
   const { language } = useAtomValue(configAtom);
   const thread = useAtomValue(threadAtom);
+  const hasAssistantRow =
+    useAtomValue(openThreadHasMessagesAtom) && (thread?.settings.modelType ?? 'text') === 'text';
   // The other pages have no button for the chat's settings, though a chat may still be loaded.
   const hasChat = useLocation().pathname === `/${thread?.id}`;
   const setChatSettingsOpen = useSetAtom(threadSettingsOpenAtom);
@@ -51,7 +53,8 @@ export const useSettingsActions = (): Action[] => {
           {
             id: 'chat-settings',
             label: 'Chat settings',
-            keywords: `this ${CHAT_KEYWORDS}`,
+            // An empty chat picks its assistant on its page, and only text models take one.
+            keywords: `this ${hasAssistantRow ? 'assistant ' : ''}${CHAT_KEYWORDS}`,
             icon: Settings2Icon,
             detail: 'This chat',
             run: () => setChatSettingsOpen(true),
@@ -108,7 +111,7 @@ export const useSettingsActions = (): Action[] => {
     {
       id: 'defaults',
       label: 'Chat defaults',
-      keywords: `new ${CHAT_KEYWORDS}`,
+      keywords: `new model assistant ${CHAT_KEYWORDS}`,
       icon: SlidersHorizontalIcon,
       run: () => openSettings('defaults'),
     },

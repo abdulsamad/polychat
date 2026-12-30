@@ -74,8 +74,6 @@ interface ModelComboboxProps {
   /** The trigger's id, so a field label can name it. */
   id?: string;
   className?: string;
-  /** Beside the chosen model's name on the default button. */
-  badge?: ReactNode;
   // Opens the picker on mount, for a slot the user just added.
   defaultOpen?: boolean;
   /** Controls the picker; leave unset to let it manage its own state. */
@@ -792,7 +790,6 @@ const PickerShell = ({
           {trigger}
         </DrawerTrigger>
         <DrawerContent
-          data-model-combobox-popover
           onCloseAutoFocus={onClosed}
           className="h-[min(85dvh,40rem)] rounded-t-2xl pb-[env(safe-area-inset-bottom)]">
           <DrawerHeader className="flex items-center gap-2 px-4 pt-3 pb-2 text-left">
@@ -819,7 +816,6 @@ const PickerShell = ({
           popoverClassName
         )}
         data-vaul-no-drag
-        data-model-combobox-popover
         onCloseAutoFocus={onClosed}
         collisionPadding={8}
         align={align}>
@@ -847,7 +843,6 @@ export const ModelCombobox = ({
   disabled,
   id,
   className,
-  badge,
   defaultOpen = false,
   open: controlledOpen,
   onOpenChange,
@@ -891,7 +886,6 @@ export const ModelCombobox = ({
               </span>
             )}
           </SelectValue>
-          {badge}
         </SelectTrigger>
         <SelectContent className="w-[--radix-select-trigger-width] max-w-[calc(100vw-1rem)] min-w-0">
           <ModelOptionContent models={models} />
@@ -918,7 +912,6 @@ export const ModelCombobox = ({
           {selectedModel ? getDisplayName(selectedModel) : placeholder}
         </span>
       </span>
-      {badge}
       <ChevronsUpDown className="ml-2 size-4 shrink-0 opacity-50" />
     </Button>
   );

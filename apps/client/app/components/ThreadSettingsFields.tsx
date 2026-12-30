@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from 'react';
 
 import { useAtomValue } from 'jotai';
-import { GlobeIcon, ImagesIcon, PlusIcon, TerminalIcon, type LucideIcon } from 'lucide-react';
+import { GlobeIcon, ImagesIcon, TerminalIcon, type LucideIcon } from 'lucide-react';
 
 import type { enabledModelsType, profilesType } from 'utils';
 import { getHostedReasoning, getProfileSampling, imageSizes, profiles } from 'utils';
@@ -17,7 +17,7 @@ import { projectWithFilesAtom } from '@/store/projects';
 import {
   findAssistant,
   getActiveProfile,
-  getDeletedAssistantName,
+  getDeletedAssistantText,
   type Assistant,
 } from '@/utils/assistants';
 import { cn, IS_SPEECH_SYNTHESIS_SUPPORTED } from '@/utils';
@@ -57,7 +57,6 @@ import {
 import { getVideoPrice, getVideoSettingOptions, getVideoSettings } from '@/utils/video-settings';
 import { useHasProviderKey, useProviderKeyStatus } from '@/hooks/useProviderKeyStatus';
 import type { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -92,10 +91,6 @@ const fixButton = 'h-auto justify-start p-0 text-xs';
 const flatFixButton =
   'text-left whitespace-normal pointer-coarse:-mt-4 pointer-coarse:-mb-3 pointer-coarse:pt-4 pointer-coarse:pb-3';
 
-/** Beside a field's label: 44px to a finger, upward, as the field is right below. */
-const flatLabelButton =
-  'pointer-coarse:-mt-5.5 pointer-coarse:-mb-1.5 pointer-coarse:min-w-11 pointer-coarse:pt-5.5 pointer-coarse:pb-1.5';
-
 interface ToggleRowProps {
   name: string;
   title: string;
@@ -127,6 +122,8 @@ interface ThreadSettingsFieldsProps {
   scope: 'chat' | 'defaults';
   /** Locks the model and profile while saved defaults load. */
   disabled?: boolean;
+  /** A chat with no messages has a picker on its page instead. */
+  isAssistantHidden?: boolean;
   /** A line under the model, e.g. why a saved default isn't shown. */
   modelNotice?: ReactNode;
   availability: Pick<ModelAvailability, 'models' | 'findModel'>;
@@ -136,7 +133,8 @@ interface ThreadSettingsFieldsProps {
   onPickProfile: (profile: profilesType) => void;
   /** Opens the form for `id`, or for a new assistant. */
   onOpenAssistantForm: (id?: string) => void;
-  onModelChange: (model: string) => void;
+  /** Left out for a chat, whose model is picked in the composer. */
+  onModelChange?: (model: string) => void;
   onChange: (update: Partial<ThreadSettings>) => void;
   onOpenSettings: (target: UserSettingsScrollTarget) => void;
   onAddProviderKey: (provider: ByokProvider) => void;
@@ -152,6 +150,7 @@ const ThreadSettingsFields = ({
   settings,
   scope,
   disabled = false,
+  isAssistantHidden = false,
   modelNotice,
   availability: { models, findModel },
   assistantNotice,
@@ -177,7 +176,6 @@ const ThreadSettingsFields = ({
   const workspaceReady = useAtomValue(workspaceReadyAtom);
   const assistant = findAssistant(assistants, settings);
   const profile = getActiveProfile(assistants, settings);
-  const deletedAssistantName = getDeletedAssistantName(assistants, settings);
   const isDefaults = scope === 'defaults';
   const isFlat = !isDefaults;
   const selectedModel = findModel(model);
@@ -328,7 +326,7 @@ const ThreadSettingsFields = ({
     onChange({ modelConfig: { ...modelConfig, ...update } } as Partial<ThreadSettings>);
   // Model settings reset when the model changes, so defaults name the model they are for.
   const modelName = selectedModel?.text ?? 'this model';
-  const fieldLabel = isFlat ? flatTitle : cn('ml-1', flatTitle);
+  const fieldLabel = cn('ml-1', flatTitle);
   const fieldClassName = cn(
     'pointer-coarse:h-11',
     isDefaults && 'bg-background/70',
@@ -556,57 +554,83 @@ const ThreadSettingsFields = ({
       ? [['Pictures', noPicturesNote] as const]
       : []),
   ];
-  // Ollama has no key: its models run on the person's own server.
-  const keyBadge = isFlat && isByokModelAvailable && (
-    <Badge
-      variant="outline"
-      className="ml-auto shrink-0 border-transparent bg-primary/[0.07] px-1.5 font-medium text-primary">
-      {modelProvider === 'ollama' ? 'Your server' : 'Own key'}
-    </Badge>
-  );
-  const assistantLabel = (
-    <label htmlFor={id('profile')} className={fieldLabel}>
-      Assistant
-    </label>
-  );
-  const assistantButtons = workspaceReady && (
-    <div
+  const editAssistantButton = workspaceReady && assistant && (
+    <Button
+      type="button"
+      variant="link"
+      aria-label={isFlat ? `Edit ${assistant.name}` : undefined}
       className={cn(
-        'flex',
-        isFlat ? 'gap-4 pointer-coarse:gap-1' : 'flex-wrap gap-x-4 gap-y-1 px-1'
-      )}>
-      {assistant && (
-        <Button
-          type="button"
-          variant="link"
-          aria-label={isFlat ? `Edit ${assistant.name}` : undefined}
-          className={cn(
-            'h-auto min-w-0 max-w-full p-0 text-xs font-medium',
-            isFlat ? flatLabelButton : 'pointer-coarse:min-h-11'
-          )}
-          onClick={() => onOpenAssistantForm(assistant.id)}>
-          {isFlat ? 'Edit' : <span className="truncate">Edit {assistant.name}</span>}
-        </Button>
+        'h-auto max-w-full p-0 text-xs font-medium pointer-coarse:min-h-11',
+        isFlat ? 'pointer-coarse:min-w-11' : 'min-w-0'
       )}
-      <Button
-        type="button"
-        variant="link"
-        aria-label={isFlat ? 'New assistant' : undefined}
-        className={cn(
-          'h-auto p-0 text-xs font-medium',
-          isFlat ? cn('gap-1 [&_svg]:size-3.5', flatLabelButton) : 'pointer-coarse:min-h-11'
-        )}
-        onClick={() => onOpenAssistantForm()}>
-        {isFlat ? (
-          <>
-            <PlusIcon aria-hidden="true" />
-            New
-          </>
-        ) : (
-          'New assistant'
-        )}
-      </Button>
-    </div>
+      onClick={() => onOpenAssistantForm(assistant.id)}>
+      {isFlat ? 'Edit' : <span className="truncate">Edit {assistant.name}</span>}
+    </Button>
+  );
+  const assistantSelect = (
+    <AssistantSelect
+      id={id('profile')}
+      disabled={disabled}
+      settings={settings}
+      className={cn(fieldClassName, isFlat && 'w-44 min-w-0')}
+      align={isFlat ? 'end' : undefined}
+      onPickAssistant={onPickAssistant}
+      onPickProfile={onPickProfile}
+      onNew={isFlat && workspaceReady ? () => onOpenAssistantForm() : undefined}
+    />
+  );
+  const deletedAssistantText = getDeletedAssistantText(
+    assistants,
+    settings,
+    isDefaults ? 'new chats use' : 'this chat uses'
+  );
+  const assistantNoticeText = (
+    <AssistantNoticeText
+      className={isFlat ? undefined : 'px-1'}
+      notice={deletedAssistantText ? { text: deletedAssistantText } : assistantNotice}
+      onAddProviderKey={onAddProviderKey}
+    />
+  );
+  const imageFields = isImageModelSelected && (
+    <>
+      {choice({
+        name: 'image-size',
+        label: 'Image size',
+        value: selectedImageSize,
+        options: imageSizeConfig.options.map((size) => [size, size]),
+        onValueChange: (size) => updateModelConfig({ size }),
+      })}
+      {isDallE3Selected && (
+        <>
+          {choice({
+            name: 'quality',
+            label: 'Quality',
+            value:
+              'quality' in modelConfig && typeof modelConfig.quality === 'string'
+                ? modelConfig.quality
+                : 'standard',
+            options: [
+              ['standard', 'Standard'],
+              ['hd', 'HD'],
+            ],
+            onValueChange: (quality) => updateModelConfig({ quality }),
+          })}
+          {choice({
+            name: 'style',
+            label: 'Style',
+            value:
+              'style' in modelConfig && typeof modelConfig.style === 'string'
+                ? modelConfig.style
+                : 'vivid',
+            options: [
+              ['vivid', 'Vivid'],
+              ['natural', 'Natural'],
+            ],
+            onValueChange: (style) => updateModelConfig({ style }),
+          })}
+        </>
+      )}
+    </>
   );
 
   return (
@@ -625,109 +649,76 @@ const ThreadSettingsFields = ({
           ) : (
             <VaultLockedNotice />
           ))}
-        <SettingsCard
-          name="model"
-          title={isTextModelSelected ? 'Model & assistant' : 'Model'}
-          isFlat={isFlat}
-          isTitleHidden
-          className={isFlat ? undefined : 'grid gap-5 @md:grid-cols-2 @md:gap-x-4'}>
-          <div
-            className={cn(
-              'grid grid-cols-[minmax(0,1fr)] content-start',
-              isFlat ? 'gap-1.5' : 'gap-2'
-            )}>
-            <label htmlFor={id('model')} className={fieldLabel}>
-              Model
-            </label>
-            <ModelCombobox
-              id={id('model')}
-              models={models}
-              value={model}
-              disabled={disabled}
-              className={fieldClassName}
-              badge={keyBadge}
-              onValueChange={onModelChange}
-              onAddProviderKey={onAddProviderKey}
-              // Not listed while its key is locked: named by its id, as in the composer.
-              placeholder={model}
-            />
-            {modelNotice && <p className="px-1 text-xs text-muted-foreground">{modelNotice}</p>}
-          </div>
-          {isTextModelSelected && (
-            <div
-              className={cn(
-                'grid grid-cols-[minmax(0,1fr)] content-start [&>p:empty]:absolute',
-                isFlat ? 'gap-1.5' : 'gap-2'
-              )}>
-              {isFlat ? (
-                <div className="flex items-center justify-between gap-3">
-                  {assistantLabel}
-                  {assistantButtons}
-                </div>
-              ) : (
-                assistantLabel
-              )}
-              <AssistantSelect
-                id={id('profile')}
-                disabled={disabled}
-                settings={settings}
-                className={fieldClassName}
-                onPickAssistant={onPickAssistant}
-                onPickProfile={onPickProfile}
-              />
-              {!isFlat && assistantButtons}
-              <AssistantNoticeText
-                className={isFlat ? 'pt-1' : 'px-1'}
-                notice={
-                  deletedAssistantName
-                    ? {
-                        text: `${deletedAssistantName} was deleted, so ${isDefaults ? 'new chats use' : 'this chat uses'} Normal.`,
-                      }
-                    : assistantNotice
-                }
-                onAddProviderKey={onAddProviderKey}
-              />
+        {isFlat && isTextModelSelected && !isAssistantHidden && (
+          <SettingsCard title="Assistant" isFlat isTitleHidden>
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-2 [&>p:empty]:absolute">
+              <div className="flex items-center justify-between gap-3">
+                <span className="flex shrink-0 items-center gap-3 pointer-coarse:gap-1">
+                  <label htmlFor={id('profile')} className="text-sm font-medium">
+                    Assistant
+                  </label>
+                  {editAssistantButton}
+                </span>
+                {assistantSelect}
+              </div>
+              {assistantNoticeText}
             </div>
-          )}
-          {isImageModelSelected &&
-            choice({
-              name: 'image-size',
-              label: 'Image size',
-              value: selectedImageSize,
-              options: imageSizeConfig.options.map((size) => [size, size]),
-              onValueChange: (size) => updateModelConfig({ size }),
-            })}
-          {isDallE3Selected && (
-            <>
-              {choice({
-                name: 'quality',
-                label: 'Quality',
-                value:
-                  'quality' in modelConfig && typeof modelConfig.quality === 'string'
-                    ? modelConfig.quality
-                    : 'standard',
-                options: [
-                  ['standard', 'Standard'],
-                  ['hd', 'HD'],
-                ],
-                onValueChange: (quality) => updateModelConfig({ quality }),
-              })}
-              {choice({
-                name: 'style',
-                label: 'Style',
-                value:
-                  'style' in modelConfig && typeof modelConfig.style === 'string'
-                    ? modelConfig.style
-                    : 'vivid',
-                options: [
-                  ['vivid', 'Vivid'],
-                  ['natural', 'Natural'],
-                ],
-                onValueChange: (style) => updateModelConfig({ style }),
-              })}
-            </>
-          )}
-        </SettingsCard>
+          </SettingsCard>
+        )}
+        {isFlat && isImageModelSelected && (
+          <SettingsCard title="Image output" isFlat>
+            {imageFields}
+          </SettingsCard>
+        )}
+        {!isFlat && (
+          <SettingsCard
+            name="model"
+            title={isTextModelSelected ? 'Model & assistant' : 'Model'}
+            isTitleHidden
+            className="grid gap-5 @md:grid-cols-2 @md:gap-x-4">
+            {onModelChange && (
+              <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-2">
+                <label htmlFor={id('model')} className={fieldLabel}>
+                  Model
+                </label>
+                <ModelCombobox
+                  id={id('model')}
+                  models={models}
+                  value={model}
+                  disabled={disabled}
+                  className={fieldClassName}
+                  onValueChange={onModelChange}
+                  onAddProviderKey={onAddProviderKey}
+                  // Not listed while its key is locked: named by its id, as in the composer.
+                  placeholder={model}
+                />
+                {modelNotice && <p className="px-1 text-xs text-muted-foreground">{modelNotice}</p>}
+              </div>
+            )}
+            {isTextModelSelected && (
+              <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-2 [&>p:empty]:absolute">
+                <label htmlFor={id('profile')} className={fieldLabel}>
+                  Assistant
+                </label>
+                {assistantSelect}
+                {workspaceReady && (
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 px-1">
+                    {editAssistantButton}
+                    <Button
+                      type="button"
+                      variant="link"
+                      className="h-auto p-0 text-xs font-medium pointer-coarse:min-h-11"
+                      onClick={() => onOpenAssistantForm()}>
+                      New assistant
+                    </Button>
+                  </div>
+                )}
+                {assistantNoticeText}
+              </div>
+            )}
+            {imageFields}
+          </SettingsCard>
+        )}
 
         {isVideoModelSelected && (
           <SettingsCard
