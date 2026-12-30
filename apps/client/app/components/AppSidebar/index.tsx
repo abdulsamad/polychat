@@ -181,7 +181,7 @@ const AppSidebar = () => {
                 aria-current={isInNewChat ? 'page' : undefined}
                 onClick={openNewChat}>
                 <span className="-my-1 -ml-1 grid size-6 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground">
-                  <PlusIcon className="size-4" />
+                  <PlusIcon className="icon-move size-4 pointed:rotate-90" />
                 </span>
                 <span>New chat</span>
               </SidebarMenuButton>
@@ -203,7 +203,7 @@ const AppSidebar = () => {
                     }
                   }}>
                   {/* Lines the label up with New chat's. */}
-                  <Columns3Icon className="mr-1" />
+                  <Columns3Icon className="move-columns mr-1" />
                   <span>Compare models</span>
                 </NavLink>
               </SidebarMenuButton>
@@ -287,14 +287,14 @@ const AppSidebar = () => {
               <>
                 <SidebarMenuItem>
                   <SidebarMenuButton className={ROW} onClick={openSettings}>
-                    <SettingsIcon />
+                    <SettingsIcon className="icon-move pointed:rotate-30" />
                     <span>Settings</span>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
                 {canSignIn && (
                   <SidebarMenuItem>
                     <SidebarMenuButton className={ROW} onClick={signIn}>
-                      <LogInIcon />
+                      <LogInIcon className="move-enter" />
                       <span>Sign in</span>
                     </SidebarMenuButton>
                   </SidebarMenuItem>

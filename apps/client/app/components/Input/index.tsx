@@ -3,7 +3,6 @@ import type { ImageAttachment as ImageAttachmentData } from 'utils';
 import { EditorContent, useEditorState } from '@tiptap/react';
 import {
   AppWindowIcon,
-  AudioLinesIcon,
   ImagePlus,
   PaperclipIcon,
   SendHorizonal,
@@ -40,6 +39,7 @@ import FreeModelNotice from '@/components/FreeModelNotice';
 import Glide, { STAYS } from '@/components/Glide';
 import Voice from '@/components/Input/Voice';
 import VoiceConversationBar from '@/components/Input/VoiceConversation';
+import VoiceBars from '@/components/VoiceBars';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible';
 import ImageAttachment from '@/components/Message/ImageAttachment';
@@ -389,9 +389,9 @@ const Text = () => {
                   className="size-9 shrink-0 rounded-full p-0 text-muted-foreground hover:text-foreground active:scale-[0.97]"
                   onClick={() => openFiles(acceptedTypes)}>
                   {canAttachPictures ? (
-                    <ImagePlus className="size-5" />
+                    <ImagePlus className="icon-move size-5 pointed:scale-110 pointed:-rotate-6" />
                   ) : (
-                    <PaperclipIcon className="size-5" />
+                    <PaperclipIcon className="icon-move size-5 pointed:scale-110 pointed:-rotate-6" />
                   )}
                 </Button>
               </Glide>
@@ -503,7 +503,7 @@ const Text = () => {
                     variant="ghost"
                     title={START_TALKING_LABEL}
                     aria-label={START_TALKING_LABEL}
-                    className="size-10 rounded-full p-0 text-muted-foreground hover:text-foreground active:scale-[0.97] sm:size-11"
+                    className="size-10 rounded-full p-0 text-muted-foreground hover:text-foreground active:scale-[0.97] sm:size-11 [&_svg]:size-5"
                     onClick={({ currentTarget }) => {
                       // It goes away, and with it the place of someone using the keyboard.
                       const hadFocus = currentTarget.matches(':focus-visible');
@@ -511,7 +511,7 @@ const Text = () => {
                         if (hadFocus) requestAnimationFrame(() => endButtonRef.current?.focus());
                       });
                     }}>
-                    <AudioLinesIcon className="size-5" />
+                    <VoiceBars />
                   </Button>
                 </Glide>
               )}
@@ -536,12 +536,12 @@ const Text = () => {
                   // The message keeps the focus, or the commands would close before the press.
                   onMouseDown={(event) => slashSendRef.current.isOpen && event.preventDefault()}
                   className={clsx(
-                    'size-10 rounded-full bg-primary p-0 text-primary-foreground shadow-sm hover:bg-primary/90 hover:text-primary-foreground hover:shadow-lg sm:size-11',
+                    'group size-10 rounded-full bg-primary p-0 text-primary-foreground shadow-sm hover:bg-primary/90 hover:text-primary-foreground hover:shadow-lg sm:size-11',
                     // Looks unavailable but still presses, so the refusal can say why.
                     (isBusyElsewhere || isReading) && 'opacity-50'
                   )}
                   disabled={!hasDraft && !canSendSpeech}>
-                  <SendHorizonal className="size-4" />
+                  <SendHorizonal className="icon-move size-4 pointed:translate-x-0.5 motion-safe:group-active:translate-x-1" />
                   <span className="sr-only">{sendLabel}</span>
                 </Button>
               )}

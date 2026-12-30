@@ -37,8 +37,8 @@ const IncognitoToggle = () => {
                 aria-label="Incognito chat"
                 aria-pressed={isIncognito}
                 onClick={() => void setIncognito(!isIncognito)}
-                className="size-9 rounded-full transition-[color,background-color,box-shadow] pointer-coarse:size-10 aria-pressed:bg-accent aria-pressed:text-foreground aria-pressed:ring-1 aria-pressed:ring-foreground/40 aria-pressed:hover:bg-accent">
-                <HatGlassesIcon className="size-[18px]" />
+                className="size-9 rounded-full transition-[color,background-color,box-shadow,scale] pointer-coarse:size-10 aria-pressed:bg-accent aria-pressed:text-foreground aria-pressed:ring-1 aria-pressed:ring-foreground/40 aria-pressed:hover:bg-accent">
+                <HatGlassesIcon className="move-hat size-[18px]" />
               </Button>
             </TooltipTrigger>
             <TooltipContent side="bottom">
