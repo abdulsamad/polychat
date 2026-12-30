@@ -26,7 +26,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import VaultUnlockPanel from '@/components/Vault/VaultUnlockPanel';
-import { byokProviders } from '@/components/AppSidebar/UserSettings/shared';
+import { byokProviders, GOOGLE_KEYS_URL } from '@/components/AppSidebar/UserSettings/shared';
 import {
   KeyNoticeBox,
   KeyRow,
@@ -335,6 +335,7 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
   // Opened at another section, Settings must not jump to the passphrase here.
   const { section: settingsSection, isOpen: isSettingsOpen } = useSettingsPanel();
   const [unlockedMessage, setUnlockedMessage] = useState('');
+  const freeKeyNoteId = useId();
   const isOllama = provider === 'ollama';
   const ollamaOriginsCommand = isOllama ? getOllamaOriginsCommand() : undefined;
   // An HTTPS page may call http://localhost, but browsers block plain HTTP to other machines.
@@ -511,6 +512,25 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
           </Button>
         </div>
       </div>
+
+      {provider === 'google' ? (
+        <div className="mt-2 flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+          <p id={freeKeyNoteId} className="min-w-0 flex-1 basis-56 text-xs text-muted-foreground">
+            Free keys have limits. Google may use those chats, and people may read them. Avoid
+            private info.
+          </p>
+          <Button asChild variant="link" className="h-auto p-0 text-xs pointer-coarse:min-h-11">
+            <a
+              href={GOOGLE_KEYS_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-describedby={freeKeyNoteId}>
+              Get a free key
+              <ArrowUpRightIcon aria-hidden="true" className="size-3.5" />
+            </a>
+          </Button>
+        </div>
+      ) : null}
 
       {isOllama ? (
         <div className="mt-2 space-y-1.5 text-xs text-muted-foreground">
