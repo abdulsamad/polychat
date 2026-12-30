@@ -17,6 +17,7 @@ import {
   setUserSettings,
   updateMemories,
 } from '@/utils/storage';
+import { READ_ALOUD_MAX, READ_ALOUD_MIN } from '@/utils/read-aloud';
 import { getDeviceStorage } from '@/utils/storage-keys';
 import { optional, readSettings, settingsSchema } from '@/utils/thread-import';
 
@@ -62,6 +63,11 @@ const schema = exact<SavedSettings>({
       style: optional(oneOf<SavedConfig['style']>({ vivid: true, natural: true })),
       usesMemories: optional(z.boolean()),
       sharesMemoriesWithFreeModels: optional(z.boolean()),
+      readAloudLanguage: optional(z.string().regex(/^[a-z]{2,8}(-[a-z\d]{1,8})*$/i)),
+      // One this browser doesn't have is never used, so any will do.
+      readAloudVoice: optional(z.string().max(500)),
+      readAloudSpeed: optional(z.number().min(READ_ALOUD_MIN).max(READ_ALOUD_MAX)),
+      readAloudPitch: optional(z.number().min(READ_ALOUD_MIN).max(READ_ALOUD_MAX)),
     })
   ),
   chatDefaults: optional(
@@ -137,7 +143,7 @@ const isSame = async ({ settings }: SettingsItem) => {
 export const settingsSection = defineSection<SettingsItem>({
   label: 'Settings',
   version: 1,
-  describe: () => 'Look, language and how new chats begin',
+  describe: () => 'Look, language, voice and how new chats begin',
   read: async function* () {
     yield await readCurrent();
   },
@@ -145,7 +151,7 @@ export const settingsSection = defineSection<SettingsItem>({
   getLost,
   replaces: {
     question: 'Use the settings from this file',
-    hint: 'Replaces your look, language, memory switches and new chat defaults.',
+    hint: 'Replaces your look, language, voice, memory switches and new chat defaults.',
     hasNothingToLose: async () => {
       const { config, chatDefaults, theme = 'system', compareBlind = '0' } = await readCurrent();
       const { customInstructions: _instructions, ...defaults } = defaultConfig;

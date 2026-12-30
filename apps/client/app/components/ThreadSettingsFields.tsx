@@ -20,7 +20,7 @@ import {
   getDeletedAssistantText,
   type Assistant,
 } from '@/utils/assistants';
-import { cn, IS_SPEECH_SYNTHESIS_SUPPORTED } from '@/utils';
+import { cn } from '@/utils';
 import { forgetSearchRefusals } from '@/utils/byok-providers';
 import type { ByokProvider } from '@/utils/byok-vault';
 import { getContextMessageLimit, HOSTED_CONTEXT_MESSAGES } from '@/utils/chat-context';
@@ -54,6 +54,7 @@ import {
   toPythonChange,
   toWebSearchChange,
 } from '@/utils/model-capabilities';
+import { voiceEngine } from '@/utils/text-to-speech';
 import { getVideoPrice, getVideoSettingOptions, getVideoSettings } from '@/utils/video-settings';
 import { useHasProviderKey, useProviderKeyStatus } from '@/hooks/useProviderKeyStatus';
 import type { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
@@ -102,7 +103,7 @@ interface ToggleRowProps {
   disabled?: boolean;
   info?: ReactNode;
   icon?: LucideIcon;
-  /** What makes a switch that is off for a reason work, beside that reason. */
+  /** Beside the description: what makes a switch that is off for a reason work, or more to set. */
   fix?: ReactNode;
 }
 
@@ -1099,7 +1100,7 @@ const ThreadSettingsFields = ({
           </>
         )}
         <SettingsCard name="preferences" title="Preferences" isFlat={isFlat} hasRows>
-          {IS_SPEECH_SYNTHESIS_SUPPORTED() && isTextModelSelected && (
+          {voiceEngine.isSupported() && isTextModelSelected && (
             <div>
               {toggleRow({
                 name: 'speech',
@@ -1107,6 +1108,18 @@ const ThreadSettingsFields = ({
                 description: isFlat ? 'Reads replies aloud.' : 'Read assistant replies aloud',
                 checked: isTextToSpeechEnabled,
                 onCheckedChange: (checked) => onChange({ isTextToSpeechEnabled: checked }),
+                fix: (
+                  <Button
+                    type="button"
+                    variant="link"
+                    className={cn(
+                      fixButton,
+                      isFlat ? flatFixButton : 'pointer-coarse:-my-3 pointer-coarse:min-h-11'
+                    )}
+                    onClick={() => onOpenSettings('read-aloud')}>
+                    Choose a voice
+                  </Button>
+                ),
               })}
             </div>
           )}

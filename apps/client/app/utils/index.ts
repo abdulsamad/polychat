@@ -97,8 +97,6 @@ export const isClient = typeof window !== 'undefined';
 /** The saved code for British English isn't a language tag that browsers know. */
 export const getLanguageTag = (language: string) => (language === 'en-UK' ? 'en-GB' : language);
 
-export const IS_SPEECH_SYNTHESIS_SUPPORTED = () => isClient && 'speechSynthesis' in window;
-
 export const getName = (user: ReturnType<typeof useUser>['user']) => {
   // Signed-out visitors see their own messages labelled as theirs, not as a generic account.
   if (!user) return 'You';
