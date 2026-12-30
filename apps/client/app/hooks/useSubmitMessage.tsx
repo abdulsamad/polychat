@@ -30,6 +30,7 @@ import {
   threadQueuedJobAtom,
   threadQueuedJobsAtom,
   threadQueuePausedAtom,
+  withOwnModel,
 } from '@/store';
 import type { ChatJob, IMessage, IThreadSettings } from '@/store';
 import { loadProjectsAtom, projectWithFilesAtom, threadProjectAtom } from '@/store/projects';
@@ -334,6 +335,8 @@ const useSubmitMessage = () => {
       const isEdited = content !== undefined && content.trim() !== userMessage.content.trim();
       // The same question asked again keeps the answer it replaces, unless later prompts went too.
       const keepsAnswer = !isEdited && !staleMessages.slice(1).some(({ role }) => role === 'user');
+      // Taken first, as sending ends the standing in.
+      const ownSettings = toReplySettings(withOwnModel(thread).settings);
       const sentId = enqueuePrompt(
         content ?? userMessage.content,
         userMessage.imageAttachments ?? [],
@@ -346,7 +349,7 @@ const useSubmitMessage = () => {
           replaces: keepsAnswer
             ? {
                 messages: staleMessages,
-                settings: toReplySettings(thread.settings),
+                settings: ownSettings,
                 previous: store.get(previousRepliesAtom)[thread.id],
               }
             : undefined,
@@ -362,7 +365,7 @@ const useSubmitMessage = () => {
           [thread.id]: keepReplacedReply(
             current[thread.id],
             staleMessages,
-            toReplySettings(thread.settings),
+            ownSettings,
             sentId,
             toReplySettings(switchTo?.settings ?? thread.settings)
           ),
