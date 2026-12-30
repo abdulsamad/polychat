@@ -23,9 +23,16 @@ export interface SpeechSession {
   stop: () => void;
 }
 
+export interface ListenOptions {
+  /** Ends by itself once the person pauses after speaking, or says nothing for a while. */
+  untilPause?: boolean;
+  /** Gets everything heard so far, each time there is more. Its last words may still change. */
+  onText?: (text: string) => void;
+}
+
 /** One way of turning speech into text. It owns the microphone from `listen` to the result. */
 export interface SpeechEngine {
   isSupported: () => boolean;
   /** Call it from a press, or browsers may refuse the microphone. `language` is a BCP 47 tag. */
-  listen: (language: string) => SpeechSession;
+  listen: (language: string, options?: ListenOptions) => SpeechSession;
 }

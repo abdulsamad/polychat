@@ -26,8 +26,8 @@ flowchart TD
     avail["Model availability"]
     threads["Threads and settings<br/>[index.tsx]"]
     submit["Submit and queue"]
-    voice["Read aloud<br/>[useSpeechSynthesis.ts]"]
-    voiceInput["Voice input<br/>[useSpeech.tsx, speech-to-text]"]
+    voice["Read aloud<br/>[read-aloud.ts]"]
+    voiceInput["Voice input and conversation<br/>[useSpeech.tsx, voice-conversation.ts, speech-to-text]"]
   end
 
   subgraph compare["Compare mode (/compare)"]
@@ -76,6 +76,7 @@ flowchart TD
   composer -->|checks provider key| vault
   composer -->|takes speech| voiceInput
   voiceInput -.->|uses recognition API| speech
+  voiceInput -->|has replies read as they are written| voice
   submit -->|enqueues job| jobState
   jobState -->|dispatches job| response
   response -->|updates messages| convState

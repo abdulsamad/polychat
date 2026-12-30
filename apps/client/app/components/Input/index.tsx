@@ -3,6 +3,7 @@ import type { ImageAttachment as ImageAttachmentData } from 'utils';
 import { EditorContent, useEditorState } from '@tiptap/react';
 import {
   AppWindowIcon,
+  AudioLinesIcon,
   ImagePlus,
   PaperclipIcon,
   SendHorizonal,
@@ -15,6 +16,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 
 import useCustomTiptapEditor from '@/hooks/useCustomEditor';
 import useSpeech from '@/hooks/useSpeech';
+import useVoiceConversation from '@/hooks/useVoiceConversation';
 import {
   threadActiveJobAtom,
   editorAtom,
@@ -37,6 +39,7 @@ import useSpeechSynthesis from '@/hooks/useSpeechSynthesis';
 import FreeModelNotice from '@/components/FreeModelNotice';
 import Glide, { STAYS } from '@/components/Glide';
 import Voice from '@/components/Input/Voice';
+import VoiceConversationBar from '@/components/Input/VoiceConversation';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible';
 import ImageAttachment from '@/components/Message/ImageAttachment';
@@ -53,6 +56,8 @@ import SentDocumentNotice from '@/components/Input/SentDocumentNotice';
 import ProjectFilesNotice from '@/components/Projects/ProjectFilesNotice';
 import FileDropOverlay from '@/components/Input/FileDropOverlay';
 import VaultLockedChip from '@/components/Vault/VaultLockedChip';
+
+const START_TALKING_LABEL = 'Start voice conversation: a pause sends, and replies are read aloud';
 
 const Text = () => {
   const store = useStore();
@@ -71,6 +76,11 @@ const Text = () => {
     selectedModel,
     isFreeModel,
     handleSubmit,
+    isTextModel,
+    sendSpoken,
+    keepSpoken,
+    sendSpeechNowRef,
+    unlockThreadKey,
     isChatLoading,
     stopChat,
     imageAttachments,
@@ -99,6 +109,19 @@ const Text = () => {
     dropTargetRef,
     fileDrop,
   } = useCustomTiptapEditor(speech);
+  const talk = useVoiceConversation({
+    isTextModel,
+    send: sendSpoken,
+    unlock: unlockThreadKey,
+    stopReply: stopChat,
+    keep: keepSpoken,
+  });
+  useEffect(() => {
+    sendSpeechNowRef.current = talk.sendNow;
+  }, [sendSpeechNowRef, talk.sendNow]);
+  const canSendSpeech =
+    talk.conversation?.phase === 'listening' && Boolean(talk.conversation.heard);
+  const { isAvailable: canTalk, isOn: isTalking, start: startTalking, end: endTalking } = talk;
   const fileInputRef = useRef<HTMLInputElement>(null);
   /** The message a starter task adds once its file is attached. Every opening of the picker sets it. */
   const fileTaskRef = useRef<StarterTask | undefined>(undefined);
@@ -124,12 +147,28 @@ const Text = () => {
       taskAccept,
       startTask,
       editPicture: editPicture && ((picture: ImageAttachmentData) => void editPicture(picture)),
+      conversation:
+        canTalk && speech.status === 'idle'
+          ? { isOn: isTalking, toggle: () => (isTalking ? endTalking() : void startTalking()) }
+          : undefined,
     };
     setComposer(composer);
     return () => setComposer((current) => (current === composer ? null : current));
-  }, [editPicture, selectedModel, setComposer, startTask, taskAccept]);
+  }, [
+    canTalk,
+    editPicture,
+    endTalking,
+    isTalking,
+    selectedModel,
+    setComposer,
+    speech.status,
+    startTalking,
+    startTask,
+    taskAccept,
+  ]);
   const slashSendRef = useRef<SlashSend>({ isOpen: false, run: () => false });
   const attachButtonRef = useRef<HTMLButtonElement>(null);
+  const endButtonRef = useRef<HTMLButtonElement>(null);
   const [previewAttachment, setPreviewAttachment] = useState<ImageAttachmentData>();
   const [checkedAttachment, setCheckedAttachment] = useCheckedFile(({ id }) =>
     imageAttachments.some((file) => file.id === id)
@@ -161,7 +200,10 @@ const Text = () => {
   const isReading = readingFiles.length > 0;
   const hasDraft = hasText || isReading || imageAttachments.length > 0;
   // Stays while it is in use, so typing meanwhile doesn't lose what is being said.
-  const showVoice = speech.status !== 'idle' || (!hasDraft && speechEngine.isSupported());
+  const showVoice =
+    speech.status !== 'idle' || (!hasDraft && !isTalking && speechEngine.isSupported());
+  const showTalk =
+    canTalk && !isTalking && !hasText && !isReading && !isChatLoading && speech.status === 'idle';
   const isQueuePaused = useAtomValue(threadQueuePausedAtom);
   const isBusyElsewhere = useAtomValue(threadBusyElsewhereAtom);
   // It can't stop the provider, which finishes and charges for the video either way.
@@ -231,6 +273,20 @@ const Text = () => {
           selectedModel={selectedModel}
           handleKeyRef={handleKeyRef}
           sendRef={slashSendRef}
+        />
+        <VoiceConversationBar
+          conversation={talk.conversation}
+          onInterrupt={(button) => {
+            // It may go away, and with it the place of someone using the keyboard.
+            if (button.matches(':focus-visible')) endButtonRef.current?.focus();
+            talk.interrupt();
+          }}
+          onEnd={() => {
+            const hadFocus = endButtonRef.current?.matches(':focus-visible');
+            endTalking();
+            if (hadFocus) editor?.commands.focus('end');
+          }}
+          endButtonRef={endButtonRef}
         />
         <EditorContent editor={editor} className="min-w-0" />
         {(imageAttachments.length > 0 || isReading) && (
@@ -429,12 +485,35 @@ const Text = () => {
                       ) {
                         return;
                       }
-                      stopChat();
+                      // In a conversation, what is being said ends with it.
+                      if (isTalking) talk.stop();
+                      else stopChat();
                     }}>
                     <Square className="size-4 fill-current" />
                     <span className="sr-only">{stopLabel}</span>
                   </Button>
                 </motion.span>
+              )}
+            </AnimatePresence>
+            <AnimatePresence initial={false} mode="popLayout">
+              {showTalk && (
+                <Glide key="talk" className="flex">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    title={START_TALKING_LABEL}
+                    aria-label={START_TALKING_LABEL}
+                    className="size-10 rounded-full p-0 text-muted-foreground hover:text-foreground active:scale-[0.97] sm:size-11"
+                    onClick={({ currentTarget }) => {
+                      // It goes away, and with it the place of someone using the keyboard.
+                      const hadFocus = currentTarget.matches(':focus-visible');
+                      void startTalking().then(() => {
+                        if (hadFocus) requestAnimationFrame(() => endButtonRef.current?.focus());
+                      });
+                    }}>
+                    <AudioLinesIcon className="size-5" />
+                  </Button>
+                </Glide>
               )}
             </AnimatePresence>
             {/* Keyed apart from Stop, so a Stop click can never become a submit. During a reply,
@@ -461,7 +540,7 @@ const Text = () => {
                     // Looks unavailable but still presses, so the refusal can say why.
                     (isBusyElsewhere || isReading) && 'opacity-50'
                   )}
-                  disabled={!hasDraft}>
+                  disabled={!hasDraft && !canSendSpeech}>
                   <SendHorizonal className="size-4" />
                   <span className="sr-only">{sendLabel}</span>
                 </Button>
@@ -472,9 +551,11 @@ const Text = () => {
         <p id="composer-help" className="sr-only">
           {speech.status !== 'idle'
             ? 'Press Enter to finish voice input.'
-            : isChatLoading
-              ? 'Press Enter to send after this reply.'
-              : 'Press Enter to send.'}{' '}
+            : canSendSpeech
+              ? 'Press Enter to send what you said.'
+              : isChatLoading
+                ? 'Press Enter to send after this reply.'
+                : 'Press Enter to send.'}{' '}
           Press Shift and Enter for a new line. Type a slash for commands.
         </p>
         <FileDropOverlay state={fileDrop} />

@@ -10,6 +10,7 @@ let recognition: FakeRecognition;
 class FakeRecognition {
   lang = '';
   continuous = false;
+  interimResults = false;
   starts = 0;
   isAborted = false;
   isActive = false;
@@ -182,4 +183,48 @@ test('on Android each phrase is a round, and a few quiet ones are let pass', asy
   for (let round = 0; round < 3; round += 1) recognition.fail('no-speech');
   assert.equal((await session.result).text, 'one two');
   assert.equal(recognition.starts, 7);
+});
+
+test('until a pause: more words start the wait again, then it ends by itself', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const heard: string[] = [];
+  const session = browserSpeechEngine.listen('en-US', {
+    untilPause: true,
+    onText: (text) => heard.push(text),
+  });
+  assert.equal(recognition.interimResults, true);
+  // Longer than a pause, but nothing was said yet.
+  mock.timers.tick(10_000);
+  assert.equal(recognition.isActive, true);
+  recognition.hear('what is');
+  mock.timers.tick(1400);
+  recognition.hear('what is the time');
+  mock.timers.tick(1400);
+  assert.equal(recognition.isActive, true);
+  mock.timers.tick(200);
+  assert.deepEqual(await session.result, { text: 'what is the time', problem: undefined });
+  assert.deepEqual(heard, ['what is', 'what is the time']);
+  mock.timers.reset();
+});
+
+test('until a pause: a round the browser ends early goes on, and silence ends it all', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const session = browserSpeechEngine.listen('en-US', { untilPause: true });
+  recognition.fail('no-speech');
+  recognition.fail('no-speech');
+  assert.equal(recognition.starts, 3);
+  mock.timers.tick(30_000);
+  assert.deepEqual(await session.result, { text: '', problem: 'nothing-heard' });
+  mock.timers.reset();
+});
+
+test('until a pause: words already heard are not held up by a browser that never answers', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const session = browserSpeechEngine.listen('en-US', { untilPause: true });
+  recognition.hear('hello');
+  recognition.stop = () => {};
+  mock.timers.tick(1500);
+  mock.timers.tick(2000);
+  assert.deepEqual(await session.result, { text: 'hello', problem: undefined });
+  mock.timers.reset();
 });

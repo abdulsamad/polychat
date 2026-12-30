@@ -33,7 +33,7 @@ import {
 import { getProviderKey } from '@/utils/byok-vault';
 import { composerKit, composerRules, parsePastedText } from '@/utils/composer-extensions';
 import { toMarkdown } from '@/utils/composer-markdown';
-import { putBackDraft } from '@/utils/editor-html';
+import { appendToDraft, putBackDraft, textToEditorHtml } from '@/utils/editor-html';
 import { getActiveWorkspaceAccount, getAnonymousWorkspaceAccount } from '@/utils/storage';
 import { isReadingFile } from '@/utils/chat-context';
 import { canModelReadFiles } from '@/utils/message-actions';
@@ -129,6 +129,8 @@ const useCustomEditor = (speech: ReturnType<typeof useSpeech>) => {
   const setWaitingFiles = useSetAtom(waitingFilesAtom);
   const setPromptChars = useSetAtom(promptCharsAtom);
   const isUnlocking = useRef(false);
+  /** Set by the composer's conversation: sends what is being said, if anything. */
+  const sendSpeechNowRef = useRef<() => boolean>(() => false);
   /** Slash commands get a key first. */
   const handleKeyRef = useRef<(event: KeyboardEvent) => boolean>(() => false);
   const store = useStore();
@@ -515,70 +517,107 @@ const useCustomEditor = (speech: ReturnType<typeof useSpeech>) => {
   );
 
   const { status: speechStatus, stop: stopSpeech } = speech;
-  const handleSubmit = useCallback(async () => {
-    // What is being said belongs to this message, so it is added first and Enter then sends it.
-    if (speechStatus !== 'idle') {
-      stopSpeech();
-      return false;
-    }
-    // Enter pressed again during the unlock would send the message twice once it is done.
-    if (!editor || isUnlocking.current || !readMessage()) return false;
-    const chatId = store.get(threadAtom)?.id;
-    // A locked key: Send opens the unlock prompt, then the message goes as it is by then.
-    isUnlocking.current = true;
-    const isUnlocked = await unlockThreadKey().finally(() => (isUnlocking.current = false));
-    if (!isUnlocked || store.get(threadAtom)?.id !== chatId) return false;
-    const message = readMessage();
-    if (!message) return false;
+  const handleSubmit = useCallback(
+    async ({ takesFocus = true } = {}) => {
+      // What is being said belongs to this message, so it is added first and Enter then sends it.
+      if (speechStatus !== 'idle') {
+        stopSpeech();
+        return false;
+      }
+      // The same in a conversation, which then sends it itself.
+      if (sendSpeechNowRef.current()) return false;
+      // Enter pressed again during the unlock would send the message twice once it is done.
+      if (!editor || isUnlocking.current || !readMessage()) return false;
+      const chatId = store.get(threadAtom)?.id;
+      // A locked key: Send opens the unlock prompt, then the message goes as it is by then.
+      isUnlocking.current = true;
+      const isUnlocked = await unlockThreadKey().finally(() => (isUnlocking.current = false));
+      if (!isUnlocked || store.get(threadAtom)?.id !== chatId) return false;
+      const message = readMessage();
+      if (!message) return false;
 
-    const { prompt, html, files } = message;
-    let isTaken = false;
-    const takeOut = () => {
-      isTaken = true;
-      editor.commands.clearContent(true);
-      setImageAttachments([]);
-      setEditorState('');
-      editor.commands.focus('end');
-    };
-    // If it has to wait, it leaves the composer first: what is there after that was added since.
-    const account = getActiveWorkspaceAccount();
-    let didSubmit = false;
-    try {
-      didSubmit = await submitMessage(prompt, files, () => {
-        takeOut();
-        setWaitingFiles((current) => [...current, ...files]);
-      });
-    } finally {
-      if (isTaken) {
-        setWaitingFiles((current) => current.filter((file) => !files.includes(file)));
-        if (!didSubmit && getActiveWorkspaceAccount() === account) {
-          const draft = putBackDraft(html, store.get(editorAtom));
-          setEditorState(draft);
-          setImageAttachments((current) => [...files, ...current]);
-          // Here too: refused at once, the atom may never have been drawn empty.
-          if (!editor.isDestroyed) {
-            editor.commands.setContent(draft, {
-              emitUpdate: false,
-              parseOptions: { preserveWhitespace: 'full' },
-            });
-            if (editor.isFocused) editor.commands.focus('end');
+      const { prompt, html, files } = message;
+      let isTaken = false;
+      const takeOut = () => {
+        isTaken = true;
+        editor.commands.clearContent(true);
+        setImageAttachments([]);
+        setEditorState('');
+        if (takesFocus) editor.commands.focus('end');
+      };
+      // If it has to wait, it leaves the composer first: what is there after that was added since.
+      const account = getActiveWorkspaceAccount();
+      let didSubmit = false;
+      try {
+        didSubmit = await submitMessage(prompt, files, () => {
+          takeOut();
+          setWaitingFiles((current) => [...current, ...files]);
+        });
+      } finally {
+        if (isTaken) {
+          setWaitingFiles((current) => current.filter((file) => !files.includes(file)));
+          if (!didSubmit && getActiveWorkspaceAccount() === account) {
+            const draft = putBackDraft(html, store.get(editorAtom));
+            setEditorState(draft);
+            setImageAttachments((current) => [...files, ...current]);
+            // Here too: refused at once, the atom may never have been drawn empty.
+            if (!editor.isDestroyed) {
+              editor.commands.setContent(draft, {
+                emitUpdate: false,
+                parseOptions: { preserveWhitespace: 'full' },
+              });
+              if (editor.isFocused) editor.commands.focus('end');
+            }
           }
-        }
-      } else if (didSubmit) takeOut();
-    }
-    return didSubmit;
-  }, [
-    editor,
-    readMessage,
-    setEditorState,
-    setImageAttachments,
-    setWaitingFiles,
-    store,
-    speechStatus,
-    stopSpeech,
-    submitMessage,
-    unlockThreadKey,
-  ]);
+        } else if (didSubmit) takeOut();
+      }
+      return didSubmit;
+    },
+    [
+      editor,
+      readMessage,
+      setEditorState,
+      setImageAttachments,
+      setWaitingFiles,
+      store,
+      speechStatus,
+      stopSpeech,
+      submitMessage,
+      unlockThreadKey,
+    ]
+  );
+
+  /** Puts spoken words before what is being typed, without moving the caret from it. */
+  const keepSpoken = useCallback(
+    (text: string) => {
+      if (!editor || editor.isDestroyed) return;
+      const isInline = editor.state.doc.firstChild?.type.name === 'paragraph';
+      editor.commands.insertContentAt(
+        isInline ? 1 : 0,
+        isInline
+          ? { type: 'text', text: `${text} ` }
+          : { type: 'paragraph', content: [{ type: 'text', text }] },
+        { updateSelection: false }
+      );
+    },
+    [editor]
+  );
+
+  /** Sends what the composer holds with this after it. It stays there if it can't go. */
+  const sendSpoken = useCallback(
+    async (text: string) => {
+      if (!editor || editor.isDestroyed) return false;
+      const draft = appendToDraft(store.get(editorAtom), textToEditorHtml(text));
+      setEditorState(draft);
+      editor.commands.setContent(draft, {
+        emitUpdate: false,
+        parseOptions: { preserveWhitespace: 'full' },
+      });
+      // Taking the focus would open the keyboard on phones.
+      return handleSubmit({ takesFocus: false });
+    },
+    [editor, handleSubmit, setEditorState, store]
+  );
 
   useEffect(() => {
     placeholderState.isReplying = isChatLoading;
@@ -798,13 +837,18 @@ const useCustomEditor = (speech: ReturnType<typeof useSpeech>) => {
   return {
     editor,
     handleKeyRef,
+    sendSpeechNowRef,
     // The composer's model picker reads these, so the page runs one fewer model discovery.
     models,
     isListing,
     isListIncomplete,
     selectedModel,
+    isTextModel,
     isFreeModel,
     handleSubmit,
+    sendSpoken,
+    keepSpoken,
+    unlockThreadKey,
     isChatLoading,
     stopChat,
     imageAttachments,
