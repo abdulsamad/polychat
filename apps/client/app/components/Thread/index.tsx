@@ -93,9 +93,9 @@ const WAITING_TURN_TEXT = `Up to ${MAX_ACTIVE_CHATS} chats can reply at once, no
 interface ThreadProps {
   className?: HTMLAttributes<HTMLDivElement>['className'];
   /** Looks up a reply's model in the listed models, so the reply can show its maker's mark. */
-  findModel?: (modelName: string) => ModelOption | undefined;
+  findModel: (modelName: string) => ModelOption | undefined;
   /** Every listed model, for asking another one for the last reply. */
-  models?: readonly ModelOption[];
+  models: readonly ModelOption[];
 }
 
 /**
@@ -720,6 +720,8 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
                 <Empty
                   name={user?.emailAddresses.length ? getName(user) : ''}
                   showHints={showHints}
+                  models={models}
+                  findModel={findModel}
                 />
               )}
             </div>

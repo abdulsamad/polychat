@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ImageAttachment as ImageAttachmentData } from 'utils';
 import { EditorContent, useEditorState } from '@tiptap/react';
 import {
@@ -29,6 +29,7 @@ import { appendToDraft, textToEditorHtml } from '@/utils/editor-html';
 import { getAnonymousWorkspaceAccount } from '@/utils/storage';
 import { getShownKeys } from '@/utils/request-keys';
 import { speechEngine } from '@/utils/speech-to-text';
+import { ANY_TASK_FILE, type StarterTask } from '@/utils/starter-tasks';
 import { hasWebLink } from '@/utils/web-links';
 import { composerAtom } from '@/hooks/useChatTools';
 import { useWebNotice } from '@/hooks/useWebSearch';
@@ -90,22 +91,44 @@ const Text = () => {
     attachLabel,
     acceptedTypes,
     addImageFiles,
+    taskAccept,
+    addTaskFiles,
+    beginTask,
     removeImageAttachment,
     editPicture,
     dropTargetRef,
     fileDrop,
   } = useCustomTiptapEditor(speech);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  /** The message a starter task adds once its file is attached. Every opening of the picker sets it. */
+  const fileTaskRef = useRef<StarterTask | undefined>(undefined);
+  const openFiles = useCallback((accept: string, task?: StarterTask) => {
+    const input = fileInputRef.current;
+    if (!input) return;
+    fileTaskRef.current = task;
+    input.accept = accept;
+    // A task is about one file.
+    input.multiple = !task;
+    input.click();
+  }, []);
+  const startTask = useCallback(
+    (task: StarterTask) => {
+      if (!beginTask(task) && task.file) openFiles((taskAccept ?? ANY_TASK_FILE)[task.file], task);
+    },
+    [beginTask, openFiles, taskAccept]
+  );
   const setComposer = useSetAtom(composerAtom);
   useEffect(() => {
     const composer = {
       model: selectedModel,
+      taskAccept,
+      startTask,
       editPicture: editPicture && ((picture: ImageAttachmentData) => void editPicture(picture)),
     };
     setComposer(composer);
     return () => setComposer((current) => (current === composer ? null : current));
-  }, [editPicture, selectedModel, setComposer]);
+  }, [editPicture, selectedModel, setComposer, startTask, taskAccept]);
   const slashSendRef = useRef<SlashSend>({ isOpen: false, run: () => false });
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const attachButtonRef = useRef<HTMLButtonElement>(null);
   const [previewAttachment, setPreviewAttachment] = useState<ImageAttachmentData>();
   const [checkedAttachment, setCheckedAttachment] = useCheckedFile(({ id }) =>
@@ -281,22 +304,26 @@ const Text = () => {
         {/* A row of its own where the composer has no room for it beside the model. */}
         {videoSettings && <div className="flex min-w-0 @2xl:hidden">{videoSettings}</div>}
         <div className="relative flex min-w-0 items-center gap-1">
+          {/* Here before the model is known too: a task can already open it. */}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept={acceptedTypes}
+            multiple
+            className="sr-only"
+            tabIndex={-1}
+            aria-hidden="true"
+            onChange={(event) => {
+              const task = fileTaskRef.current;
+              const files = Array.from(event.target.files ?? []);
+              if (task) addTaskFiles(files, task.text);
+              else if (files.length) void addImageFiles(files);
+              event.target.value = '';
+            }}
+          />
           <AnimatePresence initial={false} mode="popLayout">
             {canAttach && (
               <Glide key="attach" className="flex">
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept={acceptedTypes}
-                  multiple
-                  className="sr-only"
-                  tabIndex={-1}
-                  aria-hidden="true"
-                  onChange={(event) => {
-                    if (event.target.files) void addImageFiles(event.target.files);
-                    event.target.value = '';
-                  }}
-                />
                 <Button
                   ref={attachButtonRef}
                   type="button"
@@ -304,7 +331,7 @@ const Text = () => {
                   title={attachLabel}
                   aria-label={attachLabel}
                   className="size-9 shrink-0 rounded-full p-0 text-muted-foreground hover:text-foreground active:scale-[0.97]"
-                  onClick={() => fileInputRef.current?.click()}>
+                  onClick={() => openFiles(acceptedTypes)}>
                   {canAttachPictures ? (
                     <ImagePlus className="size-5" />
                   ) : (

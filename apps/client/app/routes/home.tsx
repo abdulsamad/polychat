@@ -99,7 +99,6 @@ void claimSavedQueue();
 import { isUntouchedChat } from '@/utils/thread-forks';
 import ComposerPlace from '@/components/ComposerPlace';
 import Input from '@/components/Input';
-import AssistantRow from '@/components/Input/AssistantRow';
 import MessageSelectionBar from '@/components/MessageSelectionBar';
 import Thread from '@/components/Thread';
 import WorkspaceLoading from '@/components/WorkspaceLoading';
@@ -885,14 +884,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
                 </p>
               </div>
             ) : (
-              <>
-                {thread &&
-                  !messagesByThread[thread.id]?.length &&
-                  (findModel(thread.settings.model)?.type ??
-                    thread.settings.modelType ??
-                    'text') === 'text' && <AssistantRow availability={{ models, findModel }} />}
-                <Input />
-              </>
+              <Input />
             )}
           </ComposerPlace>
         </section>
