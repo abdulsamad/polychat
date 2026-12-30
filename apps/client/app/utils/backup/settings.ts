@@ -17,6 +17,8 @@ import {
   setUserSettings,
   updateMemories,
 } from '@/utils/storage';
+import { DETECT } from '@/utils/voice-input-language';
+import { AUTOMATIC } from '@/utils/text-to-speech';
 import { READ_ALOUD_MAX, READ_ALOUD_MIN } from '@/utils/read-aloud';
 import { getDeviceStorage } from '@/utils/storage-keys';
 import { optional, readSettings, settingsSchema } from '@/utils/thread-import';
@@ -61,6 +63,7 @@ const schema = exact<SavedSettings>({
       style: optional(oneOf<SavedConfig['style']>({ vivid: true, natural: true })),
       usesMemories: optional(z.boolean()),
       sharesMemoriesWithFreeModels: optional(z.boolean()),
+      voiceInputLanguage: optional(z.union([z.literal([AUTOMATIC, DETECT]), languageSchema])),
       readAloudLanguage: optional(z.string().regex(/^[a-z]{2,8}(-[a-z\d]{1,8})*$/i)),
       // One this browser doesn't have is never used, so any will do.
       readAloudVoice: optional(z.string().max(500)),

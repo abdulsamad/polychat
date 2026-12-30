@@ -2,11 +2,17 @@ import { useCallback, useEffect, useRef } from 'react';
 import { useAtom, useSetAtom, useStore } from 'jotai';
 import { toast } from 'sonner';
 
-import { configAtom, editorAtom, voiceInputAtom, workspaceReadyAtom } from '@/store';
-import { getLanguageTag } from '@/utils';
+import {
+  configAtom,
+  dictatedTextAtom,
+  editorAtom,
+  voiceInputAtom,
+  workspaceReadyAtom,
+} from '@/store';
 import { appendToDraft, textToEditorHtml } from '@/utils/editor-html';
 import { getActiveWorkspaceAccount } from '@/utils/storage';
 import { speechEngine, type SpeechProblem, type SpeechSession } from '@/utils/speech-to-text';
+import { getVoiceInputTag, isLanguageDetected } from '@/utils/voice-input-language';
 import { voiceLevel } from '@/utils/voice-level';
 
 export const PROBLEM_TEXT: Record<SpeechProblem, string> = {
@@ -39,10 +45,16 @@ const useSpeech = () => {
   const start = useCallback(async () => {
     if (sessionRef.current) return;
     const accountId = getActiveWorkspaceAccount();
-    const session = speechEngine.listen(getLanguageTag(store.get(configAtom).language), {
+    const config = store.get(configAtom);
+    const session = speechEngine.listen(getVoiceInputTag(config), {
+      findLanguage: isLanguageDetected(config),
       onLevel: (level) => voiceLevel.set(level),
+      onText: (heard) => {
+        if (sessionRef.current === session) store.set(dictatedTextAtom, heard);
+      },
     });
     sessionRef.current = session;
+    store.set(dictatedTextAtom, '');
     setStatus('listening');
 
     const { text, problem } = await session.result;

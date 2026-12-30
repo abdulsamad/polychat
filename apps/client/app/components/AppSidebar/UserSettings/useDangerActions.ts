@@ -34,6 +34,8 @@ import { stopRestore } from '@/utils/backup/running-restore';
 import { abortAllStreams } from '@/utils/chat-stream-registry';
 import { lockVault, resetVault } from '@/utils/byok-vault';
 import { dropKeptFiles } from '@/utils/hosted-files';
+import { checkPacks, stopPackDownload } from '@/utils/speech-to-text/tinyasr/packs';
+import { closeRecognizer } from '@/utils/speech-to-text/tinyasr/recognizer';
 import type { ConfirmState } from '@/components/AppSidebar/UserSettings/shared';
 
 interface UseDangerActionsOptions {
@@ -95,7 +97,10 @@ export const useDangerActions = ({
     // Queued, so a Movie Maker save already waiting cannot write its records back afterwards.
     await enqueuePersistence(clearLocalData);
     await resetVault(accountId);
+    stopPackDownload();
+    closeRecognizer();
     await dropKeptFiles();
+    void checkPacks();
     // Everything goes, including keys used without saving.
     lockVault();
     store.set(editorAtom, '');

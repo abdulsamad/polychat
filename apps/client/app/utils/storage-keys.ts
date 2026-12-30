@@ -103,6 +103,9 @@ export const storedCaches = {
   'polychat-python': {
     leftOut: 'Files of Python that code has used, downloaded again when missing.',
   },
+  'polychat-voice-input': {
+    leftOut: 'Public speech models. Their size is why a person picks them for each device.',
+  },
 } as const satisfies Record<string, BackupDecision>;
 
 export type StoredTableName = keyof typeof storedTables;

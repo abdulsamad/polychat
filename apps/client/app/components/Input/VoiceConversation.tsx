@@ -1,12 +1,14 @@
 import { useState, type Ref } from 'react';
+import { useAtomValue } from 'jotai';
 import { PauseIcon, XIcon } from 'lucide-react';
 
-import type { VoiceConversation } from '@/store';
+import { configAtom, type VoiceConversation } from '@/store';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible';
 import { Spinner } from '@/components/ui/spinner';
 import VoiceBars, { VoiceGlow } from '@/components/VoiceBars';
 import { cn } from '@/utils';
+import { getVoiceInputLanguage, isLanguageDetected } from '@/utils/voice-input-language';
 
 const phases = {
   listening: { label: 'Listening', hint: "Pause when you're done, and it's sent." },
@@ -31,6 +33,8 @@ const VoiceConversationBar = ({ conversation, onInterrupt, onEnd, endButtonRef }
   const [last, setLast] = useState(conversation);
   if (conversation && conversation !== last) setLast(conversation);
   const { phase, heard } = conversation ?? last ?? { phase: 'listening', heard: '' };
+  const config = useAtomValue(configAtom);
+  const language = isLanguageDetected(config) ? '' : ` in ${getVoiceInputLanguage(config).text}`;
   const isHearing = phase === 'listening' && Boolean(heard);
   const words = heard.length > MAX_HEARD_CHARS ? `...${heard.slice(-MAX_HEARD_CHARS)}` : heard;
   return (
@@ -51,7 +55,13 @@ const VoiceConversationBar = ({ conversation, onInterrupt, onEnd, endButtonRef }
             <VoiceBars mode={phase} />
           )}
         </span>
-        <p className="text-sm font-medium">{isHearing ? 'Pause to send' : phases[phase].label}</p>
+        <p className="text-sm font-medium">
+          {isHearing
+            ? 'Pause to send'
+            : phase === 'listening'
+              ? `Listening${language}`
+              : phases[phase].label}
+        </p>
         <div className="flex items-center gap-1 @md:row-span-2">
           {(phase === 'thinking' || phase === 'speaking' || isHearing) && (
             <Button
