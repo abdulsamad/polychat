@@ -503,18 +503,6 @@ interface SyncedChat {
   /** Its messages that are stored just so. The rest changed as they were loaded. */
   stored: readonly IMessage[];
 }
-const syncedByAccount = new Map<string, Map<ThreadId, SyncedChat>>();
-const syncedMessagesFor = (accountId: string | null) => {
-  if (!accountId) return new Map<ThreadId, SyncedChat>();
-  let synced = syncedByAccount.get(accountId);
-  if (!synced) syncedByAccount.set(accountId, (synced = new Map()));
-  return synced;
-};
-
-/** For an account opened anew: what it had here before is not there to compare with. */
-export const forgetSyncedMessages = () => {
-  syncedByAccount.delete(getActiveWorkspaceAccount() ?? '');
-};
 
 /**
  * Hydrate storage without replacing newer in-memory stream updates. `asStored` has the messages as
@@ -530,7 +518,7 @@ export const hydrateThreadMessagesAtom = atom(
   ) => {
     const current = get(threadMessagesAtom);
     const next = { ...loadedMessages, ...current };
-    const synced = syncedMessagesFor(getActiveWorkspaceAccount());
+    const { synced } = workspace;
     Object.entries(loadedMessages).forEach(([threadId, list]) => {
       chatLoad.waiting.delete(threadId);
       if (threadId in current) return;
@@ -633,7 +621,7 @@ export const loadOtherChatsAtom = atom(null, (get, set, threadIds: readonly Thre
 
 /** Clears every loaded chat. Incognito chats exist only in memory, so they end here too. */
 export const clearThreadMessagesAtom = atom(null, (_get, set) => {
-  // A save still pending compares against what was stored, so that is kept.
+  // A save still pending keeps the workspace it was made in, to compare with what was stored.
   startWorkspace();
   chatLoad = newChatLoad();
   set(chatSearchAtom, NO_CHAT_SEARCH);
@@ -1855,6 +1843,11 @@ const newWorkspace = () => ({
   /** The open chat as `threadSaveEffect` last saw it. */
   open: null as Pick<UnsavedChat, 'chat' | 'hasMessages'> | null,
   config: null as IConfig | null,
+  /**
+   * The messages loaded or saved here. A save removes what is in this and not in memory, so the two
+   * have to be emptied together.
+   */
+  synced: new Map<ThreadId, SyncedChat>(),
   /** How many times records were saved, so a read knows it may lack one. */
   saves: 0,
 });
@@ -2059,15 +2052,15 @@ const isBusyElsewhere = (threadId: ThreadId) =>
 /** Whether storage has older messages of the chat than this tab. */
 const hasUnsavedMessages = (threadId: ThreadId) => {
   if (!newestMessages) return false;
-  const { messagesByThread, accountId } = newestMessages;
+  const { messagesByThread, workspace: own } = newestMessages;
   const messages = messagesByThread[threadId];
-  return Boolean(messages) && messages !== syncedMessagesFor(accountId).get(threadId)?.list;
+  return Boolean(messages) && messages !== own.synced.get(threadId)?.list;
 };
 
 /** What a snapshot has to change in storage, looked at when its turn to write has come. */
 const getMessageChanges = (pending: IPendingMessageSave) => {
-  const { messagesByThread, accountId, busy, loads } = pending;
-  const synced = syncedMessagesFor(accountId);
+  const { messagesByThread, busy, loads } = pending;
+  const { synced } = pending.workspace;
   // Loaded since, a chat is as storage has it, such as one just restored: an older snapshot
   // would undo it, or remove it for not having it.
   const isKnown = (threadId: ThreadId) => (loadedIn.get(threadId) ?? 0) <= loads;
@@ -2147,7 +2140,7 @@ const writeMessageChanges = async (pending: IPendingMessageSave) => {
     },
     new Set(Object.values(files.fileIds).flatMap((ids) => [...ids]))
   );
-  const synced = syncedMessagesFor(pending.accountId);
+  const { synced } = pending.workspace;
   written.forEach((threadId) => {
     const list = changes.changed[threadId].messages;
     synced.set(threadId, { list, stored: list });
@@ -2559,7 +2552,7 @@ export const reloadChatFromStorageAtom = atom(null, async (get, set, threadId: T
     // The other tab saved its own copy, which lacks prompts this one never sent (stopped for it,
     // or left Not sent before): they stay, last, so their text isn't lost.
     const storedIds = new Set<string>((messages || []).map(({ id }) => id));
-    const synced = syncedMessagesFor(accountId);
+    const { synced } = workspace;
     const current = get(threadMessagesAtom)[threadId] || [];
     const loadAs = (list: IMessage[]) => interruptPendingRequests({ [threadId]: list })[threadId];
     // Messages this tab couldn't save stay too, unless the other tab has changed or removed the
@@ -2799,7 +2792,7 @@ export const messageSaveEffect = atomEffect((get) => {
   if (openIncognitoId) incognitoIds.add(openIncognitoId);
   // An empty list is left out too, unless its messages were deleted here: an unsaved new chat has
   // nothing to keep.
-  const synced = syncedMessagesFor(getActiveWorkspaceAccount());
+  const { synced } = workspace;
   const savedMessages = Object.fromEntries(
     Object.entries(messagesByThread).filter(
       ([id, messages]) => (messages.length > 0 || synced.has(id)) && !incognitoIds.has(id)

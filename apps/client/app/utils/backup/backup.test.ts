@@ -26,6 +26,7 @@ import { MOVIE_SAMPLES, resolveAiBehaviour, shouldAutoConfirm, type MovieTake } 
 
 import {
   assistantsAtom,
+  clearThreadMessagesAtom,
   configAtom,
   defaultConfig,
   getDefaultThread,
@@ -528,6 +529,31 @@ test('everything comes back in another browser', async () => {
   assert.equal(store.get(configAtom).language, 'hi');
   assert.equal(store.get(assistantsAtom)[0].name, 'Writer');
   assert.equal(store.get(threadMessagesAtom)[id(10)].length, 4);
+});
+
+test('what a restore brought is all there after leaving the account and coming back', async () => {
+  await fillWorkspace();
+  const file = await backUp();
+  const store = openWorkspace('new');
+  const stop = store.sub(messageSaveEffect, () => {});
+  await restoreBackup(file, { store, replacing: everything });
+  await waitForPersistence();
+  const restored = await snapshot();
+  assert.equal(Object.keys(restored.messages).length, 2);
+
+  for (const accounts of [['new'], ['other', 'new']]) {
+    for (const accountId of accounts) {
+      store.set(workspaceReadyAtom, false);
+      store.set(clearThreadMessagesAtom);
+      await waitForPersistence();
+      setActiveWorkspaceAccount(accountId);
+      store.set(workspaceReadyAtom, true);
+      // Before the chats are loaded.
+      await waitForPersistence();
+    }
+    assert.deepEqual(await snapshot(), restored);
+  }
+  stop();
 });
 
 test('restoring the same file twice adds nothing', async () => {
