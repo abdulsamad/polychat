@@ -17,6 +17,7 @@ import {
 import { memoriesAtom } from '@/store/memories';
 import { projectWithFilesAtom } from '@/store/projects';
 import { useMissingFiles } from '@/hooks/useIsFileMissing';
+import useModelPricing from '@/hooks/useModelPricing';
 import { getActiveProfile } from '@/utils/assistants';
 import { getContextMessageLimit } from '@/utils/chat-context';
 import { getsMemories } from '@/utils/memories';
@@ -46,6 +47,9 @@ const useSentContext = () => {
   const isBusyElsewhere = useAtomValue(threadBusyElsewhereAtom);
   const documentMessage = useAtomValue(documentMessageAtom);
   const missingIds = useMissingFiles(documentMessage?.imageAttachments ?? noFiles);
+  const { prices } = useModelPricing(
+    reader?.isFree === false && thread?.settings.modelProvider === 'openrouter'
+  );
   const isKnown = !isReadingFiles && !isReplying && !isQueued && !isBusyElsewhere;
 
   return useMemo(() => {
@@ -59,7 +63,9 @@ const useSentContext = () => {
       hasProjectFiles:
         hasProjectFiles && usesProjectInstructions(getActiveProfile(assistants, settings)),
       memoryCount:
-        Array.isArray(memories) && getsMemories(thread, config, isFree) ? memories.length : 0,
+        Array.isArray(memories) && getsMemories(thread, config, isFree, prices)
+          ? memories.length
+          : 0,
       pickFiles: (files, message, history) =>
         sortEarlierFiles(
           model,
@@ -80,6 +86,7 @@ const useSentContext = () => {
     memories,
     messages,
     missingIds,
+    prices,
     reader,
     thread,
   ]);

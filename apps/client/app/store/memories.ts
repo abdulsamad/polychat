@@ -20,6 +20,7 @@ import {
   type Memory,
   type MemoryEdit,
 } from '@/utils/memories';
+import { loadPricesInTime } from '@/utils/model-pricing';
 import { untilAborted } from '@/utils/project-files';
 import { getActiveWorkspaceAccount, getConfig, updateMemories } from '@/utils/storage';
 
@@ -185,9 +186,14 @@ export const readMemoriesToSend = async (
 ) => {
   try {
     if (!(await updateMemories()).length) return;
+    // Before the switches, as one may be turned off during the wait.
+    const prices =
+      !isHosted && thread.settings.modelProvider === 'openrouter'
+        ? await untilAborted(loadPricesInTime(), signal)
+        : undefined;
     // Waits for saves, which can be slow, so Stop ends it.
     const config = await untilAborted(readSwitches(), signal);
-    if (!config || !getsMemories(thread, config, isHosted)) return;
+    if (!config || !getsMemories(thread, config, isHosted, prices)) return;
     // Again, as one may have been deleted meanwhile.
     const memories = await updateMemories();
     return memories.length ? memories.map(({ text }) => text) : undefined;

@@ -91,7 +91,12 @@ const hostedReply = [
 const ask = async (settings: Partial<ChatJob['thread']['settings']>) => {
   let body = '';
   const { fetch } = globalThis;
-  globalThis.fetch = (async (_url, init) => {
+  globalThis.fetch = (async (url, init) => {
+    if (String(url).endsWith('/v1/models')) {
+      return Response.json({
+        data: [{ id: own.model, pricing: { prompt: '1', completion: '1' } }],
+      });
+    }
     body = String(init?.body);
     return settings.modelProvider
       ? new Response(ownKeyReply, { headers: { 'content-type': 'text/event-stream' } })

@@ -1,7 +1,7 @@
 import { cleanMemory, MAX_MEMORIES, MAX_MEMORY_CHARS, usesProjectInstructions } from 'utils';
 
 import type { IConfig, IThreads } from '@/store';
-import { isFreeOpenRouterModel } from '@/utils/model-capabilities';
+import { isFreeOpenRouterModel, type PriceTable } from '@/utils/model-pricing';
 
 /** Something a person wants known in all their chats. It is sent with the instructions. */
 export interface Memory {
@@ -77,6 +77,7 @@ export const restoreMemory = (memories: readonly Memory[], memory: Memory) => {
 /**
  * Whether a text chat's requests carry memories. `isHosted` is for models on PolyChat's own keys.
  * OpenRouter's free models count as free on the person's own key too: they may use what they get.
+ * Without `prices`, that is all of its models.
  */
 export const getsMemories = (
   { settings, metadata }: Pick<IThreads[number], 'settings' | 'metadata'>,
@@ -84,10 +85,11 @@ export const getsMemories = (
     usesMemories,
     sharesMemoriesWithFreeModels,
   }: Pick<IConfig, 'usesMemories' | 'sharesMemoriesWithFreeModels'>,
-  isHosted: boolean
+  isHosted: boolean,
+  prices?: PriceTable | null
 ) =>
   usesMemories &&
-  (sharesMemoriesWithFreeModels || !(isHosted || isFreeOpenRouterModel(settings))) &&
+  (sharesMemoriesWithFreeModels || !(isHosted || isFreeOpenRouterModel(settings, prices))) &&
   !metadata.incognito &&
   !metadata.isDemo &&
   usesProjectInstructions(settings.profile);

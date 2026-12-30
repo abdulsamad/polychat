@@ -9,14 +9,19 @@ export interface ModelPrice {
   cacheRead?: number;
   /** USD per input image, for the few models that charge one. */
   image?: number;
+  /** USD per request, for the few models that charge one. */
+  request?: number;
 }
 
-export type PriceTable = Record<string, ModelPrice>;
+/** Null for a paid model whose price depends on the model it picks. */
+export type PriceTable = Record<string, ModelPrice | null>;
 
 const PRICING_ENDPOINT = 'https://openrouter.ai/api/v1/models';
 /** Prices are the same for every account. */
 const NO_ACCOUNT = '';
 const PRICING_TTL_MS = 24 * 60 * 60 * 1000;
+/** How long a request or its reply may wait for the price list. */
+const PRICE_WAIT_MS = 10_000;
 
 /** OpenRouter namespaces models by vendor; direct providers map onto those slugs. */
 const openRouterPrefixes: Record<Exclude<modelProviderType, 'openrouter' | 'ollama'>, string> = {
@@ -39,7 +44,7 @@ const toPrice = (value: unknown) => {
   return typeof price === 'number' && Number.isFinite(price) && price >= 0 ? price : undefined;
 };
 
-const parsePriceTable = (body: unknown): PriceTable => {
+export const parsePriceTable = (body: unknown): PriceTable => {
   const entries = (body as { data?: unknown })?.data;
   if (!Array.isArray(entries)) return {};
 
@@ -49,13 +54,20 @@ const parsePriceTable = (body: unknown): PriceTable => {
     const pricing = (entry as { pricing?: Record<string, unknown> })?.pricing;
     const input = toPrice(pricing?.prompt);
     const output = toPrice(pricing?.completion);
-    if (typeof id !== 'string' || input === undefined || output === undefined) continue;
+    if (typeof id !== 'string') continue;
+    if (Number(pricing?.prompt) < 0 || Number(pricing?.completion) < 0) {
+      table[normalizeModelId(id)] = null;
+      continue;
+    }
+    if (input === undefined || output === undefined) continue;
     const image = toPrice(pricing?.image);
+    const request = toPrice(pricing?.request);
     table[normalizeModelId(id)] = {
       input,
       output,
       cacheRead: toPrice(pricing?.input_cache_read),
       ...(image ? { image } : {}),
+      ...(request ? { request } : {}),
     };
   }
   return table;
@@ -93,6 +105,16 @@ export const loadPriceTable = () => {
   return pendingTable;
 };
 
+/** The prices, or nothing when they can't be had soon. */
+export const loadPricesInTime = () => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const tooLate = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), PRICE_WAIT_MS);
+  });
+  const prices = loadPriceTable().catch(() => undefined);
+  return Promise.race([prices, tooLate]).finally(() => clearTimeout(timer));
+};
+
 export const resolveModelPrice = (
   table: PriceTable,
   model: string,
@@ -101,8 +123,24 @@ export const resolveModelPrice = (
   // Ollama runs on the user's own hardware, so its answers cost nothing here.
   provider === 'ollama'
     ? { input: 0, output: 0 }
-    : table[
+    : (table[
         normalizeModelId(
           provider === 'openrouter' ? model : `${openRouterPrefixes[provider]}/${model}`
         )
-      ];
+      ] ?? undefined);
+
+/**
+ * Free on OpenRouter whoever's key it is: its free router, the `:free` version of a model, and any
+ * that charges nothing. One without a known price counts as free, as this decides what is shared.
+ */
+export const isFreeOpenRouterModel = (
+  { model, modelProvider }: { model: string; modelProvider?: modelProviderType },
+  prices?: PriceTable | null
+) => {
+  if (model === 'openrouter/free') return true;
+  if (modelProvider !== 'openrouter') return false;
+  if (/:free$/i.test(model)) return true;
+  const price = prices?.[normalizeModelId(model)];
+  if (price === null) return false;
+  return !price || !(price.input || price.output || price.request);
+};

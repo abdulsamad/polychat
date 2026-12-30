@@ -61,6 +61,7 @@ import {
   saveMemory,
   type Memory,
 } from './memories';
+import { parsePriceTable } from './model-pricing';
 
 // An open channel would keep node running after the last test.
 const { BroadcastChannel: Channel } = globalThis;
@@ -282,24 +283,59 @@ test("OpenRouter's free models are free on the person's own key too", async () =
     pick('openrouter/free', 'openrouter'),
     pick('openrouter/free'),
     pick('meta-llama/llama-4:free', 'openrouter'),
+    pick('openrouter/test-alpha', 'openrouter'),
+    pick('maker/not-listed', 'openrouter'),
   ];
   const paid = [
     pick('openai/gpt-5', 'openrouter'),
+    // Its price depends on the model it picks.
+    pick('openrouter/auto', 'openrouter'),
+    pick('google/lyria-4', 'openrouter'),
     pick('claude-opus-5', 'anthropic'),
     pick('gemini-3.8-flash', 'google'),
     // Runs on the person's own computer, whatever its tag says.
     pick('llama4:free', 'ollama'),
   ];
-  await updateMemories(() => [tea]);
-  for (const thread of free) {
-    assert.ok(!getsMemories(thread, defaultConfig, false), thread.settings.model);
-    assert.ok(getsMemories(thread, on, false), thread.settings.model);
-    assert.equal(await readMemoriesToSend(thread, false), undefined);
-  }
-  for (const thread of paid) {
-    assert.ok(getsMemories(thread, defaultConfig, false), thread.settings.model);
-    assert.ok(!getsMemories(thread, defaultConfig, true), thread.settings.model);
-    assert.deepEqual(await readMemoriesToSend(thread, false), [tea.text]);
+  const list = {
+    data: [
+      { id: 'openai/gpt-5', pricing: { prompt: '0.00000125', completion: '0.00001' } },
+      { id: 'openrouter/auto', pricing: { prompt: '-1', completion: '-1' } },
+      { id: 'openrouter/test-alpha', pricing: { prompt: '0', completion: '0' } },
+      { id: 'google/lyria-4', pricing: { prompt: '0', completion: '0', request: '0.1' } },
+    ],
+  };
+  const prices = parsePriceTable(list);
+  const { fetch } = globalThis;
+  let asked = 0;
+  let answer = () => Promise.reject<Response>(new Error('offline'));
+  globalThis.fetch = (() => (asked++, answer())) as typeof globalThis.fetch;
+  try {
+    // Nothing to send, so nothing to check.
+    assert.equal(await readMemoriesToSend(paid[0], false), undefined);
+    await updateMemories(() => [tea]);
+    assert.deepEqual(await readMemoriesToSend(pick('claude-opus-5', 'anthropic'), false), [
+      tea.text,
+    ]);
+    assert.equal(asked, 0);
+    // Without the list, any of its models may be a free one.
+    assert.equal(await readMemoriesToSend(paid[0], false), undefined);
+    assert.ok(!getsMemories(paid[0], defaultConfig, false));
+    assert.equal(asked, 1);
+
+    answer = async () => Response.json(list);
+    for (const thread of free) {
+      assert.ok(!getsMemories(thread, defaultConfig, false, prices), thread.settings.model);
+      assert.ok(getsMemories(thread, on, false, prices), thread.settings.model);
+      assert.equal(await readMemoriesToSend(thread, false), undefined, thread.settings.model);
+    }
+    for (const thread of paid) {
+      assert.ok(getsMemories(thread, defaultConfig, false, prices), thread.settings.model);
+      assert.ok(!getsMemories(thread, defaultConfig, true, prices), thread.settings.model);
+      assert.deepEqual(await readMemoriesToSend(thread, false), [tea.text], thread.settings.model);
+    }
+    assert.equal(asked, 2);
+  } finally {
+    globalThis.fetch = fetch;
   }
 });
 
