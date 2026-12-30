@@ -10,7 +10,6 @@ import {
   enqueuePersistence,
   clearThreadMessagesAtom,
   clearSelectedMessagesAtom,
-  forgetSyncedMessages,
   hydrateThreadMessagesAtom,
   incognitoThreadsAtom,
   leaveAccountDraftAtom,
@@ -418,7 +417,6 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
         if (cancelled) return;
       }
       setActiveWorkspaceAccount(workspaceAccountId);
-      if (isAccountChange) forgetSyncedMessages();
       void store.set(restoreComposerDraftAtom).then((problem) => {
         if (problem) toast.info(problem, { id: 'draft-files', duration: 8000 });
       });

@@ -478,6 +478,58 @@ const checks = {
     assert.equal(await page.getByText("can't be reached").count(), 0);
   },
 
+  'an account that is left and comes back keeps its messages, in a chat and in Compare': async (
+    context
+  ) => {
+    await context.addInitScript(fakeClerk);
+    await useAccount(context, 'user_1');
+    const countMessages = (page) =>
+      page.evaluate(
+        () =>
+          new Promise((resolve, reject) => {
+            const request = indexedDB.open('polychat-db');
+            request.onerror = reject;
+            request.onsuccess = () => {
+              const rows = request.result.transaction('messages').objectStore('messages').getAll();
+              rows.onerror = reject;
+              rows.onsuccess = () => {
+                request.result.close();
+                resolve(rows.result.filter(({ account }) => account === 'user_1').length);
+              };
+            };
+          })
+      );
+    for (const path of ['/secret', '/compare']) {
+      const page = await context.newPage();
+      await page.addInitScript(() => window.startClerk('user_1'));
+      await page.goto(`${origin}${path}`);
+      await showsApp(page, 'Secret plan');
+      await page.waitForTimeout(1500);
+      const before = await countMessages(page);
+      assert(before > 1, `${path} has no messages to lose`);
+      // A tab being hidden saves at once, here also before the chats are loaded.
+      await page.evaluate(() => {
+        Object.defineProperty(document, 'visibilityState', { get: () => 'hidden' });
+        const { port1, port2 } = new MessageChannel();
+        port1.onmessage = () => {
+          document.dispatchEvent(new Event('visibilitychange'));
+          port2.postMessage(null);
+        };
+        port2.postMessage(null);
+      });
+      for (const account of ['user_2', 'user_1', null, 'user_1']) {
+        await page.evaluate((id) => window.Clerk.set(id), account);
+        await page.waitForTimeout(1500);
+        assert.equal(await countMessages(page), before, `${path}, with ${account} open`);
+      }
+      await page.close();
+    }
+    const page = await context.newPage();
+    await page.addInitScript(() => window.startClerk('user_1'));
+    await page.goto(`${origin}/secret`);
+    await showsApp(page, 'The words of the plan');
+  },
+
   'Log out closes the chats, also in a tab that has no sign-in, and offline': async (context) => {
     await context.addInitScript(fakeClerk);
     await useAccount(context, 'user_1');
