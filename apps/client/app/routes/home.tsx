@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, Suspense } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, Suspense } from 'react';
 import { useAtomValue, useSetAtom, useStore } from 'jotai';
 import { useAuth, useSignIn, useUser } from '@/hooks/useAccount';
 import { useLocation, useNavigate } from 'react-router';
@@ -40,11 +40,13 @@ import {
   threadSaveEffect,
   waitForPersistence,
   waitForQueuedWrites,
+  withOwnModel,
+  withStandIn,
   noteStoredChat,
   readRecords,
   workspaceReadyAtom,
 } from '@/store';
-import type { IMessage } from '@/store';
+import type { IMessage, IThreads } from '@/store';
 import ProjectBar from '@/components/Projects/ProjectBar';
 import { loadProjectsAtom, projectsAtom, resetProjectsAtom } from '@/store/projects';
 import type { modelProviderType } from 'utils';
@@ -77,10 +79,10 @@ import { findProject } from '@/utils/projects';
 import { providerForModel } from '@/utils/byok-providers';
 import {
   getProviderKey,
+  areSavedKeysKnown,
   getProviderKeyStatus,
   getVaultSnapshot,
   hasLockedKeys,
-  isProviderConfigured,
 } from '@/utils/byok-vault';
 import { isStorageOutdated, noteFailedSave } from '@/utils/save-status';
 import { abortAllStreams } from '@/utils/chat-stream-registry';
@@ -111,6 +113,12 @@ import { ArrowRightIcon, HatGlassesIcon, KeyRoundIcon, SparklesIcon } from 'luci
 import type { Route } from './+types/home';
 
 // No meta of its own: the root's home page tags apply, and threads point back to the home page.
+
+/** Whether the chat's provider has no key at all: one that is only locked is not missing. */
+const isKeyMissing = (accountId: string, { settings }: IThreads[number]) =>
+  areSavedKeysKnown(accountId) &&
+  getProviderKeyStatus(accountId, providerForModel(settings.model, settings.modelProvider)) ===
+    'missing';
 
 const Home = ({ params: { threadId } }: Route.ComponentProps) => {
   const setThread = useSetAtom(threadAtom);
@@ -149,47 +157,50 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
   const setByokProviderRequest = useSetAtom(byokProviderRequestAtom);
 
   // Signed out, a thread only runs on a model whose provider has a key, and new threads start on
-  // a hosted model. Once a key is added, move the thread to that provider's first model so the
-  // composer appears without a trip to thread settings.
-  const byokFallbackModel =
-    isLoaded && !user?.id && thread && !thread.metadata.isDemo && !hasByokKey
+  // a hosted model. Once a key is added, an empty chat moves to that provider's first model so the
+  // composer appears without a trip to thread settings. In one with messages it only stands in.
+  const usableModel =
+    isLoaded && !user?.id
       ? textModels.find(
           (model) => !model.disabled && Boolean(getProviderKey(workspaceAccountId, model.provider))
         )
       : undefined;
+  const byokFallbackModel =
+    thread && !thread.metadata.isDemo && !hasByokKey ? usableModel : undefined;
   const openThreadId = thread?.id;
-  const openProvider =
-    thread && providerForModel(thread.settings.model, thread.settings.modelProvider);
   const isEmptyChat = Boolean(openThreadId && !messagesByThread[openThreadId]?.length);
-  useEffect(() => {
-    if (!byokFallbackModel || !openProvider) return;
-    let isCurrent = true;
-    const moveChat = () =>
-      selectThreadModel({ name: byokFallbackModel.name, option: byokFallbackModel });
+
+  const isStandInNeeded = Boolean(
+    thread && byokFallbackModel && !isEmptyChat && isKeyMissing(workspaceAccountId, thread)
+  );
+  const usableModelRef = useRef(usableModel);
+  usableModelRef.current = usableModel;
+
+  // Before it is painted, or the composer would name the model that can't answer.
+  useLayoutEffect(() => {
+    if (!byokFallbackModel) return;
     if (isEmptyChat) {
-      moveChat();
-      return;
+      selectThreadModel({ name: byokFallbackModel.name, option: byokFallbackModel });
+    } else if (isStandInNeeded) {
+      setThread((current) =>
+        current && current === thread ? withStandIn(current, byokFallbackModel) : current
+      );
     }
-    // A chat whose key is only locked keeps its model. This waits until the saved keys are known.
-    isProviderConfigured(workspaceAccountId, openProvider).then(
-      () => {
-        if (!isCurrent || store.get(threadAtom)?.id !== openThreadId) return;
-        if (getProviderKeyStatus(workspaceAccountId, openProvider) === 'missing') moveChat();
-      },
-      (error) => console.error('Failed to look for saved keys', error)
-    );
-    return () => {
-      isCurrent = false;
-    };
-  }, [
-    byokFallbackModel,
-    isEmptyChat,
-    openProvider,
-    openThreadId,
-    selectThreadModel,
-    store,
-    workspaceAccountId,
-  ]);
+  }, [byokFallbackModel, isEmptyChat, isStandInNeeded, selectThreadModel, setThread, thread]);
+
+  // Its own key was added while another model stood in.
+  const ownSettings = thread && withOwnModel(thread).settings;
+  const isOwnModelBack = Boolean(
+    ownSettings &&
+    ownSettings !== thread.settings &&
+    getProviderKey(
+      workspaceAccountId,
+      providerForModel(ownSettings.model, ownSettings.modelProvider)
+    )
+  );
+  useEffect(() => {
+    if (isOwnModelBack) setThread((current) => current && withOwnModel(current));
+  }, [isOwnModelBack, setThread]);
 
   const openKeySettings = (provider: modelProviderType | 'any' = 'any') => {
     setByokProviderRequest(provider);
@@ -544,6 +555,16 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
         }
 
         if (cancelled) return;
+        // Here already, or the composer would first name the model that can't answer.
+        const usableModel = usableModelRef.current;
+        const hasMessages = Boolean(
+          (storedMessages[threadData.id] ?? messagesByThreadRef.current[threadData.id])?.length
+        );
+        const standIn =
+          hasMessages &&
+          !threadData.metadata.isDemo &&
+          isKeyMissing(workspaceAccountId, threadData) &&
+          usableModel;
         // An incognito chat left without a message has nothing to keep, so it goes.
         const emptyIncognitoIds = incognitoThreads
           .filter(({ id }) => id !== threadData.id && !messagesByThreadRef.current[id]?.length)
@@ -571,7 +592,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
           );
         }
         if (records.storedIds.has(threadData.id)) noteStoredChat(threadData.id);
-        setThread(threadData);
+        setThread(standIn ? withStandIn(threadData, standIn) : threadData);
         setWorkspaceReady(true);
         setIsWorkspaceLoaded(true);
         toast.dismiss('load-failed');
@@ -682,7 +703,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
     ? 'selection'
     : thread?.metadata.isDemo && (canChat || (demoKeyModel && hasUsableKey))
       ? 'demo'
-      : !canChat
+      : !canChat && !isStandInNeeded
         ? 'sign-in'
         : 'composer';
 
