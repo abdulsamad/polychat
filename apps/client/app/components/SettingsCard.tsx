@@ -16,9 +16,18 @@ interface SettingsCardProps {
   name?: string;
   /** Each child is a row of its own, with a line between them. */
   hasRows?: boolean;
+  /** Without the box, for a small panel: a small title with the description beside it. */
+  isFlat?: boolean;
+  /** Detail behind an icon beside a flat title. */
+  info?: ReactNode;
+  /** Names a flat group for screen readers only, when its first field says as much. */
+  isTitleHidden?: boolean;
   className?: string;
   children: ReactNode;
 }
+
+export const flatTitle =
+  'text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground';
 
 /** A titled group of settings, in Settings and in a chat's own settings. */
 const SettingsCard = ({
@@ -30,10 +39,47 @@ const SettingsCard = ({
   isDanger = false,
   name,
   hasRows = false,
+  isFlat = false,
+  info,
+  isTitleHidden = false,
   className,
   children,
 }: SettingsCardProps) => {
   const titleId = useId();
+
+  if (isFlat) {
+    return (
+      <section
+        ref={ref}
+        role="group"
+        tabIndex={-1}
+        aria-labelledby={titleId}
+        data-setting={name}
+        className={cn(
+          'relative grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 py-5 outline-none pointer-coarse:gap-5',
+          className
+        )}>
+        <div
+          className={cn(
+            'flex flex-wrap items-center justify-between gap-x-3 gap-y-1',
+            isTitleHidden ? 'sr-only' : '-mb-1 pointer-coarse:-mb-2'
+          )}>
+          <span className="flex items-center gap-1">
+            <h3 id={titleId} className={flatTitle}>
+              {title}
+            </h3>
+            {info}
+          </span>
+          {description && (
+            <p id={descriptionId} className="text-xs text-muted-foreground">
+              {description}
+            </p>
+          )}
+        </div>
+        {children}
+      </section>
+    );
+  }
 
   return (
     <section

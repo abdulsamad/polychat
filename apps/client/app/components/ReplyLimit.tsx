@@ -2,6 +2,8 @@ import { useId } from 'react';
 import { DEFAULT_MAX_TOKENS, THINKING_MAX_TOKENS, replyLimitOptions } from 'utils';
 
 import SegmentedControl from '@/components/SegmentedControl';
+import SettingInfo from '@/components/SettingInfo';
+import SettingRow from '@/components/SettingRow';
 
 type ReplyLimitChoice = number | 'auto' | 'max';
 
@@ -19,10 +21,18 @@ interface ReplyLimitProps {
   /** The model's longest reply, when known: options above it are left out. */
   maxOutputTokens?: number;
   onChange: (value: number | null | undefined) => void;
+  /** One line with a short caption, for the chat's own panel. */
+  isFlat?: boolean;
 }
 
 /** The most tokens a reply can use before the model stops, for models on the user's own key. */
-const ReplyLimit = ({ value, thinking, maxOutputTokens, onChange }: ReplyLimitProps) => {
+const ReplyLimit = ({
+  value,
+  thinking,
+  maxOutputTokens,
+  onChange,
+  isFlat = false,
+}: ReplyLimitProps) => {
   const labelId = useId();
   const captionId = useId();
   const presets = replyLimitOptions.filter(
@@ -62,23 +72,76 @@ const ReplyLimit = ({ value, thinking, maxOutputTokens, onChange }: ReplyLimitPr
           ? `A reply stops at about ${grouped(Math.round(choice * 0.75))} words.${thinkingNote}`
           : `Custom limit of ${grouped(choice)} tokens. Pick an option to change it.${thinkingNote}`;
 
+  const shortCaptionFor = (option: ReplyLimitChoice, isThinking: boolean) => {
+    const thinkingShort = isThinking ? ' Thinking may count too.' : '';
+    const words = (tokens: number) => grouped(Math.round(tokens * 0.75));
+    if (option === 'auto') {
+      const tokens = isThinking ? THINKING_MAX_TOKENS : DEFAULT_MAX_TOKENS;
+      if (maxOutputTokens !== undefined && maxOutputTokens < tokens) {
+        return `Auto allows ${grouped(maxOutputTokens)} tokens, this model's most.`;
+      }
+      return isThinking
+        ? `Auto allows ${compact(tokens)} tokens while the model thinks.`
+        : `Auto stops at about ${words(tokens)} words.`;
+    }
+    if (option === 'max') {
+      return `${maxOutputTokens ? `Up to ${grouped(maxOutputTokens)} tokens.` : 'No limit.'} Long replies cost more.`;
+    }
+    return options.some(({ value }) => value === option)
+      ? `About ${words(option)} words.${thinkingShort}`
+      : `Custom: ${grouped(option)} tokens.${thinkingShort}`;
+  };
+
   return (
-    <div className="grid gap-2">
-      <span id={labelId} className="flex min-h-6 items-center text-sm font-medium text-foreground">
-        Reply limit{' '}
-        <span className="ml-1 text-xs font-normal text-muted-foreground">(max output tokens)</span>
-      </span>
+    <SettingRow
+      label={
+        isFlat ? (
+          'Reply limit'
+        ) : (
+          <>
+            Reply limit{' '}
+            <span className="ml-1 text-xs font-normal text-muted-foreground">
+              (max output tokens)
+            </span>
+          </>
+        )
+      }
+      labelId={labelId}
+      caption={isFlat ? shortCaptionFor(choice, thinking) : caption}
+      // The Thinking choice above changes them too.
+      otherCaptions={options.flatMap(({ value }) => [
+        shortCaptionFor(value, false),
+        shortCaptionFor(value, true),
+      ])}
+      captionId={captionId}
+      isFlat={isFlat}
+      info={
+        <SettingInfo
+          isFlat
+          label="What the reply limit does"
+          rows={[
+            [
+              'What it is',
+              'The most tokens a reply can use (max output tokens). A reply stops when it reaches the limit.',
+            ],
+            [
+              'Thinking',
+              `Counts toward the limit on some models, so Auto uses ${compact(THINKING_MAX_TOKENS)} while the model thinks and ${compact(DEFAULT_MAX_TOKENS)} otherwise, or the most the model allows.`,
+            ],
+            ['Max', "The model's own maximum. Long replies cost more."],
+          ]}
+        />
+      }>
       <SegmentedControl
         options={options}
         value={choice}
         onChange={(next) => onChange(next === 'auto' ? undefined : next === 'max' ? null : next)}
         labelledBy={labelId}
         describedBy={captionId}
+        isCompact={isFlat}
+        className={isFlat ? 'w-full @xs:w-auto' : undefined}
       />
-      <p id={captionId} className="text-xs text-muted-foreground">
-        {caption}
-      </p>
-    </div>
+    </SettingRow>
   );
 };
 
