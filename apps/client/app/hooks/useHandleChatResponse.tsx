@@ -42,7 +42,7 @@ import {
 } from '@/utils/project-search/scope';
 import { sortEarlierFiles, wereItsPagesRefused } from '@/utils/message-actions';
 import { getSentThinking } from '@/utils/model-capabilities';
-import { getJobTools } from '@/utils/request-keys';
+import { describeMissingKey, getJobTools, getMissingKeyProvider } from '@/utils/request-keys';
 import { getVideoSettings, getVideoShape } from '@/utils/video-settings';
 import { startPythonReply } from '@/utils/python';
 import type { ImageToolOptions } from '@/utils/byok-providers';
@@ -210,6 +210,12 @@ const useHandleChatResponse = () => {
       if (hasConfiguredProvider && !apiKey && !isVideoModel) {
         isSharedApiRequest = false;
         throw new Error(`Unlock your saved ${modelProviderLabels[provider]} key to keep chatting.`);
+      }
+      // Sending asks for it, so this one went while the prompt waited.
+      const missingKey = getMissingKeyProvider(accountId, thread.settings);
+      if (missingKey) {
+        isSharedApiRequest = false;
+        throw new Error(describeMissingKey(missingKey));
       }
       if (signal?.aborted) return endUnsentRequest(job, signal, removeThreadMessage);
 

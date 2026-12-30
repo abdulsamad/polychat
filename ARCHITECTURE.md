@@ -26,7 +26,8 @@ flowchart TD
     avail["Model availability"]
     threads["Threads and settings<br/>[index.tsx]"]
     submit["Submit and queue"]
-    voice["Voice features<br/>[useSpeech.tsx]"]
+    voice["Read aloud<br/>[useSpeechSynthesis.ts]"]
+    voiceInput["Voice input<br/>[useSpeech.tsx, speech-to-text]"]
   end
 
   subgraph compare["Compare mode (/compare)"]
@@ -73,7 +74,8 @@ flowchart TD
 
   composer -->|submits message| submit
   composer -->|checks provider key| vault
-  composer -.->|uses recognition API| speech
+  composer -->|takes speech| voiceInput
+  voiceInput -.->|uses recognition API| speech
   submit -->|enqueues job| jobState
   jobState -->|dispatches job| response
   response -->|updates messages| convState
@@ -113,7 +115,7 @@ flowchart TD
   classDef server fill:#dcfce7,stroke:#16a34a,color:#14532d
   classDef model fill:#fee2e2,stroke:#e11d48,color:#881337
   classDef feature fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
-  class route,composer,response,display,actions,avail,threads,submit,voice,speech ui
+  class route,composer,response,display,actions,avail,threads,submit,voice,voiceInput,speech ui
   class convState,jobState,vault,persist store
   class genReq,entry,controllers,text,image,video server
   class catalog,factory,byok,providers,firecrawl,firecrawlApi model

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { useSetAtom } from 'jotai';
 
 import { speechPlaybackAtom } from '@/store';
+import { getLanguageTag } from '@/utils';
 
 const MAX_UTTERANCE_LENGTH = 220;
 
@@ -76,8 +77,6 @@ const selectVoice = (voices: SpeechSynthesisVoice[], language: string) => {
   })[0];
 };
 
-const normalizeLanguage = (language: string) => (language === 'en-UK' ? 'en-GB' : language);
-
 const useSpeechSynthesis = () => {
   const voicesRef = useRef<SpeechSynthesisVoice[]>([]);
   const setIsSpeaking = useSetAtom(speechPlaybackAtom);
@@ -106,7 +105,7 @@ const useSpeechSynthesis = () => {
     (content: string, language: string) => {
       if (!('speechSynthesis' in window)) return;
 
-      const speechLanguage = normalizeLanguage(language);
+      const speechLanguage = getLanguageTag(language);
       const chunks = splitIntoUtterances(content);
       if (!chunks.length) {
         setIsSpeaking(false);
