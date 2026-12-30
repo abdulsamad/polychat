@@ -76,7 +76,9 @@ for (const scenario of ['plain', 'long', 'slow'] as const) {
     assert.ok(parts.filter(({ type }) => type === 'text').length > 5);
     assert.ok(textOf(parts).length > (scenario === 'long' ? 3000 : 20));
     const metadata = parts.find((part) => part.type === 'metadata')?.metadata;
-    assert.equal(metadata?.usage?.totalTokens, 30);
+    // One for each word, after 20 for the prompt.
+    const words = textOf(parts).match(/\S+/g)?.length ?? 0;
+    assert.equal(metadata?.usage?.totalTokens, 20 + words);
     assert.equal(metadata?.finishReason, 'stop');
   });
 }
@@ -88,7 +90,16 @@ test('thinking: it comes before the text and is counted', async () => {
   assert.ok(types.lastIndexOf('reasoning') < types.indexOf('reasoning-end'));
   assert.ok(types.indexOf('reasoning-end') < types.indexOf('text'));
   const metadata = parts.find((part) => part.type === 'metadata')?.metadata;
-  assert.equal(metadata?.usage?.reasoningTokens, 15);
+  const words = parts.map((part) => (part.type === 'reasoning' ? part.text : '')).join('');
+  assert.equal(metadata?.usage?.reasoningTokens, words.match(/\S+/g)?.length);
+});
+
+test('reply-limit: the reply ends as one that was too long', async () => {
+  const parts = await run('reply-limit');
+  assert.deepEqual(errorsOf(parts), []);
+  assert.ok(textOf(parts));
+  const metadata = parts.find((part) => part.type === 'metadata')?.metadata;
+  assert.equal(metadata?.finishReason, 'length');
 });
 
 test('tool-call: Python runs once, then the model answers', async () => {
