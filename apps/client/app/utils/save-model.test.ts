@@ -1,5 +1,5 @@
 // Random orders of typing, attaching files, streaming, switching, deleting, renaming, reloading,
-// another tab, failed writes and retries, each checked against what should be stored, with files kept
+// leaving the account and coming back, another tab, failed writes and retries, each checked against what should be stored, with files kept
 // in their messages and apart from them, and with chats still loading.  Bundle as save-status.test.ts. A failure
 // names its seed: run it alone with SEED=<seed>, or more of them with RUNS=<count>.
 import { failWrites, resetStorage, slowWrites, updateMessages } from './storage.test-helper';
@@ -18,7 +18,6 @@ import {
   defaultConfig,
   enqueuePersistence,
   fileHoldersAtom,
-  forgetSyncedMessages,
   getDefaultThread,
   hydrateThreadMessagesAtom,
   loadChatAtom,
@@ -276,7 +275,6 @@ const run = async (seed: number, { mock }: TestContext) => {
       store.set(clearThreadMessagesAtom);
       forks.clear();
       await settle();
-      forgetSyncedMessages();
       const stored = await getMessages();
       for (const [id, expected] of chats) {
         if (!expected.theirs.size && !expected.taken.size) continue;
@@ -286,6 +284,32 @@ const run = async (seed: number, { mock }: TestContext) => {
       }
       await actions.open();
       store.set(workspaceReadyAtom, true);
+    },
+    // Another account and back, or sign-in loading again. As the pages do it, but with saves that go
+    // out before any chat is loaded.
+    leaveAndReturn: async () => {
+      await settle();
+      if (failing.size || Object.keys(getFailedSaves()).length) return;
+      for (const accountId of random() < 0.5 ? [account] : [`${account}-other`, account]) {
+        store.set(workspaceReadyAtom, false);
+        store.set(threadAtom, null);
+        store.set(clearThreadMessagesAtom);
+        await settle();
+        setActiveWorkspaceAccount(accountId);
+        store.set(configAtom, (await readRecords()).config);
+        store.set(workspaceReadyAtom, true);
+        await actions[pick(['flush', 'timePasses', 'settle'])]();
+        await pause();
+      }
+      forks.clear();
+      const stored = await getMessages();
+      for (const [id, expected] of chats) {
+        if (!expected.theirs.size && !expected.taken.size) continue;
+        expected.messages = texts(stored[id]);
+        expected.theirs.clear();
+        expected.taken.clear();
+      }
+      await actions.open();
     },
     stream: () => {
       const id = pick(listedHere().filter((chatId) => !isBusy(chatId)));
@@ -574,6 +598,7 @@ const run = async (seed: number, { mock }: TestContext) => {
     type: 4,
     attach: 4,
     reload: 2,
+    leaveAndReturn: 2,
     sweep: 2,
     stream: 8,
     open: 3,
