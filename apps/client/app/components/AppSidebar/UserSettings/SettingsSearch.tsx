@@ -26,7 +26,7 @@ const SettingsSearch = ({ query, onQueryChange, onPick, className }: SettingsSea
       className={cn(
         'h-auto shrink-0 rounded-none bg-transparent text-foreground',
         isSearching && 'min-h-0 flex-1',
-        '[&_[cmdk-input-wrapper]]:m-0.5 [&_[cmdk-input-wrapper]]:rounded-lg [&_[cmdk-input-wrapper]]:border [&_[cmdk-input-wrapper]]:border-input [&_[cmdk-input-wrapper]]:bg-background/70 [&_[cmdk-input-wrapper]]:px-2.5 [&_[cmdk-input-wrapper]]:transition-shadow focus-within:[&_[cmdk-input-wrapper]]:ring-2 focus-within:[&_[cmdk-input-wrapper]]:ring-ring',
+        '[&_[cmdk-input-wrapper]]:m-0.5 [&_[cmdk-input-wrapper]]:rounded-lg [&_[cmdk-input-wrapper]]:border [&_[cmdk-input-wrapper]]:border-input [&_[cmdk-input-wrapper]]:bg-(--glass-inset) [&_[cmdk-input-wrapper]]:px-2.5 [&_[cmdk-input-wrapper]]:transition-shadow focus-within:[&_[cmdk-input-wrapper]]:ring-2 focus-within:[&_[cmdk-input-wrapper]]:ring-ring',
         className
       )}>
       <div className="relative shrink-0">

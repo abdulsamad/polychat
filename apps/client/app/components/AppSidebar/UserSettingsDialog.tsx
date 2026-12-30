@@ -569,7 +569,7 @@ const UserSettingsDialog = ({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         ref={contentRef}
-        className="flex h-[min(48rem,calc(100dvh-2rem))] short:h-[calc(100dvh-0.5rem)] w-[calc(100%-2rem)] max-w-4xl flex-col gap-0 overflow-hidden rounded-2xl border-border/70 p-0 sm:rounded-2xl"
+        className="flex h-[min(48rem,calc(100dvh-2rem))] short:h-[calc(100dvh-0.5rem)] w-[calc(100%-2rem)] max-w-4xl flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:rounded-2xl"
         onEscapeKeyDown={handleEscape}
         onOpenAutoFocus={(event) => {
           returnFocus.onOpenAutoFocus();

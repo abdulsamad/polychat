@@ -329,7 +329,7 @@ const ThreadSettingsFields = ({
   const fieldLabel = cn('ml-1', flatTitle);
   const fieldClassName = cn(
     'pointer-coarse:h-11',
-    isDefaults && 'bg-background/70',
+    isDefaults && 'bg-(--glass-inset)',
     // Breaking anywhere is what lets a long name end in an ellipsis before the arrow.
     isFlat && '[&>span]:whitespace-normal [&>span]:break-all [&>span]:text-left [&>svg]:shrink-0'
   );
@@ -764,7 +764,7 @@ const ThreadSettingsFields = ({
                   disabled: !canMakeAudio,
                 })
               ) : (
-                <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-border/60 bg-background/50 px-3 py-2 text-xs text-muted-foreground">
+                <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-border/60 bg-(--glass-inset) px-3 py-2 text-xs text-muted-foreground">
                   Generate audio
                   <Switch
                     checked={videoSettings.generateAudio}

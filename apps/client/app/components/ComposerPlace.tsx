@@ -19,15 +19,14 @@ import { ENTER, keepInScript, LEAVE } from '@/utils/swap-motion';
 
 export type ComposerKind = 'composer' | 'demo' | 'sign-in' | 'selection';
 
-// Solid, as the shell still covers messages while it shrinks to it.
-const OFFER =
-  'rounded-2xl border-primary/20 bg-[color-mix(in_srgb,hsl(var(--primary))_4%,hsl(var(--background)))]';
+const OFFER = 'rounded-2xl border-primary/25 bg-(--glass-field) shadow-(--glass-shine)';
 const LOOKS: Record<ComposerKind, string> = {
   composer:
-    'rounded-[1.4rem] border-input bg-card/95 shadow-[0_12px_36px_hsl(var(--foreground)/0.08)] group-has-[.composer-shell:focus-within]/place:border-ring group-has-[.composer-shell:focus-within]/place:shadow-[0_0_0_3px_hsl(var(--ring)/0.18)]',
+    'rounded-[1.4rem] border-input bg-(--glass-field) shadow-[var(--glass-shine),0_12px_36px_hsl(225_60%_10%/0.1)] group-has-[.composer-shell:focus-within]/place:border-ring group-has-[.composer-shell:focus-within]/place:shadow-[0_0_0_3px_hsl(var(--ring)/0.18)]',
   demo: OFFER,
   'sign-in': OFFER,
-  selection: 'rounded-2xl border-border/80 bg-card shadow-[0_8px_28px_hsl(var(--foreground)/0.1)]',
+  selection:
+    'rounded-2xl border-border/80 bg-(--glass-field) shadow-[0_8px_28px_hsl(var(--foreground)/0.1)]',
 };
 
 /**
@@ -133,7 +132,7 @@ const ComposerPlace = ({ kind, children }: { kind: ComposerKind; children: React
         ref={shellRef}
         aria-hidden="true"
         className={cn(
-          'composer-frame pointer-events-none absolute inset-x-0 bottom-0 border',
+          'composer-frame glass-light pointer-events-none absolute inset-x-0 bottom-0 border',
           LOOKS[shown]
         )}
       />

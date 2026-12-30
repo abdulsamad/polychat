@@ -42,7 +42,7 @@ const LanguageSection = ({ sectionRef, onSaved }: LanguageSectionProps) => {
         Response language
       </label>
       <Select value={config.language} onValueChange={(language) => void pick(language)}>
-        <SelectTrigger id={id} className="w-full bg-background/70 sm:w-72 pointer-coarse:h-11">
+        <SelectTrigger id={id} className="w-full bg-(--glass-inset) sm:w-72 pointer-coarse:h-11">
           <SelectValue placeholder="Language" />
         </SelectTrigger>
         <SelectContent>

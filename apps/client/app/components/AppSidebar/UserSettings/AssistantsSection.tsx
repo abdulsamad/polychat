@@ -169,7 +169,7 @@ const AssistantsSection = ({
       ) : (
         <div className="grid gap-3">
           {discarded && (
-            <div className="flex items-center gap-3 rounded-lg border border-border/60 bg-background/60 py-1.5 pr-1.5 pl-3">
+            <div className="flex items-center gap-3 rounded-lg border border-border/60 bg-(--glass-inset) py-1.5 pr-1.5 pl-3">
               <p className="min-w-0 flex-1 text-sm text-muted-foreground">Changes discarded.</p>
               <Button
                 type="button"
@@ -219,7 +219,7 @@ const AssistantsSection = ({
                 ) : (
                   <li
                     key={assistant.id}
-                    className="flex items-center gap-1 rounded-lg border border-border/60 bg-background/60 py-1.5 pr-1.5 pl-3">
+                    className="flex items-center gap-1 rounded-lg border border-border/60 bg-(--glass-inset) py-1.5 pr-1.5 pl-3">
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-medium [overflow-wrap:anywhere]">
                         {assistant.name}

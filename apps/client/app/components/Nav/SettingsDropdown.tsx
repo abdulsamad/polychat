@@ -170,7 +170,7 @@ const SettingsDropdown = () => {
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
       <PopoverContent
         aria-label="Chat settings"
-        className="flex max-h-[var(--radix-popover-content-available-height)] w-[calc(100vw-1rem)] max-w-sm flex-col rounded-2xl border-border/70 bg-popover/95 p-0 shadow-xl backdrop-blur"
+        className="flex max-h-[var(--radix-popover-content-available-height)] w-[calc(100vw-1rem)] max-w-sm flex-col rounded-2xl p-0"
         align="end"
         sideOffset={4}
         // Opened from elsewhere, such as the composer, it gives focus back there.
@@ -198,7 +198,7 @@ const SettingsDropdown = () => {
             path outlines just the two sides, so the box's outline runs into the tail. */}
         <PopoverArrow asChild width={20} height={10}>
           <svg viewBox="0 0 20 10" aria-hidden="true" className="overflow-visible">
-            <path d="M0 0 L10 10 L20 0" className="fill-popover stroke-border/70" />
+            <path d="M0 0 L10 10 L20 0" className="fill-popover stroke-(--glass-line)" />
           </svg>
         </PopoverArrow>
         <div className="min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain rounded-2xl">

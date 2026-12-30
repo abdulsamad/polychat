@@ -309,7 +309,7 @@ const SlashMenu = ({
       onValueChange={setValue}
       // Leaves the message focused, so a phone's keyboard stays open.
       onMouseDown={(event) => event.preventDefault()}
-      className="absolute inset-x-0 bottom-full z-20 mb-2 h-auto rounded-2xl border border-border/70 shadow-xl">
+      className="absolute inset-x-0 bottom-full z-20 mb-2 h-auto rounded-2xl border bg-popover shadow-xl">
       <CommandList
         ref={listRef}
         label="Commands"

@@ -80,7 +80,7 @@ const FileSheet = ({
     <Dialog open={open} onOpenChange={change}>
       <DialogContent
         className={cn(
-          'flex h-[min(85dvh,52rem)] max-w-3xl flex-col gap-0 overflow-hidden rounded-2xl p-0',
+          'flex h-[min(85dvh,52rem)] max-w-3xl bg-background shadow-lg flex-col gap-0 overflow-hidden rounded-2xl p-0',
           isWide && 'h-[90dvh] w-[calc(100vw-3rem)] max-w-7xl',
           'short:h-[calc(100dvh-1rem)]'
         )}
