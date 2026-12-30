@@ -24,11 +24,11 @@ import {
   defaultConfig,
   enqueueChatJobAtom,
   enqueuePersistence,
-  forgetSyncedMessages,
   getDefaultThread,
   giveUpChatAtom,
   hydrateThreadMessagesAtom,
   MESSAGE_PERSIST_DELAY_MS,
+  loadOtherChatsAtom,
   messageSaveEffect,
   reloadChatFromStorageAtom,
   removeThreadMessagesAtom,
@@ -708,7 +708,6 @@ test('an account whose chats could not be read keeps them', async () => {
     store.set(clearThreadMessagesAtom);
     await settle();
     setActiveWorkspaceAccount(next);
-    forgetSyncedMessages();
     if (next !== account) store.set(hydrateThreadMessagesAtom, {});
     store.set(threadAtom, getDefaultThread());
     store.set(workspaceReadyAtom, true);
@@ -716,6 +715,33 @@ test('an account whose chats could not be read keeps them', async () => {
     await settle();
   }
   assert.deepEqual(await contents(chat.id), ['a']);
+});
+
+test('a save before the chats of a returning account are loaded removes none', async () => {
+  const store = open();
+  const chat = named('Trip');
+  store.set(threadAtom, chat);
+  store.set(threadMessagesAtom, { [chat.id]: [message('a')] });
+  await settle();
+  // The same account at once, as while sign-in loads again, and then after another one.
+  for (const accounts of [[account], [`${account}-other`, account]]) {
+    for (const next of accounts) {
+      store.set(workspaceReadyAtom, false);
+      store.set(threadAtom, null);
+      store.set(clearThreadMessagesAtom);
+      await settle();
+      setActiveWorkspaceAccount(next);
+      store.set(workspaceReadyAtom, true);
+      await settle();
+    }
+    assert.deepEqual(await contents(chat.id), ['a']);
+    await store.set(loadOtherChatsAtom, [chat.id]);
+    assert.equal(store.get(threadMessagesAtom)[chat.id]?.length, 1);
+  }
+  // One that is removed here still goes.
+  store.set(removeThreadMessagesAtom, chat.id);
+  await settle();
+  assert.deepEqual(await contents(chat.id), []);
 });
 
 test('a chat that was empty for a while is stored again with its next message', async () => {
