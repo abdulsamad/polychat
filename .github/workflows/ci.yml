@@ -40,3 +40,5 @@ jobs:
         run: pnpm test
       - name: Build
         run: pnpm build
+      - name: Check that the build has no mock models
+        run: node scripts/check-no-mock.mjs

@@ -69,3 +69,29 @@ pnpm serverless:dev:test
 ### Streaming behavior
 
 `pnpm serverless:dev:test` starts the Hono application through Node's HTTP server. It preserves the `/chat` newline-delimited JSON response stream, so token updates appear in the client as they arrive.
+
+### Mock models: try features without a provider key
+
+In development the app has scripted models that need no real key and ask no provider, so replies are free and the same each time.
+
+1. Start the client (`pnpm client:dev:test` is enough, the API isn't needed).
+2. Open **Settings > Providers & keys**, pick any provider except Ollama, and enter `mock` as its key. Signed in, Settings is in the account menu at the bottom left (the button at the top right has the chat's own settings). Signed out, press **Use your own key**.
+3. Press **Use without saving**. A reload drops an unsaved key: enter it again, or save it, which also lets you test locked keys.
+4. In the model picker, choose a scenario under that provider:
+
+| Model              | What it does                                                                               |
+| ------------------ | ------------------------------------------------------------------------------------------ |
+| Mock: Plain text   | A short reply                                                                              |
+| Mock: Long text    | Headings, lists, tables, a long link, code and a formula, long enough to scroll            |
+| Mock: Thinking     | Thinks for several seconds, then answers                                                   |
+| Mock: Python call  | Runs real Python in the browser, then answers                                              |
+| Mock: Slow stream  | Waits several seconds, then writes a word a second                                         |
+| Mock: Reply limit  | Ends early, as a reply that reached its length limit                                       |
+| Mock: Goes silent  | Writes a few words, then nothing more. Press Stop, or wait 5 minutes for the app to end it |
+| Mock: Rate limit   | Refused as too many requests, after the usual retries                                      |
+| Mock: Rejected key | Refused as a wrong key                                                                     |
+| Mock: Cut off      | Loses the connection in the middle of the reply                                            |
+
+You still need the Clerk key from above, but not to sign in. Free models still go to the real API. The mock shows how the app behaves, not what a provider really sends, so try a change to a provider's request with a real key too.
+
+Production builds don't contain any of this, which CI checks with `scripts/check-no-mock.mjs`. To add a scenario or use one in a test, see "Mock models" in [agents/providers.md](agents/providers.md).
