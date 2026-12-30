@@ -200,7 +200,8 @@ export interface IMessageCommons {
   /** Where the reply cites its sources, as positions in `content`. */
   citations?: ChatCitation[];
   /** What the reply is doing on the web right now. Only set while it streams. */
-  webActivity?: { activity: WebActivity; detail?: string };
+  /** `results`: it has searched or read, and what comes next hasn't begun. */
+  webActivity?: { activity: WebActivity | 'results'; detail?: string };
   /** What the reply looked up in its chat's project. */
   projectSearch?: ReplyProjectSearch;
   /** Only set while the reply streams. */

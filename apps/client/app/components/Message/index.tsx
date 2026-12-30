@@ -286,6 +286,8 @@ const MessageContent = ({
       ? () => openChatImage(chatImageId(id, attachment.id))
       : undefined;
   const isUser = role === 'user';
+  const webStatus = !isUser && requestState === 'streaming' ? webActivity : undefined;
+  const [wasStreamed] = useState(requestState === 'streaming');
   const editPicture = useAtomValue(composerAtom)?.editPicture;
   const getEdit = (picture: ImageAttachmentData) =>
     editPicture && !isSelectionMode && isEditablePicture(picture)
@@ -828,10 +830,11 @@ const MessageContent = ({
                         />
                       ))}
                     {/* Below any text so far: the model often writes a line, then searches. */}
-                    {!isUser && requestState === 'streaming' && webActivity && (
+                    {webStatus && (
                       <WebActivityStatus
-                        activity={webActivity.activity}
-                        detail={webActivity.detail}
+                        activity={webStatus.activity}
+                        detail={webStatus.detail}
+                        sourceCount={sources?.length}
                       />
                     )}
                     {!isUser && requestState === 'streaming' && projectActivity && (
@@ -841,7 +844,7 @@ const MessageContent = ({
                       requestState === 'streaming' &&
                       (pythonProgress ||
                         (pythonRuns?.length &&
-                          !webActivity &&
+                          !webStatus &&
                           !projectActivity &&
                           !pendingImages)) && (
                         <ReplyStatus
@@ -894,14 +897,15 @@ const MessageContent = ({
                         );
                       })}
                     {!isUser && requestState === 'streaming' && <PictureQuestion />}
-                    {!isUser && (
+                    {/* Any earlier, the text would push them down as it is written. */}
+                    {!isUser && requestState !== 'streaming' && (
                       <Sources
                         sources={sources}
                         queries={searchQueries}
                         firecrawlQueries={firecrawlQueries}
                         service={searchService}
                         projectSearch={projectSearch}
-                        isSearchingProject={projectActivity?.kind === 'search'}
+                        isNew={wasStreamed}
                       />
                     )}
                     {!isUser && unreadLinks?.length ? (

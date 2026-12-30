@@ -79,18 +79,20 @@ In development the app has scripted models that need no real key and ask no prov
 3. Press **Use without saving**. A reload drops an unsaved key: enter it again, or save it, which also lets you test locked keys.
 4. In the model picker, choose a scenario under that provider:
 
-| Model              | What it does                                                                               |
-| ------------------ | ------------------------------------------------------------------------------------------ |
-| Mock: Plain text   | A short reply                                                                              |
-| Mock: Long text    | Headings, lists, tables, a long link, code and a formula, long enough to scroll            |
-| Mock: Thinking     | Thinks for several seconds, then answers                                                   |
-| Mock: Python call  | Runs real Python in the browser, then answers                                              |
-| Mock: Slow stream  | Waits several seconds, then writes a word a second                                         |
-| Mock: Reply limit  | Ends early, as a reply that reached its length limit                                       |
-| Mock: Goes silent  | Writes a few words, then nothing more. Press Stop, or wait 5 minutes for the app to end it |
-| Mock: Rate limit   | Refused as too many requests, after the usual retries                                      |
-| Mock: Rejected key | Refused as a wrong key                                                                     |
-| Mock: Cut off      | Loses the connection in the middle of the reply                                            |
+| Model              | What it does                                                                                |
+| ------------------ | ------------------------------------------------------------------------------------------- |
+| Mock: Plain text   | A short reply                                                                               |
+| Mock: Long text    | Headings, lists, tables, a long link, code and a formula, long enough to scroll             |
+| Mock: Thinking     | Thinks for several seconds, then answers                                                    |
+| Mock: Python call  | Runs real Python in the browser, then answers                                               |
+| Mock: Web search   | Searches twice, then answers from eleven sources. Only under OpenRouter, with web search on |
+| Mock: Quiet search | The same without telling of the search, as OpenRouter does                                  |
+| Mock: Slow stream  | Waits several seconds, then writes a word a second                                          |
+| Mock: Reply limit  | Ends early, as a reply that reached its length limit                                        |
+| Mock: Goes silent  | Writes a few words, then nothing more. Press Stop, or wait 5 minutes for the app to end it  |
+| Mock: Rate limit   | Refused as too many requests, after the usual retries                                       |
+| Mock: Rejected key | Refused as a wrong key                                                                      |
+| Mock: Cut off      | Loses the connection in the middle of the reply                                             |
 
 You still need the Clerk key from above, but not to sign in. Free models still go to the real API. The mock shows how the app behaves, not what a provider really sends, so try a change to a provider's request with a real key too.
 

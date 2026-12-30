@@ -34,6 +34,7 @@ import {
   type PythonRun,
   getReportedCostUsd,
   openRouterReasoning,
+  type WebActivity,
 } from 'utils';
 import {
   fetchVideoApi,
@@ -375,25 +376,56 @@ const groundingCitations = (providerMetadata: unknown) => {
   });
 };
 
-/** A provider tool call's input, which may arrive as JSON text. */
-const toolInput = (input: unknown): { query?: string; url?: string } => {
+/** A provider tool call's input, which may arrive as JSON text. Gemini names several at once. */
+const toolInput = (input: unknown): { queries: string[]; urls: string[] } => {
   let value = input;
   if (typeof value === 'string') {
     try {
       value = JSON.parse(value);
     } catch {
-      return {};
+      return { queries: [], urls: [] };
     }
   }
   const record = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+  const toTexts = (one: unknown, many: unknown) =>
+    [one, ...(Array.isArray(many) ? many : [])].filter(
+      (text): text is string => typeof text === 'string' && text !== ''
+    );
   return {
-    ...(typeof record.query === 'string' && record.query && { query: record.query }),
-    ...(typeof record.url === 'string' && record.url && { url: record.url }),
+    queries: toTexts(record.query, record.queries),
+    urls: toTexts(record.url, record.urls),
   };
 };
 
-const webSearchToolNames = new Set(['web_search', 'google_search', 'image_search']);
-const pageReadToolNames = new Set(['web_fetch', 'url_context']);
+// Gemini 3 tells of its own tools as `server:...`, and only when ours go along.
+const webSearchToolNames = new Set([
+  'web_search',
+  'google_search',
+  'server:GOOGLE_SEARCH_WEB',
+  'image_search',
+]);
+const pageReadToolNames = new Set(['web_fetch', 'url_context', 'server:URL_CONTEXT']);
+
+/** DeepSeek tells of a search as it starts, but its SDK passes that on only once it is over. */
+const getStartedDeepSeekSearch = (event: unknown) => {
+  const { type, item } = (event ?? {}) as {
+    type?: unknown;
+    item?: { type?: unknown; id?: unknown };
+  };
+  return type === 'response.output_item.added' &&
+    item?.type === 'web_search_call' &&
+    typeof item.id === 'string'
+    ? item.id
+    : undefined;
+};
+
+interface WebCall {
+  activity: WebActivity;
+  detail?: string;
+}
+
+/** How long a provider that doesn't tell of its searches is silent before the reply shows more. */
+const SILENT_SEARCH_MS = 2000;
 
 const getToolAction = (toolName: string): RequestAction | undefined => {
   if (toolName === 'run_python') return 'python';
@@ -1181,6 +1213,7 @@ export const streamByokText = async ({
           ? anySignal([lateWebCall.signal, ...(signal ? [signal] : [])])
           : signal,
       stopSequences: config.stopSequences,
+      includeRawChunks: withSearch && providerName === 'deepseek',
       // A key without search answers 429 every time, so waiting through each retry is for nothing.
       maxRetries:
         withSearch && providerName === 'google' ? Math.min(maxRetries ?? 2, 1) : maxRetries,
@@ -1217,7 +1250,13 @@ export const streamByokText = async ({
     } as any);
   };
 
+  let isOpen = true;
+  let silenceTimer: ReturnType<typeof setTimeout> | undefined;
   return new ReadableStream<ChatStreamPart>({
+    cancel() {
+      isOpen = false;
+      clearTimeout(silenceTimer);
+    },
     async start(controller) {
       let responseId: string | undefined;
       let responseModelId: string | undefined;
@@ -1232,7 +1271,6 @@ export const streamByokText = async ({
         hasOutput = true;
         controller.enqueue(part);
       };
-      let isOpen = true;
       sendPythonPart = (part) => {
         // Code stopped with the reply can still report once its stream has closed.
         if (!isOpen || signal?.aborted) return;
@@ -1260,6 +1298,19 @@ export const streamByokText = async ({
         if (!trimmed || sentQueries.has(key)) return;
         sentQueries.add(key);
         controller.enqueue({ type: 'search-query', query: trimmed, ...(service && { service }) });
+      };
+      // By call, and sent once it has run: until then the status names it.
+      const runningQueries = new Map<string, string[]>();
+      // The newest is the one shown, and an older one again when that ends first.
+      const runningWebCalls = new Map<string, WebCall>();
+      const sendWebActivity = () =>
+        controller.enqueue({ type: 'web-activity', ...[...runningWebCalls.values()].at(-1) });
+      let isSilenceTold = false;
+      const stopWatchingSilence = () => {
+        clearTimeout(silenceTimer);
+        if (!isSilenceTold) return;
+        isSilenceTold = false;
+        controller.enqueue({ type: 'web-activity' });
       };
       // Held until the reply ends, since the model can try a page again and get it.
       const unreadPages = new Set<string>();
@@ -1404,8 +1455,31 @@ export const streamByokText = async ({
             type: 'phase',
             phase: writtenCalls.size ? 'writing' : runningCalls.size ? 'tools' : 'waiting',
           });
+        // Only until it says something: after that the dots or its thinking show that it goes on.
+        let isSearchSilent =
+          withSearch &&
+          (providerName === 'openrouter' ||
+            (providerName === 'google' && (!withOwnTools || webAccess?.replacesImageTool)));
+        const watchSilence = () => {
+          stopWatchingSilence();
+          if (!isSearchSilent || writtenCalls.size || runningCalls.size) return;
+          silenceTimer = setTimeout(() => {
+            if (!isOpen || signal?.aborted) return;
+            isSilenceTold = true;
+            controller.enqueue({ type: 'web-activity', activity: 'thinking' });
+          }, SILENT_SEARCH_MS);
+        };
+        watchSilence();
         for await (const part of (await startStream(withOwnTools, withSearch, withPages, seen))
           .fullStream) {
+          if (part.type === 'raw') {
+            const id = getStartedDeepSeekSearch(part.rawValue);
+            if (id) {
+              runningWebCalls.set(id, { activity: 'search' });
+              sendWebActivity();
+            }
+            continue;
+          }
           const action = part.type === 'tool-call' && getToolAction(part.toolName);
           if (action) stepActions.add(action);
           if (part.type === 'tool-input-start') {
@@ -1419,6 +1493,8 @@ export const streamByokText = async ({
             runningCalls.delete(part.toolCallId);
             sendPhase();
           }
+          if (part.type === 'text-delta' || part.type === 'reasoning-delta') isSearchSilent = false;
+          watchSilence();
           if (part.type === 'tool-call' && isLateWebCall(part as ProviderCall, step)) {
             const error = new Error(LATE_WEB_CALL);
             lateWebCall.abort(error);
@@ -1536,26 +1612,31 @@ export const streamByokText = async ({
             part.type === 'tool-call' &&
             (webSearchToolNames.has(part.toolName) || pageReadToolNames.has(part.toolName))
           ) {
-            const input = toolInput(part.input);
+            const { queries, urls } = toolInput(part.input);
             const isSearch = webSearchToolNames.has(part.toolName);
-            const detail = isSearch ? input.query : input.url;
-            if (!isSearch && input.url) pageReads.set(part.toolCallId, input.url);
-            // Firecrawl's is named once it has run: a call past the reply's limit never does.
-            if (isSearch && !isFirecrawlTool(part.toolName)) sendSearchQuery(input.query);
-            controller.enqueue({
-              type: 'web-activity',
+            const detail = isSearch ? queries[0] : urls[0];
+            if (!isSearch && detail) pageReads.set(part.toolCallId, detail);
+            // Firecrawl's comes with its result: a call past the reply's limit never runs.
+            if (isSearch && !isFirecrawlTool(part.toolName)) {
+              runningQueries.set(part.toolCallId, queries);
+            }
+            runningWebCalls.set(part.toolCallId, {
               activity: part.toolName === 'image_search' ? 'images' : isSearch ? 'search' : 'read',
               ...(detail && { detail }),
             });
+            sendWebActivity();
           } else if (
             (part.type === 'tool-result' || part.type === 'tool-error') &&
             (webSearchToolNames.has(part.toolName) || pageReadToolNames.has(part.toolName))
           ) {
-            controller.enqueue({ type: 'web-activity' });
+            runningWebCalls.delete(part.toolCallId);
+            sendWebActivity();
             if (isFirecrawlTool(part.toolName)) {
               if (part.type === 'tool-result') sendFirecrawlOutput(part.output as FirecrawlOutput);
               continue;
             }
+            for (const query of runningQueries.get(part.toolCallId) ?? []) sendSearchQuery(query);
+            runningQueries.delete(part.toolCallId);
             // A page Claude read comes back as a tool result, not a source.
             const page = part.type === 'tool-result' ? (part.output as PageReadOutput) : undefined;
             if (page?.type === 'web_fetch_result' && page.url) {
@@ -1577,6 +1658,12 @@ export const streamByokText = async ({
             if (pendingImages) setPendingImages(0);
             if (pythonTools) sendPythonPart?.({ type: 'python-progress' });
             sendHeldText();
+            for (const query of [...runningQueries.values()].flat()) sendSearchQuery(query);
+            runningQueries.clear();
+            if (runningWebCalls.size) {
+              runningWebCalls.clear();
+              sendWebActivity();
+            }
             responseId = part.response.id;
             responseModelId = part.response.modelId;
             responseTimestamp = part.response.timestamp.toISOString();
@@ -1667,7 +1754,7 @@ export const streamByokText = async ({
       let wasRefused = false;
       for (;;) {
         try {
-          await pump(withOwnTools, withSearch);
+          await pump(withOwnTools, withSearch).finally(stopWatchingSilence);
           sendHeldText();
           sendUncitedSources();
           if (withSearch) searchRefusals.delete(searchKey);

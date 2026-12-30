@@ -971,6 +971,85 @@ test('Gemini grounding results come back as sources', async () => {
   );
 });
 
+test('a DeepSeek search shows from its start, which its SDK leaves out', async () => {
+  const search = { type: 'web_search_call', id: 'ws_1' };
+  const message = { type: 'message', id: 'msg_1', role: 'assistant', content: [] };
+  const response = { id: 'resp_1', created_at: 1, model: 'deepseek-v4-pro' };
+  stubFetch(() =>
+    responsesSse([
+      { type: 'response.created', response },
+      { type: 'response.output_item.added', output_index: 0, item: search },
+      { type: 'response.reasoning_text.delta', item_id: 'rs_1', delta: 'Meanwhile.' },
+      {
+        type: 'response.output_item.done',
+        output_index: 0,
+        item: { ...search, status: 'completed', action: { type: 'search', query: 'news' } },
+      },
+      { type: 'response.output_item.added', output_index: 1, item: message },
+      { type: 'response.output_text.delta', item_id: 'msg_1', delta: 'Here.' },
+      { type: 'response.output_item.done', output_index: 1, item: message },
+      { type: 'response.completed', response: { ...response, status: 'completed' } },
+    ])
+  );
+  const parts = await readAll(
+    await webChat('deepseek', 'deepseek-v4-pro', {
+      webSearch: true,
+      webAccess: { search: true, links: false, searchUsesResponsesApi: true },
+    })
+  );
+  assert.ok(!parts.some(({ type }) => type === 'error'));
+  const types = parts.map(({ type }) => type);
+  assert.deepEqual(
+    parts.find(({ type }) => type === 'web-activity'),
+    { type: 'web-activity', activity: 'search' }
+  );
+  assert.ok(types.indexOf('web-activity') < types.indexOf('reasoning'));
+  assert.deepEqual(parts.filter(({ type }) => type === 'web-activity').at(-1), {
+    type: 'web-activity',
+  });
+  assert.deepEqual(
+    parts.filter(({ type }) => type === 'search-query'),
+    [{ type: 'search-query', query: 'news' }]
+  );
+});
+
+test('Gemini 3 tells of its searches and page reads when our tools go along', async () => {
+  const event = (parts: object[], finishReason?: string) =>
+    `data: ${JSON.stringify({
+      candidates: [{ content: { role: 'model', parts }, ...(finishReason && { finishReason }) }],
+      usageMetadata: { promptTokenCount: 3, candidatesTokenCount: 2, totalTokenCount: 5 },
+    })}\n\n`;
+  const used = (id: string, toolType: string, args: object) => [
+    event([{ toolCall: { id, toolType, args } }]),
+    event([{ toolResponse: { id, toolType, response: {} } }]),
+  ];
+  stubFetch(
+    () =>
+      new Response(
+        [
+          ...used('one', 'GOOGLE_SEARCH_WEB', { queries: ['lisbon weather', 'lisbon rain'] }),
+          ...used('two', 'URL_CONTEXT', { urls: ['https://example.com/post'] }),
+          event([{ text: 'Answer.' }], 'STOP'),
+        ].join(''),
+        { headers: { 'Content-Type': 'text/event-stream' } }
+      )
+  );
+  const parts = await readAll(await webChat('google', 'gemini-3.8-flash', { webSearch: true }));
+  assert.deepEqual(
+    parts.filter(({ type }) => type === 'web-activity' || type === 'search-query'),
+    [
+      { type: 'web-activity', activity: 'search', detail: 'lisbon weather' },
+      { type: 'web-activity' },
+      { type: 'search-query', query: 'lisbon weather' },
+      { type: 'search-query', query: 'lisbon rain' },
+      { type: 'web-activity', activity: 'read', detail: 'https://example.com/post' },
+      { type: 'web-activity' },
+    ]
+  );
+  assert.ok(parts.some((part) => part.type === 'text' && part.text === 'Answer.'));
+  assert.ok(!parts.some(({ type }) => type === 'error'));
+});
+
 test('only a link in the new message is read, not one from earlier in the chat', async () => {
   const calls = stubFetch(() => textReply('Hi'));
   await readAll(
@@ -1325,6 +1404,22 @@ test('Firecrawl searches, reads a found page, and lists both once as sources', a
   assert.match(JSON.stringify(modelCalls[2].body.messages), /Fresh news/);
   // The Firecrawl key goes to Firecrawl only.
   assert.doesNotMatch(JSON.stringify(modelCalls), /fc-not-a-real-key/);
+});
+
+test('while two searches run at once, the line goes on until both are over', async () => {
+  const search = (query: string): [string, object] => ['web_search', { query }];
+  const { parts } = await firecrawlChat(
+    'Compare the two.',
+    (_, step) => (step ? textReply('Done.') : toolCalls([search('slow'), search('fast')])),
+    () => found('https://a.example/one'),
+    {}
+  );
+  const web = parts.flatMap((part) => (part.type === 'web-activity' ? [part.detail] : []));
+  assert.equal(web.length, 4);
+  // Nothing is over while another still runs.
+  assert.deepEqual(web.slice(0, 2), ['slow', 'fast']);
+  assert.ok(web[2]);
+  assert.equal(web[3], undefined);
 });
 
 test('Firecrawl opens only pages the person linked or a search found', async () => {

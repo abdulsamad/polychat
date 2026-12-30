@@ -145,8 +145,11 @@ export interface ReplyProjectSearch {
   problem?: ProjectSearchProblem;
 }
 
-/** What the provider is doing on the web for the reply, while it does it. */
-export type WebActivity = 'search' | 'images' | 'read';
+/**
+ * What the provider is doing on the web for the reply, while it does it. `thinking` is a silence
+ * of one that only tells of a search once it is over, so it may be searching.
+ */
+export type WebActivity = 'search' | 'images' | 'read' | 'thinking';
 
 /**
  * Why a reply went without some or all of its web search, when that is down to the search
