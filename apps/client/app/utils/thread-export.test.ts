@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ImageAttachment } from 'utils';
 import { getDefaultThread, type IMessage } from '@/store';
+import { createFork } from './thread-forks';
 import { deleteAllChats, hashFile, saveChatFile, setActiveWorkspaceAccount } from '@/utils/storage';
 import { storeFiles } from './stored-files';
 import { stubFileReader } from './stored-files.test-stub';
@@ -20,11 +21,13 @@ import {
   formatThreadForSharing,
   getExportedThinking,
   getJsonExportNote,
+  getJsonExportProblem,
   hasMediaToSave,
   isExported,
   loadThreadPage,
+  makeThreadJson,
 } from './thread-export';
-import { parseThreadExport } from './thread-import';
+import { MAX_IMPORT_FORKS, parseThreadExport } from './thread-import';
 
 test('a renderer that is gone after a deploy fails as a load, not as a page', async () => {
   const cause = new TypeError('Failed to fetch dynamically imported module');
@@ -36,24 +39,40 @@ test('a renderer that is gone after a deploy fails as a load, not as a page', as
 });
 
 test('a JSON export says in one note what it lacks', () => {
-  const whole = { missingFiles: 0, videos: 0, canImport: true };
-  assert.equal(getJsonExportNote(whole, true), undefined);
-  assert.deepEqual(getJsonExportNote({ ...whole, videos: 1 }, true), {
+  const whole = { missingFiles: 0, videos: 0 };
+  assert.equal(getJsonExportNote(whole, { isBackedUp: true }), undefined);
+  assert.deepEqual(getJsonExportNote({ ...whole, videos: 1 }, { isBackedUp: true }), {
     title: "1 video isn't in the export",
     description:
       'The file only has its link, which can expire. Settings > Backup includes videos saved in this browser.',
     isWarning: false,
   });
   // The lost files come first, and nothing else hides them.
-  assert.deepEqual(getJsonExportNote({ missingFiles: 2, videos: 3, canImport: true }, false), {
+  assert.deepEqual(getJsonExportNote({ missingFiles: 2, videos: 3 }, { isBackedUp: false }), {
     title: "2 files are no longer in this browser, so they aren't in the export",
     description: "3 videos aren't in the export. The file only has their links, which can expire.",
     isWarning: true,
   });
   // A backup leaves out incognito and example chats.
-  const all = { missingFiles: 1, videos: 1, canImport: false };
-  assert.match(getJsonExportNote(all, true)?.description ?? '', /use Settings > Backup/);
-  assert.doesNotMatch(getJsonExportNote(all, false)?.description ?? '', /Backup/);
+  const all = { missingFiles: 1, videos: 1, importProblem: 'size' as const };
+  assert.match(
+    getJsonExportNote(all, { isBackedUp: true })?.description ?? '',
+    /use Settings > Backup/
+  );
+  assert.doesNotMatch(getJsonExportNote(all, { isBackedUp: false })?.description ?? '', /Backup/);
+  const large = (hasForks: boolean) =>
+    getJsonExportNote({ ...whole, importProblem: 'size' }, { isBackedUp: true, hasForks });
+  assert.match(large(true)?.description ?? '', /Leave out the forks/);
+  assert.doesNotMatch(large(false)?.description ?? '', /forks/);
+});
+
+test('a file too large to make names the way out, and trying again is not one', () => {
+  const problem = (hasForks: boolean) =>
+    getJsonExportProblem(new RangeError('Invalid string length'), { isBackedUp: true, hasForks });
+  assert.match(problem(true).text ?? '', /Leave out the forks/);
+  assert.doesNotMatch(problem(false).text ?? '', /forks/);
+  assert.equal(problem(true).canRetry, false);
+  assert.equal(getJsonExportProblem(new Error('x'), { isBackedUp: true }).canRetry, true);
 });
 
 test('found pictures are listed as links to their pages, never as the pictures', () => {
@@ -191,10 +210,15 @@ test('a JSON export holds its files, counts what is missing, and imports elsewhe
     assert.deepEqual(await exportThreadJson('Chat', thread, large), {
       missingFiles: 0,
       videos: 0,
-      canImport: false,
+      importProblem: 'size',
     });
     const video = (video_url: object) =>
-      ({ ...own[1], type: 'video_url', video_url }) as unknown as IMessage;
+      ({
+        ...own[1],
+        id: crypto.randomUUID(),
+        type: 'video_url',
+        video_url,
+      }) as unknown as IMessage;
     const url = 'https://provider.example/clip';
     const clips = [
       video({ url, status: 'ready' }),
@@ -208,7 +232,6 @@ test('a JSON export holds its files, counts what is missing, and imports elsewhe
     assert.deepEqual(await exportThreadJson('Chat', thread, own), {
       missingFiles: 1,
       videos: 0,
-      canImport: true,
     });
   } finally {
     URL.createObjectURL = createObjectURL;
@@ -385,4 +408,201 @@ test('a JSON export names what a reply found in its project, without where it is
     citations: [{ mark: 'S1', at: 1 }],
   });
   assert.doesNotMatch(text, /chat-id|message-id|secret|f{64}/);
+});
+
+test('a chat exported with its forks comes back as one family, under new ids', async () => {
+  const say = (id: string, role: IMessage['role'], extra: object = {}) =>
+    ({
+      id,
+      role,
+      type: 'text',
+      content: id,
+      metadata: { timestamp: 1, model: 'claude-x', profile: null },
+      ...extra,
+    }) as unknown as IMessage;
+  const root = getDefaultThread();
+  root.metadata.name = 'Trip';
+  const lost = {
+    id: 'file',
+    name: 'a.png',
+    mediaType: 'image/png',
+    size: 1,
+    dataUrl: '',
+    fileId: 'e'.repeat(64),
+  };
+  const messages = [
+    say('q1', 'user', { imageAttachments: [lost] }),
+    say('a1', 'assistant'),
+    say('q2', 'user'),
+  ];
+  const fork = createFork(root, messages, 'a1', { name: 'Fork 1 of Trip' })!;
+  const forkMessages = [...fork.messages, say('q3', 'user'), say('a3', 'assistant')];
+  const nested = createFork(fork.thread, forkMessages, 'a3', { name: 'Hotels' })!;
+
+  const { file, missingFiles, importProblem } = await makeThreadJson({ thread: root, messages }, [
+    nested,
+    { thread: fork.thread, messages: forkMessages },
+  ]);
+  assert.equal(importProblem, undefined);
+  // The copies of one lost file are one.
+  assert.equal(missingFiles, 1);
+
+  const text = await file.text();
+  // What a fork copied is only named, wherever the file has it in full.
+  const listed = JSON.parse(text).forks.map(({ messages: all }: { messages: unknown[] }) =>
+    all.map((item) => (typeof item === 'string' ? item : 'whole'))
+  );
+  assert.deepEqual(listed, [
+    ['q1', 'a1', 'whole', 'whole'],
+    ['q1', 'a1', 'q3', 'a3'],
+  ]);
+  const result = parseThreadExport(text);
+  assert.ok(result.ok);
+  const { chat, forks } = result;
+  assert.deepEqual(
+    [chat, ...forks].map(({ name }) => name),
+    ['Trip', 'Hotels', 'Fork 1 of Trip']
+  );
+  const [hotels, first] = forks;
+  assert.deepEqual(first.fork, {
+    rootId: chat.id,
+    parentId: chat.id,
+    sourceId: chat.id,
+    messageId: chat.messages[1].id,
+    depth: 1,
+  });
+  assert.deepEqual(hotels.fork, {
+    rootId: chat.id,
+    parentId: first.id,
+    sourceId: first.id,
+    messageId: first.messages[3].id,
+    depth: 2,
+  });
+  // What was copied still shares its ids, which is how a reply finds its forks.
+  assert.equal(first.messages[0].id, chat.messages[0].id);
+  assert.equal(first.messages[1].id, chat.messages[1].id);
+  assert.deepEqual(
+    hotels.messages.map(({ id }) => id),
+    first.messages.map(({ id }) => id)
+  );
+  const oldIds = [root.id, fork.thread.id, nested.thread.id, 'q1', 'a1', 'q2', 'q3', 'a3'];
+  const newIds = [chat, ...forks].flatMap((item) => [item.id, ...item.messages.map((m) => m.id)]);
+  assert.ok(newIds.every((id) => !oldIds.includes(id)));
+
+  // The same file twice is two families.
+  const again = parseThreadExport(text);
+  assert.ok(again.ok);
+  assert.notEqual(again.chat.id, chat.id);
+  assert.notEqual(again.chat.messages[0].id, chat.messages[0].id);
+
+  // One chat alone keeps the format it had.
+  const alone = JSON.parse(await (await makeThreadJson({ thread: root, messages })).file.text());
+  assert.deepEqual(Object.keys(alone), ['thread', 'messages']);
+});
+
+test('a shared file is in the export once, and pictures edited in a fork still name it', async () => {
+  const metadata = { timestamp: 1, model: 'claude-x', profile: null };
+  const dataUrl = `data:image/png;base64,${'A'.repeat(300_000)}`;
+  const picture = { id: 'p', name: 'a.png', mediaType: 'image/png', size: 1, dataUrl };
+  const root = getDefaultThread();
+  const messages = [
+    { id: 'q', role: 'user', type: 'text', content: 'q', metadata, imageAttachments: [picture] },
+    {
+      id: 'made',
+      role: 'assistant',
+      type: 'image_url',
+      content: '',
+      metadata,
+      image_url: { url: dataUrl, alt: '', size: '1x1' },
+    },
+    { id: 'a', role: 'assistant', type: 'text', content: 'a', metadata },
+  ] as unknown as IMessage[];
+  const edit = {
+    id: 'e',
+    role: 'user',
+    type: 'text',
+    content: 'Bluer',
+    metadata,
+    imageAttachments: [{ ...picture, id: 'p2', editOf: 'made', madeFrom: ['made'] }],
+  } as unknown as IMessage;
+  const forks = Array.from({ length: 3 }, () => {
+    const { thread, messages: copied } = createFork(root, messages, 'a')!;
+    return { thread, messages: copied };
+  });
+  forks[0].messages = [...forks[0].messages, edit];
+  const alone = await makeThreadJson({ thread: root, messages });
+  const whole = await makeThreadJson({ thread: root, messages }, forks);
+  // The edit has the one picture more.
+  assert.ok(whole.file.size < alone.file.size + dataUrl.length + 20_000);
+
+  const result = parseThreadExport(await whole.file.text());
+  assert.ok(result.ok);
+  const [asked, made] = result.chat.messages;
+  result.forks.forEach((fork) => {
+    assert.equal(fork.messages[0].imageAttachments?.[0].dataUrl, dataUrl);
+    assert.equal(fork.messages[0].id, asked.id);
+  });
+  const [edited] = result.forks[0].messages.at(-1)!.imageAttachments!;
+  assert.equal(edited.editOf, made.id);
+  assert.deepEqual(edited.madeFrom, [made.id]);
+});
+
+test('a copy that was changed since is kept as it is, and its video counts once', async () => {
+  const metadata = { timestamp: 1, model: 'claude-x', profile: null };
+  const video_url = { url: 'https://provider.example/clip', status: 'ready' };
+  const messages = [
+    { id: 'v', role: 'assistant', type: 'video_url', content: '', metadata, video_url },
+    { id: 'a', role: 'assistant', type: 'text', content: 'before', metadata },
+  ] as unknown as IMessage[];
+  const root = getDefaultThread();
+  const fork = createFork(root, messages, 'a')!;
+  const later = createFork(root, messages, 'a')!;
+  const changed = [
+    { ...fork.messages[0], content: 'changed' },
+    { ...fork.messages[1], content: 'after' },
+  ] as IMessage[];
+  const { file, videos } = await makeThreadJson({ thread: root, messages }, [
+    { thread: fork.thread, messages: changed },
+    { thread: later.thread, messages: later.messages },
+  ]);
+  assert.equal(videos, 1);
+  const result = parseThreadExport(await file.text());
+  assert.ok(result.ok);
+  assert.equal(result.chat.messages[1].content, 'before');
+  assert.equal(result.forks[0].messages[1].content, 'after');
+  // An id stands for the first one written under it, here and in files made before.
+  assert.deepEqual(JSON.parse(await file.text()).forks[1].messages, ['v', 'a']);
+  assert.equal(result.forks[1].messages[1].content, 'before');
+  assert.equal(result.forks[0].messages[1].id, result.chat.messages[1].id);
+});
+
+test('an export that cannot come back says why, and one that was stopped makes no file', async () => {
+  const thread = getDefaultThread();
+  const { importProblem } = await makeThreadJson({ thread, messages: [] });
+  assert.equal(importProblem, 'empty');
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(makeThreadJson({ thread, messages: [] }, [], controller.signal), {
+    name: 'AbortError',
+  });
+});
+
+test('forks that copy more than an import takes, or are too many, are told apart from a large file', async () => {
+  const metadata = { timestamp: 1, model: 'claude-x', profile: null };
+  const content = 'x'.repeat(1024 * 1024);
+  const messages = [
+    { id: 'a', role: 'assistant', type: 'text', content, metadata },
+  ] as unknown as IMessage[];
+  const thread = getDefaultThread();
+  const make = (count: number) =>
+    makeThreadJson({ thread, messages }, Array(count).fill({ thread, messages }));
+  assert.equal((await make(3)).importProblem, undefined);
+  const { importProblem, ...rest } = await make(160);
+  assert.equal(importProblem, 'copies');
+  const note = getJsonExportNote({ ...rest, importProblem }, { isBackedUp: false, hasForks: true });
+  assert.match(note?.title ?? '', /repeat too much text/);
+  assert.equal(note?.description, 'Leave out the forks.');
+  const none: IMessage[] = [];
+  const many = Array(MAX_IMPORT_FORKS + 1).fill({ thread, messages: none });
+  assert.equal((await makeThreadJson({ thread, messages }, many)).importProblem, 'forks');
 });

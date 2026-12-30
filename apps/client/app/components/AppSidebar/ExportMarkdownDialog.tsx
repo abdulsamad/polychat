@@ -5,7 +5,13 @@ import { Dialog, DialogDescription, DialogHeader, DialogTitle } from '@/componen
 import type { PreparedMarkdown } from '@/components/ThreadExport/markdown';
 import type { IMessage } from '@/store';
 import { ExportLoadError, prepareThreadMarkdown, saveThreadFile } from '@/utils/thread-export';
-import { DOCUMENT, ExportLoadFailure, listNames, MAX_EMAIL_BYTES } from './ExportPageDialog';
+import {
+  DOCUMENT,
+  ExportLoadFailure,
+  ForksLeftOut,
+  listNames,
+  MAX_EMAIL_BYTES,
+} from './ExportPageDialog';
 import {
   BackupDialogContent,
   ChoiceRow,
@@ -19,6 +25,7 @@ import {
 export interface MarkdownExport {
   name: string;
   messages: readonly IMessage[];
+  forkCount: number;
 }
 
 interface ExportMarkdownDialogProps {
@@ -151,6 +158,7 @@ const ExportMarkdownDialog = ({ chat, onClose, onCloseAutoFocus }: ExportMarkdow
                 Documents can still show details such as the author&apos;s name.
               </p>
             )}
+            <ForksLeftOut count={chat.forkCount} />
             {prepared.missing.length > 0 && (
               <p className="text-sm [overflow-wrap:anywhere]">
                 {prepared.missing.length === 1
