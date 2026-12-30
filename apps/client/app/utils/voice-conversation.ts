@@ -15,7 +15,7 @@ import {
   type VoiceConversation,
 } from '@/store';
 import { getLanguageTag } from '@/utils';
-import { startReading, stopReading } from '@/utils/read-aloud';
+import { getVoiceOptions, startReading, stopReading } from '@/utils/read-aloud';
 import { takeSpeech } from '@/utils/speech-text';
 import { speechEngine, type SpeechProblem, type SpeechResult } from '@/utils/speech-to-text';
 
@@ -181,7 +181,7 @@ export const startConversation = ({
       awaited = job;
       let next = 0;
       const stops: (() => void)[] = [];
-      const reading = startReading(getTag(), () => {
+      const reading = startReading(getVoiceOptions(store.get(configAtom)), () => {
         stops.forEach((stop) => stop());
         awaited = undefined;
         done.add(job.id);

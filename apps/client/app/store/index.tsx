@@ -94,6 +94,7 @@ import {
 import { discardThreadStream } from '@/utils/chat-stream-registry';
 import { fileStore, isPointer, storeAttachment, storeFiles } from '@/utils/stored-files';
 import { getRetryRun } from '@/utils/retry-run';
+import { AUTOMATIC } from '@/utils/text-to-speech/voices';
 import type { PictureQuestion } from '@/utils/chat-pictures';
 import type { MoreRunsQuestion } from '@/utils/python/more-runs';
 import type { ChatChange } from '@/utils/db';
@@ -150,6 +151,7 @@ export const userSettingsScrollTargets = [
   'byok',
   'tools',
   'language',
+  'read-aloud',
   'memories',
   'defaults',
   'chats',
@@ -2854,6 +2856,12 @@ export interface IConfig {
   usesMemories: boolean;
   /** Free models get them only with this on as well. */
   sharesMemoriesWithFreeModels: boolean;
+  /** A BCP 47 tag, or `AUTOMATIC` for the response language. */
+  readAloudLanguage: string;
+  /** The id of a voice of this browser, or `AUTOMATIC`. Read it through findVoice: it may be gone. */
+  readAloudVoice: string;
+  readAloudSpeed: number;
+  readAloudPitch: number;
 }
 
 export const defaultConfig: IConfig = {
@@ -2864,6 +2872,10 @@ export const defaultConfig: IConfig = {
   customInstructions: '',
   usesMemories: true,
   sharesMemoriesWithFreeModels: false,
+  readAloudLanguage: AUTOMATIC,
+  readAloudVoice: AUTOMATIC,
+  readAloudSpeed: 1,
+  readAloudPitch: 1,
 };
 
 export const configAtom = atom<IConfig>(defaultConfig);

@@ -1,39 +1,44 @@
-export const canReadAloud = () => typeof window !== 'undefined' && 'speechSynthesis' in window;
+import type { IConfig } from '@/store';
+import { getLanguageTag } from '@/utils';
+import {
+  AUTOMATIC,
+  voiceEngine,
+  type SayResult,
+  type VoiceOptions,
+  type VoiceProblem,
+} from '@/utils/text-to-speech';
 
-const selectVoice = (voices: SpeechSynthesisVoice[], language: string) => {
-  const normalizedLanguage = language.toLowerCase();
-  const languagePrefix = normalizedLanguage.split('-')[0];
-  const languageVoices = voices.filter((voice) => {
-    const voiceLanguage = voice.lang.toLowerCase();
-    return voiceLanguage === normalizedLanguage || voiceLanguage.startsWith(`${languagePrefix}-`);
-  });
+/** Speed and pitch that every voice of the browsers can do. */
+export const READ_ALOUD_MIN = 0.5;
+export const READ_ALOUD_MAX = 2;
 
-  const candidates = languageVoices.length ? languageVoices : voices;
-  return [...candidates].sort((a, b) => {
-    const score = (voice: SpeechSynthesisVoice) => {
-      const name = voice.name.toLowerCase();
-      return (
-        (name.includes('natural') ? 4 : 0) +
-        (name.includes('enhanced') || name.includes('premium') ? 3 : 0) +
-        (name.includes('google') || name.includes('microsoft') ? 2 : 0) +
-        (voice.localService ? 1 : 0) -
-        (name.includes('compact') ? 2 : 0)
-      );
-    };
-
-    return score(b) - score(a);
-  })[0];
+export const READ_ALOUD_PROBLEM_TEXT: Record<VoiceProblem, string> = {
+  blocked: "Your browser didn't allow this page to read aloud.",
+  failed: "Reading aloud didn't work. You can pick another voice in Settings.",
+  unreachable: "The voice can't be reached. Check your connection, or pick one on this device.",
 };
 
-const SLOW_SCRIPT = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/;
-/** Well over what saying it takes: browsers don't always tell that they are done. */
-const getSpeechLimit = (text: string) => 5000 + text.length * (SLOW_SCRIPT.test(text) ? 400 : 150);
+/** How to read a text in the person's response language, unless they picked another to hear. */
+export const getVoiceOptions = ({
+  language,
+  readAloudLanguage,
+  readAloudVoice,
+  readAloudSpeed,
+  readAloudPitch,
+}: IConfig): VoiceOptions => ({
+  language: readAloudLanguage === AUTOMATIC ? getLanguageTag(language) : readAloudLanguage,
+  voice: readAloudVoice,
+  speed: readAloudSpeed,
+  pitch: readAloudPitch,
+});
 
 export interface Reading {
   /** Says these after what it is still saying. */
   say: (utterances: string[]) => void;
   /** Nothing more comes, so it ends once all is said. */
   finish: () => void;
+  /** Ends it. Does nothing once it is over, so another reading goes on. */
+  stop: () => void;
 }
 
 let stopActive: (() => void) | undefined;
@@ -41,96 +46,72 @@ let stopActive: (() => void) | undefined;
 /** Ends what is being read, whoever started it. */
 export const stopReading = () => stopActive?.();
 
-/** Safari lets a page speak later only if it spoke in a press first. */
-export const allowReadingLater = () => {
-  if (canReadAloud()) window.speechSynthesis.speak(new SpeechSynthesisUtterance(''));
-};
-
 /**
  * Reads aloud, one reader at a time in the page, and calls `onEnd` once: when all is said or when
- * it is stopped. `language` is a BCP 47 tag.
+ * it is stopped. It has a problem only if nothing could be said.
  */
-export const startReading = (language: string, onEnd: () => void): Reading => {
+export const startReading = (
+  options: VoiceOptions,
+  onEnd: (problem?: VoiceProblem) => void
+): Reading => {
   stopReading();
+  const output = voiceEngine.start(options);
   const waiting: string[] = [];
+  let next: (() => Promise<SayResult>) | undefined;
   let isSpeaking = false;
+  let hasSpoken = false;
   let isFinished = false;
   let isOver = false;
-  let limitTimer: ReturnType<typeof setTimeout> | undefined;
+  let problem: VoiceProblem | undefined;
 
   const end = () => {
     if (isOver) return;
     isOver = true;
-    clearTimeout(limitTimer);
     stopActive = undefined;
-    onEnd();
+    onEnd(hasSpoken ? undefined : problem);
   };
-  if (!canReadAloud()) {
-    stopActive = end;
-    return { say: () => {}, finish: end };
-  }
-
-  const synthesis = window.speechSynthesis;
-  synthesis.cancel();
-  synthesis.resume();
-  stopActive = () => {
+  const stop = () => {
+    if (isOver) return;
+    problem = undefined;
     end();
-    synthesis.cancel();
+    output.stop();
   };
+  stopActive = stop;
 
-  const speakNext = () => {
-    if (isOver || isSpeaking) return;
-    const text = waiting.shift();
-    if (text === undefined) {
+  const prepareNext = () => {
+    const text = next ? undefined : waiting.shift();
+    if (text !== undefined) next = output.prepare(text);
+  };
+  const goOn = () => {
+    if (isOver) return;
+    prepareNext();
+    if (isSpeaking) return;
+    if (!next) {
       if (isFinished) end();
       return;
     }
-
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = language;
-    utterance.rate = 0.96;
-    utterance.pitch = 1;
-    utterance.volume = 1;
-    // Asked for each time, as some browsers have no voices until the first speech.
-    const voice = selectVoice(synthesis.getVoices(), language);
-    if (voice) utterance.voice = voice;
-    let isSaid = false;
-    const goOn = () => {
-      if (isSaid) return;
-      isSaid = true;
-      clearTimeout(limitTimer);
-      isSpeaking = false;
-      speakNext();
-    };
-    utterance.onend = goOn;
-    utterance.onerror = ({ error }) => {
-      if (isSaid) return;
-      if (error === 'canceled' || error === 'interrupted' || error === 'not-allowed') end();
-      else goOn();
-    };
+    const say = next;
+    next = undefined;
     isSpeaking = true;
-    limitTimer = setTimeout(() => {
-      isSaid = true;
+    void say().then((result) => {
       isSpeaking = false;
-      synthesis.cancel();
-      speakNext();
-    }, getSpeechLimit(text));
-    try {
-      synthesis.speak(utterance);
-    } catch (error) {
-      console.warn('Speech synthesis is unavailable:', error);
-      end();
-    }
+      if (result === 'said') hasSpoken = true;
+      else if (result !== 'cut-off') problem = result;
+      if (result === 'cut-off' || result === 'blocked') end();
+      else goOn();
+    });
+    prepareNext();
   };
 
   return {
     say: (utterances) => {
       waiting.push(...utterances);
-      speakNext();
+      goOn();
     },
     finish: () => {
       isFinished = true;
-      speakNext();
+      goOn();
     },
+    stop,
   };
 };

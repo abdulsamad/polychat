@@ -21,6 +21,7 @@ test('search finds every page and card by the name on screen', () => {
     'Model & assistant',
     'Generation',
     'Memories',
+    'Read aloud',
     'Earlier messages',
     'Tools',
     'Preferences',
