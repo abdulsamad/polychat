@@ -33,8 +33,9 @@ export const settingsPages: SettingsPage[] = [
     id: 'general',
     label: 'General',
     shortLabel: 'General',
-    contents: 'Look, language, memories',
-    description: 'How PolyChat looks, the language it answers in, and what it remembers.',
+    contents: 'Language, voice, memories',
+    description:
+      'How PolyChat looks and sounds, the language it answers in, and what it remembers.',
     icon: SlidersHorizontalIcon,
     savesItself: true,
   },
@@ -76,6 +77,7 @@ export const settingsPages: SettingsPage[] = [
 const pageOfSection: Record<UserSettingsScrollTarget, SettingsPageId> = {
   appearance: 'general',
   language: 'general',
+  'read-aloud': 'general',
   memories: 'general',
   byok: 'keys',
   tools: 'keys',
@@ -130,6 +132,11 @@ const entries: SettingsEntry[] = [
     label: 'Response language',
     section: 'language',
     keywords: `translate ${languages.map(({ text }) => text).join(' ')}`,
+  },
+  {
+    label: 'Read aloud',
+    section: 'read-aloud',
+    keywords: 'voice speech text to speech tts speak language accent speed rate pitch',
   },
   {
     label: 'Memories',

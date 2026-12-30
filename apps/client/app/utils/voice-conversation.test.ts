@@ -154,6 +154,7 @@ test('sends at a pause, reads the reply while it is written, then listens again'
   // One at a time, and not listening until the last is said.
   assert.deepEqual(said, ['Fine.']);
   endUtterance?.();
+  await settle();
   assert.deepEqual(said, ['Fine.', 'And you']);
   assert.equal(recognitions.length, 1);
   endUtterance?.();

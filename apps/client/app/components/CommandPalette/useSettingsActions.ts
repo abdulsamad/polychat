@@ -13,6 +13,7 @@ import {
   SlidersHorizontalIcon,
   SunIcon,
   Trash2Icon,
+  Volume2Icon,
 } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { useLocation } from 'react-router';
@@ -79,6 +80,13 @@ export const useSettingsActions = (): Action[] => {
       icon: LanguagesIcon,
       detail: languages.find(({ code }) => code === language)?.text,
       run: () => openSettings('language'),
+    },
+    {
+      id: 'read-aloud',
+      label: 'Read aloud',
+      keywords: 'voice speech text to speech tts speak accent speed pitch',
+      icon: Volume2Icon,
+      run: () => openSettings('read-aloud'),
     },
     {
       id: 'memories',

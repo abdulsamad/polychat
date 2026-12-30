@@ -1,29 +1,38 @@
 import { useCallback, useEffect } from 'react';
-import { useSetAtom } from 'jotai';
+import { useSetAtom, useStore } from 'jotai';
+import { toast } from 'sonner';
 
-import { speechPlaybackAtom } from '@/store';
-import { getLanguageTag } from '@/utils';
-import { canReadAloud, startReading, stopReading } from '@/utils/read-aloud';
+import { configAtom, speechPlaybackAtom, type IConfig } from '@/store';
+import {
+  getVoiceOptions,
+  READ_ALOUD_PROBLEM_TEXT,
+  startReading,
+  stopReading,
+} from '@/utils/read-aloud';
 import { splitIntoUtterances } from '@/utils/speech-text';
+import { voiceEngine } from '@/utils/text-to-speech';
 
 const useSpeechSynthesis = () => {
+  const store = useStore();
   const setIsSpeaking = useSetAtom(speechPlaybackAtom);
 
   // Asking once makes browsers load their voices.
-  useEffect(() => {
-    if (canReadAloud()) window.speechSynthesis.getVoices();
-  }, []);
+  useEffect(() => void voiceEngine.getVoices(), []);
 
   const speak = useCallback(
-    (content: string, language: string) => {
+    (content: string, language: IConfig['language']) => {
       const utterances = splitIntoUtterances(content);
-      if (!canReadAloud() || !utterances.length) return;
-      const reading = startReading(getLanguageTag(language), () => setIsSpeaking(false));
+      if (!voiceEngine.isSupported() || !utterances.length) return;
+      const options = getVoiceOptions({ ...store.get(configAtom), language });
+      const reading = startReading(options, (problem) => {
+        setIsSpeaking(false);
+        if (problem) toast.error(READ_ALOUD_PROBLEM_TEXT[problem], { id: 'read-aloud' });
+      });
       setIsSpeaking(true);
       reading.say(utterances);
       reading.finish();
     },
-    [setIsSpeaking]
+    [setIsSpeaking, store]
   );
 
   useEffect(() => stopReading, []);
