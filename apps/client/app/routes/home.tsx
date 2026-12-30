@@ -821,24 +821,35 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
                         Unlock them
                       </button>{' '}
                       to chat privately
-                      {byokFallbackModel && (
+                      {byokFallbackModel ? (
                         <>
-                          , or{' '}
-                          <button
-                            type="button"
-                            className="rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            onClick={() =>
-                              selectThreadModel({
-                                name: byokFallbackModel.name,
-                                option: byokFallbackModel,
-                              })
-                            }>
-                            use {getDisplayName(byokFallbackModel)}
-                          </button>{' '}
-                          instead
+                          ,{' '}
+                          {/* On touch a line of its own, so it isn't pressed instead of Unlock. */}
+                          <span className="pointer-coarse:block">
+                            or{' '}
+                            <button
+                              type="button"
+                              className="rounded-sm text-left font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+                              onClick={() => {
+                                selectThreadModel({
+                                  name: byokFallbackModel.name,
+                                  option: byokFallbackModel,
+                                });
+                                // Not on touch, where it would open the keyboard unasked.
+                                if (!matchMedia('(hover: hover) and (pointer: fine)').matches)
+                                  return;
+                                requestAnimationFrame(() =>
+                                  document.querySelector<HTMLElement>('.composer-editor')?.focus()
+                                );
+                              }}>
+                              use {getDisplayName(byokFallbackModel)}
+                            </button>{' '}
+                            instead.
+                          </span>
                         </>
+                      ) : (
+                        '.'
                       )}
-                      .
                     </>
                   ) : demoKeyModel ? (
                     <>

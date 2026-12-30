@@ -19,7 +19,7 @@ import { useLocation } from 'react-router';
 import { toast } from 'sonner';
 import { languages } from 'utils';
 
-import { configAtom, messagesAtom, threadAtom, threadSettingsOpenAtom } from '@/store';
+import { configAtom, openThreadHasMessagesAtom, threadAtom, threadSettingsOpenAtom } from '@/store';
 import { builtInProfiles } from '@/utils/assistants';
 import { useSettingsPanel } from '@/hooks/useUrlPanel';
 import { byokProviders } from '@/components/AppSidebar/UserSettings/shared';
@@ -40,7 +40,8 @@ export const useSettingsActions = (): Action[] => {
   const { theme = 'system', setTheme } = useTheme();
   const { language } = useAtomValue(configAtom);
   const thread = useAtomValue(threadAtom);
-  const hasMessages = useAtomValue(messagesAtom).length > 0;
+  const hasAssistantRow =
+    useAtomValue(openThreadHasMessagesAtom) && (thread?.settings.modelType ?? 'text') === 'text';
   // The other pages have no button for the chat's settings, though a chat may still be loaded.
   const hasChat = useLocation().pathname === `/${thread?.id}`;
   const setChatSettingsOpen = useSetAtom(threadSettingsOpenAtom);
@@ -52,8 +53,8 @@ export const useSettingsActions = (): Action[] => {
           {
             id: 'chat-settings',
             label: 'Chat settings',
-            // An empty chat picks its assistant on its page.
-            keywords: `this ${hasMessages ? 'assistant ' : ''}${CHAT_KEYWORDS}`,
+            // An empty chat picks its assistant on its page, and only text models take one.
+            keywords: `this ${hasAssistantRow ? 'assistant ' : ''}${CHAT_KEYWORDS}`,
             icon: Settings2Icon,
             detail: 'This chat',
             run: () => setChatSettingsOpen(true),

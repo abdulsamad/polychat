@@ -572,7 +572,7 @@ const ThreadSettingsFields = ({
       id={id('profile')}
       disabled={disabled}
       settings={settings}
-      className={cn(fieldClassName, isFlat && 'w-44 shrink-0')}
+      className={cn(fieldClassName, isFlat && 'w-44 min-w-0')}
       align={isFlat ? 'end' : undefined}
       onPickAssistant={onPickAssistant}
       onPickProfile={onPickProfile}
@@ -653,7 +653,7 @@ const ThreadSettingsFields = ({
           <SettingsCard title="Assistant" isFlat isTitleHidden>
             <div className="grid grid-cols-[minmax(0,1fr)] gap-2 [&>p:empty]:absolute">
               <div className="flex items-center justify-between gap-3">
-                <span className="flex items-center gap-3 pointer-coarse:gap-1">
+                <span className="flex shrink-0 items-center gap-3 pointer-coarse:gap-1">
                   <label htmlFor={id('profile')} className="text-sm font-medium">
                     Assistant
                   </label>
