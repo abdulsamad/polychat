@@ -42,14 +42,14 @@ const ask = (scenario: MockScenario, options: Partial<Options> = {}) =>
   });
 
 /** Runs the timers that the work waits for until it is done. */
-const finish = async <T>(work: Promise<T>) => {
+const finish = async <T>(work: Promise<T>, tickMs = 1000) => {
   let isDone = false;
   const settled = work.finally(() => {
     isDone = true;
   });
   settled.catch(() => {});
   while (!isDone) {
-    mock.timers.tick(1000);
+    mock.timers.tick(tickMs);
     await new Promise((resolve) => setImmediate(resolve));
   }
   return settled;
@@ -61,8 +61,8 @@ const readAll = async (stream: ReadableStream<ChatStreamPart>) => {
   return parts;
 };
 
-const run = async (scenario: MockScenario, options?: Partial<Options>) =>
-  finish(readAll(await ask(scenario, options)));
+const run = async (scenario: MockScenario, options?: Partial<Options>, tickMs?: number) =>
+  finish(readAll(await ask(scenario, options)), tickMs);
 
 const textOf = (parts: ChatStreamPart[]) =>
   parts.map((part) => (part.type === 'text' ? part.text : '')).join('');
@@ -122,6 +122,77 @@ test('tool-call: Python runs once, then the model answers', async () => {
 
 test('tool-call: without Python the reply says so', async () => {
   assert.match(textOf(await run('tool-call')), /no Python/);
+});
+
+/** Longer ticks would make every pause a long silence. */
+const SHORT_TICK_MS = 20;
+
+const searching: Partial<Options> = {
+  provider: 'openrouter',
+  modelConfig: { webSearch: true },
+  webAccess: { search: true, links: false },
+};
+
+test('search: each search is told while it runs, and named and listed once it has', async () => {
+  const parts = await run('search', searching, SHORT_TICK_MS);
+  assert.deepEqual(errorsOf(parts), []);
+  const web = parts.flatMap((part) =>
+    part.type === 'web-activity'
+      ? [part.activity ? `${part.activity}: ${part.detail}` : 'over']
+      : part.type === 'search-query'
+        ? [`searched: ${part.query}`]
+        : part.type === 'source'
+          ? ['source']
+          : []
+  );
+  assert.deepEqual(web, [
+    'search: latest update release date',
+    'over',
+    'searched: latest update release date',
+    'source',
+    'source',
+    'search: latest update price',
+    'over',
+    'searched: latest update price',
+    ...Array(9).fill('source'),
+  ]);
+});
+
+test('quiet: a silence shows as thinking, never as a search, until something comes', async () => {
+  const parts = await run('quiet', searching, SHORT_TICK_MS);
+  assert.deepEqual(errorsOf(parts), []);
+  const types = parts.map((part) =>
+    part.type === 'web-activity' ? (part.activity ?? 'over') : part.type
+  );
+  assert.equal(types.filter((type) => type === 'thinking').length, 1);
+  assert.ok(!types.includes('search'));
+  assert.ok(types.indexOf('thinking') < types.indexOf('over'));
+  assert.ok(types.indexOf('over') < types.indexOf('text'));
+  assert.equal(parts.filter(({ type }) => type === 'source').length, 3);
+});
+
+test('quiet: a reply that was let go of without Stop leaves no timer that throws', async () => {
+  const reader = (await ask('quiet', searching)).getReader();
+  await finish(reader.read(), SHORT_TICK_MS);
+  await reader.cancel();
+  mock.timers.tick(10_000);
+});
+
+test('thinking: a pause after it has begun adds no second line', async () => {
+  const parts = await run('thinking', searching, 3000);
+  const begunAt = parts.findIndex(({ type }) => type === 'reasoning');
+  assert.ok(begunAt >= 0);
+  assert.ok(!parts.slice(begunAt).some(({ type }) => type === 'web-activity'));
+});
+
+test('quiet: with search off, or with a provider that tells, a silence shows nothing more', async () => {
+  for (const options of [
+    { provider: 'openrouter' },
+    { ...searching, provider: 'anthropic' },
+  ] as const) {
+    const parts = await run('slow', options, SHORT_TICK_MS);
+    assert.ok(!parts.some(({ type }) => type === 'web-activity'));
+  }
 });
 
 test('rate-limit: it is retried, then the person is told to wait', async () => {

@@ -1,7 +1,11 @@
 import type { PythonProgress, PythonRun } from 'utils';
 
+import { cn } from '@/utils';
 import MoreRunsQuestion from './MoreRunsQuestion';
 import { describeProgress, PythonStatus } from './PythonOutput';
+
+/** With nothing above it, a status is level with the middle of the assistant's icon. */
+export const FIRST_STATUS = 'sm:first:min-h-10';
 
 /** What a reply that runs Python is doing now, at its end, where the thread follows it. */
 const ReplyStatus = ({
@@ -36,6 +40,7 @@ const ReplyStatus = ({
         idleLabel={isWriting ? 'Writing the reply' : 'Thinking'}
         title={title}
         isAnnounced={false}
+        className={cn(FIRST_STATUS, 'justify-center')}
       />
       {/* Every change would be dozens in a long reply, so only the ones that take time. */}
       {isAnnounced && (

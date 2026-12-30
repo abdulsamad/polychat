@@ -15,7 +15,13 @@ import { getMessageLink } from '@/utils/message-link';
 import { rememberOpenedSource } from '@/utils/opened-sources';
 import { getProjectFiles } from '@/utils/projects';
 import { isPdf } from '@/utils/python/chat-files';
-import { highlightHandlers, markerClassName, pillClassName } from './source-parts';
+import {
+  highlightHandlers,
+  markerClassName,
+  rowClassName,
+  rowMarkClassName,
+  rowNameClassName,
+} from './source-parts';
 import { useIsStaticExport } from './static-export';
 
 interface NumberedProjectSource {
@@ -23,17 +29,20 @@ interface NumberedProjectSource {
   source: ProjectSource;
 }
 
-/** They go on from the web sources' numbers, for the pills and the markers alike. */
+/** They go on from the web sources' numbers, for the rows and the markers alike. */
 export const numberProjectSources = (
   sources: readonly ProjectSource[] = [],
   webSources: number
 ): NumberedProjectSource[] =>
   sources.map((source, index) => ({ source, number: webSources + index + 1 }));
 
-const describe = ({ title, page, date, quote }: ProjectSource) => {
+export const nameProjectSource = ({ title }: ProjectSource) => cleanText(title, 200) || 'Untitled';
+
+const describe = (source: ProjectSource) => {
+  const { page, date, quote } = source;
   const words = quote && cleanText(`${quote.before}${quote.match}${quote.after}`, 180);
   return {
-    label: cleanText(title, 200) || 'Untitled',
+    label: nameProjectSource(source),
     detail: page ? `page ${page}` : date ? format(date, 'MMM d, yyyy') : undefined,
     quote: words && `"${words}"`,
   };
@@ -103,22 +112,24 @@ interface ProjectSourceProps {
   source: ProjectSource;
 }
 
-const PillContent = ({ number, source }: ProjectSourceProps) => {
-  const { label, detail } = describe(source);
+const RowContent = ({ number, source }: ProjectSourceProps) => {
+  const { label, detail, quote } = describe(source);
   const Icon = source.fileKey ? FileTextIcon : source.messageId ? MessageSquareIcon : undefined;
   return (
     <>
-      {number && (
-        <span className="shrink-0 font-medium tabular-nums text-muted-foreground">{number}</span>
-      )}
-      {Icon && <Icon aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />}
-      <bdi className="min-w-0 truncate">{label}</bdi>
+      {number && <span className={rowMarkClassName}>{number}</span>}
+      <span className="min-w-0 flex-1">
+        <bdi className={rowNameClassName}>{label}</bdi>
+        {/* Two passages of one file differ only in their words. */}
+        {quote && <bdi className="block truncate text-[11px] text-muted-foreground">{quote}</bdi>}
+      </span>
       {detail && <span className="shrink-0 text-muted-foreground">{detail}</span>}
+      {Icon && <Icon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />}
     </>
   );
 };
 
-const PillButton = ({ number, source }: ProjectSourceProps) => {
+const RowButton = ({ number, source }: ProjectSourceProps) => {
   const press = usePress(source);
   const { label, quote } = describe(source);
   return (
@@ -130,19 +141,19 @@ const PillButton = ({ number, source }: ProjectSourceProps) => {
       data-source-mark={source.mark}
       onClick={press}
       {...highlightHandlers}
-      className={pillClassName}>
-      <PillContent number={number} source={source} />
+      className={rowClassName}>
+      <RowContent number={number} source={source} />
     </button>
   );
 };
 
-export const ProjectSourcePill = (props: ProjectSourceProps) =>
+export const ProjectSourceRow = (props: ProjectSourceProps) =>
   useIsStaticExport() ? (
-    <span data-source-number={props.number} className={pillClassName}>
-      <PillContent {...props} />
+    <span data-source-number={props.number} className={rowClassName}>
+      <RowContent {...props} />
     </span>
   ) : (
-    <PillButton {...props} />
+    <RowButton {...props} />
   );
 
 const MarkerButton = ({ number, source }: NumberedProjectSource) => {
