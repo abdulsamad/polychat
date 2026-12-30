@@ -30,6 +30,8 @@ export const composerAtom = atom<{
   model?: ModelOption;
   /** Attaches a picture of the chat for the next message to change. Unset where nothing can. */
   editPicture?: (picture: ImageAttachment) => void;
+  /** Its spoken conversation. Unset where the browser or the model can't have one. */
+  conversation?: { isOn: boolean; toggle: () => void };
 } | null>(null);
 
 /** Whether the composer's model picker is open, so that more than its button can open it. */
