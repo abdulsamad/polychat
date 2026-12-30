@@ -19,6 +19,15 @@ const PROBLEM_TEXT: Record<SpeechProblem, string> = {
   unreachable: "The speech service can't be reached. Check your connection and try again.",
 };
 
+const waitForWorkspace = (store: ReturnType<typeof useStore>) =>
+  new Promise<void>((resolve) => {
+    const unsubscribe = store.sub(workspaceReadyAtom, () => {
+      if (!store.get(workspaceReadyAtom)) return;
+      unsubscribe();
+      resolve();
+    });
+  });
+
 /** Voice input into the message box, whichever engine turns the speech into text. */
 const useSpeech = () => {
   const store = useStore();
@@ -34,17 +43,18 @@ const useSpeech = () => {
     setStatus('listening');
 
     const { text, problem } = await session.result;
-    // Also when the composer is gone by now, as the draft outlives it, but never to someone else.
-    // While accounts change, the draft is cleared before the active account is a new one.
-    if (text && store.get(workspaceReadyAtom) && getActiveWorkspaceAccount() === accountId) {
-      setEditorState((draft) => appendToDraft(draft, textToEditorHtml(text)));
+    if (sessionRef.current === session) {
+      sessionRef.current = null;
+      setStatus('idle');
+      const show = problem === 'nothing-heard' ? toast.info : toast.error;
+      if (problem) show(PROBLEM_TEXT[problem], { id: 'voice-input' });
     }
-    if (sessionRef.current !== session) return;
-    sessionRef.current = null;
-    setStatus('idle');
-    if (!problem) return;
-    const show = problem === 'nothing-heard' ? toast.info : toast.error;
-    show(PROBLEM_TEXT[problem], { id: 'voice-input' });
+    if (!text) return;
+    // The composer may be gone by now, but the draft outlives it. A workspace that is loading may
+    // turn out to be someone else's, who must not get this text.
+    if (!store.get(workspaceReadyAtom)) await waitForWorkspace(store);
+    if (getActiveWorkspaceAccount() !== accountId) return;
+    setEditorState((draft) => appendToDraft(draft, textToEditorHtml(text)));
   }, [setEditorState, store]);
 
   const stop = useCallback(() => {
