@@ -1,4 +1,5 @@
 import type { ReplyCost } from '@/utils/reply-cost';
+import type { SavedReplyRequest } from '@/utils/reply-requests';
 import {
   getMessagePrice,
   hasEndedEarly,
@@ -31,6 +32,17 @@ const addCosts = (costs: readonly (ReplyCost | undefined)[]): ReplyCost | undefi
     ...(known.some(({ isEstimate }) => isEstimate) && { isEstimate: true as const }),
   };
 };
+
+/** Whether a reply's figures include a picture that counts for another model. */
+export const hasPictureOfOther = ({
+  model,
+  requests = [],
+}: Pick<StatsMessage['metadata'], 'model'> & {
+  requests?: readonly SavedReplyRequest[];
+}) =>
+  requests.some(
+    (request) => request.model && request.model !== model && request.actions.includes('picture')
+  );
 
 /** The reply's own part, and one for each picture another model made in it. */
 const splitReply = (message: StatsMessage): ModelUsage[] => {

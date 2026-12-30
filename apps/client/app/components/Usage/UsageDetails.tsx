@@ -21,7 +21,7 @@ import { threadAtom } from '@/store';
 import { chatUsageAtom, endedMessagesAtom, settledUsageAtom } from '@/store/chat-usage';
 import { cn } from '@/utils';
 import { getLiveModels, getLiveStats } from '@/utils/live-usage';
-import type { ModelUsage } from '@/utils/model-usage';
+import { hasPictureOfOther, type ModelUsage } from '@/utils/model-usage';
 import { formatReplyPrice } from '@/utils/reply-requests';
 import {
   findMostExpensive,
@@ -349,8 +349,18 @@ const ModelReplies = memo(function ModelReplies({
 }) {
   const own = useMemo(() => replies.filter((reply) => reply.model === model), [replies, model]);
   const unlisted = replyCount - own.length;
+  const withPictures = own.filter(hasPictureOfOther).length;
   return (
     <>
+      {withPictures > 0 && (
+        <div className="border-b border-border/70 px-4 py-3">
+          <SmallNote>
+            {withPictures === 1
+              ? "1 reply includes a picture another model made. It counts for that model, not in this one's total."
+              : `${formatExactTokens(withPictures)} replies include pictures another model made. They count for that model, not in this one's total.`}
+          </SmallNote>
+        </div>
+      )}
       <ReplyList
         replies={own}
         hasUnlisted={unlisted > 0}
