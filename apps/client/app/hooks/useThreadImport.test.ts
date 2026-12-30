@@ -1,5 +1,6 @@
 // Run with `pnpm test useThreadImport`. The hook only needs a store and a router around it.
 import { failWrites } from '@/utils/storage.test-helper';
+import { stubFileReader } from '@/utils/stored-files.test-stub';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createStore, Provider } from 'jotai';
@@ -28,11 +29,12 @@ const say = (id: string, role: IMessage['role']) =>
     metadata: { timestamp: 1, model: 'claude-x', profile: null },
   }) as unknown as IMessage;
 
-test('a family is stored under its chat, and one that fails to store leaves nothing', async () => {
+/** The hook's function, in a workspace of its own whose messages are saved. */
+const setUp = (account: string) => {
   const globals = globalThis as { window?: unknown; matchMedia?: unknown };
   globals.window ??= globalThis;
   globals.matchMedia ??= () => ({ matches: false });
-  setActiveWorkspaceAccount('import-account');
+  setActiveWorkspaceAccount(account);
   const store = createStore();
   store.set(workspaceReadyAtom, true);
   const stopSaving = store.sub(messageSaveEffect, () => {});
@@ -44,6 +46,11 @@ test('a family is stored under its chat, and one that fails to store leaves noth
   renderToString(
     createElement(Provider, { store }, createElement(MemoryRouter, null, createElement(Import)))
   );
+  return { store, stopSaving, importFiles: importFiles! };
+};
+
+test('a family is stored under its chat, and one that fails to store leaves nothing', async () => {
+  const { store, stopSaving, importFiles } = setUp('import-account');
 
   const root = getDefaultThread();
   root.metadata.name = 'Trip';
@@ -53,7 +60,7 @@ test('a family is stored under its chat, and one that fails to store leaves noth
   const { file } = await makeThreadJson({ thread: root, messages }, [nested, first]);
   const exported = new File([file], 'trip.json', { type: 'application/json' });
 
-  await importFiles!([exported]);
+  await importFiles([exported]);
   const threads = await getThreads();
   const groups = groupThreadsByRoot(threads);
   assert.equal(groups.length, 1);
@@ -73,7 +80,7 @@ test('a family is stored under its chat, and one that fails to store leaves noth
 
   failWrites('messages', () => new DOMException('full', 'QuotaExceededError'));
   try {
-    await importFiles!([exported]);
+    await importFiles([exported]);
   } finally {
     failWrites('messages', null);
     stopSaving();
@@ -81,4 +88,47 @@ test('a family is stored under its chat, and one that fails to store leaves noth
   const ids = threads.map(({ id }) => id).sort();
   assert.deepEqual((await getThreads()).map(({ id }) => id).sort(), ids);
   assert.deepEqual(Object.keys(store.get(threadMessagesAtom)).sort(), ids);
+});
+
+test("an example's file is read once for all the messages and forks that name it", async () => {
+  const { store, stopSaving, importFiles } = setUp('example-account');
+  stubFileReader();
+  const { fetch } = globalThis;
+  const read: string[] = [];
+  globalThis.fetch = (async (address: string) => {
+    read.push(address);
+    return new Response(new Blob(['poster'], { type: 'image/jpeg' }));
+  }) as typeof fetch;
+  try {
+    const picture = { name: 'a.jpg', mediaType: 'image/jpeg', size: 6, dataUrl: '/demo/a.jpg' };
+    const asked = {
+      ...say('q1', 'user'),
+      imageAttachments: [
+        { ...picture, id: 'one' },
+        { ...picture, id: 'two' },
+        // A page answers for a missing file, so another type than it says stays as it was.
+        { ...picture, id: 'three', mediaType: 'image/png' },
+      ],
+    } as IMessage;
+    const root = getDefaultThread();
+    const messages = [asked, say('a1', 'assistant')];
+    const fork = createFork(root, messages, 'a1')!;
+    const json = JSON.stringify({
+      thread: root,
+      messages,
+      forks: [{ ...fork, messages: ['q1', 'a1'] }],
+    });
+    await importFiles([new File([json], 'example.json')]);
+    assert.deepEqual(read, ['/demo/a.jpg']);
+    const chats = Object.values(store.get(threadMessagesAtom));
+    assert.equal(chats.length, 2);
+    for (const [{ imageAttachments = [] }] of chats) {
+      const [one, two, three] = imageAttachments;
+      assert.ok(!one.dataUrl.startsWith('/demo/') && !two.dataUrl.startsWith('/demo/'));
+      assert.equal(three.dataUrl, '/demo/a.jpg');
+    }
+  } finally {
+    globalThis.fetch = fetch;
+    stopSaving();
+  }
 });

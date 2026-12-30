@@ -773,6 +773,7 @@ const ThreadsList = () => {
     const unreadForkCount = loaded.filter(({ status }) => status === 'rejected').length;
     if (readForks.length || incognitoForkCount || unreadForkCount) {
       setJsonExport({
+        exportId: crypto.randomUUID(),
         name,
         thread: getRecord(item),
         messages,
@@ -1676,6 +1677,7 @@ const ThreadsList = () => {
       )}
       {jsonExport && (
         <ExportJsonDialog
+          key={jsonExport.exportId}
           chat={jsonExport}
           onClose={() => setJsonExport(null)}
           onCloseAutoFocus={returnFocusToChat}

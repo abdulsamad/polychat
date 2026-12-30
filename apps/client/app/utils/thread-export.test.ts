@@ -27,7 +27,7 @@ import {
   loadThreadPage,
   makeThreadJson,
 } from './thread-export';
-import { parseThreadExport } from './thread-import';
+import { MAX_IMPORT_FORKS, parseThreadExport } from './thread-import';
 
 test('a renderer that is gone after a deploy fails as a load, not as a page', async () => {
   const cause = new TypeError('Failed to fetch dynamically imported module');
@@ -556,18 +556,23 @@ test('a copy that was changed since is kept as it is, and its video counts once'
   ] as unknown as IMessage[];
   const root = getDefaultThread();
   const fork = createFork(root, messages, 'a')!;
+  const later = createFork(root, messages, 'a')!;
   const changed = [
     { ...fork.messages[0], content: 'changed' },
     { ...fork.messages[1], content: 'after' },
   ] as IMessage[];
   const { file, videos } = await makeThreadJson({ thread: root, messages }, [
     { thread: fork.thread, messages: changed },
+    { thread: later.thread, messages: later.messages },
   ]);
   assert.equal(videos, 1);
   const result = parseThreadExport(await file.text());
   assert.ok(result.ok);
   assert.equal(result.chat.messages[1].content, 'before');
   assert.equal(result.forks[0].messages[1].content, 'after');
+  // An id stands for the first one written under it, here and in files made before.
+  assert.deepEqual(JSON.parse(await file.text()).forks[1].messages, ['v', 'a']);
+  assert.equal(result.forks[1].messages[1].content, 'before');
   assert.equal(result.forks[0].messages[1].id, result.chat.messages[1].id);
 });
 
@@ -582,7 +587,7 @@ test('an export that cannot come back says why, and one that was stopped makes n
   });
 });
 
-test('forks that copy more than an import takes are called too large', async () => {
+test('forks that copy more than an import takes, or are too many, are told apart from a large file', async () => {
   const metadata = { timestamp: 1, model: 'claude-x', profile: null };
   const content = 'x'.repeat(1024 * 1024);
   const messages = [
@@ -592,5 +597,12 @@ test('forks that copy more than an import takes are called too large', async () 
   const make = (count: number) =>
     makeThreadJson({ thread, messages }, Array(count).fill({ thread, messages }));
   assert.equal((await make(3)).importProblem, undefined);
-  assert.equal((await make(160)).importProblem, 'size');
+  const { importProblem, ...rest } = await make(160);
+  assert.equal(importProblem, 'copies');
+  const note = getJsonExportNote({ ...rest, importProblem }, { isBackedUp: false, hasForks: true });
+  assert.match(note?.title ?? '', /repeat too much text/);
+  assert.equal(note?.description, 'Leave out the forks.');
+  const none: IMessage[] = [];
+  const many = Array(MAX_IMPORT_FORKS + 1).fill({ thread, messages: none });
+  assert.equal((await makeThreadJson({ thread, messages }, many)).importProblem, 'forks');
 });
