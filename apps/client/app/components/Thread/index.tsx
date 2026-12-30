@@ -566,6 +566,14 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
                         ? cutOffReplies
                         : messages.length - index - 1;
                     const isToldByAlert = chat.id === failedVideoId;
+                    // Said once: by the alert while it shows, later by the reply that was cut off.
+                    const nextMessage = messages[index + 1];
+                    const isFailureTold =
+                      (Boolean(chatError) &&
+                        (chat.id === retryableMessageId || chat.id === failedReply?.id)) ||
+                      (role === 'user' &&
+                        nextMessage?.role === 'assistant' &&
+                        nextMessage.metadata.finishReason === 'error');
                     return (
                       <Fragment key={chat.id}>
                         {!isToldByAlert && (
@@ -590,6 +598,7 @@ const Thread = ({ className, findModel, models }: ThreadProps) => {
                               ? { isWaitingTurn: true }
                               : {})}
                             {...(elsewhereIds.has(chat.id) ? { inAnotherTab: true } : {})}
+                            {...(isFailureTold ? { isFailureTold: true } : {})}
                             {...(canEditMessages &&
                             canEditPrompt(chat, queuedProps, unsentFollowerSet)
                               ? {
