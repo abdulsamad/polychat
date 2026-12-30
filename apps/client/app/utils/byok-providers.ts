@@ -47,6 +47,7 @@ import {
 } from 'utils';
 import { finishVideoJob, submitVideoJob } from './video-jobs';
 import type { ByokProvider } from './byok-vault';
+import { isMockKey } from './mock-key';
 import type { IBaseModelConfig } from '@/store';
 import { describeFilesNotSent, isReadingFile, type ContextMessage } from './chat-context';
 import {
@@ -167,6 +168,17 @@ const languageModel = (
   if (provider === 'openrouter') return client(model);
   if (provider === 'ollama') return client.chatModel(model);
   return client.chat(model);
+};
+
+/** The provider's client, or in development the scripted one for the key `mock`. */
+const getClient = async (provider: ByokProvider, credential: string, sessionId?: string) => {
+  const client = createProvider(provider, credential, sessionId);
+  // `DEV` stays written out here: that is what keeps the mock's code out of production builds.
+  if (import.meta.env.DEV && isMockKey(provider, credential)) {
+    const { createMockClient } = await import('utils/src/mock-model');
+    return createMockClient(client);
+  }
+  return client;
 };
 
 /** How many searches or page reads one reply may make, to bound what it costs the key. */
@@ -692,7 +704,7 @@ export const streamByokText = async ({
     config.maxTokens !== undefined && modelMaxTokens !== undefined
       ? Math.min(config.maxTokens, modelMaxTokens)
       : config.maxTokens;
-  const client = createProvider(providerName, apiKey, sessionId) as any;
+  const client = (await getClient(providerName, apiKey, sessionId)) as any;
   // Only a link in the new message is read, so one old link does not add reads to every reply.
   const latestUserText = messages
     ? (messages.filter(({ role }) => role === 'user').at(-1)?.content ?? '')
@@ -2050,7 +2062,7 @@ export const generateByokImage = async ({
 }) => {
   requireContent(referenceImages);
   const providerName = providerForModel(model, provider);
-  const providerClient = createProvider(providerName, apiKey, sessionId) as any;
+  const providerClient = (await getClient(providerName, apiKey, sessionId)) as any;
   const isAspectRatio = Boolean(size?.includes(':'));
   const result = await generateImage({
     model: providerClient.imageModel(model),
