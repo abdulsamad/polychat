@@ -15,7 +15,10 @@ const localStorage = {
   },
 };
 const page = new EventTarget();
-Object.assign(globalThis, { window: Object.assign(page, { localStorage }) });
+Object.assign(globalThis, {
+  window: Object.assign(page, { localStorage }),
+  document: { cookie: '' },
+});
 const setOnline = (onLine: boolean) => {
   Object.defineProperty(globalThis, 'navigator', { value: { onLine }, configurable: true });
   page.dispatchEvent(new Event(onLine ? 'online' : 'offline'));
@@ -30,14 +33,18 @@ const {
   endOfflineAccount,
   getOfflineAccount,
   getRequestProblem,
+  isSignInPending,
   onOfflineAccountChange,
   rememberAccount,
+  startEarlyAccount,
   startOfflineAccount,
+  whenSignInAnswers,
 } = offlineAccount;
 
 beforeEach(() => {
   endOfflineAccount();
   stored.clear();
+  document.cookie = '';
   isBlocked = false;
   canReachSite = false;
   setOnline(true);
@@ -128,4 +135,64 @@ test('a browser that is wrong about being offline refuses nothing, and is checke
   page.dispatchEvent(new Event('focus'));
   await settle();
   assert.match(getRequestProblem('openai', true) ?? '', /offline/);
+});
+
+test('the last account opens at once, and free models only wait for sign-in', async () => {
+  rememberAccount('user_1');
+  startEarlyAccount();
+  assert.deepEqual(getOfflineAccount(), { userId: 'user_1' });
+  assert.equal(isSignInPending(), true);
+  assert.equal(getRequestProblem('google', false), undefined);
+  const answer = whenSignInAnswers();
+  endOfflineAccount();
+  await answer;
+  assert.equal(isSignInPending(), false);
+});
+
+test('once sign-in turns out to be out of reach, the early account stays and what waits ends', async () => {
+  rememberAccount('user_1');
+  startEarlyAccount();
+  const account = getOfflineAccount();
+  const answer = whenSignInAnswers();
+  startOfflineAccount();
+  await assert.rejects(answer, /sign-in/);
+  assert.equal(getOfflineAccount(), account);
+  assert.match(getRequestProblem('google', false) ?? '', /sign-in/);
+  await assert.rejects(whenSignInAnswers(), /sign-in/);
+});
+
+test("no account opens early against what Clerk's cookie says", () => {
+  const cases: [last: string | null, cookie: string, opens: { userId: string | null } | null][] = [
+    ['user_1', '', { userId: 'user_1' }],
+    ['user_1', 'theme=dark; __client_uat=1767100000', { userId: 'user_1' }],
+    ['user_1', '__client_uat=0; __client_uat_Ab1-_x=1767100000', { userId: 'user_1' }],
+    // Signed out in another place that shares the cookie.
+    ['user_1', '__client_uat=0; __client_uat_Ab1-_x=0', null],
+    // Just back from signing in.
+    ['signed-out', '__client_uat=1767100000', null],
+    [null, '__client_uat=1767100000', null],
+    ['signed-out', '__client_uat=0', { userId: null }],
+    [null, '', { userId: null }],
+    // Another cookie that only ends like it.
+    ['user_1', 'my__client_uat=0', { userId: 'user_1' }],
+  ];
+  for (const [last, cookie, opens] of cases) {
+    endOfflineAccount();
+    stored.clear();
+    if (last) stored.set('last-account', last);
+    document.cookie = cookie;
+    startEarlyAccount();
+    assert.deepEqual(getOfflineAccount(), opens, `${last} with "${cookie}"`);
+    assert.equal(isSignInPending(), Boolean(opens));
+  }
+});
+
+test('offline, or with storage blocked, none opens early', () => {
+  setOnline(false);
+  startEarlyAccount();
+  assert.equal(getOfflineAccount(), null);
+  setOnline(true);
+  isBlocked = true;
+  startEarlyAccount();
+  assert.equal(getOfflineAccount(), null);
 });

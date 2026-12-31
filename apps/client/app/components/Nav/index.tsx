@@ -7,6 +7,7 @@ import Wordmark from '@/components/Wordmark';
 import { unseenRepliesAtom } from '@/store';
 
 import IncognitoToggle from './IncognitoToggle';
+import NavBar from './NavBar';
 import SettingsDropdown from './SettingsDropdown';
 
 /** The sidebar marks chats with a new reply. While it is hidden, its button says there are some. */
@@ -49,25 +50,24 @@ const Nav = () => {
   const isChat = !isCompareRoute && !isMovieRoute && !isProjectRoute;
 
   return (
-    <nav className="app-nav relative flex h-[calc(3.5rem+env(safe-area-inset-top,0px))] w-full shrink-0 items-center justify-between gap-2 border-b border-(--glass-line) bg-(--glass-bar) px-3 pt-[calc(0.25rem+env(safe-area-inset-top,0px))] pb-1 sm:px-4">
-      <SidebarButton />
-      {/* As wide as the buttons beside it leave it. */}
-      <div className="absolute inset-x-0 mx-auto flex w-fit max-w-[calc(100%-7.5rem)]">
-        {isChat ? (
+    <NavBar
+      start={<SidebarButton />}
+      center={
+        isChat ? (
           <UsagePill>
             <Wordmark />
           </UsagePill>
         ) : (
           <Wordmark />
-        )}
-      </div>
+        )
+      }>
       {isChat && (
         <div className="ml-auto flex items-center gap-1">
           <IncognitoToggle />
           <SettingsDropdown />
         </div>
       )}
-    </nav>
+    </NavBar>
   );
 };
 
