@@ -29,10 +29,12 @@ interface LanguageFinderOptions {
   ) => Promise<LanguageGuess | undefined>;
   /** Called each time it is sure, also when that is the language it was before. */
   onFound: (code: string) => void;
+  /** Called while someone still speaks, after the last check and before the sound is let go. */
+  onSettled: () => void;
 }
 
 /** Tells which language is spoken, while it is spoken. */
-export const createLanguageFinder = ({ guess, onFound }: LanguageFinderOptions) => {
+export const createLanguageFinder = ({ guess, onFound, onSettled }: LanguageFinderOptions) => {
   let pieces: Float32Array<ArrayBuffer>[] = [];
   let heard = 0;
   let step = 0;
@@ -40,7 +42,7 @@ export const createLanguageFinder = ({ guess, onFound }: LanguageFinderOptions) 
   let isSure = false;
   let running: Promise<void> | undefined;
 
-  /** All of it so far. Empty once the language is settled. */
+  /** All of it so far. Empty once it was settled while someone spoke. */
   const getSound = () => {
     const sound = new Float32Array(heard);
     let at = 0;
@@ -51,6 +53,7 @@ export const createLanguageFinder = ({ guess, onFound }: LanguageFinderOptions) 
     return sound;
   };
   const settle = () => {
+    onSettled();
     step = CHECKS.length;
     pieces = [];
     heard = 0;
@@ -88,8 +91,8 @@ export const createLanguageFinder = ({ guess, onFound }: LanguageFinderOptions) 
     if (step === CHECKS.length) return;
     const { atLeast, atMost, share } = LAST_CHECK;
     const found = await guess(getSound(), atLeast, atMost);
+    step = CHECKS.length;
     if (found) accept(found, share);
-    settle();
   };
 
   return { hear, finish, getSound };

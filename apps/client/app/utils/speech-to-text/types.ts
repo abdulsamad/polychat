@@ -40,6 +40,11 @@ export interface ListenOptions {
    * can't measure it says when words come in instead.
    */
   onLevel?: (level: number) => void;
+  /**
+   * Told once sound really comes in, and once the microphone is let go for good. `index.ts` gives it to
+   * every engine, for the tones.
+   */
+  onMicrophone?: (isOn: boolean) => void;
 }
 
 /** One way of turning speech into text. It owns the microphone from `listen` to the result. */
