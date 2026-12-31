@@ -19,7 +19,7 @@ A service worker keeps the app's own files, so the app opens offline and later v
 
 - `early-files.ts` names the chat page's code in `index.html` at the end of a build, so it downloads at once, not one import after another. It must stay after the stylesheet: earlier, those files hold up the first paint. It reads React Router's own manifest file, and fails the build when that has changed.
 - The providers' libraries (`utils/byok-providers.ts`, a fifth of the code) load once the page is idle, through `utils/provider-code.ts`. Anything the first screen needs goes in a file of its own, as `model-provider.ts`, `search-refusals.ts`, `firecrawl-account.ts` and `byok-video.ts` do: one plain import of `byok-providers.ts` or of `ai` brings them all back. Import only types from it.
-- A request waits for that code before its time starts and before it reads the memories. If the code can't load, nothing is sent and `ProviderCodeError` says so.
+- A request waits for that code (`waitForProviderCode`) before its time starts and before it reads the memories. It tries twice there, as the first load may be one that was already failing. If the code still can't load, nothing is sent and `ProviderCodeError` says so. Run `pnpm test provider-code useHandleChatResponse useCompareRun` after changing it.
 - To measure, serve a build over HTTP/2 with a slow connection. Over HTTP/1.1 the number of files hides everything else.
 
 ## Large files the site hosts

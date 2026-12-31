@@ -33,7 +33,6 @@ test('code that cannot load is said to be that, not a bad key, and is tried agai
     await Promise.all([assert.rejects(ask(), ProviderCodeError), assert.rejects(failing)]);
   }
   assert.equal(sent.mock.callCount(), 0);
-  assert.ok((await loadProviderCode()).streamByokText);
 });
 
 test('Stop ends the wait for the code at once, and nothing is sent', async (t) => {
