@@ -4,6 +4,8 @@ import worklet from './microphone-worklet.js?raw';
 interface MicrophoneOptions {
   /** Pieces of 40 ms, 16,000 samples a second. */
   onSamples: (samples: Float32Array<ArrayBuffer>) => void;
+  /** Called once, when it really hears. One that gives no sound at all may be opened again first. */
+  onLive: () => void;
   /** It couldn't be opened. */
   onProblem: (problem: SpeechProblem) => void;
   /** It was unplugged, or the system took it back. */
@@ -27,7 +29,7 @@ const NO_SOUND_SAMPLES = 32_000;
 const NO_SOUND_LEVEL = 1e-4;
 
 /** Opens the microphone, until the returned function is called. Call it from a press. */
-export const openMicrophone = ({ onSamples, onProblem, onEnd }: MicrophoneOptions) => {
+export const openMicrophone = ({ onSamples, onLive, onProblem, onEnd }: MicrophoneOptions) => {
   let isClosed = false;
   let stream: MediaStream | undefined;
   let context: AudioContext | undefined;
@@ -76,15 +78,24 @@ export const openMicrophone = ({ onSamples, onProblem, onEnd }: MicrophoneOption
       channelCountMode: 'explicit',
     });
     let silentSamples = 0;
+    let isLive = false;
+    const goLive = () => {
+      if (isLive || isClosed) return;
+      isLive = true;
+      onLive();
+    };
     node.port.onmessage = ({ data }: MessageEvent<Float32Array<ArrayBuffer>>) => {
       if (isClosed) return;
-      if (data.some((sample) => Math.abs(sample) > NO_SOUND_LEVEL)) silentSamples = Infinity;
+      if (data.some((sample) => Math.abs(sample) > NO_SOUND_LEVEL)) {
+        silentSamples = Infinity;
+        goLive();
+      }
       silentSamples += data.length;
       onSamples(data);
       if (silentSamples < NO_SOUND_SAMPLES || silentSamples === Infinity) return;
       silentSamples = Infinity;
       stream?.getTracks().forEach((track) => track.stop());
-      listenTo(audio, node, true).catch(fail);
+      listenTo(audio, node, true).then(goLive).catch(fail);
     };
     await listenTo(audio, node, RAW);
     if (isClosed) return;
