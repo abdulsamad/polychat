@@ -27,7 +27,8 @@ import {
   getGeneratedVideo,
   type ChatStreamPart,
 } from '@/utils/api-calls';
-import { providerForModel } from '@/utils/byok-providers';
+import { providerForModel } from '@/utils/model-provider';
+import { waitForProviderCode } from '@/utils/provider-code';
 import { getProviderKey, getProviderKeyStatus } from '@/utils/byok-vault';
 import { describeFilesNotSent, getContextText } from '@/utils/chat-context';
 import { withRunPictures } from '@/utils/stored-files';
@@ -495,7 +496,7 @@ const useCompareRun = ({
         else scheduleFlush();
       };
       const elapsed = () => Math.round((pausedAt ?? performance.now()) - startedAt);
-      /** Getting Python ready, or sign-in, is the app's time, not the model's: its clock stands still. */
+      /** Getting code or Python ready, or sign-in, is the app's time, not the model's: its clock stands still. */
       const setPaused = (isPaused: boolean) => {
         if (isPaused === (pausedAt !== undefined)) return;
         if (pausedAt !== undefined) startedAt += performance.now() - pausedAt;
@@ -559,6 +560,12 @@ const useCompareRun = ({
 
       try {
         const apiKey = getProviderKey(accountId, provider);
+        if (apiKey && outputType !== 'video') {
+          setPaused(true);
+          await waitForProviderCode(signal);
+          if (signal.aborted) return;
+          setPaused(false);
+        }
 
         if (outputType === 'image') {
           const imageConfig = toModelConfig(slotModel, settings);

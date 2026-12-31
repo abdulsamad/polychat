@@ -14,7 +14,8 @@ import { atom, useAtomValue } from 'jotai';
 import { ArrowDownIcon, CodeIcon, DownloadIcon, EyeIcon, PlayIcon } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { PrismAsync as SyntaxHighlighter } from 'react-syntax-highlighter';
-import { oneDark, oneLight } from 'react-syntax-highlighter/dist/cjs/styles/prism';
+import oneDark from 'react-syntax-highlighter/dist/esm/styles/prism/one-dark';
+import oneLight from 'react-syntax-highlighter/dist/esm/styles/prism/one-light';
 
 import { threadAtom } from '@/store';
 import { Button } from '@/components/ui/button';

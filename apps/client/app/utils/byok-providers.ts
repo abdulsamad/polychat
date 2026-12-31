@@ -22,7 +22,6 @@ import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 
 import {
   getAssistantConfig,
-  supportedModels,
   modelProviderLabels,
   type availableModelsType,
   type modelProviderType,
@@ -37,16 +36,12 @@ import {
   type WebActivity,
 } from 'utils';
 import {
-  fetchVideoApi,
   OPENROUTER_APP_HEADERS,
   openRouterSession,
-  parseVideoJob,
   type ReplyRequest,
   type RequestAction,
-  type VideoFrameImage,
-  type VideoJob,
 } from 'utils';
-import { finishVideoJob, submitVideoJob } from './video-jobs';
+import { requireContent } from './byok-video';
 import type { ByokProvider } from './byok-vault';
 import { isMockKey } from './mock-key';
 import type { IBaseModelConfig } from '@/store';
@@ -65,7 +60,10 @@ import {
   usesLatestClaudeWebTools,
   type WebAccess,
 } from './model-capabilities';
-import { anySignal, createFirecrawlTools, type FirecrawlOutput } from './firecrawl';
+import { anySignal } from './any-signal';
+import { createFirecrawlTools, type FirecrawlOutput } from './firecrawl';
+import { providerForModel } from './model-provider';
+import { SEARCH_REFUSED_MS, searchRefusals } from './search-refusals';
 import { PDF_MEDIA_TYPE } from '.';
 import { describeLargePdfs, getLargePdfs } from './pdf';
 import { createMarkReader, type CleanText } from './project-search/marks';
@@ -115,27 +113,6 @@ import {
   PythonLibraryError,
   type PythonResult,
 } from './python/results';
-
-/** Whose a model is by its name, for chats saved without a provider on a model no longer offered. */
-const MAKERS: readonly (readonly [RegExp, ByokProvider])[] = [
-  [/^(gemini|nano-banana)/, 'google'],
-  [/^(gpt|dall-e)/, 'openai'],
-  [/^claude/, 'anthropic'],
-  [/^mistral/, 'mistral'],
-  [/^deepseek/, 'deepseek'],
-];
-
-/** Never throws: opening a chat asks it, and an old chat must still open. */
-export const providerForModel = (
-  model: availableModelsType,
-  explicitProvider?: modelProviderType
-): ByokProvider => {
-  if (explicitProvider) return explicitProvider;
-  const definition = supportedModels.find((entry) => entry.name === model);
-  if (definition) return definition.provider;
-  // OpenRouter has models of every maker.
-  return MAKERS.find(([name]) => name.test(model))?.[1] ?? 'openrouter';
-};
 
 /** `credential` is the API key, or for Ollama the server URL. */
 const createProvider = (provider: ByokProvider, credential: string, sessionId?: string) => {
@@ -613,16 +590,6 @@ type PythonPart = Extract<ChatStreamPart, { type: 'python-progress' | 'python-ru
 // Models that cannot call tools answer a request that includes them with a 400, 404 or 422.
 const isToolRejection = (error: unknown) =>
   APICallError.isInstance(error) && [400, 404, 422].includes(error.statusCode ?? 0);
-
-/**
- * Searches refused in a row, by key and model. After two, replies stop asking for a while instead
- * of each waiting for a refusal; one alone may be a passing limit.
- */
-const searchRefusals = new Map<string, { count: number; at: number }>();
-const SEARCH_REFUSED_MS = 10 * 60 * 1000;
-
-/** Asks again from the next reply on. The person turned search on, perhaps with billing added. */
-export const forgetSearchRefusals = () => searchRefusals.clear();
 
 /** Gemini answers a wrong key with a 400. */
 const isKeyRefusal = (status: number, error: unknown) =>
@@ -1847,12 +1814,6 @@ export const streamByokText = async ({
   });
 };
 
-/** Files gone from this browser are named or refused before (`nameMissingFiles`, `readReferences`). */
-const requireContent = (files: readonly { dataUrl: string; name?: string }[]) => {
-  const empty = files.find(({ dataUrl }) => !dataUrl);
-  if (empty) throw new Error(`${empty.name ?? 'A picture'} has no content to send.`);
-};
-
 const dataUrlToBase64 = (dataUrl: string) => dataUrl.slice(dataUrl.indexOf(',') + 1);
 
 /** Thrown when a model answered without usable JSON. The answer was still billed. */
@@ -2215,73 +2176,4 @@ export const generateByokImage = async ({
       totalTokens: result.usage.totalTokens,
     },
   };
-};
-
-export const generateByokVideo = async ({
-  model,
-  apiKey,
-  prompt,
-  modelConfig,
-  inputReferences = [],
-  frameImages = [],
-  signal,
-  submitSignal = signal,
-  requestKey,
-  sessionId,
-  onJob,
-}: {
-  model: string;
-  apiKey: string;
-  prompt: string;
-  modelConfig?: IBaseModelConfig;
-  inputReferences?: ImageAttachment[];
-  frameImages?: VideoFrameImage[];
-  signal?: AbortSignal;
-  /** Ends the request itself. `signal` only ends waiting for the video, once this differs. */
-  submitSignal?: AbortSignal;
-  /** Asked again with the same one, the provider returns the video it has already taken. */
-  requestKey?: string;
-  /** As in `streamByokText`. */
-  sessionId?: string;
-  onJob?: (job: VideoJob, downloading: boolean) => void;
-}) => {
-  requireContent([...inputReferences, ...frameImages]);
-  const job = await submitVideoJob(
-    {
-      model,
-      prompt,
-      ...(inputReferences.length
-        ? {
-            input_references: inputReferences.map((reference) =>
-              reference.mediaType.startsWith('video/')
-                ? { type: 'video_url', video_url: { url: reference.dataUrl } }
-                : { type: 'image_url', image_url: { url: reference.dataUrl } }
-            ),
-          }
-        : {}),
-      ...(frameImages.length
-        ? {
-            frame_images: frameImages.map(({ frameType, dataUrl }) => ({
-              type: 'image_url',
-              image_url: { url: dataUrl },
-              frame_type: frameType,
-            })),
-          }
-        : {}),
-      ...(modelConfig?.duration ? { duration: modelConfig.duration } : {}),
-      ...(modelConfig?.resolution ? { resolution: modelConfig.resolution } : {}),
-      ...(modelConfig?.aspectRatio ? { aspect_ratio: modelConfig.aspectRatio } : {}),
-      ...(modelConfig?.generateAudio !== undefined
-        ? { generate_audio: modelConfig.generateAudio }
-        : {}),
-      ...(modelConfig?.seed !== undefined ? { seed: modelConfig.seed } : {}),
-    },
-    apiKey,
-    submitSignal,
-    requestKey,
-    sessionId
-  );
-  // Reported even once stopped: the provider has it, so it can be fetched later for free.
-  onJob?.(job, false);
-  return finishVideoJob(job, apiKey, signal, onJob);
 };
