@@ -26,9 +26,22 @@ const SILENT_STOP_LIMIT_MS = 20_000;
 /** How much of what was said another model hears at a time, to catch up. */
 const REPLAY_SAMPLES = 5_120;
 
+const ENGLISH = 'en';
+/** How many words must be in English letters. A stray one may not be, such as a currency. */
+const ENGLISH_SHARE = 0.9;
+/** Whether the model for Hindi or Marathi wrote English. Not for writing without spaces between words. */
+const isEnglishInstead = (code: string, text: string) => {
+  if (new Intl.Locale(code.split('-')[0]).maximize().script !== 'Deva') return false;
+  const words = text.split(/\s+/).filter((word) => /\p{L}/u.test(word));
+  const english = words.filter((word) => /^\P{L}*\p{Script=Latin}/u.test(word));
+  return words.length > 0 && english.length / words.length >= ENGLISH_SHARE;
+};
+
 const isKept = (voice?: Voice): voice is Voice => Boolean(voice && isPackKept(voice.pack));
 /** The language that was spoken last, where the next recording starts. */
 let lastFound: Voice | undefined;
+/** Only one is in use at a time, as a recording may change or close the model they share. */
+let endPrevious = () => {};
 
 /**
  * TinyASR, with a model that was downloaded in Settings. The voice never leaves this device. Pauses
@@ -36,20 +49,28 @@ let lastFound: Voice | undefined;
  */
 export const deviceSpeechEngine: SpeechEngine = {
   isSupported: (language) => {
-    const found = canRunVoicePacks() && findVoicePack(language);
+    const found = findVoicePack(language);
     return Boolean(found && isPackChosen(found.pack));
   },
-  listen: (language, { untilPause = false, findLanguage = false, onText, onLevel } = {}) => {
+  listen: (
+    language,
+    { untilPause = false, findLanguage = false, onText, onLevel, onMicrophone } = {}
+  ) => {
     const first = findLanguage && isKept(lastFound) ? lastFound : findVoicePack(language);
     if (!first) {
       return { result: Promise.resolve({ text: '', problem: 'language' }), stop: () => {} };
     }
+    if (!canRunVoicePacks()) {
+      return { result: Promise.resolve({ text: '', problem: 'download-gone' }), stop: () => {} };
+    }
+    endPrevious();
 
     let text = '';
     let changedAt = 0;
     let isEnding = false;
     let isSettled = false;
     let hasSound = false;
+    let isMicrophoneOn = false;
     /** Another model took over, and has no words yet. Those of the one before still show. */
     let isCatchingUp = false;
     let silentTimer: ReturnType<typeof setTimeout> | undefined;
@@ -62,6 +83,7 @@ export const deviceSpeechEngine: SpeechEngine = {
       closeMicrophone();
       onLevel?.(0);
       onLevel = undefined;
+      if (isMicrophoneOn) onMicrophone?.(false);
     };
     const finish = (problem?: SpeechProblem) => {
       if (!isEnding) release();
@@ -100,8 +122,10 @@ export const deviceSpeechEngine: SpeechEngine = {
         },
         onFinished: (heard) => {
           if (!isCurrent()) return;
-          text = heard;
-          finish();
+          const hasNoWords = isCatchingUp && !heard;
+          if (!hasNoWords) text = heard;
+          if (hasNoWords || !changeToEnglish()) return finish();
+          recording?.finish();
         },
         onFailed: () => {
           if (isCurrent()) finish(isPackKept(voice.pack) ? 'failed' : 'download-gone');
@@ -129,9 +153,7 @@ export const deviceSpeechEngine: SpeechEngine = {
     /** The model for this language hears everything again, from the start. */
     const changeVoice = (code: string) => {
       const found = voices.find((other) => other.code === code);
-      if (!found || isSettled) return;
-      lastFound = found;
-      if (found.code === voice.code) return;
+      if (!found || isSettled || found.code === voice.code) return;
       voice = found;
       isCatchingUp = true;
       changedAt = 0;
@@ -146,6 +168,17 @@ export const deviceSpeechEngine: SpeechEngine = {
         recording!.hear(sound.slice(at, at + REPLAY_SAMPLES));
       }
     };
+    /**
+     * By their sound, some people's English is taken for Hindi. That model then writes English words
+     * in English letters, though it writes the English words within Hindi that way too.
+     */
+    const changeToEnglish = () => {
+      const isOther = voice.code !== ENGLISH && codes.includes(ENGLISH);
+      if (!isOther || !finder?.getSound().length || !isEnglishInstead(voice.code, text))
+        return false;
+      changeVoice(ENGLISH);
+      return true;
+    };
     // Of two ways to write one language, the one the replies are in comes first.
     const voices = findLanguage
       ? [voice, findVoicePack(language), ...getKeptVoices()].filter(isKept)
@@ -156,7 +189,14 @@ export const deviceSpeechEngine: SpeechEngine = {
         ? createLanguageFinder({
             guess: (sound, atLeast, atMost) =>
               recognizer.guessLanguage(sound, codes, atLeast, atMost),
-            onFound: changeVoice,
+            onFound: (code) => {
+              if (isSettled) return;
+              lastFound = voices.find((other) => other.code === code);
+              changeVoice(code);
+            },
+            onSettled: () => {
+              if (!isCatchingUp) changeToEnglish();
+            },
           })
         : undefined;
 
@@ -168,6 +208,10 @@ export const deviceSpeechEngine: SpeechEngine = {
         finder?.hear(samples);
         recording?.hear(samples);
       },
+      onLive: () => {
+        isMicrophoneOn = true;
+        onMicrophone?.(true);
+      },
       onProblem: (problem) => {
         finish(problem);
         recording?.finish();
@@ -175,6 +219,12 @@ export const deviceSpeechEngine: SpeechEngine = {
       onEnd: stop,
     });
 
+    endPrevious = () => {
+      if (isSettled) return;
+      finish();
+      recording?.drop();
+      recording = undefined;
+    };
     waitForSign();
 
     return { result, stop };
