@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { useUser } from '@/hooks/useAccount';
+import { useIsSignInPending, useUser } from '@/hooks/useAccount';
 import { useSetAtom } from 'jotai';
 import { toast } from 'sonner';
 
@@ -29,6 +29,7 @@ export const meta = () => noindexMeta(`Connecting OpenRouter | ${POLYCHAT_APP_NA
 const ConnectOpenRouter = () => {
   const navigate = useNavigate();
   const { isLoaded, user } = useUser();
+  const isSignInPending = useIsSignInPending();
   const setProviderRequest = useSetAtom(byokProviderRequestAtom);
   const setScrollTarget = useSetAtom(userSettingsScrollTargetAtom);
   const [failure, setFailure] = useState<{ error: string; returnTo: string } | null>(null);
@@ -44,8 +45,8 @@ const ConnectOpenRouter = () => {
   };
 
   useEffect(() => {
-    // The key goes only to the account that started the sign-in, so wait until it is known.
-    if (!isLoaded || hasStarted.current) return;
+    // The key goes only to the account that started the sign-in, so wait until Clerk has named it.
+    if (!isLoaded || isSignInPending || hasStarted.current) return;
     hasStarted.current = true;
 
     void (async () => {
@@ -74,7 +75,7 @@ const ConnectOpenRouter = () => {
       returnToSettings(result.returnTo);
     })();
     // Runs once, when the account is known (hasStarted); returnToSettings only sets atoms.
-  }, [isLoaded, accountId]);
+  }, [isLoaded, isSignInPending, accountId]);
 
   // Going back from OpenRouter can restore this page from the back/forward cache, mid-press.
   useEffect(() => {

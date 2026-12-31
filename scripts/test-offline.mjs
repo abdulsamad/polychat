@@ -104,8 +104,11 @@ const open = async (context, path = '/') => {
   await page.goto(`${origin}${path}`, { waitUntil: 'domcontentloaded' });
   return page;
 };
-const showsApp = (page, text = 'New chat') =>
-  page.getByText(text).first().waitFor({ state: 'attached', timeout: 15_000 });
+/** The page's own picture of the app (AppShell) has some of the same words, so that must be gone first. */
+const showsApp = async (page, text = 'New chat') => {
+  await page.locator('aside[inert]').waitFor({ state: 'detached', timeout: 15_000 });
+  await page.getByText(text).first().waitFor({ state: 'attached', timeout: 15_000 });
+};
 const hasWorker = (page) =>
   until(page, async () => {
     const registration = await navigator.serviceWorker.getRegistration();

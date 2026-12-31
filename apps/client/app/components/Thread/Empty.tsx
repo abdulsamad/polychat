@@ -86,7 +86,9 @@ const swapClass =
   'col-start-1 row-start-1 transition-[opacity,filter] duration-150 ease-out motion-reduce:transition-none';
 const hiddenClass = 'pointer-events-none opacity-0 blur-[2px]';
 
-const Empty = ({ name, showHints, models, findModel }: IEmpty) => {
+const Empty = ({ name: currentName, showHints, models, findModel }: IEmpty) => {
+  // The one it opened with: a name that arrives later would move the line while it is read.
+  const [name] = useState(currentName);
   const thread = useAtomValue(threadAtom);
   const assistants = useAtomValue(assistantsAtom);
   const assistant = useAtomValue(threadAssistantAtom);

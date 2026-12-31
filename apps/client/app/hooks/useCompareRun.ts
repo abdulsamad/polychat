@@ -495,12 +495,21 @@ const useCompareRun = ({
         else scheduleFlush();
       };
       const elapsed = () => Math.round((pausedAt ?? performance.now()) - startedAt);
-      /** Getting Python ready is the app's time, not the model's, so its clock stands still. */
+      /** Getting Python ready, or sign-in, is the app's time, not the model's: its clock stands still. */
       const setPaused = (isPaused: boolean) => {
         if (isPaused === (pausedAt !== undefined)) return;
         if (pausedAt !== undefined) startedAt += performance.now() - pausedAt;
         pausedAt = isPaused ? performance.now() : undefined;
         update({ startedAt, pausedAt });
+      };
+      const getTokenOffClock: typeof getToken = async (options) => {
+        setPaused(true);
+        try {
+          return await getToken(options);
+        } finally {
+          // Once stopped the column has its time, and a retry may be on its way in it.
+          if (!signal.aborted) setPaused(false);
+        }
       };
       const { id: columnId, model, provider, settings, history } = columnsRef.current[index];
       const outputType = outputTypeRef.current;
@@ -570,7 +579,7 @@ const useCompareRun = ({
             quality: imageConfig.quality ?? 'standard',
             style: imageConfig.style ?? 'vivid',
             referenceImages,
-            getToken,
+            getToken: getTokenOffClock,
             apiKey,
             signal,
           });
@@ -687,7 +696,7 @@ const useCompareRun = ({
           profile: settings?.profile ?? 'normal',
           language: config.language,
           modelConfig: toModelConfig(slotModel, settings),
-          getToken,
+          getToken: getTokenOffClock,
           apiKey,
           // Compare measures each answer, so a hidden retry would hide the failure and add its
           // backoff to the timings. Failed columns get a visible Retry instead.

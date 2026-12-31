@@ -1,16 +1,22 @@
 import { useEffect } from 'react';
 import { useClerk } from '@clerk/react-router';
 
+import ChatPlaceholder, { ComposerSkeleton, SignInSkeleton } from '@/components/ChatPlaceholder';
 import { Button } from '@/components/ui/button';
+import { useAuth } from '@/hooks/useAccount';
 import { useConnectionProblem } from '@/hooks/useConnectionProblem';
 import Loading from '@/loading';
 
 /** The connection may go again, and a reload would undo a page change under way. */
 const RELOAD_AFTER_MS = 1000;
 
-/** Shown until sign-in has loaded and the chats have been read. Says so when sign-in can't load. */
-const WorkspaceLoading = () => {
+/**
+ * Shown until it is known whose chats to open and they have been read. Says so when sign-in can't load.
+ * `isChat` keeps the place of the message box, as on the page that shows first (AppShell).
+ */
+const WorkspaceLoading = ({ isChat = false }: { isChat?: boolean }) => {
   const clerk = useClerk();
+  const { isLoaded, isSignedIn } = useAuth();
   const { problem, isBackOnline } = useConnectionProblem();
 
   useEffect(() => {
@@ -49,7 +55,10 @@ const WorkspaceLoading = () => {
       />
     );
   }
-  return <Loading className="h-full" />;
+  if (!isChat) return <Loading className="h-full" />;
+  return (
+    <ChatPlaceholder box={isLoaded && !isSignedIn ? <SignInSkeleton /> : <ComposerSkeleton />} />
+  );
 };
 
 export default WorkspaceLoading;
