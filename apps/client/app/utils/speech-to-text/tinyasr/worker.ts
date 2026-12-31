@@ -88,7 +88,8 @@ let model = 0;
 let finder = 0;
 let finderLanguages: string[] = [];
 let recording:
-  { session: number; samples: number; read: ReturnType<typeof createTranscript> } | undefined;
+  | { id: number; session: number; samples: number; read: ReturnType<typeof createTranscript> }
+  | undefined;
 
 const reply = (message: SpeechReply) => self.postMessage(message);
 
@@ -223,11 +224,11 @@ const answer = async (request: SpeechRequest) => {
         )
       )
     );
-    recording = { session, samples: 0, read: createTranscript() };
+    recording = { id, session, samples: 0, read: createTranscript() };
     return;
   }
 
-  if (!recording) return;
+  if (recording?.id !== id) return;
   const { session, read } = recording;
   if (request.type === 'hear') {
     const { samples } = request;
