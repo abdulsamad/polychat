@@ -180,6 +180,8 @@ export interface VaultUnlockRequest {
 }
 export const vaultUnlockRequestAtom = atom<VaultUnlockRequest | null>(null);
 export const workspaceReadyAtom = atom(false);
+/** Why the account couldn't be opened, on the pages beside the chats. */
+export const workspaceErrorAtom = atom<string | null>(null);
 
 export interface IMessageCommons {
   id: ReturnType<typeof crypto.randomUUID>;

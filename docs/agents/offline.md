@@ -29,14 +29,18 @@ A service worker keeps the app's own files, so the app opens offline and later v
 
 Run `utils/hosted-files.test.ts` after changing it.
 
-## The chats, while sign-in can't load
+## The chats, before sign-in has loaded and while it can't
 
-Clerk's code comes from its own server, so offline it can't say who is here. `useAccountKeeper` (`hooks/useAccount.ts`) notes the account each time Clerk does, and lets that one stand in when Clerk can't load (`utils/offline-account.ts`).
+Clerk's code comes from its own server, so it takes a while to say who is here, and offline it can't. `useAccountKeeper` (`hooks/useAccount.ts`) notes the account each time Clerk does. That one stands in from the first render until Clerk answers (`startEarlyAccount` in `utils/offline-account.ts`), and stays when Clerk can't load.
+
+- At the start an account opens only when Clerk's own cookie doesn't say otherwise, or someone back from signing in would first see the app signed out. On a development instance (`pk_test`, as in the previews) they still do: there Clerk's code writes the cookie, only once it has loaded. That cookie may belong to another site under the same domain, so it may only delay an account, never name one.
+- `MARK_SIGNED_OUT` makes the same decision in `index.html`, before any code has run, so the page shows signed out from the start. Change both together: `offline-account.test.ts` holds one against the other.
+- While Clerk is still loading (`isSignInPending`), what needs it waits: a free model's request for its token, a press on Sign in. A wait must end at Stop, say that it is one, and stay out of a reply's time. The press is dropped once the person moves on (`useSignInPressEnd`), or it would take them off the page they are on. Once it has answered, a token goes out only if it names the account that asked. What must never land in the wrong account, such as a key from OpenRouter's sign-in, waits for Clerk itself (`useIsSignInPending`).
 
 - Ask `useUser` and `useAuth` from `hooks/useAccount`, never from Clerk: a place that asks Clerk itself would treat the person as signed out while offline, and open or write to the wrong account. A stand-in has only an id: no name, email or picture.
-- After signing out in this browser, that account's chats must never open offline, nor stay open in another tab where it stands in. Signed out on another device, the browser learns it only once Clerk loads here. Log out forgets the account before it leaves the page, and Clerk saying that nobody is signed in does too. With no account known, none stands in: a page of examples would look like lost chats.
+- After signing out in this browser, that account's chats must never open offline, nor stay open in another tab where it stands in. Signed out on another device, the browser learns it only once Clerk loads here. Log out forgets the account before it leaves the page, and Clerk saying that nobody is signed in does too. With no account known, the app opens signed out at once when online, as a browser that kept no account kept no chats. Offline none stands in: a page of examples would look like lost chats.
 - The stand-in only opens what this browser keeps. It has no token, so free models are refused, and offline every provider but Ollama is too. The browser's own word for being offline can be wrong, so `utils/connection.ts` checks it for as long as the browser says so: ask `isOffline` there, not `navigator.onLine`. `getRequestProblem` is asked before anything changes, so a refused prompt stays in the composer and a refused regeneration keeps its answer. A new way of sending must ask it too.
 - Send people to sign-in through `useSignIn`. Clerk keeps a call made before it has loaded, and would leave the page once it has.
 - When the connection is back Clerk is asked to load again, without reloading the page: replies, incognito chats and typed text stay. It uses `getEntryChunks`, which isn't part of Clerk's documented API, so check it when updating `@clerk/react-router`. If it is gone, the notice's button does nothing and a reload is needed. An attempt that never ends turns the button into Reload.
 
-Run `scripts/test-offline.mjs` (see its header) after changing any of this. It needs three builds.
+Run `pnpm test useAccount offline-account` and `scripts/test-offline.mjs` (see its header) after changing any of this. It needs three builds.

@@ -10,7 +10,7 @@ import {
   useMemo,
 } from 'react';
 import { flushSync } from 'react-dom';
-import { NavLink, useNavigate, useParams } from 'react-router';
+import { NavLink, useMatches, useNavigate, useParams } from 'react-router';
 import { useAtom, useAtomValue, useSetAtom, useStore } from 'jotai';
 import clsx from 'clsx';
 import {
@@ -69,6 +69,7 @@ import {
   readRecords,
   saveChatMetadata,
   withUnsavedChats,
+  workspaceErrorAtom,
   workspaceReadyAtom,
 } from '@/store';
 import { deleteStoredChatsAtom } from '@/store/delete-chats';
@@ -99,6 +100,7 @@ import { useConnectionProblem } from '@/hooks/useConnectionProblem';
 import { useBackDismiss } from '@/hooks/useBackDismiss';
 import { useChatSearch } from '@/hooks/useChatSearch';
 import { useProjects } from '@/hooks/useProjects';
+import { useAuth } from '@/hooks/useAccount';
 import { useThreadForks } from '@/hooks/useThreadForks';
 import { useToday } from '@/hooks/useToday';
 import { getActiveWorkspaceAccount } from '@/utils/storage';
@@ -148,6 +150,7 @@ import ExportJsonDialog, { type JsonExport } from './ExportJsonDialog';
 import ExportMarkdownDialog, { type MarkdownExport } from './ExportMarkdownDialog';
 import ExportPageDialog, { describeForksLeftOut, type PageExport } from './ExportPageDialog';
 import { focusMovedChat, getMoreButton } from './chat-row';
+import { ChatListSkeleton } from './rows';
 import SearchResultsMotion, { getListViewport } from './SearchResultsMotion';
 
 // A chat's or project's actions open from a right click or long press on its row, and from its More button.
@@ -312,8 +315,15 @@ const ThreadsList = () => {
   const setProjectForm = useSetAtom(projectFormAtom);
   const { startChat, moveChat } = useProjects();
   const { keepChat } = useThreadForks();
+  const { isLoaded, isSignedIn } = useAuth();
+  const isSignedOut = isLoaded && !isSignedIn;
   // Until the first load finishes, an empty list means "not known yet", not "no chats".
   const [hasLoaded, setHasLoaded] = useState(false);
+  const [hasFailed, setHasFailed] = useState(false);
+  const hasNoAccount = Boolean(useAtomValue(workspaceErrorAtom));
+  // Page not found opens no account, so nothing would ever come.
+  const isNotFound = useMatches().some(({ id }) => id === 'routes/not-found');
+  const isFirstLoad = !hasLoaded && !hasFailed && !hasNoAccount && !isNotFound;
   const [threadToDelete, setThreadToDelete] = useState<string | null>(null);
   // The project stays named while the window closes.
   const [projectToDelete, setProjectToDelete] = useState<{ project: Project; open: boolean }>();
@@ -402,6 +412,7 @@ const ThreadsList = () => {
       const records = await readRecords().catch((error) =>
         console.error('Failed to list the chats', error)
       );
+      setHasFailed(!records);
       if (records && getActiveWorkspaceAccount() === accountId) {
         setThreads(records.chats);
         setHasLoaded(true);
@@ -417,6 +428,7 @@ const ThreadsList = () => {
     if (!workspaceReady) {
       setThreads([]);
       setHasLoaded(false);
+      setHasFailed(false);
       return;
     }
 
@@ -1481,7 +1493,7 @@ const ThreadsList = () => {
     );
   }
 
-  if (!isPending && !threads.length && !projects.length) {
+  if (!isFirstLoad && !isPending && !threads.length && !projects.length) {
     return (
       <>
         {header}
@@ -1585,21 +1597,7 @@ const ThreadsList = () => {
           </SidebarGroup>
         ))}
         {/* Placeholders only until the first load; a reload keeps the current list. */}
-        {isPending && !hasLoaded && (
-          <SidebarGroup>
-            <SidebarMenu>
-              {Array.from({ length: 5 }).map((_, i) => (
-                <SidebarMenuItem key={i} className="flex w-full">
-                  <div className="w-full animate-pulse flex items-center gap-3 p-2 rounded-xl bg-muted">
-                    <div className="flex-1">
-                      <div className="h-3 w-full rounded-md bg-muted-foreground/10 dark:bg-muted-foreground/20"></div>
-                    </div>
-                  </div>
-                </SidebarMenuItem>
-              ))}
-            </SidebarMenu>
-          </SidebarGroup>
-        )}
+        {isFirstLoad && <ChatListSkeleton rowsClassName={isSignedOut ? 'hidden' : undefined} />}
         {searchResults && (
           <SidebarGroup>
             <SidebarGroupLabel className={cn(GROUP_LABEL, 'justify-between')}>

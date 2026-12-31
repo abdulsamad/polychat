@@ -24,7 +24,7 @@ import {
   type ImageToolOptions,
   type PythonToolOptions,
 } from './byok-providers';
-import { startWithProjectText } from './project-files';
+import { startWithProjectText, untilAborted } from './project-files';
 import type { ProjectSearchOptions } from './project-search/tools';
 import { isOfficeFile, sendOfficeFilesAsText } from './python/chat-files';
 
@@ -235,7 +235,9 @@ export const getGeneratedText = async ({
       };
     }
   }
-  const token = await getToken();
+  // Clerk may still be loading, and Stop must not wait for it.
+  const token = await untilAborted(getToken(), signal);
+  signal?.throwIfAborted();
 
   const res = await fetch(`${baseURL}/chat`, {
     method: 'POST',
@@ -359,7 +361,8 @@ export const getGeneratedImage = async ({
       };
     }
   }
-  const token = await getToken();
+  const token = await untilAborted(getToken(), signal);
+  signal?.throwIfAborted();
 
   const res = await axiosInstance.post('/image', requestBody.data, {
     headers: { Authorization: `Bearer ${token}` },

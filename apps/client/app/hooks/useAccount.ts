@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { useAuth as useClerkAuth, useClerk, useUser as useClerkUser } from '@clerk/react-router';
+import { useLocation, useNavigationType } from 'react-router';
 import { toast } from 'sonner';
 
 import { useIsOffline } from '@/hooks/useIsOffline';
@@ -7,6 +8,7 @@ import {
   endOfflineAccount,
   followSignOut,
   getOfflineAccount,
+  isSignInPending,
   isSignInRetrying,
   isSignInStuck,
   onOfflineAccountChange,
@@ -14,11 +16,12 @@ import {
   setSignInRetrying,
   setSignInStuck,
   startOfflineAccount,
+  whenSignInAnswers,
 } from '@/utils/offline-account';
 
 /*
  * Who is here. The app asks this file and never Clerk itself, or chats would not open offline: while
- * Clerk can't load, these answer with the account that was last here (`utils/offline-account.ts`).
+ * Clerk hasn't answered, these answer with the account that was last here (`utils/offline-account.ts`).
  */
 
 const getNone = () => null;
@@ -27,6 +30,10 @@ const getFalse = () => false;
 /** The account standing in for sign-in, or null. */
 export const useOfflineAccount = () =>
   useSyncExternalStore(onOfflineAccountChange, getOfflineAccount, getNone);
+
+/** Whether the account stands in only until Clerk, still loading, has answered. */
+export const useIsSignInPending = () =>
+  useSyncExternalStore(onOfflineAccountChange, isSignInPending, getFalse);
 
 type ClerkUser = ReturnType<typeof useClerkUser>;
 type ClerkAuth = ReturnType<typeof useClerkAuth>;
@@ -45,35 +52,90 @@ export const useUser = (): ClerkUser => {
   return real.isLoaded || !standIn ? real : standIn;
 };
 
-const refuseToken = async (): Promise<string | null> => {
-  throw new Error("Free models can't reply until sign-in can be reached.");
-};
-
 export const useAuth = (): ClerkAuth => {
+  const clerk = useClerk();
   const real = useClerkAuth();
   const offline = useOfflineAccount();
+  const { getToken } = real;
+  // Clerk's own would wait without end when sign-in can't be reached.
+  const getStandInToken = useCallback<ClerkAuth['getToken']>(
+    async (options) => {
+      await whenSignInAnswers();
+      // What this account wrote must not go out as someone else's.
+      if ((clerk.user?.id ?? null) !== offline?.userId) {
+        throw new Error('The account has changed. Send it again.');
+      }
+      return getToken(options);
+    },
+    [clerk, getToken, offline]
+  );
   if (real.isLoaded || !offline) return real;
   return {
     ...real,
     isLoaded: true,
     isSignedIn: Boolean(offline.userId),
     userId: offline.userId,
-    // Clerk's own would wait without end.
-    getToken: refuseToken,
+    getToken: getStandInToken,
   } as unknown as ClerkAuth;
 };
 
-/** Goes to sign-in. Clerk would keep the press and leave the page once it has loaded, so not then. */
+const sayUnreachable = () =>
+  toast.info("Sign-in can't be reached right now. Try again in a moment.", {
+    id: 'sign-in-unreachable',
+  });
+
+const OPENING_SIGN_IN = 'opening-sign-in';
+/** A press on Sign in that waits for Clerk to load. */
+let waitingPress: object | undefined;
+
+const dropSignInPress = () => {
+  if (!waitingPress) return;
+  waitingPress = undefined;
+  toast.dismiss(OPENING_SIGN_IN);
+};
+
+const signInOnceLoaded = async (clerk: ReturnType<typeof useClerk>) => {
+  if (waitingPress) return;
+  const press = {};
+  waitingPress = press;
+  toast.loading('Opening sign-in...', {
+    id: OPENING_SIGN_IN,
+    cancel: { label: 'Cancel', onClick: dropSignInPress },
+  });
+  const isReachable = await whenSignInAnswers().then(
+    () => true,
+    () => false
+  );
+  if (waitingPress !== press) return;
+  dropSignInPress();
+  if (!isReachable) sayUnreachable();
+  else if (!clerk.user) void clerk.redirectToSignIn();
+};
+
+/** Someone who has moved on must not be taken off the page by a press from before. */
+const useSignInPressEnd = () => {
+  const { key } = useLocation();
+  // The app itself puts a chat's address in place of the one that was opened.
+  const isOwnMove = useNavigationType() === 'REPLACE';
+  useEffect(() => {
+    if (!isOwnMove) dropSignInPress();
+  }, [isOwnMove, key]);
+  useEffect(() => {
+    document.addEventListener('input', dropSignInPress);
+    return () => document.removeEventListener('input', dropSignInPress);
+  }, []);
+};
+
+/**
+ * Goes to sign-in, once Clerk is there if it is still loading. Clerk would keep a press made while it
+ * can't be reached and leave the page much later, so not then.
+ */
 export const useSignIn = () => {
   const clerk = useClerk();
   return useCallback(() => {
-    if (!clerk.loaded) {
-      toast.info("Sign-in can't be reached right now. Try again in a moment.", {
-        id: 'sign-in-unreachable',
-      });
-      return;
-    }
-    void clerk.redirectToSignIn();
+    if (clerk.loaded) return void clerk.redirectToSignIn();
+    if (!isSignInPending()) return void sayUnreachable();
+    void signInOnceLoaded(clerk);
   }, [clerk]);
 };
 
@@ -117,7 +179,7 @@ export const useSignInRetry = () => {
   };
 };
 
-/** Notes who is here, and lets that account stand in when sign-in can't load. Mounted once. */
+/** Notes who is here, and keeps the account that stands in when sign-in can't load. Mounted once. */
 export const useAccountKeeper = () => {
   const clerk = useClerk();
   const { isLoaded, userId } = useClerkAuth();
@@ -139,6 +201,7 @@ export const useAccountKeeper = () => {
   }, [isUnreachable]);
 
   useEffect(followSignOut, []);
+  useSignInPressEnd();
 
   // Once for each time the connection comes back. During an earlier attempt, as soon as that ends.
   // After that it takes a press.

@@ -2151,6 +2151,8 @@ test('nothing stores data outside the keys in storage-keys.ts', () => {
     // These only name it: to notice a previewed page trying it, and to tell models it is blocked.
     'apps/client/app/utils/code-preview.ts': /localStorage/,
     'packages/utils/src/models.ts': /localStorage/,
+    // Reads Clerk's cookie, and the last account before any code has run.
+    'apps/client/app/utils/offline-account.ts': /document\.cookie|localStorage/,
   };
   const direct =
     /\b(?:localStorage|dexie|indexedDB|cookieStore|caches\.open)\b|document\.cookie|storage\.getDirectory/g;

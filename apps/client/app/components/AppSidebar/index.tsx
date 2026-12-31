@@ -3,13 +3,10 @@ import { flushSync } from 'react-dom';
 import { Link, NavLink, useLocation, useMatch, useNavigationType } from 'react-router';
 import { useAtomValue, useSetAtom } from 'jotai';
 import {
-  LogInIcon,
   LogOutIcon,
-  PlusIcon,
   UserRoundPenIcon,
   ArrowUpRightIcon,
   ChevronsUpDownIcon,
-  Columns3Icon,
   SettingsIcon,
   ListRestartIcon,
 } from 'lucide-react';
@@ -46,11 +43,16 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import FileDropOverlay from '@/components/Input/FileDropOverlay';
 import { useSettingsPanel } from '@/hooks/useUrlPanel';
 
+import {
+  AccountSkeleton,
+  CompareLabel,
+  NewChatLabel,
+  ROW,
+  SettingsLabel,
+  SignInLabel,
+} from './rows';
 import ThreadsList from './ThreadsList';
 import UserSettingsDialog from './UserSettingsDialog';
-
-const ROW =
-  'rounded-xl transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] motion-reduce:active:scale-100 data-[active=true]:bg-accent data-[active=true]:hover:bg-accent pointer-coarse:h-11';
 
 const LEGAL_LINKS = [
   { to: '/privacy', label: 'Privacy' },
@@ -94,7 +96,8 @@ const AppSidebar = () => {
 
   const { user } = useUser();
   const { isLoaded } = useAuth();
-  const { canSignIn, canLogOut, signIn, openProfile, askToLogOut } = useAccountActions();
+  const { canSignIn, canLogOut, isConfirming, signIn, openProfile, askToLogOut } =
+    useAccountActions();
   const { setOpenMobile, isMobile } = useSidebar();
   const isCompareRoute = Boolean(useMatch('/compare'));
 
@@ -180,10 +183,7 @@ const AppSidebar = () => {
                 className={cn(ROW, 'h-9 font-medium')}
                 aria-current={isInNewChat ? 'page' : undefined}
                 onClick={openNewChat}>
-                <span className="-my-1 -ml-1 grid size-6 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground">
-                  <PlusIcon className="icon-move size-4 pointed:rotate-90" />
-                </span>
-                <span>New chat</span>
+                <NewChatLabel />
               </SidebarMenuButton>
             </SidebarMenuItem>
             <SidebarMenuItem>
@@ -202,9 +202,7 @@ const AppSidebar = () => {
                       setOpenMobile(false);
                     }
                   }}>
-                  {/* Lines the label up with New chat's. */}
-                  <Columns3Icon className="move-columns mr-1" />
-                  <span>Compare models</span>
+                  <CompareLabel />
                 </NavLink>
               </SidebarMenuButton>
             </SidebarMenuItem>
@@ -232,7 +230,7 @@ const AppSidebar = () => {
             {/* Signed out there is no account to show, so its two actions sit in plain view.
                 Nothing until Clerk knows which, so a signed-in visitor never sees "Sign in". While an
                 account stands in for sign-in, its name isn't known and neither action works. */}
-            {!isLoaded ? null : canLogOut ? (
+            {!isLoaded ? null : canLogOut || isConfirming ? (
               <SidebarMenuItem>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
@@ -242,16 +240,26 @@ const AppSidebar = () => {
                         ROW,
                         'data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground pointer-coarse:h-12'
                       )}>
-                      <Avatar className="h-8 w-8 rounded-lg">
-                        <AvatarImage src={user?.imageUrl || '/user.svg'} alt={getName(user)} />
-                        <AvatarFallback className="rounded-lg">U</AvatarFallback>
-                      </Avatar>
-                      <div className="grid flex-1 text-left text-sm leading-tight">
-                        <span className="truncate font-semibold">{getName(user)}</span>
-                        <span className="truncate text-xs">
-                          {user?.emailAddresses[0].emailAddress}
-                        </span>
-                      </div>
+                      {isConfirming ? (
+                        <>
+                          <span className="sr-only">Account</span>
+                          <AccountSkeleton />
+                        </>
+                      ) : (
+                        <>
+                          <Avatar className="h-8 w-8 rounded-lg">
+                            <AvatarImage src={user?.imageUrl || '/user.svg'} alt={getName(user)} />
+                            {/* Empty: a letter would only flash before the picture. */}
+                            <AvatarFallback className="rounded-lg" />
+                          </Avatar>
+                          <div className="grid flex-1 text-left text-sm leading-tight">
+                            <span className="truncate font-semibold">{getName(user)}</span>
+                            <span className="truncate text-xs">
+                              {user?.emailAddresses[0].emailAddress}
+                            </span>
+                          </div>
+                        </>
+                      )}
                       <ChevronsUpDownIcon className="ml-auto size-4 text-muted-foreground" />
                     </SidebarMenuButton>
                   </DropdownMenuTrigger>
@@ -265,7 +273,10 @@ const AppSidebar = () => {
                         <SettingsIcon className="size-4" />
                         Settings
                       </DropdownMenuItem>
-                      <DropdownMenuItem className="cursor-pointer" onClick={openProfile}>
+                      <DropdownMenuItem
+                        className="cursor-pointer"
+                        disabled={isConfirming}
+                        onClick={openProfile}>
                         <UserRoundPenIcon className="size-4" />
                         My Profile
                         <ArrowUpRightIcon className="size-4 ml-auto mr-1" />
@@ -273,6 +284,7 @@ const AppSidebar = () => {
                     </DropdownMenuGroup>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
+                      disabled={isConfirming}
                       onClick={() => {
                         setOpenMobile(false);
                         askToLogOut();
@@ -287,15 +299,13 @@ const AppSidebar = () => {
               <>
                 <SidebarMenuItem>
                   <SidebarMenuButton className={ROW} onClick={openSettings}>
-                    <SettingsIcon className="icon-move pointed:rotate-30" />
-                    <span>Settings</span>
+                    <SettingsLabel />
                   </SidebarMenuButton>
                 </SidebarMenuItem>
                 {canSignIn && (
                   <SidebarMenuItem>
                     <SidebarMenuButton className={ROW} onClick={signIn}>
-                      <LogInIcon className="move-enter" />
-                      <span>Sign in</span>
+                      <SignInLabel />
                     </SidebarMenuButton>
                   </SidebarMenuItem>
                 )}
