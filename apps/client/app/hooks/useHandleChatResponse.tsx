@@ -14,7 +14,8 @@ import {
   supportedImageModels,
   usesProjectInstructions,
 } from 'utils';
-import { providerForModel } from '@/utils/byok-providers';
+import { providerForModel } from '@/utils/model-provider';
+import { ProviderCodeError, waitForProviderCode } from '@/utils/provider-code';
 import { getProviderKey, getProviderKeyStatus, isProviderConfigured } from '@/utils/byok-vault';
 
 import {
@@ -126,9 +127,11 @@ const failed = (
 /** A failure the stream already explained in words for the user, shown as it is. */
 class ReplyError extends Error {}
 
-/** A file the request needs couldn't be had, so nothing was sent. It says why. */
-const isFileProblem = (error: unknown) =>
-  error instanceof MissingFileError || error instanceof DemoFileError;
+/** A file or code the request needs couldn't be had, so nothing was sent. It says why. */
+const isUnsent = (error: unknown) =>
+  error instanceof MissingFileError ||
+  error instanceof DemoFileError ||
+  error instanceof ProviderCodeError;
 
 /** How long a stopped video request may still wait for the provider's answer. */
 const STOPPED_REQUEST_LIMIT_MS = 20_000;
@@ -335,6 +338,7 @@ const useHandleChatResponse = () => {
         const referenceImages = await readReferences(
           imageAttachments.filter((attachment) => attachment.mediaType.startsWith('image/'))
         );
+        if (apiKey) await waitForProviderCode(signal);
         if (signal?.aborted) return endUnsentRequest(job, signal, removeThreadMessage);
         const imageStartedAt = performance.now();
         const imageResponse = await getGeneratedImage({
@@ -528,6 +532,7 @@ const useHandleChatResponse = () => {
         );
         const contextMessages =
           contextWithoutFiles && (await withFiles(contextWithoutFiles)).map(nameMissingFiles);
+        if (apiKey) await waitForProviderCode(signal);
         const memories = await readMemoriesToSend(thread, !apiKey, signal);
         const sentMark = { ...projectMark, ...(memories && { hadMemories: true as const }) };
         if (signal?.aborted) return endUnsentRequest(job, signal, removeThreadMessage);
@@ -1087,7 +1092,7 @@ const useHandleChatResponse = () => {
       }
     } catch (err) {
       const isStopped = Boolean(signal?.aborted);
-      if (isStopped && isFileProblem(err)) {
+      if (isStopped && isUnsent(err)) {
         return endUnsentRequest(job, signal, removeThreadMessage);
       }
       if (!isStopped) console.error(err);
@@ -1186,7 +1191,7 @@ const useHandleChatResponse = () => {
       }
 
       if (err instanceof ReplyError) return failed(err.message, isSharedApiRequest);
-      if (isFileProblem(err)) return failed(err.message, false, undefined, videoKey);
+      if (isUnsent(err)) return failed(err.message, false, undefined, videoKey);
       if (err instanceof VideoApiError) {
         return failed(err.message, isSharedApiRequest, err.status, videoKey);
       }

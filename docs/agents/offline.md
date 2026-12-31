@@ -8,12 +8,19 @@ A service worker keeps the app's own files, so the app opens offline and later v
 - An update never reloads a tab, which would cut replies off and end incognito chats, and never takes the files of an open tab. So no `skipWaiting`, and none of the plugin's own registration. The new worker takes over once all tabs have closed. Until then the old one gives the newest page and files kept, by looking in every cache.
 - A kept page opens only with all the files that it and its route manifest name, which is the code of every page, and the version last seen live comes first, or a rollback would leave the withdrawn one to open offline. The page is stored after its files: keep it last in `manifestTransforms`. Versions share one cache, and one that takes over deletes what isn't its own, also of a version still downloading, so `keepWhole` gets what is missing at each visit.
 - A picture from `public` that the app's own screens show goes in `globPatterns`, or it is broken offline.
-- The code of every page is kept from the start, not only that of the chats: when a page's code is missing React Router reloads, without end while offline. Code loaded on demand (Mermaid, pdf.js, Python's runner) is kept once it has been used, except what `KEPT_EARLY` in `offline-build.ts` names, such as the commands menu. Only add small files there, as every visitor downloads them. Python itself is kept by the app, below.
+- The code of every page is kept from the start, not only that of the chats: when a page's code is missing React Router reloads, without end while offline. Code loaded on demand (Mermaid, pdf.js, Python's runner) is kept once it has been used, except what `KEPT_EARLY` in `offline-build.ts` names, such as the commands menu and the providers' libraries (Ollama works offline). Every visitor downloads those, so add only what must work offline though it was never used. Python itself is kept by the app, below.
 - Only files whose name changes with their content may be answered from the cache (`/assets`, `/fonts`). A new font version gets a new folder.
 - `/sw.js` must stay `no-cache` in `public/_headers`.
 - The off switch is `isOfflineAppOn` in `app/utils/offline-app.ts`. With `false`, the next deploy's `/sw.js` takes the worker and its files out of every browser on its next visit. That reloads nothing, but an open tab then gets code it hadn't used from the server, as without a worker, and React Router reloads when it is gone. Never just delete `/sw.js`: the page served in its place is refused, and the old worker stays.
 - The functions in `offlineOptions` are copied into the worker as text, so they can't use anything from their file.
 - React Router writes `index.html` after the plugin has run, so `buildEnd` in `react-router.config.ts` builds the worker again, and fails the build when the page isn't in it.
+
+## The first download
+
+- `early-files.ts` names the chat page's code in `index.html` at the end of a build, so it downloads at once, not one import after another. It must stay after the stylesheet: earlier, those files hold up the first paint. It reads React Router's own manifest file, and fails the build when that has changed.
+- The providers' libraries (`utils/byok-providers.ts`, a fifth of the code) load once the page is idle, through `utils/provider-code.ts`. Anything the first screen needs goes in a file of its own, as `model-provider.ts`, `search-refusals.ts`, `firecrawl-account.ts` and `byok-video.ts` do: one plain import of `byok-providers.ts` or of `ai` brings them all back. Import only types from it.
+- A request waits for that code before its time starts and before it reads the memories. If the code can't load, nothing is sent and `ProviderCodeError` says so.
+- To measure, serve a build over HTTP/2 with a slow connection. Over HTTP/1.1 the number of files hides everything else.
 
 ## Large files the site hosts
 

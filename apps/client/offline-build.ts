@@ -16,8 +16,8 @@ interface KeptFile {
   revision: string | null;
 }
 
-/** Loaded on demand, but kept from the start too: offline, a slash must work the first time. */
-const KEPT_EARLY = ['/components/Input/SlashMenu.tsx'];
+/** Loaded on demand, but kept from the start too: offline, a slash and Ollama must work at once. */
+const KEPT_EARLY = ['/components/Input/SlashMenu.tsx', '/utils/byok-providers.ts'];
 
 const pageFiles = new Set<string>();
 /** What the worker keeps from the start, the page last. */
@@ -46,8 +46,8 @@ export const findPageFiles = (): Plugin => ({
     const chunks = Object.values(bundle).filter((output) => output.type === 'chunk');
     for (const { isEntry, fileName } of chunks) if (isEntry) visit(fileName);
     for (const module of KEPT_EARLY) {
-      const chunk = chunks.find(({ facadeModuleId }) => facadeModuleId?.endsWith(module));
-      if (!chunk) this.error(`${module} has no file of its own, so it would not open offline`);
+      const chunk = chunks.find(({ moduleIds }) => moduleIds.some((id) => id.endsWith(module)));
+      if (!chunk) this.error(`${module} is in no file, so it would not open offline`);
       visit(chunk.fileName);
     }
   },

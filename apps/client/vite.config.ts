@@ -21,7 +21,7 @@ export default defineConfig({
   optimizeDeps: {
     // recharts is only imported lazily (suite reports), so pre-bundle it to avoid a dev reload.
     // The mock models' ai/test too.
-    include: ['react-syntax-highlighter/dist/cjs/styles/prism', 'recharts', 'ai/test'],
+    include: ['recharts', 'ai/test'],
   },
   server: {
     proxy: {

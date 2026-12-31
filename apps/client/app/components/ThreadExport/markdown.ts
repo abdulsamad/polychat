@@ -4,7 +4,7 @@ import type { IMessage } from '@/store';
 import { isDrawableImage, readFileAsDataUrl } from '@/utils';
 import { decodeDataUrl } from '@/utils/data-url';
 import { EXPORT_FOLDER, linkInMarkdown, nameFolderFiles, namePicture } from '@/utils/export-folder';
-import { anySignal } from '@/utils/firecrawl';
+import { anySignal } from '@/utils/any-signal';
 import { getMissingFiles, isPointer } from '@/utils/stored-files';
 import { formatThreadForSharing, getExportFileName, toMarkdownBlob } from '@/utils/thread-export';
 import { createZip } from '@/utils/zip';

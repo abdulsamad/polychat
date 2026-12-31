@@ -6,7 +6,7 @@ import {
 } from 'utils';
 
 import type { ChatJob, IThreadSettings } from '@/store';
-import { providerForModel } from './byok-providers';
+import { providerForModel } from './model-provider';
 import { areSavedKeysKnown, getProviderKeyStatus, type VaultKeyId } from './byok-vault';
 import type { CompareSlotSettings } from './storage';
 import {

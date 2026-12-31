@@ -12,7 +12,8 @@ import {
   VideoIcon,
 } from 'lucide-react';
 import { PrismAsync } from 'react-syntax-highlighter';
-import { oneDark, oneLight } from 'react-syntax-highlighter/dist/cjs/styles/prism';
+import oneDark from 'react-syntax-highlighter/dist/esm/styles/prism/one-dark';
+import oneLight from 'react-syntax-highlighter/dist/esm/styles/prism/one-light';
 import {
   POLYCHAT_APP_URL,
   profiles,
@@ -46,7 +47,7 @@ import {
   prismThemeCss,
   pruneCss,
 } from '@/utils/export-css';
-import { anySignal } from '@/utils/firecrawl';
+import { anySignal } from '@/utils/any-signal';
 import { decodeDataUrl } from '@/utils/data-url';
 import { EXPORT_FOLDER, nameFolderFiles } from '@/utils/export-folder';
 import { getReplyAnswer } from '@/utils/reply-steps';

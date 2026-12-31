@@ -12,13 +12,9 @@ import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import { DOCX_MEDIA_TYPE, PDF_MEDIA_TYPE } from '@/utils';
 import { PythonLibraryError } from './python/results';
 import { relations, wordFile, zip } from './python/workbook.test-helper';
-import {
-  forgetSearchRefusals,
-  generateByokImage,
-  generateByokJson,
-  generateByokVideo,
-  streamByokText,
-} from './byok-providers';
+import { generateByokImage, generateByokJson, streamByokText } from './byok-providers';
+import { generateByokVideo } from './byok-video';
+import { forgetSearchRefusals } from './search-refusals';
 import { getGeneratedImage, getGeneratedText, getGeneratedVideo } from './api-calls';
 import { buildContextMessages } from './chat-context';
 import { listChatPictures, type ChatPicture } from './chat-pictures';

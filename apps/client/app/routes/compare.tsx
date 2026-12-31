@@ -111,7 +111,7 @@ import CompareHistory from '@/components/Compare/CompareHistory';
 import CompareModelsPicker from '@/components/Compare/CompareModelsPicker';
 import VaultLockedChip from '@/components/Vault/VaultLockedChip';
 import { BrandLogo } from '@/components/BrandLogo';
-import { providerForModel } from '@/utils/byok-providers';
+import { providerForModel } from '@/utils/model-provider';
 import ComparePane, { PaneSetupCard } from '@/components/Compare/ComparePane';
 import CompareTrack, {
   type CompareTrackHandle,

@@ -7,7 +7,7 @@ import {
   XIcon,
 } from 'lucide-react';
 
-import { FIRECRAWL_KEYS_URL } from '@/utils/firecrawl';
+import { FIRECRAWL_KEYS_URL } from '@/utils/firecrawl-account';
 import { Button } from '@/components/ui/button';
 import SettingsCard from '@/components/SettingsCard';
 import { SecretInput } from '@/components/ui/secret-input';

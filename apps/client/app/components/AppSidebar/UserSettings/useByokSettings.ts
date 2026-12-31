@@ -41,7 +41,7 @@ import {
   normalizeOllamaUrl,
   pingOllama,
 } from '@/utils/ollama';
-import { isFirecrawlKeyRejected } from '@/utils/firecrawl';
+import { isFirecrawlKeyRejected } from '@/utils/firecrawl-account';
 import { markStartedToastAsSeen } from '@/utils/storage';
 import { startOpenRouterSignIn } from '@/utils/openrouter-auth';
 import { byokProviders, type ConfirmState } from '@/components/AppSidebar/UserSettings/shared';
