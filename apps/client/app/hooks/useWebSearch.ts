@@ -2,7 +2,7 @@ import { atom, useAtomValue, useSetAtom } from 'jotai';
 
 import { threadAtom, updateThreadSettingsAtom } from '@/store';
 import { projectWithFilesAtom } from '@/store/projects';
-import { forgetSearchRefusals } from '@/utils/byok-providers';
+import { forgetSearchRefusals } from '@/utils/search-refusals';
 import {
   describeWebHeldBack,
   getWebAccess,

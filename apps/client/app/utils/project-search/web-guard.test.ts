@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import type { ChatStreamPart, ProjectSource } from 'utils';
 
-import { forgetSearchRefusals, streamByokText } from '../byok-providers';
+import { streamByokText } from '../byok-providers';
+import { forgetSearchRefusals } from '../search-refusals';
 import { getProjectSearchUnavailable, getWebAccess } from '../model-capabilities';
 import { findPassages } from './passages';
 import type { ProjectContents } from './scope';

@@ -27,13 +27,9 @@ import Wordmark from '@/components/Wordmark';
 import Loading from '@/loading';
 import { cn } from '@/utils';
 import { MARK_SIGNED_OUT } from '@/utils/offline-account';
+import { PAGE_KIND } from '@/utils/page-kind';
 
-/**
- * Every address is served the same HTML, so this names the kind of page before anything is painted:
- * `plain` has no sidebar or navbar (`routes.ts`), and `app` no message box, as on Page not found,
- * which any deeper address gets.
- */
-const NAME_PAGE = `document.documentElement.dataset.page=/^\\/(privacy|terms|connect)(\\/|$)/.test(location.pathname)?'plain':/^\\/((compare|project|movie)(\\/|$)|[^/]+\\/.)/.test(location.pathname)?'app':'chat'`;
+const NAME_PAGE = `document.documentElement.dataset.page=${PAGE_KIND}`;
 
 /**
  * A picture of the app, written into index.html at build time, so the sidebar, navbar and message box

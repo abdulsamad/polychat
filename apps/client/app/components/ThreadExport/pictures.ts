@@ -1,6 +1,6 @@
 import { readFileAsDataUrl } from '@/utils';
 import { decodeDataUrl } from '@/utils/data-url';
-import { anySignal } from '@/utils/firecrawl';
+import { anySignal } from '@/utils/any-signal';
 import { getPictureType, removePhotoDetails } from '@/utils/photo-details';
 
 export interface ExportPicture {

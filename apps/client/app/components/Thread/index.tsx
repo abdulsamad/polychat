@@ -53,7 +53,7 @@ import { withFiles } from '@/utils/stored-files';
 import { useMissingFiles } from '@/hooks/useIsFileMissing';
 import { getAnonymousWorkspaceAccount } from '@/utils/storage';
 import { getProviderKey } from '@/utils/byok-vault';
-import { providerForModel } from '@/utils/byok-providers';
+import { providerForModel } from '@/utils/model-provider';
 import { type ImageAttachment, profiles, type profilesType } from 'utils';
 import { supportedImageModels } from 'utils';
 
