@@ -80,7 +80,15 @@ const SettingsDropdown = () => {
     return () => cancelAnimationFrame(frame);
   }, [isThreadSettingsOpen, openSettings, pendingUserSettingsTarget]);
 
-  if (!thread) return null;
+  // Keeps its place, at full strength, or it would blink each time a chat loads.
+  if (!thread) {
+    return (
+      <Button variant="ghost" size="icon" disabled className="disabled:opacity-100">
+        <Settings2Icon className="size-[18px]" />
+        <span className="sr-only">Open chat settings</span>
+      </Button>
+    );
+  }
 
   const model = availability.findModel(thread.settings.model);
   const provider = model?.provider ?? thread.settings.modelProvider;

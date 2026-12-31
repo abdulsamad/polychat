@@ -9,6 +9,8 @@ import { getDeviceStorage } from '@/utils/storage-keys';
 
 const LAST_ACCOUNT_KEY = 'last-account';
 const SIGNED_OUT = 'signed-out';
+/** Clerk's cookie for its servers, up to its value: 0, or since when someone is signed in. */
+const SIGN_IN_COOKIE = String.raw`(?:^|;\s*)__client_uat(?:_[^=;]*)?=`;
 
 export interface OfflineAccount {
   /** Null when nobody was signed in. */
@@ -72,11 +74,16 @@ export const rememberAccount = (userId: string | null) => {
 };
 
 /**
- * Whether someone is signed in, by the cookie Clerk leaves for its servers: 0, or since when. Undefined
- * without one. Another site under the same domain can have its own, so it only ever delays an account.
+ * A script for index.html (AppShell), which marks the page before any code has run when it will open
+ * signed out. It decides as `startEarlyAccount` does.
+ */
+export const MARK_SIGNED_OUT = `try{const last=localStorage.getItem('${LAST_ACCOUNT_KEY}');if((!last||last==='${SIGNED_OUT}')&&!/${SIGN_IN_COOKIE}[1-9]/.test(document.cookie))document.documentElement.dataset.account='out'}catch{}`;
+
+/**
+ * Whether someone is signed in, by Clerk's cookie. Undefined without one. Another site under the same domain can have its own, so it only ever delays an account.
  */
 const readSignInCookie = () => {
-  const times = [...document.cookie.matchAll(/(?:^|;\s*)__client_uat(?:_[^=;]*)?=(\d+)/g)];
+  const times = [...document.cookie.matchAll(new RegExp(`${SIGN_IN_COOKIE}(\\d+)`, 'g'))];
   return times.length ? times.some(([, time]) => time !== '0') : undefined;
 };
 

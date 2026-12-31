@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useAtomValue, useSetAtom } from 'jotai';
+import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { useAuth, useUser } from '@/hooks/useAccount';
 import { toast } from 'sonner';
 
@@ -19,6 +19,7 @@ import {
   threadSettingsOpenAtom,
   waitForPersistence,
   readRecords,
+  workspaceErrorAtom,
   workspaceReadyAtom,
 } from '@/store';
 import { loadProjectsAtom, resetProjectsAtom } from '@/store/projects';
@@ -58,7 +59,7 @@ const useCompareWorkspace = () => {
   const leaveAccountDraft = useSetAtom(leaveAccountDraftAtom);
   const setThreadSettingsOpen = useSetAtom(threadSettingsOpenAtom);
   const { closeSettings } = useSettingsPanel();
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useAtom(workspaceErrorAtom);
   const [attempt, setAttempt] = useState(0);
   // Ready means the shared workspace flag is set for this exact account, whoever loaded it.
   const isReady = isLoaded && workspaceReady && getActiveWorkspaceAccount() === accountId;
@@ -146,6 +147,7 @@ const useCompareWorkspace = () => {
     resetChatQueue,
     restoreComposerDraft,
     setConfig,
+    setError,
     setThread,
     setThreadSettingsOpen,
     setWorkspaceReady,
@@ -157,7 +159,7 @@ const useCompareWorkspace = () => {
   const retry = useCallback(() => {
     setError(null);
     setAttempt((value) => value + 1);
-  }, []);
+  }, [setError]);
 
   return { isReady, error, retry, accountId };
 };

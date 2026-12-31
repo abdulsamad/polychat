@@ -3,7 +3,6 @@ import { flushSync } from 'react-dom';
 import { Link, NavLink, useLocation, useMatch, useNavigationType } from 'react-router';
 import { useAtomValue, useSetAtom } from 'jotai';
 import {
-  LogInIcon,
   LogOutIcon,
   UserRoundPenIcon,
   ArrowUpRightIcon,
@@ -44,7 +43,14 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import FileDropOverlay from '@/components/Input/FileDropOverlay';
 import { useSettingsPanel } from '@/hooks/useUrlPanel';
 
-import { AccountNameSkeleton, CompareLabel, NewChatLabel, ROW } from './rows';
+import {
+  AccountSkeleton,
+  CompareLabel,
+  NewChatLabel,
+  ROW,
+  SettingsLabel,
+  SignInLabel,
+} from './rows';
 import ThreadsList from './ThreadsList';
 import UserSettingsDialog from './UserSettingsDialog';
 
@@ -234,25 +240,25 @@ const AppSidebar = () => {
                         ROW,
                         'data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground pointer-coarse:h-12'
                       )}>
-                      <Avatar className="h-8 w-8 rounded-lg">
-                        <AvatarImage
-                          src={user?.imageUrl || '/user.svg'}
-                          alt={isConfirming ? '' : getName(user)}
-                        />
-                        <AvatarFallback className="rounded-lg">U</AvatarFallback>
-                      </Avatar>
                       {isConfirming ? (
                         <>
                           <span className="sr-only">Account</span>
-                          <AccountNameSkeleton />
+                          <AccountSkeleton />
                         </>
                       ) : (
-                        <div className="grid flex-1 text-left text-sm leading-tight">
-                          <span className="truncate font-semibold">{getName(user)}</span>
-                          <span className="truncate text-xs">
-                            {user?.emailAddresses[0].emailAddress}
-                          </span>
-                        </div>
+                        <>
+                          <Avatar className="h-8 w-8 rounded-lg">
+                            <AvatarImage src={user?.imageUrl || '/user.svg'} alt={getName(user)} />
+                            {/* Empty: a letter would only flash before the picture. */}
+                            <AvatarFallback className="rounded-lg" />
+                          </Avatar>
+                          <div className="grid flex-1 text-left text-sm leading-tight">
+                            <span className="truncate font-semibold">{getName(user)}</span>
+                            <span className="truncate text-xs">
+                              {user?.emailAddresses[0].emailAddress}
+                            </span>
+                          </div>
+                        </>
                       )}
                       <ChevronsUpDownIcon className="ml-auto size-4 text-muted-foreground" />
                     </SidebarMenuButton>
@@ -293,15 +299,13 @@ const AppSidebar = () => {
               <>
                 <SidebarMenuItem>
                   <SidebarMenuButton className={ROW} onClick={openSettings}>
-                    <SettingsIcon className="icon-move pointed:rotate-30" />
-                    <span>Settings</span>
+                    <SettingsLabel />
                   </SidebarMenuButton>
                 </SidebarMenuItem>
                 {canSignIn && (
                   <SidebarMenuItem>
                     <SidebarMenuButton className={ROW} onClick={signIn}>
-                      <LogInIcon className="move-enter" />
-                      <span>Sign in</span>
+                      <SignInLabel />
                     </SidebarMenuButton>
                   </SidebarMenuItem>
                 )}

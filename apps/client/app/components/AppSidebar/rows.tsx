@@ -1,4 +1,4 @@
-import { Columns3Icon, PlusIcon } from 'lucide-react';
+import { Columns3Icon, LogInIcon, PlusIcon, SettingsIcon } from 'lucide-react';
 
 import {
   SidebarGroup,
@@ -6,7 +6,8 @@ import {
   SidebarMenu,
   SidebarMenuItem,
 } from '@/components/ui/sidebar';
-import { Skeleton } from '@/components/ui/skeleton';
+import SkeletonBar from '@/components/SkeletonBar';
+import { cn } from '@/utils';
 
 // Shared by the sidebar and by the picture of it that shows until the app's code is here (AppShell).
 
@@ -30,27 +31,47 @@ export const CompareLabel = () => (
   </>
 );
 
-/** The account's name and address while they aren't known. */
-export const AccountNameSkeleton = () => (
-  <span className="grid flex-1 gap-1.5" aria-hidden="true">
-    <Skeleton className="h-3 w-24 motion-reduce:animate-none" />
-    <Skeleton className="h-2.5 w-36 motion-reduce:animate-none" />
-  </span>
+export const SettingsLabel = () => (
+  <>
+    <SettingsIcon className="icon-move pointed:rotate-30" />
+    <span>Settings</span>
+  </>
+);
+
+export const SignInLabel = () => (
+  <>
+    <LogInIcon className="move-enter" />
+    <span>Sign in</span>
+  </>
+);
+
+/** The account's picture, name and address while they aren't known. */
+export const AccountSkeleton = () => (
+  <>
+    <SkeletonBar className="size-8 shrink-0 rounded-lg" />
+    <span className="grid flex-1 gap-1.5" aria-hidden="true">
+      <SkeletonBar className="h-3 w-24" />
+      <SkeletonBar className="h-2.5 w-36" />
+    </span>
+  </>
 );
 
 const WIDTHS = ['w-4/5', 'w-3/5', 'w-11/12', 'w-2/3', 'w-3/4', 'w-1/2', 'w-5/6'];
 
-/** In place of the chats until they have been read. */
-export const ChatListSkeleton = () => (
+/**
+ * In place of the chats until they have been read. Without its rows (`hidden`) for someone signed out,
+ * who mostly has only the closed Examples.
+ */
+export const ChatListSkeleton = ({ rowsClassName }: { rowsClassName?: string }) => (
   <SidebarGroup aria-hidden="true">
     <div className="flex h-8 items-center px-2 pointer-coarse:h-9">
-      <Skeleton className="h-2.5 w-14 motion-reduce:animate-none" />
+      <SkeletonBar className="h-2.5 w-14" />
     </div>
-    <SidebarGroupContent>
+    <SidebarGroupContent className={rowsClassName}>
       <SidebarMenu>
         {WIDTHS.map((width) => (
           <SidebarMenuItem key={width} className="flex h-8 items-center px-2 pointer-coarse:h-11">
-            <Skeleton className={`h-3 ${width} motion-reduce:animate-none`} />
+            <SkeletonBar className={cn('h-3', width)} />
           </SidebarMenuItem>
         ))}
       </SidebarMenu>

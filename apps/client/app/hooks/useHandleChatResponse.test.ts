@@ -16,6 +16,7 @@ import {
   workspaceReadyAtom,
   type ChatJob,
   type IConfig,
+  type IMessage,
 } from '@/store';
 import { setSessionProviderKey } from '@/utils/byok-vault';
 import {
@@ -88,7 +89,10 @@ const hostedReply = [
   .join('');
 
 /** The request body and the saved reply's metadata of one prompt. */
-const ask = async (settings: Partial<ChatJob['thread']['settings']>) => {
+const ask = async (
+  settings: Partial<ChatJob['thread']['settings']>,
+  { signal, ends = 'completed' }: { signal?: AbortSignal; ends?: string } = {}
+) => {
   let body = '';
   const { fetch } = globalThis;
   globalThis.fetch = (async (url, init) => {
@@ -121,9 +125,13 @@ const ask = async (settings: Partial<ChatJob['thread']['settings']>) => {
         config: defaultConfig,
         createdAt: 1,
       },
+      signal,
     });
-    assert.equal(outcome.status, 'completed', JSON.stringify(outcome));
-    return { body, metadata: store.get(messagesAtom).at(-1)!.metadata };
+    assert.equal(outcome.status, ends, JSON.stringify(outcome));
+    return {
+      body,
+      metadata: store.get(messagesAtom).at(-1)?.metadata ?? ({} as IMessage['metadata']),
+    };
   } finally {
     globalThis.fetch = fetch;
   }
@@ -164,4 +172,27 @@ test('a free model gets them only with its switch on', async () => {
   const on = await ask(hosted);
   assert.deepEqual(JSON.parse(on.body).memories, ['I drink tea.']);
   assert.equal(on.metadata.hadMemories, true);
+});
+
+test('Stop ends a request that waits for its token, and nothing is sent', async (t) => {
+  const { getToken } = clerk.session;
+  t.after(() => void (clerk.session.getToken = getToken));
+  const stop = new AbortController();
+  clerk.session.getToken = () => {
+    setTimeout(() => stop.abort(), 5);
+    return new Promise<string>(() => {});
+  };
+  const { body } = await ask(hosted, { signal: stop.signal, ends: 'cancelled' });
+  assert.equal(body, '');
+});
+
+test("the wait for a token is not the model's time", async (t) => {
+  const { getToken } = clerk.session;
+  t.after(() => void (clerk.session.getToken = getToken));
+  const WAIT_MS = 1000;
+  clerk.session.getToken = () =>
+    new Promise((resolve) => setTimeout(() => resolve('token'), WAIT_MS));
+  const { metadata } = await ask(hosted);
+  assert.ok(metadata.timing, 'It has a time');
+  assert.ok(metadata.timing.totalMs < WAIT_MS, `${metadata.timing.totalMs}ms`);
 });

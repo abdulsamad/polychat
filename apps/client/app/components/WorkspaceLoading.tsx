@@ -1,8 +1,9 @@
 import { useEffect } from 'react';
 import { useClerk } from '@clerk/react-router';
 
-import ChatPlaceholder from '@/components/ChatPlaceholder';
+import ChatPlaceholder, { ComposerSkeleton, SignInSkeleton } from '@/components/ChatPlaceholder';
 import { Button } from '@/components/ui/button';
+import { useAuth } from '@/hooks/useAccount';
 import { useConnectionProblem } from '@/hooks/useConnectionProblem';
 import Loading from '@/loading';
 
@@ -15,6 +16,7 @@ const RELOAD_AFTER_MS = 1000;
  */
 const WorkspaceLoading = ({ isChat = false }: { isChat?: boolean }) => {
   const clerk = useClerk();
+  const { isLoaded, isSignedIn } = useAuth();
   const { problem, isBackOnline } = useConnectionProblem();
 
   useEffect(() => {
@@ -53,7 +55,10 @@ const WorkspaceLoading = ({ isChat = false }: { isChat?: boolean }) => {
       />
     );
   }
-  return isChat ? <ChatPlaceholder /> : <Loading className="h-full" />;
+  if (!isChat) return <Loading className="h-full" />;
+  return (
+    <ChatPlaceholder box={isLoaded && !isSignedIn ? <SignInSkeleton /> : <ComposerSkeleton />} />
+  );
 };
 
 export default WorkspaceLoading;

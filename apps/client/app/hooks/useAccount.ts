@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { useAuth as useClerkAuth, useClerk, useUser as useClerkUser } from '@clerk/react-router';
+import { useLocation, useNavigationType } from 'react-router';
 import { toast } from 'sonner';
 
 import { useIsOffline } from '@/hooks/useIsOffline';
@@ -83,6 +84,48 @@ const sayUnreachable = () =>
     id: 'sign-in-unreachable',
   });
 
+const OPENING_SIGN_IN = 'opening-sign-in';
+/** A press on Sign in that waits for Clerk to load. */
+let waitingPress: object | undefined;
+
+const dropSignInPress = () => {
+  if (!waitingPress) return;
+  waitingPress = undefined;
+  toast.dismiss(OPENING_SIGN_IN);
+};
+
+const signInOnceLoaded = async (clerk: ReturnType<typeof useClerk>) => {
+  if (waitingPress) return;
+  const press = {};
+  waitingPress = press;
+  toast.loading('Opening sign-in...', {
+    id: OPENING_SIGN_IN,
+    cancel: { label: 'Cancel', onClick: dropSignInPress },
+  });
+  const isReachable = await whenSignInAnswers().then(
+    () => true,
+    () => false
+  );
+  if (waitingPress !== press) return;
+  dropSignInPress();
+  if (!isReachable) sayUnreachable();
+  else if (!clerk.user) void clerk.redirectToSignIn();
+};
+
+/** Someone who has moved on must not be taken off the page by a press from before. */
+const useSignInPressEnd = () => {
+  const { key } = useLocation();
+  // The app itself puts a chat's address in place of the one that was opened.
+  const isOwnMove = useNavigationType() === 'REPLACE';
+  useEffect(() => {
+    if (!isOwnMove) dropSignInPress();
+  }, [isOwnMove, key]);
+  useEffect(() => {
+    document.addEventListener('input', dropSignInPress);
+    return () => document.removeEventListener('input', dropSignInPress);
+  }, []);
+};
+
 /**
  * Goes to sign-in, once Clerk is there if it is still loading. Clerk would keep a press made while it
  * can't be reached and leave the page much later, so not then.
@@ -92,9 +135,7 @@ export const useSignIn = () => {
   return useCallback(() => {
     if (clerk.loaded) return void clerk.redirectToSignIn();
     if (!isSignInPending()) return void sayUnreachable();
-    whenSignInAnswers().then(() => {
-      if (!clerk.user) void clerk.redirectToSignIn();
-    }, sayUnreachable);
+    void signInOnceLoaded(clerk);
   }, [clerk]);
 };
 
@@ -160,6 +201,7 @@ export const useAccountKeeper = () => {
   }, [isUnreachable]);
 
   useEffect(followSignOut, []);
+  useSignInPressEnd();
 
   // Once for each time the connection comes back. During an earlier attempt, as soon as that ends.
   // After that it takes a press.

@@ -1,12 +1,14 @@
 import { Settings2Icon } from 'lucide-react';
 
-import ChatPlaceholder from '@/components/ChatPlaceholder';
+import ChatPlaceholder, { ComposerSkeleton, SignInSkeleton } from '@/components/ChatPlaceholder';
 import {
-  AccountNameSkeleton,
+  AccountSkeleton,
   ChatListSkeleton,
   CompareLabel,
   NewChatLabel,
   ROW,
+  SettingsLabel,
+  SignInLabel,
 } from '@/components/AppSidebar/rows';
 import NavBar from '@/components/Nav/NavBar';
 import { Button } from '@/components/ui/button';
@@ -21,16 +23,17 @@ import {
   SidebarProvider,
   SidebarTrigger,
 } from '@/components/ui/sidebar';
-import { Skeleton } from '@/components/ui/skeleton';
 import Wordmark from '@/components/Wordmark';
 import Loading from '@/loading';
 import { cn } from '@/utils';
+import { MARK_SIGNED_OUT } from '@/utils/offline-account';
 
 /**
  * Every address is served the same HTML, so this names the kind of page before anything is painted:
- * `plain` has no sidebar or navbar (`routes.ts`), and `app` no message box.
+ * `plain` has no sidebar or navbar (`routes.ts`), and `app` no message box, as on Page not found,
+ * which any deeper address gets.
  */
-const NAME_PAGE = `document.documentElement.dataset.page=/^\\/(privacy|terms|connect)(\\/|$)/.test(location.pathname)?'plain':/^\\/(compare|project|movie)(\\/|$)/.test(location.pathname)?'app':'chat'`;
+const NAME_PAGE = `document.documentElement.dataset.page=/^\\/(privacy|terms|connect)(\\/|$)/.test(location.pathname)?'plain':/^\\/((compare|project|movie)(\\/|$)|[^/]+\\/.)/.test(location.pathname)?'app':'chat'`;
 
 /**
  * A picture of the app, written into index.html at build time, so the sidebar, navbar and message box
@@ -38,7 +41,7 @@ const NAME_PAGE = `document.documentElement.dataset.page=/^\\/(privacy|terms|con
  */
 const AppShell = () => (
   <>
-    <script dangerouslySetInnerHTML={{ __html: NAME_PAGE }} />
+    <script dangerouslySetInnerHTML={{ __html: `${NAME_PAGE};${MARK_SIGNED_OUT}` }} />
     <div className="hidden in-data-[page=plain]:block">
       <Loading />
     </div>
@@ -65,13 +68,24 @@ const AppShell = () => (
                 Chats
               </h2>
             </div>
-            <ChatListSkeleton />
+            <ChatListSkeleton rowsClassName="in-data-[account=out]:hidden" />
           </SidebarContent>
           <SidebarFooter className="border-t border-sidebar-border pt-3">
-            <div className="flex h-12 items-center gap-2 p-2">
-              <Skeleton className="size-8 rounded-lg motion-reduce:animate-none" />
-              <AccountNameSkeleton />
+            <div className="flex h-12 items-center gap-2 p-2 in-data-[account=out]:hidden">
+              <AccountSkeleton />
             </div>
+            <SidebarMenu className="hidden in-data-[account=out]:flex">
+              <SidebarMenuItem>
+                <SidebarMenuButton className={ROW}>
+                  <SettingsLabel />
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton className={ROW}>
+                  <SignInLabel />
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            </SidebarMenu>
             <div className="-my-1 h-6 pointer-coarse:h-11" />
           </SidebarFooter>
         </Sidebar>
@@ -87,7 +101,15 @@ const AppShell = () => (
           </Button>
         </NavBar>
         <div className="min-h-0 min-w-0 flex-1">
-          <ChatPlaceholder composerClassName="in-data-[page=app]:hidden" />
+          <ChatPlaceholder
+            boxClassName="in-data-[page=app]:hidden"
+            box={
+              <>
+                <ComposerSkeleton className="in-data-[account=out]:hidden" />
+                <SignInSkeleton className="hidden in-data-[account=out]:block" />
+              </>
+            }
+          />
         </div>
       </main>
     </SidebarProvider>
