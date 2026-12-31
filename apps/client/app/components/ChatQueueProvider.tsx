@@ -49,6 +49,7 @@ import {
   isDiscardedStream,
   registerActiveStream,
 } from '@/utils/chat-stream-registry';
+import { preloadProviderCode } from '@/utils/provider-code';
 import { setPythonChat } from '@/utils/python';
 import { REPLY_QUESTION_WAIT_MS } from '@/utils/reply-question';
 import useHandleChatResponse from '@/hooks/useHandleChatResponse';
@@ -289,6 +290,7 @@ const ChatQueueProvider = () => {
 
   const openThreadId = useAtomValue(threadAtom)?.id;
   useEffect(() => setPythonChat(openThreadId), [openThreadId]);
+  useEffect(preloadProviderCode, []);
 
   useEffect(
     () => () => {

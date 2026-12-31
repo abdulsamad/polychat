@@ -68,7 +68,7 @@ import {
 import { DEMO_TO_RUN_ID, demosWithPrivateFile } from '@/utils/demo-threads';
 import { updateExampleChats } from '@/utils/example-chats';
 import { findProject } from '@/utils/projects';
-import { providerForModel } from '@/utils/byok-providers';
+import { providerForModel } from '@/utils/model-provider';
 import {
   getProviderKey,
   areSavedKeysKnown,

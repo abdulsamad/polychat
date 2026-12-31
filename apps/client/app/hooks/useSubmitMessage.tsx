@@ -39,7 +39,7 @@ import { loadProjectsAtom, projectWithFilesAtom, threadProjectAtom } from '@/sto
 import type { enabledModelsType, ImageAttachment } from 'utils';
 import { abortThreadStream } from '@/utils/chat-stream-registry';
 import { getProviderKey, getProviderKeyStatus } from '@/utils/byok-vault';
-import { providerForModel } from '@/utils/byok-providers';
+import { providerForModel } from '@/utils/model-provider';
 import { getRequestProblem } from '@/utils/offline-account';
 import {
   canRunPython,

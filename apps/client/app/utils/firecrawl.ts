@@ -2,14 +2,13 @@ import { tool } from 'ai';
 import { z } from 'zod';
 
 import type { FoundImage, WebProblem } from 'utils';
+import { anySignal } from './any-signal';
+import { FIRECRAWL_API_URL } from './firecrawl-account';
 
 /**
  * Web search and page reading through Firecrawl, called from the browser with the person's own
  * key. The model asks for them as tools, so they work with any model that can call tools.
  */
-const API_URL = 'https://api.firecrawl.dev/v2';
-export const FIRECRAWL_KEYS_URL = 'https://www.firecrawl.dev/app/api-keys';
-export const FIRECRAWL_BILLING_URL = 'https://www.firecrawl.dev/app/billing';
 
 const SEARCH_RESULTS = 5;
 /** As many as the price of one search covers: some sites don't let their pictures show here. */
@@ -66,22 +65,6 @@ const problemForStatus = (
   return status === 408 && !readsPage ? 'unreachable' : undefined;
 };
 
-/** AbortSignal.any, which Safari before 17.4 lacks. */
-export const anySignal = (signals: AbortSignal[]) => {
-  if ('any' in AbortSignal) return AbortSignal.any(signals);
-  const controller = new AbortController();
-  for (const signal of signals) {
-    if (signal.aborted) controller.abort(signal.reason);
-    else {
-      signal.addEventListener('abort', () => controller.abort(signal.reason), {
-        once: true,
-        signal: controller.signal,
-      });
-    }
-  }
-  return controller.signal;
-};
-
 /** Cuts text without splitting an emoji: providers refuse a request holding half of one. */
 const clip = (value: string, length: number) =>
   value.slice(0, length).replace(/[\uD800-\uDBFF]$/, '');
@@ -91,7 +74,7 @@ const request = async (path: string, apiKey: string, body: object, signal?: Abor
   let response: Response;
   let answer: { success?: unknown; data?: unknown; error?: unknown; creditsUsed?: unknown } | null;
   try {
-    response = await fetch(`${API_URL}${path}`, {
+    response = await fetch(`${FIRECRAWL_API_URL}${path}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...body, timeout: FIRECRAWL_TIMEOUT_MS }),
@@ -329,17 +312,4 @@ export const createFirecrawlTools = ({
       },
     }),
   };
-};
-
-/** Whether Firecrawl turns this key down. An unanswered check says no, so it never blocks. */
-export const isFirecrawlKeyRejected = async (apiKey: string) => {
-  try {
-    const response = await fetch(`${API_URL}/team/credit-usage`, {
-      headers: { Authorization: `Bearer ${apiKey}` },
-      signal: AbortSignal.timeout(10_000),
-    });
-    return response.status === 401 || response.status === 403;
-  } catch {
-    return false;
-  }
 };

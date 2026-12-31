@@ -22,7 +22,7 @@ import { PICTURES_LEFT_OUT_TEXT } from '@/utils/document-pictures/describe';
 import { cn } from '@/utils';
 import { keepOpeningInView } from '@/utils/opening-view';
 import { describeSourcesBox } from '@/utils/sources-title';
-import { FIRECRAWL_BILLING_URL } from '@/utils/firecrawl';
+import { FIRECRAWL_BILLING_URL } from '@/utils/firecrawl-account';
 import { toWebSearchChange } from '@/utils/model-capabilities';
 import { threadAtom, threadBusyElsewhereAtom, updateThreadSettingsAtom } from '@/store';
 import useOpenByokSettings from '@/hooks/useOpenByokSettings';

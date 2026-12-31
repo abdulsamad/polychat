@@ -9,7 +9,7 @@ import {
   hasLockedKeys,
   subscribeVault,
 } from '@/utils/byok-vault';
-import { providerForModel } from '@/utils/byok-providers';
+import { providerForModel } from '@/utils/model-provider';
 import { getAnonymousWorkspaceAccount } from '@/utils/storage';
 
 /**

@@ -17,15 +17,11 @@ import {
 import { type VideoFrameImage, type VideoJob } from 'utils';
 import { IConfig, type IBaseModelConfig } from '@/store/index';
 import type { WebAccess } from './model-capabilities';
-import {
-  generateByokImage,
-  generateByokVideo,
-  streamByokText,
-  type ImageToolOptions,
-  type PythonToolOptions,
-} from './byok-providers';
+import type { ImageToolOptions, PythonToolOptions, streamByokText } from './byok-providers';
+import { generateByokVideo } from './byok-video';
 import { startWithProjectText, untilAborted } from './project-files';
 import type { ProjectSearchOptions } from './project-search/tools';
+import { getProviderCode } from './provider-code';
 import { isOfficeFile, sendOfficeFilesAsText } from './python/chat-files';
 
 const configuredBaseURL = import.meta.env.VITE_API_ENDPOINT?.trim();
@@ -198,8 +194,9 @@ export const getGeneratedText = async ({
     return { success: false, err: 'Invalid chat request.' };
   }
   if (apiKey) {
+    const code = await getProviderCode(signal);
     try {
-      return await streamByokText({
+      return await code.streamByokText({
         model,
         provider,
         profile,
@@ -341,8 +338,9 @@ export const getGeneratedImage = async ({
     return { success: false, err: 'Invalid image request.' };
   }
   if (apiKey) {
+    const code = await getProviderCode(signal);
     try {
-      return await generateByokImage({
+      return await code.generateByokImage({
         prompt,
         model,
         provider,

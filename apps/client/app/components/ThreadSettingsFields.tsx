@@ -21,7 +21,7 @@ import {
   type Assistant,
 } from '@/utils/assistants';
 import { cn } from '@/utils';
-import { forgetSearchRefusals } from '@/utils/byok-providers';
+import { forgetSearchRefusals } from '@/utils/search-refusals';
 import type { ByokProvider } from '@/utils/byok-vault';
 import { getContextMessageLimit, HOSTED_CONTEXT_MESSAGES } from '@/utils/chat-context';
 import {
