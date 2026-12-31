@@ -90,6 +90,8 @@ class FakeContext {
   audioWorklet = { addModule: async () => {} };
   createMediaStreamSource = () => ({ connect: () => {} });
   close = async () => {};
+  resume = async () => {};
+  suspend = async () => {};
 }
 class FakeNode {
   port = {};
@@ -282,9 +284,9 @@ test('a microphone that is blocked, missing or unplugged ends it', async () => {
 
 test('a model that never answers does not hold voice input up', async () => {
   await addEnglish();
+  mock.timers.enable({ apis: ['setTimeout'] });
   const { result, stop, id } = await startListening();
   worker.say({ type: 'heard', id, text: 'Hello', seconds: 1 });
-  mock.timers.enable({ apis: ['setTimeout'] });
   stop();
   mock.timers.tick(19_000);
   worker.say({ type: 'heard', id, text: 'Hello you', seconds: 2 });
@@ -473,8 +475,9 @@ test('an unsure guess changes nothing, and one language alone is never guessed a
   await answerGuess(language === 'hi' ? 'en' : 'hi', 0.5);
   await untilTrue(() => getAsked().includes('finish'));
   assert.equal(worker, used);
-  worker.say({ type: 'finished', id: talk.id, text: 'Hello' });
-  assert.equal((await talk.result).text, 'Hello');
+  const text = language === 'hi' ? 'नमस्ते' : 'Hello';
+  worker.say({ type: 'finished', id: talk.id, text });
+  assert.equal((await talk.result).text, text);
 });
 
 test('English that was taken for Hindi is written by the English model in the end', async () => {
@@ -519,5 +522,78 @@ test('it tells when the microphone is really on, and when it is off again', asyn
 
   microphoneError = 'NotAllowedError';
   await deviceSpeechEngine.listen('en-US', { onMicrophone }).result;
+  assert.deepEqual(told, [true, false]);
+});
+
+test('a new recording ends the one before it, which then leaves the model alone', async () => {
+  await addEnglish();
+  await downloadPack(hindi, async () => {});
+  closeRecognizer();
+  worker = undefined as never;
+  const old = await startListening({ findLanguage: true });
+  const oldLanguage = getRequest('start').language;
+  hearSeconds(0.9);
+  worker.say({ type: 'heard', id: old.id, text: 'Some words', seconds: 0.9 });
+  old.stop();
+  await untilTrue(() => getAsked().includes('guess'));
+  const used = worker;
+
+  const next = deviceSpeechEngine.listen('en-US', { findLanguage: true });
+  assert.deepEqual(await old.result, { text: 'Some words', problem: undefined });
+  await untilTrue(() => used.asked.filter(({ type }) => type === 'start').length === 2);
+  // The answer that would have changed the language comes too late.
+  await answerGuess(oldLanguage === 'hi' ? 'en' : 'hi', 0.9);
+  await settle();
+  assert.equal(worker, used);
+  assert.equal(used.isOver, false);
+  assert.equal(getAsked().includes('finish'), false);
+  next.stop();
+  await untilTrue(() => used.asked.filter(({ type }) => type === 'guess').length === 2);
+  await answerGuess('en', 0);
+  await untilTrue(() => getAsked().includes('finish'));
+  const { id } = getRequest('start');
+  assert.notEqual(id, old.id);
+  used.say({ type: 'finished', id, text: 'नमस्ते' });
+  assert.equal((await next.result).text, 'नमस्ते');
+});
+
+test('words that were shown stay when the model that takes over hears none', async () => {
+  await addEnglish();
+  await downloadPack(hindi, async () => {});
+  closeRecognizer();
+  worker = undefined as never;
+  const talk = await startListening({ findLanguage: true });
+  const first = worker;
+  const other = getRequest('start').language === 'hi' ? 'en' : 'hi';
+  hearSeconds(0.9);
+  first.say({ type: 'heard', id: talk.id, text: 'Some words', seconds: 0.9 });
+  talk.stop();
+  await answerGuess(other, 0.9);
+  await untilTrue(() => worker !== first && getAsked().includes('finish'));
+  worker.say({ type: 'finished', id: getRequest('start').id, text: '' });
+  assert.deepEqual(await talk.result, { text: 'Some words', problem: undefined });
+});
+
+test('a browser that can no longer run packs does not listen by itself instead', async () => {
+  await addEnglish();
+  Reflect.deleteProperty(globalThis, 'AudioWorkletNode');
+  const { result } = speechEngine.listen('en-US');
+  assert.equal((await result).problem, 'download-gone');
+  assert.equal(browserStarts, 0);
+});
+
+test('no tone while a microphone gives nothing, but once it was opened again', async () => {
+  await addEnglish();
+  const told: boolean[] = [];
+  const { stop } = await startListening({ onMicrophone: (isOn: boolean) => told.push(isOn) });
+  await untilTrue(() => Boolean(microphone.port.onmessage));
+  for (let piece = 0; piece < 49; piece += 1) {
+    microphone.port.onmessage?.({ data: new Float32Array(640) });
+  }
+  assert.deepEqual(told, []);
+  microphone.port.onmessage?.({ data: new Float32Array(640) });
+  await untilTrue(() => told.length > 0);
+  assert.equal(soundAsked.length, 2);
+  stop();
   assert.deepEqual(told, [true, false]);
 });
