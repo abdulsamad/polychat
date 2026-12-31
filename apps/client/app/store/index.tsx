@@ -131,6 +131,8 @@ const keptDraftFilesAtom = atom<Record<string, ImageAttachment>>({});
 export const speechPlaybackAtom = atom(false);
 /** What the composer's voice input is doing. */
 export const voiceInputAtom = atom<'idle' | 'listening' | 'transcribing'>('idle');
+/** What it has heard so far. Its last words may still change. */
+export const dictatedTextAtom = atom('');
 export interface VoiceConversation {
   threadId: ThreadId;
   /** Paused while the composer holds text, which speech would otherwise send unfinished. */
@@ -154,6 +156,7 @@ export const userSettingsScrollTargets = [
   'byok',
   'tools',
   'language',
+  'voice-input',
   'read-aloud',
   'memories',
   'defaults',
@@ -2855,6 +2858,8 @@ export interface IConfig {
   usesMemories: boolean;
   /** Free models get them only with this on as well. */
   sharesMemoriesWithFreeModels: boolean;
+  /** One of the app's languages, `AUTOMATIC` or `DETECT`. Read it through getVoiceInputTag. */
+  voiceInputLanguage: string;
   /** A BCP 47 tag, or `AUTOMATIC` for the response language. */
   readAloudLanguage: string;
   /** The id of a voice of this browser, or `AUTOMATIC`. Read it through findVoice: it may be gone. */
@@ -2871,6 +2876,7 @@ export const defaultConfig: IConfig = {
   customInstructions: '',
   usesMemories: true,
   sharesMemoriesWithFreeModels: false,
+  voiceInputLanguage: AUTOMATIC,
   readAloudLanguage: AUTOMATIC,
   readAloudVoice: AUTOMATIC,
   readAloudSpeed: 1,

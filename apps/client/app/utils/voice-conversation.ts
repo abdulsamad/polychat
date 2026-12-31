@@ -14,11 +14,11 @@ import {
   type ThreadId,
   type VoiceConversation,
 } from '@/store';
-import { getLanguageTag } from '@/utils';
 import { getVoiceOptions, startReading, stopReading } from '@/utils/read-aloud';
 import { takeSpeech } from '@/utils/speech-text';
 import { speechEngine, type SpeechProblem, type SpeechResult } from '@/utils/speech-to-text';
 import type { VoiceProblem } from '@/utils/text-to-speech';
+import { getVoiceInputTag, isLanguageDetected } from '@/utils/voice-input-language';
 import { voiceLevel } from '@/utils/voice-level';
 
 type Store = ReturnType<typeof createStore>;
@@ -77,7 +77,7 @@ export const startConversation = ({
   /** The prompt whose reply is waited for or read. */
   let awaited: ChatJob | undefined;
   let spokenJobId: ChatJob['id'] | undefined;
-  const getTag = () => getLanguageTag(store.get(configAtom).language);
+  const getTag = () => getVoiceInputTag(store.get(configAtom));
   const show = (phase: VoiceConversation['phase']) => {
     if (!isOver) store.set(voiceConversationAtom, { threadId, phase, heard });
   };
@@ -137,6 +137,7 @@ export const startConversation = ({
       show('listening');
       const session = speechEngine.listen(getTag(), {
         untilPause: true,
+        findLanguage: isLanguageDetected(store.get(configAtom)),
         onLevel: (level) => voiceLevel.set(level),
         onText: (text) => {
           if (!isListening) return;

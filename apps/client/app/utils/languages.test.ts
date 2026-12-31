@@ -27,6 +27,7 @@ test('uses the usual region when the browser names none', () => {
   for (const tags of [[], ['en'], ['en-001'], ['de-DE'], ['en-US@posix', 'not a tag']])
     assert.equal(getLanguageTag('en', tags), 'en-US');
   assert.equal(getLanguageTag('zh-Hans', ['zh-TW']), 'zh-CN');
+  assert.equal(getLanguageTag('zh-Hans', ['zh-Hans-HK']), 'zh-CN');
   for (const { code } of languages) assert.match(getLanguageTag(code, []), /^[a-z]{2,3}-[A-Z]{2}$/);
 });
 

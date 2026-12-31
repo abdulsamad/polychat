@@ -58,6 +58,9 @@ export const storedKeys = {
       'When this browser made a backup. Restored elsewhere, it would claim one not made there.',
   },
   'openrouter-model-pricing': { leftOut: 'A copy of public prices, downloaded again when old.' },
+  'voice-packs-chosen': {
+    leftOut: 'Which speech models this browser is to use. Another one has its own downloads.',
+  },
   'projects-folded': { leftOut: 'Only says whether the sidebar had its projects folded away.' },
   /** A cookie that lasts a week. */
   sidebar_state: { leftOut: 'Only says whether the sidebar was open.' },
@@ -102,6 +105,9 @@ export const storedTables = {
 export const storedCaches = {
   'polychat-python': {
     leftOut: 'Files of Python that code has used, downloaded again when missing.',
+  },
+  'polychat-voice-input': {
+    leftOut: 'Public speech models. Their size is why a person picks them for each device.',
   },
 } as const satisfies Record<string, BackupDecision>;
 
