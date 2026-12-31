@@ -34,6 +34,7 @@ const {
   getOfflineAccount,
   getRequestProblem,
   isSignInPending,
+  MARK_SIGNED_OUT,
   onOfflineAccountChange,
   rememberAccount,
   startEarlyAccount,
@@ -161,7 +162,7 @@ test('once sign-in turns out to be out of reach, the early account stays and wha
   await assert.rejects(whenSignInAnswers(), /sign-in/);
 });
 
-test("no account opens early against what Clerk's cookie says", () => {
+test("no account opens early against what Clerk's cookie says, and the first page agrees", () => {
   const cases: [last: string | null, cookie: string, opens: { userId: string | null } | null][] = [
     ['user_1', '', { userId: 'user_1' }],
     ['user_1', 'theme=dark; __client_uat=1767100000', { userId: 'user_1' }],
@@ -184,6 +185,13 @@ test("no account opens early against what Clerk's cookie says", () => {
     startEarlyAccount();
     assert.deepEqual(getOfflineAccount(), opens, `${last} with "${cookie}"`);
     assert.equal(isSignInPending(), Boolean(opens));
+    // What the page itself shows first, before the app's code is there.
+    const dataset: { account?: string } = {};
+    new Function('document', 'localStorage', MARK_SIGNED_OUT)(
+      { cookie, documentElement: { dataset } },
+      localStorage
+    );
+    assert.equal(dataset.account === 'out', opens?.userId === null, `${last} with "${cookie}"`);
   }
 });
 

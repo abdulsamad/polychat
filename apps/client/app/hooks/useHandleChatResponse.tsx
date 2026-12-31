@@ -538,7 +538,8 @@ const useHandleChatResponse = () => {
           price = loaded;
         });
         // Timing for speed stats, from the request to its first answer token and to its end.
-        // Waiting for the person, or for other replies' Python, says nothing about the model's speed.
+        // Waiting for the person, for sign-in, or for other replies' Python, says nothing about the
+        // model's speed.
         const { getElapsedMs, pause } = createReplyTime();
         let ttftMs: number | undefined;
         let endPythonWait: (() => void) | undefined;
@@ -645,7 +646,10 @@ const useHandleChatResponse = () => {
             }),
           readPictures: option?.supportsVision && !wasRefused ? readDocumentPictures : undefined,
           readsPdfs: !wasRefused && (!option || Boolean(option.supportsFiles)),
-          getToken,
+          getToken: (options) => {
+            const endWait = pause();
+            return getToken(options).finally(endWait);
+          },
           apiKey,
           sessionId: thread.id,
           signal,
