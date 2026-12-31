@@ -35,7 +35,7 @@ const joinText = (parts: string[]) =>
 /** The browser's own recognition. Some browsers send the audio to the company that makes them. */
 export const browserSpeechEngine: SpeechEngine = {
   isSupported: () => Boolean(getRecognition()),
-  listen: (language, { untilPause = false, onText, onLevel } = {}) => {
+  listen: (language, { untilPause = false, onText, onLevel, onMicrophone } = {}) => {
     const Recognition = getRecognition();
     if (!Recognition) {
       return { result: Promise.resolve({ text: '', problem: 'failed' }), stop: () => {} };
@@ -71,6 +71,13 @@ export const browserSpeechEngine: SpeechEngine = {
       onLevel(0);
       onLevel = undefined;
     };
+    let isMicrophoneOn = false;
+    /** Browsers let it go between rounds, which is nothing to tell. */
+    const tellMicrophone = (isOn: boolean) => {
+      if (isOn === isMicrophoneOn) return;
+      isMicrophoneOn = isOn;
+      onMicrophone?.(isOn);
+    };
     const showWords = () => {
       if (!onLevel || isMeasured) return;
       clearTimeout(levelTimer);
@@ -83,6 +90,7 @@ export const browserSpeechEngine: SpeechEngine = {
       clearTimeout(stopTimer);
       clearTimeout(pauseTimer);
       endLevel();
+      tellMicrophone(false);
       text = joinText([text, roundText]);
       roundText = '';
       settle({ text, problem: problem ?? (text ? undefined : 'nothing-heard') });
@@ -93,6 +101,7 @@ export const browserSpeechEngine: SpeechEngine = {
       isEnding = true;
       clearTimeout(pauseTimer);
       endLevel();
+      tellMicrophone(false);
       stopTimer = setTimeout(
         () => {
           finish();
@@ -118,6 +127,7 @@ export const browserSpeechEngine: SpeechEngine = {
     };
 
     recognition.onaudiostart = () => {
+      if (!isEnding) tellMicrophone(true);
       if (!onLevel || stopMeasuring) return;
       stopMeasuring = measureMicrophone((level) => {
         // Only zeros may be another microphone, or one that is muted: words still show then.

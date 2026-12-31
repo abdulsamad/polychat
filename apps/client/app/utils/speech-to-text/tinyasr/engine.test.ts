@@ -476,3 +476,48 @@ test('an unsure guess changes nothing, and one language alone is never guessed a
   worker.say({ type: 'finished', id: talk.id, text: 'Hello' });
   assert.equal((await talk.result).text, 'Hello');
 });
+
+test('English that was taken for Hindi is written by the English model in the end', async () => {
+  await addEnglish();
+  await downloadPack(hindi, async () => {});
+  closeRecognizer();
+  const listen = async (written: string) => {
+    worker = undefined as never;
+    const talk = await startListening({ findLanguage: true });
+    hearSeconds(0.9);
+    talk.stop();
+    await answerGuess('hi', 0.9);
+    await untilTrue(() => getAsked().includes('finish') && getRequest('start').language === 'hi');
+    const hindiWorker = worker;
+    worker.say({ type: 'finished', id: getRequest('start').id, text: written });
+    return { result: talk.result, hindiWorker };
+  };
+
+  const { result, hindiWorker } = await listen('Play two easy codes for 8,000 now');
+  await untilTrue(() => worker !== hindiWorker && getAsked().includes('finish'));
+  assert.equal(getRequest('start').language, 'en');
+  worker.say({ type: 'finished', id: getRequest('start').id, text: 'Play two easy chords.' });
+  assert.equal((await result).text, 'Play two easy chords.');
+
+  closeRecognizer();
+  const mixed = await listen('Please meeting cancel कर दो');
+  assert.equal((await mixed.result).text, 'Please meeting cancel कर दो');
+});
+
+test('it tells when the microphone is really on, and when it is off again', async () => {
+  await addEnglish();
+  const told: boolean[] = [];
+  const onMicrophone = (isOn: boolean) => told.push(isOn);
+  const { stop } = await startListening({ onMicrophone });
+  await untilTrue(() => Boolean(microphone.port.onmessage));
+  assert.deepEqual(told, []);
+  speak();
+  speak();
+  assert.deepEqual(told, [true]);
+  stop();
+  assert.deepEqual(told, [true, false]);
+
+  microphoneError = 'NotAllowedError';
+  await deviceSpeechEngine.listen('en-US', { onMicrophone }).result;
+  assert.deepEqual(told, [true, false]);
+});
