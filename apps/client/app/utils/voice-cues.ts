@@ -15,6 +15,11 @@ const vibrate = (cue: keyof typeof VIBRATIONS) => {
   navigator.vibrate?.(VIBRATIONS[cue]);
 };
 
+/** Lets the sound output go, unless a tone still plays. */
+export const restVoiceCues = () => {
+  if (!playing) void context?.suspend().catch(() => undefined);
+};
+
 const play = async (notes: readonly number[]) => {
   if (!context) return;
   const sound = context;
@@ -40,7 +45,7 @@ const play = async (notes: readonly number[]) => {
     await Promise.all(ended);
   } finally {
     playing -= 1;
-    if (!playing) await sound.suspend();
+    restVoiceCues();
   }
 };
 
@@ -48,7 +53,7 @@ const play = async (notes: readonly number[]) => {
 export const prepareVoiceCues = () => {
   try {
     context ??= new AudioContext();
-    if (!playing) void context.resume().catch(() => undefined);
+    void context.resume().catch(() => undefined);
   } catch {
     // Voice input works without.
   }

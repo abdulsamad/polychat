@@ -1,4 +1,4 @@
-import { cueMicrophone, cueVoiceFailed, prepareVoiceCues } from '@/utils/voice-cues';
+import { cueMicrophone, cueVoiceFailed, prepareVoiceCues, restVoiceCues } from '@/utils/voice-cues';
 import { browserSpeechEngine } from './browser-engine';
 import { deviceSpeechEngine } from './tinyasr/engine';
 import type { SpeechEngine } from './types';
@@ -35,6 +35,7 @@ export const speechEngine: SpeechEngine = {
     });
     void session.result.then(({ problem }) => {
       if (problem && problem !== 'nothing-heard') cueVoiceFailed();
+      restVoiceCues();
     });
     return session;
   },
