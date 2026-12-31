@@ -20,6 +20,11 @@ import {
 } from '@/store';
 import { setSessionProviderKey } from '@/utils/byok-vault';
 import {
+  loseProviderCode,
+  SLOW_LOAD_MS,
+  slowProviderCode,
+} from '@/utils/provider-code.test-helper';
+import {
   getAnonymousWorkspaceAccount,
   setActiveWorkspaceAccount,
   setConfig,
@@ -130,6 +135,7 @@ const ask = async (
     assert.equal(outcome.status, ends, JSON.stringify(outcome));
     return {
       body,
+      outcome,
       metadata: store.get(messagesAtom).at(-1)?.metadata ?? ({} as IMessage['metadata']),
     };
   } finally {
@@ -150,6 +156,22 @@ beforeEach(async () => {
   store.set(workspaceReadyAtom, true);
   setSessionProviderKey(accountId, 'openrouter', 'sk-or-fake');
   await updateMemories(() => [{ id: 'tea', text: 'I drink tea.', createdAt: 1 }]);
+});
+
+// These two come first, as the providers' code stays loaded from then on.
+test("a message whose code can't load isn't sent, and says why", async (t) => {
+  t.after(loseProviderCode());
+  const { body, outcome } = await ask(own, { ends: 'failed' });
+  assert.equal(body, '');
+  assert.match(('error' in outcome && outcome.error?.message) || '', /so nothing was sent/);
+});
+
+test("code that loads at the second try is waited for, and is not the model's time", async () => {
+  slowProviderCode();
+  const { body, metadata } = await ask(own);
+  assert.match(body, /Hi/);
+  assert.ok(metadata.timing, 'It has a time');
+  assert.ok(metadata.timing.totalMs < SLOW_LOAD_MS, `${metadata.timing.totalMs}ms`);
 });
 
 test('a reply on an own key gets the memories, and says so', async () => {

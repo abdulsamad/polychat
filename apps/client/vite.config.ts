@@ -19,9 +19,20 @@ export default defineConfig({
     // mkcert(),
   ],
   optimizeDeps: {
-    // recharts is only imported lazily (suite reports), so pre-bundle it to avoid a dev reload.
-    // The mock models' ai/test too.
-    include: ['recharts', 'ai/test'],
+    // Only imported lazily (suite reports, mock models, the providers' code), so pre-bundle them to
+    // avoid a dev reload.
+    include: [
+      'recharts',
+      'ai/test',
+      'ai',
+      '@ai-sdk/anthropic',
+      '@ai-sdk/deepseek',
+      '@ai-sdk/google',
+      '@ai-sdk/mistral',
+      '@ai-sdk/openai',
+      '@ai-sdk/openai-compatible',
+      '@openrouter/ai-sdk-provider',
+    ],
   },
   server: {
     proxy: {
