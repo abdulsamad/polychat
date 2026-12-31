@@ -653,7 +653,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
     workspaceAccountId,
   ]);
 
-  if (!isLoaded || !isWorkspaceLoaded) return <WorkspaceLoading />;
+  if (!isLoaded || !isWorkspaceLoaded) return <WorkspaceLoading isChat />;
 
   // A demo captured with an API key shows what free models can't do, so its bar leads to a key.
   const demoKeyModel = thread?.metadata.isDemo ? thread.metadata.demoKeyModel : undefined;
