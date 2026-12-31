@@ -5,8 +5,8 @@ import { toast } from 'sonner';
 import { threadAtom, voiceConversationAtom } from '@/store';
 import { PROBLEM_TEXT } from '@/hooks/useSpeech';
 import useScreenWakeLock from '@/hooks/useScreenWakeLock';
+import { useCanListen } from '@/hooks/useVoicePacks';
 import { stopReading } from '@/utils/read-aloud';
-import { speechEngine } from '@/utils/speech-to-text';
 import { voiceEngine } from '@/utils/text-to-speech';
 import { startConversation, type ConversationControls } from '@/utils/voice-conversation';
 
@@ -33,8 +33,9 @@ const useVoiceConversation = (options: Options) => {
     optionsRef.current = options;
   });
 
+  const canListen = useCanListen();
   const isAvailable =
-    options.isTextModel && speechEngine.isSupported() && voiceEngine.isSupported();
+    options.isTextModel && canListen && voiceEngine.isSupported();
   const isOn = conversation !== null;
   useScreenWakeLock(isOn && conversation.phase !== 'paused');
 

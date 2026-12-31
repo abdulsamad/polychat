@@ -1,5 +1,7 @@
 export type SpeechProblem =
   | 'blocked'
+  /** The model a person chose is no longer in this browser. */
+  | 'download-gone'
   | 'failed'
   | 'language'
   | 'no-microphone'
@@ -26,6 +28,11 @@ export interface SpeechSession {
 export interface ListenOptions {
   /** Ends by itself once the person pauses after speaking, or says nothing for a while. */
   untilPause?: boolean;
+  /**
+   * Listens for which language is spoken, among those it has on this device. The one passed is only
+   * where it starts. An engine that can't tell stays with that one.
+   */
+  findLanguage?: boolean;
   /** Gets everything heard so far, each time there is more. Its last words may still change. */
   onText?: (text: string) => void;
   /**
@@ -37,7 +44,8 @@ export interface ListenOptions {
 
 /** One way of turning speech into text. It owns the microphone from `listen` to the result. */
 export interface SpeechEngine {
-  isSupported: () => boolean;
-  /** Call it from a press, or browsers may refuse the microphone. `language` is a BCP 47 tag. */
+  /** `language` is a BCP 47 tag. */
+  isSupported: (language: string) => boolean;
+  /** Call it from a press, or browsers may refuse the microphone. */
   listen: (language: string, options?: ListenOptions) => SpeechSession;
 }

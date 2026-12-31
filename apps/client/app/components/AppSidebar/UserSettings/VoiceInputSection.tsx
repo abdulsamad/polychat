@@ -1,0 +1,346 @@
+import { useId, type Ref } from 'react';
+import { useAtom, useAtomValue } from 'jotai';
+import { ChevronRightIcon, DownloadIcon, MicIcon, Trash2Icon } from 'lucide-react';
+
+import { findLanguage, languages } from 'utils';
+
+import { configAtom, enqueuePersistence, voiceConversationAtom, voiceInputAtom } from '@/store';
+import { useVoicePacks } from '@/hooks/useVoicePacks';
+import { keepStorage } from '@/utils/keep-storage';
+import { getFailedSaves } from '@/utils/save-status';
+import {
+  canRunVoicePacks,
+  downloadPack,
+  findVoicePack,
+  getDownloadSize,
+  isPackChosen,
+  removePack,
+  stopPackDownload,
+  voicePacks,
+  type PackProblem,
+  type VoicePack,
+} from '@/utils/speech-to-text/tinyasr/packs';
+import { speechEngine } from '@/utils/speech-to-text';
+import { closeRecognizer, tryPack } from '@/utils/speech-to-text/tinyasr/recognizer';
+import { AUTOMATIC } from '@/utils/text-to-speech';
+import {
+  DETECT,
+  getVoiceInputLanguage,
+  getVoiceInputTag,
+  isLanguageDetected,
+} from '@/utils/voice-input-language';
+import { ExternalLink } from '@/components/LegalPage';
+import SettingsCard from '@/components/SettingsCard';
+import { InlineButton } from '@/components/AppSidebar/UserSettings/BackupShared';
+import { Button } from '@/components/ui/button';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+
+const PROBLEM_TEXT: Record<PackProblem, string> = {
+  'cannot-run': "This browser can't run it, so it was removed again.",
+  'no-room': "There isn't enough room for it in this browser.",
+  unreachable: "It couldn't be downloaded. Check your connection and try again.",
+};
+
+const GONE_TEXT =
+  'The download is gone from this browser, which may have needed the room. Voice input waits until you get it again or turn it off.';
+
+const row = 'flex flex-wrap items-center justify-between gap-x-6 gap-y-2 sm:flex-nowrap';
+const note = 'text-xs text-pretty text-muted-foreground';
+const button = 'min-w-36 shrink-0 pointer-coarse:h-11';
+
+const listNames = new Intl.ListFormat('en', { type: 'conjunction' });
+const getPackLanguages = (pack: VoicePack) => languages.filter(({ code }) => pack.languages[code]);
+const getPackName = (pack: VoicePack) =>
+  listNames.format(getPackLanguages(pack).map(({ text }) => text));
+/** By name, so that a pack stays in its place when it is downloaded. */
+const sortedPacks = [...voicePacks].sort((a, b) => getPackName(a).localeCompare(getPackName(b)));
+const toMegabytes = (bytes: number) => Math.round(bytes / 1e6);
+
+const remove = (pack: VoicePack) => {
+  closeRecognizer();
+  void removePack(pack);
+};
+
+interface VoiceInputSectionProps {
+  sectionRef: Ref<HTMLElement>;
+  onSaved: () => void;
+}
+
+/** Voice input that runs on this device, once its model for the language is downloaded. */
+const VoiceInputSection = ({ sectionRef, onSaved }: VoiceInputSectionProps) => {
+  const [config, setConfig] = useAtom(configAtom);
+  const id = useId();
+  const isDictating = useAtomValue(voiceInputAtom) !== 'idle';
+  const isInConversation = useAtomValue(voiceConversationAtom) !== null;
+  const { kept, download: running, problem } = useVoicePacks();
+  const tag = getVoiceInputTag(config);
+  const canRun = canRunVoicePacks();
+  if (!canRun && !speechEngine.isSupported(tag)) return null;
+
+  const isInUse = isDictating || isInConversation;
+  const isPicked = languages.some(({ code }) => code === config.voiceInputLanguage);
+  const { text: languageName } = getVoiceInputLanguage(config);
+  const pack = findVoicePack(tag)?.pack;
+  const isKept = pack && kept.has(pack.file.name);
+  const isGone = (shown: VoicePack) =>
+    isPackChosen(shown) && !kept.has(shown.file.name) && running?.pack !== shown;
+  /** Without a pack, only the browser's own can be there. */
+  const hasOther = !(pack && isPackChosen(pack)) && speechEngine.isSupported(tag);
+  const others = sortedPacks.filter((other) => other !== pack);
+  const isDetecting = isLanguageDetected(config);
+  const keptLanguages = listNames.format(
+    languages
+      .filter(({ code }) => sortedPacks.some((p) => kept.has(p.file.name) && p.languages[code]))
+      .map(({ text }) => text)
+  );
+  const keptOthers = others.filter(({ file }) => kept.has(file.name));
+
+  const othersNote =
+    running && running.pack !== pack
+      ? `Downloading ${getPackName(running.pack)}...`
+      : problem && problem.pack !== pack
+        ? `${getPackName(problem.pack)}: ${PROBLEM_TEXT[problem.kind]}`
+        : keptOthers.length
+          ? `Downloaded${isDetecting ? '' : ', but not in use now'}: ${keptOthers.map(getPackName).join('; ')}.`
+          : 'Optional. Download only the languages you speak.';
+
+  const pickLanguage = async (voiceInputLanguage: string) => {
+    setConfig((current) => ({ ...current, voiceInputLanguage }));
+    // Its save is queued by now. One that fails is reported by `SaveNotice`.
+    await enqueuePersistence(async () => undefined);
+    if (!getFailedSaves().settings) onSaved();
+  };
+
+  const download = async (chosen: VoicePack) => {
+    keepStorage();
+    const isAdded = await downloadPack(chosen, tryPack);
+    // One for another language would do nothing while only one is listened for. What someone picked
+    // meanwhile stays.
+    if (!isAdded || chosen === pack) return;
+    setConfig((current) =>
+      current.voiceInputLanguage === config.voiceInputLanguage
+        ? { ...current, voiceInputLanguage: DETECT }
+        : current
+    );
+  };
+
+  const renderAction = (shown: VoicePack) => {
+    if (running?.pack === shown) {
+      return (
+        <Button
+          type="button"
+          variant="outline"
+          className={button}
+          aria-label={`Cancel ${getPackName(shown)}`}
+          onClick={stopPackDownload}>
+          Cancel
+        </Button>
+      );
+    }
+    if (kept.has(shown.file.name)) {
+      return (
+        <Button
+          type="button"
+          variant="outline"
+          className={button}
+          aria-label={`Remove ${getPackName(shown)}`}
+          disabled={isInUse || Boolean(running)}
+          onClick={() => remove(shown)}>
+          <Trash2Icon aria-hidden="true" className="size-4" />
+          Remove
+        </Button>
+      );
+    }
+    return (
+      <Button
+        type="button"
+        variant="outline"
+        className={button}
+        aria-label={`Download ${getPackName(shown)}, ${toMegabytes(getDownloadSize(shown))} MB`}
+        disabled={Boolean(running)}
+        onClick={() => void download(shown)}>
+        <DownloadIcon aria-hidden="true" className="size-4" />
+        Download {toMegabytes(getDownloadSize(shown))} MB
+      </Button>
+    );
+  };
+
+  const renderTurnOff = (shown: VoicePack) => (
+    <p className={note}>
+      <InlineButton onClick={() => remove(shown)}>
+        Turn off TinyASR for {getPackName(shown)}
+      </InlineButton>
+    </p>
+  );
+
+  const renderProgress = (shown: VoicePack) => {
+    if (running?.pack !== shown) return null;
+    const { loaded, total } = running;
+    const isWhole = loaded >= total;
+    return (
+      <div className="grid w-full gap-2">
+        <progress
+          aria-label="Downloading better voice input"
+          value={loaded}
+          max={total}
+          className="h-1.5 w-full appearance-none overflow-hidden rounded-full bg-muted [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:bg-primary"
+        />
+        <p className={`${note} tabular-nums`}>
+          {isWhole
+            ? 'Getting it ready...'
+            : `${toMegabytes(loaded)} of ${toMegabytes(total)} MB. You can close Settings meanwhile.`}
+        </p>
+      </div>
+    );
+  };
+
+  return (
+    <SettingsCard
+      ref={sectionRef}
+      icon={MicIcon}
+      title="Voice input"
+      description="How your speech is turned into text."
+      hasRows>
+      <div className={row}>
+        <span className="grid gap-1">
+          <label htmlFor={`${id}-language`} className="text-sm font-medium">
+            Language you speak
+          </label>
+          <span id={`${id}-language-note`} className={note}>
+            {isDetecting && kept.size
+              ? `Listens for ${keptLanguages}.`
+              : "Only for voice input. It doesn't change the replies."}
+          </span>
+        </span>
+        <Select
+          value={
+            isPicked || config.voiceInputLanguage === DETECT ? config.voiceInputLanguage : AUTOMATIC
+          }
+          disabled={isInUse}
+          onValueChange={(picked) => void pickLanguage(picked)}>
+          <SelectTrigger
+            id={`${id}-language`}
+            aria-describedby={`${id}-language-note`}
+            className="w-full shrink-0 bg-(--glass-inset) sm:w-72 pointer-coarse:h-11">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={AUTOMATIC}>
+              Same as responses ({findLanguage(config.language)?.text})
+            </SelectItem>
+            {canRun && (
+              <SelectItem value={DETECT} disabled={!kept.size}>
+                Detect automatically
+                {kept.size || config.voiceInputLanguage === DETECT ? '' : ' (needs a download)'}
+              </SelectItem>
+            )}
+            {languages.map(({ code, text }) => (
+              <SelectItem key={code} value={code}>
+                {text}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      {canRun && (
+        <div className="grid gap-3">
+          <div className={row}>
+            <div className="grid gap-1">
+              <h4 className="text-sm font-medium">Better voice input</h4>
+              <p role="status" className={note}>
+                {!pack
+                  ? `Not available for ${languageName} yet. ${
+                      hasOther
+                        ? "Your browser's own voice input is used."
+                        : 'This browser has no voice input of its own.'
+                    }`
+                  : problem?.pack === pack
+                    ? PROBLEM_TEXT[problem.kind]
+                    : isGone(pack)
+                      ? GONE_TEXT
+                      : isKept && running?.pack !== pack
+                        ? `TinyASR is on for ${isDetecting ? keptLanguages : getPackName(pack)}. Your voice stays on this device.`
+                        : `Uses TinyASR, a speech model by Telegram, for ${getPackName(pack)}. It runs on this device, so your voice isn't sent to anyone and it works offline.`}
+              </p>
+            </div>
+            {pack && renderAction(pack)}
+          </div>
+          {pack && renderProgress(pack)}
+          {pack && isGone(pack) && renderTurnOff(pack)}
+          {pack && !isKept && !running && !isGone(pack) && (
+            <p className={note}>
+              {hasOther
+                ? "Until then, your browser's own voice input is used."
+                : 'This browser has no voice input of its own.'}{' '}
+              The download comes from Hugging Face, or GitHub if that fails.{' '}
+              <ExternalLink href="https://huggingface.co/TelegramMessenger/TinyASR">
+                About TinyASR
+              </ExternalLink>
+            </p>
+          )}
+        </div>
+      )}
+      {canRun && (
+        <Collapsible>
+          <CollapsibleTrigger className="group flex w-full items-center justify-between gap-3 rounded-md text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-11">
+            <span className="grid gap-1">
+              <span className="text-sm font-medium">More language packs</span>
+              <span role="status" className={note}>
+                {othersNote}
+              </span>
+            </span>
+            <ChevronRightIcon
+              aria-hidden="true"
+              className="size-4 shrink-0 text-muted-foreground transition-transform duration-150 group-data-[state=open]:rotate-90 motion-reduce:transition-none"
+            />
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <ul className="mt-3 divide-y divide-border/60 border-t border-border/60">
+              {others.map((other) => (
+                <li key={other.file.name} className="grid gap-3 py-3 last:pb-0">
+                  <div className={row}>
+                    <div className="grid gap-1">
+                      <h4 className="text-sm font-medium">{getPackName(other)}</h4>
+                      {(problem?.pack === other || isPackChosen(other)) && (
+                        <p className={note}>
+                          {problem?.pack === other
+                            ? PROBLEM_TEXT[problem.kind]
+                            : isGone(other)
+                              ? GONE_TEXT
+                              : isDetecting
+                                ? 'Downloaded. Just speak.'
+                                : `Downloaded, but not in use, as you speak ${languageName}.`}
+                        </p>
+                      )}
+                      {isGone(other) && renderTurnOff(other)}
+                      {kept.has(other.file.name) && !isInUse && !isDetecting && (
+                        <p className={`flex flex-wrap gap-x-3 gap-y-1 ${note}`}>
+                          {getPackLanguages(other).map(({ code, text }) => (
+                            <InlineButton key={code} onClick={() => void pickLanguage(code)}>
+                              Speak {text}
+                            </InlineButton>
+                          ))}
+                        </p>
+                      )}
+                    </div>
+                    {renderAction(other)}
+                  </div>
+                  {renderProgress(other)}
+                </li>
+              ))}
+            </ul>
+          </CollapsibleContent>
+        </Collapsible>
+      )}
+    </SettingsCard>
+  );
+};
+
+export default VoiceInputSection;

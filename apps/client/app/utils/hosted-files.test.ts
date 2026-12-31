@@ -156,6 +156,47 @@ test('each kind has its own share of the space', async () => {
   assert.equal(takeAsked().length, 1);
 });
 
+test('a second place is asked once the first fails, and its own copy is kept', async () => {
+  const packed = toFile('font', 'letters, packed otherwise');
+  const model = { ...font, mirror: { size: packed.size, sha256: packed.sha256 } };
+  const options = {
+    getUrl: ({ name }: HostedFile) => `/main/${name}`,
+    getMirrorUrl: ({ name }: HostedFile) => `/mirror/${name}`,
+  };
+  hosted = { '/mirror/font': 'letters, packed otherwise' };
+  assert.equal(await read(openPage([model], options), model), 'letters, packed otherwise');
+  assert.deepEqual(takeAsked(), ['/main/font', '/mirror/font']);
+
+  hosted = {};
+  const next = openPage([model], options);
+  assert.deepEqual([...(await next.getKeptNames([model, numpy]))], ['font']);
+  assert.equal(await read(next, model), 'letters, packed otherwise');
+  assert.deepEqual(takeAsked(), []);
+
+  await next.remove(model);
+  assert.equal((await next.getKeptNames([model])).size, 0);
+});
+
+test('the second place is not asked after a stop, nor trusted with a wrong file', async () => {
+  const options = { getMirrorUrl: ({ name }: HostedFile) => `/mirror/${name}` };
+  hosted = { '/mirror/font': 'my page' };
+  await assert.rejects(openPage([font], options).get([font]), /does not match its hash/);
+  takeAsked();
+  const stopped = new AbortController();
+  stopped.abort();
+  const page = openPage([font], options);
+  await assert.rejects(page.get([font], { signals: [stopped.signal] }));
+  assert.deepEqual(takeAsked(), []);
+});
+
+test('files that must be kept already are never downloaded', async () => {
+  const page = openPage([numpy]);
+  await assert.rejects(page.get([numpy], { onlyKept: true }), /Not kept/);
+  assert.deepEqual(takeAsked(), []);
+  await read(page, numpy);
+  assert.ok((await page.get([numpy], { onlyKept: true })).numpy);
+});
+
 test('a stop and a stall end a download', async () => {
   const stopped = new AbortController();
   stopped.abort();

@@ -110,6 +110,8 @@ const Terms = () => (
       <p>
         Python in PolyChat runs on open source software that has its own licenses.{' '}
         <ExternalLink href="/python-licenses.txt">See the software and its licenses</ExternalLink>.
+        Better voice input runs on TinyASR, made by Telegram.{' '}
+        <ExternalLink href="/voice-licenses.txt">See its license</ExternalLink>.
       </p>
     </LegalSection>
 
