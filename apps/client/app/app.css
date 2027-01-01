@@ -407,6 +407,8 @@
 }
 
 /* A phone on its side. */
+/* A small laptop, zoomed in. Before `short`, which wins over it. */
+@custom-variant low (@media (max-height: 36rem));
 @custom-variant short (@media (max-height: 30rem));
 @custom-variant dark (&:is(.dark *));
 /* An icon whose button is under a mouse. As specific as a plain class, so a press wins over it. */

@@ -65,7 +65,7 @@ const UnlockMethodsSection = ({ byok, onLock }: UnlockMethodsSectionProps) => {
               type="button"
               variant="ghost"
               size="icon"
-              className="size-7 shrink-0 text-muted-foreground hover:text-destructive"
+              className="size-7 shrink-0 text-muted-foreground hover:text-destructive pointer-coarse:size-11"
               aria-label={`Remove ${label} passkey`}
               title={canRemove ? 'Remove passkey' : 'Add another way to unlock first'}
               disabled={!canRemove}
@@ -85,7 +85,7 @@ const UnlockMethodsSection = ({ byok, onLock }: UnlockMethodsSectionProps) => {
               type="button"
               variant="ghost"
               size="sm"
-              className="h-7 px-2"
+              className="h-7 px-2 pointer-coarse:h-11"
               onClick={() => openPassphraseForm('existing')}>
               {hasPassphrase ? 'Change' : 'Add'}
             </Button>
@@ -95,7 +95,7 @@ const UnlockMethodsSection = ({ byok, onLock }: UnlockMethodsSectionProps) => {
               type="button"
               variant="ghost"
               size="icon"
-              className="size-7 shrink-0 text-muted-foreground hover:text-destructive"
+              className="size-7 shrink-0 text-muted-foreground hover:text-destructive pointer-coarse:size-11"
               aria-label="Remove backup passphrase"
               title={
                 canRemovePassphrase
@@ -120,7 +120,7 @@ const UnlockMethodsSection = ({ byok, onLock }: UnlockMethodsSectionProps) => {
             type="button"
             variant="outline"
             size="sm"
-            className="justify-self-start active:scale-[0.97]"
+            className="justify-self-start pointer-coarse:h-11 active:scale-[0.97]"
             disabled={passkeyStep.status === 'pending'}
             onClick={() => void handleAddPasskey()}>
             {isAddingPasskey ? <Spinner aria-hidden="true" /> : <KeyRoundIcon aria-hidden="true" />}
@@ -130,13 +130,13 @@ const UnlockMethodsSection = ({ byok, onLock }: UnlockMethodsSectionProps) => {
         <SetupError problem={setupError} />
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button type="button" variant="outline" onClick={onLock}>
+        <Button type="button" variant="outline" className="pointer-coarse:h-11" onClick={onLock}>
           Lock
         </Button>
         <Button
           type="button"
           variant="ghost"
-          className="text-destructive"
+          className="text-destructive pointer-coarse:h-11"
           onClick={handleRemoveSavedKeys}>
           Remove saved keys
         </Button>

@@ -94,7 +94,7 @@ const SettingsCard = ({
         <CardHeader
           className={cn(
             'flex-row items-center gap-3 space-y-0 rounded-t-xl border-b border-(--glass-line) bg-muted/45 p-4 dark:bg-(--glass-tint)',
-            isDanger && 'border-destructive/20 bg-destructive/[0.06]'
+            isDanger && 'border-destructive/20 bg-destructive/[0.06] dark:bg-destructive/[0.06]'
           )}>
           {Icon && (
             <span
