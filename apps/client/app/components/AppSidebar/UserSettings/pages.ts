@@ -112,6 +112,9 @@ export interface SettingsEntry {
   card?: string;
   /** Other words people may type for it. */
   keywords?: string;
+  /** More words for it while no keys are saved, when what they name isn't there yet. */
+  keywordsWithoutKeys?: string;
+  needsSavedKeys?: boolean;
   /** A whole page, which starts with this section. */
   isPage?: boolean;
 }
@@ -124,6 +127,8 @@ const firstSection: Record<SettingsPageId, UserSettingsScrollTarget> = {
   assistants: 'assistants',
   data: 'chats',
 };
+
+const UNLOCK_KEYWORDS = 'unlock lock passkey backup passphrase password remove saved keys';
 
 const entries: SettingsEntry[] = [
   ...settingsPages.map(({ id, label }): SettingsEntry => ({
@@ -159,12 +164,14 @@ const entries: SettingsEntry[] = [
     section: 'byok',
     keywords:
       'api bring your own byok free gpt chatgpt google gemini openai anthropic claude mistral deepseek openrouter ollama',
+    keywordsWithoutKeys: UNLOCK_KEYWORDS,
   },
   {
-    label: 'Unlock with',
+    label: 'Ways to unlock',
     section: 'byok',
     card: 'unlock',
-    keywords: 'lock passkey backup passphrase password remove saved keys',
+    keywords: UNLOCK_KEYWORDS,
+    needsSavedKeys: true,
   },
   { label: 'Firecrawl key', section: 'tools', keywords: 'tools web search pictures api' },
   { label: 'Default model', section: 'defaults', card: 'model', keywords: 'assistant' },
@@ -234,14 +241,16 @@ export const getPageOfEntry = ({ section }: SettingsEntry) =>
   settingsPages.find(({ id }) => id === pageOfSection[section]);
 
 /** Settings whose name matches come before those that only have another word for it. */
-export const findSettings = (typed: string) => {
+export const findSettings = (typed: string, hasSavedKeys = false) => {
   // Names are matched by their words: "built-in" is two, and the "&" in a name is none.
   const query = typed.replace(/[^\p{L}\p{N}.]+/gu, ' ');
   if (!query.trim()) return [];
-  const named = entries.filter(({ label }) => startsWords(label, query));
-  const related = entries.filter(
-    (entry) =>
-      !named.includes(entry) && startsWords(`${entry.label} ${entry.keywords ?? ''}`, query)
+  const offered = entries.filter(({ needsSavedKeys }) => hasSavedKeys || !needsSavedKeys);
+  const wordsOf = ({ label, keywords = '', keywordsWithoutKeys = '' }: SettingsEntry) =>
+    `${label} ${keywords} ${hasSavedKeys ? '' : keywordsWithoutKeys}`;
+  const named = offered.filter(({ label }) => startsWords(label, query));
+  const related = offered.filter(
+    (entry) => !named.includes(entry) && startsWords(wordsOf(entry), query)
   );
   return [...named, ...related];
 };

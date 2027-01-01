@@ -42,7 +42,6 @@ test('search puts settings with the word in their name first', () => {
   assert.deepEqual(labels('web'), ['Web search', 'Firecrawl key']);
   assert.deepEqual(labels('memory'), ['Memories', 'Remember the chat']);
   assert.deepEqual(labels('claude'), ['Provider keys']);
-  assert.deepEqual(labels('passkey'), ['Unlock with']);
   assert.deepEqual(labels('delete'), ['Delete all chats', 'Delete everything']);
   assert.deepEqual(labels('legal'), ['Legal Advisor']);
   assert.deepEqual(labels('snarky'), ['Snarky Bot']);
@@ -50,4 +49,15 @@ test('search puts settings with the word in their name first', () => {
   assert.deepEqual(labels('  '), []);
   assert.deepEqual(labels('- &'), []);
   assert.deepEqual(labels('zzz'), []);
+});
+
+test('words about unlocking lead to the keys until some are saved', () => {
+  for (const query of ['passkey', 'passphrase', 'lock', 'remove saved']) {
+    assert.deepEqual(labels(query), ['Provider keys'], query);
+    assert.deepEqual(
+      findSettings(query, true).map(({ label }) => label),
+      ['Ways to unlock'],
+      query
+    );
+  }
 });

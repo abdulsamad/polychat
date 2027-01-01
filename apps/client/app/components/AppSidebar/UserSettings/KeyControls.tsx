@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 
 import { cn } from '@/utils';
+import { OWN_ESCAPE_ATTRIBUTE } from '@/utils/back-dismiss';
 import {
   getPasskeyFallback,
   isToolKey,
@@ -44,12 +45,20 @@ export const PassphraseForm = ({
     setShowConfirmPassphrase,
     isSavingPassphrase,
     handleSubmitPassphrase,
-    closePassphraseForm,
+    passphraseFormFor,
+    handleCancelPassphrase,
   } = byok;
+  const hintId = useId();
+  const label = passphraseFormFor === 'existing' ? 'New passphrase' : 'Passphrase';
 
   return (
     <form
+      // Settings leaves Escape to it.
+      {...{ [OWN_ESCAPE_ATTRIBUTE]: '' }}
       className="grid gap-3"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && !isSavingPassphrase) handleCancelPassphrase();
+      }}
       onSubmit={(event) => {
         event.preventDefault();
         void handleSubmitPassphrase();
@@ -60,8 +69,9 @@ export const PassphraseForm = ({
           autoFocus
           value={passphrase}
           onChange={(event) => setPassphrase(event.target.value)}
-          placeholder="Passphrase"
-          aria-label="Passphrase"
+          placeholder={label}
+          aria-label={label}
+          aria-describedby={hintId}
           autoComplete="new-password"
           disabled={isSavingPassphrase}
         />
@@ -95,6 +105,9 @@ export const PassphraseForm = ({
           </Button>
         </div>
       </div>
+      <p id={hintId} className="text-xs text-pretty text-muted-foreground">
+        Use a few words. If you can't unlock your keys, you'll have to add them again.
+      </p>
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={isSavingPassphrase} className="active:scale-[0.97]">
           {isSavingPassphrase ? <Spinner aria-hidden="true" /> : null}
@@ -104,7 +117,7 @@ export const PassphraseForm = ({
           type="button"
           variant="ghost"
           disabled={isSavingPassphrase}
-          onClick={closePassphraseForm}>
+          onClick={handleCancelPassphrase}>
           Cancel
         </Button>
       </div>
