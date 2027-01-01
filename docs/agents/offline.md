@@ -15,6 +15,12 @@ A service worker keeps the app's own files, so the app opens offline and later v
 - The functions in `offlineOptions` are copied into the worker as text, so they can't use anything from their file.
 - React Router writes `index.html` after the plugin has run, so `buildEnd` in `react-router.config.ts` builds the worker again, and fails the build when the page isn't in it.
 
+## Installing the app
+
+- The browser's install dialog is built from `routes/manifest.ts`: `POLYCHAT_INSTALL_DESCRIPTION` (Chrome cuts it after 300 characters) and the pictures of `utils/install-screenshots.ts` in `public/install`. They are the example chats in the real app, at 390x844 (3x) and 1280x800 (2x). Take them again when those screens change much. All pictures of one form have the same size, or Chrome leaves some out. Keep them out of `globPatterns`. Chrome on Android downloads the phone's on an ordinary visit, before it offers to install, so keep those files small.
+- The app's own button (Settings > General and the command palette, `hooks/useInstallApp.ts`) shows only while the browser offers to install, which Safari and Firefox never do. `watchInstallOffer` has to run before the first render, or the offer is missed. An offer opens one dialog, so the button goes once it was used, until the browser makes another. On Android a second open tab isn't told of an install, so its button stays until a reload.
+- Run `pnpm test install` after changing any of it.
+
 ## The first download
 
 - `early-files.ts` names the chat page's code in `index.html` at the end of a build, so it downloads at once, not one import after another. It must stay after the stylesheet: earlier, those files hold up the first paint. It reads React Router's own manifest file, and fails the build when that has changed.

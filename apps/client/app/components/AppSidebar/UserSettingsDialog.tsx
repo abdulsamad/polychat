@@ -55,6 +55,7 @@ import ByokKeysSection from '@/components/AppSidebar/UserSettings/ByokKeysSectio
 import ChatsSection from '@/components/AppSidebar/UserSettings/ChatsSection';
 import ConfirmActionDialog from '@/components/AppSidebar/UserSettings/ConfirmActionDialog';
 import DangerZoneSection from '@/components/AppSidebar/UserSettings/DangerZoneSection';
+import InstallSection from '@/components/AppSidebar/UserSettings/InstallSection';
 import LanguageSection from '@/components/AppSidebar/UserSettings/LanguageSection';
 import MemoriesSection from '@/components/AppSidebar/UserSettings/MemoriesSection';
 import ReadAloudSection from '@/components/AppSidebar/UserSettings/ReadAloudSection';
@@ -125,6 +126,7 @@ const UserSettingsDialog = ({
   const isMobile = useIsMobile();
   const contentRef = useRef<HTMLDivElement>(null);
   const appearanceRef = useRef<HTMLElement>(null);
+  const installRef = useRef<HTMLElement>(null);
   const assistantsRef = useRef<HTMLElement>(null);
   const byokRef = useRef<HTMLElement>(null);
   const toolsRef = useRef<HTMLElement>(null);
@@ -225,6 +227,7 @@ const UserSettingsDialog = ({
     const frame = requestAnimationFrame(() => {
       const sectionElement = {
         appearance: appearanceRef,
+        install: installRef,
         assistants: assistantsRef,
         byok: byokRef,
         tools: toolsRef,
@@ -458,6 +461,7 @@ const UserSettingsDialog = ({
     <>
       <SettingsPagePanel id="general" current={page}>
         <AppearanceSection sectionRef={appearanceRef} onSaved={showSaved} />
+        <InstallSection sectionRef={installRef} />
         <LanguageSection sectionRef={languageRef} onSaved={showStored} />
         <MemoriesSection sectionRef={memoriesRef} onSaved={showStored} />
         <VoiceInputSection sectionRef={voiceInputRef} onSaved={showStored} />
