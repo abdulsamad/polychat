@@ -620,7 +620,7 @@ test('free models get memories in a field of their own, and without them the sam
   const send = async (rest: object) => {
     const calls = stubFetch(() => new Response(null, { status: 500 }));
     await getGeneratedText({
-      model: 'gemini-3.8-flash',
+      model: 'gemini-3.5-flash-lite',
       prompt: 'Hi',
       profile: 'normal',
       language: 'en',
@@ -641,7 +641,7 @@ test('free models get the instructions in a field of their own, only when there 
   const send = async (rest: object) => {
     const calls = stubFetch(() => new Response(null, { status: 500 }));
     await getGeneratedText({
-      model: 'gemini-3.8-flash',
+      model: 'gemini-3.5-flash-lite',
       prompt: 'Hi',
       profile: 'normal',
       language: 'en',
@@ -3406,7 +3406,7 @@ test('an empty picture never leaves for a model, on any path', async () => {
   const image = { prompt: 'A fox', quality: 'standard', style: 'vivid', size: '1:1' } as const;
   const own = { model: 'gpt-image-1' as never, provider: 'openai', apiKey: 'sk-no-key' } as const;
   const nothing = /photo\.png has no content to send/;
-  const noKey = { model: 'gemini-3.8-flash' as never, getToken };
+  const noKey = { model: 'gemini-3.5-flash-lite' as never, getToken };
 
   await assert.rejects(webChat('openai', 'gpt-5.5', { imageAttachments: [empty] }), nothing);
   await assert.rejects(webChat('anthropic', 'claude-opus-5-6', { messages: asked }), nothing);
@@ -3539,7 +3539,7 @@ test('free models get the project text inside the first message, within what the
   const send = async (rest: object) => {
     const calls = stubFetch(() => new Response(null, { status: 500 }));
     await getGeneratedText({
-      model: 'gemini-3.8-flash',
+      model: 'gemini-3.5-flash-lite',
       prompt: 'How much is it?',
       profile: 'normal',
       language: 'en',
