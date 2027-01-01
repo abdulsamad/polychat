@@ -1,4 +1,4 @@
-import { useId, useState, type RefObject } from 'react';
+import { useId, type RefObject } from 'react';
 import {
   ArrowUpRightIcon,
   CheckCircle2Icon,
@@ -221,10 +221,11 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
     handleRemoveKey,
     handlePasteApiKey,
     handleRemoveSavedKeys,
+    handleUnlocked,
   } = byok;
   // Opened at another section, Settings must not jump to the passphrase here.
   const { section: settingsSection, isOpen: isSettingsOpen } = useSettingsPanel();
-  const [unlockedMessage, setUnlockedMessage] = useState('');
+  const lockedTitleId = useId();
   const freeKeyNoteId = useId();
   const isOllama = provider === 'ollama';
   const ollamaOriginsCommand = isOllama ? getOllamaOriginsCommand() : undefined;
@@ -247,6 +248,34 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
       icon={KeyRoundIcon}
       title="Bring your own keys"
       description="Your keys stay on this device and go straight to the provider.">
+      {vaultExists && !vaultUnlocked ? (
+        <div
+          data-unlock-panel
+          role="group"
+          tabIndex={-1}
+          aria-labelledby={lockedTitleId}
+          className="mb-4 scroll-mt-4 rounded-lg outline-none border border-border/60 bg-(--glass-inset) p-4">
+          <p
+            id={lockedTitleId}
+            className="mb-2.5 flex items-center gap-2 text-xs font-medium text-foreground">
+            <LockKeyholeIcon aria-hidden="true" className="size-3.5" />
+            Your saved keys are locked
+          </p>
+          <VaultUnlockPanel
+            accountId={accountId}
+            isOpen={isSettingsOpen}
+            autoFocus={settingsSection === 'byok'}
+            onUnlocked={handleUnlocked}
+          />
+          <Button
+            type="button"
+            variant="ghost"
+            className="mt-2.5 h-10 w-full rounded-xl text-destructive pointer-coarse:h-11"
+            onClick={handleRemoveSavedKeys}>
+            Remove saved keys
+          </Button>
+        </div>
+      ) : null}
       {addedCount ? (
         <div className="mb-4 rounded-lg border border-border/60 bg-(--glass-inset) p-4">
           <div className="mb-2.5 flex items-center justify-between gap-3">
@@ -301,33 +330,6 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
           </div>
         </div>
       ) : null}
-
-      {vaultExists && !vaultUnlocked ? (
-        <div
-          data-unlock-panel
-          className="mb-4 rounded-lg border border-border/60 bg-(--glass-inset) p-4">
-          <p className="mb-2.5 flex items-center gap-2 text-xs font-medium text-foreground">
-            <LockKeyholeIcon aria-hidden="true" className="size-3.5" />
-            Your saved keys are locked
-          </p>
-          <VaultUnlockPanel
-            accountId={accountId}
-            isOpen={isSettingsOpen}
-            autoFocus={settingsSection === 'byok'}
-            onUnlocked={() => setUnlockedMessage('Keys unlocked')}
-          />
-          <Button
-            type="button"
-            variant="ghost"
-            className="mt-2.5 h-10 w-full rounded-xl text-destructive pointer-coarse:h-11"
-            onClick={handleRemoveSavedKeys}>
-            Remove saved keys
-          </Button>
-        </div>
-      ) : null}
-      <span role="status" className="sr-only">
-        {vaultUnlocked ? unlockedMessage : ''}
-      </span>
 
       {/* A tool's key says this in the Tools section instead. */}
       {keyNotice && !isToolKey(keyNotice.provider) ? <KeyNoticeBox notice={keyNotice} /> : null}
@@ -445,6 +447,13 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
             </>
           ) : null}
         </div>
+      ) : null}
+
+      {!vaultExists && !isOllama && passphraseFormFor !== 'new' ? (
+        <p className="mt-2.5 text-xs text-muted-foreground">
+          Keys you save are locked with{' '}
+          {passkeyOffered ? 'a passkey or a passphrase' : 'a passphrase'}.
+        </p>
       ) : null}
 
       {!vaultExists && isFieldSetup ? (

@@ -165,7 +165,8 @@ const UserSettingsDialog = ({
   // Form state lives in this shell rather than in the sections: Radix unmounts the
   // dialog content on close, and the original single-component dialog kept these
   // values across close, reopen and mobile/desktop switches.
-  const byok = useByokSettings({ open, accountId, confirm });
+  const { saved, showSaved, showDone } = useSavedStatus();
+  const byok = useByokSettings({ open, accountId, confirm, onDone: showDone });
   const { focusFirecrawl } = byok;
   const focusFirecrawlRef = useRef(focusFirecrawl);
   focusFirecrawlRef.current = focusFirecrawl;
@@ -183,7 +184,6 @@ const UserSettingsDialog = ({
   const [page, setPage] = useState<SettingsPageId>('general');
   const [query, setQuery] = useState('');
   const isSearching = query.trim() !== '';
-  const { saved, showSaved } = useSavedStatus();
 
   // Set while rendering, so a page is on screen before anything on it is given the focus.
   const [shownOpen, setShownOpen] = useState(false);
@@ -412,14 +412,14 @@ const UserSettingsDialog = ({
       ?.focus({ preventScroll: true });
   };
 
-  /** The card with the Lock button goes away, and the way to unlock is in the keys' own card. */
+  /** The card with the Lock button goes away, so what unlocks the keys again is brought into view. */
   const lockKeys = () => {
     byok.handleLock();
     requestAnimationFrame(() => {
-      const section = byokRef.current;
-      if (!section) return;
-      scrollToSection(section);
-      if (!section.contains(document.activeElement)) section.focus({ preventScroll: true });
+      const panel = byokRef.current?.querySelector<HTMLElement>('[data-unlock-panel]');
+      if (!panel) return;
+      scrollToSection(panel);
+      if (!panel.contains(document.activeElement)) panel.focus({ preventScroll: true });
     });
   };
 
@@ -437,7 +437,14 @@ const UserSettingsDialog = ({
           ? 'Changes save automatically'
           : undefined;
 
-  const search = <SettingsSearch query={query} onQueryChange={setQuery} onPick={showFound} />;
+  const search = (
+    <SettingsSearch
+      query={query}
+      onQueryChange={setQuery}
+      onPick={showFound}
+      hasSavedKeys={byok.vaultExists}
+    />
+  );
 
   // Escape cancels an edit in the page, or empties the search, before it closes Settings.
   const handleEscape = (event: KeyboardEvent) => {
@@ -515,12 +522,15 @@ const UserSettingsDialog = ({
         confirm={confirm}
         onConfirm={handleConfirmAction}
         onBackUp={() => setIsBackingUp(true)}
-        getFallbackFocus={() =>
-          (lastProviderToRemove.current === 'firecrawl'
-            ? byok.toolKeyInputRef
-            : byok.apiKeyInputRef
-          ).current
-        }
+        getFallbackFocus={() => {
+          const field = (
+            lastProviderToRemove.current === 'firecrawl'
+              ? byok.toolKeyInputRef
+              : byok.apiKeyInputRef
+          ).current;
+          field?.scrollIntoView({ block: 'nearest' });
+          return field;
+        }}
       />
     </>
   );
@@ -531,7 +541,7 @@ const UserSettingsDialog = ({
     return (
       <Drawer open={open} onOpenChange={onOpenChange} shouldScaleBackground autoFocus>
         <DrawerContent
-          className="group/settings glass-glow h-[92dvh] rounded-t-2xl border-t border-border/70 bg-background p-0 shadow-[0_-12px_32px_hsl(var(--foreground)/0.08)] [&>div:first-child]:mt-3 [&>div:first-child]:mb-1 [&>div:first-child]:h-1.5 [&>div:first-child]:w-10"
+          className="group/settings glass-glow h-[92dvh] rounded-t-2xl border-t border-border/70 bg-background p-0 shadow-[0_-12px_32px_hsl(var(--foreground)/0.08)] [&>div:first-child]:mt-3 [&>div:first-child]:mb-1 [&>div:first-child]:h-1.5 [&>div:first-child]:w-10 [&>div:first-child]:bg-muted-foreground/40"
           onEscapeKeyDown={handleEscape}
           onCloseAutoFocus={() => {
             handleContentUnmount();

@@ -34,6 +34,7 @@ const UnlockMethodsSection = ({ byok, onLock }: UnlockMethodsSectionProps) => {
     passkeyStep,
     passphraseFormFor,
     setupError,
+    changePassphraseRef,
     handleAddPasskey,
     handleRemovePasskey,
     openPassphraseForm,
@@ -48,8 +49,8 @@ const UnlockMethodsSection = ({ byok, onLock }: UnlockMethodsSectionProps) => {
     <SettingsCard
       name="unlock"
       icon={ShieldCheckIcon}
-      title="Unlock with"
-      description="Opens every key saved on this device, tool keys too."
+      title="Ways to unlock"
+      description="Any of these opens all the keys saved on this device, tool keys too."
       hasRows>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-2.5">
         {passkeys.map(({ id, label, createdAt, canRemove }) => (
@@ -77,7 +78,7 @@ const UnlockMethodsSection = ({ byok, onLock }: UnlockMethodsSectionProps) => {
         <div className="flex items-center gap-2 rounded-md border border-border/60 bg-(--glass-inset) p-2.5">
           <LockKeyholeIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
           <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 text-sm">
-            Backup passphrase
+            {passkeys.length ? 'Backup passphrase' : 'Passphrase'}
             <span className="text-xs text-muted-foreground">{hasPassphrase ? 'On' : 'Off'}</span>
           </span>
           {passphraseFormFor !== 'existing' ? (
@@ -85,6 +86,8 @@ const UnlockMethodsSection = ({ byok, onLock }: UnlockMethodsSectionProps) => {
               type="button"
               variant="ghost"
               size="sm"
+              ref={changePassphraseRef}
+              aria-label={`${hasPassphrase ? 'Change' : 'Add'} passphrase`}
               className="h-7 px-2 pointer-coarse:h-11"
               onClick={() => openPassphraseForm('existing')}>
               {hasPassphrase ? 'Change' : 'Add'}
@@ -96,10 +99,10 @@ const UnlockMethodsSection = ({ byok, onLock }: UnlockMethodsSectionProps) => {
               variant="ghost"
               size="icon"
               className="size-7 shrink-0 text-muted-foreground hover:text-destructive pointer-coarse:size-11"
-              aria-label="Remove backup passphrase"
+              aria-label="Remove passphrase"
               title={
                 canRemovePassphrase
-                  ? 'Remove backup passphrase'
+                  ? 'Remove passphrase'
                   : passkeys.length
                     ? 'Add a new passkey first'
                     : 'Add a passkey first'
@@ -131,7 +134,7 @@ const UnlockMethodsSection = ({ byok, onLock }: UnlockMethodsSectionProps) => {
       </div>
       <div className="flex flex-wrap gap-2">
         <Button type="button" variant="outline" className="pointer-coarse:h-11" onClick={onLock}>
-          Lock
+          Lock keys
         </Button>
         <Button
           type="button"
