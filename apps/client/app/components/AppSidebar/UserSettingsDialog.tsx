@@ -58,6 +58,7 @@ import DangerZoneSection from '@/components/AppSidebar/UserSettings/DangerZoneSe
 import LanguageSection from '@/components/AppSidebar/UserSettings/LanguageSection';
 import MemoriesSection from '@/components/AppSidebar/UserSettings/MemoriesSection';
 import ReadAloudSection from '@/components/AppSidebar/UserSettings/ReadAloudSection';
+import UnlockMethodsSection from '@/components/AppSidebar/UserSettings/UnlockMethodsSection';
 import VoiceInputSection from '@/components/AppSidebar/UserSettings/VoiceInputSection';
 import {
   readSettingsPage,
@@ -411,6 +412,17 @@ const UserSettingsDialog = ({
       ?.focus({ preventScroll: true });
   };
 
+  /** The card with the Lock button goes away, and the way to unlock is in the keys' own card. */
+  const lockKeys = () => {
+    byok.handleLock();
+    requestAnimationFrame(() => {
+      const section = byokRef.current;
+      if (!section) return;
+      scrollToSection(section);
+      if (!section.contains(document.activeElement)) section.focus({ preventScroll: true });
+    });
+  };
+
   const savesItself = settingsPages.find(({ id }) => id === page)?.savesItself;
   const hasUnsavedKey = page === 'keys' && Boolean(byok.apiKey.trim() || byok.toolKey.trim());
   const hasUnsavedMemory = Boolean(useAtomValue(memoryDraftAtom).trim()) && page === 'general';
@@ -446,6 +458,7 @@ const UserSettingsDialog = ({
       </SettingsPagePanel>
       <SettingsPagePanel id="keys" current={page}>
         <ByokKeysSection sectionRef={byokRef} byok={byok} />
+        <UnlockMethodsSection byok={byok} onLock={lockKeys} />
         <ToolsSection sectionRef={toolsRef} byok={byok} onUnlock={goToUnlock} />
       </SettingsPagePanel>
       <SettingsPagePanel id="defaults" current={page}>
@@ -577,7 +590,7 @@ const UserSettingsDialog = ({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         ref={contentRef}
-        className="flex h-[min(48rem,calc(100dvh-2rem))] short:h-[calc(100dvh-0.5rem)] w-[calc(100%-2rem)] max-w-4xl flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:rounded-2xl"
+        className="flex h-[min(60rem,calc(100dvh-2rem))] short:h-[calc(100dvh-0.5rem)] w-[calc(100%-2rem)] max-w-4xl flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:rounded-2xl"
         onEscapeKeyDown={handleEscape}
         onOpenAutoFocus={(event) => {
           returnFocus.onOpenAutoFocus();

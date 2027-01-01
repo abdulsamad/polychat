@@ -1,0 +1,148 @@
+import { KeyRoundIcon, LockKeyholeIcon, ShieldCheckIcon, XIcon } from 'lucide-react';
+
+import { Button } from '@/components/ui/button';
+import SettingsCard from '@/components/SettingsCard';
+import { Spinner } from '@/components/ui/spinner';
+import {
+  PassphraseForm,
+  PasskeyConfirm,
+  SetupError,
+} from '@/components/AppSidebar/UserSettings/KeyControls';
+import type { ByokSettings } from '@/components/AppSidebar/UserSettings/useByokSettings';
+
+interface UnlockMethodsSectionProps {
+  byok: ByokSettings;
+  onLock: () => void;
+}
+
+const addedOn = (createdAt: number) =>
+  createdAt
+    ? `Added ${new Intl.DateTimeFormat(undefined, {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      }).format(createdAt)}`
+    : 'Added earlier';
+
+/** How the saved keys, provider and tool ones, are unlocked. Shown only while they are unlocked. */
+const UnlockMethodsSection = ({ byok, onLock }: UnlockMethodsSectionProps) => {
+  const {
+    vaultExists,
+    vaultUnlocked,
+    unlockMethods,
+    passkeyOffered,
+    passkeyStep,
+    passphraseFormFor,
+    setupError,
+    handleAddPasskey,
+    handleRemovePasskey,
+    openPassphraseForm,
+    handleRemovePassphrase,
+    handleRemoveSavedKeys,
+  } = byok;
+  if (!vaultExists || !vaultUnlocked || !unlockMethods) return null;
+  const { passkeys, hasPassphrase, canRemovePassphrase } = unlockMethods;
+  const isAddingPasskey = passkeyStep.status === 'pending' && passkeyStep.forVault === 'existing';
+
+  return (
+    <SettingsCard
+      name="unlock"
+      icon={ShieldCheckIcon}
+      title="Unlock with"
+      description="Opens every key saved on this device, tool keys too."
+      hasRows>
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
+        {passkeys.map(({ id, label, createdAt, canRemove }) => (
+          <div
+            key={id}
+            className="flex items-center gap-2 rounded-md border border-border/60 bg-(--glass-inset) px-2.5 py-2">
+            <KeyRoundIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 flex-1 truncate text-sm">
+              {label}
+              <span className="ml-2 text-xs text-muted-foreground">{addedOn(createdAt)}</span>
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-7 shrink-0 text-muted-foreground hover:text-destructive"
+              aria-label={`Remove ${label} passkey`}
+              title={canRemove ? 'Remove passkey' : 'Add another way to unlock first'}
+              disabled={!canRemove}
+              onClick={() => void handleRemovePasskey(id)}>
+              <XIcon className="size-4" />
+            </Button>
+          </div>
+        ))}
+        <div className="flex items-center gap-2 rounded-md border border-border/60 bg-(--glass-inset) px-2.5 py-2">
+          <LockKeyholeIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+          <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 text-sm">
+            Backup passphrase
+            <span className="text-xs text-muted-foreground">{hasPassphrase ? 'On' : 'Off'}</span>
+          </span>
+          {passphraseFormFor !== 'existing' ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 px-2"
+              onClick={() => openPassphraseForm('existing')}>
+              {hasPassphrase ? 'Change' : 'Add'}
+            </Button>
+          ) : null}
+          {hasPassphrase ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-7 shrink-0 text-muted-foreground hover:text-destructive"
+              aria-label="Remove backup passphrase"
+              title={
+                canRemovePassphrase
+                  ? 'Remove backup passphrase'
+                  : passkeys.length
+                    ? 'Add a new passkey first'
+                    : 'Add a passkey first'
+              }
+              disabled={!canRemovePassphrase}
+              onClick={() => void handleRemovePassphrase()}>
+              <XIcon className="size-4" />
+            </Button>
+          ) : null}
+        </div>
+        {passphraseFormFor === 'existing' ? (
+          <PassphraseForm byok={byok} submitLabel="Save passphrase" />
+        ) : null}
+        {passkeyStep.status === 'confirm' && passkeyStep.forVault === 'existing' ? (
+          <PasskeyConfirm byok={byok} />
+        ) : passkeyOffered ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="justify-self-start active:scale-[0.97]"
+            disabled={passkeyStep.status === 'pending'}
+            onClick={() => void handleAddPasskey()}>
+            {isAddingPasskey ? <Spinner aria-hidden="true" /> : <KeyRoundIcon aria-hidden="true" />}
+            {isAddingPasskey ? 'Waiting for passkey...' : 'Add a passkey'}
+          </Button>
+        ) : null}
+        <SetupError problem={setupError} />
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" variant="outline" onClick={onLock}>
+          Lock
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          className="text-destructive"
+          onClick={handleRemoveSavedKeys}>
+          Remove saved keys
+        </Button>
+      </div>
+    </SettingsCard>
+  );
+};
+
+export default UnlockMethodsSection;
