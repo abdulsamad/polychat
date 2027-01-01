@@ -35,6 +35,9 @@ minimumReleaseAgeExclude:
   - body-parser@2.4.0
   - serialize-javascript@7.1.3
   - fast-uri@3.1.9
+  # Dependabot alerts 328-335, a few hours short of the window.
+  - glob@15.0.14
+  - minimatch@11.0.25
 overrides:
   brace-expansion@2: '>=2.1.7'
   brace-expansion@5: '>=5.0.12'
@@ -51,12 +54,14 @@ overrides:
   qs: '>=6.16.1 <7'
   uuid: '>=11.1.1'
   seroval@1: '>=1.6.11 <1.7'
-  workbox-build>glob: ^14.0.2
+  workbox-build>glob: '>=15.0.14 <16'
   # Dependabot alerts 317-320. micromark-extension-math only uses KaTeX for its HTML output,
   # which the app doesn't use (it renders math with its own KaTeX 0.18).
-  ws@8: '>=8.23.0 <9'
+  ws@8: '>=8.23.4 <9'
   terser@5: '>=5.51.3 <6'
-  minimatch@11: '>=11.0.10 <12'
+  minimatch@11: '>=11.0.25 <12'
+  '@isaacs/nonrecursive-glob-match@1': '>=1.1.11 <2'
+  es-toolkit@1: '>=1.53.1 <2'
   katex@0.16: '>=0.18.2 <0.19'
   # Dependabot alerts 321 and 323 (ReDoS in range parsing).
   semver@6: '>=6.3.2 <7'
