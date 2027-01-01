@@ -54,7 +54,7 @@ const GONE_TEXT =
 
 const row = 'flex flex-wrap items-center justify-between gap-x-6 gap-y-2 sm:flex-nowrap';
 const note = 'text-xs text-pretty text-muted-foreground';
-const button = 'min-w-36 shrink-0 pointer-coarse:h-11';
+const button = 'min-w-29 shrink-0 sm:min-w-36 pointer-coarse:h-11';
 
 const listNames = new Intl.ListFormat('en', { type: 'conjunction' });
 const getPackLanguages = (pack: VoicePack) => languages.filter(({ code }) => pack.languages[code]);
@@ -132,7 +132,7 @@ const VoiceInputSection = ({ sectionRef, onSaved }: VoiceInputSectionProps) => {
     );
   };
 
-  const renderAction = (shown: VoicePack) => {
+  const renderAction = (shown: VoicePack, isInList = false) => {
     if (running?.pack === shown) {
       return (
         <Button
@@ -168,7 +168,11 @@ const VoiceInputSection = ({ sectionRef, onSaved }: VoiceInputSectionProps) => {
         disabled={Boolean(running)}
         onClick={() => void download(shown)}>
         <DownloadIcon aria-hidden="true" className="size-4" />
-        Download {toMegabytes(getDownloadSize(shown))} MB
+        {/* In the list on a phone, the word would take the room of the name beside it. */}
+        <span>
+          <span className={cn(isInList && 'max-sm:hidden')}>Download </span>
+          {toMegabytes(getDownloadSize(shown))} MB
+        </span>
       </Button>
     );
   };
@@ -321,7 +325,7 @@ const VoiceInputSection = ({ sectionRef, onSaved }: VoiceInputSectionProps) => {
                         {getPackName(other)}
                       </h4>
                       <div className={cn('ml-auto flex', hasDetails && 'sm:row-span-2')}>
-                        {renderAction(other)}
+                        {renderAction(other, true)}
                       </div>
                       {hasDetails && (
                         <div className="grid w-full gap-1 sm:self-start">
