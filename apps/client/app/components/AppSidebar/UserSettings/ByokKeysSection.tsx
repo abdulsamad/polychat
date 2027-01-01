@@ -42,115 +42,6 @@ interface ByokKeysSectionProps {
   byok: ByokSettings;
 }
 
-const addedOn = (createdAt: number) =>
-  createdAt
-    ? `Added ${new Intl.DateTimeFormat(undefined, {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-      }).format(createdAt)}`
-    : 'Added earlier';
-
-/** How unlocked saved keys can be unlocked next time, and the controls to change that. */
-const UnlockMethods = ({ byok }: { byok: ByokSettings }) => {
-  const {
-    unlockMethods,
-    passkeyOffered,
-    passkeyStep,
-    passphraseFormFor,
-    setupError,
-    handleAddPasskey,
-    handleRemovePasskey,
-    openPassphraseForm,
-    handleRemovePassphrase,
-  } = byok;
-  if (!unlockMethods) return null;
-  const { passkeys, hasPassphrase, canRemovePassphrase } = unlockMethods;
-  const isAddingPasskey = passkeyStep.status === 'pending' && passkeyStep.forVault === 'existing';
-
-  return (
-    <div className="mb-4 grid grid-cols-[minmax(0,1fr)] gap-2 rounded-lg border border-border/60 bg-(--glass-inset) p-3">
-      <p className="text-xs font-medium text-foreground">Unlock with</p>
-      {passkeys.map(({ id, label, createdAt, canRemove }) => (
-        <div
-          key={id}
-          className="flex items-center gap-2 rounded-md border border-border/50 bg-muted/30 px-2.5 py-2">
-          <KeyRoundIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-          <span className="min-w-0 flex-1 truncate text-sm">
-            {label}
-            <span className="ml-2 text-xs text-muted-foreground">{addedOn(createdAt)}</span>
-          </span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="size-7 shrink-0 text-muted-foreground hover:text-destructive"
-            aria-label={`Remove ${label} passkey`}
-            title={canRemove ? 'Remove passkey' : 'Add another way to unlock first'}
-            disabled={!canRemove}
-            onClick={() => void handleRemovePasskey(id)}>
-            <XIcon className="size-4" />
-          </Button>
-        </div>
-      ))}
-      <div className="flex items-center gap-2 rounded-md border border-border/50 bg-muted/30 px-2.5 py-2">
-        <LockKeyholeIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-        <span className="min-w-0 flex-1 truncate text-sm">
-          Backup passphrase
-          <span className="ml-2 text-xs text-muted-foreground">{hasPassphrase ? 'On' : 'Off'}</span>
-        </span>
-        {passphraseFormFor !== 'existing' ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-7 px-2"
-            onClick={() => openPassphraseForm('existing')}>
-            {hasPassphrase ? 'Change' : 'Add'}
-          </Button>
-        ) : null}
-        {hasPassphrase ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="size-7 shrink-0 text-muted-foreground hover:text-destructive"
-            aria-label="Remove backup passphrase"
-            title={
-              canRemovePassphrase
-                ? 'Remove backup passphrase'
-                : passkeys.length
-                  ? 'Add a new passkey first'
-                  : 'Add a passkey first'
-            }
-            disabled={!canRemovePassphrase}
-            onClick={() => void handleRemovePassphrase()}>
-            <XIcon className="size-4" />
-          </Button>
-        ) : null}
-      </div>
-      {passphraseFormFor === 'existing' ? (
-        <PassphraseForm byok={byok} submitLabel="Save passphrase" />
-      ) : null}
-      {passkeyStep.status === 'confirm' && passkeyStep.forVault === 'existing' ? (
-        <PasskeyConfirm byok={byok} />
-      ) : passkeyOffered ? (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="justify-self-start active:scale-[0.97]"
-          disabled={passkeyStep.status === 'pending'}
-          onClick={() => void handleAddPasskey()}>
-          {isAddingPasskey ? <Spinner aria-hidden="true" /> : <KeyRoundIcon aria-hidden="true" />}
-          {isAddingPasskey ? 'Waiting for passkey...' : 'Add a passkey'}
-        </Button>
-      ) : null}
-      <SetupError problem={setupError} />
-    </div>
-  );
-};
-
 /**
  * OpenRouter by signing in instead of pasting a key: the Connect row, then, once connected for
  * this session, a card to save the key or disconnect it. Hidden once its key is saved.
@@ -330,7 +221,6 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
     handleRemoveKey,
     handlePasteApiKey,
     handleRemoveSavedKeys,
-    handleLock,
   } = byok;
   // Opened at another section, Settings must not jump to the passphrase here.
   const { section: settingsSection, isOpen: isSettingsOpen } = useSettingsPanel();
@@ -426,13 +316,18 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
             autoFocus={settingsSection === 'byok'}
             onUnlocked={() => setUnlockedMessage('Keys unlocked')}
           />
+          <Button
+            type="button"
+            variant="ghost"
+            className="mt-2 h-10 w-full rounded-xl text-destructive pointer-coarse:h-11"
+            onClick={handleRemoveSavedKeys}>
+            Remove saved keys
+          </Button>
         </div>
       ) : null}
       <span role="status" className="sr-only">
         {vaultUnlocked ? unlockedMessage : ''}
       </span>
-
-      {vaultExists && vaultUnlocked ? <UnlockMethods byok={byok} /> : null}
 
       {/* A tool's key says this in the Tools section instead. */}
       {keyNotice && !isToolKey(keyNotice.provider) ? <KeyNoticeBox notice={keyNotice} /> : null}
@@ -564,67 +459,49 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
         </div>
       ) : null}
 
-      {hasFieldValue || vaultExists ? (
+      {hasFieldValue ? (
         <div className="mt-3 flex flex-wrap gap-2">
           {/* Shown once there is a key to use, so they never sit beside OpenRouter's own. */}
-          {hasFieldValue ? (
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={isBusy}
+            onClick={() => void handleUseForSession()}>
+            Use without saving
+          </Button>
+          {vaultExists ? (
+            vaultUnlocked ? (
+              <Button type="button" disabled={isBusy} onClick={() => void handleSaveToVault()}>
+                Save to this device
+              </Button>
+            ) : null
+          ) : !(
+              isFieldSetup &&
+              (passphraseFormFor === 'new' || passkeyStep.status === 'confirm')
+            ) ? (
             <>
               <Button
                 type="button"
-                variant="secondary"
+                variant={passkeyOffered ? 'outline' : 'default'}
                 disabled={isBusy}
-                onClick={() => void handleUseForSession()}>
-                Use without saving
+                onClick={() => openPassphraseForm('new')}>
+                Save with passphrase
               </Button>
-              {vaultExists ? (
-                vaultUnlocked ? (
-                  <Button type="button" disabled={isBusy} onClick={() => void handleSaveToVault()}>
-                    Save to this device
-                  </Button>
-                ) : null
-              ) : !(
-                  isFieldSetup &&
-                  (passphraseFormFor === 'new' || passkeyStep.status === 'confirm')
-                ) ? (
-                <>
-                  <Button
-                    type="button"
-                    variant={passkeyOffered ? 'outline' : 'default'}
-                    disabled={isBusy}
-                    onClick={() => openPassphraseForm('new')}>
-                    Save with passphrase
-                  </Button>
-                  {passkeyOffered ? (
-                    <Button
-                      type="button"
-                      className="active:scale-[0.97]"
-                      disabled={isBusy}
-                      onClick={() => void handleSaveWithPasskey()}>
-                      {isSavingWithPasskey ? (
-                        <Spinner aria-hidden="true" />
-                      ) : (
-                        <KeyRoundIcon aria-hidden="true" />
-                      )}
-                      {isSavingWithPasskey ? 'Waiting for passkey...' : 'Save with passkey'}
-                    </Button>
-                  ) : null}
-                </>
+              {passkeyOffered ? (
+                <Button
+                  type="button"
+                  className="active:scale-[0.97]"
+                  disabled={isBusy}
+                  onClick={() => void handleSaveWithPasskey()}>
+                  {isSavingWithPasskey ? (
+                    <Spinner aria-hidden="true" />
+                  ) : (
+                    <KeyRoundIcon aria-hidden="true" />
+                  )}
+                  {isSavingWithPasskey ? 'Waiting for passkey...' : 'Save with passkey'}
+                </Button>
               ) : null}
             </>
-          ) : null}
-          {vaultUnlocked ? (
-            <Button type="button" variant="ghost" onClick={handleLock}>
-              Lock
-            </Button>
-          ) : null}
-          {vaultExists ? (
-            <Button
-              type="button"
-              variant="ghost"
-              className="text-destructive"
-              onClick={handleRemoveSavedKeys}>
-              Remove saved keys
-            </Button>
           ) : null}
         </div>
       ) : null}

@@ -34,7 +34,7 @@ const iconButton =
 
 /**
  * Services models use as tools, with the person's own key. The keys are saved with the provider
- * keys, so locking, unlock methods and "Remove saved keys" stay in that section.
+ * keys, so locking, unlock methods and "Remove saved keys" are in `UnlockMethodsSection`.
  */
 const ToolsSection = ({ sectionRef, byok, onUnlock }: ToolsSectionProps) => {
   const {

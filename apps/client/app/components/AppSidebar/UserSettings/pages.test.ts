@@ -42,6 +42,7 @@ test('search puts settings with the word in their name first', () => {
   assert.deepEqual(labels('web'), ['Web search', 'Firecrawl key']);
   assert.deepEqual(labels('memory'), ['Memories', 'Remember the chat']);
   assert.deepEqual(labels('claude'), ['Provider keys']);
+  assert.deepEqual(labels('passkey'), ['Unlock with']);
   assert.deepEqual(labels('delete'), ['Delete all chats', 'Delete everything']);
   assert.deepEqual(labels('legal'), ['Legal Advisor']);
   assert.deepEqual(labels('snarky'), ['Snarky Bot']);

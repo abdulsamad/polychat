@@ -158,7 +158,13 @@ const entries: SettingsEntry[] = [
     label: 'Provider keys',
     section: 'byok',
     keywords:
-      'api bring your own byok free gpt chatgpt unlock lock passkey passphrase google gemini openai anthropic claude mistral deepseek openrouter ollama',
+      'api bring your own byok free gpt chatgpt google gemini openai anthropic claude mistral deepseek openrouter ollama',
+  },
+  {
+    label: 'Unlock with',
+    section: 'byok',
+    card: 'unlock',
+    keywords: 'lock passkey backup passphrase password remove saved keys',
   },
   { label: 'Firecrawl key', section: 'tools', keywords: 'tools web search pictures api' },
   { label: 'Default model', section: 'defaults', card: 'model', keywords: 'assistant' },
