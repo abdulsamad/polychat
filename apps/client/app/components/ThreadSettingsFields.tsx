@@ -394,7 +394,7 @@ const ThreadSettingsFields = ({
             <Icon aria-hidden="true" className="size-4" />
           </span>
         )}
-        <span className={cn('grid flex-1 gap-1', isFlat && 'min-w-0')}>
+        <span className={cn('grid flex-1', isFlat ? 'min-w-0 gap-1' : 'gap-1.5')}>
           <span className="flex items-center gap-1">
             <span id={id(`${name}-title`)} className="text-sm font-medium leading-none">
               {title}
@@ -640,7 +640,7 @@ const ThreadSettingsFields = ({
       <div
         className={cn(
           'grid grid-cols-[minmax(0,1fr)]',
-          isFlat ? 'divide-y divide-border/60' : 'gap-4'
+          isFlat ? 'divide-y divide-border/60' : 'gap-4 md:gap-6.5 short:gap-4'
         )}>
         {isLocked &&
           (isFlat ? (
@@ -678,7 +678,7 @@ const ThreadSettingsFields = ({
             isTitleHidden
             className="grid gap-5 @md:grid-cols-2 @md:gap-x-4">
             {onModelChange && (
-              <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-2">
+              <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-2.5">
                 <label htmlFor={id('model')} className={fieldLabel}>
                   Model
                 </label>
@@ -697,7 +697,7 @@ const ThreadSettingsFields = ({
               </div>
             )}
             {isTextModelSelected && (
-              <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-2 [&>p:empty]:absolute">
+              <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-2.5 [&>p:empty]:absolute">
                 <label htmlFor={id('profile')} className={fieldLabel}>
                   Assistant
                 </label>

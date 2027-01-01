@@ -531,7 +531,7 @@ const UserSettingsDialog = ({
     return (
       <Drawer open={open} onOpenChange={onOpenChange} shouldScaleBackground autoFocus>
         <DrawerContent
-          className="group/settings h-[92dvh] rounded-t-2xl border-t border-border/70 bg-background p-0 shadow-[0_-12px_32px_hsl(var(--foreground)/0.08)] [&>div:first-child]:mt-3 [&>div:first-child]:mb-1 [&>div:first-child]:h-1.5 [&>div:first-child]:w-10"
+          className="group/settings glass-glow h-[92dvh] rounded-t-2xl border-t border-border/70 bg-background p-0 shadow-[0_-12px_32px_hsl(var(--foreground)/0.08)] [&>div:first-child]:mt-3 [&>div:first-child]:mb-1 [&>div:first-child]:h-1.5 [&>div:first-child]:w-10"
           onEscapeKeyDown={handleEscape}
           onCloseAutoFocus={() => {
             handleContentUnmount();
@@ -590,7 +590,7 @@ const UserSettingsDialog = ({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         ref={contentRef}
-        className="flex h-[min(60rem,calc(100dvh-2rem))] short:h-[calc(100dvh-0.5rem)] w-[calc(100%-2rem)] max-w-4xl flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:rounded-2xl"
+        className="glass-glow glass-light flex h-[min(60rem,calc(100dvh-5.25rem))] short:h-[calc(100dvh-0.5rem)] w-[calc(100%-2rem)] max-w-4xl flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:rounded-2xl"
         onEscapeKeyDown={handleEscape}
         onOpenAutoFocus={(event) => {
           returnFocus.onOpenAutoFocus();
@@ -620,7 +620,7 @@ const UserSettingsDialog = ({
           </div>
           <div className="flex min-w-0 flex-1 flex-col">
             <div className="min-h-0 flex-1">{panels}</div>
-            <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border/60 px-6 py-3 short:sr-only">
+            <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border/60 px-6.5 py-3 short:sr-only">
               <SavedStatus saved={saved} note={note} />
               <Button type="button" className="short:hidden" onClick={() => onOpenChange(false)}>
                 Done

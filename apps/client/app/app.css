@@ -62,6 +62,8 @@
     --glass-panel: hsl(220 50% 99% / 0.86);
     --glass-window: hsl(220 50% 99% / 0.92);
     --glass-tint: hsl(0 0% 100% / 0.62);
+    --glass-sheen: hsl(0 0% 100% / 0.5);
+    --glass-glow: 0.1;
     --glass-tint-hover: hsl(247 100% 97% / 0.9);
     --glass-field: hsl(0 0% 100% / 0.82);
     --glass-inset: hsl(var(--background) / 0.7);
@@ -152,6 +154,8 @@
     --glass-panel: hsl(221 38% 9% / 0.84);
     --glass-window: hsl(221 38% 9% / 0.76);
     --glass-tint: hsl(220 45% 82% / 0.055);
+    --glass-sheen: hsl(225 70% 85% / 0.05);
+    --glass-glow: 0.14;
     --glass-tint-hover: hsl(226 55% 82% / 0.1);
     --glass-field: hsl(220 42% 80% / 0.075);
     --glass-inset: var(--glass-tint);
@@ -189,6 +193,8 @@
       --glass-panel: hsl(var(--popover));
       --glass-window: hsl(var(--background));
       --glass-tint: hsl(var(--card));
+      --glass-sheen: transparent;
+      --glass-glow: 0;
       --glass-tint-hover: hsl(var(--accent));
       --glass-field: hsl(var(--card));
       --glass-inset: hsl(var(--background));
@@ -675,6 +681,48 @@
   backdrop-filter: var(--glass-blur, blur(28px) saturate(1.5));
 }
 
+/* Soft light inside a large window, for the cards in it to let through: behind a darkened page
+   there is too little left to see through the glass. Only an image, so the color under it, solid
+   on phones, stays. */
+@utility glass-glow {
+  background-image:
+    radial-gradient(
+      36rem 26rem at 78% 8% in oklab,
+      hsl(var(--glow-a) / var(--glass-glow)),
+      hsl(var(--glow-a) / 0)
+    ),
+    radial-gradient(
+      32rem 30rem at 22% 62% in oklab,
+      hsl(var(--glow-b) / calc(var(--glass-glow) * 0.9)),
+      hsl(var(--glow-b) / 0)
+    ),
+    radial-gradient(
+      30rem 24rem at 92% 88% in oklab,
+      hsl(var(--glow-b) / calc(var(--glass-glow) * 0.7)),
+      hsl(var(--glow-b) / 0)
+    );
+}
+
+/* A card on such a window: a tint that is lighter at the top, and a lit upper edge. */
+@utility glass-card {
+  border-color: var(--glass-line);
+  background: linear-gradient(160deg, var(--glass-sheen), transparent 55%), var(--glass-tint);
+  box-shadow: var(--glass-shine);
+}
+
+/* Not inherited, or each move of the mouse would restyle all that is in the glass. */
+@property --light-x {
+  syntax: '<length-percentage>';
+  inherits: false;
+  initial-value: 50%;
+}
+
+@property --light-y {
+  syntax: '<length-percentage>';
+  inherits: false;
+  initial-value: 0%;
+}
+
 /* A light on the edge of the glass that follows the mouse (`hooks/useGlassLight.ts`). Needs a
    positioned element. With reduced motion it stays at the top. */
 @utility glass-light {
@@ -682,6 +730,8 @@
 
   &::before,
   &::after {
+    --light-x: inherit;
+    --light-y: inherit;
     position: absolute;
     border-radius: inherit;
     pointer-events: none;
@@ -694,7 +744,7 @@
     inset: 0;
     z-index: -1;
     background: radial-gradient(
-      16rem circle at var(--light-x, 50%) var(--light-y, 0%),
+      var(--light-size, 16rem) circle at var(--light-x) var(--light-y),
       var(--light-sheen),
       transparent 70%
     );
@@ -704,13 +754,22 @@
     inset: -1px;
     padding: 1px;
     background: radial-gradient(
-      11rem circle at var(--light-x, 50%) var(--light-y, 0%),
+      11rem circle at var(--light-x) var(--light-y),
       var(--light-rim),
       transparent 70%
     );
     mask:
       linear-gradient(#000 0 0) content-box exclude,
       linear-gradient(#000 0 0);
+  }
+
+  /* A window clips what is outside its border, and is large enough for a wider light. */
+  &.glass-glow {
+    --light-size: 26rem;
+
+    &::after {
+      inset: 0;
+    }
   }
 
   @media (hover: hover) and (pointer: fine) {
@@ -722,7 +781,8 @@
     }
 
     /* Nothing moves behind what is being typed. */
-    &:focus-within::before,
+    &:not(.glass-glow):focus-within::before,
+    &.glass-glow:has(:is(input, textarea):focus)::before,
     .composer-place:focus-within > &::before {
       opacity: 0;
     }

@@ -90,14 +90,10 @@ const SettingsCard = ({
       data-setting={name}
       // The first one brings the heading of its page into view with it.
       className="relative min-w-0 scroll-mt-4 rounded-xl outline-none first-of-type:scroll-mt-32">
-      <Card
-        className={cn(
-          'border-border/70 bg-(--glass-tint) shadow-none',
-          isDanger && 'border-destructive/30'
-        )}>
+      <Card className={cn('glass-card', isDanger && 'border-destructive/30')}>
         <CardHeader
           className={cn(
-            'flex-row items-center gap-3 space-y-0 rounded-t-xl border-b border-border/60 bg-muted/45 px-4 py-3',
+            'flex-row items-center gap-3 space-y-0 rounded-t-xl border-b border-(--glass-line) bg-muted/45 p-4 dark:bg-(--glass-tint)',
             isDanger && 'border-destructive/20 bg-destructive/[0.06]'
           )}>
           {Icon && (
@@ -109,7 +105,7 @@ const SettingsCard = ({
               <Icon aria-hidden="true" className="size-4" />
             </span>
           )}
-          <span className="grid min-w-0 gap-1">
+          <span className="grid min-w-0 gap-1.5">
             <CardTitle className="text-sm">
               <h3 id={titleId}>{title}</h3>
             </CardTitle>
@@ -121,11 +117,7 @@ const SettingsCard = ({
           </span>
         </CardHeader>
         <CardContent
-          className={cn(
-            'p-4',
-            hasRows && 'divide-y divide-border/60 p-0 [&>*]:px-4 [&>*]:py-3',
-            className
-          )}>
+          className={cn('p-4', hasRows && 'divide-y divide-border/60 p-0 [&>*]:p-4', className)}>
           {children}
         </CardContent>
       </Card>

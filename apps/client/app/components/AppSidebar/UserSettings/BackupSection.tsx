@@ -93,7 +93,7 @@ const BackupSection = ({ sectionRef, isBackingUp, onBackingUpChange }: BackupSec
         {restore ? describeProgress('Restoring', restore.progress) : ''}
       </p>
       {restore && (
-        <div className="mt-3 grid gap-2">
+        <div className="mt-4 grid gap-2.5">
           <TaskProgress title="Restoring" progress={restore.progress} />
           <Button
             type="button"
@@ -109,7 +109,7 @@ const BackupSection = ({ sectionRef, isBackingUp, onBackingUpChange }: BackupSec
         </div>
       )}
       {/* Mounted from the start: a live region added with its text is often not read. */}
-      <p role="status" className="text-sm not-empty:mt-3">
+      <p role="status" className="text-sm not-empty:mt-4">
         {report && !picked && (
           <>
             <span className="font-medium">{report.title}</span>
@@ -118,7 +118,7 @@ const BackupSection = ({ sectionRef, isBackingUp, onBackingUpChange }: BackupSec
         )}
       </p>
       {lastBackup !== undefined && (
-        <p className="mt-2 text-xs text-muted-foreground">
+        <p className="mt-2.5 text-xs text-muted-foreground">
           {lastBackup === null
             ? 'No backup made here yet'
             : `Last backup: ${new Date(lastBackup).toLocaleDateString(undefined, { dateStyle: 'medium' })}`}

@@ -71,11 +71,11 @@ const OpenRouterConnect = ({ byok }: { byok: ByokSettings }) => {
 
   if (!openRouterKey) {
     return (
-      <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-border/60 bg-(--glass-inset) p-3">
+      <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-border/60 bg-(--glass-inset) p-4">
         <BrandLogo brand="openrouter" className="size-5" />
         <div className="min-w-0 flex-1 basis-40">
           <p className="text-sm font-medium">Connect OpenRouter</p>
-          <p id={`${id}-about`} className="text-xs text-muted-foreground">
+          <p id={`${id}-about`} className="mt-1.5 text-xs text-muted-foreground">
             Approve on OpenRouter, no key to copy. Paid models use your OpenRouter credits.
           </p>
         </div>
@@ -117,7 +117,7 @@ const OpenRouterConnect = ({ byok }: { byok: ByokSettings }) => {
       role="group"
       aria-labelledby={`${id}-title`}
       aria-describedby={`${id}-status`}
-      className="mb-4 grid gap-3 rounded-lg border border-border/60 bg-(--glass-inset) p-3 outline-none">
+      className="mb-4 grid gap-3 rounded-lg border border-border/60 bg-(--glass-inset) p-4 outline-none">
       <div className="flex items-center gap-3">
         <BrandLogo brand="openrouter" className="size-5" />
         <div className="min-w-0 flex-1">
@@ -248,12 +248,12 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
       title="Bring your own keys"
       description="Your keys stay on this device and go straight to the provider.">
       {addedCount ? (
-        <div className="mb-4 rounded-lg border border-border/60 bg-(--glass-inset) p-3">
-          <div className="mb-2 flex items-center justify-between gap-3">
+        <div className="mb-4 rounded-lg border border-border/60 bg-(--glass-inset) p-4">
+          <div className="mb-2.5 flex items-center justify-between gap-3">
             <p className="text-xs font-medium text-foreground">Added provider keys</p>
             <span className="text-[11px] text-muted-foreground">{addedCount} configured</span>
           </div>
-          <div ref={keyListRef} className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <div ref={keyListRef} className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             {configuredProviderIds.map((providerId) => (
               <KeyRow key={providerId} providerId={providerId} label={labelOf(providerId)} saved>
                 <Button
@@ -305,8 +305,8 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
       {vaultExists && !vaultUnlocked ? (
         <div
           data-unlock-panel
-          className="mb-4 rounded-lg border border-border/60 bg-(--glass-inset) p-3">
-          <p className="mb-2 flex items-center gap-2 text-xs font-medium text-foreground">
+          className="mb-4 rounded-lg border border-border/60 bg-(--glass-inset) p-4">
+          <p className="mb-2.5 flex items-center gap-2 text-xs font-medium text-foreground">
             <LockKeyholeIcon aria-hidden="true" className="size-3.5" />
             Your saved keys are locked
           </p>
@@ -319,7 +319,7 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
           <Button
             type="button"
             variant="ghost"
-            className="mt-2 h-10 w-full rounded-xl text-destructive pointer-coarse:h-11"
+            className="mt-2.5 h-10 w-full rounded-xl text-destructive pointer-coarse:h-11"
             onClick={handleRemoveSavedKeys}>
             Remove saved keys
           </Button>
@@ -345,7 +345,7 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
 
       <OpenRouterConnect byok={byok} />
       {isOpenRouterSaved ? null : (
-        <p className="mb-2 text-xs text-muted-foreground">
+        <p className="mb-2.5 text-xs text-muted-foreground">
           {openRouterKey
             ? 'Or paste a key from another provider.'
             : 'Or paste a key from any provider.'}
@@ -409,7 +409,7 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
       </div>
 
       {provider === 'google' ? (
-        <div className="mt-2 flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+        <div className="mt-2.5 flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
           <p id={freeKeyNoteId} className="min-w-0 flex-1 basis-56 text-xs text-muted-foreground">
             Free keys have limits. Google may use those chats, and people may read them. Avoid
             private info.
@@ -428,7 +428,7 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
       ) : null}
 
       {isOllama ? (
-        <div className="mt-2 space-y-1.5 text-xs text-muted-foreground">
+        <div className="mt-2.5 space-y-1.5 text-xs text-muted-foreground">
           <p>
             Your browser talks to Ollama directly. Leave the URL blank for {DEFAULT_OLLAMA_URL}.
           </p>
@@ -448,7 +448,7 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
       ) : null}
 
       {!vaultExists && isFieldSetup ? (
-        <div className="mt-3 grid gap-3 empty:hidden">
+        <div className="mt-4 grid gap-3 empty:hidden">
           {passphraseFormFor === 'new' ? (
             <PassphraseForm byok={byok} submitLabel="Save with passphrase" />
           ) : null}
@@ -460,7 +460,7 @@ const ByokKeysSection = ({ sectionRef, byok }: ByokKeysSectionProps) => {
       ) : null}
 
       {hasFieldValue ? (
-        <div className="mt-3 flex flex-wrap gap-2">
+        <div className="mt-4 flex flex-wrap gap-2">
           {/* Shown once there is a key to use, so they never sit beside OpenRouter's own. */}
           <Button
             type="button"

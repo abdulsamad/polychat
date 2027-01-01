@@ -103,7 +103,7 @@ const MemoryForm = ({ memories, id, text, onTextChange, onSave, onCancel }: Memo
       noValidate
       // Settings leaves Escape to it.
       {...(isEdit && { [OWN_ESCAPE_ATTRIBUTE]: '' })}
-      className="grid min-w-0 scroll-my-5 gap-1.5"
+      className="grid min-w-0 scroll-my-5 gap-2.5"
       onFocus={() => setHasFocus(true)}
       onBlur={() => setHasFocus(false)}
       onSubmit={(event) => {

@@ -85,10 +85,10 @@ const ToolsSection = ({ sectionRef, byok, onUnlock }: ToolsSectionProps) => {
       title="Tools"
       description="Connect services your models can use in chats.">
       <div>
-        <div className="mb-3 flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
           <div className="min-w-0 flex-1 basis-56">
             <h4 className="text-sm font-medium">Firecrawl</h4>
-            <p className="text-xs text-muted-foreground">
+            <p className="mt-1.5 text-xs text-muted-foreground">
               Searches the web, reads links and finds pictures, on models that use your own key. To
               search with it, pick it in chat settings, under Web search.
             </p>
@@ -111,7 +111,7 @@ const ToolsSection = ({ sectionRef, byok, onUnlock }: ToolsSectionProps) => {
         ) : null}
 
         {isFirecrawlSaved || isFirecrawlUsable ? (
-          <div ref={toolListRef} className="mb-3 grid gap-2">
+          <div ref={toolListRef} className="mb-4 grid gap-2.5">
             <KeyRow
               providerId="firecrawl"
               label="Firecrawl key"
@@ -202,7 +202,7 @@ const ToolsSection = ({ sectionRef, byok, onUnlock }: ToolsSectionProps) => {
             </div>
 
             {isSettingUp ? (
-              <div className="mt-3 grid gap-3 empty:hidden">
+              <div className="mt-4 grid gap-3 empty:hidden">
                 {showPassphraseForm ? (
                   <PassphraseForm byok={byok} submitLabel="Save with passphrase" />
                 ) : null}
@@ -212,7 +212,7 @@ const ToolsSection = ({ sectionRef, byok, onUnlock }: ToolsSectionProps) => {
             ) : null}
 
             {toolKey.trim() || isReplacing ? (
-              <div className="mt-3 grid gap-2 pointer-coarse:[&>button]:min-h-11 sm:flex sm:flex-wrap">
+              <div className="mt-4 grid gap-2 pointer-coarse:[&>button]:min-h-11 sm:flex sm:flex-wrap">
                 {isReplacing ? (
                   <Button type="button" variant="secondary" onClick={handleCancelReplace}>
                     Cancel
@@ -269,7 +269,7 @@ const ToolsSection = ({ sectionRef, byok, onUnlock }: ToolsSectionProps) => {
           </>
         )}
 
-        <p className="mt-3 text-xs text-muted-foreground">
+        <p className="mt-4 text-xs text-muted-foreground">
           Searches and links go from your browser to Firecrawl and use your Firecrawl credits.
         </p>
       </div>

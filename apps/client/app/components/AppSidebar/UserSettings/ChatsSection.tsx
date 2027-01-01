@@ -30,7 +30,7 @@ const ChatsSection = ({ sectionRef, onImport }: ChatsSectionProps) => {
         Import chats
       </Button>
       {/* Below md the sidebar is a closed sheet, so there is nowhere to drop. */}
-      <p className="mt-2 text-xs text-muted-foreground max-md:hidden">
+      <p className="mt-2.5 text-xs text-muted-foreground max-md:hidden">
         Or drop exported .json files on the sidebar.
       </p>
     </SettingsCard>

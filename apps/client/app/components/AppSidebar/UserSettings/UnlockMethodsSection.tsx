@@ -51,11 +51,11 @@ const UnlockMethodsSection = ({ byok, onLock }: UnlockMethodsSectionProps) => {
       title="Unlock with"
       description="Opens every key saved on this device, tool keys too."
       hasRows>
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-2.5">
         {passkeys.map(({ id, label, createdAt, canRemove }) => (
           <div
             key={id}
-            className="flex items-center gap-2 rounded-md border border-border/60 bg-(--glass-inset) px-2.5 py-2">
+            className="flex items-center gap-2 rounded-md border border-border/60 bg-(--glass-inset) p-2.5">
             <KeyRoundIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
             <span className="min-w-0 flex-1 truncate text-sm">
               {label}
@@ -74,7 +74,7 @@ const UnlockMethodsSection = ({ byok, onLock }: UnlockMethodsSectionProps) => {
             </Button>
           </div>
         ))}
-        <div className="flex items-center gap-2 rounded-md border border-border/60 bg-(--glass-inset) px-2.5 py-2">
+        <div className="flex items-center gap-2 rounded-md border border-border/60 bg-(--glass-inset) p-2.5">
           <LockKeyholeIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
           <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 text-sm">
             Backup passphrase
