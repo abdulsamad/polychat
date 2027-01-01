@@ -27,7 +27,7 @@ const BuiltInAssistantsSection = ({ profile, disabled, onPick }: BuiltInAssistan
           key={code}
           data-setting={code}
           tabIndex={-1}
-          className="flex scroll-my-4 items-center gap-3 px-4 py-3 outline-none last:rounded-b-xl">
+          className="flex scroll-my-4 items-center gap-3 p-4 outline-none last:rounded-b-xl">
           <ProfileAvatar profile={code} className="size-8 rounded-lg [&>svg]:size-4" />
           <div className="min-w-0 flex-1">
             <p className="text-sm font-medium">{text}</p>

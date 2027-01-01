@@ -58,6 +58,7 @@ import DangerZoneSection from '@/components/AppSidebar/UserSettings/DangerZoneSe
 import LanguageSection from '@/components/AppSidebar/UserSettings/LanguageSection';
 import MemoriesSection from '@/components/AppSidebar/UserSettings/MemoriesSection';
 import ReadAloudSection from '@/components/AppSidebar/UserSettings/ReadAloudSection';
+import UnlockMethodsSection from '@/components/AppSidebar/UserSettings/UnlockMethodsSection';
 import VoiceInputSection from '@/components/AppSidebar/UserSettings/VoiceInputSection';
 import {
   readSettingsPage,
@@ -164,7 +165,8 @@ const UserSettingsDialog = ({
   // Form state lives in this shell rather than in the sections: Radix unmounts the
   // dialog content on close, and the original single-component dialog kept these
   // values across close, reopen and mobile/desktop switches.
-  const byok = useByokSettings({ open, accountId, confirm });
+  const { saved, showSaved, showDone } = useSavedStatus();
+  const byok = useByokSettings({ open, accountId, confirm, onDone: showDone });
   const { focusFirecrawl } = byok;
   const focusFirecrawlRef = useRef(focusFirecrawl);
   focusFirecrawlRef.current = focusFirecrawl;
@@ -182,7 +184,6 @@ const UserSettingsDialog = ({
   const [page, setPage] = useState<SettingsPageId>('general');
   const [query, setQuery] = useState('');
   const isSearching = query.trim() !== '';
-  const { saved, showSaved } = useSavedStatus();
 
   // Set while rendering, so a page is on screen before anything on it is given the focus.
   const [shownOpen, setShownOpen] = useState(false);
@@ -411,6 +412,17 @@ const UserSettingsDialog = ({
       ?.focus({ preventScroll: true });
   };
 
+  /** The card with the Lock button goes away, so what unlocks the keys again is brought into view. */
+  const lockKeys = () => {
+    byok.handleLock();
+    requestAnimationFrame(() => {
+      const panel = byokRef.current?.querySelector<HTMLElement>('[data-unlock-panel]');
+      if (!panel) return;
+      scrollToSection(panel);
+      if (!panel.contains(document.activeElement)) panel.focus({ preventScroll: true });
+    });
+  };
+
   const savesItself = settingsPages.find(({ id }) => id === page)?.savesItself;
   const hasUnsavedKey = page === 'keys' && Boolean(byok.apiKey.trim() || byok.toolKey.trim());
   const hasUnsavedMemory = Boolean(useAtomValue(memoryDraftAtom).trim()) && page === 'general';
@@ -425,7 +437,14 @@ const UserSettingsDialog = ({
           ? 'Changes save automatically'
           : undefined;
 
-  const search = <SettingsSearch query={query} onQueryChange={setQuery} onPick={showFound} />;
+  const search = (
+    <SettingsSearch
+      query={query}
+      onQueryChange={setQuery}
+      onPick={showFound}
+      hasSavedKeys={byok.vaultExists}
+    />
+  );
 
   // Escape cancels an edit in the page, or empties the search, before it closes Settings.
   const handleEscape = (event: KeyboardEvent) => {
@@ -446,6 +465,7 @@ const UserSettingsDialog = ({
       </SettingsPagePanel>
       <SettingsPagePanel id="keys" current={page}>
         <ByokKeysSection sectionRef={byokRef} byok={byok} />
+        <UnlockMethodsSection byok={byok} onLock={lockKeys} />
         <ToolsSection sectionRef={toolsRef} byok={byok} onUnlock={goToUnlock} />
       </SettingsPagePanel>
       <SettingsPagePanel id="defaults" current={page}>
@@ -502,12 +522,15 @@ const UserSettingsDialog = ({
         confirm={confirm}
         onConfirm={handleConfirmAction}
         onBackUp={() => setIsBackingUp(true)}
-        getFallbackFocus={() =>
-          (lastProviderToRemove.current === 'firecrawl'
-            ? byok.toolKeyInputRef
-            : byok.apiKeyInputRef
-          ).current
-        }
+        getFallbackFocus={() => {
+          const field = (
+            lastProviderToRemove.current === 'firecrawl'
+              ? byok.toolKeyInputRef
+              : byok.apiKeyInputRef
+          ).current;
+          field?.scrollIntoView({ block: 'nearest' });
+          return field;
+        }}
       />
     </>
   );
@@ -518,7 +541,7 @@ const UserSettingsDialog = ({
     return (
       <Drawer open={open} onOpenChange={onOpenChange} shouldScaleBackground autoFocus>
         <DrawerContent
-          className="group/settings h-[92dvh] rounded-t-2xl border-t border-border/70 bg-background p-0 shadow-[0_-12px_32px_hsl(var(--foreground)/0.08)] [&>div:first-child]:mt-3 [&>div:first-child]:mb-1 [&>div:first-child]:h-1.5 [&>div:first-child]:w-10"
+          className="group/settings glass-glow h-[92dvh] rounded-t-2xl border-t border-border/70 bg-background p-0 shadow-[0_-12px_32px_hsl(var(--foreground)/0.08)] [&>div:first-child]:mt-3 [&>div:first-child]:mb-1 [&>div:first-child]:h-1.5 [&>div:first-child]:w-10 [&>div:first-child]:bg-muted-foreground/40"
           onEscapeKeyDown={handleEscape}
           onCloseAutoFocus={() => {
             handleContentUnmount();
@@ -577,7 +600,7 @@ const UserSettingsDialog = ({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         ref={contentRef}
-        className="flex h-[min(48rem,calc(100dvh-2rem))] short:h-[calc(100dvh-0.5rem)] w-[calc(100%-2rem)] max-w-4xl flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:rounded-2xl"
+        className="glass-glow glass-light flex h-[min(60rem,calc(100dvh-5.25rem))] low:h-[calc(100dvh-2rem)] short:h-[calc(100dvh-0.5rem)] w-[calc(100%-2rem)] max-w-4xl flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:rounded-2xl"
         onEscapeKeyDown={handleEscape}
         onOpenAutoFocus={(event) => {
           returnFocus.onOpenAutoFocus();
@@ -607,7 +630,7 @@ const UserSettingsDialog = ({
           </div>
           <div className="flex min-w-0 flex-1 flex-col">
             <div className="min-h-0 flex-1">{panels}</div>
-            <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border/60 px-6 py-3 short:sr-only">
+            <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border/60 px-6.5 py-3 short:sr-only">
               <SavedStatus saved={saved} note={note} />
               <Button type="button" className="short:hidden" onClick={() => onOpenChange(false)}>
                 Done

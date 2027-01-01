@@ -167,7 +167,7 @@ const AssistantsSection = ({
           }}
         />
       ) : (
-        <div className="grid gap-3">
+        <div className="grid gap-4">
           {discarded && (
             <div className="flex items-center gap-3 rounded-lg border border-border/60 bg-(--glass-inset) py-1.5 pr-1.5 pl-3">
               <p className="min-w-0 flex-1 text-sm text-muted-foreground">Changes discarded.</p>
@@ -192,7 +192,7 @@ const AssistantsSection = ({
             </div>
           )}
           {rows.length ? (
-            <ul className="grid gap-2">
+            <ul className="grid gap-2.5">
               {rows.map((assistant) =>
                 deletedIds.has(assistant.id) && !savedIds.has(assistant.id) ? (
                   <li

@@ -103,7 +103,11 @@ const SegmentedControl = <T extends string | number>({
         aria-hidden="true"
         style={{ ...columns, clipPath }}
         className={cn(
-          'pointer-events-none absolute inset-0.5 grid rounded-md bg-card text-foreground transition-[clip-path] duration-250 ease-[var(--ease-in-out)] motion-reduce:transition-none dark:bg-accent',
+          'pointer-events-none absolute inset-0.5 grid rounded-md transition-[clip-path] duration-250 ease-[var(--ease-in-out)] motion-reduce:transition-none',
+          // Gray while locked, as a switch is.
+          disabled
+            ? 'bg-muted-foreground/25 text-foreground ring-1 ring-muted-foreground/50 ring-inset'
+            : 'bg-primary text-primary-foreground',
           selected < 0 && 'invisible'
         )}>
         {options.map((option) => (

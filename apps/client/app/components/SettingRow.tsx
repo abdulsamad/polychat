@@ -38,7 +38,7 @@ const SettingRow = ({
   );
 
   return (
-    <div className={cn('grid', isFlat ? 'gap-1' : 'gap-2')}>
+    <div className={cn('grid', isFlat ? 'gap-1' : 'gap-2.5')}>
       {isFlat ? (
         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2">
           <span className="flex items-center gap-1">

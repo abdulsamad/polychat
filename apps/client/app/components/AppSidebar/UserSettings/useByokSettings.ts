@@ -50,6 +50,8 @@ interface UseByokSettingsOptions {
   open: boolean;
   accountId: string;
   confirm: ConfirmState;
+  /** Says in the footer of Settings what was done. */
+  onDone: (text: string) => void;
 }
 
 /**
@@ -75,7 +77,8 @@ interface KeyToSave {
 }
 
 /** Where focus goes once a change has rendered. */
-type FocusTarget = 'card' | 'undo' | VaultKeyId;
+type FocusTarget =
+  'card' | 'undo' | 'field' | 'tool-field' | 'passphrase' | 'first-key' | VaultKeyId;
 
 const untilReload = 'Works until you reload or close this tab.';
 const keyLabel = (id: VaultKeyId) =>
@@ -159,13 +162,14 @@ const describeSetupError = (error: unknown): SetupProblem => {
   }
 };
 
-export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOptions) => {
+export const useByokSettings = ({ open, accountId, confirm, onDone }: UseByokSettingsOptions) => {
   const [vaultExists, setVaultExists] = useState(false);
   // A check that answers while Settings is open shows with the keys, since a toast would sit
   // over the dialog; one that answers after it closed is a toast.
   const [keyNotice, setKeyNotice] = useState<KeyNotice | null>(null);
   const isOpenRef = useRef(open);
   isOpenRef.current = open;
+  const done = (text: string) => (isOpenRef.current ? onDone(text) : toast.success(text));
   const report = (notice: KeyNotice | null) => {
     if (!notice) return;
     if (isOpenRef.current) {
@@ -230,6 +234,7 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
   // A key used without saving that was just removed. Settings offers Undo in its place: a toast
   // can't, since the open dialog makes everything outside it inert.
   const [removedKey, setRemovedKey] = useState<KeyToSave | null>(null);
+  const changePassphraseRef = useRef<HTMLButtonElement>(null);
   const undoRef = useRef<HTMLButtonElement>(null);
   const [requestedProvider, setRequestedProvider] = useAtom(byokProviderRequestAtom);
   const setByokHint = useSetAtom(byokHintAtom);
@@ -274,22 +279,34 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     setKeyNotice(null);
   }, [accountId]);
 
-  // Runs after the change that removed the pressed button has rendered its replacement.
-  useEffect(() => {
+  const movePendingFocus = () => {
     const target = pendingFocus.current;
     if (!target) return;
+    const findKey = (id?: VaultKeyId) => {
+      const selector = id ? `[data-provider="${id}"]` : '[data-provider]';
+      const lists = id ? [isToolKey(id) ? toolListRef : keyListRef] : [keyListRef, toolListRef];
+      return lists
+        .map((list) => list.current?.querySelector<HTMLElement>(selector))
+        .find((row) => row);
+    };
+    const places = {
+      undo: undoRef,
+      card: connectedCardRef,
+      field: apiKeyInputRef,
+      'tool-field': toolKeyInputRef,
+      passphrase: changePassphraseRef,
+    };
     const element =
-      target === 'undo'
-        ? undoRef.current
-        : target === 'card'
-          ? connectedCardRef.current
-          : (isToolKey(target) ? toolListRef : keyListRef).current?.querySelector<HTMLElement>(
-              `[data-provider="${target}"]`
-            );
+      target in places
+        ? places[target as keyof typeof places].current
+        : findKey(target === 'first-key' ? undefined : (target as VaultKeyId));
     if (!element) return;
     pendingFocus.current = null;
     element.focus();
-  }, [
+  };
+
+  // Runs after the change that removed the pressed button has rendered its replacement.
+  useEffect(movePendingFocus, [
     configuredProviderIds,
     usableProviders,
     openRouterKey,
@@ -298,6 +315,14 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     isReplacingToolKey,
     removedKey,
   ]);
+
+  // Not for a key's row, which is drawn again once the key is known to be saved.
+  useEffect(() => {
+    const target = pendingFocus.current;
+    if (target === 'passphrase' || target === 'card' || target?.endsWith('field')) {
+      movePendingFocus();
+    }
+  }, [passphraseFormFor, unlockMethods]);
 
   const pickProvider = (next: ByokProvider) => {
     // Ollama's field shows its text, which must never be a key typed for another provider.
@@ -433,10 +458,7 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
       return;
     }
     const label = keyLabel(savedProvider);
-    toast.success(
-      persistent ? `${label} key saved on this device` : `${label} key ready`,
-      persistent ? undefined : { description: untilReload }
-    );
+    done(persistent ? `${label} key saved` : `${label} key ready until you reload`);
     // Only a pasted key can be mistyped; the others came from the provider or were checked.
     if (source !== 'connected')
       void checkPastedKey({ provider: savedProvider, value }, persistent).then(report);
@@ -482,7 +504,8 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     const ready = await confirmPasskeyDraft(draft);
     if (forVault === 'existing') {
       await addPasskey(accountId, ready);
-      toast.success('Passkey added');
+      pendingFocus.current = 'passphrase';
+      done('Passkey added');
       return;
     }
     const key = readKey(source);
@@ -537,9 +560,11 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
 
   const handleRemovePasskey = async (id: string) => {
     try {
+      pendingFocus.current = 'passphrase';
       await removePasskey(accountId, id);
-      toast.success('Passkey removed');
+      done('Passkey removed');
     } catch (error) {
+      pendingFocus.current = null;
       toast.error(error instanceof Error ? error.message : "Couldn't remove this passkey.");
     }
   };
@@ -556,6 +581,14 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     setPassphrase('');
     setConfirmPassphrase('');
     setSetupError(null);
+  };
+
+  const handleCancelPassphrase = () => {
+    pendingFocus.current =
+      passphraseFormFor === 'existing'
+        ? 'passphrase'
+        : ({ connected: 'card', tool: 'tool-field', field: 'field' } as const)[saveSource];
+    closePassphraseForm();
   };
 
   const handleSubmitPassphrase = async () => {
@@ -575,8 +608,9 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
         await afterKeySaved(key, true, saveSource);
       } else {
         await savePassphrase(accountId, passphrase);
+        pendingFocus.current = 'passphrase';
         closePassphraseForm();
-        toast.success('Backup passphrase saved');
+        done('Passphrase saved');
       }
     } catch (error) {
       setSetupError(error instanceof Error ? error.message : "Couldn't save the passphrase.");
@@ -587,9 +621,11 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
 
   const handleRemovePassphrase = async () => {
     try {
+      pendingFocus.current = 'passphrase';
       await removePassphrase(accountId);
-      toast.success('Backup passphrase removed');
+      done('Passphrase removed');
     } catch (error) {
+      pendingFocus.current = null;
       toast.error(error instanceof Error ? error.message : "Couldn't remove the passphrase.");
     }
   };
@@ -607,7 +643,7 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
       await removeProviderKey(accountId, providerToRemove);
       setKeyNotice((notice) => (notice?.provider === providerToRemove ? null : notice));
       await refreshVault();
-      toast.success(`${keyLabel(providerToRemove)} key removed`);
+      done(`${keyLabel(providerToRemove)} key removed`);
     } catch {
       toast.error("Couldn't remove this key.");
     } finally {
@@ -642,7 +678,7 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
         return;
       }
       (source === 'tool' ? setToolKey : setApiKey)(clipboardValue.trim());
-      toast.success('Key pasted');
+      done('Key pasted');
     } catch {
       toast.error("Couldn't read the clipboard. Paste the key into the field instead.");
     }
@@ -662,7 +698,7 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
       await resetVault(accountId);
       clearVaultState();
       await refreshVault();
-      toast.success('Saved keys removed');
+      done('Saved keys removed');
     } catch {
       toast.error("Couldn't remove the saved keys.");
     } finally {
@@ -674,6 +710,12 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
   const handleLock = () => {
     lockSavedKeys();
     setVaultUnlocked(false);
+    done('Keys locked');
+  };
+
+  const handleUnlocked = () => {
+    pendingFocus.current = 'first-key';
+    done('Keys unlocked');
   };
 
   return {
@@ -718,6 +760,7 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     removedKey,
     keyNotice,
     undoRef,
+    changePassphraseRef,
     handleConnectOpenRouter,
     handleDisconnectOpenRouter,
     handleForgetSessionKey,
@@ -731,7 +774,7 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     handleCancelPasskey,
     handleRemovePasskey,
     openPassphraseForm,
-    closePassphraseForm,
+    handleCancelPassphrase,
     handleSubmitPassphrase,
     handleRemovePassphrase,
     handleRemoveKey,
@@ -740,6 +783,7 @@ export const useByokSettings = ({ open, accountId, confirm }: UseByokSettingsOpt
     handleRemoveSavedKeys,
     handleConfirmRemoveSavedKeys,
     handleLock,
+    handleUnlocked,
     clearVaultState,
   };
 };
