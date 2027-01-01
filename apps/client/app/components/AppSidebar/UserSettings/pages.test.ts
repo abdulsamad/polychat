@@ -50,3 +50,14 @@ test('search puts settings with the word in their name first', () => {
   assert.deepEqual(labels('- &'), []);
   assert.deepEqual(labels('zzz'), []);
 });
+
+test('words about unlocking lead to the keys until some are saved', () => {
+  for (const query of ['passkey', 'passphrase', 'lock', 'remove saved']) {
+    assert.deepEqual(labels(query), ['Provider keys'], query);
+    assert.deepEqual(
+      findSettings(query, true).map(({ label }) => label),
+      ['Ways to unlock'],
+      query
+    );
+  }
+});

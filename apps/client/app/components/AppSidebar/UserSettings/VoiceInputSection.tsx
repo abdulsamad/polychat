@@ -214,7 +214,7 @@ const VoiceInputSection = ({ sectionRef, onSaved }: VoiceInputSectionProps) => {
       description="How your speech is turned into text."
       hasRows>
       <div className={row}>
-        <span className="grid gap-1">
+        <span className="grid gap-1.5">
           <label htmlFor={`${id}-language`} className="text-sm font-medium">
             Language you speak
           </label>
@@ -257,7 +257,7 @@ const VoiceInputSection = ({ sectionRef, onSaved }: VoiceInputSectionProps) => {
       {canRun && (
         <div className="grid gap-3">
           <div className={row}>
-            <div className="grid gap-1">
+            <div className="grid gap-1.5">
               <h4 className="text-sm font-medium">Better voice input</h4>
               <p role="status" className={note}>
                 {!pack
@@ -295,7 +295,7 @@ const VoiceInputSection = ({ sectionRef, onSaved }: VoiceInputSectionProps) => {
       {canRun && (
         <Collapsible>
           <CollapsibleTrigger className="group flex w-full items-center justify-between gap-3 rounded-md text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-11">
-            <span className="grid gap-1">
+            <span className="grid gap-1.5">
               <span className="text-sm font-medium">More language packs</span>
               <span role="status" className={note}>
                 {othersNote}
@@ -307,16 +307,16 @@ const VoiceInputSection = ({ sectionRef, onSaved }: VoiceInputSectionProps) => {
             />
           </CollapsibleTrigger>
           <CollapsibleContent>
-            <ul className="mt-3 divide-y divide-border/60 border-t border-border/60">
+            <ul className="mt-4 divide-y divide-border/60 border-t border-border/60">
               {others.map((other) => {
                 const hasNote = problem?.pack === other || isPackChosen(other);
                 const hasLanguages = kept.has(other.file.name) && !isInUse && !isDetecting;
                 const hasDetails = hasNote || hasLanguages;
                 return (
-                  <li key={other.file.name} className="grid gap-3 py-3 last:pb-0">
+                  <li key={other.file.name} className="grid gap-3 py-4 last:pb-0">
                     {/* A long name wraps and its button stays beside it, unless enlarged text leaves
                         no room for a word. On a phone the details get the full width below both. */}
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:grid sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-x-6">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 sm:grid sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-x-6">
                       <h4
                         className={cn(
                           'flex-1 text-sm font-medium text-pretty',
@@ -328,7 +328,7 @@ const VoiceInputSection = ({ sectionRef, onSaved }: VoiceInputSectionProps) => {
                         {renderAction(other, true)}
                       </div>
                       {hasDetails && (
-                        <div className="grid w-full gap-1 sm:self-start">
+                        <div className="grid w-full gap-1.5 sm:self-start">
                           {hasNote && (
                             <p className={note}>
                               {problem?.pack === other

@@ -10,14 +10,21 @@ interface SettingsSearchProps {
   query: string;
   onQueryChange: (query: string) => void;
   onPick: (entry: SettingsEntry) => void;
+  hasSavedKeys: boolean;
   className?: string;
 }
 
 /** Finds one setting by name. While it has a query, its results stand in for the pages. */
-const SettingsSearch = ({ query, onQueryChange, onPick, className }: SettingsSearchProps) => {
+const SettingsSearch = ({
+  query,
+  onQueryChange,
+  onPick,
+  hasSavedKeys,
+  className,
+}: SettingsSearchProps) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const isSearching = query.trim() !== '';
-  const results = findSettings(query);
+  const results = findSettings(query, hasSavedKeys);
 
   return (
     <Command

@@ -3,10 +3,14 @@ import { type ClassValue, clsx } from 'clsx';
 import { extendTailwindMerge } from 'tailwind-merge';
 
 // A background passed to a glass surface (`app.css`) makes it solid.
-const twMerge = extendTailwindMerge<'glass'>({
+const twMerge = extendTailwindMerge<'glass' | 'glass-card'>({
   extend: {
-    classGroups: { glass: ['glass-panel', 'glass-window'] },
-    conflictingClassGroups: { 'bg-color': ['glass'] },
+    classGroups: { glass: ['glass-panel', 'glass-window'], 'glass-card': ['glass-card'] },
+    conflictingClassGroups: {
+      'bg-color': ['glass', 'glass-card'],
+      // It brings its own, in place of those of `ui/card.tsx`.
+      'glass-card': ['bg-color', 'shadow'],
+    },
   },
 });
 

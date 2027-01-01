@@ -58,7 +58,7 @@ const SwitchRow = ({ title, description, more, checked, disabled, onChange }: Sw
         'flex items-center justify-between gap-3',
         disabled ? 'cursor-not-allowed' : 'cursor-pointer'
       )}>
-      <span className="grid flex-1 gap-1">
+      <span className="grid flex-1 gap-1.5">
         <span className="flex items-center gap-1">
           <span id={`${id}-title`} className="text-sm leading-tight font-medium">
             {title}
@@ -275,7 +275,7 @@ const MemoriesSection = ({ sectionRef, onSaved }: MemoriesSectionProps) => {
             disabled={!config.usesMemories}
             onChange={(sharesMemoriesWithFreeModels) => void flip({ sharesMemoriesWithFreeModels })}
           />
-          <div className="grid gap-3">
+          <div className="grid gap-4">
             <p role="status" className="sr-only">
               {status}
             </p>
@@ -314,7 +314,7 @@ const MemoriesSection = ({ sectionRef, onSaved }: MemoriesSectionProps) => {
                 )}
                 {rows.length > 0 && (
                   <>
-                    <ul className="grid gap-2" aria-label="Your memories">
+                    <ul className="grid gap-2.5" aria-label="Your memories">
                       {shownRows.map((memory) => {
                         const undoable = deleted.find(({ id }) => id === memory.id);
                         return (
