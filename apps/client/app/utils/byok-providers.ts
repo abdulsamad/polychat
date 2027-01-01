@@ -1180,8 +1180,9 @@ export const streamByokText = async ({
       toolChoice: config.toolChoice,
       maxOutputTokens: replyLimit,
       topP: ignoredSampling.topP ? undefined : config.topP,
-      frequencyPenalty: config.frequencyPenalty,
-      presencePenalty: config.presencePenalty,
+      // The Gemini API takes no penalties, and the SDK drops them only for models it lists.
+      frequencyPenalty: providerName === 'google' ? undefined : config.frequencyPenalty,
+      presencePenalty: providerName === 'google' ? undefined : config.presencePenalty,
       abortSignal:
         project && closesAllTools
           ? anySignal([lateWebCall.signal, ...(signal ? [signal] : [])])

@@ -433,6 +433,25 @@ test('a thinking level reaches each provider in its own request field', async ()
   assert.equal((await send('openrouter', 'openai/gpt-5')).reasoning, undefined);
 });
 
+test('Gemini gets no penalties, in models the SDK does not list yet too', async () => {
+  const send = async (provider: 'google' | 'openai', model: string, profile: string) => {
+    const calls = stubFetch(() => new Response(null, { status: 400 }));
+    await webChat(provider, model, { profile: profile as never })
+      .then(readAll)
+      .catch(() => undefined);
+    return calls[0].body;
+  };
+  for (const profile of ['developer', 'doctor', 'legal-advisor']) {
+    for (const model of ['gemini-helium', 'gemini-3.5-flash-lite']) {
+      const { generationConfig } = await send('google', model, profile);
+      assert.equal(typeof generationConfig.temperature, 'number', model);
+      assert.equal(generationConfig.frequencyPenalty, undefined, model);
+      assert.equal(generationConfig.presencePenalty, undefined, model);
+    }
+  }
+  assert.equal((await send('openai', 'gpt-test', 'developer')).frequency_penalty, 0.2);
+});
+
 test('Claude is asked to cache the chat before the new prompt, and nothing else is', async () => {
   const send = async (provider: 'anthropic' | 'openrouter' | 'openai', model: string) => {
     const calls = stubFetch(() => textReply('Hi'));
