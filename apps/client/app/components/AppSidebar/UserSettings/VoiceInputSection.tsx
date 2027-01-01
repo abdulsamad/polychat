@@ -6,6 +6,7 @@ import { findLanguage, languages } from 'utils';
 
 import { configAtom, enqueuePersistence, voiceConversationAtom, voiceInputAtom } from '@/store';
 import { useVoicePacks } from '@/hooks/useVoicePacks';
+import { cn } from '@/utils';
 import { keepStorage } from '@/utils/keep-storage';
 import { getFailedSaves } from '@/utils/save-status';
 import {
@@ -53,7 +54,7 @@ const GONE_TEXT =
 
 const row = 'flex flex-wrap items-center justify-between gap-x-6 gap-y-2 sm:flex-nowrap';
 const note = 'text-xs text-pretty text-muted-foreground';
-const button = 'min-w-36 shrink-0 pointer-coarse:h-11';
+const button = 'min-w-29 shrink-0 sm:min-w-36 pointer-coarse:h-11';
 
 const listNames = new Intl.ListFormat('en', { type: 'conjunction' });
 const getPackLanguages = (pack: VoicePack) => languages.filter(({ code }) => pack.languages[code]);
@@ -131,7 +132,7 @@ const VoiceInputSection = ({ sectionRef, onSaved }: VoiceInputSectionProps) => {
     );
   };
 
-  const renderAction = (shown: VoicePack) => {
+  const renderAction = (shown: VoicePack, isInList = false) => {
     if (running?.pack === shown) {
       return (
         <Button
@@ -167,7 +168,11 @@ const VoiceInputSection = ({ sectionRef, onSaved }: VoiceInputSectionProps) => {
         disabled={Boolean(running)}
         onClick={() => void download(shown)}>
         <DownloadIcon aria-hidden="true" className="size-4" />
-        Download {toMegabytes(getDownloadSize(shown))} MB
+        {/* In the list on a phone, the word would take the room of the name beside it. */}
+        <span>
+          <span className={cn(isInList && 'max-sm:hidden')}>Download </span>
+          {toMegabytes(getDownloadSize(shown))} MB
+        </span>
       </Button>
     );
   };
@@ -303,38 +308,55 @@ const VoiceInputSection = ({ sectionRef, onSaved }: VoiceInputSectionProps) => {
           </CollapsibleTrigger>
           <CollapsibleContent>
             <ul className="mt-4 divide-y divide-border/60 border-t border-border/60">
-              {others.map((other) => (
-                <li key={other.file.name} className="grid gap-3 py-4 last:pb-0">
-                  <div className={row}>
-                    <div className="grid gap-1.5">
-                      <h4 className="text-sm font-medium">{getPackName(other)}</h4>
-                      {(problem?.pack === other || isPackChosen(other)) && (
-                        <p className={note}>
-                          {problem?.pack === other
-                            ? PROBLEM_TEXT[problem.kind]
-                            : isGone(other)
-                              ? GONE_TEXT
-                              : isDetecting
-                                ? 'Downloaded. Just speak.'
-                                : `Downloaded, but not in use, as you speak ${languageName}.`}
-                        </p>
-                      )}
-                      {isGone(other) && renderTurnOff(other)}
-                      {kept.has(other.file.name) && !isInUse && !isDetecting && (
-                        <p className={`flex flex-wrap gap-x-3 gap-y-1 ${note}`}>
-                          {getPackLanguages(other).map(({ code, text }) => (
-                            <InlineButton key={code} onClick={() => void pickLanguage(code)}>
-                              Speak {text}
-                            </InlineButton>
-                          ))}
-                        </p>
+              {others.map((other) => {
+                const hasNote = problem?.pack === other || isPackChosen(other);
+                const hasLanguages = kept.has(other.file.name) && !isInUse && !isDetecting;
+                const hasDetails = hasNote || hasLanguages;
+                return (
+                  <li key={other.file.name} className="grid gap-3 py-4 last:pb-0">
+                    {/* A long name wraps and its button stays beside it, unless enlarged text leaves
+                        no room for a word. On a phone the details get the full width below both. */}
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 sm:grid sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-x-6">
+                      <h4
+                        className={cn(
+                          'flex-1 text-sm font-medium text-pretty',
+                          hasDetails && 'sm:self-end'
+                        )}>
+                        {getPackName(other)}
+                      </h4>
+                      <div className={cn('ml-auto flex', hasDetails && 'sm:row-span-2')}>
+                        {renderAction(other, true)}
+                      </div>
+                      {hasDetails && (
+                        <div className="grid w-full gap-1.5 sm:self-start">
+                          {hasNote && (
+                            <p className={note}>
+                              {problem?.pack === other
+                                ? PROBLEM_TEXT[problem.kind]
+                                : isGone(other)
+                                  ? GONE_TEXT
+                                  : isDetecting
+                                    ? 'Downloaded. Just speak.'
+                                    : `Downloaded, but not in use, as you speak ${languageName}.`}
+                            </p>
+                          )}
+                          {isGone(other) && renderTurnOff(other)}
+                          {hasLanguages && (
+                            <p className={`flex flex-wrap gap-x-3 gap-y-1 ${note}`}>
+                              {getPackLanguages(other).map(({ code, text }) => (
+                                <InlineButton key={code} onClick={() => void pickLanguage(code)}>
+                                  Speak {text}
+                                </InlineButton>
+                              ))}
+                            </p>
+                          )}
+                        </div>
                       )}
                     </div>
-                    {renderAction(other)}
-                  </div>
-                  {renderProgress(other)}
-                </li>
-              ))}
+                    {renderProgress(other)}
+                  </li>
+                );
+              })}
             </ul>
           </CollapsibleContent>
         </Collapsible>
