@@ -35,7 +35,7 @@ const SettingsNav = ({ pages, page, onPick, isRow = false }: SettingsNavProps) =
       className={
         isRow
           ? 'grid grid-cols-[repeat(5,minmax(44px,auto))] gap-1 px-2 pt-1'
-          : 'grid gap-1.5 short:gap-1'
+          : 'grid gap-1.5 low:gap-1'
       }>
       {pages.map(({ id, label, shortLabel, contents, icon: Icon }) => {
         const isCurrent = id === page;
@@ -50,7 +50,7 @@ const SettingsNav = ({ pages, page, onPick, isRow = false }: SettingsNavProps) =
               'group/page relative isolate active:scale-100',
               isRow
                 ? 'h-14 min-w-0 flex-col gap-1 rounded-xl px-0.5 text-[0.6875rem] text-muted-foreground short:h-11 short:flex-row short:gap-1.5'
-                : 'h-auto justify-start gap-3 rounded-lg px-3 py-2.5 text-left short:py-2',
+                : 'h-auto justify-start gap-3 rounded-lg px-3 py-2.5 text-left low:py-2',
               isCurrent &&
                 'text-primary-foreground hover:bg-transparent hover:text-primary-foreground'
             )}
