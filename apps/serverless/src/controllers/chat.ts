@@ -155,6 +155,9 @@ const chat = async (c: Context<AppContext>) => {
       ? getHostedReasoning(config.reasoning)
       : undefined;
 
+    // The Gemini API takes no penalties, and the SDK drops them only for models it lists.
+    const isGemini = model.startsWith('gemini');
+
     const result = streamText({
       model: modelInstance,
       instructions: config.prompt,
@@ -168,13 +171,13 @@ const chat = async (c: Context<AppContext>) => {
       // Hosted models run on the server's keys: a chat can lower the reply limit, not raise it.
       maxOutputTokens: Math.min(config.maxTokens ?? DEFAULT_MAX_TOKENS, DEFAULT_MAX_TOKENS),
       topP: config.topP,
-      frequencyPenalty: config.frequencyPenalty,
-      presencePenalty: config.presencePenalty,
+      frequencyPenalty: isGemini ? undefined : config.frequencyPenalty,
+      presencePenalty: isGemini ? undefined : config.presencePenalty,
       stopSequences: config.stopSequences,
       maxRetries,
       // OpenRouter slugs (they contain a '/') take the thinking level in their own options.
       reasoning: model.includes('/') ? undefined : reasoning,
-      providerOptions: model?.startsWith('gemini')
+      providerOptions: isGemini
         ? {
             google: {
               safetySettings: [

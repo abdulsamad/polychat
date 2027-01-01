@@ -131,7 +131,7 @@ test('Models are told the date, the same words all day, except the translator', 
 
   assert.equal(getToday(new Date(2027, 0, 5, 0, 1)), '2027-01-05');
   assert.equal(getToday(new Date(2027, 0, 5, 23, 59)), '2027-01-05');
-  const request = { prompt: 'Hi', model: 'gemini-3.8-flash' };
+  const request = { prompt: 'Hi', model: 'gemini-3.5-flash-lite' };
   for (const today of [undefined, getToday()]) {
     assert.ok(chatRequestSchema.safeParse({ ...request, today }).success);
   }
