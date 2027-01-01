@@ -240,6 +240,19 @@
     -webkit-user-select: none;
   }
 
+  /* Android's pull to refresh, in the installed app too. Not on iOS, the only one with the callout
+     property: its installed apps have no such gesture, so the page would just bounce. Off where a
+     stray pull loses something: over a dialog or full screen viewer, and while anything has
+     `data-no-pull`, as only memory holds it. */
+  @supports not (-webkit-touch-callout: none) {
+    @media (pointer: coarse) {
+      html:not(:has([role$='dialog'][data-state='open'], [data-no-pull])),
+      html:not(:has([role$='dialog'][data-state='open'], [data-no-pull])) body {
+        overscroll-behavior: none auto;
+      }
+    }
+  }
+
   /* The privacy and terms pages print black on white, whatever the theme, which next-themes also
      sets inline. */
   @media print {

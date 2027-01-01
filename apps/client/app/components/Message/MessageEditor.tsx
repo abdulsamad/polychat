@@ -69,6 +69,7 @@ const MessageEditor = ({
 
   return (
     <form
+      data-no-pull
       onSubmit={(event) => {
         event.preventDefault();
         send();
