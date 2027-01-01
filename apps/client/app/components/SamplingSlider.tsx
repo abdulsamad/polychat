@@ -139,7 +139,7 @@ const SamplingSlider = ({
   }
 
   return (
-    <div className="grid gap-2">
+    <div className="grid gap-2.5">
       <div className="flex min-h-6 items-center justify-between gap-2 text-xs">
         <span className="text-sm font-medium text-foreground">{label}</span>
         <span className="flex items-center gap-1 text-muted-foreground tabular-nums">

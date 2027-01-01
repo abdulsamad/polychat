@@ -146,7 +146,7 @@ const ReadAloudSection = ({ sectionRef, onSaved }: ReadAloudSectionProps) => {
       hasRows>
       {languages.length > 0 && (
         <div className={row}>
-          <span className="grid gap-1">
+          <span className="grid gap-1.5">
             <label htmlFor={`${id}-language`} className="text-sm font-medium">
               Spoken language
             </label>
@@ -175,7 +175,7 @@ const ReadAloudSection = ({ sectionRef, onSaved }: ReadAloudSectionProps) => {
         </div>
       )}
       <div className={row}>
-        <span className="grid gap-1">
+        <span className="grid gap-1.5">
           <label htmlFor={`${id}-voice`} className="text-sm font-medium">
             Voice
           </label>

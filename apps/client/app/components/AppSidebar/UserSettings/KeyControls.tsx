@@ -180,7 +180,7 @@ export const KeyRow = ({
     tabIndex={-1}
     role="group"
     aria-label={`${label}, ${saved ? 'saved' : 'not saved'}${rejected ? ', not accepted' : ''}`}
-    className="flex items-center justify-between gap-2 rounded-md border border-border/50 bg-muted/30 px-2.5 py-2 outline-none focus-visible:ring-2 focus-visible:ring-ring">
+    className="flex items-center justify-between gap-2 rounded-md border border-border/50 bg-muted/30 px-2.5 py-2.5 outline-none focus-visible:ring-2 focus-visible:ring-ring">
     <span className="flex min-w-0 items-center gap-2 text-sm">
       {isToolKey(providerId) ? (
         <KeyRoundIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />

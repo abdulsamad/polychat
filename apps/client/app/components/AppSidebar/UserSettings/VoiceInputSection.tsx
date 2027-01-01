@@ -209,7 +209,7 @@ const VoiceInputSection = ({ sectionRef, onSaved }: VoiceInputSectionProps) => {
       description="How your speech is turned into text."
       hasRows>
       <div className={row}>
-        <span className="grid gap-1">
+        <span className="grid gap-1.5">
           <label htmlFor={`${id}-language`} className="text-sm font-medium">
             Language you speak
           </label>
@@ -252,7 +252,7 @@ const VoiceInputSection = ({ sectionRef, onSaved }: VoiceInputSectionProps) => {
       {canRun && (
         <div className="grid gap-3">
           <div className={row}>
-            <div className="grid gap-1">
+            <div className="grid gap-1.5">
               <h4 className="text-sm font-medium">Better voice input</h4>
               <p role="status" className={note}>
                 {!pack
@@ -290,7 +290,7 @@ const VoiceInputSection = ({ sectionRef, onSaved }: VoiceInputSectionProps) => {
       {canRun && (
         <Collapsible>
           <CollapsibleTrigger className="group flex w-full items-center justify-between gap-3 rounded-md text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-11">
-            <span className="grid gap-1">
+            <span className="grid gap-1.5">
               <span className="text-sm font-medium">More language packs</span>
               <span role="status" className={note}>
                 {othersNote}
@@ -302,11 +302,11 @@ const VoiceInputSection = ({ sectionRef, onSaved }: VoiceInputSectionProps) => {
             />
           </CollapsibleTrigger>
           <CollapsibleContent>
-            <ul className="mt-3 divide-y divide-border/60 border-t border-border/60">
+            <ul className="mt-4 divide-y divide-border/60 border-t border-border/60">
               {others.map((other) => (
-                <li key={other.file.name} className="grid gap-3 py-3 last:pb-0">
+                <li key={other.file.name} className="grid gap-3 py-4 last:pb-0">
                   <div className={row}>
-                    <div className="grid gap-1">
+                    <div className="grid gap-1.5">
                       <h4 className="text-sm font-medium">{getPackName(other)}</h4>
                       {(problem?.pack === other || isPackChosen(other)) && (
                         <p className={note}>

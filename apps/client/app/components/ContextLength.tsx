@@ -87,7 +87,7 @@ const ContextLength = ({
         open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
       )}>
       <div className="min-h-0 overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 pt-3">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2.5 pt-4">
           <span id={labelId} className="text-xs text-muted-foreground">
             Messages to remember
           </span>
@@ -100,7 +100,7 @@ const ContextLength = ({
             describedBy={captionId}
           />
         </div>
-        <p id={captionId} className="pt-2 text-xs text-muted-foreground">
+        <p id={captionId} className="pt-2.5 text-xs text-muted-foreground">
           {freeModel
             ? `Free models always remember the last ${HOSTED_CONTEXT_MESSAGES}. Own-key models use this setting.`
             : `${
