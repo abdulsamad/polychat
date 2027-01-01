@@ -3,6 +3,7 @@ import { XIcon } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Command, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
+import { useInstallApp } from '@/hooks/useInstallApp';
 import { cn } from '@/utils';
 import { findSettings, getPageOfEntry, type SettingsEntry } from './pages';
 
@@ -24,7 +25,8 @@ const SettingsSearch = ({
 }: SettingsSearchProps) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const isSearching = query.trim() !== '';
-  const results = findSettings(query, hasSavedKeys);
+  const { canInstall } = useInstallApp();
+  const results = findSettings(query, hasSavedKeys, canInstall);
 
   return (
     <Command

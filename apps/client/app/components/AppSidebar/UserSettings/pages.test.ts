@@ -51,6 +51,14 @@ test('search puts settings with the word in their name first', () => {
   assert.deepEqual(labels('zzz'), []);
 });
 
+test('search finds installing only while the browser offers it', () => {
+  assert.ok(!labels('install').includes('Install app'));
+  assert.deepEqual(
+    findSettings('install', false, true).map(({ label }) => label),
+    ['Install app']
+  );
+});
+
 test('words about unlocking lead to the keys until some are saved', () => {
   for (const query of ['passkey', 'passphrase', 'lock', 'remove saved']) {
     assert.deepEqual(labels(query), ['Provider keys'], query);

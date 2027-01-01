@@ -16,6 +16,7 @@ import { setActiveAccount } from '@/utils/byok-vault';
 import AppShell from '@/components/AppShell';
 import VaultUnlockDialog from '@/components/Vault/VaultUnlockDialog';
 import { startEarlyAccount } from '@/utils/offline-account';
+import { watchInstallOffer } from '@/utils/install-app';
 import { keepAppFiles } from '@/utils/offline-app';
 import { getAnonymousWorkspaceAccount } from '@/utils/storage';
 import { appStructuredData, HOME_TITLE, pageMeta } from '@/utils/seo';
@@ -48,8 +49,12 @@ export const links: Route.LinksFunction = () => [
 
 export const HydrateFallback = AppShell;
 
-// Before the first render, so the chats load at once. The build renders this file too.
-if (typeof window !== 'undefined') startEarlyAccount();
+// Before the first render, so the chats load at once and the browser's offer to install isn't missed.
+// The build renders this file too.
+if (typeof window !== 'undefined') {
+  startEarlyAccount();
+  watchInstallOffer();
+}
 
 const App = ({}: Route.ComponentProps) => {
   useEffect(keepAppFiles, []);
