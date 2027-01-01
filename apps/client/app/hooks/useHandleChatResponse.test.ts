@@ -143,7 +143,7 @@ const ask = async (
   }
 };
 const own = { model: 'openai/gpt-5', modelProvider: 'openrouter' } as const;
-const hosted = { model: 'gemini-3.8-flash' } as const;
+const hosted = { model: 'gemini-3.5-flash-lite' } as const;
 const share = (isOn: boolean): IConfig => ({
   ...defaultConfig,
   sharesMemoriesWithFreeModels: isOn,

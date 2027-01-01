@@ -85,7 +85,7 @@ const chat = (
   const thread = getDefaultThread();
   return {
     ...thread,
-    settings: { ...thread.settings, model: 'gemini-3.8-flash', ...settings },
+    settings: { ...thread.settings, model: 'gemini-3.5-flash-lite', ...settings },
     metadata: { ...thread.metadata, ...metadata },
   } as Chat;
 };

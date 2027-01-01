@@ -65,28 +65,10 @@ export const supportedModels = [
     supportsVision: true,
     supportsFiles: true,
   },
-  // Hosted Gemini models: every current chat model on Gemini's free tier.
+  // Hosted Gemini models run on a billed key: the strongest one worth its price, and the cheapest.
   {
-    name: 'gemini-4-hydrogen',
-    text: 'Gemini 4 Hydrogen',
-    type: 'text',
-    provider: 'google',
-    supportsVision: true,
-    supportsFiles: true,
-    supportsReasoning: true,
-  },
-  {
-    name: 'gemini-3.8-flash',
-    text: 'Gemini 3.8 Flash',
-    type: 'text',
-    provider: 'google',
-    supportsVision: true,
-    supportsFiles: true,
-    supportsReasoning: true,
-  },
-  {
-    name: 'gemini-3.6-flash',
-    text: 'Gemini 3.6 Flash',
+    name: 'gemini-helium',
+    text: 'Gemini Helium',
     type: 'text',
     provider: 'google',
     supportsVision: true,
