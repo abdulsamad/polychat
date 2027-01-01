@@ -2,6 +2,7 @@ import { useAtomValue, useSetAtom } from 'jotai';
 import {
   ArchiveIcon,
   BotIcon,
+  DownloadIcon,
   GlobeIcon,
   ImportIcon,
   KeyRoundIcon,
@@ -24,6 +25,7 @@ import { languages } from 'utils';
 import { configAtom, openThreadHasMessagesAtom, threadAtom, threadSettingsOpenAtom } from '@/store';
 import { builtInProfiles } from '@/utils/assistants';
 import { useSettingsPanel } from '@/hooks/useUrlPanel';
+import { useInstallApp } from '@/hooks/useInstallApp';
 import { languageKeywords } from '@/components/AppSidebar/UserSettings/pages';
 import { byokProviders } from '@/components/AppSidebar/UserSettings/shared';
 import type { Action } from './Palette';
@@ -38,7 +40,7 @@ const themes = [
 const CHAT_KEYWORDS =
   'temperature top p context history earlier messages speak results aloud detailed usage bar tokens input output prices cost time speed credits';
 
-/** The parts of Settings. All but the theme only open their place there. */
+/** The parts of Settings. All but the theme and Install app only open their place there. */
 export const useSettingsActions = (): Action[] => {
   const { theme = 'system', setTheme } = useTheme();
   const { language } = useAtomValue(configAtom);
@@ -49,6 +51,7 @@ export const useSettingsActions = (): Action[] => {
   const hasChat = useLocation().pathname === `/${thread?.id}`;
   const setChatSettingsOpen = useSetAtom(threadSettingsOpenAtom);
   const { openSettings } = useSettingsPanel();
+  const { canInstall, install } = useInstallApp();
 
   return [
     ...(hasChat
@@ -75,6 +78,17 @@ export const useSettingsActions = (): Action[] => {
         toast.success('Settings updated');
       },
     })),
+    ...(canInstall
+      ? [
+          {
+            id: 'install',
+            label: 'Install app',
+            keywords: 'pwa home screen desktop download add',
+            icon: DownloadIcon,
+            run: install,
+          },
+        ]
+      : []),
     {
       id: 'language',
       label: 'Response language',

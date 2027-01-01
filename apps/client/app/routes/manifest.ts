@@ -1,6 +1,7 @@
-import { POLYCHAT_APP_DESCRIPTION, POLYCHAT_APP_NAME } from 'utils';
+import { POLYCHAT_APP_NAME, POLYCHAT_INSTALL_DESCRIPTION } from 'utils';
 
 import { THEME_COLORS } from '@/components/ThemeProvider';
+import { installScreenshots } from '@/utils/install-screenshots';
 
 const icon = (file: string, size: number, purpose: 'any' | 'maskable' = 'any') => ({
   src: `/${file}`,
@@ -16,7 +17,7 @@ export const loader = () =>
     {
       name: `${POLYCHAT_APP_NAME} - The AI Chat App`,
       short_name: POLYCHAT_APP_NAME,
-      description: POLYCHAT_APP_DESCRIPTION,
+      description: POLYCHAT_INSTALL_DESCRIPTION,
       start_url: '/',
       display: 'standalone',
       background_color: THEME_COLORS.light,
@@ -26,6 +27,7 @@ export const loader = () =>
         ...[192, 512].map((size) => icon(`maskable-${size}x${size}.png`, size, 'maskable')),
       ],
       categories: ['productivity', 'ai', 'chat'],
+      screenshots: installScreenshots,
       orientation: 'portrait',
       prefer_related_applications: false,
     },

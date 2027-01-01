@@ -79,6 +79,7 @@ export const settingsPages: SettingsPage[] = [
 
 const pageOfSection: Record<UserSettingsScrollTarget, SettingsPageId> = {
   appearance: 'general',
+  install: 'general',
   language: 'general',
   'voice-input': 'general',
   'read-aloud': 'general',
@@ -115,6 +116,8 @@ export interface SettingsEntry {
   /** More words for it while no keys are saved, when what they name isn't there yet. */
   keywordsWithoutKeys?: string;
   needsSavedKeys?: boolean;
+  /** Only there while the browser offers to install the app. */
+  needsInstallOffer?: boolean;
   /** A whole page, which starts with this section. */
   isPage?: boolean;
 }
@@ -137,6 +140,12 @@ const entries: SettingsEntry[] = [
     isPage: true,
   })),
   { label: 'Theme', section: 'appearance', keywords: 'appearance light dark system mode look' },
+  {
+    label: 'Install app',
+    section: 'install',
+    keywords: 'pwa home screen desktop download add',
+    needsInstallOffer: true,
+  },
   {
     label: 'Response language',
     section: 'language',
@@ -241,11 +250,14 @@ export const getPageOfEntry = ({ section }: SettingsEntry) =>
   settingsPages.find(({ id }) => id === pageOfSection[section]);
 
 /** Settings whose name matches come before those that only have another word for it. */
-export const findSettings = (typed: string, hasSavedKeys = false) => {
+export const findSettings = (typed: string, hasSavedKeys = false, canInstall = false) => {
   // Names are matched by their words: "built-in" is two, and the "&" in a name is none.
   const query = typed.replace(/[^\p{L}\p{N}.]+/gu, ' ');
   if (!query.trim()) return [];
-  const offered = entries.filter(({ needsSavedKeys }) => hasSavedKeys || !needsSavedKeys);
+  const offered = entries.filter(
+    ({ needsSavedKeys, needsInstallOffer }) =>
+      (hasSavedKeys || !needsSavedKeys) && (canInstall || !needsInstallOffer)
+  );
   const wordsOf = ({ label, keywords = '', keywordsWithoutKeys = '' }: SettingsEntry) =>
     `${label} ${keywords} ${hasSavedKeys ? '' : keywordsWithoutKeys}`;
   const named = offered.filter(({ label }) => startsWords(label, query));

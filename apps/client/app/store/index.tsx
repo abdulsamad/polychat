@@ -152,6 +152,7 @@ export const NO_CHAT_SEARCH = { isOpen: false, query: '', scrollTop: 0 };
 export const chatSearchAtom = atom(NO_CHAT_SEARCH);
 export const userSettingsScrollTargets = [
   'appearance',
+  'install',
   'assistants',
   'byok',
   'tools',
