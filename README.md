@@ -4,10 +4,10 @@
 
 # PolyChat
 
+### Local-First LLM Evaluation & Multi-Model Workbench
+
 [![Compare up to 8 models](https://img.shields.io/badge/compare-up_to_8_models-6554d9?style=for-the-badge&labelColor=2d2a4a)](#evaluate-models)
 [![Python runs in your browser on WebAssembly](https://img.shields.io/badge/Python-WebAssembly_in_your_browser-6554d9?style=for-the-badge&labelColor=2d2a4a&logo=python&logoColor=white)](#how-it-works)
-
-### Local-First LLM Evaluation & Multi-Model Workbench
 
 Compare up to eight models, judge them blind, and measure speed and cost.
 
