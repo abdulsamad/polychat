@@ -129,13 +129,16 @@ export interface SlotProblem {
  * The problem of each slot that blocks a run, shown on that slot's panes. A slot has at most one,
  * in the order to fix them. Only the later of two identical slots is flagged, and only the slots
  * that push the run past the shared limit. `unknownBecause` says why a model may not be known yet.
+ * `areNamesHidden` leaves duplicates out: a retry can make one in a blind run, and saying so would
+ * tell which panes share a model.
  */
 export const getSlotProblems = (
   slots: readonly CompareSlot[],
   runnableModels: readonly ModelOption[],
   findModel: FindModel,
   isSharedModel: (name: string) => boolean,
-  unknownBecause?: UnknownModelReason
+  unknownBecause?: UnknownModelReason,
+  areNamesHidden = false
 ) => {
   const problems = new Map<string, SlotProblem>();
   const runnable = new Set(runnableModels.map(({ name }) => name));
@@ -145,7 +148,7 @@ export const getSlotProblems = (
   for (const { id, model, settings, samples = 1 } of slots) {
     const option = findModel(model);
     const key = configurationKey(model, settings);
-    const isDuplicate = seen.has(key);
+    const isDuplicate = !areNamesHidden && seen.has(key);
     seen.add(key);
     if (!option && unknownBecause) {
       const { title, hint } = unknownModelProblems[unknownBecause];

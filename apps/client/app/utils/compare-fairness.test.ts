@@ -307,6 +307,18 @@ test('a suite ranks complete answers, and still adds up everything spent', () =>
   assert.deepEqual([voted, unvotedRunIds], [1, ['2']]);
 });
 
+test('what a retry replaced is in what a suite spent, and not in who was cheapest', () => {
+  const { models, bests, totalCost } = report([
+    run([column('a', { replaced: [{ costUsd: 0.05 }] }), column('b', { costUsd: 0.02 })], {
+      suite: suite(0),
+    }),
+  ]);
+  const a = models.find(({ model }) => model === 'a')!;
+  assert.equal(a.totalCost?.usd.toFixed(2), '0.06');
+  assert.equal(totalCost?.usd.toFixed(2), '0.08');
+  assert.equal(bests.cost, a.key);
+});
+
 test('a blind suite is not kept hidden by a prompt that nobody can vote on', () => {
   const unanswered = run([column('a', cutOff), column('b', { status: 'failed', content: '' })], {
     id: '1',

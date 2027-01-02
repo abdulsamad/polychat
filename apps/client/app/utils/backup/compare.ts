@@ -27,6 +27,7 @@ import {
   type ICompareSuite,
   type ICompareVote,
   type ICompareVoteResult,
+  type ReplacedAnswer,
 } from '@/utils/storage';
 import { MAX_COMPARE_MODELS } from '@/utils/compare-slots';
 import { pythonRunSchema } from '@/utils/python/results';
@@ -72,6 +73,24 @@ const rubric = optional(
   exact<CompareRubric>({ correctness: score, clarity: score, conciseness: score })
 );
 
+const replacedSchema: z.ZodType<ReplacedAnswer> = exact<ReplacedAnswer>({ usage, costUsd: amount });
+
+const voteResultSchema = exact<ICompareVoteResult>({
+  columnId: optional(z.string()),
+  model: text<ICompareVoteResult['model']>(),
+  provider,
+  ttftMs: z.number().nullable(),
+  totalMs: z.number().nullable(),
+  usage,
+  costUsd: amount,
+  finishReason: optional(z.string()),
+  ranPython: flag,
+  rubric,
+  failed: z.boolean(),
+  stopped: flag,
+  pythonDidNotLoad: flag,
+});
+
 const columnSchema = exact<ICompareRunColumn>({
   id: idSchema,
   model: text<ICompareRunColumn['model']>(),
@@ -112,11 +131,13 @@ const columnSchema = exact<ICompareRunColumn>({
   finishReason: optional(z.string()),
   servedModelId: optional(z.string()),
   costUsd: amount,
+  replaced: optional(z.array(replacedSchema)),
+  votedAs: optional(voteResultSchema),
   rubric,
   settings: optional(
     exact<CompareSlotSettings>({
       temperature: optional(z.number()),
-      maxTokens: optional(z.number()),
+      maxTokens: optional(z.number().nullable()),
       profile: optional(
         z.enum(profiles.map(({ code }) => code) as [(typeof profiles)[number]['code']])
       ),
@@ -172,25 +193,7 @@ const voteSchema = exact<ICompareVote>({
   id: idSchema,
   timestamp: timeSchema,
   prompt: z.string(),
-  results: z
-    .array(
-      exact<ICompareVoteResult>({
-        columnId: optional(z.string()),
-        model: text<ICompareVoteResult['model']>(),
-        provider,
-        ttftMs: z.number().nullable(),
-        totalMs: z.number().nullable(),
-        usage,
-        costUsd: amount,
-        finishReason: optional(z.string()),
-        ranPython: flag,
-        rubric,
-        failed: z.boolean(),
-        stopped: flag,
-        pythonDidNotLoad: flag,
-      })
-    )
-    .max(MAX_COMPARE_MODELS),
+  results: z.array(voteResultSchema).max(MAX_COMPARE_MODELS),
   winner: text<CompareWinner>(),
   winnerColumnId: optional(z.string()),
   blind: optional(z.boolean()),

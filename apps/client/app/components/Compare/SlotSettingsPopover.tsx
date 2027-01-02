@@ -7,6 +7,7 @@ import {
   compareProfiles,
   DEFAULT_MAX_TOKENS,
   DEFAULT_PROFILE,
+  formatLimit,
   getDefaultTemperature,
   getMediaDefaults,
   getMediaSettingOptions,
@@ -45,6 +46,8 @@ interface SlotSettingsPopoverProps {
   samples: number;
   /** Highest sample count that still fits in the column budget. */
   maxSamples: number;
+  /** Runs on the shared keys, which have a limit of their own. */
+  isShared: boolean;
   /** Why this configuration can't run Python, when it can't. */
   pythonUnavailable?: PythonUnavailable;
   disabled?: boolean;
@@ -155,6 +158,7 @@ const SlotSettingsPopover = ({
   settings,
   samples,
   maxSamples,
+  isShared,
   pythonUnavailable,
   disabled,
   trigger,
@@ -163,7 +167,8 @@ const SlotSettingsPopover = ({
   const profileId = useId();
   const type = model?.type ?? 'text';
   const profile = settings?.profile ?? DEFAULT_PROFILE;
-  const maxTokens = settings?.maxTokens ?? DEFAULT_MAX_TOKENS;
+  const isUnlimited = settings?.maxTokens === null;
+  const maxTokens = isUnlimited ? null : (settings?.maxTokens ?? DEFAULT_MAX_TOKENS);
   const ignoredTemperature =
     model?.provider && getIgnoredSampling(model.provider, model.name).temperature;
   const mediaDefaults = model ? getMediaDefaults(model) : {};
@@ -237,7 +242,7 @@ const SlotSettingsPopover = ({
               <div
                 role="group"
                 aria-label="Max output tokens"
-                className="grid grid-cols-4 gap-0.5 rounded-full bg-muted p-0.5">
+                className="grid auto-cols-fr grid-flow-col gap-0.5 rounded-full bg-muted p-0.5">
                 {maxTokenOptions.map((option) => (
                   <Button
                     key={option}
@@ -247,9 +252,20 @@ const SlotSettingsPopover = ({
                     aria-pressed={maxTokens === option}
                     className={segmentClass(maxTokens === option)}
                     onClick={() => update({ maxTokens: option })}>
-                    {option / 1000}k
+                    {formatLimit(option)}
                   </Button>
                 ))}
+                {(!isShared || isUnlimited) && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    aria-pressed={isUnlimited}
+                    className={segmentClass(isUnlimited)}
+                    onClick={() => update({ maxTokens: null })}>
+                    {formatLimit(null)}
+                  </Button>
+                )}
               </div>
             </div>
 

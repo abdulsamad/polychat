@@ -307,6 +307,7 @@ export const PaneSetupCard = memo(
             settings={slot.settings}
             samples={samples}
             maxSamples={maxSamples}
+            isShared={isShared}
             pythonUnavailable={pythonUnavailable}
             disabled={!canEdit}
             onChange={(next) => onChangeSettings(slot.id, next)}

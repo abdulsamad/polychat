@@ -364,6 +364,10 @@ export interface ICompareRunColumn {
   /** The model that actually served the request, when the provider reports a different id. */
   servedModelId?: string;
   costUsd?: number;
+  /** Billed answers that retries in this column replaced. They count in what the run cost only. */
+  replaced?: ReplacedAnswer[];
+  /** What the run's vote judged, when a retry still ran and replaced it later. */
+  votedAs?: ICompareVoteResult;
   rubric?: CompareRubric;
   /** Per-slot overrides of the model's default settings. */
   settings?: CompareSlotSettings;
@@ -375,10 +379,14 @@ export interface ICompareRunColumn {
   history?: CompareTurn[];
 }
 
+/** What an answer that is gone used, priced like a column of its model. */
+export type ReplacedAnswer = Pick<ICompareRunColumn, 'usage' | 'costUsd'>;
+
 /** Overrides a compare slot can apply on top of the model's default config. */
 export interface CompareSlotSettings {
   temperature?: number;
-  maxTokens?: number;
+  /** Unset is 3K, as in a chat. Null is no limit: the model's own maximum. */
+  maxTokens?: number | null;
   profile?: profilesType;
   /** False keeps the model from running Python. Unset lets it, where it can. */
   pythonTool?: false;

@@ -1,6 +1,8 @@
 import {
   getAnswerOutcome,
   getWinnerColumn,
+  replacedAnswers,
+  runCost,
   thinkingMs,
   tokensPerSecond,
   wordCount,
@@ -74,6 +76,7 @@ export const buildRunsCsv = (
     'output_type',
     'python_runs',
     'outcome',
+    'replaced_cost_usd',
   ];
   const rows = runs.flatMap((run) => {
     const winnerColumnId = getWinnerColumn(run)?.id;
@@ -107,7 +110,7 @@ export const buildRunsCsv = (
         column.rubric?.clarity,
         column.rubric?.conciseness,
         column.settings?.temperature,
-        column.settings?.maxTokens,
+        column.settings?.maxTokens === null ? 'No limit' : column.settings?.maxTokens,
         column.settings?.profile,
         column.sample,
         (column.history?.length ?? 0) + 1,
@@ -118,6 +121,7 @@ export const buildRunsCsv = (
         run.outputType ?? 'text',
         column.pythonRuns?.length ?? 0,
         getAnswerOutcome(column),
+        runCost(replacedAnswers(column), costOf)?.usd,
       ]
         .map(csvCell)
         .join(',');

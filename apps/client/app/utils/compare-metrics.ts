@@ -1,5 +1,5 @@
 import type { ChatResponseMetadata } from 'utils';
-import type { ICompareRun, ICompareRunColumn, ICompareVoteResult } from './storage';
+import type { ICompareRun, ICompareRunColumn, ICompareVoteResult, ReplacedAnswer } from './storage';
 import type { ModelPrice } from './model-pricing';
 
 interface TimedResult {
@@ -66,15 +66,43 @@ export const resultCost = (
   return { usd, isEstimate: true };
 };
 
+const isBilled = ({ usage, costUsd }: ReplacedAnswer) => Boolean(usage) || costUsd !== undefined;
+
+/** A column's replaced answers, with this one added if it was billed. */
+export const withReplaced = (
+  { replaced }: Pick<ICompareRunColumn, 'replaced'>,
+  answer: ReplacedAnswer
+): Pick<ICompareRunColumn, 'replaced'> => {
+  const { usage, costUsd } = answer;
+  const all = [
+    ...(replaced ?? []),
+    ...(isBilled(answer)
+      ? [{ ...(usage && { usage }), ...(costUsd !== undefined && { costUsd }) }]
+      : []),
+  ];
+  return all.length ? { replaced: all } : {};
+};
+
+type PaidColumn = TimedResult & Pick<ICompareRunColumn, 'replaced'>;
+
+/** What retries replaced in a column, each as a column of its own to price. */
+export const replacedAnswers = <T extends PaidColumn>(column: T): T[] =>
+  (column.replaced ?? []).map(({ usage, costUsd }) => ({
+    ...column,
+    usage,
+    costUsd,
+    replaced: undefined,
+  }));
+
 /**
- * Sum of every column that produced usage. Undefined when any of them has no known cost, since
- * a partial total would understate the run.
+ * Sum of every answer that produced usage, those that a retry replaced included. Undefined when
+ * any of them has no known cost, since a partial total would understate the run.
  */
-export const runCost = <T extends TimedResult>(
+export const runCost = <T extends PaidColumn>(
   columns: readonly T[],
   costOf: (column: T) => ResultCost | undefined
 ): ResultCost | undefined => {
-  const billed = columns.filter(({ usage, costUsd }) => usage || costUsd !== undefined);
+  const billed = columns.flatMap((column) => [column, ...replacedAnswers(column)]).filter(isBilled);
   if (!billed.length) return undefined;
 
   let total: ResultCost = { usd: 0, isEstimate: false };
@@ -230,7 +258,8 @@ type VotedRun<C> = Pick<ICompareRun, 'winnerColumnId'> & {
   winner?: string | null;
   columns: readonly C[];
 };
-type VotableColumn = LiveAnswer & { id: string; model: string };
+type VotableColumn = LiveAnswer &
+  Pick<ICompareRunColumn, 'votedAs'> & { id: string; model: string };
 
 /**
  * The column that won. None when the vote went to an incomplete answer, which older versions
@@ -253,9 +282,16 @@ export const getWinnerColumn = <C extends VotableColumn>({
 export const isVoteCounted = <C extends VotableColumn>(run: VotedRun<C>) =>
   run.winner === 'tie' || run.winner === 'none' || Boolean(getWinnerColumn(run));
 
+/** An answer that came after the vote, which judged the one it replaced. */
+export const isNewerThanVote = (column: VotableColumn) =>
+  Boolean(column.votedAs) && isComplete(column);
+
 /** The winner was the only complete answer, so it beat nothing and ranks nowhere. */
 export const isLoneWin = <C extends VotableColumn>(run: VotedRun<C>) =>
-  Boolean(getWinnerColumn(run)) && run.columns.filter(isComplete).length < 2;
+  Boolean(getWinnerColumn(run)) &&
+  run.columns.filter((column) =>
+    column.votedAs ? getVoteOutcome(column.votedAs) === 'complete' : isComplete(column)
+  ).length < 2;
 
 export const outcomeLabels: Record<AnswerOutcome, string> = {
   complete: 'Done',

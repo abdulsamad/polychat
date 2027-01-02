@@ -166,11 +166,14 @@ export const buildSuiteReport = (
       if (outcome === 'complete') {
         entry.answered += 1;
         if (isContest) entry.votedRuns += 1;
-        cells[key] = { state: isWinner ? 'won' : 'answered', score: rubricAverage(column) };
+        // Identical panes share a cell, which keeps the win.
+        if (cells[key]?.state !== 'won') {
+          cells[key] = { state: isWinner ? 'won' : 'answered', score: rubricAverage(column) };
+        }
       } else {
         if (outcome === 'cut-off' || outcome === 'filtered') entry.cutOffs += 1;
         else entry.failures += 1;
-        cells[key] = { state: outcome };
+        if (cells[key]?.state !== 'won') cells[key] = { state: outcome };
       }
       stats.set(key, entry);
     }
@@ -215,7 +218,14 @@ export const buildSuiteReport = (
       total: model.medianTotal,
       speed: model.medianSpeed,
       // Fewer finished answers cost less, which doesn't make a model the cheapest.
-      cost: model.answered === model.columns.length ? model.totalCost?.usd : undefined,
+      // Nor does a retry make it dearer: each answer is ranked by its own cost.
+      cost:
+        model.answered === model.columns.length
+          ? runCost(
+              model.columns.map((column) => ({ ...column, replaced: undefined })),
+              costOf
+            )?.usd
+          : undefined,
     })
   );
   const topBy = (value: (model: SuiteModelStats) => number | undefined) => {
