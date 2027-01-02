@@ -9,6 +9,7 @@ import { useVoicePacks } from '@/hooks/useVoicePacks';
 import { cn } from '@/utils';
 import { keepStorage } from '@/utils/keep-storage';
 import { getFailedSaves } from '@/utils/save-status';
+import { getActiveWorkspaceAccount } from '@/utils/storage';
 import {
   canRunVoicePacks,
   downloadPack,
@@ -26,6 +27,10 @@ import { closeRecognizer, tryPack } from '@/utils/speech-to-text/tinyasr/recogni
 import { AUTOMATIC } from '@/utils/text-to-speech';
 import {
   DETECT,
+  getHeardLanguages,
+  getLanguageAfterDownload,
+  getLanguageAfterRemoval,
+  getLookalikes,
   getVoiceInputLanguage,
   getVoiceInputTag,
   isLanguageDetected,
@@ -64,11 +69,6 @@ const getPackName = (pack: VoicePack) =>
 const sortedPacks = [...voicePacks].sort((a, b) => getPackName(a).localeCompare(getPackName(b)));
 const toMegabytes = (bytes: number) => Math.round(bytes / 1e6);
 
-const remove = (pack: VoicePack) => {
-  closeRecognizer();
-  void removePack(pack);
-};
-
 interface VoiceInputSectionProps {
   sectionRef: Ref<HTMLElement>;
   onSaved: () => void;
@@ -96,11 +96,18 @@ const VoiceInputSection = ({ sectionRef, onSaved }: VoiceInputSectionProps) => {
   const hasOther = !(pack && isPackChosen(pack)) && speechEngine.isSupported(tag);
   const others = sortedPacks.filter((other) => other !== pack);
   const isDetecting = isLanguageDetected(config);
-  const keptLanguages = listNames.format(
-    languages
-      .filter(({ code }) => sortedPacks.some((p) => kept.has(p.file.name) && p.languages[code]))
-      .map(({ text }) => text)
-  );
+  const heard = getHeardLanguages(config);
+  const isHearing = isDetecting && heard.length > 0;
+  const heardNames = listNames.format(heard.map(({ text }) => text));
+  const lookalikes = isDetecting ? getLookalikes(config) : [];
+  const detectNote = [
+    `Listens for ${heardNames}.`,
+    heard.length > 1 && 'If it gets yours wrong, or you speak only one, pick it here.',
+    lookalikes.length > 0 &&
+      `It can't tell ${listNames.format(lookalikes.map(({ text }) => text))} from ${languageName}, so pick ${lookalikes.length > 1 ? 'those' : 'that'} here to speak ${lookalikes.length > 1 ? 'them' : 'it'}.`,
+  ]
+    .filter(Boolean)
+    .join(' ');
   const keptOthers = others.filter(({ file }) => kept.has(file.name));
 
   const othersNote =
@@ -109,7 +116,7 @@ const VoiceInputSection = ({ sectionRef, onSaved }: VoiceInputSectionProps) => {
       : problem && problem.pack !== pack
         ? `${getPackName(problem.pack)}: ${PROBLEM_TEXT[problem.kind]}`
         : keptOthers.length
-          ? `Downloaded${isDetecting ? '' : ', but not in use now'}: ${keptOthers.map(getPackName).join('; ')}.`
+          ? `Downloaded${isHearing ? '' : ', but not in use now'}: ${keptOthers.map(getPackName).join('; ')}.`
           : 'Optional. Download only the languages you speak.';
 
   const pickLanguage = async (voiceInputLanguage: string) => {
@@ -119,17 +126,38 @@ const VoiceInputSection = ({ sectionRef, onSaved }: VoiceInputSectionProps) => {
     if (!getFailedSaves().settings) onSaved();
   };
 
+  /** Saves nothing when it stays the same, as a save writes all settings, as this tab knows them. */
+  const changeLanguage = (getNext: (current: typeof config) => string) =>
+    setConfig((current) => {
+      const voiceInputLanguage = getNext(current);
+      return voiceInputLanguage === current.voiceInputLanguage
+        ? current
+        : { ...current, voiceInputLanguage };
+    });
+
   const download = async (chosen: VoicePack) => {
     keepStorage();
+    const accountId = getActiveWorkspaceAccount();
+    const wasChosen = isPackChosen(chosen);
     const isAdded = await downloadPack(chosen, tryPack);
-    // One for another language would do nothing while only one is listened for. What someone picked
-    // meanwhile stays.
-    if (!isAdded || chosen === pack) return;
-    setConfig((current) =>
+    if (getActiveWorkspaceAccount() !== accountId) return;
+    if (!isAdded) {
+      // The last other pack may have been removed meanwhile.
+      if (!wasChosen) changeLanguage((current) => getLanguageAfterRemoval(current, chosen));
+      return;
+    }
+    changeLanguage((current) =>
+      // What someone picked meanwhile stays.
       current.voiceInputLanguage === config.voiceInputLanguage
-        ? { ...current, voiceInputLanguage: DETECT }
-        : current
+        ? getLanguageAfterDownload(current, chosen, wasChosen)
+        : current.voiceInputLanguage
     );
+  };
+
+  const remove = (shown: VoicePack) => {
+    closeRecognizer();
+    void removePack(shown);
+    changeLanguage((current) => getLanguageAfterRemoval(current, shown));
   };
 
   const renderAction = (shown: VoicePack, isInList = false) => {
@@ -219,9 +247,7 @@ const VoiceInputSection = ({ sectionRef, onSaved }: VoiceInputSectionProps) => {
             Language you speak
           </label>
           <span id={`${id}-language-note`} className={note}>
-            {isDetecting && kept.size
-              ? `Listens for ${keptLanguages}.`
-              : "Only for voice input. It doesn't change the replies."}
+            {isHearing ? detectNote : "Only for voice input. It doesn't change the replies."}
           </span>
         </span>
         <Select
@@ -271,7 +297,7 @@ const VoiceInputSection = ({ sectionRef, onSaved }: VoiceInputSectionProps) => {
                     : isGone(pack)
                       ? GONE_TEXT
                       : isKept && running?.pack !== pack
-                        ? `TinyASR is on for ${isDetecting ? keptLanguages : getPackName(pack)}. Your voice stays on this device.`
+                        ? `TinyASR is on for ${isDetecting ? heardNames : getPackName(pack)}. Your voice stays on this device.`
                         : `Uses TinyASR, a speech model by Telegram, for ${getPackName(pack)}. It runs on this device, so your voice isn't sent to anyone and it works offline.`}
               </p>
             </div>
@@ -310,7 +336,7 @@ const VoiceInputSection = ({ sectionRef, onSaved }: VoiceInputSectionProps) => {
             <ul className="mt-4 divide-y divide-border/60 border-t border-border/60">
               {others.map((other) => {
                 const hasNote = problem?.pack === other || isPackChosen(other);
-                const hasLanguages = kept.has(other.file.name) && !isInUse && !isDetecting;
+                const hasLanguages = kept.has(other.file.name) && !isInUse && !isHearing;
                 const hasDetails = hasNote || hasLanguages;
                 return (
                   <li key={other.file.name} className="grid gap-3 py-4 last:pb-0">
@@ -335,7 +361,7 @@ const VoiceInputSection = ({ sectionRef, onSaved }: VoiceInputSectionProps) => {
                                 ? PROBLEM_TEXT[problem.kind]
                                 : isGone(other)
                                   ? GONE_TEXT
-                                  : isDetecting
+                                  : isHearing
                                     ? 'Downloaded. Just speak.'
                                     : `Downloaded, but not in use, as you speak ${languageName}.`}
                             </p>

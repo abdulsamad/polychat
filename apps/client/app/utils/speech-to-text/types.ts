@@ -33,6 +33,8 @@ export interface ListenOptions {
    * where it starts. An engine that can't tell stays with that one.
    */
   findLanguage?: boolean;
+  /** BCP 47 tags of languages `findLanguage` must leave out, also when there is a model for them. */
+  exceptLanguages?: readonly string[];
   /** Gets everything heard so far, each time there is more. Its last words may still change. */
   onText?: (text: string) => void;
   /**

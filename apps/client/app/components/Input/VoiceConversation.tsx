@@ -8,7 +8,7 @@ import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible';
 import { Spinner } from '@/components/ui/spinner';
 import VoiceBars, { VoiceGlow } from '@/components/VoiceBars';
 import { cn } from '@/utils';
-import { getVoiceInputLanguage, isLanguageDetected } from '@/utils/voice-input-language';
+import { getListeningSuffix } from '@/utils/voice-input-language';
 
 const phases = {
   listening: { label: 'Listening', hint: "Pause when you're done, and it's sent." },
@@ -34,7 +34,7 @@ const VoiceConversationBar = ({ conversation, onInterrupt, onEnd, endButtonRef }
   if (conversation && conversation !== last) setLast(conversation);
   const { phase, heard } = conversation ?? last ?? { phase: 'listening', heard: '' };
   const config = useAtomValue(configAtom);
-  const language = isLanguageDetected(config) ? '' : ` in ${getVoiceInputLanguage(config).text}`;
+  const language = getListeningSuffix(config);
   const isHearing = phase === 'listening' && Boolean(heard);
   const words = heard.length > MAX_HEARD_CHARS ? `...${heard.slice(-MAX_HEARD_CHARS)}` : heard;
   return (

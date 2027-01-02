@@ -54,9 +54,20 @@ export const deviceSpeechEngine: SpeechEngine = {
   },
   listen: (
     language,
-    { untilPause = false, findLanguage = false, onText, onLevel, onMicrophone } = {}
+    {
+      untilPause = false,
+      findLanguage = false,
+      exceptLanguages = [],
+      onText,
+      onLevel,
+      onMicrophone,
+    } = {}
   ) => {
-    const first = findLanguage && isKept(lastFound) ? lastFound : findVoicePack(language);
+    const left = new Set(exceptLanguages.map((tag) => findVoicePack(tag)?.code));
+    const canBeFound = (voice?: Voice): voice is Voice => isKept(voice) && !left.has(voice.code);
+    const own = findVoicePack(language);
+    // While the pack for `language` is gone, another one must not take its speech.
+    const first = findLanguage && isKept(own) && canBeFound(lastFound) ? lastFound : own;
     if (!first) {
       return { result: Promise.resolve({ text: '', problem: 'language' }), stop: () => {} };
     }
@@ -181,7 +192,7 @@ export const deviceSpeechEngine: SpeechEngine = {
     };
     // Of two ways to write one language, the one the replies are in comes first.
     const voices = findLanguage
-      ? [voice, findVoicePack(language), ...getKeptVoices()].filter(isKept)
+      ? [voice, findVoicePack(language), ...getKeptVoices()].filter(canBeFound)
       : [];
     const codes = [...new Set(voices.map(({ code }) => code))];
     const finder =
