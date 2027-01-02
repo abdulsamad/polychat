@@ -28,6 +28,7 @@ import {
   sandboxMessageSchema,
   type PythonResult,
 } from './results';
+import { getAdmitted } from './places';
 import { openPythonSandbox, type PythonSandbox } from './sandbox';
 
 export const RUN_LIMIT_MS = 60_000;
@@ -45,6 +46,8 @@ const CANNOT_START = "Python couldn't start in this browser.";
 export interface PythonRequest {
   /** The reply's chat. Compare's columns have none. */
   threadId?: string;
+  /** Takes turns with Compare's other Python. */
+  isCompare?: boolean;
   replyId: string;
   files: PythonFile[];
   code: string;
@@ -156,6 +159,7 @@ interface Session {
 /** A reply's hold on Python, from its first run until it ends. Its variables live that long. */
 interface Place {
   threadId?: string;
+  isCompare?: boolean;
   isIn: boolean;
   isEnded?: boolean;
   enter: () => void;
@@ -165,7 +169,7 @@ interface Place {
   usedPackage?: string;
 }
 
-/** Each Python takes a few hundred MB, so Compare's columns take turns, and phones hold one. */
+/** Each Python takes a few hundred MB, so phones hold one. */
 const getMaxPlaces = () => (isTouchDevice() ? 1 : 2);
 /** Sent again while a reply waits, or the wait would look like a reply that stopped arriving. */
 const WAITING_REPEAT_MS = 60_000;
@@ -311,25 +315,20 @@ const addFont = async (
 };
 
 const admit = () => {
-  const all = [...places.values()];
-  const room = getMaxPlaces() - all.filter(({ isIn }) => isIn).length;
-  all
-    .filter(({ isIn }) => !isIn)
-    .slice(0, Math.max(0, room))
-    .forEach((place) => {
-      place.isIn = true;
-      place.enter();
-    });
+  for (const place of getAdmitted(places.values(), getMaxPlaces())) {
+    place.isIn = true;
+    place.enter();
+  }
 };
 
-const getPlace = ({ replyId, threadId, onProgress }: PythonRequest) => {
+const getPlace = ({ replyId, threadId, isCompare, onProgress }: PythonRequest) => {
   const held = places.get(replyId);
   if (held) return held;
   let enter = () => {};
   const queue = new Promise<void>((resolve) => {
     enter = resolve;
   });
-  const place: Place = { threadId, isIn: false, enter, queue };
+  const place: Place = { threadId, isCompare, isIn: false, enter, queue };
   places.set(replyId, place);
   admit();
   if (!place.isIn) {

@@ -9,7 +9,9 @@ let runner: Promise<typeof import('./runner')> | undefined;
  * Python for one reply. Call `end` however the reply ends: until then it keeps its place, and
  * other replies may be waiting for one.
  */
-export const startPythonReply = (request: Pick<PythonRequest, 'threadId' | 'files' | 'signal'>) => {
+export const startPythonReply = (
+  request: Pick<PythonRequest, 'threadId' | 'isCompare' | 'files' | 'signal'>
+) => {
   const replyId = crypto.randomUUID();
   let isEnded = false;
   return {

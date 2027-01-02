@@ -3,7 +3,13 @@ import { useAtomValue } from 'jotai';
 
 import type { enabledModelsType } from 'utils';
 import { enqueuePersistence, restoredCountAtom } from '@/store';
-import { median, tokensPerSecond, type ResultCost } from '@/utils/compare-metrics';
+import {
+  getVoteOutcome,
+  median,
+  tokensPerSecond,
+  type AnswerOutcome,
+  type ResultCost,
+} from '@/utils/compare-metrics';
 import {
   clearCompareVotes,
   getActiveWorkspaceAccount,
@@ -25,15 +31,20 @@ export interface CompareTallyRow {
   matches: number;
   isProvisional: boolean;
   wins: number;
-  /** Runs where this model produced an answer. */
+  /** False when no answer of it was ever complete, so there is nothing to rank it by. */
+  isRanked: boolean;
+  /** Counted votes where this model and another one gave a complete answer. */
   appearances: number;
   winRate: number;
   medianTtftMs?: number;
   medianSpeed?: number;
   avgCost?: ResultCost;
-  /** Share of all runs that failed or came back empty. */
+  /**
+   * Share of requests that failed, ended early or came back empty. Ones that were stopped, or
+   * whose Python never loaded, say nothing about the model, so both rates leave them out.
+   */
   failureRate: number;
-  /** Share of answers cut off by the output token limit. */
+  /** Share of answers cut off by the output token limit or a content filter. */
   cutOffRate: number;
   /** Mean rubric score (1-5) across rated answers. */
   avgScore?: number;
@@ -64,10 +75,30 @@ const toTimedResult = ({ ttftMs, totalMs, usage, costUsd, ranPython }: ICompareV
   ranPython,
 });
 
+const getCompleteModels = ({ results }: ICompareVote) => [
+  ...new Set(
+    results.filter((result) => getVoteOutcome(result) === 'complete').map(({ model }) => model)
+  ),
+];
+
 /**
- * Elo over votes in time order. A winner beats every other answered model, a tie draws every
- * pair, and "none" carries no ranking signal. Deltas within one vote use the ratings from before
- * that vote, so the order of opponents does not matter.
+ * False when the vote went to an incomplete answer, which older versions allowed, or may have:
+ * votes from before column ids don't say which of a model's samples won.
+ */
+const isCounted = ({ winner, winnerColumnId, results }: ICompareVote) => {
+  if (winner === 'tie' || winner === 'none') return true;
+  const own = results.filter(({ model }) => model === winner);
+  const voted = own.filter(({ columnId }) => columnId && columnId === winnerColumnId);
+  const candidates = voted.length ? voted : own;
+  return (
+    candidates.length > 0 && candidates.every((result) => getVoteOutcome(result) === 'complete')
+  );
+};
+
+/**
+ * Elo over votes in time order. A winner beats every other model with a complete answer, a tie
+ * draws every pair of them, and "none" carries no ranking signal. Deltas within one vote use the
+ * ratings from before that vote, so the order of opponents does not matter.
  */
 const computeRatings = (votes: readonly ICompareVote[]) => {
   const ratings = new Map<string, number>();
@@ -82,10 +113,8 @@ const computeRatings = (votes: readonly ICompareVote[]) => {
   };
 
   for (const vote of votes.slice().sort((a, b) => a.timestamp - b.timestamp)) {
-    if (vote.winner === 'none') continue;
-    const players = [
-      ...new Set(vote.results.filter(({ failed }) => !failed).map(({ model }) => model)),
-    ];
+    if (vote.winner === 'none' || !isCounted(vote)) continue;
+    const players = getCompleteModels(vote);
     if (players.length < 2) continue;
 
     const outcomes: Array<[string, string, number]> =
@@ -93,11 +122,9 @@ const computeRatings = (votes: readonly ICompareVote[]) => {
         ? players.flatMap((a, index) =>
             players.slice(index + 1).map((b): [string, string, number] => [a, b, 0.5])
           )
-        : players.includes(vote.winner)
-          ? players
-              .filter((model) => model !== vote.winner)
-              .map((loser): [string, string, number] => [vote.winner, loser, 1])
-          : [];
+        : players
+            .filter((model) => model !== vote.winner)
+            .map((loser): [string, string, number] => [vote.winner, loser, 1]);
 
     const deltas = new Map<string, number>();
     for (const [a, b, score] of outcomes) {
@@ -118,6 +145,96 @@ const computeRatings = (votes: readonly ICompareVote[]) => {
   }
 
   return { rating, matches, pairs };
+};
+
+/** Everything the leaderboard shows. Derived on every read, so its rules hold for old votes too. */
+export const summarizeVotes = (
+  votes: readonly ICompareVote[],
+  getResultCost?: (result: ICompareVoteResult) => ResultCost | undefined
+) => {
+  let ties = 0;
+  let none = 0;
+  /** Votes for an answer that never finished, or that no other model's answer was up against. */
+  let uncounted = 0;
+  const resultsByModel = new Map<enabledModelsType, ICompareVoteResult[]>();
+  const winsByModel = new Map<enabledModelsType, number>();
+  /** Its variants count once per run. */
+  const appearancesByModel = new Map<enabledModelsType, number>();
+
+  for (const vote of votes) {
+    const completeModels = getCompleteModels(vote);
+    const isContest = completeModels.length > 1;
+    const counts = isCounted(vote);
+    if (vote.winner === 'tie') ties += 1;
+    else if (vote.winner === 'none') none += 1;
+    else if (!counts || !isContest) uncounted += 1;
+    else winsByModel.set(vote.winner, (winsByModel.get(vote.winner) ?? 0) + 1);
+
+    for (const result of vote.results) {
+      const results = resultsByModel.get(result.model) ?? [];
+      results.push(result);
+      resultsByModel.set(result.model, results);
+    }
+    if (!counts || !isContest) continue;
+    for (const model of completeModels) {
+      appearancesByModel.set(model, (appearancesByModel.get(model) ?? 0) + 1);
+    }
+  }
+
+  const { rating, matches, pairs } = computeRatings(votes);
+
+  const tally = [...resultsByModel].map(([model, results]): CompareTallyRow => {
+    const outcomes = results.map(getVoteOutcome);
+    const count = (...wanted: AnswerOutcome[]) =>
+      outcomes.filter((outcome) => wanted.includes(outcome)).length;
+    const complete = results.filter((_, index) => outcomes[index] === 'complete');
+    const failures = count('failed', 'ended-early');
+    const cutOffs = count('cut-off', 'filtered');
+    const answers = complete.length + cutOffs;
+    const wins = winsByModel.get(model) ?? 0;
+    const appearances = appearancesByModel.get(model) ?? 0;
+    const costs = complete.flatMap((result) => getResultCost?.(result) ?? []);
+    const scores = complete.flatMap((result) => rubricAverage(result) ?? []);
+    const modelMatches = matches.get(model) ?? 0;
+    return {
+      model,
+      rating: Math.round(rating(model)),
+      matches: modelMatches,
+      isProvisional: modelMatches < PROVISIONAL_MATCHES,
+      wins,
+      isRanked: complete.length > 0,
+      appearances,
+      winRate: appearances ? wins / appearances : 0,
+      medianTtftMs: median(complete.flatMap(({ ttftMs }) => (ttftMs === null ? [] : ttftMs))),
+      medianSpeed: median(
+        complete.flatMap((result) => tokensPerSecond(toTimedResult(result)) ?? [])
+      ),
+      avgCost: costs.length
+        ? {
+            usd: costs.reduce((sum, { usd }) => sum + usd, 0) / costs.length,
+            isEstimate: costs.some(({ isEstimate }) => isEstimate),
+          }
+        : undefined,
+      failureRate: failures ? failures / (answers + failures) : 0,
+      cutOffRate: cutOffs ? cutOffs / answers : 0,
+      avgScore: scores.length
+        ? scores.reduce((sum, score) => sum + score, 0) / scores.length
+        : undefined,
+    };
+  });
+
+  tally.sort(
+    (a, b) =>
+      Number(b.isRanked) - Number(a.isRanked) ||
+      b.rating - a.rating ||
+      b.wins - a.wins ||
+      b.winRate - a.winRate ||
+      b.appearances - a.appearances
+  );
+
+  const getHeadToHead = (model: string, opponent: string) => pairs.get(pairKey(model, opponent));
+
+  return { tally, ties, none, uncounted, total: votes.length, getHeadToHead };
 };
 
 /** Loads locally stored compare votes for the active workspace and derives per-model results. */
@@ -171,83 +288,7 @@ const useCompareVotes = (
     if (mountedRef.current && generationRef.current === generation) setVotes([]);
   }, []);
 
-  const summary = useMemo(() => {
-    let ties = 0;
-    let none = 0;
-    const resultsByModel = new Map<enabledModelsType, ICompareVoteResult[]>();
-    const winsByModel = new Map<enabledModelsType, number>();
-    /** Runs where the model answered in at least one column; variants count once per run. */
-    const appearancesByModel = new Map<enabledModelsType, number>();
-
-    for (const vote of votes || []) {
-      if (vote.winner === 'tie') ties += 1;
-      else if (vote.winner === 'none') none += 1;
-      else winsByModel.set(vote.winner, (winsByModel.get(vote.winner) ?? 0) + 1);
-
-      for (const result of vote.results) {
-        const results = resultsByModel.get(result.model) ?? [];
-        results.push(result);
-        resultsByModel.set(result.model, results);
-      }
-      const answeredModels = new Set(
-        vote.results.filter(({ failed }) => !failed).map(({ model }) => model)
-      );
-      for (const model of answeredModels) {
-        appearancesByModel.set(model, (appearancesByModel.get(model) ?? 0) + 1);
-      }
-    }
-
-    const { rating, matches, pairs } = computeRatings(votes || []);
-
-    const tally = [...resultsByModel].map(([model, results]): CompareTallyRow => {
-      // Failed or empty results never had a chance to win, so they are not appearances.
-      const answered = results.filter(({ failed }) => !failed);
-      const wins = winsByModel.get(model) ?? 0;
-      const appearances = appearancesByModel.get(model) ?? 0;
-      const costs = answered.flatMap((result) => getResultCost?.(result) ?? []);
-      const scores = answered.flatMap((result) => rubricAverage(result) ?? []);
-      const modelMatches = matches.get(model) ?? 0;
-      return {
-        model,
-        rating: Math.round(rating(model)),
-        matches: modelMatches,
-        isProvisional: modelMatches < PROVISIONAL_MATCHES,
-        wins,
-        appearances,
-        winRate: appearances ? wins / appearances : 0,
-        medianTtftMs: median(answered.flatMap(({ ttftMs }) => (ttftMs === null ? [] : ttftMs))),
-        medianSpeed: median(
-          answered.flatMap((result) => tokensPerSecond(toTimedResult(result)) ?? [])
-        ),
-        avgCost: costs.length
-          ? {
-              usd: costs.reduce((sum, { usd }) => sum + usd, 0) / costs.length,
-              isEstimate: costs.some(({ isEstimate }) => isEstimate),
-            }
-          : undefined,
-        failureRate: results.length ? (results.length - answered.length) / results.length : 0,
-        cutOffRate: answered.length
-          ? answered.filter(({ finishReason }) => finishReason === 'length').length /
-            answered.length
-          : 0,
-        avgScore: scores.length
-          ? scores.reduce((sum, score) => sum + score, 0) / scores.length
-          : undefined,
-      };
-    });
-
-    tally.sort(
-      (a, b) =>
-        b.rating - a.rating ||
-        b.wins - a.wins ||
-        b.winRate - a.winRate ||
-        b.appearances - a.appearances
-    );
-
-    const getHeadToHead = (model: string, opponent: string) => pairs.get(pairKey(model, opponent));
-
-    return { tally, ties, none, total: votes?.length ?? 0, getHeadToHead };
-  }, [getResultCost, votes]);
+  const summary = useMemo(() => summarizeVotes(votes ?? [], getResultCost), [getResultCost, votes]);
 
   return { ...summary, isLoading: votes === null, refresh, clear };
 };

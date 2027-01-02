@@ -174,6 +174,7 @@ const voteSchema = exact<ICompareVote>({
   results: z
     .array(
       exact<ICompareVoteResult>({
+        columnId: optional(z.string()),
         model: text<ICompareVoteResult['model']>(),
         provider,
         ttftMs: z.number().nullable(),
@@ -184,6 +185,8 @@ const voteSchema = exact<ICompareVote>({
         ranPython: flag,
         rubric,
         failed: z.boolean(),
+        stopped: flag,
+        pythonDidNotLoad: flag,
       })
     )
     .max(MAX_COMPARE_MODELS),

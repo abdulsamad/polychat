@@ -14,7 +14,9 @@ import { ChevronRightIcon, LayoutGridIcon, PlusIcon, TrophyIcon } from 'lucide-r
 
 import type { IImageMessage } from '@/store';
 import { cn } from '@/utils';
+import type { AnswerOutcome } from '@/utils/compare-metrics';
 import ComparePicture from '@/components/Compare/ComparePicture';
+import OutcomeMark from '@/components/Compare/OutcomeMark';
 import { Button } from '@/components/ui/button';
 import {
   EASE_OUT,
@@ -44,6 +46,8 @@ export interface PaneSummary {
   key: string;
   label: string;
   status: string;
+  /** How its answer ended, shown in place of the plain status. */
+  outcome?: AnswerOutcome;
   /** Plain text of the answer so far, or the error. */
   excerpt?: string;
   image?: IImageMessage['image_url'];
@@ -380,9 +384,17 @@ const CompareTrack = ({
                         <span className="truncate text-sm font-semibold tracking-tight text-foreground">
                           {pane.label}
                         </span>
-                        <span className="text-[0.6875rem] text-muted-foreground">
-                          {pane.status}
-                        </span>
+                        {pane.outcome ? (
+                          <OutcomeMark
+                            outcome={pane.outcome}
+                            className="text-[0.6875rem]"
+                            iconClassName="size-3"
+                          />
+                        ) : (
+                          <span className="text-[0.6875rem] text-muted-foreground">
+                            {pane.status}
+                          </span>
+                        )}
                         {pane.image?.url || pane.image?.fileId ? (
                           <ComparePicture
                             image={pane.image}

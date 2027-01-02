@@ -26,7 +26,7 @@ const columns: Array<{ label: string; title: string; className?: string }> = [
   },
   {
     label: 'Wins',
-    title: 'Prompts won out of the voted prompts it answered',
+    title: 'Prompts won, and their share of the voted prompts with a complete answer',
     className: 'text-right',
   },
   {
@@ -34,10 +34,31 @@ const columns: Array<{ label: string; title: string; className?: string }> = [
     title: 'Average rubric score (1-5) across rated answers',
     className: 'text-right',
   },
-  { label: 'First token', title: 'Median time to first token', className: 'text-right' },
-  { label: 'Speed', title: 'Median answer tokens per second', className: 'text-right' },
-  { label: 'Cost', title: 'Total cost across the suite', className: 'text-right' },
-  { label: 'Failed', title: 'Prompts that failed or were stopped', className: 'text-right' },
+  {
+    label: 'First token',
+    title: 'Median time to first token of complete answers',
+    className: 'text-right',
+  },
+  {
+    label: 'Speed',
+    title: 'Median tokens per second of complete answers',
+    className: 'text-right',
+  },
+  {
+    label: 'Cost',
+    title: 'Everything spent in the suite, incomplete answers included',
+    className: 'text-right',
+  },
+  {
+    label: 'Cut off',
+    title: 'Answers cut off at the output limit or by a content filter. They are not ranked.',
+    className: 'text-right',
+  },
+  {
+    label: 'Failed',
+    title: 'Prompts that failed, were stopped, or got no answer or no Python. They are not ranked.',
+    className: 'text-right',
+  },
 ];
 
 const cellClass = 'px-3 py-2 text-right tabular-nums whitespace-nowrap lg:px-4 lg:py-3';
@@ -82,7 +103,7 @@ const ModelRanking = ({ report, getModelLabel }: ModelRankingProps) => {
               <TableCell className="sticky left-0 z-10 w-36 max-w-36 min-w-36 bg-card px-2 py-1.5 sm:w-auto sm:max-w-56">
                 <span className="flex min-w-0 items-center gap-1.5">
                   <span className="w-4 shrink-0 text-center text-xs text-muted-foreground tabular-nums">
-                    {rank + 1}
+                    {model.answered ? rank + 1 : '-'}
                   </span>
                   <ModelName
                     model={model.model}
@@ -129,6 +150,13 @@ const ModelRanking = ({ report, getModelLabel }: ModelRankingProps) => {
               </TableCell>
               <TableCell className={cellClass}>
                 {best('cost', model.key, formatCost(model.totalCost))}
+              </TableCell>
+              <TableCell
+                className={cn(
+                  cellClass,
+                  model.cutOffs ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground'
+                )}>
+                {model.cutOffs}
               </TableCell>
               <TableCell
                 className={cn(

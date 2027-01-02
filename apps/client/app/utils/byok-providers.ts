@@ -178,6 +178,8 @@ const MAX_IMAGE_SEARCHES = 3;
 /** Room for each search and page read in a step of its own, a picture, and the reply. */
 const MAX_STEPS = MAX_WEB_SEARCHES + MAX_PAGE_READS + 2;
 const MAX_PYTHON_RUNS = 10;
+/** Normal endings that local and lesser-known servers send as they are, which the SDKs call `other`. */
+const NATURAL_STOPS = new Set(['completed', 'end_turn', 'eos', 'eos_token', 'stop_sequence']);
 /** From here on each result says how many are left, so the file is made before they run out. */
 const FEW_PYTHON_RUNS = 3;
 
@@ -1642,7 +1644,10 @@ export const streamByokText = async ({
             responseId = part.response.id;
             responseModelId = part.response.modelId;
             responseTimestamp = part.response.timestamp.toISOString();
-            finishReason = part.finishReason;
+            finishReason =
+              part.finishReason === 'other' && NATURAL_STOPS.has(part.rawFinishReason ?? '')
+                ? 'stop'
+                : part.finishReason;
             firstInputTokens ??= part.usage.inputTokens;
             const groundingQueries = groundingSearchQueries(part.providerMetadata);
             for (const query of groundingQueries) sendSearchQuery(query);

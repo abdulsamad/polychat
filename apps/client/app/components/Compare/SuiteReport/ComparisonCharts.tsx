@@ -21,7 +21,7 @@ const charts: ChartSpec[] = [
   {
     id: 'wins',
     title: 'Win rate',
-    description: 'Share of voted prompts each model won',
+    description: 'Share of its complete, voted answers that won',
     color: 'hsl(var(--chart-1))',
     value: ({ winRate }) => winRate,
     format: ({ winRate }) => (winRate === undefined ? '-' : percent.format(winRate)),
@@ -29,7 +29,7 @@ const charts: ChartSpec[] = [
   {
     id: 'cost',
     title: 'Total cost',
-    description: 'Lower is cheaper',
+    description: 'Everything spent, incomplete answers too',
     color: 'hsl(var(--chart-2))',
     value: ({ totalCost }) => totalCost?.usd,
     format: ({ totalCost }) => formatCost(totalCost),
@@ -37,7 +37,7 @@ const charts: ChartSpec[] = [
   {
     id: 'speed',
     title: 'Speed',
-    description: 'Median answer tokens per second',
+    description: 'Median tokens per second, complete answers',
     color: 'hsl(var(--chart-3))',
     value: ({ medianSpeed }) => medianSpeed,
     format: ({ medianSpeed }) => formatSpeed(medianSpeed),

@@ -110,7 +110,7 @@ const SuiteReport = ({
     `${execution.runs.length} of ${execution.total} prompts`,
     `${report.voted} voted`,
     dateFormat.format(execution.timestamp),
-    report.totalMs !== undefined && formatDuration(Math.round(report.totalMs)),
+    !report.isHidden && report.totalMs !== undefined && formatDuration(Math.round(report.totalMs)),
     !report.isHidden && `Cost ${formatCost(report.totalCost)}`,
   ].filter(Boolean);
 
