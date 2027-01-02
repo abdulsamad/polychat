@@ -139,7 +139,8 @@ const loadSwitchesAtom = atom(null, async (get, set) => {
   const before = get(configAtom);
   try {
     const next = await readSwitches();
-    if (getActiveWorkspaceAccount() !== accountId) return;
+    // Not ready, the settings may already be reset for another account.
+    if (getActiveWorkspaceAccount() !== accountId || !get(workspaceReadyAtom)) return;
     const config = get(configAtom);
     // One pressed here meanwhile is newer, and its own save tells the other tabs.
     if (haveSameSwitches(config, before) && !haveSameSwitches(config, next)) set(configAtom, next);

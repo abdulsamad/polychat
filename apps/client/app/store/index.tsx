@@ -1987,6 +1987,20 @@ export const readRecords = async (): Promise<StoredRecords> => {
   };
 };
 
+/**
+ * Loaded settings with what was changed here since the load began. Only the changed ones: on a first
+ * load the rest are still the defaults, which would replace what is stored.
+ */
+export const withSettingsChangedSince = (
+  before: IConfig,
+  current: IConfig,
+  loaded: IConfig
+): IConfig => {
+  const keys = Object.keys(current) as (keyof IConfig)[];
+  const changed = keys.filter((key) => current[key] !== before[key]);
+  return { ...loaded, ...Object.fromEntries(changed.map((key) => [key, current[key]])) };
+};
+
 /** For settings a restore replaced: older ones that couldn't be saved would undo it. */
 export const forgetUnsavedConfig = () => {
   workspace.config = null;
