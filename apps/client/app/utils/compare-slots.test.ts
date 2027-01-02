@@ -165,6 +165,14 @@ test('problems: unavailable, mixed types and the later duplicate are flagged per
   assert.equal(problems.get('d')?.kind, 'mismatch');
 });
 
+test('while names are hidden, two panes of one model are no problem to tell of', () => {
+  const slots = [slot('a', 'claude-a'), slot('b', 'claude-a')];
+  const problems = (areNamesHidden: boolean) =>
+    getSlotProblems(slots, models, findModel, isShared, undefined, areNamesHidden);
+  assert.equal(problems(false).get('b')?.kind, 'duplicate');
+  assert.equal(problems(true).size, 0);
+});
+
 test('a model not known yet says why, and does not turn the run into a chat run', () => {
   const slots = [slot('a', 'own-image'), slot('b', 'banana')];
   const getKind = (because?: UnknownModelReason) => {

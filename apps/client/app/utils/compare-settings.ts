@@ -148,22 +148,92 @@ export const configurationKey = (model: string, settings?: CompareSlotSettings) 
   return JSON.stringify([
     model,
     normalized.temperature ?? null,
-    normalized.maxTokens ?? null,
+    normalized.maxTokens === null ? 'max' : (normalized.maxTokens ?? null),
     normalized.profile ?? null,
     ...mediaSettingKeys.map((key) => normalized[key] ?? null),
     normalized.pythonTool ?? null,
   ]);
 };
 
-const compactTokens = (value: number) => (value >= 1000 ? `${value / 1000}k` : String(value));
+interface LimitBounds {
+  /** On the shared keys, where the server allows no more than the default. */
+  isShared: boolean;
+  /** The model's own maximum, when known. */
+  maxOutputTokens?: number;
+}
 
-/** Short chip text such as "t 0.9 - 8k - Teacher" or "1024x1024 - HD"; empty for defaults. */
+/** More room than this is worth paying for again: 384 tokens over 16K would only be cut off too. */
+const WORTHWHILE_RAISE = 1.25;
+
+const getEffectiveLimit = (
+  settings: CompareSlotSettings | undefined,
+  { isShared, maxOutputTokens = Infinity }: LimitBounds
+) => {
+  const set = settings?.maxTokens === undefined ? DEFAULT_MAX_TOKENS : settings.maxTokens;
+  return Math.min(set ?? Infinity, maxOutputTokens, isShared ? DEFAULT_MAX_TOKENS : Infinity);
+};
+
+/**
+ * The limit to retry an answer with that was cut off at this one: null for no limit, undefined
+ * when nothing higher exists. Given several models it holds for all of them, so in a blind run
+ * neither the offer nor its size says which of them answered. `isTaken` skips a limit that would
+ * make the pane a copy of another.
+ */
+export const getHigherLimit = (
+  settings: CompareSlotSettings | undefined,
+  models: readonly LimitBounds[],
+  isTaken: (maxTokens: number | null) => boolean = () => false
+): number | null | undefined => {
+  const isShared = models.some((model) => model.isShared);
+  const maxOutputTokens = Math.min(
+    ...models.map(({ maxOutputTokens: known }) => known ?? Infinity)
+  );
+  const most = isShared ? Math.min(maxOutputTokens, DEFAULT_MAX_TOKENS) : maxOutputTokens;
+  const current = getEffectiveLimit(settings, { isShared, maxOutputTokens });
+  const next = maxTokenOptions.find(
+    (option) => option > current && option <= most && !isTaken(option)
+  );
+  if (next) return next;
+  return !isShared && most > current * WORTHWHILE_RAISE && !isTaken(null) ? null : undefined;
+};
+
+/** Why nothing higher exists. Nothing when the models differ in it, which would tell them apart. */
+export const describeTopLimit = (
+  settings: CompareSlotSettings | undefined,
+  models: readonly LimitBounds[]
+) => {
+  const isAtTop = models.every((model) => getHigherLimit(settings, [model]) === undefined);
+  if (!isAtTop) return undefined;
+  if (models.every(({ isShared }) => isShared)) {
+    return `Free models stop at ${formatLimit(DEFAULT_MAX_TOKENS)}.`;
+  }
+  return models.some(({ isShared }) => isShared) ? undefined : "Reached the model's own maximum.";
+};
+
+/** The limit that cut an answer off, when it is the same for all of these models. */
+export const getCutOffLimit = (
+  settings: CompareSlotSettings | undefined,
+  models: readonly LimitBounds[]
+) => {
+  const [limit, ...others] = new Set(models.map((model) => getEffectiveLimit(settings, model)));
+  return others.length || !Number.isFinite(limit) ? undefined : limit;
+};
+
+/** Such as "8K", or "No limit" for null. */
+export const formatLimit = (tokens: number | null) =>
+  tokens === null
+    ? 'No limit'
+    : tokens % 1000 === 0
+      ? `${tokens / 1000}K`
+      : tokens.toLocaleString('en-US');
+
+/** Short chip text such as "t 0.9 - 8K - Teacher" or "1024x1024 - HD"; empty for defaults. */
 export const describeSettings = (settings?: CompareSlotSettings) => {
   const normalized = normalizeSettings(settings);
   const { temperature, maxTokens, profile } = normalized;
   return [
     temperature !== undefined && `t ${temperature.toFixed(1)}`,
-    maxTokens !== undefined && `${compactTokens(maxTokens)} max`,
+    maxTokens !== undefined && formatLimit(maxTokens),
     profile && profiles.find(({ code }) => code === profile)?.text,
     normalized.pythonTool === false && 'no Python',
     normalized.size,

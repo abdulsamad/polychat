@@ -67,7 +67,14 @@ import useCompareRun, {
   type CompareRunState,
 } from '@/hooks/useCompareRun';
 import { useCompareSuites, useSuiteRunner } from '@/hooks/useCompareSuites';
-import { describeSettings, normalizeSettings } from '@/utils/compare-settings';
+import {
+  configurationKey,
+  describeSettings,
+  describeTopLimit,
+  getCutOffLimit,
+  getHigherLimit,
+  normalizeSettings,
+} from '@/utils/compare-settings';
 import {
   BLIND_LETTERS,
   buildPanes,
@@ -108,6 +115,7 @@ import {
   getWinnerColumn,
   hasOutput,
   isLoneWin,
+  isNewerThanVote,
   isVoteCounted,
   outcomeLabels,
   resultCost,
@@ -129,6 +137,7 @@ import CompareHistory from '@/components/Compare/CompareHistory';
 import CompareModelsPicker from '@/components/Compare/CompareModelsPicker';
 import VaultLockedChip from '@/components/Vault/VaultLockedChip';
 import { BrandLogo } from '@/components/BrandLogo';
+import { getMaxOutputTokens } from '@/utils/model-capabilities';
 import { providerForModel } from '@/utils/model-provider';
 import ComparePane, { PaneSetupCard } from '@/components/Compare/ComparePane';
 import CompareTrack, {
@@ -215,21 +224,25 @@ const getRunStatus = (run: CompareRunState, getModelLabel: (model: string) => st
   }
   if (run.winner === 'tie') return say('Vote saved: it is a tie.');
   if (run.winner === 'none') return say('Vote saved: no answer was good enough.');
+  const advice = run.columns.some(isNewerThanVote)
+    ? ' Vote again to count the answer that came after.'
+    : '';
   if (run.winner && isLoneWin(run)) {
+    if (advice) return `Saved, but not ranked: no other answer was complete yet.${advice}`;
     return say('Saved, but not ranked: no other complete answer.');
   }
   if (run.winner) {
     const isOneModel = completeColumns.every(({ model }) => model === run.winner);
     return say(
-      `Vote saved: ${getModelLabel(run.winner)} wins.${isOneModel ? ' The leaderboard only ranks different models.' : ''}`
+      `Vote saved: ${getModelLabel(run.winner)} wins.${isOneModel ? ' The leaderboard only ranks different models.' : ''}${advice}`
     );
   }
   const reveal = run.blind ? ' Turn Blind off to see the models.' : '';
   if (!complete) {
-    const advice = run.columns.some(hasOutput)
+    const next = run.columns.some(hasOutput)
       ? 'Nothing to rank.'
       : 'Check the panes and try again.';
-    return `${counts} ${advice}${reveal}`;
+    return `${counts} ${next}${reveal}`;
   }
   if (!rankable) {
     const media = run.outputType === 'video' ? 'videos' : 'pictures';
@@ -280,6 +293,7 @@ const Compare = () => {
     stop,
     stopColumn,
     retryColumn,
+    raiseLimit,
     vote,
     rate,
     setBlind,
@@ -291,6 +305,9 @@ const Compare = () => {
     findModel,
     onVoteSaved: votes.refresh,
     onRunSaved: history.refresh,
+    // Only a column without samples gets new settings from a retry.
+    onSettingsChange: (columnId, settings) =>
+      changeColumnSettings(columnId, { settings, samples: 1 }),
   });
   useScreenWakeLock(isRunning, REPLY_AWAKE_LIMIT_MS);
   const setIsComparing = useSetAtom(isComparingAtom);
@@ -409,9 +426,18 @@ const Compare = () => {
       : isListIncomplete
         ? 'unlisted'
         : undefined;
+  const isIdentityHidden = Boolean(run?.blind && !run.winner);
   const slotProblems = useMemo(
-    () => getSlotProblems(slots, runnableModels, findModel, isSharedModel, unknownBecause),
-    [findModel, isSharedModel, runnableModels, slots, unknownBecause]
+    () =>
+      getSlotProblems(
+        slots,
+        runnableModels,
+        findModel,
+        isSharedModel,
+        unknownBecause,
+        isIdentityHidden
+      ),
+    [findModel, isIdentityHidden, isSharedModel, runnableModels, slots, unknownBecause]
   );
   // Every slot sample is a pane; a shown run's columns sit on the panes they ran on.
   const allPanes = useMemo(() => buildPanes(slots, run?.columns), [run?.columns, slots]);
@@ -465,7 +491,6 @@ const Compare = () => {
     problemPaneIndex >= 0 ? slotProblems.get(panes[problemPaneIndex].slot.id) : undefined;
   const hasValidSelection =
     entries.length >= MIN_COMPARE_MODELS && entries.length <= MAX_COMPARE_MODELS && !slotProblem;
-  const isIdentityHidden = Boolean(run?.blind && !run.winner);
   // A pane added since the run has no answer, and shows its model itself.
   const isPaneHidden = (paneIndex: number) => isIdentityHidden && Boolean(panes[paneIndex]?.column);
   const getProblemText = (problem: SlotProblem, paneIndex: number) =>
@@ -869,12 +894,14 @@ const Compare = () => {
     close();
   };
   const deleteRuns = async (runs: readonly ICompareRun[]) => {
+    // First: a deleted run that stays open is saved again by its next vote, or once a retry ends.
+    if (run && runs.some(({ id }) => id === run.id)) closeRun();
     await history.remove(runs);
-    // A deleted run that stays open would be saved again by its next vote.
-    if (run && runs.some(({ id }) => id === run.id) && !isRunning) closeRun();
   };
   const clearHistory = async () => {
     const cleared = history.runs;
+    // As in deleteRuns.
+    if (isRunning && cleared.some(({ id }) => id === run?.id)) closeRun();
     try {
       await history.clear();
       if (run?.isFromHistory) closeRun();
@@ -1154,6 +1181,66 @@ const Compare = () => {
     runExecution.runs.length > 1;
   // Saved runs have no live request to repeat, and a suite has already moved on to its next prompt.
   const canRetryColumns = Boolean(run && !run.isFromHistory && !activeSuite);
+  const getLimitBounds = ({ model, provider }: CompareColumnState) => ({
+    isShared: isSharedModel(model),
+    maxOutputTokens: getMaxOutputTokens(provider, model, findModel(model)?.maxOutputTokens),
+  });
+  const canRaiseLimits =
+    canRetryColumns && canJudgeRun && !run?.suite && !run?.winner && !run?.outputType;
+  const getLimitProps = (column: CompareColumnState, slot: CompareSlot) => {
+    if (!run || getAnswerOutcome(column) !== 'cut-off') return {};
+    // While names are hidden, what is said and offered may not depend on the model.
+    const models = isIdentityHidden ? run.columns : [column];
+    const bounds = models.map(getLimitBounds);
+    const cutOffLimit = getCutOffLimit(
+      column.settings,
+      // Whose key a saved run used isn't known.
+      run.isFromHistory
+        ? bounds.flatMap((one) => [
+            { ...one, isShared: true },
+            { ...one, isShared: false },
+          ])
+        : bounds
+    );
+    if (!canRaiseLimits) return { cutOffLimit };
+    if ((slot.samples ?? 1) > 1 || column.sample) {
+      const isHigher = getHigherLimit(column.settings, bounds) !== undefined;
+      return {
+        cutOffLimit,
+        // A blind run has no settings to open until the vote.
+        limitNote: isHigher
+          ? isIdentityHidden
+            ? undefined
+            : 'Raise the limit in settings.'
+          : describeTopLimit(column.settings, bounds),
+      };
+    }
+    const keyWith = (maxTokens: number | null) =>
+      configurationKey(column.model, { ...column.settings, maxTokens });
+    // Those a retry still runs for may yet go back to the limit they had.
+    const takenKeys = new Set([
+      ...slots
+        .filter(({ id }) => id !== slot.id)
+        .map(({ model, settings }) => configurationKey(model, settings)),
+      ...run.columns.flatMap(({ id, model, raisedFrom }) =>
+        raisedFrom && id !== column.id ? configurationKey(model, raisedFrom.settings) : []
+      ),
+    ]);
+    const higherLimit = getHigherLimit(
+      column.settings,
+      bounds,
+      // Skipping one would tell that two hidden panes share a model.
+      isIdentityHidden ? undefined : (maxTokens) => takenKeys.has(keyWith(maxTokens))
+    );
+    return {
+      cutOffLimit,
+      higherLimit,
+      limitNote: higherLimit === undefined ? describeTopLimit(column.settings, bounds) : undefined,
+      isRetryBilled: models.some(
+        ({ model, provider }) => !isSharedModel(model) && provider !== 'ollama'
+      ),
+    };
+  };
   const totalCost = run && isSettled ? runCost(run.columns, getColumnCost) : undefined;
   // A run compares one output type, so one type needs at least two runnable models.
   const hasEnoughModels = (['text', 'image', 'video'] as const).some(
@@ -1387,13 +1474,17 @@ const Compare = () => {
                     {isSettled && !isIdentityHidden && !isExampleRun && (
                       <span
                         className="shrink-0 font-mono tabular-nums duration-200 ease-[var(--ease-out)] animate-in fade-in-0"
-                        title={
+                        title={[
                           !totalCost
                             ? 'Unknown: at least one model has no published price'
                             : totalCost.isEstimate
                               ? 'Includes estimates from OpenRouter list prices'
-                              : 'Reported by the providers'
-                        }>
+                              : 'Reported by the providers',
+                          run.columns.some(({ replaced }) => replaced) &&
+                            'Includes answers that a retry replaced',
+                        ]
+                          .filter(Boolean)
+                          .join('. ')}>
                         Run cost {formatCost(totalCost)}
                       </span>
                     )}
@@ -1469,6 +1560,8 @@ const Compare = () => {
                             ? retryColumn
                             : undefined
                         }
+                        {...getLimitProps(column, slot)}
+                        onRaiseLimit={raiseLimit}
                         onVideoChange={updateColumnVideo}
                         getFiles={getColumnFiles}
                         areFilesGone={Boolean(run.isFromHistory && run.attachments?.length)}
@@ -1486,6 +1579,7 @@ const Compare = () => {
                         onPickModel={pickModelForColumn}
                         samples={slot.samples ?? 1}
                         maxSamples={maxSamplesFor(slot)}
+                        isShared={isSharedModel(slot.model)}
                         onChangeSettings={changeColumnSettings}
                         onAddProviderKey={openByokSettings}
                         // Removing a pane would reveal a blind model, so it waits for the vote.

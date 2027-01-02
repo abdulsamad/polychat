@@ -46,7 +46,7 @@ import {
   type AnswerOutcome,
 } from '@/utils/compare-metrics';
 import { describeCompareError } from '@/utils/compare-errors';
-import { describeSettings } from '@/utils/compare-settings';
+import { describeSettings, formatLimit } from '@/utils/compare-settings';
 import type { CompareColumnState, CompareColumnStatus } from '@/hooks/useCompareRun';
 import type { IVideoMessage } from '@/store';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
@@ -151,6 +151,10 @@ const StatusIndicator = ({
   );
 };
 
+const noteClass =
+  'min-w-0 shrink items-start gap-1.5 text-xs duration-200 ease-[var(--ease-out)] animate-in fade-in-0';
+const NEXT_PROMPT_NOTE = 'The new limit also applies to your next prompt.';
+
 interface Metric {
   label: string;
   value: ReactNode;
@@ -201,6 +205,15 @@ interface CompareColumnProps {
   onStop: (columnId: string) => void;
   /** Set when a column that failed, or got no Python, can be sent again (live runs). */
   onRetry?: (columnId: string) => void;
+  /** The limit this cut-off answer can be retried with: null for none at all. */
+  higherLimit?: number | null;
+  /** The limit that cut it off, when known. */
+  cutOffLimit?: number;
+  /** In place of that retry, why there is none or where else to raise the limit. */
+  limitNote?: string;
+  /** Retrying may cost the person again, which free and local models never do. */
+  isRetryBilled?: boolean;
+  onRaiseLimit?: (columnId: string, maxTokens: number | null) => void;
   onRate: (columnId: string, criterion: CompareRubricCriterion, score?: number) => void;
   /** Saves a video card's own update (a resumed, expired or failed check) to the column. */
   onVideoChange: (columnId: string, video: IVideoMessage['video_url'], totalMs?: number) => void;
@@ -235,6 +248,8 @@ interface CompareColumnProps {
   /** The pane's slot sample count, and the most it can take within the run's limits. */
   samples?: number;
   maxSamples?: number;
+  /** This pane's model runs on the shared keys. */
+  isShared?: boolean;
   /** Changes the pane's settings or samples for the next run (shown with the model picker). */
   onChangeSettings?: (
     columnId: string,
@@ -267,6 +282,11 @@ const CompareColumn = ({
   onVote,
   onStop,
   onRetry,
+  higherLimit,
+  cutOffLimit,
+  limitNote,
+  isRetryBilled = false,
+  onRaiseLimit,
   onRate,
   onVideoChange,
   getFiles,
@@ -286,6 +306,7 @@ const CompareColumn = ({
   modelOption,
   samples = 1,
   maxSamples = 1,
+  isShared = false,
   onChangeSettings,
   onAddProviderKey,
   onRemove,
@@ -429,6 +450,7 @@ const CompareColumn = ({
     onRetry &&
     ((status === 'failed' && !video) || (status === 'done' && didPythonFailToStart(column)))
   );
+  const raiseLabel = `Retry with ${higherLimit ? formatLimit(higherLimit) : 'no limit'}`;
   const totalMetric: Metric = {
     label: 'Total',
     value: isLive ? liveDuration : formatDuration(column.totalMs),
@@ -702,6 +724,7 @@ const CompareColumn = ({
             settings={column.settings}
             samples={samples}
             maxSamples={maxSamples}
+            isShared={isShared}
             pythonUnavailable={pythonUnavailable}
             onChange={(next) => onChangeSettings(id, next)}
           />
@@ -803,13 +826,58 @@ const CompareColumn = ({
 
       <footer className="flex min-w-0 flex-col gap-2 border-t border-border/70 px-3 py-2.5 lg:gap-3 lg:px-4 lg:py-3">
         {isIncomplete && (
-          <OutcomeMark
-            outcome={outcome}
-            label={incompleteNotes[outcome]}
-            className="min-w-0 shrink items-start gap-1.5 text-xs duration-200 ease-[var(--ease-out)] animate-in fade-in-0"
-            iconClassName="mt-px"
-            labelClassName="whitespace-normal"
-          />
+          <div className="@container">
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 @sm:flex-nowrap">
+              <div className="flex min-w-0 flex-col gap-0.5 text-xs">
+                <OutcomeMark
+                  outcome={outcome}
+                  label={incompleteNotes[outcome]}
+                  className={cn(noteClass, outcome === 'cut-off' && 'hidden @sm:inline-flex')}
+                  iconClassName="mt-px"
+                  labelClassName="whitespace-normal"
+                />
+                {outcome === 'cut-off' && (
+                  <OutcomeMark
+                    outcome={outcome}
+                    label={`Cut off${cutOffLimit ? ` at ${formatLimit(cutOffLimit)}` : ''}. Not ranked.`}
+                    className={cn(noteClass, '@sm:hidden')}
+                    iconClassName="mt-px"
+                    labelClassName="whitespace-normal"
+                  />
+                )}
+                {limitNote && <p className="pl-5 text-pretty text-muted-foreground">{limitNote}</p>}
+              </div>
+              {higherLimit !== undefined && onRaiseLimit && (
+                <div className="flex shrink-0 items-center gap-x-2 gap-y-0.5 @sm:flex-col">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-9 rounded-full px-3.5 pointer-coarse:h-11"
+                    title={NEXT_PROMPT_NOTE}
+                    aria-label={`${raiseLabel}, ${displayLabel}`}
+                    aria-describedby={`${headingId}-raise`}
+                    onClick={(event) => {
+                      // As with Stop: this button leaves, and focus would fall to the page.
+                      event.currentTarget.closest<HTMLElement>('[role="group"]')?.focus();
+                      onRaiseLimit(id, higherLimit);
+                    }}>
+                    <RotateCcwIcon />
+                    {raiseLabel}
+                  </Button>
+                  <span
+                    id={`${headingId}-raise`}
+                    className="text-[0.6875rem] text-muted-foreground">
+                    {isRetryBilled && 'Bills again'}
+                    <span className="sr-only">
+                      {isRetryBilled && '. '}
+                      {NEXT_PROMPT_NOTE}
+                    </span>
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
         )}
         {/* It would narrow down a blind model. */}
         {column.arePicturesLeftOut && !isIdentityHidden && (

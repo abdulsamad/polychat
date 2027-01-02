@@ -16,14 +16,17 @@ import {
   SLOW_LOAD_MS,
   slowProviderCode,
 } from '@/utils/provider-code.test-helper';
+import { isLoneWin } from '@/utils/compare-metrics';
 import {
+  deleteCompareRuns,
   getAnonymousWorkspaceAccount,
   getCompareRuns,
   getCompareVotes,
+  type CompareSlotSettings,
   type ICompareRun,
   setActiveWorkspaceAccount,
 } from '@/utils/storage';
-import useCompareRun, { type CompareEntry } from './useCompareRun';
+import useCompareRun, { type CompareEntry, type CompareStartOptions } from './useCompareRun';
 
 const listening = { addEventListener: () => {}, removeEventListener: () => {} };
 const items = new Map<string, string>();
@@ -74,8 +77,12 @@ const container = { ...listening, nodeType: 1, tagName: 'DIV', ownerDocument: do
 const accountId = getAnonymousWorkspaceAccount();
 let root: Root | undefined;
 let page: ReturnType<typeof useCompareRun> | undefined;
+/** What the panes were told of a column's settings, in order. */
+let paneSettings: [string, CompareSlotSettings][] = [];
 const Page = () => {
-  page = useCompareRun();
+  page = useCompareRun({
+    onSettingsChange: (columnId, settings) => paneSettings.push([columnId, settings]),
+  });
   return null;
 };
 
@@ -98,6 +105,8 @@ const until = async <T>(find: () => Promise<T | undefined> | T | undefined, what
 
 const { fetch } = globalThis;
 let sent = 0;
+/** The output limits sent, in order, by model. */
+let limits: [string, number | undefined][] = [];
 /** Given the model, its own response in place of the usual one. */
 let respond: ((model: string, signal?: AbortSignal | null) => Response | undefined) | undefined;
 beforeEach(async () => {
@@ -106,12 +115,16 @@ beforeEach(async () => {
   setActiveWorkspaceAccount(accountId);
   setSessionProviderKey(accountId, 'openrouter', 'sk-or-fake');
   sent = 0;
+  limits = [];
+  paneSettings = [];
   respond = undefined;
   globalThis.fetch = (async (url, init) => {
     if (!String(url).includes('/chat/completions')) return Response.json({ data: [] });
     sent += 1;
+    const { model, max_tokens } = JSON.parse(String(init?.body));
+    limits.push([model, max_tokens]);
     return (
-      respond?.(JSON.parse(String(init?.body)).model, init?.signal) ??
+      respond?.(model, init?.signal) ??
       new Response(reply, { headers: { 'content-type': 'text/event-stream' } })
     );
   }) as typeof globalThis.fetch;
@@ -124,7 +137,11 @@ afterEach(async () => {
 });
 
 /** Opens the page and starts a comparison of these models. */
-const begin = async (names: readonly string[]) => {
+const begin = async (
+  names: readonly string[],
+  options?: CompareStartOptions,
+  extra?: Partial<CompareEntry>
+) => {
   root = createRoot(container as never);
   root.render(
     createElement(
@@ -140,9 +157,12 @@ const begin = async (names: readonly string[]) => {
   const { start } = await until(() => page, 'the page');
   const entries = names.map(
     (name) =>
-      ({ model: { name, text: name, provider: 'openrouter', type: 'text' } }) as CompareEntry
+      ({
+        model: { name, text: name, provider: 'openrouter', type: 'text' },
+        ...extra,
+      }) as CompareEntry
   );
-  assert.ok(start('Hi', entries), 'It started');
+  assert.ok(start('Hi', entries, options), 'It started');
 };
 
 /** The columns of one comparison of two models, as saved once both have ended. */
@@ -393,4 +413,239 @@ test('a video that becomes ready or expires after the vote is not saved as faile
     rated.results.map(({ failed }) => failed),
     [false, false]
   );
+});
+
+const CUT = 'openai/gpt-5';
+const OTHER = 'mistralai/mistral-large';
+const answer = (words: string, reason: string | null, cost: number) =>
+  `data: ${JSON.stringify({
+    id: 'gen-1',
+    object: 'chat.completion.chunk',
+    created: 1,
+    model: 'm',
+    choices: [{ index: 0, delta: { role: 'assistant', content: words }, finish_reason: reason }],
+    usage: { prompt_tokens: 9, completion_tokens: 1, total_tokens: 10, cost },
+  })}\n\ndata: [DONE]\n\n`;
+
+/** A reply to the cut-off model that waits until the test ends it, or the page stops it. */
+const heldReply = () => {
+  let end: ((body: string) => void) | undefined;
+  respond = (model, signal) => {
+    if (model !== CUT) return undefined;
+    const body = new ReadableStream({
+      start: (controller) => {
+        const close = () => controller.close();
+        end = (text) => {
+          signal?.removeEventListener('abort', close);
+          controller.enqueue(new TextEncoder().encode(text));
+          close();
+        };
+        signal?.addEventListener('abort', close, { once: true });
+      },
+    });
+    return text(body);
+  };
+  return { asked: () => until(() => end, 'the retry') };
+};
+
+/** A settled comparison whose first answer was cut off, and saved as such. */
+const beginCutOff = async (...extra: [CompareStartOptions?, Partial<CompareEntry>?]) => {
+  respond = (model) => (model === CUT ? text(answer('Old', 'length', 0.01)) : undefined);
+  await begin([CUT, OTHER], ...extra);
+  const index = await settled().then((columns) => columns.findIndex(({ model }) => model === CUT));
+  await until(async () => (await getCompareRuns()).length || undefined, 'the saved run');
+  const { id } = page!.run!.columns[index];
+  return { id, column: () => page!.run!.columns[index], other: page!.run!.columns[1 - index] };
+};
+const savedColumn = async (id: string) =>
+  (await getCompareRuns()).flatMap(({ columns }) => columns).find((column) => column.id === id);
+
+test('a cut-off answer is retried in its pane, and stays saved until the new one is there', async () => {
+  const { id, column, other } = await beginCutOff();
+  const held = heldReply();
+  page!.raiseLimit(id, 8000);
+  // A second press before the page has drawn must not be billed.
+  page!.raiseLimit(id, 8000);
+  const end = await held.asked();
+  await until(() => column().status === 'waiting' || undefined, 'the attempt');
+  assert.deepEqual([column().content, column().settings], ['', { maxTokens: 8000 }]);
+  assert.deepEqual(paneSettings, [[id, { maxTokens: 8000 }]]);
+  assert.deepEqual(
+    limits.filter(([model]) => model === CUT),
+    [
+      [CUT, 3000],
+      [CUT, 8000],
+    ]
+  );
+
+  // A vote meanwhile is saved with the answer that is still the run's, as a reload would find it.
+  await page!.vote(other.model, other.id);
+  const voted = await until(
+    async () => (await getCompareRuns()).find(({ winner }) => winner),
+    'the vote in history'
+  );
+  const kept = voted.columns.find((one) => one.id === id)!;
+  assert.deepEqual([kept.content, kept.status, kept.settings], ['Old', 'done', undefined]);
+  const resultOf = async () =>
+    (await getCompareVotes())[0].results.find(({ columnId }) => columnId === id)!;
+  assert.deepEqual(
+    [(await resultOf()).finishReason, (await resultOf()).stopped],
+    ['length', undefined]
+  );
+
+  end(answer('New and whole', 'stop', 0.04));
+  const saved = await until(async () => {
+    const found = await savedColumn(id);
+    return found?.content === 'New and whole' ? found : undefined;
+  }, 'the new answer in history');
+  assert.deepEqual(saved.settings, { maxTokens: 8000 });
+  assert.equal(saved.costUsd, 0.04);
+  assert.deepEqual(
+    saved.replaced?.map(({ costUsd }) => costUsd),
+    [0.01]
+  );
+  assert.equal('raisedFrom' in saved, false);
+
+  // The vote never saw the new answer, so it goes on judging the old one, now and once reopened.
+  for (const score of [4, 5]) {
+    page!.rate(other.id, 'clarity', score);
+    await until(
+      async () =>
+        (await getCompareVotes())[0].results.some(({ rubric }) => rubric?.clarity === score) ||
+        undefined,
+      'the rating in the vote'
+    );
+    assert.equal((await resultOf()).finishReason, 'length');
+    const stored = await until(
+      async () =>
+        (await getCompareRuns()).find(({ columns }) =>
+          columns.some(({ rubric }) => rubric?.clarity === score)
+        ),
+      'the rating in history'
+    );
+    assert.equal(isLoneWin(stored), true);
+    page!.open(stored);
+    await until(() => page!.run?.isFromHistory, 'the saved run');
+  }
+  // Voting again does see it.
+  await page!.vote(other.model, other.id);
+  assert.equal((await resultOf()).finishReason, 'stop');
+});
+
+test('a cut-off answer is not retried once the run is voted on', async () => {
+  const { id, column, other } = await beginCutOff();
+  await page!.vote(other.model, other.id);
+  await until(() => page!.run?.winner, 'the vote');
+  page!.raiseLimit(id, 8000);
+  // The panes are told at once, before anything is sent.
+  assert.deepEqual(paneSettings, []);
+  await settled();
+  assert.equal(column().content, 'Old');
+});
+
+test('a comparison deleted and closed during a retry does not come back when it ends', async () => {
+  const { id } = await beginCutOff();
+  const held = heldReply();
+  page!.raiseLimit(id, 8000);
+  const end = await held.asked();
+  const runId = page!.run!.id;
+  page!.close();
+  await enqueuePersistence(() => deleteCompareRuns([runId]));
+  try {
+    end(answer('Late', 'stop', 0.04));
+  } catch {
+    // Closing the run ended the request already.
+  }
+  await until(() => page!.run === null, 'the closed run');
+  await waitForPersistence();
+  assert.deepEqual(await getCompareRuns(), []);
+  assert.equal(paneSettings.length, 1);
+});
+
+test('a retry that is cut off again replaces the answer, and every replaced one counts', async () => {
+  const { id, column } = await beginCutOff();
+  for (const [limit, cost] of [
+    [8000, 0.02],
+    [null, 0.03],
+  ] as const) {
+    respond = () => text(answer(`Up to ${limit}`, 'length', cost));
+    page!.raiseLimit(id, limit);
+    await until(() => column().content === `Up to ${limit}` || undefined, 'the longer answer');
+    await settled();
+  }
+  assert.deepEqual(column().settings, { maxTokens: null });
+  assert.equal(limits.at(-1)?.[1], undefined);
+  assert.equal(column().costUsd, 0.03);
+  assert.deepEqual(
+    column().replaced?.map(({ costUsd }) => costUsd),
+    [0.01, 0.02]
+  );
+});
+
+test('the earlier answer and its limit come back when a retry fails, breaks off or is stopped', async () => {
+  const { id, column } = await beginCutOff();
+  const isBack = (times: number) =>
+    until(
+      () => (paneSettings.length === times * 2 && column().content === 'Old') || undefined,
+      'the earlier answer'
+    );
+  respond = failing;
+  page!.raiseLimit(id, 8000);
+  await isBack(1);
+  assert.deepEqual(paneSettings.at(-1), [id, {}]);
+  assert.deepEqual([column().settings, column().replaced], [undefined, undefined]);
+
+  // It reported its price before it broke off, so it was paid for.
+  respond = () => text(answer('Half', null, 0.02));
+  page!.raiseLimit(id, 8000);
+  await isBack(2);
+  assert.equal(column().costUsd, 0.01);
+  assert.deepEqual(
+    column().replaced?.map(({ costUsd }) => costUsd),
+    [0.02]
+  );
+
+  for (const [times, stop] of [
+    [3, () => page!.stopColumn(id)],
+    [4, () => page!.stop()],
+  ] as const) {
+    const held = heldReply();
+    page!.raiseLimit(id, 8000);
+    await held.asked();
+    stop();
+    await isBack(times);
+    assert.equal(column().finishReason, 'length');
+  }
+});
+
+test('a comparison started during a retry keeps its own panes, and the old answer stays saved', async () => {
+  const { id } = await beginCutOff();
+  const held = heldReply();
+  page!.raiseLimit(id, 8000);
+  await held.asked();
+  const before = page!.run!.id;
+  respond = undefined;
+  const entries = [CUT, OTHER].map(
+    (name) =>
+      ({ model: { name, text: name, provider: 'openrouter', type: 'text' } }) as CompareEntry
+  );
+  assert.ok(page!.start('Next', entries));
+  await until(() => page!.run!.id !== before || undefined, 'the next run');
+  await settled();
+  await until(async () => (await getCompareRuns()).length === 2 || undefined, 'both runs');
+  assert.equal(paneSettings.length, 1);
+  assert.equal((await savedColumn(id))?.content, 'Old');
+});
+
+test('samples and suites are not retried with another limit', async () => {
+  const { id } = await beginCutOff(undefined, { sample: 1 });
+  page!.raiseLimit(id, 8000);
+  assert.equal(limits.length, 2);
+  root?.unmount();
+  page = undefined;
+  const suite = { suiteId: 's', suiteName: 'S', suiteRunId: 'r', index: 0, total: 1 };
+  const second = await beginCutOff({ suite });
+  page!.raiseLimit(second.id, 8000);
+  assert.equal(limits.length, 4);
+  assert.deepEqual(paneSettings, []);
 });

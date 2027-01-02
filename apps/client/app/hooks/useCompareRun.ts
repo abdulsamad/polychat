@@ -12,16 +12,20 @@ import {
   type IMessage,
   type IVideoMessage,
 } from '@/store';
-import { CONNECTION_CLOSED, EMPTY_RESPONSE } from '@/utils/compare-errors';
+import { CONNECTION_CLOSED, describeCompareError, EMPTY_RESPONSE } from '@/utils/compare-errors';
 import {
   didPythonFailToStart,
   getAnswerOutcome,
   getRankableColumns,
   hasOutput,
+  outcomeLabels,
+  withReplaced,
+  type AnswerOutcome,
 } from '@/utils/compare-metrics';
 import { readDocumentPictures } from '@/utils/document-pictures';
-import { toModelConfig } from '@/utils/compare-settings';
+import { normalizeSettings, toModelConfig } from '@/utils/compare-settings';
 import {
+  BLIND_LETTERS,
   COMFORTABLE_COMPARE_MODELS,
   MAX_COMPARE_MODELS,
   MAX_SHARED_COMPARE_MODELS,
@@ -52,6 +56,7 @@ import {
   type ICompareRun,
   type ICompareRunColumn,
   type ICompareVote,
+  type ICompareVoteResult,
 } from '@/utils/storage';
 import { startPythonReply } from '@/utils/python';
 import { collectPythonFiles, isPythonFile } from '@/utils/python/chat-files';
@@ -82,6 +87,8 @@ export interface CompareColumnState extends Omit<ICompareRunColumn, 'status'> {
   startedAt?: number;
   pausedAt?: number;
   pythonProgress?: PythonProgress;
+  /** The cut-off answer that this attempt replaces once it is a better one. Live only, too. */
+  raisedFrom?: CompareColumnState;
 }
 
 export interface CompareRunState {
@@ -147,6 +154,12 @@ const isSettledColumn = (
 ): column is CompareColumnState & { status: ICompareRunColumn['status'] } =>
   isSettledStatus(column.status);
 
+/** The run without its attempts at a higher limit, whose answers so far stay until those end. */
+const withKeptAnswers = (run: CompareRunState): CompareRunState => ({
+  ...run,
+  columns: run.columns.map((column) => column.raisedFrom ?? column),
+});
+
 /**
  * A settled column as stored. A column still running only reaches history in the snapshot taken
  * once a video job is accepted; it is saved as stopped, so a reload offers to check the job.
@@ -157,6 +170,7 @@ const toColumnRecord = (column: CompareColumnState): ICompareRunColumn => {
     startedAt: _startedAt,
     pausedAt: _pausedAt,
     pythonProgress: _pythonProgress,
+    raisedFrom: _raisedFrom,
     fileAttachments,
     ...rest
   } = column;
@@ -232,7 +246,7 @@ const getHistorySignature = ({ winner, winnerColumnId, blind, columns }: Compare
     winner,
     winnerColumnId ?? null,
     Boolean(blind),
-    columns.map(({ status, content, totalMs, error, rubric, image, video }) => [
+    columns.map(({ status, content, totalMs, error, rubric, image, video, replaced, votedAs }) => [
       status,
       content.length,
       // A retried answer can be as long as the one it replaces.
@@ -242,6 +256,8 @@ const getHistorySignature = ({ winner, winnerColumnId, blind, columns }: Compare
       image?.url.length ?? null,
       video?.status ?? null,
       video?.jobId ?? null,
+      replaced?.length ?? 0,
+      Boolean(votedAs),
     ]),
   ]);
 
@@ -249,6 +265,23 @@ const getHistorySignature = ({ winner, winnerColumnId, blind, columns }: Compare
 const hasPendingVideoJob = ({ outputType, columns }: CompareRunState) =>
   outputType === 'video' &&
   columns.some(({ status, video }) => !isSettledStatus(status) && Boolean(video?.jobId));
+
+const toVoteResult = (column: CompareColumnState): ICompareVoteResult => ({
+  columnId: column.id,
+  model: column.model,
+  provider: column.provider,
+  ttftMs: column.ttftMs ?? null,
+  totalMs: column.totalMs ?? null,
+  ...(column.usage ? { usage: column.usage } : {}),
+  ...(column.costUsd !== undefined ? { costUsd: column.costUsd } : {}),
+  ...(column.finishReason ? { finishReason: column.finishReason } : {}),
+  ...(column.ranPython ? { ranPython: true } : {}),
+  ...(column.rubric && Object.keys(column.rubric).length ? { rubric: column.rubric } : {}),
+  failed: ['failed', 'empty'].includes(getAnswerOutcome(column) ?? ''),
+  // One that still runs is saved as stopped, as in history, until the run settles.
+  ...(column.status !== 'done' && column.status !== 'failed' ? { stopped: true } : {}),
+  ...(didPythonFailToStart(column) ? { pythonDidNotLoad: true } : {}),
+});
 
 const toVoteRecord = (
   run: CompareRunState,
@@ -262,22 +295,7 @@ const toVoteRecord = (
   ...(winnerColumnId ? { winnerColumnId } : {}),
   ...(run.blind ? { blind: true } : {}),
   ...(run.outputType ? { outputType: run.outputType } : {}),
-  results: run.columns.map((column) => ({
-    columnId: column.id,
-    model: column.model,
-    provider: column.provider,
-    ttftMs: column.ttftMs ?? null,
-    totalMs: column.totalMs ?? null,
-    ...(column.usage ? { usage: column.usage } : {}),
-    ...(column.costUsd !== undefined ? { costUsd: column.costUsd } : {}),
-    ...(column.finishReason ? { finishReason: column.finishReason } : {}),
-    ...(column.ranPython ? { ranPython: true } : {}),
-    ...(column.rubric && Object.keys(column.rubric).length ? { rubric: column.rubric } : {}),
-    failed: ['failed', 'empty'].includes(getAnswerOutcome(column) ?? ''),
-    // One that still runs is saved as stopped, as in history, until the run settles.
-    ...(column.status !== 'done' && column.status !== 'failed' ? { stopped: true } : {}),
-    ...(didPythonFailToStart(column) ? { pythonDidNotLoad: true } : {}),
-  })),
+  results: run.columns.map((column) => column.votedAs ?? toVoteResult(column)),
 });
 
 const toTurnMessage = (
@@ -345,11 +363,17 @@ const useCompareRun = ({
   findModel,
   onVoteSaved,
   onRunSaved,
+  onSettingsChange,
 }: {
   /** Resolves a column's model, for its capabilities and media settings at request time. */
   findModel?: (name: string) => ModelOption | undefined;
   onVoteSaved?: () => void;
   onRunSaved?: () => void;
+  /**
+   * A retry changed a column's settings, or brought the earlier ones back. Its pane has to follow
+   * in the same update, or it shows a setup card in place of the answer.
+   */
+  onSettingsChange?: (columnId: string, settings: CompareSlotSettings) => void;
 } = {}) => {
   const config = useAtomValue(configAtom);
   const { getToken, isSignedIn } = useAuth();
@@ -380,6 +404,8 @@ const useCompareRun = ({
   onVoteSavedRef.current = onVoteSaved;
   const onRunSavedRef = useRef(onRunSaved);
   onRunSavedRef.current = onRunSaved;
+  const onSettingsChangeRef = useRef(onSettingsChange);
+  onSettingsChangeRef.current = onSettingsChange;
   /** The history signature last written per run, so each settled state is saved once. */
   const persistedRunsRef = useRef(new Map<string, string>());
   /** The vote as last written per run, to write it again once it differs from the run. */
@@ -405,7 +431,7 @@ const useCompareRun = ({
    * for that, and is called again after it.
    */
   const refreshVote = () => {
-    const shown = runRef.current;
+    const shown = runRef.current && withKeptAnswers(runRef.current);
     const saved = shown && savedVotesRef.current.get(shown.id);
     if (!shown?.winner || !saved || voteWritesRef.current) return;
     if (!shown.columns.every(({ status }) => isSettledStatus(status))) return;
@@ -449,12 +475,13 @@ const useCompareRun = ({
 
   /** Aborts every request and detaches the current run, so late stream updates are ignored. */
   const detachRun = useCallback(() => {
+    // First, or an attempt that ends by this would still change the panes.
+    runIdRef.current = null;
     controllersRef.current.forEach((controller) => controller.abort());
     controllersRef.current = [];
     imagesRef.current = {};
     referencesRef.current = new Map();
     madeFilesRef.current = new Map();
-    runIdRef.current = null;
     columnsRef.current = [];
     if (flushTimerRef.current !== null) clearTimeout(flushTimerRef.current);
     flushTimerRef.current = null;
@@ -483,17 +510,19 @@ const useCompareRun = ({
   // History: save a run once every column has settled, and again whenever its vote or rubric
   // scores change (including a rolled-back vote). A video run is also saved once a job is
   // accepted, so a reload can resume it. Writes are queued, so they never overtake. The example
-  // run is never saved, so it can't show up in a visitor's history or tally.
+  // run is never saved, so it can't show up in a visitor's history or tally. While an answer is
+  // retried with a higher limit, the run is saved with the one it has, for a reload or a vote.
   useEffect(() => {
     if (!run || run.isExample) return;
-    const isSettled = run.columns.every(({ status }) => isSettledStatus(status));
-    if (!isSettled && !hasPendingVideoJob(run)) return;
+    const kept = withKeptAnswers(run);
+    const isSettled = kept.columns.every(({ status }) => isSettledStatus(status));
+    if (!isSettled && !hasPendingVideoJob(kept)) return;
     const persisted = persistedRunsRef.current;
-    const signature = getHistorySignature(run);
+    const signature = getHistorySignature(kept);
     if (persisted.get(run.id) === signature) return;
     persisted.set(run.id, signature);
 
-    const record = toRunRecord(run);
+    const record = toRunRecord(kept);
     enqueuePersistence(() => saveCompareRun(record))
       .then((saved) => {
         if (saved) onRunSavedRef.current?.();
@@ -504,6 +533,22 @@ const useCompareRun = ({
         toast.error(describeSaveProblem("Couldn't save this comparison to history.", error));
       });
   }, [run]);
+
+  /** Says why the earlier answer is back, without naming a model that is still hidden. */
+  const noteRaiseFailed = (
+    index: number,
+    { modelLabel, error }: CompareColumnState,
+    outcome: AnswerOutcome
+  ) => {
+    const isHidden = Boolean(runRef.current?.blind && !runRef.current.winner);
+    const reason = error ?? outcomeLabels[outcome];
+    toast.error(
+      `${isHidden ? `Model ${BLIND_LETTERS[index]}` : modelLabel}: the retry didn't work, so the earlier answer is back.`,
+      { description: describeCompareError(reason, isHidden && Boolean(error)) === reason && reason }
+    );
+  };
+  const noteRaiseFailedRef = useRef(noteRaiseFailed);
+  noteRaiseFailedRef.current = noteRaiseFailed;
 
   const runColumn = useCallback(
     async (runId: string, index: number, prompt: string, signal: AbortSignal, images: RunFiles) => {
@@ -553,18 +598,28 @@ const useCompareRun = ({
       const settle = (patch: Partial<CompareColumnState>) => {
         if (settled) return;
         settled = true;
-        const { pythonRuns } = columnsRef.current[index];
-        update(
-          {
-            ...patch,
-            isThinking: false,
-            totalMs: elapsed(),
-            pausedAt: undefined,
-            pythonProgress: undefined,
-            ...(pythonRuns && { pythonRuns: endPythonRuns(pythonRuns) }),
-          },
-          true
-        );
+        // Another run has taken over.
+        if (runIdRef.current !== runId) return;
+        const { pythonRuns, raisedFrom } = columnsRef.current[index];
+        const ending: Partial<CompareColumnState> = {
+          ...patch,
+          isThinking: false,
+          totalMs: elapsed(),
+          pausedAt: undefined,
+          pythonProgress: undefined,
+          raisedFrom: undefined,
+          ...(pythonRuns && { pythonRuns: endPythonRuns(pythonRuns) }),
+        };
+        const ended = { ...columnsRef.current[index], ...ending };
+        const outcome = getAnswerOutcome(ended);
+        if (!raisedFrom || outcome === 'complete' || outcome === 'cut-off') {
+          update(ending, true);
+          return;
+        }
+        columnsRef.current[index] = { ...raisedFrom, ...withReplaced(raisedFrom, ended) };
+        onSettingsChangeRef.current?.(columnId, raisedFrom.settings ?? {});
+        flush();
+        if (outcome && outcome !== 'stopped') noteRaiseFailedRef.current(index, ended, outcome);
       };
       // Settle immediately on Stop, even if a provider stream is slow to reject after abort.
       // A stopped video keeps its job, since the provider may still finish it.
@@ -949,6 +1004,8 @@ const useCompareRun = ({
         return false;
       }
 
+      // First, as in detachRun.
+      runIdRef.current = null;
       abortAll();
       const runId = crypto.randomUUID();
       const controllers = columns.map(() => new AbortController());
@@ -1096,6 +1153,42 @@ const useCompareRun = ({
     if (index !== -1) controllersRef.current[index]?.abort();
   }, []);
 
+  /** Sends a column's request again in its place. */
+  const resend = useCallback(
+    (
+      index: number,
+      prompt: string,
+      settings: CompareSlotSettings | undefined,
+      raisedFrom?: CompareColumnState
+    ) => {
+      const runId = runIdRef.current;
+      if (!runId) return;
+      const column = columnsRef.current[index];
+      const { id, model, modelLabel, provider, sample, slotId, history } = column;
+      columnsRef.current[index] = {
+        id,
+        model,
+        modelLabel,
+        provider,
+        status: 'waiting',
+        content: '',
+        isThinking: false,
+        startedAt: performance.now(),
+        ...(settings && Object.keys(settings).length ? { settings } : {}),
+        ...(sample ? { sample } : {}),
+        ...(slotId ? { slotId } : {}),
+        ...(history ? { history } : {}),
+        ...withReplaced(column, column),
+        ...(raisedFrom ? { raisedFrom } : {}),
+      };
+      const controller = new AbortController();
+      controllersRef.current[index] = controller;
+      flush();
+      void runColumn(runId, index, prompt, controller.signal, imagesRef.current);
+    },
+    [flush, runColumn]
+  );
+
   /**
    * Sends a failed column's request again (or one whose Python never started), keeping the other
    * answers. Only the live run can be retried. A saved vote is written again once the retried
@@ -1117,34 +1210,39 @@ const useCompareRun = ({
       if (column.status !== 'failed' && !canRetryAnswer) return;
       // Before anything goes: what it answered so far is replaced.
       if (isRefused([column.provider])) return;
-
-      const { id, model, modelLabel, provider, settings, sample, slotId, history } = column;
-      columnsRef.current[index] = {
-        id,
-        model,
-        modelLabel,
-        provider,
-        status: 'waiting',
-        content: '',
-        isThinking: false,
-        startedAt: performance.now(),
-        ...(settings ? { settings } : {}),
-        ...(sample ? { sample } : {}),
-        ...(slotId ? { slotId } : {}),
-        ...(history ? { history } : {}),
-      };
-      const controller = new AbortController();
-      controllersRef.current[index] = controller;
-      flush();
-      void runColumn(runId, index, current.prompt, controller.signal, imagesRef.current);
+      resend(index, current.prompt, column.settings);
     },
-    [flush, isRefused, runColumn]
+    [isRefused, resend]
+  );
+
+  /**
+   * Asks again for an answer that was cut off, with a higher limit. That answer stays the run's
+   * until the new one is complete or cut off later, and comes back if the attempt fails or is
+   * stopped. Only before the vote, and never in a suite, whose prompts all share one setup.
+   */
+  const raiseLimit = useCallback(
+    (columnId: string, maxTokens: number | null) => {
+      const current = runRef.current;
+      if (!current || current.id !== runIdRef.current || current.winner || current.suite) return;
+      const index = columnsRef.current.findIndex(({ id }) => id === columnId);
+      const column = columnsRef.current[index];
+      if (!column || column.sample || getAnswerOutcome(column) !== 'cut-off') return;
+      if (isRefused([column.provider])) return;
+      if (getProviderKeyStatus(accountId, column.provider) === 'locked') {
+        void requestUnlock();
+        return;
+      }
+      const settings = normalizeSettings({ ...column.settings, maxTokens });
+      onSettingsChangeRef.current?.(columnId, settings);
+      resend(index, current.prompt, settings, column);
+    },
+    [accountId, isRefused, requestUnlock, resend]
   );
 
   /**
    * A column id identifies the winner when the same model runs in several columns. A complete
    * answer can win while other columns still stream; tie and none judge every complete answer, so
-   * they wait for the whole run.
+   * they wait for the whole run. Voting again judges what has come since.
    */
   const vote = useCallback(
     async (winner: CompareWinner, winnerColumnId?: string) => {
@@ -1156,24 +1254,50 @@ const useCompareRun = ({
         if (!isRunSettled || rankable.length < (winner === 'tie' ? 2 : 1)) return;
       } else if (!rankable.some(({ id }) => id === winnerColumnId)) return;
 
+      // The vote judges what is there now. Without this, an answer that a retry brings later would
+      // lose to a vote that never saw it.
+      const judgeAs =
+        (judged: ReadonlyMap<string, ICompareVoteResult | undefined>) =>
+        (column: CompareColumnState): CompareColumnState =>
+          column.votedAs === judged.get(column.id)
+            ? column
+            : { ...column, votedAs: judged.get(column.id) };
+      const before = new Map(run.columns.map(({ id, votedAs }) => [id, votedAs]));
+      const judge = judgeAs(
+        new Map(
+          run.columns.map(({ id, raisedFrom }) => [id, raisedFrom && toVoteResult(raisedFrom)])
+        )
+      );
+      const isLive = runIdRef.current === run.id;
+      if (isLive) columnsRef.current = columnsRef.current.map(judge);
+      const voted = { ...run, columns: run.columns.map(judge), winner, winnerColumnId };
       // Keep the ref current, so a change before the next render builds on this vote.
-      runRef.current = { ...run, winner, winnerColumnId };
+      runRef.current = voted;
       setRun((current) =>
-        current?.id === run.id ? { ...current, winner, winnerColumnId } : current
+        current?.id === run.id
+          ? { ...current, columns: current.columns.map(judge), winner, winnerColumnId }
+          : current
       );
       try {
-        await writeVote(toVoteRecord(run, winner, winnerColumnId));
+        await writeVote(toVoteRecord(voted, winner, winnerColumnId));
       } catch (error) {
         console.error('Failed to save compare vote', error);
         toast.error(describeSaveProblem("Couldn't save your vote locally.", error));
         if (mountedRef.current) {
           const saved = savedVotesRef.current.get(run.id);
+          const latest = runRef.current;
+          const restore =
+            latest?.winner === winner && latest.winnerColumnId === winnerColumnId
+              ? judgeAs(before)
+              : (column: CompareColumnState) => column;
+          if (runIdRef.current === run.id) columnsRef.current = columnsRef.current.map(restore);
           setRun((current) =>
             current?.id === run.id &&
             current.winner === winner &&
             current.winnerColumnId === winnerColumnId
               ? {
                   ...current,
+                  columns: current.columns.map(restore),
                   winner: saved?.winner ?? null,
                   winnerColumnId: saved?.winnerColumnId,
                 }
@@ -1312,6 +1436,7 @@ const useCompareRun = ({
     stop: abortAll,
     stopColumn,
     retryColumn,
+    raiseLimit,
     vote,
     rate,
     setBlind,
