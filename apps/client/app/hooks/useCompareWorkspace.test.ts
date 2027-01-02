@@ -1,16 +1,20 @@
 // The pages beside the chats (Compare, a project) load an account by this hook. Here it runs with real
 // effects and a stand-in for Clerk: the component draws nothing, so React needs only a few names of a
 // page. Bundle as utils/save-status.test.ts.
-import { resetStorage, setMessages, setThreads } from '@/utils/storage.test-helper';
+import { changeReads, resetStorage, setMessages, setThreads } from '@/utils/storage.test-helper';
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
 import { ClerkProvider } from '@clerk/react-router';
+import Dexie from 'dexie';
 import { createStore, Provider } from 'jotai';
 import { createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 
 import {
+  configAtom,
+  configSaveEffect,
+  defaultConfig,
   enqueuePersistence,
   getDefaultThread,
   messageSaveEffect,
@@ -20,7 +24,15 @@ import {
   workspaceReadyAtom,
   type IMessage,
 } from '@/store';
-import { getActiveWorkspaceAccount, getMessages, setActiveWorkspaceAccount } from '@/utils/storage';
+import { announceMemories, memoriesAtom, memoriesSyncEffect } from '@/store/memories';
+import { db } from '@/utils/db';
+import {
+  getActiveWorkspaceAccount,
+  getConfig,
+  getMessages,
+  setActiveWorkspaceAccount,
+  setConfig,
+} from '@/utils/storage';
 import useCompareWorkspace from './useCompareWorkspace';
 
 const listening = { addEventListener: () => {}, removeEventListener: () => {} };
@@ -102,6 +114,7 @@ const Page = () => {
 const openPage = (clerk: ReturnType<typeof createClerk>) => {
   const store = createStore();
   store.sub(messageSaveEffect, () => {});
+  store.sub(configSaveEffect, () => {});
   root = createRoot(container as never);
   root.render(
     createElement(
@@ -223,4 +236,118 @@ test('signing out and in again keeps the messages', async () => {
   clerk.signIn('ann');
   await opened('ann');
   assert.deepEqual(await readAll('ann'), before);
+});
+
+const gate = () => {
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => (release = resolve));
+  return { wait, release };
+};
+
+/** Keeps a load from ending, as slow storage does. */
+const holdLoad = () => {
+  const { wait, release } = gate();
+  const held = db.transaction('rw', db.assistants, () => Dexie.waitFor(wait));
+  return async () => {
+    release();
+    await held;
+  };
+};
+
+test('a setting changed while an account loads stays, with the rest as stored', async () => {
+  const stored = {
+    ann: { ...defaultConfig, language: 'hi' as const, readAloudSpeed: 1.5 },
+    ben: { ...defaultConfig, language: 'de' as const, usesMemories: false },
+  };
+  for (const accountId of ['ann', 'ben'] as const) {
+    setActiveWorkspaceAccount(accountId);
+    await setConfig(stored[accountId]);
+  }
+  setActiveWorkspaceAccount(null);
+
+  const clerk = createClerk();
+  clerk.signIn('ann');
+  let release = holdLoad();
+  const store = openPage(clerk);
+  await until(() => getActiveWorkspaceAccount() === 'ann', 'ann is loading');
+  store.set(configAtom, (config) => ({ ...config, language: 'fr' }));
+  assert.equal(store.get(workspaceReadyAtom), false);
+  await release();
+  await opened('ann');
+  assert.deepEqual(store.get(configAtom), { ...stored.ann, language: 'fr' });
+  assert.deepEqual(await getConfig(), { ...stored.ann, language: 'fr' });
+
+  // What was changed for one account is no change to the next one's.
+  release = holdLoad();
+  clerk.signIn('ben');
+  // As early as can be: the page starts this load twice.
+  for (const end = Date.now() + 10_000; getActiveWorkspaceAccount() !== 'ben';) {
+    assert.ok(Date.now() < end, 'ben is loading');
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  store.set(configAtom, (config) => ({ ...config, readAloudPitch: 0.5 }));
+  assert.equal(store.get(workspaceReadyAtom), false);
+  await release();
+  await opened('ben');
+  assert.deepEqual(store.get(configAtom), { ...stored.ben, readAloudPitch: 0.5 });
+  assert.deepEqual(await getConfig(), { ...stored.ben, readAloudPitch: 0.5 });
+});
+
+test('a setting changed after a load failed stays when it is tried again', async () => {
+  const stored = { ...defaultConfig, language: 'hi' as const, readAloudSpeed: 1.5 };
+  setActiveWorkspaceAccount('ann');
+  await setConfig(stored);
+  await setThreads([getDefaultThread()]);
+  setActiveWorkspaceAccount(null);
+  changeReads('chats', () => {
+    throw new Error('unreadable');
+  });
+  const clerk = createClerk();
+  clerk.signIn('ann');
+  const store = openPage(clerk);
+  await until(() => Boolean(page?.error), 'the load failed');
+  store.set(configAtom, (config) => ({ ...config, language: 'fr' }));
+  changeReads('chats', null);
+  page!.retry();
+  await opened('ann');
+  assert.deepEqual(store.get(configAtom), { ...stored, language: 'fr' });
+});
+
+test('a memory switch changed in another tab never takes settings to the next account', async () => {
+  const ann = { ...defaultConfig, language: 'hi' as const, customInstructions: 'Of ann' };
+  const ben = { ...defaultConfig, language: 'de' as const };
+  setActiveWorkspaceAccount('ann');
+  await setConfig(ann);
+  setActiveWorkspaceAccount('ben');
+  await setConfig(ben);
+  setActiveWorkspaceAccount(null);
+  const clerk = createClerk();
+  clerk.signIn('ann');
+  const store = openPage(clerk);
+  store.sub(memoriesSyncEffect, () => {});
+  await opened('ann');
+  await until(() => Array.isArray(store.get(memoriesAtom)), 'the memories are read');
+
+  // The switches are read in turn with the saves: one before them, and one after.
+  await setConfig({ ...ann, sharesMemoriesWithFreeModels: true });
+  const before = gate();
+  const after = gate();
+  void enqueuePersistence(() => before.wait);
+  const memories = store.get(memoriesAtom);
+  announceMemories('ann');
+  await until(() => store.get(memoriesAtom) !== memories, 'this tab heard the other one');
+  let areSwitchesRead = false;
+  void enqueuePersistence(() => {
+    areSwitchesRead = true;
+    return after.wait;
+  });
+  clerk.signIn('ben');
+  await until(() => !store.get(workspaceReadyAtom), 'ann is left');
+  before.release();
+  await until(() => areSwitchesRead, 'the switches are read');
+  assert.equal(getActiveWorkspaceAccount(), 'ann');
+  after.release();
+  await opened('ben');
+  assert.deepEqual(store.get(configAtom), ben);
+  assert.deepEqual(await getConfig(), ben);
 });

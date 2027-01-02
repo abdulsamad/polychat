@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { useAtom, useAtomValue, useSetAtom } from 'jotai';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useAtom, useAtomValue, useSetAtom, useStore } from 'jotai';
 import { useAuth, useUser } from '@/hooks/useAccount';
 import { toast } from 'sonner';
 
@@ -19,8 +19,10 @@ import {
   threadSettingsOpenAtom,
   waitForPersistence,
   readRecords,
+  withSettingsChangedSince,
   workspaceErrorAtom,
   workspaceReadyAtom,
+  type IConfig,
 } from '@/store';
 import { loadProjectsAtom, resetProjectsAtom } from '@/store/projects';
 import { abortAllStreams } from '@/utils/chat-stream-registry';
@@ -39,6 +41,9 @@ import { useSettingsPanel } from '@/hooks/useUrlPanel';
  * selected. The sidebar lists the example chats, so they are added here too.
  */
 const useCompareWorkspace = () => {
+  const store = useStore();
+  /** The settings as they were when the load began, kept until one succeeds. */
+  const configBeforeRef = useRef<IConfig | null>(null);
   const { isLoaded } = useAuth();
   const { user } = useUser();
   const accountId = user?.id ?? getAnonymousWorkspaceAccount();
@@ -75,8 +80,14 @@ const useCompareWorkspace = () => {
     const loadWorkspace = async () => {
       setError(null);
       const previousAccountId = getActiveWorkspaceAccount();
+      const isAccountChange = Boolean(previousAccountId && previousAccountId !== accountId);
+      // Settings can be changed while this loads.
+      const configBefore = isAccountChange
+        ? defaultConfig
+        : (configBeforeRef.current ?? store.get(configAtom));
+      configBeforeRef.current = configBefore;
 
-      if (previousAccountId && previousAccountId !== accountId) {
+      if (isAccountChange) {
         // Same isolation as the home route: never carry one account's state into another.
         setWorkspaceReady(false);
         abortAllStreams();
@@ -116,7 +127,8 @@ const useCompareWorkspace = () => {
           return null;
         });
         if (cancelled) return;
-        setConfig(config);
+        setConfig((current) => withSettingsChangedSince(configBefore, current, config));
+        configBeforeRef.current = null;
         setWorkspaceReady(true);
         // Nothing here shows a chat, so none has to come first.
         void loadOtherChats((examples?.chats ?? chats).map(({ id }) => id)).then((areLoaded) =>
@@ -151,6 +163,7 @@ const useCompareWorkspace = () => {
     setThread,
     setThreadSettingsOpen,
     setWorkspaceReady,
+    store,
     sweepStorage,
     workspaceReady,
     attempt,

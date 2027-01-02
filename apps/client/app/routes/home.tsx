@@ -39,13 +39,14 @@ import {
   threadSaveEffect,
   waitForPersistence,
   waitForQueuedWrites,
+  withSettingsChangedSince,
   withOwnModel,
   withStandIn,
   noteStoredChat,
   readRecords,
   workspaceReadyAtom,
 } from '@/store';
-import type { IMessage, IThreads } from '@/store';
+import type { IConfig, IMessage, IThreads } from '@/store';
 import ProjectBar from '@/components/Projects/ProjectBar';
 import { loadProjectsAtom, projectsAtom, resetProjectsAtom } from '@/store/projects';
 import type { modelProviderType } from 'utils';
@@ -134,6 +135,8 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
   const setWorkspaceReady = useSetAtom(workspaceReadyAtom);
   const [isWorkspaceLoaded, setIsWorkspaceLoaded] = useState(false);
   const store = useStore();
+  /** The settings as they were when the load began, kept until one succeeds. */
+  const configBeforeRef = useRef<IConfig | null>(null);
   const { keepChat } = useThreadForks();
   const canToggleIncognito = useAtomValue(canToggleIncognitoAtom);
   const messagesByThreadRef = useRef(messagesByThread);
@@ -242,6 +245,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
       // On the first load there is no previous account, and the address may have Settings open.
       if (previousAccountId !== null) closeSettings();
       setConfig(defaultConfig);
+      configBeforeRef.current = defaultConfig;
       resetAssistants();
       resetProjects();
       setThread(null);
@@ -392,6 +396,11 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
         setIsWorkspaceLoaded(false);
       }
       clearSelectedMessages();
+      // Settings can be changed while this loads.
+      const configBefore = isAccountChange
+        ? defaultConfig
+        : (configBeforeRef.current ?? store.get(configAtom));
+      configBeforeRef.current = configBefore;
 
       if (isAccountChange) {
         abortAllStreams();
@@ -555,7 +564,8 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
             threads.filter(({ id }) => !emptyIncognitoIds.includes(id))
           );
         }
-        setConfig(records.config);
+        setConfig((current) => withSettingsChangedSince(configBefore, current, records.config));
+        configBeforeRef.current = null;
         hydrateThreadMessages(storedMessages, messagesAsStored);
         // Only prompts whose chat is still here: the load may have removed some since.
         restoreChatQueue(
