@@ -39,7 +39,7 @@ import {
   threadSaveEffect,
   waitForPersistence,
   waitForQueuedWrites,
-  withSettingsChangedSince,
+  showLoadedConfigAtom,
   withOwnModel,
   withStandIn,
   noteStoredChat,
@@ -564,7 +564,7 @@ const Home = ({ params: { threadId } }: Route.ComponentProps) => {
             threads.filter(({ id }) => !emptyIncognitoIds.includes(id))
           );
         }
-        setConfig((current) => withSettingsChangedSince(configBefore, current, records.config));
+        store.set(showLoadedConfigAtom, { before: configBefore, loaded: records.config });
         configBeforeRef.current = null;
         hydrateThreadMessages(storedMessages, messagesAsStored);
         // Only prompts whose chat is still here: the load may have removed some since.

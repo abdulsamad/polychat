@@ -293,6 +293,35 @@ test('a setting changed while an account loads stays, with the rest as stored', 
   assert.deepEqual(await getConfig(), { ...stored.ben, readAloudPitch: 0.5 });
 });
 
+test('settings another tab stores while an account loads are not put back', async () => {
+  const stored = {
+    ...defaultConfig,
+    language: 'fr' as const,
+    sharesMemoriesWithFreeModels: true,
+  };
+  setActiveWorkspaceAccount('ann');
+  await setConfig(stored);
+  setActiveWorkspaceAccount(null);
+  let reads = 0;
+  changeReads('settings', (row) => {
+    reads += 1;
+    return row;
+  });
+  const clerk = createClerk();
+  clerk.signIn('ann');
+  const release = holdLoad();
+  const store = openPage(clerk);
+  await until(() => reads > 0, 'the settings are read');
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  const theirs = { ...stored, language: 'de' as const, sharesMemoriesWithFreeModels: false };
+  await setConfig(theirs);
+  store.set(configAtom, (config) => ({ ...config, readAloudPitch: 0.5 }));
+  await release();
+  await opened('ann');
+  assert.equal(store.get(configAtom).language, 'fr');
+  assert.deepEqual(await getConfig(), { ...theirs, readAloudPitch: 0.5 });
+});
+
 test('a setting changed after a load failed stays when it is tried again', async () => {
   const stored = { ...defaultConfig, language: 'hi' as const, readAloudSpeed: 1.5 };
   setActiveWorkspaceAccount('ann');
