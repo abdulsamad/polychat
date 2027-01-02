@@ -718,6 +718,27 @@
     );
 }
 
+/* The same for a tall, narrow panel (the sidebar, a chat's settings), lighter at the top as well. */
+@utility glass-glow-side {
+  background-image:
+    linear-gradient(170deg, var(--glass-sheen), transparent 14rem),
+    radial-gradient(
+      20rem 18rem at 88% 12% in oklab,
+      hsl(var(--glow-a) / calc(var(--glass-glow) * 1.2)),
+      hsl(var(--glow-a) / 0)
+    ),
+    radial-gradient(
+      20rem 22rem at 6% 52% in oklab,
+      hsl(var(--glow-b) / var(--glass-glow)),
+      hsl(var(--glow-b) / 0)
+    ),
+    radial-gradient(
+      20rem 18rem at 92% 94% in oklab,
+      hsl(var(--glow-a) / var(--glass-glow)),
+      hsl(var(--glow-a) / 0)
+    );
+}
+
 /* A card on such a window: a tint that is lighter at the top, and a lit upper edge. */
 @utility glass-card {
   border-color: var(--glass-line);
@@ -796,8 +817,8 @@
     }
 
     /* Nothing moves behind what is being typed. */
-    &:not(.glass-glow):focus-within::before,
-    &.glass-glow:has(:is(input, textarea):focus)::before,
+    &:not(.glass-glow, .glass-glow-side):focus-within::before,
+    &:is(.glass-glow, .glass-glow-side):has(:is(input, textarea):focus)::before,
     .composer-place:focus-within > &::before {
       opacity: 0;
     }

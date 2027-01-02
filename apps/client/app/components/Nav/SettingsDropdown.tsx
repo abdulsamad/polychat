@@ -113,7 +113,7 @@ const SettingsDropdown = () => {
       {provider && getKeyStatus(provider) !== 'missing' && (
         <Badge
           variant="outline"
-          className="shrink-0 border-transparent bg-primary/[0.07] px-1.5 font-medium text-primary">
+          className="shrink-0 border-transparent bg-primary/[0.07] px-1.5 font-medium text-accent-foreground">
           {/* Ollama has no key: its models run on the person's own server. */}
           {provider === 'ollama' ? 'Your server' : 'Own key'}
         </Badge>
@@ -158,7 +158,7 @@ const SettingsDropdown = () => {
           onOpenAutoFocus={({ currentTarget }) =>
             (currentTarget as HTMLElement).focus({ preventScroll: true })
           }
-          className="outline-none max-h-[88dvh] rounded-t-2xl border-t border-border/70 bg-background p-0 [&>div:first-child]:mt-3 [&>div:first-child]:mb-1 [&>div:first-child]:h-1.5 [&>div:first-child]:w-10">
+          className="glass-glow-side outline-none max-h-[88dvh] rounded-t-2xl border-t border-border/70 bg-background p-0 [&>div:first-child]:mt-3 [&>div:first-child]:mb-1 [&>div:first-child]:h-1.5 [&>div:first-child]:w-10">
           <DrawerHeader className="sr-only">
             <DrawerTitle>Chat settings</DrawerTitle>
             <DrawerDescription>{summary}</DrawerDescription>
@@ -178,7 +178,7 @@ const SettingsDropdown = () => {
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
       <PopoverContent
         aria-label="Chat settings"
-        className="flex max-h-[var(--radix-popover-content-available-height)] w-[calc(100vw-1rem)] max-w-sm flex-col rounded-2xl p-0"
+        className="glass-glow-side glass-light relative flex max-h-[var(--radix-popover-content-available-height)] w-[calc(100vw-1rem)] max-w-sm flex-col rounded-2xl p-0 [&>span]:z-10"
         align="end"
         sideOffset={4}
         // Opened from elsewhere, such as the composer, it gives focus back there.
@@ -203,10 +203,16 @@ const SettingsDropdown = () => {
         collisionPadding={8}>
         {/* A tail pointing at the settings button. It sits outside the box, so the box must not
             clip: only the inner wrapper scrolls. The tail starts inside the border and its open
-            path outlines just the two sides, so the box's outline runs into the tail. */}
+            path outlines just the two sides, so the box's outline runs into the tail. It is above the
+            light on the box's edge (`z-10` on Radix's span), and has the box's glow at that spot. */}
         <PopoverArrow asChild width={20} height={10}>
           <svg viewBox="0 0 20 10" aria-hidden="true" className="overflow-visible">
             <path d="M0 0 L10 10 L20 0" className="fill-popover stroke-(--glass-line)" />
+            <path
+              d="M0 0 L10 10 L20 0"
+              className="fill-[hsl(var(--glow-a)/calc(var(--glass-glow)*0.85))]"
+            />
+            <path d="M0 0 L10 10 L20 0" className="fill-(--glass-sheen)" />
           </svg>
         </PopoverArrow>
         <div className="min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain rounded-2xl">
