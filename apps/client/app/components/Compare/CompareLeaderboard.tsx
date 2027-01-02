@@ -1,7 +1,6 @@
 import type { CompareTallyRow, HeadToHeadRecord } from '@/hooks/useCompareVotes';
 import { PROVISIONAL_MATCHES } from '@/hooks/useCompareVotes';
-import { formatCost, formatSpeed } from '@/utils/compare-metrics';
-import { formatDuration } from '@/components/Compare/CompareColumn';
+import { formatCost, formatDuration, formatSpeed } from '@/utils/compare-metrics';
 import {
   Table,
   TableBody,

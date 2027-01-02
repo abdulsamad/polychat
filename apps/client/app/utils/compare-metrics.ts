@@ -126,6 +126,11 @@ export const formatCost = (cost?: ResultCost) => {
   return `${cost.isEstimate ? '~' : ''}${usdFormat.format(cost.usd)}`;
 };
 
+export const formatDuration = (ms?: number) => {
+  if (ms === undefined) return '-';
+  return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(ms < 10_000 ? 2 : 1)} s`;
+};
+
 export const formatSpeed = (value?: number) =>
   value === undefined ? '-' : `${value < 100 ? value.toFixed(1) : Math.round(value)} tok/s`;
 

@@ -25,12 +25,21 @@ interface RubricPopoverProps {
   disabled: boolean;
   /** Why this answer can't be rated. The button then stays pressable, to say so. */
   blocker?: string;
+  /** Says why, where a toast can't be read, such as under a dialog. */
+  onBlocked?: (reason: string) => void;
   /** Passing the current score again clears it. */
   onRate: (criterion: CompareRubricCriterion, score: number) => void;
 }
 
 /** Optional 1-5 scores per criterion for one answer, one level below the Best vote. */
-const RubricPopover = ({ label, rubric, disabled, blocker, onRate }: RubricPopoverProps) => {
+const RubricPopover = ({
+  label,
+  rubric,
+  disabled,
+  blocker,
+  onBlocked = (reason) => toast(reason, { id: 'not-ranked' }),
+  onRate,
+}: RubricPopoverProps) => {
   const given = compareRubricCriteria.flatMap((criterion) => rubric?.[criterion] ?? []);
   const average = given.length
     ? given.reduce((sum, score) => sum + score, 0) / given.length
@@ -47,9 +56,9 @@ const RubricPopover = ({ label, rubric, disabled, blocker, onRate }: RubricPopov
           aria-disabled={blocker ? true : undefined}
           aria-description={blocker}
           title={blocker}
-          onClick={blocker ? () => toast(blocker, { id: 'not-ranked' }) : undefined}
+          onClick={blocker ? () => onBlocked(blocker) : undefined}
           className={cn(
-            'h-9 shrink-0 gap-1 rounded-full px-2.5 text-muted-foreground hover:text-foreground',
+            'h-9 shrink-0 gap-1 rounded-full px-2.5 text-muted-foreground hover:text-foreground @max-[17.5rem]:px-2',
             blocker && 'opacity-50 active:scale-100'
           )}
           aria-label={
@@ -60,7 +69,7 @@ const RubricPopover = ({ label, rubric, disabled, blocker, onRate }: RubricPopov
           <StarIcon
             className={cn('size-3.5', average !== undefined && 'fill-current text-primary')}
           />
-          <span className="tabular-nums">
+          <span className={cn('tabular-nums', average === undefined && '@max-[17.5rem]:sr-only')}>
             {average === undefined ? 'Rate' : average.toFixed(1)}
           </span>
         </Button>

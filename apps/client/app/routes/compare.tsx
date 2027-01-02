@@ -130,6 +130,7 @@ import type {
   ICompareSuite,
   ICompareVoteResult,
 } from '@/utils/storage';
+import type { CompareAnswerProps } from '@/components/Compare/CompareAnswer';
 import CompareColumn from '@/components/Compare/CompareColumn';
 import CompareComposer from '@/components/Compare/CompareComposer';
 import FreeModelNotice from '@/components/FreeModelNotice';
@@ -150,7 +151,9 @@ import CompareSuites from '@/components/Compare/CompareSuites';
 import ExpandablePrompt from '@/components/Compare/ExpandablePrompt';
 import SuiteStepper from '@/components/Compare/SuiteStepper';
 import SuiteReport from '@/components/Compare/SuiteReport';
-import CompareMediaViewer from '@/components/Compare/CompareMediaViewer';
+import CompareMediaViewer, {
+  type CompareViewerHandle,
+} from '@/components/Compare/CompareMediaViewer';
 import CompareRunVerdicts from '@/components/Compare/CompareRunVerdicts';
 import SuiteReportPanel from '@/components/Compare/SuiteReport/SuiteReportPanel';
 import CompareTally from '@/components/Compare/CompareTally';
@@ -281,6 +284,7 @@ const Compare = () => {
   const votes = useCompareVotes(isReady, getVoteResultCost);
   const history = useCompareHistory(isReady);
   const [isBlind, setIsBlind] = useState(readBlindPreference);
+  const viewerRef = useRef<CompareViewerHandle>(null);
   const {
     run,
     isRunning,
@@ -308,6 +312,7 @@ const Compare = () => {
     // Only a column without samples gets new settings from a retry.
     onSettingsChange: (columnId, settings) =>
       changeColumnSettings(columnId, { settings, samples: 1 }),
+    onNotice: (...notice) => viewerRef.current?.say(...notice) ?? false,
   });
   useScreenWakeLock(isRunning, REPLY_AWAKE_LIMIT_MS);
   const setIsComparing = useSetAtom(isComparingAtom);
@@ -682,6 +687,8 @@ const Compare = () => {
   );
   // Derived from the run, so a new run or the next suite prompt closes the viewer by itself.
   const isViewerOpen = visibleColumns.some(({ id }) => id === viewerColumnId);
+  // Or it would open by itself once that run is opened from the history.
+  if (viewerColumnId && !isViewerOpen) setViewerColumnId(null);
 
   const handleVote = useCallback(
     (winner: Parameters<typeof vote>[0], winnerColumnId?: string) => {
@@ -1257,6 +1264,43 @@ const Compare = () => {
     if (isIdentityHidden) return [`Model ${BLIND_LETTERS[index]}`];
     return [sample === undefined ? modelLabel : `${modelLabel} #${sample}`];
   });
+  const getAnswerProps = (
+    shown: CompareRunState,
+    column: CompareColumnState,
+    slot: CompareSlot
+  ): CompareAnswerProps => {
+    const cost = getColumnCost(column);
+    return {
+      column,
+      canVote: canVote && canJudgeRun,
+      isWinner: winnerColumnId === column.id,
+      startedAt: column.startedAt ?? shown.startedAt,
+      isBestTtft: bests.ttft === column.id,
+      isBestTotal: bests.total === column.id,
+      isBestSpeed: bests.speed === column.id,
+      isCheapest: bests.cost === column.id,
+      costUsd: cost?.usd,
+      isCostEstimate: Boolean(cost?.isEstimate),
+      blindLetter: shown.blind ? BLIND_LETTERS[shown.columns.indexOf(column)] : undefined,
+      isIdentityHidden,
+      isUnvotable,
+      isExample: isExampleRun,
+      canRate: canVote && canJudgeRun,
+      onRate: rate,
+      onVote: handleVote,
+      onRetry:
+        canRetryColumns && (column.status === 'failed' || !shown.winner) ? retryColumn : undefined,
+      ...getLimitProps(column, slot),
+      onRaiseLimit: raiseLimit,
+      onStop: stopColumn,
+      getFiles: getColumnFiles,
+      areFilesGone: Boolean(shown.isFromHistory && shown.attachments?.length),
+      outputType: shown.outputType ?? 'text',
+      isMediaPruned: Boolean(shown.isMediaPruned),
+      isWithoutPython: someColumnRanPython && !column.hasPython,
+      currentPrompt: column.history?.length ? shown.prompt : undefined,
+    };
+  };
   // What the page dots and the overview grid show; a hidden blind model shows only its letter.
   const paneSummaries = panes.map(({ key, slot, sample, column }): PaneSummary => {
     if (!column || !run) {
@@ -1526,7 +1570,6 @@ const Compare = () => {
                 // measured then, not on every stream flush.
                 const layoutDependency = `${index}/${panes.length}`;
                 if (column && run) {
-                  const cost = getColumnCost(column);
                   return (
                     <ComparePane
                       key={pane.key}
@@ -1535,41 +1578,9 @@ const Compare = () => {
                       layoutDependency={layoutDependency}>
                       <CompareColumn
                         index={index}
-                        column={column}
-                        canVote={canVote && canJudgeRun}
-                        isWinner={winnerColumnId === column.id}
-                        startedAt={column.startedAt ?? run.startedAt}
-                        isBestTtft={bests.ttft === column.id}
-                        isBestTotal={bests.total === column.id}
-                        isBestSpeed={bests.speed === column.id}
-                        isCheapest={bests.cost === column.id}
-                        costUsd={cost?.usd}
-                        isCostEstimate={Boolean(cost?.isEstimate)}
-                        blindLetter={
-                          run.blind ? BLIND_LETTERS[run.columns.indexOf(column)] : undefined
-                        }
-                        isIdentityHidden={isIdentityHidden}
-                        isUnvotable={isUnvotable}
-                        isExample={isExampleRun}
-                        canRate={canVote && canJudgeRun}
-                        onRate={rate}
-                        onVote={handleVote}
-                        onStop={stopColumn}
-                        onRetry={
-                          canRetryColumns && (column.status === 'failed' || !run.winner)
-                            ? retryColumn
-                            : undefined
-                        }
-                        {...getLimitProps(column, slot)}
-                        onRaiseLimit={raiseLimit}
+                        {...getAnswerProps(run, column, slot)}
                         onVideoChange={updateColumnVideo}
-                        getFiles={getColumnFiles}
-                        areFilesGone={Boolean(run.isFromHistory && run.attachments?.length)}
-                        outputType={run.outputType ?? 'text'}
-                        isMediaPruned={Boolean(run.isMediaPruned)}
-                        isWithoutPython={someColumnRanPython && !column.hasPython}
                         pythonUnavailable={getPythonUnavailable(slot)}
-                        currentPrompt={column.history?.length ? run.prompt : undefined}
                         onExpand={setViewerColumnId}
                         onVideoPlaybackChange={handleVideoPlaybackChange}
                         isViewerOpen={isViewerOpen}
@@ -1882,7 +1893,16 @@ const Compare = () => {
       </div>
       {run && viewerColumnId && isViewerOpen && (
         <CompareMediaViewer
+          ref={viewerRef}
           columns={visibleColumns}
+          answers={
+            (run.outputType ?? 'text') === 'text'
+              ? panes.flatMap(({ column, slot }) =>
+                  column ? [getAnswerProps(run, column, slot)] : []
+                )
+              : undefined
+          }
+          prompt={run.prompt}
           initialColumnId={viewerColumnId}
           blindLetters={
             run.blind
