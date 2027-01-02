@@ -4,7 +4,7 @@ import { useAtomValue } from 'jotai';
 import { configAtom, dictatedTextAtom, editorAtom, voiceInputAtom } from '@/store';
 import { cn } from '@/utils';
 import { isEmptyDraft } from '@/utils/editor-html';
-import { getVoiceInputLanguage, isLanguageDetected } from '@/utils/voice-input-language';
+import { getListeningSuffix } from '@/utils/voice-input-language';
 
 /**
  * The message with what is being dictated where it will go: in place of an empty message, or after
@@ -14,7 +14,7 @@ const DictatedText = ({ children }: { children: ReactNode }) => {
   const isDictating = useAtomValue(voiceInputAtom) !== 'idle';
   const heard = useAtomValue(dictatedTextAtom);
   const config = useAtomValue(configAtom);
-  const language = isLanguageDetected(config) ? '' : ` in ${getVoiceInputLanguage(config).text}`;
+  const language = getListeningSuffix(config);
   const isInPlace = isEmptyDraft(useAtomValue(editorAtom)) && isDictating;
   return (
     <div

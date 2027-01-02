@@ -465,6 +465,15 @@ test('an unsure guess changes nothing, and one language alone is never guessed a
   closeRecognizer();
   worker = undefined as never;
 
+  // The one that was spoken last is no way around it.
+  await startListening({ findLanguage: true, exceptLanguages: ['hi-IN', 'ur-PK'] });
+  assert.equal(getRequest('start').language, 'en');
+  hearSeconds(1);
+  await untilTrue(() => getAsked().includes('guess'));
+  assert.deepEqual([...getRequest('guess').codes].sort(), ['en', 'mr', 'ru', 'uk']);
+  closeRecognizer();
+  worker = undefined as never;
+
   const talk = await startListening({ findLanguage: true });
   const { language } = getRequest('start');
   const used = worker;
@@ -478,6 +487,25 @@ test('an unsure guess changes nothing, and one language alone is never guessed a
   const text = language === 'hi' ? 'नमस्ते' : 'Hello';
   worker.say({ type: 'finished', id: talk.id, text });
   assert.equal((await talk.result).text, text);
+});
+
+test('another language does not take over while the pack to start with is gone', async () => {
+  await addEnglish();
+  await downloadPack(hindi, async () => {});
+  closeRecognizer();
+  worker = undefined as never;
+  const talk = await startListening({ findLanguage: true });
+  hearSeconds(1);
+  await answerGuess('hi', 0.95);
+  talk.stop();
+  closeRecognizer();
+
+  stores.get('polychat-voice-input')?.forEach((_, url, store) => {
+    if (url.includes(english.file.sha256)) store.delete(url);
+  });
+  await checkPacks();
+  const { result } = deviceSpeechEngine.listen('en-US', { findLanguage: true });
+  assert.equal((await result).problem, 'download-gone');
 });
 
 test('English that was taken for Hindi is written by the English model in the end', async () => {

@@ -12,7 +12,7 @@ import {
 import { appendToDraft, textToEditorHtml } from '@/utils/editor-html';
 import { getActiveWorkspaceAccount } from '@/utils/storage';
 import { speechEngine, type SpeechProblem, type SpeechSession } from '@/utils/speech-to-text';
-import { getVoiceInputTag, isLanguageDetected } from '@/utils/voice-input-language';
+import { getDetection, getVoiceInputTag } from '@/utils/voice-input-language';
 import { voiceLevel } from '@/utils/voice-level';
 
 export const PROBLEM_TEXT: Record<SpeechProblem, string> = {
@@ -49,7 +49,7 @@ const useSpeech = () => {
     const accountId = getActiveWorkspaceAccount();
     const config = store.get(configAtom);
     const session = speechEngine.listen(getVoiceInputTag(config), {
-      findLanguage: isLanguageDetected(config),
+      ...getDetection(config),
       onLevel: (level) => voiceLevel.set(level),
       onText: (heard) => {
         if (sessionRef.current === session) store.set(dictatedTextAtom, heard);
