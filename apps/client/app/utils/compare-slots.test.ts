@@ -8,12 +8,14 @@ import { test } from 'node:test';
 import type { ModelOption } from '@/hooks/useByokModelAvailability';
 import {
   buildPanes,
+  describeSlotProblem,
   getModelToggleBlocker,
   getSlotProblems,
   nextSlotModel,
   slotsFromColumns,
   type CompareSlot,
   type PaneColumn,
+  type UnknownModelReason,
 } from './compare-slots';
 
 const option = (name: string, provider: string, type: ModelOption['type'] = 'text') =>
@@ -160,6 +162,34 @@ test('problems: unavailable, mixed types and the later duplicate are flagged per
   assert.equal(problems.get('b')?.kind, 'duplicate');
   assert.equal(problems.get('c')?.kind, 'unavailable');
   assert.equal(problems.get('d')?.kind, 'mismatch');
+});
+
+test('a model not known yet says why, and does not turn the run into a chat run', () => {
+  const slots = [slot('a', 'own-image'), slot('b', 'banana')];
+  const getKind = (because?: UnknownModelReason) => {
+    const problems = getSlotProblems(slots, models, findModel, isShared, because);
+    assert.deepEqual([...problems.keys()], ['a']);
+    return problems.get('a')?.kind;
+  };
+  assert.equal(getKind('locked'), 'locked');
+  assert.equal(getKind('loading'), 'loading');
+  assert.equal(getKind('unlisted'), 'unlisted');
+  assert.equal(getKind(), 'unavailable');
+});
+
+test('a problem names its pane and model, but never those of an unvoted blind run', () => {
+  const slots = [slot('a', 'own-model'), slot('b', 'gpt-a')];
+  for (const because of ['locked', 'loading', 'unlisted', undefined] as const) {
+    const problem = getSlotProblems(slots, models, findModel, isShared, because).get('a')!;
+    const shown = describeSlotProblem(problem, 1, { isHidden: false, canVote: true });
+    assert.match(shown.title, /^Pane 2: own-model /);
+    for (const canVote of [true, false]) {
+      const { title, hint } = describeSlotProblem(problem, 1, { isHidden: true, canVote });
+      assert.doesNotMatch(`${title} ${hint}`, /own-model|Pane|2/);
+      // Voting helps only where a vote is possible and the model is really gone.
+      assert.equal(/Vote/.test(hint), canVote && !because);
+    }
+  }
 });
 
 test('the shared limit flags only the slots past four shared columns', () => {

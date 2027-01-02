@@ -521,10 +521,15 @@ export const useByokModelAvailability = () => {
   const accountId = user?.id ?? getAnonymousWorkspaceAccount();
   const [vaultVersion, setVaultVersion] = useState(0);
   const [discoveredModels, setDiscoveredModels] = useState(() => getLastModels(accountId));
-  const [isListing, setIsListing] = useState(false);
-  const [isListIncomplete, setIsListIncomplete] = useState(false);
-
   const [listAttempt, setListAttempt] = useState(0);
+  const listKey = `${accountId}:${vaultVersion}:${listAttempt}`;
+  /** The last listing that ended. Compared as it renders, so no render takes a new one for done. */
+  const [settled, setSettled] = useState<{ listKey: string; isIncomplete: boolean }>();
+  const isSettled = settled?.listKey === listKey;
+  const isListing =
+    !isSettled &&
+    getVaultSnapshot(accountId).providers.some((provider) => getProviderKey(accountId, provider));
+  const isListIncomplete = isSettled && settled.isIncomplete;
 
   useEffect(() => subscribeVault(() => setVaultVersion((version) => version + 1)), []);
 
@@ -548,12 +553,7 @@ export const useByokModelAvailability = () => {
     // Each as it arrives, in the providers' order: one that hangs must not hide the others.
     const found = keys.map(({ provider }) => lists.get(provider) ?? []);
     setDiscoveredModels(found.flat());
-    setIsListing(keys.length > 0);
-    setIsListIncomplete(false);
-    const giveUp = () => {
-      setIsListing(false);
-      setIsListIncomplete(true);
-    };
+    const giveUp = () => setSettled({ listKey, isIncomplete: true });
     const timer = setTimeout(giveUp, LISTING_WAIT_MS);
     if (!keys.length) clearTimeout(timer);
 
@@ -573,15 +573,14 @@ export const useByokModelAvailability = () => {
     ).then((arrived) => {
       if (controller.signal.aborted) return;
       clearTimeout(timer);
-      setIsListing(false);
-      setIsListIncomplete(arrived.includes(false));
+      setSettled({ listKey, isIncomplete: arrived.includes(false) });
     });
 
     return () => {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [accountId, listAttempt, vaultVersion]);
+  }, [accountId, listKey]);
 
   const models = useMemo(() => {
     const catalogNames = new Set(catalogOptions.map(({ name }) => name));

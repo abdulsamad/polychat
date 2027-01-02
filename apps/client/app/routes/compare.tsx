@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { atom, useSetAtom } from 'jotai';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { atom, useAtomValue, useSetAtom } from 'jotai';
 import { useAuth, useSignIn } from '@/hooks/useAccount';
 import { useSearchParams } from 'react-router';
 import {
@@ -14,6 +14,8 @@ import {
   CornerDownRightIcon,
   HistoryIcon,
   KeyRoundIcon,
+  LoaderCircleIcon,
+  LockKeyholeIcon,
   ShapesIcon,
   UsersIcon,
   type LucideIcon,
@@ -21,13 +23,18 @@ import {
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { toast } from 'sonner';
 
-import { defaultModel, POLYCHAT_APP_NAME, type ImageAttachment } from 'utils';
+import { defaultModel, modelProviders, POLYCHAT_APP_NAME, type ImageAttachment } from 'utils';
 import {
   byokProviderRequestAtom,
   compareHasOllamaAtom,
   isComparingAtom,
   type ReadingFile,
 } from '@/store';
+import {
+  compareSetupResetsAtom,
+  keepCompareSetupAtom,
+  readCompareSetupAtom,
+} from '@/store/compare-setup';
 import { getProviderKeyStatus, type ByokProvider } from '@/utils/byok-vault';
 import { getAnonymousWorkspaceAccount } from '@/utils/storage';
 import {
@@ -47,8 +54,10 @@ import {
   getUploadBytes,
   type FileToAttach,
 } from '@/utils/read-attachments';
+import { describeLostFiles } from '@/utils/composer-draft-session';
 import { canCompareRunPython, getComparePythonUnavailable } from '@/utils/request-keys';
 import { useByokModelAvailability } from '@/hooks/useByokModelAvailability';
+import { useHasProviderKey } from '@/hooks/useProviderKeyStatus';
 import usePartlyReadNote from '@/hooks/usePartlyReadNote';
 import usePicturesNote from '@/hooks/usePicturesNote';
 import useCompareRun, {
@@ -66,6 +75,7 @@ import {
   countSharedColumns,
   countSlotColumns,
   createCompareSlot,
+  describeSlotProblem,
   getModelToggleBlocker,
   getSlotProblems,
   getSlotsOutputType,
@@ -166,6 +176,9 @@ const readBlindPreference = () => {
 
 const slotProblemIcons: Record<SlotProblem['kind'], LucideIcon> = {
   unavailable: AlertCircleIcon,
+  locked: LockKeyholeIcon,
+  loading: LoaderCircleIcon,
+  unlisted: AlertCircleIcon,
   mismatch: ShapesIcon,
   duplicate: CopyIcon,
   'shared-limit': UsersIcon,
@@ -242,7 +255,9 @@ const Compare = () => {
   const { openSettings } = useSettingsPanel();
   const setByokProviderRequest = useSetAtom(byokProviderRequestAtom);
   const shouldReduceMotion = useReducedMotion();
-  const { models, findModel, isModelAvailable, isProviderAvailable } = useByokModelAvailability();
+  const accountId = userId ?? getAnonymousWorkspaceAccount();
+  const { models, findModel, isListing, isListIncomplete, isModelAvailable, isProviderAvailable } =
+    useByokModelAvailability();
   const { getPrice } = useModelPricing();
   const getVoteResultCost = useCallback(
     ({ model, provider, usage, costUsd }: ICompareVoteResult) =>
@@ -292,6 +307,51 @@ const Compare = () => {
   const [readingFilesAtom] = useState(() => atom<ReadingFile[]>([]));
   const { readingFiles, readFiles, cancelReading } = useReadFiles(readingFilesAtom);
   const [isFollowUpMode, setIsFollowUpMode] = useState(false);
+  const readSetup = useSetAtom(readCompareSetupAtom);
+  const keepSetup = useSetAtom(keepCompareSetupAtom);
+  const setupKey = `${accountId}:${useAtomValue(compareSetupResetsAtom)}`;
+  /** The setup the page has taken over; until then there is nothing of this account to keep. */
+  const [loadedSetup, setLoadedSetup] = useState<string>();
+  const isSetupLoaded = isReady && loadedSetup === setupKey;
+  // Before the paint, so the page never shows empty or with other models first.
+  useLayoutEffect(() => {
+    if (!isReady || loadedSetup === setupKey) return;
+    if (loadedSetup) {
+      stopSuite();
+      close();
+      readingFiles.forEach(({ id }) => cancelReading(id));
+    }
+    const setup = readSetup(accountId);
+    setPrompt(setup.prompt);
+    setSlots(setup.slots);
+    setFiles(setup.files);
+    setIsFollowUpMode(false);
+    setLoadedSetup(setupKey);
+    const lost = describeLostFiles(setup.lostFiles, '');
+    if (lost) toast.info(lost, { id: 'compare-files', duration: 8000 });
+  }, [
+    accountId,
+    cancelReading,
+    close,
+    isReady,
+    loadedSetup,
+    readSetup,
+    readingFiles,
+    setupKey,
+    stopSuite,
+  ]);
+  const isExampleRun = Boolean(run?.isExample);
+  useEffect(() => {
+    if (!isSetupLoaded) return;
+    keepSetup({
+      accountId,
+      prompt,
+      files,
+      readingNames: readingFiles.map(({ name }) => name),
+      // The example run's models are not the person's.
+      ...(isExampleRun ? {} : { slots }),
+    });
+  }, [accountId, files, isExampleRun, isSetupLoaded, keepSetup, prompt, readingFiles, slots]);
   /** The run reached by stepping through a suite, and which way the step went. */
   const [steppedRun, setSteppedRun] = useState<{ id: string; direction: -1 | 1 }>();
 
@@ -316,7 +376,7 @@ const Compare = () => {
   // while BYOK model discovery refreshes; unavailable picks are flagged instead of silently
   // replaced.
   useEffect(() => {
-    if (countSlotColumns(slots) >= MIN_COMPARE_MODELS) return;
+    if (!isSetupLoaded || countSlotColumns(slots) >= MIN_COMPARE_MODELS) return;
     const names = runnableModels.filter(({ type }) => type === fillType).map(({ name }) => name);
     const preferred = [defaultModel, ...names].filter(
       (name, index, all) => names.includes(name) && all.indexOf(name) === index
@@ -327,7 +387,7 @@ const Compare = () => {
       if (!next.some(({ model }) => model === name)) next.push(createCompareSlot(name));
     }
     if (next.length !== slots.length) setSlots(next);
-  }, [fillType, runnableModels, slots]);
+  }, [fillType, isSetupLoaded, runnableModels, slots]);
 
   // A column runs on the shared keys unless the user has an unlocked key for its provider.
   const isSharedModel = useCallback(
@@ -337,19 +397,31 @@ const Compare = () => {
     },
     [findModel, isProviderAvailable]
   );
+  const areKeysKnown = useHasProviderKey() !== undefined;
+  const isSomeKeyLocked = modelProviders.some(
+    (provider) => getProviderKeyStatus(accountId, provider) === 'locked'
+  );
+  const unknownBecause = isSomeKeyLocked
+    ? 'locked'
+    : isListing || !areKeysKnown
+      ? 'loading'
+      : isListIncomplete
+        ? 'unlisted'
+        : undefined;
   const slotProblems = useMemo(
-    () => getSlotProblems(slots, runnableModels, findModel, isSharedModel),
-    [findModel, isSharedModel, runnableModels, slots]
+    () => getSlotProblems(slots, runnableModels, findModel, isSharedModel, unknownBecause),
+    [findModel, isSharedModel, runnableModels, slots, unknownBecause]
   );
   // Every slot sample is a pane; a shown run's columns sit on the panes they ran on.
   const allPanes = useMemo(() => buildPanes(slots, run?.columns), [run?.columns, slots]);
   // The example run's models may not run here, so its own panes don't show a problem. Send still
   // checks every pane, and a pane the visitor changes shows its problem again.
-  const isExampleRun = Boolean(run?.isExample);
   const shownSlotProblems = useMemo(() => {
-    if (!isExampleRun) return slotProblems;
+    // A list on its way is no problem to fix; only Send waits for it.
+    const problems = [...slotProblems].filter(([, { kind }]) => kind !== 'loading');
+    if (!isExampleRun) return new Map(problems);
     const exampleSlots = new Set(allPanes.flatMap(({ slot, column }) => (column ? [slot.id] : [])));
-    return new Map([...slotProblems].filter(([slotId]) => !exampleSlots.has(slotId)));
+    return new Map(problems.filter(([slotId]) => !exampleSlots.has(slotId)));
   }, [allPanes, isExampleRun, slotProblems]);
   // Editing a pane after a run hides that column; the rest of the run is then only a preview,
   // so it can no longer be voted on or continued.
@@ -392,8 +464,17 @@ const Compare = () => {
     problemPaneIndex >= 0 ? slotProblems.get(panes[problemPaneIndex].slot.id) : undefined;
   const hasValidSelection =
     entries.length >= MIN_COMPARE_MODELS && entries.length <= MAX_COMPARE_MODELS && !slotProblem;
-  const selectionReason = slotProblem
-    ? `Pane ${problemPaneIndex + 1}: ${slotProblem.title} ${slotProblem.hint}`
+  const isIdentityHidden = Boolean(run?.blind && !run.winner);
+  // A pane added since the run has no answer, and shows its model itself.
+  const isPaneHidden = (paneIndex: number) => isIdentityHidden && Boolean(panes[paneIndex]?.column);
+  const getProblemText = (problem: SlotProblem, paneIndex: number) =>
+    describeSlotProblem(problem, paneIndex, {
+      isHidden: isPaneHidden(paneIndex),
+      canVote: canVote && canJudgeRun,
+    });
+  const blockingProblem = slotProblem && getProblemText(slotProblem, problemPaneIndex);
+  const selectionReason = blockingProblem
+    ? `${blockingProblem.title} ${blockingProblem.hint}`
     : entries.length > MAX_COMPARE_MODELS
       ? `A comparison can have up to ${MAX_COMPARE_MODELS} models. Remove one.`
       : !hasValidSelection
@@ -404,20 +485,18 @@ const Compare = () => {
     shownProblemPaneIndex >= 0
       ? shownSlotProblems.get(panes[shownProblemPaneIndex].slot.id)
       : undefined;
-  const SlotProblemIcon = shownSlotProblem
-    ? slotProblemIcons[shownSlotProblem.kind]
-    : AlertCircleIcon;
+  const shownProblem = shownSlotProblem && getProblemText(shownSlotProblem, shownProblemPaneIndex);
+  const SlotProblemIcon =
+    shownSlotProblem && !isPaneHidden(shownProblemPaneIndex)
+      ? slotProblemIcons[shownSlotProblem.kind]
+      : AlertCircleIcon;
   const followUpModels = isFollowingUp && run ? getRankableColumns(run) : [];
   const trimmedPrompt = prompt.trim();
-  const accountId = userId ?? getAnonymousWorkspaceAccount();
-  // One account's prompt and files must not wait in the composer for the next.
+  // For files still being read as the account changes. The setup above replaces the rest.
   const accountRef = useRef(accountId);
   useEffect(() => {
     if (accountRef.current === accountId) return;
     accountRef.current = accountId;
-    setPrompt('');
-    setFiles([]);
-    setIsFollowUpMode(false);
   }, [accountId]);
   const getPythonUnavailable = ({ model, settings }: Pick<CompareSlot, 'model' | 'settings'>) => {
     const option = findModel(model);
@@ -439,20 +518,33 @@ const Compare = () => {
     fileTargets.every((target) =>
       canModelReadFiles(findModel(target.model), [{ mediaType }], canRunPython(target))
     );
-  const getUnreadableReason = (mediaType: string, what: string) => {
-    const blockers = fileTargets.filter(
+  const getFileBlockers = (mediaType: string) =>
+    fileTargets.filter(
       (target) => !canModelReadFiles(findModel(target.model), [{ mediaType }], canRunPython(target))
     );
-    const [first] = blockers;
+  /** What a model that isn't known yet can read isn't known either. */
+  const isOnlyUnknown = (blockers: typeof fileTargets) =>
+    Boolean(unknownBecause && blockers.length) && blockers.every(({ model }) => !findModel(model));
+  const getUnreadableReason = (mediaType: string, what: string) => {
+    const blockers = getFileBlockers(mediaType);
+    if (isOnlyUnknown(blockers)) {
+      return unknownBecause === 'locked'
+        ? 'Unlock your saved keys to attach files for these models.'
+        : unknownBecause === 'loading'
+          ? 'Your models are still loading. Try again in a moment.'
+          : "Some of your models couldn't be loaded. Check your connection.";
+    }
+    const known = blockers.filter(({ model }) => !unknownBecause || findModel(model));
+    const [first] = known;
     // A blind run must not name its models, in follow-up mode or not.
     if (!first || (run?.blind && !run.winner)) {
       return `Some of these models can't read ${what}.`;
     }
-    const others = blockers.length - 1;
+    const others = known.length - 1;
     const name = `${findModel(first.model)?.text ?? first.model}${others ? ` and ${others} more` : ''}`;
     const isPythonOff =
       (isDataFile({ mediaType }) || isPdf({ mediaType })) &&
-      blockers.every(
+      known.every(
         (target) => target.settings?.pythonTool === false && !getPythonUnavailable(target)
       );
     if (isPythonOff && !isFollowingUp) {
@@ -475,7 +567,11 @@ const Compare = () => {
     isFollowingUp && run?.imageAttachments
       ? files.filter(({ id }) => !run.imageAttachments?.some((sent) => sent.id === id))
       : files;
-  const unreadableFile = shownFiles.find(({ mediaType }) => !canAttachType(mediaType));
+  const unreadableFile = shownFiles.find(({ mediaType }) => {
+    const blockers = getFileBlockers(mediaType);
+    // The model's own problem already holds back a new comparison; a follow-up has no such check.
+    return blockers.length > 0 && (isFollowingUp || !isOnlyUnknown(blockers));
+  });
   // Leaving follow-up mode brings the run's own files back beside any added meanwhile.
   const isOverFileLimit =
     shownFiles.length > MAX_IMAGE_ATTACHMENTS ||
@@ -674,7 +770,7 @@ const Compare = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const wantsExample = searchParams.has(DEMO_COMPARE_PARAM);
   useEffect(() => {
-    if (!isReady || !wantsExample) return;
+    if (!isSetupLoaded || !wantsExample) return;
     openRun(createDemoCompareRun());
     setSearchParams(
       (current) => {
@@ -685,7 +781,7 @@ const Compare = () => {
       { replace: true }
     );
     // openRun is rebuilt every render; the parameter alone decides when this runs.
-  }, [isReady, wantsExample]);
+  }, [isSetupLoaded, wantsExample]);
   const stepSuite = (direction: -1 | 1) => {
     const target = runExecution?.runs[runPosition + direction];
     if (!target) return;
@@ -768,6 +864,7 @@ const Compare = () => {
   const closeRun = () => {
     stopSuite();
     setIsFollowUpMode(false);
+    if (isExampleRun) setSlots(readSetup(accountId).slots);
     close();
   };
   const deleteRuns = async (runs: readonly ICompareRun[]) => {
@@ -788,7 +885,8 @@ const Compare = () => {
     }
   };
   const toggleBlind = () => {
-    const next = !isBlind;
+    // A hidden run from history may be shown with Blind off: the press reveals it.
+    const next = isIdentityHidden ? false : !isBlind;
     setIsBlind(next);
     // The current run follows too until it is voted on: off reveals names, on hides them.
     setBlind(next);
@@ -1045,7 +1143,6 @@ const Compare = () => {
   }));
   const isSettled = Boolean(run) && !isRunning;
   const someColumnRanPython = Boolean(run?.columns.some(({ ranPython }) => ranPython));
-  const isIdentityHidden = Boolean(run?.blind && !run.winner);
   const isUnvotable = isSettled && !canVote;
   const isActiveSuiteRun = Boolean(run?.suite && activeSuite?.suiteRunId === run.suite.suiteRunId);
   // A finished suite can be stepped through once it has more than one saved prompt.
@@ -1079,7 +1176,7 @@ const Compare = () => {
       return {
         key,
         label: findModel(slot.model)?.text ?? slot.model,
-        status: shownSlotProblems.get(slot.id)?.title ?? 'Ready to run',
+        status: slotProblems.get(slot.id)?.title ?? 'Ready to run',
         excerpt: [
           describeSettings(slot.settings) || 'Default settings',
           samples > 1 && `Sample ${sample} of ${samples}`,
@@ -1132,7 +1229,7 @@ const Compare = () => {
 
   return (
     // Relative so the suite results sheet covers the page below the navbar, and nothing above it.
-    // No pull to refresh: a run is saved only once it settles, and the prompt not at all.
+    // No pull to refresh: a run is saved only once it settles, and attached files not at all.
     <div
       data-no-pull
       className="file-drop-scope relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
@@ -1416,6 +1513,7 @@ const Compare = () => {
                       model={findModel(slot.model)}
                       options={pickerOptions}
                       problem={shownSlotProblems.get(slot.id)}
+                      isLoading={slotProblems.get(slot.id)?.kind === 'loading'}
                       isShared={isSharedModel(slot.model)}
                       pythonUnavailable={getPythonUnavailable(slot)}
                       isWithoutPython={someSlotRunsPython && Boolean(getPythonUnavailable(slot))}
@@ -1509,7 +1607,7 @@ const Compare = () => {
                 reason stays in view even when that pane is scrolled away. It grows out of the
                 composer and leaves the same way; reduced motion only fades it. */}
               <AnimatePresence initial={false}>
-                {shownSlotProblem && !isFollowingUp && (
+                {shownProblem && !isFollowingUp && (
                   <motion.div
                     key="slot-problem"
                     className="flex origin-bottom justify-center overflow-hidden"
@@ -1531,19 +1629,21 @@ const Compare = () => {
                       className="flex w-auto max-w-full items-center gap-2 rounded-[1.25rem] border-destructive/25 bg-destructive/10 px-3 py-1.5 text-xs text-foreground dark:border-destructive/50 [&>svg]:static [&>svg]:size-3.5 [&>svg]:shrink-0 [&>svg+div]:translate-y-0 [&>svg~*]:pl-0">
                       <SlotProblemIcon aria-hidden="true" />
                       <AlertDescription className="text-xs text-pretty">
-                        <span className="font-medium">
-                          Pane {shownProblemPaneIndex + 1}: {shownSlotProblem.title}
-                        </span>{' '}
-                        <span className="text-muted-foreground">{shownSlotProblem.hint}</span>
+                        <span className="font-medium">{shownProblem.title}</span>{' '}
+                        <span className="text-muted-foreground">{shownProblem.hint}</span>
                       </AlertDescription>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="-my-1 -mr-1.5 h-7 shrink-0 rounded-full px-2.5 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
-                        onClick={() => void trackRef.current?.scrollToIndex(shownProblemPaneIndex)}>
-                        Show
-                      </Button>
+                      {!isPaneHidden(shownProblemPaneIndex) && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="-my-1 -mr-1.5 h-7 shrink-0 rounded-full px-2.5 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+                          onClick={() =>
+                            void trackRef.current?.scrollToIndex(shownProblemPaneIndex)
+                          }>
+                          Show
+                        </Button>
+                      )}
                     </Alert>
                   </motion.div>
                 )}
@@ -1620,11 +1720,7 @@ const Compare = () => {
                                 : undefined
                       }
                       hideIdentity={isIdentityHidden}
-                      problem={
-                        shownSlotProblem
-                          ? `Pane ${shownProblemPaneIndex + 1}: ${shownSlotProblem.title}`
-                          : undefined
-                      }
+                      problem={shownProblem?.title}
                       getBlocker={(name) => getModelToggleBlocker(slots, name, isSharedModel)}
                       onToggle={toggleModel}
                       onOpenChange={(open) => {
@@ -1642,7 +1738,10 @@ const Compare = () => {
                           // are left out of entries until it is unlocked.
                           slots.flatMap(({ model }) => {
                             const option = findModel(model);
-                            return option ? [providerForModel(option.name, option.provider)] : [];
+                            // While its key is locked, whose model it is isn't known.
+                            return option
+                              ? [providerForModel(option.name, option.provider)]
+                              : modelProviders;
                           })
                     }
                   />
