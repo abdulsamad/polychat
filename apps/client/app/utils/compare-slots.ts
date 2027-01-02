@@ -39,11 +39,20 @@ export const createCompareSlot = (
 export const countSlotColumns = (slots: readonly CompareSlot[]) =>
   slots.reduce((total, { samples }) => total + (samples ?? 1), 0);
 
-/** The output type of a run: its first slot's model type, text until a slot is picked. */
+/**
+ * The output type of a run: that of its first slot whose model is known, text until there is one.
+ * Models on the person's own key are unknown until it is unlocked and their list has loaded.
+ */
 export const getSlotsOutputType = (
   slots: readonly CompareSlot[],
   findModel: FindModel
-): ModelOption['type'] => (slots[0] && findModel(slots[0].model)?.type) || 'text';
+): ModelOption['type'] => {
+  for (const { model } of slots) {
+    const option = findModel(model);
+    if (option) return option.type;
+  }
+  return 'text';
+};
 
 /** Columns the slots would run on the shared keys. */
 export const countSharedColumns = (
@@ -94,9 +103,24 @@ const outputTypeNouns: Record<ModelOption['type'], string> = {
   video: 'video',
 };
 
+/**
+ * Why a model isn't known: it may be on a key that is still locked, in a list on its way, or in one
+ * that didn't arrive.
+ */
+export type UnknownModelReason = 'locked' | 'loading' | 'unlisted';
+
+const unknownModelProblems: Record<UnknownModelReason, { title: string; hint: string }> = {
+  locked: { title: 'may need your saved keys.', hint: 'Unlock them, or pick another model.' },
+  loading: { title: 'is still loading.', hint: 'Try again in a moment.' },
+  unlisted: {
+    title: "couldn't be loaded.",
+    hint: 'Check your connection, or pick another model.',
+  },
+};
+
 /** What blocks a slot from running, and how to fix it. */
 export interface SlotProblem {
-  kind: 'unavailable' | 'mismatch' | 'duplicate' | 'shared-limit';
+  kind: UnknownModelReason | 'unavailable' | 'mismatch' | 'duplicate' | 'shared-limit';
   title: string;
   hint: string;
 }
@@ -104,13 +128,14 @@ export interface SlotProblem {
 /**
  * The problem of each slot that blocks a run, shown on that slot's panes. A slot has at most one,
  * in the order to fix them. Only the later of two identical slots is flagged, and only the slots
- * that push the run past the shared limit.
+ * that push the run past the shared limit. `unknownBecause` says why a model may not be known yet.
  */
 export const getSlotProblems = (
   slots: readonly CompareSlot[],
   runnableModels: readonly ModelOption[],
   findModel: FindModel,
-  isSharedModel: (name: string) => boolean
+  isSharedModel: (name: string) => boolean,
+  unknownBecause?: UnknownModelReason
 ) => {
   const problems = new Map<string, SlotProblem>();
   const runnable = new Set(runnableModels.map(({ name }) => name));
@@ -122,6 +147,11 @@ export const getSlotProblems = (
     const key = configurationKey(model, settings);
     const isDuplicate = seen.has(key);
     seen.add(key);
+    if (!option && unknownBecause) {
+      const { title, hint } = unknownModelProblems[unknownBecause];
+      problems.set(id, { kind: unknownBecause, title: `${model} ${title}`, hint });
+      continue;
+    }
     if (!runnable.has(model)) {
       problems.set(id, {
         kind: 'unavailable',
@@ -158,6 +188,32 @@ export const getSlotProblems = (
     }
   }
   return problems;
+};
+
+/**
+ * A problem in words, outside its pane. Answers sit in a shuffled order, so while a blind run is
+ * unvoted (`isHidden`), naming a pane or its model would give the run away.
+ */
+export const describeSlotProblem = (
+  { kind, title, hint }: SlotProblem,
+  paneIndex: number,
+  { isHidden, canVote }: { isHidden: boolean; canVote: boolean }
+) => {
+  if (!isHidden) return { title: `Pane ${paneIndex + 1}: ${title}`, hint };
+  if (kind === 'loading') {
+    return { title: 'Your models are still loading.', hint: 'Try again in a moment.' };
+  }
+  return {
+    title: "A model can't run right now.",
+    hint:
+      kind === 'locked'
+        ? 'Unlock your saved keys.'
+        : kind === 'unlisted'
+          ? 'Check your connection.'
+          : canVote
+            ? 'Vote to see which.'
+            : 'Press Blind to see which.',
+  };
 };
 
 /**

@@ -20,6 +20,7 @@ import {
   waitForPersistence,
   type IThreadSettings,
 } from '@/store';
+import { resetCompareSetupAtom } from '@/store/compare-setup';
 import { resetMemoriesAtom } from '@/store/memories';
 import { announceProjects, resetProjectsAtom } from '@/store/projects';
 import { resetSavedReportsAtom } from '@/store/saved-reports';
@@ -109,6 +110,7 @@ export const useDangerActions = ({
     // Everything goes, including keys used without saving.
     lockVault();
     store.set(editorAtom, '');
+    store.set(resetCompareSetupAtom);
     setConfig(defaultConfig);
     setThread(getDefaultThread());
     replaceMessages([]);
