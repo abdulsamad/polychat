@@ -2,9 +2,8 @@ import type { ReactNode } from 'react';
 import { TrophyIcon } from 'lucide-react';
 
 import { cn } from '@/utils';
-import { formatCost, formatSpeed } from '@/utils/compare-metrics';
+import { formatCost, formatDuration, formatSpeed } from '@/utils/compare-metrics';
 import type { SuiteBestMetric, SuiteReport } from '@/utils/compare-suite-report';
-import { formatDuration } from '@/components/Compare/CompareColumn';
 import ModelName from '@/components/Compare/SuiteReport/ModelName';
 import {
   Table,

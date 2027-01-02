@@ -9,13 +9,12 @@ import {
 } from 'lucide-react';
 import { ErrorBoundary } from 'react-error-boundary';
 
-import { formatCost, type ResultCost } from '@/utils/compare-metrics';
+import { formatCost, formatDuration, type ResultCost } from '@/utils/compare-metrics';
 import { exportRunsCsv, exportRunsJson } from '@/utils/compare-export';
 import type { SuiteReport as SuiteReportData } from '@/utils/compare-suite-report';
 import type { ICompareRun, ICompareRunColumn } from '@/utils/storage';
 import ModelRanking from '@/components/Compare/SuiteReport/ModelRanking';
 import PromptMatrix from '@/components/Compare/SuiteReport/PromptMatrix';
-import { formatDuration } from '@/components/Compare/CompareColumn';
 import ExportItem from '@/components/ExportItem';
 import { Button } from '@/components/ui/button';
 import {

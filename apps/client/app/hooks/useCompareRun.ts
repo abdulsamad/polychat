@@ -364,6 +364,7 @@ const useCompareRun = ({
   onVoteSaved,
   onRunSaved,
   onSettingsChange,
+  onNotice,
 }: {
   /** Resolves a column's model, for its capabilities and media settings at request time. */
   findModel?: (name: string) => ModelOption | undefined;
@@ -374,6 +375,11 @@ const useCompareRun = ({
    * in the same update, or it shows a setup card in place of the answer.
    */
   onSettingsChange?: (columnId: string, settings: CompareSlotSettings) => void;
+  /**
+   * Shows what went wrong itself, and returns true, where a toast can't be read. With a column id
+   * it is about that answer.
+   */
+  onNotice?: (notice: string, columnId?: string) => boolean;
 } = {}) => {
   const config = useAtomValue(configAtom);
   const { getToken, isSignedIn } = useAuth();
@@ -406,6 +412,8 @@ const useCompareRun = ({
   onRunSavedRef.current = onRunSaved;
   const onSettingsChangeRef = useRef(onSettingsChange);
   onSettingsChangeRef.current = onSettingsChange;
+  const onNoticeRef = useRef(onNotice);
+  onNoticeRef.current = onNotice;
   /** The history signature last written per run, so each settled state is saved once. */
   const persistedRunsRef = useRef(new Map<string, string>());
   /** The vote as last written per run, to write it again once it differs from the run. */
@@ -439,7 +447,11 @@ const useCompareRun = ({
     if (JSON.stringify(vote) === JSON.stringify(saved)) return;
     writeVote(vote).catch((error) => {
       console.error('Failed to update compare vote', error);
-      toast.error(describeSaveProblem("Couldn't update your vote with the latest changes.", error));
+      const problem = describeSaveProblem(
+        "Couldn't update your vote with the latest changes.",
+        error
+      );
+      if (!onNoticeRef.current?.(problem)) toast.error(problem);
     });
   };
   const refreshVoteRef = useRef(refreshVote);
@@ -530,22 +542,24 @@ const useCompareRun = ({
       .catch((error) => {
         console.error('Failed to save compare run', error);
         persisted.delete(record.id);
-        toast.error(describeSaveProblem("Couldn't save this comparison to history.", error));
+        const problem = describeSaveProblem("Couldn't save this comparison to history.", error);
+        if (!onNoticeRef.current?.(problem)) toast.error(problem);
       });
   }, [run]);
 
   /** Says why the earlier answer is back, without naming a model that is still hidden. */
   const noteRaiseFailed = (
     index: number,
-    { modelLabel, error }: CompareColumnState,
+    { id, modelLabel, error }: CompareColumnState,
     outcome: AnswerOutcome
   ) => {
     const isHidden = Boolean(runRef.current?.blind && !runRef.current.winner);
     const reason = error ?? outcomeLabels[outcome];
-    toast.error(
-      `${isHidden ? `Model ${BLIND_LETTERS[index]}` : modelLabel}: the retry didn't work, so the earlier answer is back.`,
-      { description: describeCompareError(reason, isHidden && Boolean(error)) === reason && reason }
-    );
+    const note = `${isHidden ? `Model ${BLIND_LETTERS[index]}` : modelLabel}: the retry didn't work, so the earlier answer is back.`;
+    const description =
+      describeCompareError(reason, isHidden && Boolean(error)) === reason ? reason : undefined;
+    if (onNoticeRef.current?.([note, description].filter(Boolean).join(' '), id)) return;
+    toast.error(note, { description });
   };
   const noteRaiseFailedRef = useRef(noteRaiseFailed);
   noteRaiseFailedRef.current = noteRaiseFailed;
@@ -919,7 +933,9 @@ const useCompareRun = ({
           getRequestProblem(provider, getProviderKeyStatus(accountId, provider) !== 'missing')
         )
         .find(Boolean);
-      if (problem) toast.info(problem, { id: 'request-refused' });
+      if (problem && !onNoticeRef.current?.(problem)) {
+        toast.info(problem, { id: 'request-refused' });
+      }
       return Boolean(problem);
     },
     [accountId]
@@ -1282,7 +1298,8 @@ const useCompareRun = ({
         await writeVote(toVoteRecord(voted, winner, winnerColumnId));
       } catch (error) {
         console.error('Failed to save compare vote', error);
-        toast.error(describeSaveProblem("Couldn't save your vote locally.", error));
+        const problem = describeSaveProblem("Couldn't save your vote locally.", error);
+        if (!onNoticeRef.current?.(problem)) toast.error(problem);
         if (mountedRef.current) {
           const saved = savedVotesRef.current.get(run.id);
           const latest = runRef.current;

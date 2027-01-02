@@ -29,7 +29,10 @@ const CompareVoteButton = ({
     type="button"
     size="sm"
     variant={isWinner ? 'default' : 'outline'}
-    className={cn('h-9 shrink-0 rounded-full px-3.5', blocker && 'opacity-50 active:scale-100')}
+    className={cn(
+      'h-9 shrink-0 rounded-full px-3.5 @max-[17.5rem]:px-3',
+      blocker && 'opacity-50 active:scale-100'
+    )}
     disabled={disabled && !blocker}
     aria-disabled={blocker ? true : undefined}
     aria-description={blocker}
@@ -38,7 +41,7 @@ const CompareVoteButton = ({
     aria-label={`Vote ${label} as the best answer`}
     onClick={blocker ? () => onBlocked(blocker) : onVote}>
     <TrophyIcon className={cn('size-3.5', isWinner && 'fill-current')} />
-    {isWinner ? 'Best answer' : 'Best'}
+    <span>Best{isWinner && <span className="@max-[17.5rem]:sr-only"> answer</span>}</span>
   </Button>
 );
 
