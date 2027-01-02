@@ -292,7 +292,7 @@ function Sidebar({
           data-sidebar="sidebar"
           data-slot="sidebar"
           data-mobile="true"
-          className="bg-sidebar text-sidebar-foreground w-(--sidebar-width) p-0 shadow-lg [-webkit-touch-callout:none] pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)] [&>button]:hidden"
+          className="glass-glow-side bg-sidebar text-sidebar-foreground w-(--sidebar-width) p-0 shadow-lg [-webkit-touch-callout:none] pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)] [&>button]:hidden"
           style={
             {
               '--sidebar-width': SIDEBAR_WIDTH_MOBILE,
@@ -364,7 +364,7 @@ function Sidebar({
           ref={panelRef}
           data-sidebar="sidebar"
           onContextMenu={keepBrowserMenuOut}
-          className="bg-(--glass-bar) [-webkit-touch-callout:none] group-data-[variant=floating]:border-sidebar-border flex h-full w-full flex-col group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:border group-data-[variant=floating]:shadow-sm">
+          className="glass-glow-side glass-light relative bg-(--glass-bar) [-webkit-touch-callout:none] group-data-[variant=floating]:border-sidebar-border flex h-full w-full flex-col group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:border group-data-[variant=floating]:shadow-sm">
           {children}
         </div>
       </div>
