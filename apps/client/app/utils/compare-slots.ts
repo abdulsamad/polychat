@@ -346,3 +346,12 @@ export const buildPanes = <C extends PaneColumn>(
     );
   return [...withNewSamples, ...newSlots];
 };
+
+/**
+ * A blind follow-up has no column for a model it left out, and that model's setup card would name
+ * it. Panes without a column are dropped for slots that earlier turns ran.
+ */
+export const withoutLeftOutPanes = <C extends PaneColumn>(
+  panes: ComparePane<C>[],
+  earlierSlotIds: readonly string[] = []
+) => panes.filter(({ column, slot }) => column || !earlierSlotIds.includes(slot.id));

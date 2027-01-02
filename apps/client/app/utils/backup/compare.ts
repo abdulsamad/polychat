@@ -144,6 +144,7 @@ const runSchema = exact<ICompareRun>({
   winnerColumnId: optional(z.string()),
   blind: optional(z.boolean()),
   parentRunId: optional(z.string()),
+  earlierSlotIds: optional(z.array(z.string())),
   attachments: optional(
     z.array(
       exact<NonNullable<ICompareRun['attachments']>[number]>({

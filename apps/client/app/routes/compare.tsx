@@ -71,6 +71,7 @@ import { describeSettings, normalizeSettings } from '@/utils/compare-settings';
 import {
   BLIND_LETTERS,
   buildPanes,
+  withoutLeftOutPanes,
   COMFORTABLE_COMPARE_MODELS,
   countSharedColumns,
   countSlotColumns,
@@ -431,11 +432,11 @@ const Compare = () => {
   // Follow-up mode applies only while the shown run can still be continued, and continues the
   // run's own columns alone.
   const isFollowingUp = isFollowUpMode && canFollowUp && canJudgeRun;
-  const panes = useMemo(
-    () =>
-      isFollowingUp && run ? buildPanes(slots, run.columns, { includeNewSlots: false }) : allPanes,
-    [allPanes, isFollowingUp, run, slots]
-  );
+  const panes = useMemo(() => {
+    if (isFollowingUp && run) return buildPanes(slots, run.columns, { includeNewSlots: false });
+    // Follow-up mode is off while its answers stream.
+    return run?.blind && !run.winner ? withoutLeftOutPanes(allPanes, run.earlierSlotIds) : allPanes;
+  }, [allPanes, isFollowingUp, run, slots]);
   const hasOllama = panes.some(({ slot }) => findModel(slot.model)?.provider === 'ollama');
   const setCompareHasOllama = useSetAtom(compareHasOllamaAtom);
   useEffect(() => {

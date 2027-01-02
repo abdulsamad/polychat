@@ -429,6 +429,8 @@ export interface ICompareRun {
   blind?: boolean;
   /** The run this one followed up on. */
   parentRunId?: string;
+  /** The Compare slots that earlier turns of a follow-up ran. */
+  earlierSlotIds?: string[];
   /** Names and types of attached files; their data is not kept in history. */
   attachments?: Array<{ name: string; mediaType: string; size: number }>;
   suite?: CompareSuiteTag;

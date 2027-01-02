@@ -13,6 +13,7 @@ import {
   getSlotProblems,
   nextSlotModel,
   slotsFromColumns,
+  withoutLeftOutPanes,
   type CompareSlot,
   type PaneColumn,
   type UnknownModelReason,
@@ -247,4 +248,19 @@ test('the models list refuses a ninth column and a fifth shared one, not a misma
   assert.match(getModelToggleBlocker(fullShared, 'gpt-b', isShared) ?? '', /Free models/);
   assert.equal(getModelToggleBlocker(fullShared, 'claude-a', isShared), undefined);
   assert.equal(getModelToggleBlocker([slot('a', 'claude-a')], 'banana', isShared), undefined);
+});
+
+test('a blind follow-up drops the panes of slots it left out', () => {
+  const panes = ['kept', 'left-out', 'added'].map((id) => ({
+    key: id,
+    slot: { id, model: id },
+    sample: 1,
+    ...(id === 'kept' ? { column: { id, model: id } } : {}),
+  }));
+
+  assert.deepEqual(
+    withoutLeftOutPanes(panes, ['kept', 'left-out']).map(({ key }) => key),
+    ['kept', 'added']
+  );
+  assert.equal(withoutLeftOutPanes(panes).length, panes.length);
 });

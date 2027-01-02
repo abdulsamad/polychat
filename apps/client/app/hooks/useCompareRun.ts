@@ -98,6 +98,8 @@ export interface CompareRunState {
   blind?: boolean;
   winnerColumnId?: string;
   parentRunId?: string;
+  /** The slots earlier turns ran, so a blind follow-up never draws one it left out. */
+  earlierSlotIds?: string[];
   attachments?: ICompareRun['attachments'];
   /** The files sent with this run's prompt; live only, never written to history. */
   imageAttachments?: ImageAttachment[];
@@ -130,6 +132,7 @@ export interface CompareStartOptions {
   keepOrder?: boolean;
   imageAttachments?: ImageAttachment[];
   parentRunId?: string;
+  earlierSlotIds?: string[];
   /** Files of the parent prompt, re-sent with that turn so a follow-up keeps its context. */
   parentImageAttachments?: ImageAttachment[];
   earlierDataFiles?: ImageAttachment[];
@@ -202,6 +205,7 @@ const toRunRecord = ({
   winnerColumnId,
   blind,
   parentRunId,
+  earlierSlotIds,
   attachments,
   suite,
   outputType,
@@ -214,6 +218,7 @@ const toRunRecord = ({
   ...(winnerColumnId ? { winnerColumnId } : {}),
   ...(blind ? { blind } : {}),
   ...(parentRunId ? { parentRunId } : {}),
+  ...(earlierSlotIds?.length ? { earlierSlotIds } : {}),
   ...(attachments?.length ? { attachments } : {}),
   ...(suite ? { suite } : {}),
   ...(outputType ? { outputType } : {}),
@@ -890,6 +895,7 @@ const useCompareRun = ({
         imageAttachments,
         earlierDataFiles,
         parentRunId,
+        earlierSlotIds,
         suite,
       } = options;
       const prompt = rawPrompt.trim();
@@ -970,6 +976,7 @@ const useCompareRun = ({
         winner: null,
         ...(blind ? { blind } : {}),
         ...(parentRunId ? { parentRunId } : {}),
+        ...(earlierSlotIds?.length ? { earlierSlotIds } : {}),
         ...(imageAttachments?.length
           ? {
               imageAttachments,
@@ -1068,6 +1075,12 @@ const useCompareRun = ({
         keepOrder: true,
         imageAttachments,
         parentRunId: parent.id,
+        earlierSlotIds: [
+          ...new Set([
+            ...(parent.earlierSlotIds ?? []),
+            ...parent.columns.flatMap(({ slotId }) => slotId ?? []),
+          ]),
+        ],
         parentImageAttachments: parent.imageAttachments,
         earlierDataFiles: [
           ...(parent.earlierDataFiles ?? []),
