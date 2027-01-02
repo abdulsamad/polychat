@@ -1,5 +1,5 @@
 import type { ChatResponseMetadata } from 'utils';
-import type { ICompareRunColumn } from './storage';
+import type { ICompareRun, ICompareRunColumn, ICompareVoteResult } from './storage';
 import type { ModelPrice } from './model-pricing';
 
 interface TimedResult {
@@ -152,3 +152,172 @@ export const hasOutput = ({
   Boolean(image?.url || image?.fileId) ||
   video?.status === 'ready' ||
   Boolean(fileAttachments?.length || pythonRuns?.some(({ charts }) => charts?.length));
+
+export type AnswerOutcome =
+  | 'complete'
+  | 'cut-off'
+  | 'filtered'
+  | 'ended-early'
+  | 'stopped'
+  | 'failed'
+  | 'empty'
+  | 'no-python';
+
+const finishOutcomes = new Map<string | undefined, AnswerOutcome>([
+  ['length', 'cut-off'],
+  ['content-filter', 'filtered'],
+  ['error', 'failed'],
+  // The stream broke off, or the last thing the model did was call a tool.
+  ['other', 'ended-early'],
+  ['tool-calls', 'ended-early'],
+]);
+
+type SettledAnswer = Pick<
+  ICompareRunColumn,
+  'status' | 'finishReason' | 'content' | 'image' | 'video' | 'pythonRuns' | 'fileAttachments'
+>;
+type LiveAnswer = Omit<SettledAnswer, 'status'> & {
+  status: SettledAnswer['status'] | 'waiting' | 'streaming';
+};
+
+/**
+ * The one rule for what counts: only a `complete` answer may win, be rated, be an opponent, or
+ * enter a median or an average. What the others cost stays in the totals. Undefined while it runs.
+ * Media and older records have no finish reason, and are complete without one.
+ */
+export function getAnswerOutcome(answer: SettledAnswer): AnswerOutcome;
+export function getAnswerOutcome(answer: LiveAnswer): AnswerOutcome | undefined;
+export function getAnswerOutcome(answer: LiveAnswer): AnswerOutcome | undefined {
+  const { status, finishReason, image, video } = answer;
+  if (status === 'waiting' || status === 'streaming') return undefined;
+  if (status === 'stopped') return status;
+  // Before the failures: what follows from it says nothing about the model.
+  if (didPythonFailToStart(answer)) return 'no-python';
+  if (status === 'failed') return status;
+  const ending = finishOutcomes.get(finishReason);
+  if (ending) return ending;
+  // Media that History dropped, or the provider no longer has, was an answer all the same.
+  return hasOutput(answer) || image || video ? 'complete' : 'empty';
+}
+
+/** The same rule for a saved vote. Votes from before `stopped` was saved can't tell those apart. */
+export const getVoteOutcome = ({
+  failed,
+  stopped,
+  finishReason,
+  pythonDidNotLoad,
+}: Pick<
+  ICompareVoteResult,
+  'failed' | 'stopped' | 'finishReason' | 'pythonDidNotLoad'
+>): AnswerOutcome => {
+  if (stopped) return 'stopped';
+  if (pythonDidNotLoad) return 'no-python';
+  return finishOutcomes.get(finishReason) ?? (failed ? 'failed' : 'complete');
+};
+
+const isComplete = (answer: LiveAnswer) => getAnswerOutcome(answer) === 'complete';
+
+/** The answers that can be voted on and continued: complete, and still here to be judged. */
+export const getRankableColumns = <C extends LiveAnswer>({
+  columns,
+  isMediaPruned,
+}: {
+  columns: readonly C[];
+  isMediaPruned?: boolean;
+}) => (isMediaPruned ? [] : columns.filter((column) => isComplete(column) && hasOutput(column)));
+
+type VotedRun<C> = Pick<ICompareRun, 'winnerColumnId'> & {
+  winner?: string | null;
+  columns: readonly C[];
+};
+type VotableColumn = LiveAnswer & { id: string; model: string };
+
+/**
+ * The column that won. None when the vote went to an incomplete answer, which older versions
+ * allowed. Votes from before column ids don't say which of a model's samples won, so they count
+ * only if all of them are complete.
+ */
+export const getWinnerColumn = <C extends VotableColumn>({
+  winner,
+  winnerColumnId,
+  columns,
+}: VotedRun<C>): C | undefined => {
+  if (!winner || winner === 'tie' || winner === 'none') return undefined;
+  const voted = columns.filter(({ id, model }) =>
+    winnerColumnId ? id === winnerColumnId : model === winner
+  );
+  return voted.every(isComplete) ? voted[0] : undefined;
+};
+
+/** False for a run without a vote, and for a vote on an answer that never finished. */
+export const isVoteCounted = <C extends VotableColumn>(run: VotedRun<C>) =>
+  run.winner === 'tie' || run.winner === 'none' || Boolean(getWinnerColumn(run));
+
+/** The winner was the only complete answer, so it beat nothing and ranks nowhere. */
+export const isLoneWin = <C extends VotableColumn>(run: VotedRun<C>) =>
+  Boolean(getWinnerColumn(run)) && run.columns.filter(isComplete).length < 2;
+
+export const outcomeLabels: Record<AnswerOutcome, string> = {
+  complete: 'Done',
+  'cut-off': 'Cut off',
+  filtered: 'Filtered',
+  'ended-early': 'Ended early',
+  stopped: 'Stopped',
+  failed: 'Failed',
+  empty: 'No answer',
+  'no-python': "Python didn't load",
+};
+
+const rankingBlockers: Record<Exclude<AnswerOutcome, 'complete'>, string> = {
+  'cut-off': "This answer was cut off, so it can't be ranked.",
+  filtered: "A content filter ended this answer, so it can't be ranked.",
+  'ended-early': "This answer ended early, so it can't be ranked.",
+  stopped: "This answer was stopped before it finished, so it can't be ranked.",
+  failed: "This answer failed, so it can't be ranked.",
+  empty: 'There is no answer here to rank.',
+  'no-python': "Python didn't load for this answer, so it can't be ranked.",
+};
+
+/** Why a pane's numbers count for nothing, in one line. */
+export const incompleteNotes: Record<Exclude<AnswerOutcome, 'complete'>, string> = {
+  'cut-off': 'Cut off at the output token limit. Not ranked.',
+  filtered: "Stopped by the provider's content filter. Not ranked.",
+  'ended-early': 'Ended early. Not ranked.',
+  stopped: 'Stopped. Not ranked.',
+  failed: 'Failed. Not ranked.',
+  empty: 'No answer. Not ranked.',
+  'no-python': "Python didn't load. Not ranked.",
+};
+
+/** Why an answer that has ended can't be picked or rated, if it can't. */
+export const getRankingBlocker = (answer: LiveAnswer, isMediaPruned = false) => {
+  const outcome = getAnswerOutcome(answer);
+  if (!outcome) return undefined;
+  if (outcome !== 'complete') return rankingBlockers[outcome];
+  return isMediaPruned || !hasOutput(answer)
+    ? "This answer's picture or video is gone, so it can't be ranked."
+    : undefined;
+};
+
+const outcomeCounts: Record<AnswerOutcome, string> = {
+  complete: 'answered',
+  'cut-off': 'cut off',
+  filtered: 'filtered',
+  'ended-early': 'ended early',
+  stopped: 'stopped',
+  failed: 'failed',
+  empty: 'without an answer',
+  'no-python': "whose Python didn't load",
+};
+
+/** Such as "2 of 4 answered, 1 cut off, 1 failed". */
+export const describeOutcomes = (answers: readonly LiveAnswer[]) => {
+  const outcomes = answers.map((answer) => getAnswerOutcome(answer));
+  return (Object.keys(outcomeCounts) as AnswerOutcome[])
+    .flatMap((outcome) => {
+      const count = outcomes.filter((one) => one === outcome).length;
+      if (outcome === 'complete') return `${count} of ${answers.length} ${outcomeCounts.complete}`;
+      return count ? `${count} ${outcomeCounts[outcome]}` : [];
+    })
+    .join(', ');
+};

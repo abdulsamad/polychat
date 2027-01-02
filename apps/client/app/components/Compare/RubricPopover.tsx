@@ -1,4 +1,5 @@
 import { StarIcon } from 'lucide-react';
+import { toast } from 'sonner';
 
 import { cn } from '@/utils';
 import {
@@ -22,26 +23,35 @@ interface RubricPopoverProps {
   label: string;
   rubric?: CompareRubric;
   disabled: boolean;
+  /** Why this answer can't be rated. The button then stays pressable, to say so. */
+  blocker?: string;
   /** Passing the current score again clears it. */
   onRate: (criterion: CompareRubricCriterion, score: number) => void;
 }
 
 /** Optional 1-5 scores per criterion for one answer, one level below the Best vote. */
-const RubricPopover = ({ label, rubric, disabled, onRate }: RubricPopoverProps) => {
+const RubricPopover = ({ label, rubric, disabled, blocker, onRate }: RubricPopoverProps) => {
   const given = compareRubricCriteria.flatMap((criterion) => rubric?.[criterion] ?? []);
   const average = given.length
     ? given.reduce((sum, score) => sum + score, 0) / given.length
     : undefined;
 
   return (
-    <Popover>
+    <Popover open={blocker ? false : undefined}>
       <PopoverTrigger asChild>
         <Button
           type="button"
           variant="ghost"
           size="sm"
-          disabled={disabled}
-          className="h-9 shrink-0 gap-1 rounded-full px-2.5 text-muted-foreground hover:text-foreground"
+          disabled={disabled && !blocker}
+          aria-disabled={blocker ? true : undefined}
+          aria-description={blocker}
+          title={blocker}
+          onClick={blocker ? () => toast(blocker, { id: 'not-ranked' }) : undefined}
+          className={cn(
+            'h-9 shrink-0 gap-1 rounded-full px-2.5 text-muted-foreground hover:text-foreground',
+            blocker && 'opacity-50 active:scale-100'
+          )}
           aria-label={
             average === undefined
               ? `Rate ${label}`

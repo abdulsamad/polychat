@@ -13,7 +13,14 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { toast } from 'sonner';
 
 import { cn } from '@/utils';
-import { formatCost, type ResultCost } from '@/utils/compare-metrics';
+import {
+  formatCost,
+  getAnswerOutcome,
+  getWinnerColumn,
+  isLoneWin,
+  isVoteCounted,
+  type ResultCost,
+} from '@/utils/compare-metrics';
 import { exportRunsCsv, exportRunsJson } from '@/utils/compare-export';
 import { describeSettings } from '@/utils/compare-settings';
 import {
@@ -34,6 +41,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
+import OutcomeMark from '@/components/Compare/OutcomeMark';
 import { Badge } from '@/components/ui/badge';
 import ExportItem from '@/components/ExportItem';
 import { Button } from '@/components/ui/button';
@@ -107,6 +115,8 @@ const getHistoryItems = (runs: readonly ICompareRun[]): HistoryItem[] => {
 const getWinnerLabel = (run: ICompareRun, getModelLabel: (model: string) => string) => {
   if (run.winner === 'tie') return 'Tie';
   if (run.winner === 'none') return 'No winner';
+  if (run.winner && !isVoteCounted(run)) return 'Not ranked: incomplete answer';
+  if (run.winner && isLoneWin(run)) return `${getModelLabel(run.winner)} picked, not ranked`;
   if (run.winner) return `${getModelLabel(run.winner)} won`;
   return run.blind ? 'Blind - not voted' : 'Not voted';
 };
@@ -194,6 +204,7 @@ const CompareHistory = ({
     const isActive = run.id === activeRunId;
     // An unvoted blind run keeps its models hidden here as well as on screen.
     const isHidden = Boolean(run.blind && !run.winner);
+    const winnerColumnId = getWinnerColumn(run)?.id;
     return (
       <div
         className={cn(
@@ -216,10 +227,8 @@ const CompareHistory = ({
           </span>
           <span className="flex min-w-0 flex-wrap gap-1">
             {run.columns.map((column, columnIndex) => {
-              // The column id decides when one model ran in several columns.
-              const isWinner = run.winnerColumnId
-                ? run.winnerColumnId === column.id
-                : run.winner === column.model;
+              const isWinner = winnerColumnId === column.id;
+              const outcome = getAnswerOutcome(column);
               const variant = [
                 describeSettings(column.settings),
                 column.sample !== undefined && `#${column.sample}`,
@@ -230,11 +239,10 @@ const CompareHistory = ({
                 <span
                   key={column.id}
                   className={cn(
-                    'inline-flex max-w-full items-center gap-1 truncate rounded-full px-2 py-0.5 text-[0.6875rem] leading-4',
+                    'inline-flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-[0.6875rem] leading-4',
                     isWinner
                       ? 'bg-primary/15 font-medium text-foreground'
-                      : 'bg-muted text-muted-foreground',
-                    column.status !== 'done' && 'line-through decoration-muted-foreground/60'
+                      : 'bg-muted text-muted-foreground'
                   )}>
                   {isWinner && (
                     <TrophyIcon
@@ -242,12 +250,15 @@ const CompareHistory = ({
                       aria-label="Winner"
                     />
                   )}
-                  <span className="truncate">
+                  <span className="min-w-0 truncate">
                     {isHidden
                       ? `Model ${String.fromCharCode(65 + columnIndex)}`
                       : getModelLabel(column.model)}
                     {variant && <span className="opacity-70"> {variant}</span>}
                   </span>
+                  {outcome !== 'complete' && (
+                    <OutcomeMark outcome={outcome} iconClassName="size-3" />
+                  )}
                 </span>
               );
             })}

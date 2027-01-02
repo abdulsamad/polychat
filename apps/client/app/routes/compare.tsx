@@ -71,6 +71,7 @@ import { describeSettings, normalizeSettings } from '@/utils/compare-settings';
 import {
   BLIND_LETTERS,
   buildPanes,
+  withoutLeftOutPanes,
   COMFORTABLE_COMPARE_MODELS,
   countSharedColumns,
   countSlotColumns,
@@ -91,7 +92,6 @@ import { buildSuiteReport, getSuiteExecutions } from '@/utils/compare-suite-repo
 import { pageMeta } from '@/utils/seo';
 import { describeSaveProblem } from '@/utils/save-status';
 import { getDeviceStorage } from '@/utils/storage-keys';
-import { VIDEO_REQUEST_LOST } from '@/utils/video-jobs';
 import useCompareHistory from '@/hooks/useCompareHistory';
 import { createDemoCompareRun, DEMO_COMPARE_PARAM } from '@/utils/demo-compare';
 import useCompareVotes from '@/hooks/useCompareVotes';
@@ -100,14 +100,21 @@ import useModelPricing from '@/hooks/useModelPricing';
 import useReadFiles, { describeReading } from '@/hooks/useReadFiles';
 import useScreenWakeLock, { REPLY_AWAKE_LIMIT_MS } from '@/hooks/useScreenWakeLock';
 import {
+  describeOutcomes,
   formatCost,
+  getAnswerOutcome,
   getBests,
-  didPythonFailToStart,
+  getRankableColumns,
+  getWinnerColumn,
   hasOutput,
+  isLoneWin,
+  isVoteCounted,
+  outcomeLabels,
   resultCost,
   runCost,
   tokensPerSecond,
 } from '@/utils/compare-metrics';
+import { describeCompareError } from '@/utils/compare-errors';
 import type {
   CompareSlotSettings,
   ICompareRun,
@@ -198,15 +205,48 @@ const getRunStatus = (run: CompareRunState, getModelLabel: (model: string) => st
       ? `Vote saved: ${getModelLabel(run.winner)} wins. ${progress}`
       : `Comparing ${total} models: ${progress}`;
   }
-  // A pruned run answered once; only its media is gone.
-  if (!run.isMediaPruned && !run.columns.some(hasOutput)) {
-    return 'No model returned an answer. Check the errors and try again.';
+  const completeColumns = run.columns.filter((column) => getAnswerOutcome(column) === 'complete');
+  const complete = completeColumns.length;
+  const rankable = getRankableColumns(run).length;
+  const counts = complete < total ? `${describeOutcomes(run.columns)}.` : '';
+  const say = (text: string) => [text, counts].filter(Boolean).join(' ');
+  if (run.winner && !isVoteCounted(run)) {
+    return say(`Not ranked: ${getModelLabel(run.winner)} gave an incomplete answer.`);
   }
-  if (run.winner === 'tie') return 'Vote saved: it is a tie.';
-  if (run.winner === 'none') return 'Vote saved: no answer was good enough.';
-  if (run.winner) return `Vote saved: ${getModelLabel(run.winner)} wins.`;
-  if (run.blind) return 'Blind run: pick the best answer to reveal the models.';
-  return 'All answers are in. Pick the best one, or call it a tie.';
+  if (run.winner === 'tie') return say('Vote saved: it is a tie.');
+  if (run.winner === 'none') return say('Vote saved: no answer was good enough.');
+  if (run.winner && isLoneWin(run)) {
+    return say('Saved, but not ranked: no other complete answer.');
+  }
+  if (run.winner) {
+    const isOneModel = completeColumns.every(({ model }) => model === run.winner);
+    return say(
+      `Vote saved: ${getModelLabel(run.winner)} wins.${isOneModel ? ' The leaderboard only ranks different models.' : ''}`
+    );
+  }
+  const reveal = run.blind ? ' Turn Blind off to see the models.' : '';
+  if (!complete) {
+    const advice = run.columns.some(hasOutput)
+      ? 'Nothing to rank.'
+      : 'Check the panes and try again.';
+    return `${counts} ${advice}${reveal}`;
+  }
+  if (!rankable) {
+    const media = run.outputType === 'video' ? 'videos' : 'pictures';
+    return say(`The ${media} are gone, so there is nothing to vote on.${reveal}`);
+  }
+  if (run.blind) {
+    return counts
+      ? `${counts} Pick the best answer to reveal the models.`
+      : 'Blind run: pick the best answer to reveal the models.';
+  }
+  const choices =
+    complete === 1
+      ? 'With nothing complete to compare it to, a pick is saved but not ranked.'
+      : rankable === 1
+        ? 'Pick the best one.'
+        : 'Pick the best one, or call it a tie.';
+  return `${counts || 'All answers are in.'} ${choices}`;
 };
 
 const Compare = () => {
@@ -392,11 +432,11 @@ const Compare = () => {
   // Follow-up mode applies only while the shown run can still be continued, and continues the
   // run's own columns alone.
   const isFollowingUp = isFollowUpMode && canFollowUp && canJudgeRun;
-  const panes = useMemo(
-    () =>
-      isFollowingUp && run ? buildPanes(slots, run.columns, { includeNewSlots: false }) : allPanes,
-    [allPanes, isFollowingUp, run, slots]
-  );
+  const panes = useMemo(() => {
+    if (isFollowingUp && run) return buildPanes(slots, run.columns, { includeNewSlots: false });
+    // Follow-up mode is off while its answers stream.
+    return run?.blind && !run.winner ? withoutLeftOutPanes(allPanes, run.earlierSlotIds) : allPanes;
+  }, [allPanes, isFollowingUp, run, slots]);
   const hasOllama = panes.some(({ slot }) => findModel(slot.model)?.provider === 'ollama');
   const setCompareHasOllama = useSetAtom(compareHasOllamaAtom);
   useEffect(() => {
@@ -451,7 +491,7 @@ const Compare = () => {
     shownSlotProblem && !isPaneHidden(shownProblemPaneIndex)
       ? slotProblemIcons[shownSlotProblem.kind]
       : AlertCircleIcon;
-  const followUpModels = isFollowingUp && run ? run.columns.filter(hasOutput) : [];
+  const followUpModels = isFollowingUp && run ? getRankableColumns(run) : [];
   const trimmedPrompt = prompt.trim();
   // For files still being read as the account changes. The setup above replaces the rest.
   const accountRef = useRef(accountId);
@@ -1092,11 +1132,11 @@ const Compare = () => {
 
   if (!isReady) return <WorkspaceLoading />;
 
-  const answeredColumns = run
-    ? run.columns.filter((column) => column.status === 'done' && hasOutput(column))
-    : [];
-  const measuredColumns = answeredColumns.filter((column) => !didPythonFailToStart(column));
-  const bests = getBests(measuredColumns, (column) => ({
+  const completeColumns = (run?.columns ?? []).filter(
+    (column) => getAnswerOutcome(column) === 'complete'
+  );
+  const winnerColumnId = run && getWinnerColumn(run)?.id;
+  const bests = getBests(completeColumns, (column) => ({
     ttft: column.ttftMs,
     total: column.totalMs,
     speed: tokensPerSecond(column),
@@ -1104,6 +1144,7 @@ const Compare = () => {
   }));
   const isSettled = Boolean(run) && !isRunning;
   const someColumnRanPython = Boolean(run?.columns.some(({ ranPython }) => ranPython));
+  const isUnvotable = isSettled && !canVote;
   const isActiveSuiteRun = Boolean(run?.suite && activeSuite?.suiteRunId === run.suite.suiteRunId);
   // A finished suite can be stepped through once it has more than one saved prompt.
   const canStepSuite =
@@ -1118,6 +1159,17 @@ const Compare = () => {
   const hasEnoughModels = (['text', 'image', 'video'] as const).some(
     (type) => runnableModels.filter((model) => model.type === type).length >= MIN_COMPARE_MODELS
   );
+  const followUpBlocker = canFollowUp
+    ? undefined
+    : completeColumns.length < MIN_COMPARE_MODELS
+      ? 'A follow-up needs at least two complete answers.'
+      : 'The pictures or videos to follow up on are gone.';
+  const continued = new Set(run ? getRankableColumns(run).map(({ id }) => id) : []);
+  const leftOutOfFollowUp = (run?.columns ?? []).flatMap(({ id, modelLabel, sample }, index) => {
+    if (continued.has(id)) return [];
+    if (isIdentityHidden) return [`Model ${BLIND_LETTERS[index]}`];
+    return [sample === undefined ? modelLabel : `${modelLabel} #${sample}`];
+  });
   // What the page dots and the overview grid show; a hidden blind model shows only its letter.
   const paneSummaries = panes.map(({ key, slot, sample, column }): PaneSummary => {
     if (!column || !run) {
@@ -1136,29 +1188,18 @@ const Compare = () => {
       };
     }
     const letter = BLIND_LETTERS[run.columns.indexOf(column)];
+    const outcome = getAnswerOutcome(column);
     return {
       key,
       label: isIdentityHidden ? `Model ${letter}` : column.modelLabel,
-      status:
-        column.status === 'waiting' || column.status === 'streaming'
-          ? 'Answering'
-          : column.status === 'done'
-            ? 'Done'
-            : column.status === 'failed'
-              ? 'Failed'
-              : 'Stopped',
+      status: outcome ? outcomeLabels[outcome] : 'Answering',
+      outcome,
       excerpt:
         column.content.trim().slice(0, 280) ||
-        // As on the column: the provider's own words can name the model.
-        (isIdentityHidden &&
-        run.outputType === 'video' &&
-        column.error &&
-        (column.video ? column.video.terminal : column.error !== VIDEO_REQUEST_LOST)
-          ? 'The provider could not make this video.'
-          : column.error) ||
+        (column.error && describeCompareError(column.error, isIdentityHidden, !isUnvotable)) ||
         (hasOutput(column) && column.ranPython ? 'Answered with Python' : undefined),
       image: run.isMediaPruned ? undefined : column.image,
-      isWinner: run.winnerColumnId ? run.winnerColumnId === column.id : run.winner === column.model,
+      isWinner: winnerColumnId === column.id,
       hasProblem: !isIdentityHidden && shownSlotProblems.has(slot.id),
     };
   });
@@ -1200,6 +1241,7 @@ const Compare = () => {
           total={votes.total}
           ties={votes.ties}
           none={votes.none}
+          uncounted={votes.uncounted}
           isLoading={votes.isLoading}
           getModelLabel={getModelLabel}
           getHeadToHead={votes.getHeadToHead}
@@ -1335,7 +1377,7 @@ const Compare = () => {
                 <div className="flex min-w-0 items-center gap-3">
                   {/* Stacked on phones so the status can wrap instead of being cut short. */}
                   <p className="flex min-w-0 flex-1 flex-col text-xs text-muted-foreground sm:flex-row sm:items-center sm:gap-2">
-                    <span role="status" aria-live="polite" className="line-clamp-2 sm:truncate">
+                    <span role="status" aria-live="polite" className="line-clamp-3 sm:truncate">
                       {isExampleRun
                         ? 'An example run with real answers. Voting is off.'
                         : isRunIntact
@@ -1360,8 +1402,10 @@ const Compare = () => {
                   {!isExampleRun && (
                     <CompareRunVerdicts
                       winner={run.winner}
-                      canVote={canVote && canJudgeRun}
+                      canJudge={canJudgeRun}
                       isRunning={isRunning}
+                      columns={run.columns}
+                      isMediaPruned={run.isMediaPruned}
                       onVote={handleVote}
                     />
                   )}
@@ -1402,11 +1446,7 @@ const Compare = () => {
                         index={index}
                         column={column}
                         canVote={canVote && canJudgeRun}
-                        isWinner={
-                          run.winnerColumnId
-                            ? run.winnerColumnId === column.id
-                            : run.winner === column.model
-                        }
+                        isWinner={winnerColumnId === column.id}
                         startedAt={column.startedAt ?? run.startedAt}
                         isBestTtft={bests.ttft === column.id}
                         isBestTotal={bests.total === column.id}
@@ -1418,6 +1458,7 @@ const Compare = () => {
                           run.blind ? BLIND_LETTERS[run.columns.indexOf(column)] : undefined
                         }
                         isIdentityHidden={isIdentityHidden}
+                        isUnvotable={isUnvotable}
                         isExample={isExampleRun}
                         canRate={canVote && canJudgeRun}
                         onRate={rate}
@@ -1650,11 +1691,13 @@ const Compare = () => {
                   setFiles((current) => current.filter((file) => file.id !== id))
                 }
                 followUp={
-                  run && canFollowUp && canJudgeRun
+                  run && !isRunning && canJudgeRun
                     ? {
                         isActive: isFollowingUp,
                         parentPrompt: run.prompt,
                         onToggle: () => setIsFollowUpMode((current) => !current),
+                        blocker: followUpBlocker,
+                        leftOut: leftOutOfFollowUp.join(', '),
                       }
                     : undefined
                 }>
@@ -1691,7 +1734,7 @@ const Compare = () => {
                     glides={false}
                     providers={
                       isFollowingUp
-                        ? (run?.columns ?? []).map(({ provider }) => provider)
+                        ? followUpModels.map(({ provider }) => provider)
                         : // The picked models, not entries: signed out, a locked key's models
                           // are left out of entries until it is unlocked.
                           slots.flatMap(({ model }) => {
@@ -1754,8 +1797,8 @@ const Compare = () => {
           }
           isIdentityHidden={isIdentityHidden}
           winner={run.winner}
-          winnerColumnId={run.winnerColumnId}
-          canVote={canVote && canJudgeRun}
+          winnerColumnId={winnerColumnId ?? undefined}
+          canJudge={canJudgeRun}
           isRunning={isRunning}
           videoPlaybackUrls={videoPlaybackUrls}
           onVote={handleVote}

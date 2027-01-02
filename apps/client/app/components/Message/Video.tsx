@@ -49,7 +49,7 @@ interface VideoProps {
   isQueued?: boolean;
   /** Asks after a video that was still being made when the page closed, without a press. */
   checksOnOpen?: boolean;
-  /** Leaves the price out, which can give away the model in a blind comparison. */
+  /** Leaves out the price and the provider's words, which can give away a blind model. */
   isCostHidden?: boolean;
 }
 
@@ -280,10 +280,14 @@ const Video = ({
         ? isLocked
           ? 'Unlock your API key to watch this video.'
           : 'Add your OpenRouter key to watch this video.'
-        : // Compare hides a blind model's price, and the provider's own words can name it.
-          (isCostHidden && video.terminal
+        : isCostHidden
+          ? // The provider's own words can name a blind model.
+            video.terminal
             ? 'The provider could not make this video.'
-            : error || video.error) || 'Checking is free.';
+            : canResume
+              ? 'Checking is free.'
+              : 'Try loading it again.'
+          : error || video.error || 'Checking is free.';
   const isPlayer = !(generating || failed || expired || error);
   const announcement = !isPlayer ? title : hasWaited && playbackUrl ? 'Your video is ready.' : '';
 

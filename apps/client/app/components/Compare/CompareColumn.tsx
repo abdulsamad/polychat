@@ -10,8 +10,6 @@ import {
 import {
   AlertCircleIcon,
   BrainCircuitIcon,
-  CircleCheckIcon,
-  CircleSlashIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   CircleStopIcon,
@@ -30,7 +28,6 @@ import { motion, useReducedMotion } from 'motion/react';
 
 import { modelProviderLabels } from 'utils';
 import { PICTURES_LEFT_OUT_TEXT } from '@/utils/document-pictures/describe';
-import { VIDEO_REQUEST_LOST } from '@/utils/video-jobs';
 import type { ByokProvider } from '@/utils/byok-vault';
 import { cn, isDrawableImage } from '@/utils';
 import type { PythonUnavailable } from '@/utils/model-capabilities';
@@ -39,11 +36,16 @@ import {
   formatCost,
   formatSpeed,
   didPythonFailToStart,
+  getAnswerOutcome,
+  getRankingBlocker,
   hasOutput,
+  incompleteNotes,
   thinkingMs,
   tokensPerSecond,
   wordCount,
+  type AnswerOutcome,
 } from '@/utils/compare-metrics';
+import { describeCompareError } from '@/utils/compare-errors';
 import { describeSettings } from '@/utils/compare-settings';
 import type { CompareColumnState, CompareColumnStatus } from '@/hooks/useCompareRun';
 import type { IVideoMessage } from '@/store';
@@ -55,6 +57,7 @@ import type {
   CompareRubricCriterion,
   CompareSlotSettings,
 } from '@/utils/storage';
+import OutcomeMark from '@/components/Compare/OutcomeMark';
 import CompareVoteButton from '@/components/Compare/CompareVoteButton';
 import RubricPopover from '@/components/Compare/RubricPopover';
 import SlotSettingsPopover from '@/components/Compare/SlotSettingsPopover';
@@ -81,76 +84,68 @@ export const formatDuration = (ms?: number) => {
 const formatTokens = (value?: number) =>
   value === undefined ? '-' : new Intl.NumberFormat().format(value);
 
-const statusLabels: Record<CompareColumnStatus, string> = {
-  waiting: 'Waiting',
-  streaming: 'Streaming',
-  done: 'Done',
-  failed: 'Failed',
-  stopped: 'Stopped',
-};
-
-const settledIcons = {
-  done: CircleCheckIcon,
-  failed: AlertCircleIcon,
-  stopped: CircleSlashIcon,
-} as const;
-
 /**
  * Plain status text, deliberately without a border or fill so it never reads as a control.
- * The settled icon is keyed by status, so it settles in once when a column finishes.
+ * The settled icon is keyed by outcome, so it settles in once when a column finishes.
  */
 const StatusIndicator = ({
   status,
+  outcome,
   isThinking,
   isMedia,
   pausedLabel,
 }: {
   status: CompareColumnStatus;
+  /** Set once the column has settled. */
+  outcome?: AnswerOutcome;
   isThinking: boolean;
   /** Image and video columns generate rather than stream. */
   isMedia: boolean;
   /** Set while the column gets Python ready. */
   pausedLabel?: string;
 }) => {
-  const SettledIcon = status === 'waiting' || status === 'streaming' ? null : settledIcons[status];
-
+  if (outcome) {
+    return (
+      <OutcomeMark
+        key={outcome}
+        outcome={outcome}
+        className="gap-1.5 text-xs font-medium"
+        iconClassName={cn(
+          'duration-200 ease-[var(--ease-out)] animate-in fade-in-0 motion-safe:zoom-in-90',
+          outcome === 'complete' && 'text-primary'
+        )}
+        // The name needs the room in a narrow pane, where the "Not ranked" line has the word.
+        labelClassName="@max-sm:sr-only"
+      />
+    );
+  }
+  const isStreaming = status === 'streaming';
   return (
     <span
       className={cn(
         'flex shrink-0 items-center gap-1.5 text-xs font-medium transition-colors duration-200',
-        status === 'streaming' ? 'text-foreground' : 'text-muted-foreground',
-        status === 'failed' && 'text-destructive'
+        isStreaming ? 'text-foreground' : 'text-muted-foreground'
       )}>
-      {SettledIcon ? (
-        <SettledIcon
-          key={status}
-          aria-hidden="true"
+      <span aria-hidden="true" className="relative flex size-3.5 items-center justify-center">
+        {isStreaming && (
+          <span className="absolute size-2 rounded-full bg-primary/40 motion-safe:animate-ping" />
+        )}
+        <span
           className={cn(
-            'size-3.5 duration-200 ease-[var(--ease-out)] animate-in fade-in-0 motion-safe:zoom-in-90',
-            status === 'done' && 'text-primary'
+            'relative size-1.5 rounded-full transition-colors duration-200',
+            isStreaming ? 'bg-primary' : 'bg-muted-foreground/60'
           )}
         />
-      ) : (
-        <span aria-hidden="true" className="relative flex size-3.5 items-center justify-center">
-          {status === 'streaming' && (
-            <span className="absolute size-2 rounded-full bg-primary/40 motion-safe:animate-ping" />
-          )}
-          <span
-            className={cn(
-              'relative size-1.5 rounded-full transition-colors duration-200',
-              status === 'streaming' ? 'bg-primary' : 'bg-muted-foreground/60'
-            )}
-          />
-        </span>
-      )}
-      {/* In a narrow pane a settled icon says enough, which leaves the room to the model's name. */}
-      <span className={cn(SettledIcon && '@max-sm:sr-only')} title={statusLabels[status]}>
+      </span>
+      <span>
         {pausedLabel ??
-          (status === 'streaming' && isThinking
-            ? 'Thinking'
-            : status === 'streaming' && isMedia
-              ? 'Generating'
-              : statusLabels[status])}
+          (!isStreaming
+            ? 'Waiting'
+            : isThinking
+              ? 'Thinking'
+              : isMedia
+                ? 'Generating'
+                : 'Streaming')}
       </span>
     </span>
   );
@@ -178,11 +173,6 @@ const LiveDuration = ({ since }: { since: number }) => {
   return <>{formatDuration(Math.max(0, Math.round(now - since)))}</>;
 };
 
-const finishNotices: Record<string, string> = {
-  length: 'Cut off at the output token limit.',
-  'content-filter': "Stopped by the provider's content filter.",
-};
-
 interface CompareColumnProps {
   column: CompareColumnState;
   canVote: boolean;
@@ -200,6 +190,8 @@ interface CompareColumnProps {
   blindLetter?: string;
   /** True until a blind run's vote reveals the model. */
   isIdentityHidden: boolean;
+  /** The run has ended with nothing to vote on, so only turning Blind off reveals the models. */
+  isUnvotable: boolean;
   /** The read-only example run: no rating or voting, and Free columns show no cost. */
   isExample?: boolean;
   /** Rubric scores can be given once the run has settled. */
@@ -211,7 +203,7 @@ interface CompareColumnProps {
   onRetry?: (columnId: string) => void;
   onRate: (columnId: string, criterion: CompareRubricCriterion, score?: number) => void;
   /** Saves a video card's own update (a resumed, expired or failed check) to the column. */
-  onVideoChange: (columnId: string, video: IVideoMessage['video_url']) => void;
+  onVideoChange: (columnId: string, video: IVideoMessage['video_url'], totalMs?: number) => void;
   /** The data files Run can open for this column's code. */
   getFiles: (columnId: string) => ChatFiles;
   /** A run opened from history had files, and only their names were kept. */
@@ -269,6 +261,7 @@ const CompareColumn = ({
   isCostEstimate,
   blindLetter,
   isIdentityHidden,
+  isUnvotable,
   isExample = false,
   canRate,
   onVote,
@@ -300,7 +293,12 @@ const CompareColumn = ({
   className,
 }: CompareColumnProps) => {
   const shouldReduceMotion = useReducedMotion();
-  const { id, model, modelLabel, provider, status, content, error, isThinking, usage } = column;
+  const { id, model, modelLabel, provider, status, content, error, usage } = column;
+  // Whether and how long it thinks can give a blind model away.
+  const isThinking = column.isThinking && !isIdentityHidden;
+  const outcome = getAnswerOutcome(column);
+  const isIncomplete = outcome !== undefined && outcome !== 'complete';
+  const blocker = getRankingBlocker(column, isMediaPruned);
   const { image, video, pythonRuns, pythonProgress, fileAttachments } = column;
   const headingId = `compare-column-${id}`;
   // Every accessible name uses the display label, so screen readers do not leak a blind model.
@@ -358,7 +356,7 @@ const CompareColumn = ({
   // The column can finish before its deferred text first shows; that text still counts as streamed.
   const isAnswerStreaming = status === 'streaming' || deferredContent !== content;
   const codeRunSource = useMemo(
-    () => ({ getFiles: () => getFiles(id), areFilesGone }),
+    () => ({ getFiles: () => getFiles(id), areFilesGone, isCompare: true }),
     [areFilesGone, getFiles, id]
   );
   const answer = useMemo(
@@ -384,7 +382,8 @@ const CompareColumn = ({
   const media = isMediaPruned ? null : image?.url || image?.fileId ? (
     <Image
       key={image.fileId ?? image.url}
-      image={image}
+      // The revised prompt could identify a blind model.
+      image={isIdentityHidden ? { ...image, alt: '' } : image}
       model={displayLabel}
       onOpen={() => onExpand(id)}
     />
@@ -393,7 +392,7 @@ const CompareColumn = ({
       id={id}
       video={video}
       model={model}
-      onChange={(next) => onVideoChange(id, next)}
+      onChange={(next, totalMs) => onVideoChange(id, next, totalMs)}
       onPlaybackUrlChange={handlePlaybackChange}
       isPaused={isViewerOpen}
       isCostHidden={isIdentityHidden}
@@ -425,11 +424,11 @@ const CompareColumn = ({
   );
   const thinking = thinkingMs(column);
   const words = hasContent ? wordCount(content) : 0;
-  const notices = [
-    column.finishReason && finishNotices[column.finishReason],
-    // It would narrow down a blind model.
-    column.arePicturesLeftOut && !isIdentityHidden && PICTURES_LEFT_OUT_TEXT,
-  ].filter((notice) => typeof notice === 'string');
+  // A video's own card can check its job again instead of paying for a new one.
+  const canRetry = Boolean(
+    onRetry &&
+    ((status === 'failed' && !video) || (status === 'done' && didPythonFailToStart(column)))
+  );
   const totalMetric: Metric = {
     label: 'Total',
     value: isLive ? liveDuration : formatDuration(column.totalMs),
@@ -454,23 +453,19 @@ const CompareColumn = ({
   const isFreeExample = isExample && column.isFree === true;
   const costMetric: Metric = {
     label: 'Cost',
-    value: isIdentityHidden
-      ? 'Hidden'
-      : isFreeExample
-        ? 'Free for you'
-        : formatCost(
-            costUsd === undefined ? undefined : { usd: costUsd, isEstimate: isCostEstimate }
-          ),
-    title: isIdentityHidden
-      ? 'Cost can reveal the model, so it stays hidden until you vote'
-      : isFreeExample
-        ? 'Free models run on PolyChat, with daily limits'
-        : costUsd === undefined
-          ? 'No price is published for this model'
-          : isCostEstimate
-            ? 'Estimated from OpenRouter list prices'
-            : 'Reported by the provider',
-    best: isCheapest && !isIdentityHidden && !isFreeExample ? 'Cheapest in this run' : undefined,
+    value: isFreeExample
+      ? 'Free for you'
+      : formatCost(
+          costUsd === undefined ? undefined : { usd: costUsd, isEstimate: isCostEstimate }
+        ),
+    title: isFreeExample
+      ? 'Free models run on PolyChat, with daily limits'
+      : costUsd === undefined
+        ? 'No price is published for this model'
+        : isCostEstimate
+          ? 'Estimated from OpenRouter list prices'
+          : 'Reported by the provider',
+    best: isCheapest && !isFreeExample ? 'Cheapest in this run' : undefined,
     bestIcon: CoinsIcon,
   };
   // Image and video columns have no first token, streaming speed or reasoning to measure.
@@ -509,8 +504,13 @@ const CompareColumn = ({
         costMetric,
       ];
 
-  const metricList = (
-    // Three across cut the numbers off in a narrow column.
+  // The numbers can give the model away.
+  const metricList = isIdentityHidden ? (
+    <p className="text-xs text-muted-foreground">
+      {isUnvotable ? 'Turn Blind off to reveal the numbers' : 'Numbers show after you vote'}
+    </p>
+  ) : (
+    /* Three across cut the numbers off in a narrow column. */
     <dl className="grid min-w-0 grid-cols-2 gap-x-2 gap-y-1.5 @[17.5rem]:grid-cols-3 lg:gap-x-3 lg:gap-y-2">
       {metrics.map(({ label, value, title, isLive, best, bestIcon: BestIcon = ZapIcon }) => (
         <div key={label} className="flex min-w-0 flex-col" title={best ?? title}>
@@ -522,7 +522,7 @@ const CompareColumn = ({
               'flex min-w-0 items-center gap-1 font-mono text-xs leading-5 tabular-nums transition-colors duration-200',
               best
                 ? 'font-semibold text-primary'
-                : isLive
+                : isLive || isIncomplete
                   ? 'text-muted-foreground'
                   : 'text-foreground'
             )}>
@@ -632,7 +632,9 @@ const CompareColumn = ({
                   : undefined
               }>
               {isIdentityHidden ? (
-                <span className="truncate">Revealed after you vote</span>
+                <span className="truncate">
+                  {isUnvotable ? 'Turn Blind off to reveal' : 'Revealed after you vote'}
+                </span>
               ) : (
                 <>
                   <ModelRouteLogo model={{ provider, text: modelLabel }} className="size-3" />
@@ -669,6 +671,7 @@ const CompareColumn = ({
         )}
         <StatusIndicator
           status={status}
+          outcome={outcome}
           isThinking={isThinking}
           isMedia={isMedia}
           pausedLabel={
@@ -726,18 +729,6 @@ const CompareColumn = ({
             </p>
           )}
           {python}
-          {status === 'done' && onRetry && didPythonFailToStart(column) && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="mx-1 h-9 self-start"
-              aria-label={`Retry ${displayLabel}`}
-              onClick={() => onRetry(id)}>
-              <RotateCcwIcon />
-              Retry
-            </Button>
-          )}
           {answer}
           {pythonProgress && (
             <div className="px-2">
@@ -799,24 +790,7 @@ const CompareColumn = ({
               <AlertCircleIcon className="size-4" />
               <AlertTitle>{status === 'failed' ? 'Request failed' : 'No answer'}</AlertTitle>
               <AlertDescription>
-                {/* The provider's own words can name the model. */}
-                <p>
-                  {isIdentityHidden && outputType === 'video' && error !== VIDEO_REQUEST_LOST
-                    ? 'The provider could not make this video.'
-                    : error}
-                </p>
-                {status === 'failed' && onRetry && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="mt-2 h-9 border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                    aria-label={`Retry ${displayLabel}`}
-                    onClick={() => onRetry(id)}>
-                    <RotateCcwIcon />
-                    Retry
-                  </Button>
-                )}
+                <p>{describeCompareError(error, isIdentityHidden, !isUnvotable)}</p>
               </AlertDescription>
             </Alert>
           )}
@@ -828,14 +802,22 @@ const CompareColumn = ({
       </ScrollArea>
 
       <footer className="flex min-w-0 flex-col gap-2 border-t border-border/70 px-3 py-2.5 lg:gap-3 lg:px-4 lg:py-3">
-        {notices.map((notice) => (
-          <p
-            key={notice}
-            className="flex min-w-0 items-start gap-1.5 rounded-lg bg-muted px-2.5 py-1.5 text-xs text-muted-foreground duration-200 ease-[var(--ease-out)] animate-in fade-in-0 motion-safe:slide-in-from-bottom-1">
+        {isIncomplete && (
+          <OutcomeMark
+            outcome={outcome}
+            label={incompleteNotes[outcome]}
+            className="min-w-0 shrink items-start gap-1.5 text-xs duration-200 ease-[var(--ease-out)] animate-in fade-in-0"
+            iconClassName="mt-px"
+            labelClassName="whitespace-normal"
+          />
+        )}
+        {/* It would narrow down a blind model. */}
+        {column.arePicturesLeftOut && !isIdentityHidden && (
+          <p className="flex min-w-0 items-start gap-1.5 rounded-lg bg-muted px-2.5 py-1.5 text-xs text-muted-foreground duration-200 ease-[var(--ease-out)] animate-in fade-in-0 motion-safe:slide-in-from-bottom-1">
             <TriangleAlertIcon className="mt-px size-3.5 shrink-0" aria-hidden="true" />
-            <span className="min-w-0">{notice}</span>
+            <span className="min-w-0">{PICTURES_LEFT_OUT_TEXT}</span>
           </p>
-        ))}
+        )}
         {isWithoutPython && !isIdentityHidden && (
           <p className="px-0.5 text-xs text-muted-foreground">
             Answered without Python, which other models here used.
@@ -843,8 +825,24 @@ const CompareColumn = ({
         )}
         <div className="@container hidden sm:block">{metricList}</div>
         <div className="flex min-w-0 items-center justify-end gap-1">
+          {canRetry && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="mr-auto h-9 shrink-0 rounded-full px-3.5"
+              aria-label={`Retry ${displayLabel}`}
+              onClick={(event) => {
+                // As with Stop: this button leaves, and focus would fall to the page.
+                event.currentTarget.closest<HTMLElement>('[role="group"]')?.focus();
+                onRetry?.(id);
+              }}>
+              <RotateCcwIcon />
+              Retry
+            </Button>
+          )}
           {/* Settled-only details fade in when the column finishes instead of popping in. */}
-          {words > 0 && !isActive && (
+          {words > 0 && !isActive && !canRetry && (
             <p className="mr-auto truncate text-xs text-muted-foreground tabular-nums duration-200 ease-[var(--ease-out)] animate-in fade-in-0 motion-safe:slide-in-from-bottom-1">
               {new Intl.NumberFormat().format(words)} {words === 1 ? 'word' : 'words'}
             </p>
@@ -868,11 +866,12 @@ const CompareColumn = ({
               className="size-9 duration-200 ease-[var(--ease-out)] animate-in fade-in-0 motion-safe:slide-in-from-bottom-1"
             />
           )}
-          {!isMedia && hasAnswer && !isActive && !isExample && (
+          {!isMedia && hasAnswer && !isActive && !isExample && !canRetry && (
             <RubricPopover
               label={displayLabel}
               rubric={column.rubric}
               disabled={!canRate}
+              blocker={blocker}
               onRate={(criterion, score) => onRate(id, criterion, score)}
             />
           )}
@@ -881,6 +880,7 @@ const CompareColumn = ({
               label={displayLabel}
               isWinner={isWinner}
               disabled={!canVote || !hasAnswer || isActive}
+              blocker={blocker}
               onVote={() => onVote(column.model, id)}
             />
           )}

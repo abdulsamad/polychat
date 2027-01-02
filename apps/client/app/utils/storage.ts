@@ -305,6 +305,8 @@ export const deleteAllChats = async () => {
 export type CompareWinner = enabledModelsType | 'tie' | 'none';
 
 export interface ICompareVoteResult {
+  /** Tells a model's samples apart. Votes saved before this field lack it. */
+  columnId?: string;
   model: enabledModelsType;
   provider: modelProviderType;
   ttftMs: number | null;
@@ -315,7 +317,12 @@ export interface ICompareVoteResult {
   finishReason?: string;
   ranPython?: true;
   rubric?: CompareRubric;
+  /** The request failed, or nothing came back. */
   failed: boolean;
+  /** Stopped, or still running when the page was left. Votes saved before this field lack it. */
+  stopped?: true;
+  /** Python or a library it needed never loaded. */
+  pythonDidNotLoad?: true;
 }
 
 /** What a compare run generates; text runs leave it unset in stored records. */
@@ -422,6 +429,8 @@ export interface ICompareRun {
   blind?: boolean;
   /** The run this one followed up on. */
   parentRunId?: string;
+  /** The Compare slots that earlier turns of a follow-up ran. */
+  earlierSlotIds?: string[];
   /** Names and types of attached files; their data is not kept in history. */
   attachments?: Array<{ name: string; mediaType: string; size: number }>;
   suite?: CompareSuiteTag;

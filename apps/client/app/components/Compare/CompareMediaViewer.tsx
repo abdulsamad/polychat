@@ -22,8 +22,8 @@ import {
 import { modelProviderLabels } from 'utils';
 import { cn } from '@/utils';
 import { useIsMobile } from '@/hooks/use-mobile';
-import { isSettledStatus, type CompareColumnState } from '@/hooks/useCompareRun';
-import { hasOutput } from '@/utils/compare-metrics';
+import type { CompareColumnState } from '@/hooks/useCompareRun';
+import { getRankableColumns, getRankingBlocker } from '@/utils/compare-metrics';
 import ComparePicture from '@/components/Compare/ComparePicture';
 import CompareRunVerdicts from '@/components/Compare/CompareRunVerdicts';
 import CompareVoteButton from '@/components/Compare/CompareVoteButton';
@@ -46,9 +46,10 @@ interface CompareMediaViewerProps {
   /** Letters per column in a blind run. */
   blindLetters?: readonly string[];
   isIdentityHidden: boolean;
+  /** A tie or none, for its pressed state. */
   winner?: string | null;
   winnerColumnId?: string;
-  canVote: boolean;
+  canJudge: boolean;
   isRunning: boolean;
   /** Blob URLs owned by each column's inline player, so nothing downloads twice. */
   videoPlaybackUrls: Record<string, string>;
@@ -77,7 +78,7 @@ const CompareMediaViewer = ({
   isIdentityHidden,
   winner,
   winnerColumnId,
-  canVote,
+  canJudge,
   isRunning,
   videoPlaybackUrls,
   onVote,
@@ -94,6 +95,8 @@ const CompareMediaViewer = ({
     )
   );
   const [editingColumnId, setEditingColumnId] = useState<string>();
+  /** Why the last press was refused, for the result it was about. */
+  const [refusal, setRefusal] = useState<{ reason: string; index: number }>();
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const contentRef = useRef<HTMLDivElement>(null);
   const backDismissRef = useBackDismissRef(contentRef);
@@ -106,8 +109,13 @@ const CompareMediaViewer = ({
     const letter = blindLetters?.[index];
     return isIdentityHidden ? `Model ${letter}` : (columns[index]?.modelLabel ?? '');
   };
-  const isColumnWinner = (column: CompareColumnState) =>
-    winnerColumnId ? winnerColumnId === column.id : winner === column.model;
+  const rankable = getRankableColumns({ columns });
+  const refuse = (reason: string) => setRefusal({ reason, index: activeIndex });
+  const castVote: typeof onVote = (...choice) => {
+    setRefusal(undefined);
+    onVote(...choice);
+  };
+  const isColumnWinner = (column: CompareColumnState) => winnerColumnId === column.id;
 
   const slideAt = useCallback(
     (index: number) => scroller?.querySelector<HTMLElement>(`[data-slide="${index}"]`),
@@ -174,15 +182,14 @@ const CompareMediaViewer = ({
     });
   };
 
-  const voteDisabled = (column: CompareColumnState) =>
-    !canVote || !hasOutput(column) || !isSettledStatus(column.status);
-
   const voteButton = (column: CompareColumnState, index: number) => (
     <CompareVoteButton
       label={getLabel(index)}
       isWinner={isColumnWinner(column)}
-      disabled={voteDisabled(column)}
-      onVote={() => onVote(column.model, column.id)}
+      disabled={!canJudge || !rankable.includes(column)}
+      blocker={canJudge ? getRankingBlocker(column) : undefined}
+      onBlocked={refuse}
+      onVote={() => castVote(column.model, column.id)}
     />
   );
 
@@ -214,7 +221,9 @@ const CompareMediaViewer = ({
       </p>
       <p className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
         {isIdentityHidden ? (
-          <span className="truncate">Revealed after you vote</span>
+          <span className="truncate">
+            {isRunning || rankable.length ? 'Revealed after you vote' : 'Turn Blind off to reveal'}
+          </span>
         ) : (
           <>
             <ModelRouteLogo
@@ -422,6 +431,10 @@ const CompareMediaViewer = ({
           </div>
 
           <footer className="flex min-w-0 shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-border/70 px-3 py-2 lg:px-5">
+            {/* A toast would be under this dialog. */}
+            <p role="status" className="w-full text-right text-xs text-foreground">
+              {refusal?.index === activeIndex && refusal.reason}
+            </p>
             {!isGrid && (
               <nav aria-label="Results" className="flex items-center">
                 {columns.map((column, index) => (
@@ -449,9 +462,11 @@ const CompareMediaViewer = ({
             <div className="ml-auto flex min-w-0 items-center gap-2">
               <CompareRunVerdicts
                 winner={winner}
-                canVote={canVote}
+                canJudge={canJudge}
                 isRunning={isRunning}
-                onVote={(choice) => onVote(choice)}
+                columns={columns}
+                onBlocked={refuse}
+                onVote={(choice) => castVote(choice)}
               />
               {!isGrid && active && voteButton(active, activeIndex)}
             </div>

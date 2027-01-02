@@ -6,6 +6,8 @@ import type { ChatFiles } from '@/utils/python/chat-files';
 export interface CodeRunSource {
   /** The open chat, whose next run gets a Python started ahead. Compare has none. */
   threadId?: string;
+  /** Run takes turns with the comparison's own Python, which is timed. */
+  isCompare?: boolean;
   /** Read when Run is pressed, so files attached later are there too. */
   getFiles: () => ChatFiles | Promise<ChatFiles>;
   /** The conversation had files, but History kept only their names. */

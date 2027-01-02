@@ -30,6 +30,8 @@ interface CompareTallyProps {
   total: number;
   ties: number;
   none: number;
+  /** Votes for an incomplete answer, or for one that no other model's was up against. */
+  uncounted: number;
   isLoading: boolean;
   getModelLabel: (model: string) => string;
   getHeadToHead: (model: string, opponent: string) => HeadToHeadRecord | undefined;
@@ -45,6 +47,7 @@ const CompareTally = ({
   total,
   ties,
   none,
+  uncounted,
   isLoading,
   getModelLabel,
   getHeadToHead,
@@ -149,7 +152,10 @@ const CompareTally = ({
           <div className="mt-2 flex min-w-0 flex-wrap items-center justify-between gap-2">
             <p className="text-xs text-muted-foreground">
               {total} {total === 1 ? 'vote' : 'votes'} - {ties} {ties === 1 ? 'tie' : 'ties'} -{' '}
-              {none} with no winner. Stored on this device only.
+              {none} with no winner
+              {uncounted > 0 &&
+                ` - ${uncounted} not ranked, as the pick or every other model was incomplete`}
+              . Stored on this device only.
             </p>
             <AlertDialog>
               <AlertDialogTrigger asChild>

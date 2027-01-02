@@ -1,4 +1,11 @@
-import { thinkingMs, tokensPerSecond, wordCount, type ResultCost } from './compare-metrics';
+import {
+  getAnswerOutcome,
+  getWinnerColumn,
+  thinkingMs,
+  tokensPerSecond,
+  wordCount,
+  type ResultCost,
+} from './compare-metrics';
 import { csvCell } from './csv';
 import type { ICompareRun, ICompareRunColumn } from './storage';
 import { withRunPictures } from './stored-files';
@@ -24,7 +31,7 @@ export const exportRunsJson = async (runs: readonly ICompareRun[]) =>
   );
 
 /** One row per model answer, so results load straight into a spreadsheet pivot. */
-export const exportRunsCsv = (
+export const buildRunsCsv = (
   runs: readonly ICompareRun[],
   costOf: (column: ICompareRunColumn) => ResultCost | undefined
 ) => {
@@ -66,9 +73,11 @@ export const exportRunsCsv = (
     // Appended last, so files read by column position keep their layout.
     'output_type',
     'python_runs',
+    'outcome',
   ];
-  const rows = runs.flatMap((run) =>
-    run.columns.map((column) => {
+  const rows = runs.flatMap((run) => {
+    const winnerColumnId = getWinnerColumn(run)?.id;
+    return run.columns.map((column) => {
       const cost = costOf(column);
       const speed = tokensPerSecond(column);
       return [
@@ -79,7 +88,7 @@ export const exportRunsCsv = (
         column.provider,
         column.servedModelId,
         column.status,
-        run.winner === column.model,
+        column.id === winnerColumnId,
         run.winner ?? undefined,
         Boolean(run.blind),
         column.ttftMs,
@@ -108,15 +117,19 @@ export const exportRunsCsv = (
         run.suite ? run.suite.index + 1 : undefined,
         run.outputType ?? 'text',
         column.pythonRuns?.length ?? 0,
+        getAnswerOutcome(column),
       ]
         .map(csvCell)
         .join(',');
-    })
-  );
+    });
+  });
 
+  return [header.join(','), ...rows].join('\r\n');
+};
+
+export const exportRunsCsv = (...args: Parameters<typeof buildRunsCsv>) =>
   downloadText(
-    [header.join(','), ...rows].join('\r\n'),
+    buildRunsCsv(...args),
     `polychat-compare-runs-${today()}.csv`,
     'text/csv;charset=utf-8'
   );
-};

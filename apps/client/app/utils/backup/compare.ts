@@ -144,6 +144,7 @@ const runSchema = exact<ICompareRun>({
   winnerColumnId: optional(z.string()),
   blind: optional(z.boolean()),
   parentRunId: optional(z.string()),
+  earlierSlotIds: optional(z.array(z.string())),
   attachments: optional(
     z.array(
       exact<NonNullable<ICompareRun['attachments']>[number]>({
@@ -174,6 +175,7 @@ const voteSchema = exact<ICompareVote>({
   results: z
     .array(
       exact<ICompareVoteResult>({
+        columnId: optional(z.string()),
         model: text<ICompareVoteResult['model']>(),
         provider,
         ttftMs: z.number().nullable(),
@@ -184,6 +186,8 @@ const voteSchema = exact<ICompareVote>({
         ranPython: flag,
         rubric,
         failed: z.boolean(),
+        stopped: flag,
+        pythonDidNotLoad: flag,
       })
     )
     .max(MAX_COMPARE_MODELS),

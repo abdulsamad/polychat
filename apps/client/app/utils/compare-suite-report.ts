@@ -1,8 +1,14 @@
 import {
+  getAnswerOutcome,
   getBests,
+  getWinnerColumn,
+  getRankableColumns,
+  isLoneWin,
+  isVoteCounted,
   median,
   runCost,
   tokensPerSecond,
+  type AnswerOutcome,
   type BestMetric,
   type ResultCost,
 } from './compare-metrics';
@@ -54,29 +60,10 @@ export const getSuiteExecutions = (runs: readonly ICompareRun[]): SuiteExecution
 /** An unvoted blind run keeps its models hidden, so per-model numbers would expose them. */
 export const isRunIdentityHidden = (run: ICompareRun) => Boolean(run.blind && !run.winner);
 
-/** The column a vote went to: by column id when stored, else the first column of that model. */
-const getWinnerColumnId = (run: ICompareRun) => {
-  if (run.winnerColumnId) return run.winnerColumnId;
-  if (!run.winner || run.winner === 'tie' || run.winner === 'none') return undefined;
-  return run.columns.find(({ model }) => model === run.winner)?.id;
-};
+/** Without a complete answer there is nothing to vote on, so such a run must not hold a suite up. */
+const awaitsVote = (run: ICompareRun) => !isVoteCounted(run) && getRankableColumns(run).length > 0;
 
-const isAnswered = ({
-  status,
-  content,
-  image,
-  video,
-  pythonRuns,
-  fileAttachments,
-}: ICompareRunColumn) =>
-  status === 'done' &&
-  Boolean(
-    content.trim() ||
-    image ||
-    video ||
-    fileAttachments?.length ||
-    pythonRuns?.some(({ charts }) => charts?.length)
-  );
+const isComplete = (column: ICompareRunColumn) => getAnswerOutcome(column) === 'complete';
 
 const average = (values: readonly number[]) =>
   values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : undefined;
@@ -93,20 +80,26 @@ export interface SuiteModelStats {
   variant: string;
   columns: ICompareRunColumn[];
   wins: number;
+  /** Complete answers. Only these count towards the figures below, apart from the total cost. */
   answered: number;
+  /** Cut off at the output limit or by a content filter. */
+  cutOffs: number;
+  /** Everything else that isn't complete: failed, ended early, stopped, empty or no Python. */
   failures: number;
-  /** Wins over the voted runs this configuration took part in. */
+  /** Wins over the voted runs where this configuration and another gave a complete answer. */
   winRate?: number;
   rubric: Partial<Record<CompareRubricCriterion, number>>;
   score?: number;
   medianTtft?: number;
   medianTotal?: number;
   medianSpeed?: number;
+  /** Everything spent, incomplete answers included. */
   totalCost?: ResultCost;
 }
 
 export type SuiteCell =
-  { state: 'won' | 'answered'; score?: number } | { state: 'failed' | 'missing' };
+  | { state: 'won' | 'answered'; score?: number }
+  | { state: Exclude<AnswerOutcome, 'complete'> | 'missing' };
 
 export interface SuitePromptRow {
   run: ICompareRun;
@@ -143,8 +136,8 @@ export const buildSuiteReport = (
   const prompts: SuitePromptRow[] = [];
 
   for (const run of execution.runs) {
-    const winnerColumnId = getWinnerColumnId(run);
-    const isVoted = Boolean(run.winner);
+    const winnerColumnId = isLoneWin(run) ? undefined : getWinnerColumn(run)?.id;
+    const isContest = isVoteCounted(run) && run.columns.filter(isComplete).length > 1;
     const cells: Record<string, SuiteCell> = {};
 
     for (const column of run.columns) {
@@ -161,20 +154,23 @@ export const buildSuiteReport = (
         columns: [],
         wins: 0,
         answered: 0,
+        cutOffs: 0,
         failures: 0,
         votedRuns: 0,
         rubric: {},
       };
       entry.columns.push(column);
-      if (isVoted) entry.votedRuns += 1;
       const isWinner = column.id === winnerColumnId;
       if (isWinner) entry.wins += 1;
-      if (isAnswered(column)) {
+      const outcome = getAnswerOutcome(column);
+      if (outcome === 'complete') {
         entry.answered += 1;
+        if (isContest) entry.votedRuns += 1;
         cells[key] = { state: isWinner ? 'won' : 'answered', score: rubricAverage(column) };
       } else {
-        entry.failures += 1;
-        cells[key] = { state: 'failed' };
+        if (outcome === 'cut-off' || outcome === 'filtered') entry.cutOffs += 1;
+        else entry.failures += 1;
+        cells[key] = { state: outcome };
       }
       stats.set(key, entry);
     }
@@ -182,7 +178,7 @@ export const buildSuiteReport = (
   }
 
   const models = [...stats.values()].map(({ votedRuns, ...entry }): SuiteModelStats => {
-    const answered = entry.columns.filter(isAnswered);
+    const answered = entry.columns.filter(isComplete);
     const rubric: SuiteModelStats['rubric'] = {};
     for (const criterion of compareRubricCriteria) {
       const value = average(answered.flatMap(({ rubric: scores }) => scores?.[criterion] ?? []));
@@ -201,10 +197,11 @@ export const buildSuiteReport = (
   });
   models.sort(
     (a, b) =>
+      Number(b.answered > 0) - Number(a.answered > 0) ||
       b.wins - a.wins ||
       (b.score ?? 0) - (a.score ?? 0) ||
       (b.winRate ?? 0) - (a.winRate ?? 0) ||
-      a.failures - b.failures
+      a.failures + a.cutOffs - (b.failures + b.cutOffs)
   );
 
   for (const row of prompts) {
@@ -217,7 +214,8 @@ export const buildSuiteReport = (
       ttft: model.medianTtft,
       total: model.medianTotal,
       speed: model.medianSpeed,
-      cost: model.totalCost?.usd,
+      // Fewer finished answers cost less, which doesn't make a model the cheapest.
+      cost: model.answered === model.columns.length ? model.totalCost?.usd : undefined,
     })
   );
   const topBy = (value: (model: SuiteModelStats) => number | undefined) => {
@@ -242,9 +240,9 @@ export const buildSuiteReport = (
     execution,
     models,
     prompts,
-    voted: execution.runs.filter(({ winner }) => winner).length,
-    unvotedRunIds: execution.runs.filter(({ winner }) => !winner).map(({ id }) => id),
-    isHidden: execution.runs.some(isRunIdentityHidden),
+    voted: execution.runs.filter(isVoteCounted).length,
+    unvotedRunIds: execution.runs.filter(awaitsVote).map(({ id }) => id),
+    isHidden: execution.runs.some((run) => isRunIdentityHidden(run) && awaitsVote(run)),
     totalCost: runCost(
       execution.runs.flatMap(({ columns }) => columns),
       costOf

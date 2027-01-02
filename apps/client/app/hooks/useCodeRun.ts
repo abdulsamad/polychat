@@ -60,7 +60,8 @@ const useCodeRun = (
     try {
       const { files, missing } = await source.getFiles();
       if (signal.aborted) return;
-      python = startPythonReply({ threadId: source.threadId, files, signal });
+      const { threadId, isCompare } = source;
+      python = startPythonReply({ threadId, isCompare, files, signal });
       const result = await python.run(
         code,
         (progress) => {

@@ -23,10 +23,22 @@ const columns: Array<{ label: string; title: string; className?: string }> = [
     className: 'text-right',
   },
   { label: 'Wins', title: 'Runs this model won', className: 'text-right' },
-  { label: 'Win rate', title: 'Wins divided by runs where it answered', className: 'text-right' },
-  { label: 'First token', title: 'Median time to first token', className: 'text-right' },
-  { label: 'Speed', title: 'Median answer tokens per second', className: 'text-right' },
-  { label: 'Avg cost', title: 'Average cost per answer', className: 'text-right' },
+  {
+    label: 'Win rate',
+    title: 'Wins divided by runs where this model and another gave a complete answer',
+    className: 'text-right',
+  },
+  {
+    label: 'First token',
+    title: 'Median time to first token of complete answers',
+    className: 'text-right',
+  },
+  {
+    label: 'Speed',
+    title: 'Median tokens per second of complete answers',
+    className: 'text-right',
+  },
+  { label: 'Avg cost', title: 'Average cost of a complete answer', className: 'text-right' },
   {
     label: 'Score',
     title: 'Average rubric score (1-5) across rated answers',
@@ -34,12 +46,12 @@ const columns: Array<{ label: string; title: string; className?: string }> = [
   },
   {
     label: 'Failed',
-    title: 'Share of runs that failed or returned nothing',
+    title: 'Share of requests that failed, ended early or returned nothing',
     className: 'text-right',
   },
   {
     label: 'Cut off',
-    title: 'Share of answers cut off at the output token limit',
+    title: 'Share of answers cut off at the output limit or by a content filter',
     className: 'text-right',
   },
 ];
@@ -78,9 +90,9 @@ export const RatingsTable = ({
             className={cellClass}
             title={`${row.matches} pairwise ${row.matches === 1 ? 'match' : 'matches'}`}>
             <span className={row.isProvisional ? 'text-muted-foreground' : 'font-semibold'}>
-              {row.rating}
+              {row.isRanked ? row.rating : '-'}
             </span>
-            {row.isProvisional && (
+            {row.isRanked && row.isProvisional && (
               <span className="ml-1 text-[0.6875rem] text-muted-foreground">new</span>
             )}
           </TableCell>
@@ -96,7 +108,9 @@ export const RatingsTable = ({
                   style={{ transform: `scaleX(${row.winRate})` }}
                 />
               </span>
-              <span className="tabular-nums">{percent.format(row.winRate)}</span>
+              <span className="tabular-nums">
+                {row.appearances ? percent.format(row.winRate) : '-'}
+              </span>
             </span>
           </TableCell>
           <TableCell className={cellClass}>

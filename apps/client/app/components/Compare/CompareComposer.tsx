@@ -77,11 +77,15 @@ interface CompareComposerProps {
   attachHint: string;
   onAddFiles: (files: FileToAttach[] | FileList) => Promise<void> | void;
   onRemoveFile: (id: string) => void;
-  /** Present when the shown run can be continued. */
+  /** Present when the shown run has ended and is open to follow-ups. */
   followUp?: {
     isActive: boolean;
     parentPrompt: string;
     onToggle: () => void;
+    /** Why it can't be continued, if it can't. */
+    blocker?: string;
+    /** The models whose answers were incomplete, which a follow-up leaves out. */
+    leftOut?: string;
   };
 }
 
@@ -213,7 +217,7 @@ const CompareComposer = ({
               variant="ghost"
               size="sm"
               aria-pressed={isFollowingUp}
-              disabled={isRunning}
+              disabled={isRunning || Boolean(followUp.blocker)}
               className={
                 isFollowingUp
                   ? 'h-8 shrink-0 gap-1.5 rounded-full bg-accent px-3 text-accent-foreground hover:bg-accent hover:text-accent-foreground'
@@ -223,13 +227,24 @@ const CompareComposer = ({
               <CornerDownRightIcon />
               Follow up
             </Button>
-            <p
-              className="min-w-0 truncate text-xs text-muted-foreground"
-              title={followUp.parentPrompt}>
-              {isFollowingUp
-                ? `Continuing each model's answer to "${followUp.parentPrompt}"`
-                : 'Send a new comparison, or follow up on this one.'}
-            </p>
+            <div className="min-w-0 text-xs text-muted-foreground">
+              {followUp.blocker ? (
+                <p>{followUp.blocker}</p>
+              ) : (
+                <>
+                  <p className="truncate" title={followUp.parentPrompt}>
+                    {isFollowingUp
+                      ? `Continuing each model's answer to "${followUp.parentPrompt}"`
+                      : 'Send a new comparison, or follow up on this one.'}
+                  </p>
+                  {followUp.leftOut && (
+                    <p className="line-clamp-2" title={followUp.leftOut}>
+                      Incomplete answers are left out: {followUp.leftOut}.
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
           </div>
         )}
         {(attachments.length > 0 || readingFiles.length > 0) && (
@@ -361,7 +376,9 @@ const CompareComposer = ({
             onKeyDown={handleKeyDown}
             placeholder={
               isFollowingUp
-                ? 'Follow up with every model...'
+                ? followUp?.leftOut
+                  ? 'Follow up on the complete answers...'
+                  : 'Follow up with every model...'
                 : 'Ask every model the same question...'
             }
             aria-label={isFollowingUp ? 'Follow-up prompt' : 'Prompt'}

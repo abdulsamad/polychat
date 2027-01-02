@@ -1,6 +1,7 @@
-import { CircleCheckIcon, CircleXIcon, MinusIcon, TrophyIcon } from 'lucide-react';
+import { CircleCheckIcon, MinusIcon, TrophyIcon } from 'lucide-react';
 
 import { cn } from '@/utils';
+import { isLoneWin, isVoteCounted } from '@/utils/compare-metrics';
 import type { ICompareRun } from '@/utils/storage';
 import type { SuiteCell, SuiteReport } from '@/utils/compare-suite-report';
 import {
@@ -11,6 +12,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import OutcomeMark from '@/components/Compare/OutcomeMark';
 import ModelName, { shortModelLabel } from '@/components/Compare/SuiteReport/ModelName';
 
 interface PromptMatrixProps {
@@ -24,6 +26,7 @@ interface PromptMatrixProps {
 const getVerdict = (run: ICompareRun, getModelLabel: (model: string) => string) => {
   if (run.winner === 'tie') return 'Tie';
   if (run.winner === 'none') return 'None';
+  if (run.winner && (!isVoteCounted(run) || isLoneWin(run))) return 'Not ranked';
   if (run.winner) return shortModelLabel(getModelLabel(run.winner));
   return undefined;
 };
@@ -46,20 +49,15 @@ const Cell = ({ cell }: { cell: SuiteCell }) => {
           <span className="sr-only">{score ? ' rubric score' : 'Answered'}</span>
         </span>
       );
-    case 'failed':
-      return (
-        <span className="inline-flex items-center text-destructive">
-          <CircleXIcon className="size-3.5" aria-hidden="true" />
-          <span className="sr-only">Failed</span>
-        </span>
-      );
-    default:
+    case 'missing':
       return (
         <span className="inline-flex items-center text-muted-foreground/60">
           <MinusIcon className="size-3.5" aria-hidden="true" />
           <span className="sr-only">Not in this run</span>
         </span>
       );
+    default:
+      return <OutcomeMark outcome={cell.state} className="text-xs" />;
   }
 };
 
