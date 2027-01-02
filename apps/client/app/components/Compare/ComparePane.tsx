@@ -158,6 +158,8 @@ interface PaneSetupCardProps {
   /** The picker's list: every model, the ones that cannot run here shown locked. */
   options: readonly ModelOption[];
   problem?: SlotProblem;
+  /** The list its model is in is still on its way. */
+  isLoading: boolean;
   /** The model runs on the shared keys rather than the user's own. */
   isShared: boolean;
   pythonUnavailable?: PythonUnavailable;
@@ -193,6 +195,7 @@ export const PaneSetupCard = memo(
     model,
     options,
     problem,
+    isLoading,
     isShared,
     pythonUnavailable,
     isWithoutPython,
@@ -326,7 +329,12 @@ export const PaneSetupCard = memo(
             </span>
           )}
         </div>
-        {isWithoutPython && !problem && (
+        {isLoading && (
+          <p className="max-w-64 text-xs text-pretty text-muted-foreground">
+            Loading this model...
+          </p>
+        )}
+        {isWithoutPython && !problem && !isLoading && (
           <p className="max-w-64 text-xs text-pretty text-muted-foreground">
             No Python:{' '}
             {isShared
@@ -336,7 +344,7 @@ export const PaneSetupCard = memo(
                 : "this model can't run it."}
           </p>
         )}
-        {unseenPictureFiles > 0 && !problem && (
+        {unseenPictureFiles > 0 && !problem && !isLoading && (
           <p className="max-w-64 text-xs text-pretty text-muted-foreground">
             Won&apos;t see the pictures in your {unseenPictureFiles === 1 ? 'file' : 'files'}.
           </p>

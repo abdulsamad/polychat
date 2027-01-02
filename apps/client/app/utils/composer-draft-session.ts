@@ -62,7 +62,7 @@ export const readComposerDraft = (accountId: string | null): ComposerDraft | nul
   }
 };
 
-export const describeLostFiles = (names: readonly string[]) =>
+export const describeLostFiles = (names: readonly string[], when = ' in the reload') =>
   names.length
-    ? `${names.join(', ')} ${names.length === 1 ? "wasn't" : "weren't"} kept in the reload. Attach ${names.length === 1 ? 'it' : 'them'} again.`
+    ? `${names.join(', ')} ${names.length === 1 ? "wasn't" : "weren't"} kept${when}. Attach ${names.length === 1 ? 'it' : 'them'} again.`
     : undefined;

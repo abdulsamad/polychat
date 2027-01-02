@@ -51,7 +51,8 @@ const Privacy = () => (
       </p>
       <p>
         A message you haven&apos;t sent yet, with its files, is kept in this browser too, so
-        reloading the tab doesn&apos;t lose it. In an incognito chat it isn&apos;t.
+        reloading the tab doesn&apos;t lose it. In an incognito chat it isn&apos;t. The prompt,
+        models and names of files you last set up in Compare are kept too, until you close the tab.
       </p>
       <p>
         The browser tab shows the name of the open chat or project, so your browser&apos;s history
