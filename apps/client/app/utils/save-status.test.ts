@@ -1,6 +1,7 @@
 // Bundle with esbuild, then run node's test runner
 // (see chat-queue.test.ts for the command).
 import {
+  changeReads,
   setThreads,
   setMessages,
   updateMessages,
@@ -359,6 +360,72 @@ test('settings that could not be read are not replaced with the defaults', async
   store.set(configAtom, defaultConfig);
   await settle();
   assert.equal((await getConfig())?.language, 'fr');
+});
+
+test('a change after settings could not be read leaves the other stored ones', async () => {
+  const stored = { ...defaultConfig, language: 'fr', readAloudSpeed: 1.5 } as const;
+  await setConfig(stored);
+  const store = open();
+  store.set(configAtom, (current) => ({ ...current, quality: 'hd' }));
+  await settle();
+  assert.deepEqual(await getConfig(), { ...stored, quality: 'hd' });
+
+  // Back to what it was is a change as well, and so is a pick of a default.
+  store.set(configAtom, (current) => ({ ...current, quality: 'standard', language: 'de' }));
+  store.set(configAtom, (current) => ({ ...current, language: 'en' }));
+  await settle();
+  assert.deepEqual(await getConfig(), { ...stored, language: 'en' });
+});
+
+test('a change waits while the stored settings cannot be read', async () => {
+  const stored = { ...defaultConfig, language: 'fr', usesMemories: false } as const;
+  await setConfig(stored);
+  const store = open();
+  changeReads('settings', () => {
+    throw new Error('unreadable');
+  });
+  store.set(configAtom, (current) => ({ ...current, quality: 'hd' }));
+  await settle();
+  changeReads('settings', null);
+  assert.deepEqual(getFailedSaves(), { settings: 'unknown' });
+  assert.deepEqual(await getConfig(), stored);
+  await retryUnsaved();
+  assert.deepEqual(await getConfig(), { ...stored, quality: 'hd' });
+  assert.deepEqual(getFailedSaves(), {});
+});
+
+test('changes that could not be saved leave the other settings when they are', async () => {
+  const stored = { ...defaultConfig, language: 'fr', readAloudSpeed: 1.5 } as const;
+  await setConfig(stored);
+  const store = open();
+  fail(quota, 'settings');
+  store.set(configAtom, (current) => ({ ...current, quality: 'hd' }));
+  await settle();
+  assert.deepEqual(withUnsavedConfig(await getConfig()), { ...stored, quality: 'hd' });
+  store.set(configAtom, (current) => ({ ...current, style: 'natural' }));
+  await settle();
+  work();
+  await retryUnsaved();
+  assert.deepEqual(await getConfig(), { ...stored, quality: 'hd', style: 'natural' });
+  assert.deepEqual(getFailedSaves(), {});
+});
+
+test('settings of one account are not saved into the next', async () => {
+  const store = open();
+  store.set(configAtom, { ...defaultConfig, language: 'fr', quality: 'hd' });
+  await settle();
+  store.set(workspaceReadyAtom, false);
+  store.set(clearThreadMessagesAtom);
+  store.set(configAtom, defaultConfig);
+  await settle();
+  setActiveWorkspaceAccount(`${account}-next`);
+  const stored = { ...defaultConfig, language: 'de' } as const;
+  await setConfig(stored);
+  // Its own can't be read.
+  store.set(workspaceReadyAtom, true);
+  store.set(configAtom, (current) => ({ ...current, style: 'natural' }));
+  await settle();
+  assert.deepEqual(await getConfig(), { ...stored, style: 'natural' });
 });
 
 test('the text only says the browser is full when it said so', () => {

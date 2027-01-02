@@ -19,7 +19,7 @@ import {
   threadSettingsOpenAtom,
   waitForPersistence,
   readRecords,
-  withSettingsChangedSince,
+  showLoadedConfigAtom,
   workspaceErrorAtom,
   workspaceReadyAtom,
   type IConfig,
@@ -127,7 +127,7 @@ const useCompareWorkspace = () => {
           return null;
         });
         if (cancelled) return;
-        setConfig((current) => withSettingsChangedSince(configBefore, current, config));
+        store.set(showLoadedConfigAtom, { before: configBefore, loaded: config });
         configBeforeRef.current = null;
         setWorkspaceReady(true);
         // Nothing here shows a chat, so none has to come first.

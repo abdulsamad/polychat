@@ -17,6 +17,7 @@ import {
   resetChatQueueAtom,
   threadAtom,
   enqueuePersistence,
+  retryUnsaved,
   waitForPersistence,
   type IThreadSettings,
 } from '@/store';
@@ -76,11 +77,13 @@ export const useDangerActions = ({
     abortAllStreams();
     resetChatQueue();
     noteRemovedChats();
-    clearThreadMessages();
+    clearThreadMessages({ keepsSettings: true });
     await deleteAllChats();
     setThread(getDefaultThread((await getUserSettings()) || undefined));
     replaceMessages([]);
-    await waitForPersistence();
+    // There may be room now for settings that couldn't be saved. An earlier save that failed is no
+    // reason to stop here.
+    await retryUnsaved();
     await deleteAllChats();
     // The examples too, which would come back to an empty list.
     await dismissDemoThreads();

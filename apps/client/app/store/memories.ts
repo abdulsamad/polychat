@@ -133,7 +133,7 @@ const haveSameSwitches = (a: IConfig, b: IConfig) =>
   a.usesMemories === b.usesMemories &&
   a.sharesMemoriesWithFreeModels === b.sharesMemoriesWithFreeModels;
 
-/** The settings as another tab stored them, or this one's next save would put its switches back. */
+/** The settings as another tab stored them, or this one would go on with its old switches. */
 const loadSwitchesAtom = atom(null, async (get, set) => {
   const accountId = getActiveWorkspaceAccount();
   const before = get(configAtom);

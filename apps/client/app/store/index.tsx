@@ -627,10 +627,15 @@ export const loadOtherChatsAtom = atom(null, (get, set, threadIds: readonly Thre
   return done;
 });
 
-/** Clears every loaded chat. Incognito chats exist only in memory, so they end here too. */
-export const clearThreadMessagesAtom = atom(null, (_get, set) => {
+/**
+ * Clears every loaded chat. Incognito chats exist only in memory, so they end here too. `keepsSettings`
+ * is for when the settings stay open: those not saved yet then stay to be saved (`retryUnsaved`).
+ */
+export const clearThreadMessagesAtom = atom(null, (_get, set, { keepsSettings = false } = {}) => {
+  const { config } = workspace;
   // A save still pending keeps the workspace it was made in, to compare with what was stored.
   startWorkspace();
+  if (keepsSettings) workspace.config = config;
   chatLoad = newChatLoad();
   set(chatSearchAtom, NO_CHAT_SEARCH);
   set(areChatsLoadingAtom, false);
@@ -1850,7 +1855,8 @@ const newWorkspace = () => ({
   storedIds: new Set<ThreadId>(),
   /** The open chat as `threadSaveEffect` last saw it. */
   open: null as Pick<UnsavedChat, 'chat' | 'hasMessages'> | null,
-  config: null as IConfig | null,
+  /** Only the settings changed here: the others may not have been read. */
+  config: null as Partial<IConfig> | null,
   /**
    * The messages loaded or saved here. A save removes what is in this and not in memory, so the two
    * have to be emptied together.
@@ -1995,10 +2001,12 @@ export const withSettingsChangedSince = (
   before: IConfig,
   current: IConfig,
   loaded: IConfig
-): IConfig => {
+): IConfig => ({ ...loaded, ...getChangedSettings(before, current) });
+
+const getChangedSettings = (before: IConfig, current: IConfig): Partial<IConfig> => {
   const keys = Object.keys(current) as (keyof IConfig)[];
   const changed = keys.filter((key) => current[key] !== before[key]);
-  return { ...loaded, ...Object.fromEntries(changed.map((key) => [key, current[key]])) };
+  return Object.fromEntries(changed.map((key) => [key, current[key]]));
 };
 
 /** For settings a restore replaced: older ones that couldn't be saved would undo it. */
@@ -2279,7 +2287,8 @@ const saveConfig = () => {
     const { config } = current;
     if (!config) return;
     try {
-      await setConfig(config);
+      // Fails when they can't be read, and is tried again like any save that failed.
+      await setConfig({ ...defaultConfig, ...(await getConfig()), ...config });
       current.saves += 1;
       if (current.config !== config) return;
       current.config = null;
@@ -2292,9 +2301,8 @@ const saveConfig = () => {
 };
 
 const retryRecords = () => {
-  const { chats, settings } = getFailedSaves();
-  if (chats) saveChats();
-  if (settings) saveConfig();
+  if (getFailedSaves().chats) saveChats();
+  if (workspace.config) saveConfig();
 };
 
 /** Tries again what couldn't be stored, and resolves once it has. `save-status.ts` says how it went. */
@@ -2902,15 +2910,33 @@ export const defaultConfig: IConfig = {
 
 export const configAtom = atom<IConfig>(defaultConfig);
 
+/** The settings as they were loaded, or as `configSaveEffect` last saw them. */
+let seenConfig = defaultConfig;
+
+/** Shows loaded settings, with what was changed here since the load began. Only that is saved. */
+export const showLoadedConfigAtom = atom(
+  null,
+  (get, set, { before, loaded }: { before: IConfig; loaded: IConfig }) => {
+    seenConfig = loaded;
+    set(configAtom, withSettingsChangedSince(before, get(configAtom), loaded));
+  }
+);
+
 export const configSaveEffect = atomEffect((get) => {
   const config = get(configAtom);
   const workspaceReady = get(workspaceReadyAtom);
+  // Not loaded, which a failed read leaves it: saved, it would replace the settings still stored.
+  // Seen even while an account is being left, or its settings would count as the next one's.
+  if (config === defaultConfig) {
+    seenConfig = config;
+    return;
+  }
   if (!workspaceReady) return;
 
-  // Not loaded, which a failed read leaves it: saved, it would replace the settings still stored.
-  if (config === defaultConfig) return;
-
-  workspace.config = config;
+  const changed = getChangedSettings(seenConfig, config);
+  seenConfig = config;
+  if (!Object.keys(changed).length) return;
+  workspace.config = { ...workspace.config, ...changed };
   flushPendingMessageSave();
   saveConfig();
 });
